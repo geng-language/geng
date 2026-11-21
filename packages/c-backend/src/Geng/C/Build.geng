@@ -26,6 +26,8 @@ nothing, which keeps the package's `runtime = "any"` honest.
 import Bytes exposing (Bytes)
 import Bytes.Encode as Encode
 import Geng.C.Low as Low
+import Geng.C.Low.Lower as Lower
+import Geng.C.Low.Reading as Reading
 import Geng.C.Print as Print
 import Geng.Core as Core
 import Geng.Core.Link as Link
@@ -135,10 +137,10 @@ generate : Print.Options -> Linked -> Result String Print.Output
 generate options built =
     let
         low =
-            Low.lower { library = built.library } built.program
+            Lower.lower { library = built.library } built.program
 
         cannot =
-            Low.cannots low
+            Reading.cannots low
 
         clashes =
             when low.entry is

@@ -1,0 +1,718 @@
+module Geng.Refine.Check.Elements exposing
+    ( asLambda
+    , etaExpand
+    , functionType
+    , handedCallback
+    , handedKeys
+    , handedOf
+    , hasPredicate
+    , isCallbackPath
+    , isResult
+    , justTag
+    , knowPayload
+    , knowWithin
+    , madeOf
+    , maybeToArray
+    , membersSaid
+    , payloadKnown
+    , resultTail
+    , slotPath
+    , slotThrough
+    , withinOf
+    )
+
+{-| What is known of a container's elements, keys and payloads, and what is
+owed of them, by the table of `core`'s functions. Part of
+`Geng.Refine.Check`, split from it whole. -}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Check.Terms exposing (containerKey, elementAtom, elementsAs, fieldValue, headOf, isCore, isJust, keysOf, knowElements, knowHere, memberCall, predicate, qualKey, stripTypes, unfoldMeasures)
+import Geng.Refine.Check.Types exposing (Context, Custom, Env, Handed, State, Tail, Value(..))
+import Geng.Refine.Formula as F
+import Geng.Refine.Goal exposing (About)
+import Geng.Refine.Lin as Lin exposing (Lin)
+
+
+{-| Whether a path below an argument is a callback's, rather than that
+argument's elements. -}
+isCallbackPath : Array Step -> Bool
+isCallbackPath path =
+    Array.length path > 1 && Array.get 1 path /= Just StepElement && Array.get 1 path /= Just StepKey && Basics.not (isFieldStep (Array.get 1 path))
+
+
+{-| What a result owes, read with `names`: its refinement, and those on its
+elements; `Nothing` when it owes nothing. -}
+resultTail : About -> Dict String Value -> Array Core.Named -> Maybe Core.Type -> Maybe Tail
+resultTail about names named type_ =
+    let
+        own =
+            Array.findFirst (\n -> isResult n.path) named |> Maybe.map .value
+
+        elements =
+            Array.keepIf (\n -> isResultSlot n.path && hasPredicate n) named
+    in
+    if Array.any hasPredicate (maybeToArray own) || Basics.not (Array.isEmpty elements) then
+        Just { about = about, named = own, names = names, elements = elements, type_ = type_ }
+
+    else
+        Nothing
+
+
+maybeToArray : Maybe a -> Array a
+maybeToArray m =
+    when m is
+        Just a ->
+            [ a ]
+
+        Nothing ->
+            []
+
+
+{-| What a name's last step is of, for the value at its position: the value
+itself for an element or a payload, and a `Dict`'s keys for a key (§WR46). -}
+slotOf : Core.Named -> Value -> Value
+slotOf named value =
+    if Array.last named.path == Just StepKey then
+        keysOf value
+
+    else
+        value
+
+
+{-| A name's path's field steps, outermost first (§WR61, Dgmk40). -}
+pathFields : Array Step -> Array String
+pathFields path =
+    Array.mapAndKeepJust
+        (\st ->
+            when st is
+                StepField f ->
+                    Just f
+
+                _ ->
+                    Nothing
+        )
+        path
+
+
+{-| A path's position and its last step, the fields between taken off: an
+argument's or the result's element or key, the record's field's or not. -}
+slotPath : Array Step -> Array Step
+slotPath path =
+    Array.keepIf
+        (\st ->
+            when st is
+                StepField _ ->
+                    False
+
+                _ ->
+                    True
+        )
+        path
+
+
+{-| Whether a path is the result's element or key, through fields or not. -}
+isResultSlot : Array Step -> Bool
+isResultSlot path =
+    slotPath path == [ StepResult, StepElement ] || slotPath path == [ StepResult, StepKey ]
+
+
+{-| The value at a name's fields under the value at its position, of type
+`type_`: a record's field, as it is known or a value of its type nothing is
+known of (§WR61). A field of a value that is not a record, or of a type not
+known, is no value the checker follows. -}
+throughFields : Maybe Core.Type -> Array String -> Value -> Value
+throughFields type_ fields value =
+    when Array.first fields is
+        Nothing ->
+            value
+
+        Just f ->
+            when { value = value, type_ = Maybe.map recordFieldsOf type_ |> Maybe.withDefault Nothing } is
+                { value = VRecord r, type_ = Just fts } ->
+                    when Array.findFirst (\x -> x.field == f) fts is
+                        Just found ->
+                            throughFields (Just found.value.type_) (Array.dropFirst 1 fields) (fieldValue r f found.value.type_)
+
+                        Nothing ->
+                            VOther
+
+                _ ->
+                    VOther
+
+
+recordFieldsOf : Core.Type -> Maybe (Array Core.FieldType)
+recordFieldsOf type_ =
+    when type_ is
+        Core.TRecord { fields } ->
+            Just fields
+
+        Core.TForall { body } ->
+            recordFieldsOf body
+
+        _ ->
+            Nothing
+
+
+{-| `slotOf` through the name's fields, the position's type `type_`. -}
+slotThrough : Maybe Core.Type -> Core.Named -> Value -> Value
+slotThrough type_ named value =
+    slotOf named (throughFields type_ (pathFields named.path) value)
+
+
+{-| `Just`'s tag: `core` declares `Maybe` as `Just a | Nothing`. -}
+justTag : Int
+justTag =
+    0
+
+
+{-| A `Maybe` written in place, `Just x` or `Nothing`, as an array of one
+element or none: its payload's fact under its key, so a read of it or a
+function given it knows the payload as one whose payload is refined is known
+(§WR33). A value of another type, or one not written in place, is as it was.
+-}
+payloadKnown : Custom -> State -> State
+payloadKnown c state =
+    when { ctor = c.ctor, payload = Dict.get (c.payload ++ ".0") c.known } is
+        { ctor = Just "Nothing" } ->
+            madeOf c.key "from `Nothing`" [] [] state
+
+        { ctor = Just "Err" } ->
+            madeOf c.key "from `Err`" [] [] state
+
+        { payload = Just v } ->
+            if Dict.member c.key state.elements then
+                state
+
+            else
+                madeOf c.key "from the `Just` written here" [ v ] [] state
+
+        _ ->
+            state
+
+
+{-| The containers every element of `key`'s is a member of, besides `key`,
+nearest first. -}
+withinOf : String -> State -> Array String
+withinOf key state =
+    Dict.get key state.within |> Maybe.withDefault []
+
+
+{-| The container `inner` holds only elements of `outer`'s (§WR47). -}
+knowWithin : String -> String -> State -> State
+knowWithin inner outer state =
+    { state | within = Dict.set inner (Array.pushFirst outer (withinOf outer state)) state.within }
+
+
+{-| The containers a predicate's top-level `member` calls say a value is one
+of (§WR47), each with the value: read where the predicate is known as if the
+value were read out of the container, so what its elements are known to be is
+known of it. -}
+membersSaid : Dict String Value -> Expr -> Array { value : Value, container : String }
+membersSaid names e =
+    when e.node is
+        EApp { fn, args } ->
+            when memberCall names fn args is
+                Just m ->
+                    [ m ]
+
+                Nothing ->
+                    []
+
+        -- `a && b`, which the lowering writes as a match on `a` whose
+        -- `False` is `False`
+        ECase { scrutinee, alts, fallback = Nothing } ->
+            let
+                branch ctor =
+                    Array.findFirst
+                        (\alt ->
+                            when alt.pattern is
+                                PCtor { name } ->
+                                    isCore "Basics" ctor name
+
+                                _ ->
+                                    False
+                        )
+                        alts
+                        |> Maybe.map (\found -> found.value.body)
+
+                isFalse body =
+                    when body.node is
+                        ECtor { name, args = [] } ->
+                            isCore "Basics" "False" name
+
+                        _ ->
+                            False
+            in
+            when { yes = branch "True", no = branch "False" } is
+                { yes = Just yes, no = Just no } ->
+                    if isFalse no then
+                        membersSaid names scrutinee ++ membersSaid names yes
+
+                    else
+                        []
+
+                _ ->
+                    []
+
+        _ ->
+            []
+
+
+{-| What the refinements kept for the `Maybe` `key` names say of its payload. -}
+knowPayload : Env -> String -> Value -> State -> State
+knowPayload env key payload state =
+    Array.foldl
+        (\fact acc ->
+            when fact.named.predicate is
+                Just p ->
+                    let
+                        unfolded =
+                            unfoldMeasures acc (Dict.set fact.named.binder.name payload fact.names) p
+                    in
+                    when predicate unfolded.names unfolded.expr is
+                        Just f ->
+                            knowHere env f fact.origin unfolded.state
+
+                        Nothing ->
+                            acc
+
+                Nothing ->
+                    acc
+        )
+        state
+        (Dict.get key state.payloadFacts |> Maybe.withDefault [])
+
+
+{-| The array `key` names made of `values` and of the elements of the arrays
+`from` names: each of its elements is one of them. Nothing is known when a
+value is not an `Int` the checker follows or an array's elements are not
+known. -}
+madeOf : String -> String -> Array Value -> Array Value -> State -> State
+madeOf key origin values from state =
+    let
+        placeholder =
+            elementAtom state
+
+        e =
+            Lin.variable placeholder.atom
+
+        ones =
+            Array.mapAndKeepJust
+                (\v ->
+                    when v is
+                        VInt l ->
+                            Just (F.eq e l)
+
+                        _ ->
+                            Nothing
+                )
+                values
+
+        others =
+            Array.mapAndKeepJust
+                (\v ->
+                    containerKey v |> Maybe.andThen (\k -> elementsAs state k e) |> Maybe.map .formula
+                )
+                from
+    in
+    when { values = values, from = Array.map containerKey from } is
+        { values = [], from = [ Just k ] } ->
+            -- each is one of a single array's: all it is known to be, the
+            -- callbacks that made it among it
+            when Dict.get k state.elements is
+                Just fact ->
+                    knowElements key fact state
+
+                Nothing ->
+                    state
+
+        _ ->
+            let
+                keys =
+                    Array.mapAndKeepJust containerKey from
+
+                ints =
+                    Array.mapAndKeepJust
+                        (\v ->
+                            when v is
+                                VInt l ->
+                                    Just l
+
+                                _ ->
+                                    Nothing
+                        )
+                        values
+
+                -- a container whose elements a callback made, or that are
+                -- themselves one of others', is read where an element is
+                -- (§WR56)
+                walked =
+                    Array.any
+                        (\k ->
+                            when Dict.get k state.elements is
+                                Just fact ->
+                                    Basics.not (Array.isEmpty fact.made && Array.isEmpty fact.oneOf)
+
+                                Nothing ->
+                                    False
+                        )
+                        keys
+            in
+            if walked && Array.length keys == Array.length from && Array.length ints == Array.length values then
+                knowElements key { atom = placeholder.atom, formula = F.Truth True, origin = origin, made = [], oneOf = [ { keys = keys, values = ints } ] } placeholder.state
+
+            else if Array.length ones == Array.length values && Array.length others == Array.length from then
+                knowElements key { atom = placeholder.atom, formula = F.any (ones ++ others), origin = origin, made = [], oneOf = [] } placeholder.state
+
+            else
+                state
+
+
+handedOf : Expr -> Array Expr -> Maybe Handed
+handedOf e args =
+    let
+        one =
+            Just { callback = 0, elements = [ { binder = 0, from = 1, keys = False } ] }
+
+        -- a `Dict`'s callback, handed a key and its value
+        keyAndValue =
+            Just { callback = 0, elements = [ { binder = 0, from = 1, keys = True }, { binder = 1, from = 1, keys = False } ] }
+    in
+    when e.node is
+        EApp app ->
+            when (headOf app.fn).fn.node is
+                EGlobal q ->
+                    if q.home.package /= "core" then
+                        Nothing
+
+                    else
+                        when { module_ = q.home.module_, name = q.name, arity = Array.length args } is
+                            { module_ = "Array", name = "indexedMap", arity = 2 } ->
+                                Just { callback = 0, elements = [ { binder = 1, from = 1, keys = False } ] }
+
+                            { module_ = "Array", name = "update", arity = 3 } ->
+                                Just { callback = 1, elements = [ { binder = 0, from = 2, keys = False } ] }
+
+                            { module_ = "Array.Builder", name = "update", arity = 3 } ->
+                                Just { callback = 1, elements = [ { binder = 0, from = 2, keys = False } ] }
+
+                            { module_ = "Array", name = "sortWith", arity = 2 } ->
+                                Just { callback = 0, elements = [ { binder = 0, from = 1, keys = False }, { binder = 1, from = 1, keys = False } ] }
+
+                            { module_ = "Array", name = name, arity = 2 } ->
+                                if Array.member name [ "map", "keepIf", "mapAndKeepJust", "mapAndFlatten", "findFirst", "findLast", "any", "all", "partition", "sortBy" ] then
+                                    one
+
+                                else
+                                    Nothing
+
+                            { module_ = "Maybe", name = name, arity = 2 } ->
+                                if Array.member name [ "map", "andThen", "keepIf" ] then
+                                    one
+
+                                else
+                                    Nothing
+
+                            -- §WR54
+                            { module_ = "Result", name = name, arity = 2 } ->
+                                if Array.member name [ "map", "andThen" ] then
+                                    one
+
+                                else
+                                    Nothing
+
+                            -- §WR46
+                            { module_ = "Set", name = name, arity = 2 } ->
+                                if Array.member name [ "map", "keepIf", "mapAndKeepJust", "findFirst", "findLast", "any", "all", "partition" ] then
+                                    one
+
+                                else
+                                    Nothing
+
+                            { module_ = "Dict", name = name, arity = 2 } ->
+                                if Array.member name [ "map", "keepIf", "mapAndKeepJust", "findFirst", "findLast", "any", "all", "partition" ] then
+                                    keyAndValue
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| The keys of what the callback at `i` is handed elements of, from the
+call's argument values. -}
+handedKeys : Maybe Handed -> Int -> Array Value -> Array { binder : Int, key : String }
+handedKeys handed i values =
+    when handed is
+        Just h ->
+            if h.callback /= i then
+                []
+
+            else
+                Array.mapAndKeepJust
+                    (\el ->
+                        Array.get el.from values
+                            |> Maybe.map
+                                (\v ->
+                                    if el.keys then
+                                        keysOf v
+
+                                    else
+                                        v
+                                )
+                            |> Maybe.andThen containerKey
+                            |> Maybe.map (\key -> { binder = el.binder, key = key })
+                    )
+                    h.elements
+
+        Nothing ->
+            []
+
+
+{-| A callback as a lambda: itself, or a name applied to as many arguments
+as its type takes (`etaExpand`). -}
+asLambda : Expr -> Maybe Expr
+asLambda arg =
+    when (stripTypes arg).node is
+        ELam _ ->
+            Just (stripTypes arg)
+
+        _ ->
+            etaExpand [] arg
+
+
+{-| What a callback `core` hands elements is walked as: a lambda as it is, and
+a function's name as the lambda that calls it, `\x -> keep x` for `keep`, so
+its call is one the checker sees knowing what it is handed (§WR48). A name
+whose type is not a function's, or any other expression, is Nothing.
+-}
+handedCallback : Context -> Env -> Expr -> Maybe Expr
+handedCallback ctx env arg =
+    let
+        -- the lambda's arguments named as the function names its own, so a
+        -- refutation reads `n = -1`
+        own named =
+            Array.keepIf
+                (\n ->
+                    when n.path is
+                        [ StepArg _ ] ->
+                            True
+
+                        _ ->
+                            False
+                )
+                named
+    in
+    when (stripTypes arg).node is
+        ELam _ ->
+            Just (stripTypes arg)
+
+        EVar name ->
+            when Dict.get name env.locals is
+                Just (VFunction callable) ->
+                    etaExpand (own callable.named) arg
+
+                _ ->
+                    etaExpand [] arg
+
+        EGlobal q ->
+            etaExpand (Dict.get (qualKey q) ctx.globals |> Maybe.map (\sig -> own sig.named) |> Maybe.withDefault []) arg
+
+        EApp { fn, args } ->
+            -- a partial application, `scaled 2`, as `\n -> scaled 2 n`: its
+            -- arguments' names after the function's own, but where one would
+            -- capture a name the given arguments may read
+            let
+                named =
+                    when (stripTypes fn).node is
+                        EGlobal q ->
+                            Dict.get (qualKey q) ctx.globals |> Maybe.map (\sig -> own sig.named) |> Maybe.withDefault []
+
+                        EVar name ->
+                            when Dict.get name env.locals is
+                                Just (VFunction callable) ->
+                                    own callable.named
+
+                                _ ->
+                                    []
+
+                        _ ->
+                            []
+
+                given =
+                    Array.length args
+
+                nameAt j =
+                    let
+                        written =
+                            Array.findFirst (\n -> n.path == [ StepArg (given + j) ]) named
+                                |> Maybe.map (\found -> found.value.binder.name)
+                    in
+                    when written is
+                        Just n ->
+                            if Dict.member n env.locals || Dict.member n env.names then
+                                "$eta" ++ String.fromInt j
+
+                            else
+                                n
+
+                        Nothing ->
+                            "$eta" ++ String.fromInt j
+            in
+            when { head = (stripTypes fn).node, type_ = functionType arg.type_ } is
+                { head = EGlobal _, type_ = Just t } ->
+                    Just (partialLambda nameAt fn args t arg)
+
+                { head = EVar _, type_ = Just t } ->
+                    Just (partialLambda nameAt fn args t arg)
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| `\x -> f a x` for `f a`, its arguments named by `nameAt`. -}
+partialLambda : (Int -> String) -> Expr -> Array Expr -> { args : Array Core.Type, result : Core.Type } -> Expr -> Expr
+partialLambda nameAt fn given t arg =
+    let
+        binders =
+            Array.indexedMap (\j ty -> { name = nameAt j, type_ = ty, span = arg.span }) t.args
+
+        applied =
+            { node = EApp { fn = fn, args = given ++ Array.map (\b -> { node = EVar b.name, type_ = b.type_, span = arg.span }) binders }
+            , type_ = t.result
+            , span = arg.span
+            }
+    in
+    { node = ELam { binders = binders, body = applied }, type_ = arg.type_, span = arg.span }
+
+
+{-| `f` as `\i x -> f i x`, by its type's arity, or Nothing when its type is
+not a function's (D853). An argument is named as the callback names it, so
+that an error reads in the callback's names, when the function passed is a
+name, which a binder cannot capture; otherwise, and when the callback does
+not name it, it is `$eta` and its place.
+-}
+etaExpand : Array Core.Named -> Expr -> Maybe Expr
+etaExpand callbacks arg =
+    when functionType arg.type_ is
+        Just { args, result } ->
+            let
+                isName =
+                    when (stripTypes arg).node is
+                        EGlobal _ ->
+                            True
+
+                        EVar _ ->
+                            True
+
+                        _ ->
+                            False
+
+                written j =
+                    Array.findFirst
+                        (\named ->
+                            when named.path is
+                                [ StepArg k ] ->
+                                    k == j
+
+                                _ ->
+                                    False
+                        )
+                        callbacks
+                        |> Maybe.map (\found -> found.value.binder.name)
+
+                nameAt j =
+                    when { name = written j, node = (stripTypes arg).node } is
+                        { name = Just n, node = EVar v } ->
+                            if isName && n /= v then
+                                n
+
+                            else
+                                "$eta" ++ String.fromInt j
+
+                        { name = Just n } ->
+                            if isName then
+                                n
+
+                            else
+                                "$eta" ++ String.fromInt j
+
+                        _ ->
+                            "$eta" ++ String.fromInt j
+
+                binders =
+                    Array.indexedMap (\j t -> { name = nameAt j, type_ = t, span = arg.span }) args
+
+                given =
+                    Array.map (\b -> { node = EVar b.name, type_ = b.type_, span = arg.span }) binders
+
+                -- a partial application given the rest of its arguments,
+                -- `Maybe.map f m` and not `(Maybe.map f) m`, so a call of
+                -- `core`'s reads as the table has it (§WR56)
+                applied =
+                    when (stripTypes arg).node is
+                        EApp partial ->
+                            { node = EApp { fn = partial.fn, args = partial.args ++ given }
+                            , type_ = result
+                            , span = arg.span
+                            }
+
+                        _ ->
+                            { node = EApp { fn = arg, args = given }
+                            , type_ = result
+                            , span = arg.span
+                            }
+            in
+            Just { node = ELam { binders = binders, body = applied }, type_ = arg.type_, span = arg.span }
+
+        Nothing ->
+            Nothing
+
+
+functionType : Core.Type -> Maybe { args : Array Core.Type, result : Core.Type }
+functionType t =
+    when t is
+        Core.TFun f ->
+            Just f
+
+        Core.TForall { body } ->
+            functionType body
+
+        _ ->
+            Nothing
+
+
+isResult : Array Step -> Bool
+isResult path =
+    when path is
+        [ StepResult ] ->
+            True
+
+        _ ->
+            False
+
+
+hasPredicate : Core.Named -> Bool
+hasPredicate named =
+    isJust named.predicate
+
+
+isFieldStep : Maybe Step -> Bool
+isFieldStep step =
+    when step is
+        Just (StepField _) ->
+            True
+
+        _ ->
+            False

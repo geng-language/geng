@@ -1,0 +1,257 @@
+module Geng.Own.Check.Affine exposing
+    ( ctorStep
+    , holds
+    , isAffine
+    , leaves
+    , subst
+    , varLeaves
+    , zipDict
+    )
+
+{-| Which types are affine: a value of one may be used once. Part of
+`Geng.Own.Check`, split from it whole. -}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Node(..), Pattern(..), Type(..))
+import Geng.Own.Check.Types exposing (Known, mayHold, qkey)
+import Set exposing (Set)
+
+
+isAffine : Known -> Core.Type -> Bool
+isAffine =
+    holds False
+
+
+{-| Whether a type holds an affine type, or with `vars` a type variable too.
+A function holds nothing: a closure's captures are its own question.
+-}
+holds : Bool -> Known -> Core.Type -> Bool
+holds vars known t =
+    mayHold vars known.reach t && holdsSeen vars known.data Set.empty t
+
+
+holdsSeen : Bool -> Dict String Core.DataDecl -> Set String -> Core.Type -> Bool
+holdsSeen vars ds seen t =
+    when t is
+        TCon { name, args } ->
+            let
+                key =
+                    qkey name
+            in
+            when Dict.get key ds is
+                Just d ->
+                    if d.affine then
+                        True
+
+                    else if Set.member key seen then
+                        False
+
+                    else
+                        let
+                            sub =
+                                zipDict d.params args
+                        in
+                        Array.any
+                            (\ctor -> Array.any (\field -> holdsSeen vars ds (Set.set key seen) (subst sub field)) ctor.fields)
+                            d.ctors
+
+                Nothing ->
+                    Array.any (holdsSeen vars ds seen) args
+
+        TRecord { fields } ->
+            Array.any (\f -> holdsSeen vars ds seen f.type_) fields
+
+        TFun _ ->
+            False
+
+        TVar _ ->
+            vars
+
+        TForall { body } ->
+            holdsSeen vars ds seen body
+
+
+zipDict : Array String -> Array Core.Type -> Dict String Core.Type
+zipDict names types =
+    Array.indexedFoldl
+        (\i n acc ->
+            when Array.get i types is
+                Just t ->
+                    Dict.set n t acc
+
+                Nothing ->
+                    acc
+        )
+        Dict.empty
+        names
+
+
+{-| The field paths under a type that hold a type variable; a
+record's row variable is a leaf of its own, `$row`, the fields the record may
+have beyond those it names (D961), so that a read of a named plain field of a
+row-polymorphic record is not a use of the rest. -}
+varLeaves : Known -> Core.Type -> Array (Array String)
+varLeaves ds t =
+    varLeavesSeen ds Set.empty t
+
+
+{-| A custom type's are its constructors' fields', as
+`ctorLeaves` has them for an affine type. -}
+varLeavesSeen : Known -> Set String -> Core.Type -> Array (Array String)
+varLeavesSeen ds seen t =
+    when t is
+        TCon { name, args } ->
+            let
+                key =
+                    qkey name
+            in
+            when { decl = Dict.get key ds.data, on = holds True ds t && not (Set.member key seen) } is
+                { decl = Just d, on = True } ->
+                    let
+                        sub =
+                            zipDict d.params args
+
+                        inner =
+                            Array.mapAndFlatten
+                                (\ctor ->
+                                    Array.indexedMap
+                                        (\i field ->
+                                            Array.map (Array.pushFirst (ctorStep ctor.name i)) (varLeavesSeen ds (Set.set key seen) (subst sub field))
+                                        )
+                                        ctor.fields
+                                        |> Array.flatten
+                                )
+                                d.ctors
+                    in
+                    if Array.isEmpty inner then
+                        [ [] ]
+
+                    else
+                        inner
+
+                _ ->
+                    if holds True ds t then
+                        [ [] ]
+
+                    else
+                        []
+
+        TRecord { fields, row } ->
+            Array.mapAndFlatten (\f -> Array.map (Array.pushFirst f.field) (varLeavesSeen ds seen f.type_)) fields
+                ++ (if row /= Nothing then
+                        [ [ rowLeaf ] ]
+
+                    else
+                        []
+                   )
+
+        _ ->
+            if holds True ds t then
+                [ [] ]
+
+            else
+                []
+
+
+subst : Dict String Core.Type -> Core.Type -> Core.Type
+subst sub t =
+    when t is
+        TVar n ->
+            Dict.get n sub |> Maybe.withDefault t
+
+        TCon { name, args } ->
+            TCon { name = name, args = Array.map (subst sub) args }
+
+        TFun { args, result } ->
+            TFun { args = Array.map (subst sub) args, result = subst sub result }
+
+        TRecord { fields, row } ->
+            TRecord { fields = Array.map (\f -> { f | type_ = subst sub f.type_ }) fields, row = row }
+
+        TForall { vars, constraints, body } ->
+            TForall { vars = vars, constraints = constraints, body = subst (Array.foldl Dict.remove sub vars) body }
+
+
+rowLeaf : String
+rowLeaf =
+    "$row"
+
+
+{-| The field paths under a type that are affine: `[[]]` for an affine value
+that is not a record, none for one that is not affine.
+-}
+leaves : Known -> Core.Type -> Array (Array String)
+leaves ds t =
+    leavesSeen ds Set.empty t
+
+
+leavesSeen : Known -> Set String -> Core.Type -> Array (Array String)
+leavesSeen ds seen t =
+    when t is
+        TRecord { fields } ->
+            Array.mapAndFlatten (\f -> Array.map (Array.pushFirst f.field) (leavesSeen ds seen f.type_)) fields
+
+        TCon { name, args } ->
+            if isAffine ds t then
+                ctorLeaves ds seen name args
+
+            else
+                []
+
+        _ ->
+            if isAffine ds t then
+                [ [] ]
+
+            else
+                []
+
+
+{-| A constructor's `i`th field as a step of a path (D967), `#Ctor@i`: no
+program writes it, and it holds no `.`, which a report joins steps with. -}
+ctorStep : Core.QualName -> Int -> String
+ctorStep name i =
+    "#" ++ name.name ++ "@" ++ String.fromInt i
+
+
+{-| An affine custom type's leaves are (§OW29) its
+constructors' fields', `#Ctor@i` a step, as a record's are its fields', so
+that a pattern binder's path into it names part of it. A type with no
+constructors, or none holding an affine field, is whole, and so is a type
+met again inside itself, so that a recursive type has finitely many.
+-}
+ctorLeaves : Known -> Set String -> Core.QualName -> Array Core.Type -> Array (Array String)
+ctorLeaves ds seen name args =
+    let
+        key =
+            qkey name
+    in
+    when Dict.get key ds.data is
+        Just d ->
+            if Set.member key seen then
+                [ [] ]
+
+            else
+                let
+                    sub =
+                        zipDict d.params args
+
+                    inner =
+                        Array.mapAndFlatten
+                            (\ctor ->
+                                Array.indexedMap
+                                    (\i field ->
+                                        Array.map (Array.pushFirst (ctorStep ctor.name i)) (leavesSeen ds (Set.set key seen) (subst sub field))
+                                    )
+                                    ctor.fields
+                                    |> Array.flatten
+                            )
+                            d.ctors
+                in
+                if Array.isEmpty inner then
+                    [ [] ]
+
+                else
+                    inner
+
+        Nothing ->
+            [ [] ]

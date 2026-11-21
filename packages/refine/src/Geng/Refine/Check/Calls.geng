@@ -1,0 +1,934 @@
+module Geng.Refine.Check.Calls exposing
+    ( answersParam
+    , bigIntByValue
+    , callableOf
+    , constructorCall
+    , foldAsLoop
+    , helperOf
+    , inlineOf
+    , knowAnswer
+    , knowCtorContract
+    , measureCalled
+    , owePower
+    , piped
+    , pureCall
+    , recordEquality
+    , renameShown
+    , stripLambda
+    , substitute
+    , withTagRange
+    )
+
+{-| Calls: a pure call's atom, a power's, and what a call's result is known
+to be. Part of `Geng.Refine.Check`, split from it whole. -}
+
+import BigInt
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Atom exposing (largestWithin)
+import Geng.Refine.Check.Elements exposing (slotThrough)
+import Geng.Refine.Check.Terms exposing (callArgShown, define, elementsFromNamed, freshIntKey, headOf, isCore, isJust, knowHere, mapLin, measureKey, multiply, nameCall, numMethod, operand, powAtom, predicate, pureCallAtom, qualKey, remainder, spanText, stripTypes, unfoldMeasures)
+import Geng.Refine.Check.Types exposing (Callable, Context, CtorContract, Env, Inline, Integral(..), Loop, MeasureDef, Operation(..), State, Value(..), Walked)
+import Geng.Refine.Formula as F exposing (Formula)
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Width as Width exposing (Width)
+import UInt32
+
+
+{-| The binders of a definition's lambda and its body, through the type and
+witness lambdas around it; no binders when it is not a lambda.
+-}
+stripLambda : Expr -> { binders : Array Core.Binder, body : Expr }
+stripLambda e =
+    when e.node is
+        ETyLam { body } ->
+            stripLambda body
+
+        EWitLam { body } ->
+            stripLambda body
+
+        ELam { binders, body } ->
+            { binders = binders, body = body }
+
+        _ ->
+            { binders = [], body = e }
+
+
+{-| A fold of `core`'s as the loop it is (`m4-refine-t1.md` TO27.2,
+Dnene57), so that its step is walked as a loop's body is and the
+accumulator's invariant is inferred from the start and the step, as a
+self-calling function's is (D805). Each turn takes an element nothing is
+known of, or for an indexed fold an index in the array, and may stop:
+
+    let the folded value = xs in
+    let rec foldl's step the accumulator =
+            if whether it goes on then
+                foldl's step (step an element the accumulator)
+            else
+                the accumulator
+    in
+    foldl's step init
+
+An indexed fold goes on while `0 <= the index < Array.length the folded
+value`, for a fresh index each turn: the order the elements come in is not
+the model's, so what is inferred holds in either. A step that is a lambda
+has its parameters bound to the turn's values; any other is called with
+them. The names have spaces, so none is a name of the program's.
+-}
+foldAsLoop : { fn : Expr, witness : Maybe Expr } -> Array Expr -> Expr -> Maybe Expr
+foldAsLoop head args e =
+    when { fn = head.fn.node, args = args } is
+        { fn = EGlobal q, args = [ step, init, over ] } ->
+            let
+                kind =
+                    if q.home.package /= "core" || Basics.not (q.name == "foldl" || q.name == "foldr" || q.name == "indexedFoldl" || q.name == "indexedFoldr") then
+                        Nothing
+
+                    else
+                        when { module_ = q.home.module_, indexed = String.startsWith "indexed" q.name } is
+                            { module_ = "Array", indexed = True } ->
+                                Just { elements = [ "an element" ], indexed = True }
+
+                            { indexed = True } ->
+                                Nothing
+
+                            { module_ = "Array" } ->
+                                Just { elements = [ "an element" ], indexed = False }
+
+                            { module_ = "String" } ->
+                                Just { elements = [ "a character" ], indexed = False }
+
+                            { module_ = "Set" } ->
+                                Just { elements = [ "an element" ], indexed = False }
+
+                            { module_ = "Dict" } ->
+                                Just { elements = [ "a key", "a value" ], indexed = False }
+
+                            _ ->
+                                Nothing
+
+                params =
+                    functionArgs step.type_
+            in
+            when kind is
+                Just k ->
+                    if
+                        Array.length params
+                            /= Array.length k.elements + 1 + (if k.indexed then
+                                                                1
+
+                                                              else
+                                                                0
+                                                             )
+                    then
+                        Nothing
+
+                    else
+                        Just (foldLoop q.name k params step init over e)
+
+                Nothing ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A function type's parameters, through `forall` and a function answering
+a function. -}
+functionArgs : Core.Type -> Array Core.Type
+functionArgs t =
+    when t is
+        Core.TFun { args, result } ->
+            args ++ functionArgs result
+
+        Core.TForall { body } ->
+            functionArgs body
+
+        _ ->
+            []
+
+
+foldLoop : String -> { elements : Array String, indexed : Bool } -> Array Core.Type -> Expr -> Expr -> Expr -> Expr -> Expr
+foldLoop fold kind params step init over e =
+    let
+        at node t =
+            { node = node, type_ = t, span = e.span }
+
+        binder name t =
+            { name = name, type_ = t, span = e.span }
+
+        basics name =
+            { home = { package = "core", module_ = "Basics" }, name = name }
+
+        int =
+            Core.TCon { name = basics "Int", args = [] }
+
+        bool =
+            Core.TCon { name = basics "Bool", args = [] }
+
+        accType =
+            e.type_
+
+        loopName =
+            fold ++ "'s step"
+
+        loopType =
+            Core.TFun { args = [ accType ], result = accType }
+
+        lam =
+            stripLambda step
+
+        -- a lambda's own name for the accumulator, which no name around it
+        -- can have, since Gren has no shadowing
+        accName =
+            if Array.length lam.binders == Array.length params then
+                Array.last lam.binders |> Maybe.map .name |> Maybe.withDefault "the accumulator"
+
+            else
+                "the accumulator"
+
+        acc =
+            at (EVar accName) accType
+
+        -- the turn's values: the index (if any), the elements, the accumulator
+        indexCount =
+            if kind.indexed then
+                1
+
+            else
+                0
+
+        elementTypes =
+            Array.slice indexCount (indexCount + Array.length kind.elements) params
+
+        turn =
+            (if kind.indexed then
+                [ at (EVar "the index") int ]
+
+             else
+                []
+            )
+                ++ Array.map2 (\name t -> at (EVar name) t) kind.elements elementTypes
+                ++ [ acc ]
+
+        stepped =
+            if Array.length lam.binders == Array.length turn then
+                at (ELet { binds = Array.map2 (\b v -> { binder = b, value = v }) lam.binders turn, body = lam.body }) accType
+
+            else
+                when step.node is
+                    EApp inner ->
+                        at (EApp { fn = inner.fn, args = inner.args ++ turn }) accType
+
+                    _ ->
+                        at (EApp { fn = step, args = turn }) accType
+
+        again =
+            at (EApp { fn = at (EVar loopName) loopType, args = [ stepped ] }) accType
+
+        true =
+            Core.PCtor { name = basics "True", tag = UInt32.fromInt 1, args = [] }
+
+        when_ test yes =
+            at (ECase { scrutinee = test, alts = [ { pattern = true, body = yes } ], fallback = Just acc }) accType
+
+        lt a b =
+            at (EApp { fn = at (EGlobal (basics "ltInt")) (Core.TFun { args = [ int, int ], result = bool }), args = [ a, b ] }) bool
+
+        index =
+            at (EVar "the index") int
+
+        length =
+            at (EApp { fn = at (EGlobal { home = { package = "core", module_ = "Array" }, name = "length" }) (Core.TFun { args = [ over.type_ ], result = int }), args = [ at (EVar "the folded value") over.type_ ] }) int
+
+        body =
+            if kind.indexed then
+                at
+                    (ELet
+                        { binds = [ { binder = binder "the index" int, value = at (EVar "an index") int } ]
+                        , body = when_ (lt index length) (when_ (lt (at (ELit (Core.LInt -1)) int) index) again)
+                        }
+                    )
+                    accType
+
+            else
+                when_ (at (EVar "whether it goes on") bool) again
+    in
+    at
+        (ELet
+            { binds = [ { binder = binder "the folded value" over.type_, value = over } ]
+            , body =
+                at
+                    (ELetRec
+                        { binds = [ { binder = binder loopName loopType, value = at (ELam { binders = [ binder accName accType ], body = body }) loopType } ]
+                        , body = at (EApp { fn = at (EVar loopName) loopType, args = [ init ] }) accType
+                        }
+                    )
+                    accType
+            }
+        )
+        accType
+
+
+{-| A constructor given every argument through the lambda Core wraps it in
+where it is a value, `Just <| x` once `piped` has made it `Just x`: the
+constructor written in place, so the checker knows its tag and payload. -}
+constructorCall : Expr -> Array Expr -> Expr -> Maybe Expr
+constructorCall fn args e =
+    let
+        lam =
+            stripLambda fn
+    in
+    when lam.body.node is
+        ECtor ctor ->
+            if
+                Array.length lam.binders == Array.length args
+                    && Array.length ctor.args == Array.length args
+                    && Array.all identity
+                        (Array.map2
+                            (\b a ->
+                                when a.node is
+                                    EVar n ->
+                                        n == b.name
+
+                                    _ ->
+                                        False
+                            )
+                            lam.binders
+                            ctor.args
+                        )
+            then
+                Just { e | node = ECtor { ctor | args = args } }
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| `f <| x` and `x |> f` as the call `f x` they are, so a refined function
+written in a pipeline is a call the checker sees and not a value (D829). -}
+piped : Expr -> Array Expr -> Expr -> Maybe Expr
+piped fn args e =
+    let
+        applied f x =
+            when f.node is
+                EApp inner ->
+                    Just { e | node = EApp { fn = inner.fn, args = Array.pushLast x inner.args } }
+
+                _ ->
+                    Just { e | node = EApp { fn = f, args = [ x ] } }
+    in
+    when { node = fn.node, args = args } is
+        { node = EGlobal q, args = [ first, second ] } ->
+            if isCore "Basics" "apL" q then
+                applied first second
+
+            else if isCore "Basics" "apR" q then
+                applied second first
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A call of a `@measure` with its one argument, unless that measure is
+being unfolded already, which a measure calling another back would be. -}
+measureCalled : Context -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Maybe { key : String, def : MeasureDef, arg : Expr }
+measureCalled ctx head args state =
+    when { fn = head.fn.node, args = args } is
+        { fn = EGlobal q, args = [ arg ] } ->
+            let
+                key =
+                    qualKey q
+            in
+            if Array.member key state.unfolding then
+                Nothing
+
+            else
+                Dict.get key ctx.measureDefs
+                    |> Maybe.map (\def -> { key = key, def = def, arg = arg })
+
+        _ ->
+            Nothing
+
+
+{-| `Basics.eq` or `Basics.notEqual` at a record type: given, as its witness,
+the instance the compiler writes in place for the record, whose `eq`
+compares field by field (`m4-refine-wrap.md` §WR6). Its `eq` is walked as an
+inline function, and `/=` is what it answers negated.
+-}
+recordEquality : Env -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> Maybe { inline : Inline, same : Bool }
+recordEquality env head args =
+    when { fn = head.fn.node, witness = head.witness } is
+        { fn = EGlobal q, witness = Just w } ->
+            if Array.length args == 2 && (isCore "Basics" "eq" q || isCore "Basics" "notEqual" q) then
+                inlineOf env { fn = { w | node = EAccess { base = w, field = "eq" } }, witness = Nothing } args
+                    |> Maybe.map (\inline -> { inline = inline, same = isCore "Basics" "eq" q })
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A `BigInt`'s bits by a count a value names (`m4-refine-wrap.md` §WR38,
+Dgmk32), each through `2 ^ k`, the atom code's `pow` is: `shiftLeftBy k x`
+is `x * 2^k` and `shiftRightBy k x` is `divFloor (2^k) x` where `k` is at
+least 0, and `maskTo k x` is `modBy (2^k) x` where `k` is at least 1 and 0
+below it. A negative count, which shifts the other way, is left a value of
+its own. `Nothing` at a fixed width, where the bit-blaster reads a shift by
+a value, and by a constant, which `Bits.read` reads.
+-}
+bigIntByValue : Expr -> Width -> String -> Array Lin -> State -> Maybe Walked
+bigIntByValue e width name ints state =
+    let
+        zero =
+            Lin.fromInt 0
+
+        one =
+            Lin.fromInt 1
+
+        made k meaning =
+            let
+                p =
+                    powAtom width (Lin.fromInt 2) k
+
+                fresh =
+                    freshIntKey e.type_ ("the " ++ name ++ " at " ++ spanText e.span) (nameCall p state)
+
+                v =
+                    Lin.variable fresh.key
+            in
+            meaning (Lin.variable p.key) v
+                |> Maybe.map
+                    (\f ->
+                        { value = VInt v
+                        , state = define fresh.key f ("from `BigInt." ++ name ++ "` on line " ++ String.fromInt (UInt32.toInt e.span.startRow)) fresh.state
+                        }
+                    )
+    in
+    if width.fixed /= Nothing then
+        Nothing
+
+    else
+        when ints is
+            [ k, x ] ->
+                if Lin.isConstant k then
+                    Nothing
+
+                else
+                    when name is
+                        "shiftLeftBy" ->
+                            made k (\p v -> multiply x p |> Maybe.map (\product -> F.any [ F.lt k zero, F.eq v product ]))
+
+                        "shiftRightBy" ->
+                            made k (\p v -> Just (F.any [ F.lt k zero, F.eq v (remainder width IDivFloor p x) ]))
+
+                        "maskTo" ->
+                            made k
+                                (\p v ->
+                                    Just
+                                        (F.any
+                                            [ F.all [ F.lt k one, F.eq v zero ]
+                                            , F.all [ F.ge k one, F.eq v (remainder width IModBy p x) ]
+                                            ]
+                                        )
+                                )
+
+                        _ ->
+                            Nothing
+
+            _ ->
+                Nothing
+
+
+{-| The `let`'s function a call walks at the call (TO27.1), given all its
+arguments; or a function written in place as a field of a record written in
+place, `(record { eq = \l r -> ... }).eq a b`, which is how `==` on records
+reaches Core: the instance the compiler builds for a record type compares
+field by field, so walking it reads `==` on records as its fields' `&&`
+(`m4-refine-wrap.md` §WR6). -}
+inlineOf : Env -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> Maybe Inline
+inlineOf env head args =
+    when head.fn.node is
+        EVar name ->
+            when Dict.get name env.locals is
+                Just (VInline inl) ->
+                    if Array.length inl.binders == Array.length args && Basics.not (isJust head.witness) then
+                        Just inl
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        EAccess { base, field } ->
+            when (stripTypes base).node is
+                ERecord { fields } ->
+                    when Array.findFirst (\f -> f.field == field) fields |> Maybe.map (\found -> (stripTypes found.value.value).node) is
+                        Just (ELam lam) ->
+                            if Array.length lam.binders == Array.length args && Basics.not (isJust head.witness) then
+                                Just { binders = lam.binders, body = lam.body, locals = env.locals, definition = env.definition }
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A top-level helper of this module a call walks at the call (§WR8), given
+all its arguments. -}
+helperOf : Context -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> Maybe Inline
+helperOf ctx head args =
+    when { fn = head.fn.node, witness = head.witness } is
+        { fn = EGlobal q, witness = Nothing } ->
+            Dict.get (qualKey q) ctx.helpers
+                |> Maybe.andThen
+                    (\inl ->
+                        if Array.length inl.binders == Array.length args then
+                            Just inl
+
+                        else
+                            Nothing
+                    )
+
+        _ ->
+            Nothing
+
+
+{-| Code's `b ^ e` at a fixed width, `b` a constant of at least 2 and `e` not
+a constant, owes that `e` is at most the largest exponent whose value the
+type holds, as a `*` owes its range (`m4-refine-wrap.md` §WR45): its atom is
+kept with the sums, owed when a goal's problem reaches it. A negative `e`
+gives 0, the integer part of a fraction, and owes nothing more. Any other
+`pow` owes nothing: a base a value names is not linear, and `BigInt` does
+not wrap.
+-}
+owePower : Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Value -> State -> State
+owePower env e head values state =
+    when { num = numMethod head, values = values } is
+        { num = Just { method = "pow", width }, values = [ VInt b, VInt x ] } ->
+            when { fixed = width.fixed, key = pureCallAtom head values e.type_ |> Maybe.map .key } is
+                { fixed = Just fixed, key = Just key } ->
+                    if Lin.isConstant b && BigInt.compare b.const (BigInt.fromInt 2) /= LT && Basics.not (Lin.isConstant x) && Basics.not (Dict.member key state.sums) then
+                        let
+                            power =
+                                { index = state.fresh
+                                , width = width
+                                , exact = Nothing
+                                , kind = "the power"
+                                , text = operand state b ++ " ^ " ++ operand state x
+                                , facts = env.facts
+                                , known = Array.length state.known
+                                , scope = env.scope
+                                , definition = env.definition
+                                , span = e.span
+                                , parts = Nothing
+                                , use = Nothing
+                                , power = Just { base = b.const, exponent = x, top = largestWithin b.const fixed.hi }
+                                }
+                        in
+                        { state | fresh = state.fresh + 1, sums = Dict.set key power state.sums }
+
+                    else
+                        state
+
+                _ ->
+                    state
+
+        _ ->
+            state
+
+
+{-| A call of a top-level function the checker does not walk, answering an
+`Int` or a `Bool`, with arguments it can name (`Int`s, and values it knows by
+a key): one atom for the function and its arguments' values (`callKey`), so
+two calls with equal arguments are one value, as purity makes them
+(`m4-refine-wrap.md` §WR7). Calls whose arguments are equal only by what is
+known are tied by `callLemmas`. `Nothing` for any other call, which is a
+fresh value as before.
+-}
+pureCall : { fn : Expr, witness : Maybe Expr } -> Array Value -> Core.Type -> State -> Maybe Walked
+pureCall head values type_ state =
+    if String.contains "$" (String.join " " (Array.map (callArgShown state) values)) then
+        -- an argument only the compiler named (`$eta0`, a function passed as
+        -- a callback) would show a reader nothing: such a call keeps a fresh
+        -- value, shown by where it is
+        Nothing
+
+    else
+        pureCallAtom head values type_
+            |> Maybe.map (\made -> { value = made.value, state = nameCall made state })
+
+
+{-| A comparison with a constructor with no fields given its type's tags
+(TO26), from the constructor written in place. -}
+withTagRange : Context -> Array Expr -> Operation -> Operation
+withTagRange ctx args op =
+    when op is
+        OEqCustom o ->
+            let
+                bareName a =
+                    when (stripTypes a).node is
+                        ECtor { name, args = [] } ->
+                            Just name
+
+                        _ ->
+                            Nothing
+            in
+            OEqCustom { o | range = Array.mapAndKeepJust bareName args |> Array.first |> Maybe.andThen (\name -> Dict.get (qualKey name) ctx.ctorTags) }
+
+        _ ->
+            op
+
+
+callableOf : Context -> Env -> Expr -> Maybe Callable
+callableOf ctx env fn =
+    when fn.node is
+        EGlobal q0 ->
+            let
+                -- `a ++ b` is an instance's `append`, which may carry no
+                -- refinement (a method's signature is the class's); its
+                -- module's own `append`, `Array.append`, says the length.
+                q =
+                    if String.startsWith "$i$Appendable$" q0.name && String.endsWith "$append" q0.name && Dict.member (qualKey { q0 | name = "append" }) ctx.globals then
+                        { q0 | name = "append" }
+
+                    else
+                        q0
+
+                top =
+                    Dict.get (qualKey q) ctx.tops
+            in
+            when { sig = Dict.get (qualKey q) ctx.globals, top = top } is
+                { sig = Nothing, top = Nothing } ->
+                    Nothing
+
+                { sig = sig, top = t } ->
+                    Just
+                        { name = q.name
+                        , named = sig |> Maybe.map .named |> Maybe.withDefault []
+                        , scope = Dict.empty
+                        , key = t |> Maybe.map .key |> Maybe.withDefault ""
+                        , loop = t |> Maybe.andThen .loop
+                        }
+
+        EVar name ->
+            when Dict.get name env.locals is
+                Just (VFunction callable) ->
+                    Just callable
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A loop whose every way out answers one of its parameters unchanged
+(`m4-refine-t1.md` TO27.2): its result is that parameter's value at its last
+call, so what its invariant says of that parameter alone, with the values
+the loop reads from around it, holds of the result. A fold is such a loop,
+answering its accumulator. -}
+knowAnswer : Env -> String -> Loop -> Value -> State -> State
+knowAnswer env name l result state =
+    when l.answers is
+        Just i ->
+            let
+                others =
+                    l.params
+                        |> Array.indexedMap (\j v -> { j = j, v = v })
+                        |> Array.keepIf (\p -> p.j /= i)
+                        |> Array.mapAndFlatten (\p -> valueAtoms state p.v)
+                        |> Array.foldl (\a acc -> Dict.set a {} acc) Dict.empty
+
+                args =
+                    Array.indexedMap
+                        (\j v ->
+                            if j == i then
+                                result
+
+                            else
+                                v
+                        )
+                        l.params
+            in
+            Array.foldl
+                (\c acc ->
+                    if Array.any (\a -> Dict.member a others) (F.atoms c.formula) then
+                        acc
+
+                    else
+                        when substitute l.params args c.formula is
+                            Just f ->
+                                knowHere env f ("from the invariant of `" ++ name ++ "`, whose result is its parameter") acc
+
+                            Nothing ->
+                                acc
+                )
+                state
+                l.invariant
+
+        Nothing ->
+            state
+
+
+{-| The atoms a value's facts are about: an `Int`'s, or a container's
+measure. -}
+valueAtoms : State -> Value -> Array String
+valueAtoms state v =
+    when v is
+        VInt l ->
+            Lin.variables l
+
+        VContainer k ->
+            when Dict.get k state.measures is
+                Just m ->
+                    [ measureKey m k ]
+
+                Nothing ->
+                    []
+
+        _ ->
+            []
+
+
+{-| The parameter a loop answers unchanged at every way out of its body, by
+its place; `Nothing` when one way out answers anything else. A call of the
+loop itself in a tail answers what that call answers, so it is no way out. -}
+answersParam : Core.Bind -> Maybe Int
+answersParam bind =
+    let
+        lam =
+            stripLambda bind.value
+
+        exits e =
+            when e.node is
+                EVar n ->
+                    Just [ n ]
+
+                EApp { fn } ->
+                    when (headOf fn).fn.node is
+                        EVar n ->
+                            if n == bind.binder.name then
+                                Just []
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+
+                ELet { body } ->
+                    exits body
+
+                ECase { alts, fallback } ->
+                    Array.map .body alts
+                        ++ (when fallback is
+                                Just f ->
+                                    [ f ]
+
+                                Nothing ->
+                                    []
+                           )
+                        |> Array.foldl
+                            (\branch acc ->
+                                when { acc = acc, here = exits branch } is
+                                    { acc = Just names, here = Just more } ->
+                                        Just (names ++ more)
+
+                                    _ ->
+                                        Nothing
+                            )
+                            (Just [])
+
+                ETyLam { body } ->
+                    exits body
+
+                EWitLam { body } ->
+                    exits body
+
+                _ ->
+                    Nothing
+    in
+    when exits lam.body is
+        Just names ->
+            when Array.first names is
+                Just first ->
+                    if Array.all (\n -> n == first) names then
+                        Array.findIndex (\b -> b.name == first) lam.binders
+                            |> (\at ->
+                                    if at < 0 then
+                                        Nothing
+
+                                    else
+                                        Just at
+                               )
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| Every atom shown as `from`, or as one of its fields, shown as `to`. -}
+renameShown : String -> String -> State -> State
+renameShown from to state =
+    { state
+        | display =
+            Dict.map
+                (\_ shown ->
+                    if shown == from then
+                        to
+
+                    else if String.startsWith (from ++ ".") shown then
+                        to ++ String.dropFirst (String.count from) shown
+
+                    else
+                        shown
+                )
+                state.display
+    }
+
+
+{-| What a constructor's contract says about the argument a match bound
+(`m4-refine-t1.md` TO13). -}
+knowContract : Env -> String -> Core.Named -> Value -> State -> State
+knowContract env ctor named value state =
+    when named.predicate is
+        Just p ->
+            let
+                unfolded =
+                    unfoldMeasures state (Dict.singleton named.binder.name value) p
+            in
+            when predicate unfolded.names unfolded.expr is
+                Just f ->
+                    knowHere env f ("from the refinement of `" ++ ctor ++ "`'s argument") unfolded.state
+
+                Nothing ->
+                    state
+
+        Nothing ->
+            state
+
+
+{-| What a constructor's contract says of its argument: its refinement, and
+each element its record's fields name (§WR62). -}
+knowCtorContract : Env -> String -> CtorContract -> Value -> State -> State
+knowCtorContract env ctor contract value state =
+    let
+        whole =
+            when contract.refinement is
+                Just named ->
+                    knowContract env ctor named value state
+
+                Nothing ->
+                    state
+    in
+    Array.foldl
+        (\named acc -> elementsFromNamed ("from the refinement of `" ++ ctor ++ "`'s argument") Dict.empty named (slotThrough (Just contract.argType) named value) acc)
+        whole
+        contract.elements
+
+
+{-| `f`, a fact about a loop's parameters, about the arguments of one call:
+each parameter's atom, and each measure of a container parameter, replaced
+by the argument's, all at once. `Nothing` when an argument is not a value of
+the parameter's kind.
+-}
+substitute : Array Value -> Array Value -> Formula -> Maybe Formula
+substitute params args f =
+    let
+        atoms =
+            F.atoms f
+
+        pairs =
+            Array.map2 (\p a -> { p = p, a = a }) params args
+                |> Array.indexedMap (\i pair -> { i = i, p = pair.p, a = pair.a })
+
+        step pair acc =
+            when acc is
+                Nothing ->
+                    Nothing
+
+                Just plan ->
+                    when { p = pair.p, a = pair.a } is
+                        { p = VInt pl, a = VInt al } ->
+                            when Lin.variables pl is
+                                [ atom ] ->
+                                    Just (Array.pushLast { from = atom, temp = "#" ++ String.fromInt pair.i, to = al } plan)
+
+                                _ ->
+                                    Nothing
+
+                        { p = VContainer pk, a = VContainer ak } ->
+                            atoms
+                                |> Array.keepIf (\atom -> String.endsWith (" " ++ pk) atom)
+                                |> Array.map
+                                    (\atom ->
+                                        let
+                                            m =
+                                                String.dropLast (String.count pk + 1) atom
+                                        in
+                                        { from = atom, temp = "#" ++ String.fromInt pair.i ++ " " ++ m, to = Lin.variable (measureKey m ak) }
+                                    )
+                                |> (\more -> Just (plan ++ more))
+
+                        { p = p } ->
+                            if Array.any (\atom -> mentionsValue p atom) atoms then
+                                Nothing
+
+                            else
+                                Just plan
+
+        planned =
+            Array.foldl step (Just []) pairs
+    in
+    planned
+        |> Maybe.map
+            (\plan ->
+                f
+                    |> mapLin (\l -> Array.foldl (\r acc -> Lin.substitute r.from (Lin.variable r.temp) acc) l plan)
+                    |> mapLin (\l -> Array.foldl (\r acc -> Lin.substitute r.temp r.to acc) l plan)
+            )
+
+
+mentionsValue : Value -> String -> Bool
+mentionsValue value atom =
+    when value is
+        VInt l ->
+            Array.member atom (Lin.variables l)
+
+        VContainer k ->
+            String.endsWith (" " ++ k) atom
+
+        VRecord r ->
+            String.startsWith (r.key ++ ".") atom
+                || String.contains (" " ++ r.key ++ ".") atom
+                || Array.any (\v -> mentionsValue v atom) (Dict.values r.known)
+
+        VCustom c ->
+            String.startsWith (c.key ++ ".") atom
+                || String.contains (" " ++ c.key ++ ".") atom
+                || Array.member atom (Lin.variables c.tag)
+                || Array.any (\v -> mentionsValue v atom) (Dict.values c.known)
+
+        _ ->
+            False

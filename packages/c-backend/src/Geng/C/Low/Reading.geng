@@ -1,0 +1,245 @@
+module Geng.C.Low.Reading exposing
+    ( cannots
+    , children
+    , shapeOfExpr
+    )
+
+{-| Reading a program's result back: what the entry hands the host and how a
+value of each shape is read. Part of the lowering to `Geng.C.Low`, split
+from it whole. -}
+
+import Geng.C.Low exposing (Cannot, Crash(..), Entry(..), Expr(..), Program, Shape(..))
+
+
+-- READING THE RESULT
+
+
+{-| A lowered expression's shape. -}
+shapeOfExpr : Expr -> Shape
+shapeOfExpr expr =
+    when expr is
+        XAt a ->
+            shapeOfExpr a.body
+
+        XLit l ->
+            l.shape
+
+        XVar v ->
+            v.shape
+
+        XCapture v ->
+            v.shape
+
+        XLet l ->
+            shapeOfExpr l.body
+
+        XLetRec l ->
+            shapeOfExpr l.body
+
+        XSwitch s ->
+            s.shape
+
+        XStrCases s ->
+            s.shape
+
+        XCallTop c ->
+            c.shape
+
+        XCallExtern c ->
+            c.shape
+
+        XSlot _ ->
+            S
+
+        XUnslot u ->
+            u.shape
+
+        XPrim p ->
+            p.shape
+
+        XDict d ->
+            d.shape
+
+        XApply a ->
+            a.shape
+
+        XCaf c ->
+            c.shape
+
+        XClosure _ ->
+            P
+
+        XTopClosure _ ->
+            P
+
+        XPap _ ->
+            P
+
+        XRecord _ ->
+            P
+
+        XUpdate _ ->
+            P
+
+        XField f ->
+            f.shape
+
+        XData _ ->
+            P
+
+        XStaticData _ ->
+            P
+
+        XTag _ ->
+            I4
+
+        XPayload p ->
+            p.shape
+
+        XArray _ ->
+            P
+
+        XArrayLength _ ->
+            I4
+
+        XAdapter _ ->
+            P
+
+        XArrayItem a ->
+            a.shape
+
+        XJoin j ->
+            j.shape
+
+        XJump j ->
+            j.shape
+
+        XBounce b ->
+            b.shape
+
+        XCrash c ->
+            c.shape
+
+        XCannot c ->
+            c.shape
+
+
+{-| Everything a program holds that `Low` could not lower, by the C function
+it is in.
+-}
+cannots : Program -> Array Cannot
+cannots program =
+    Array.mapAndFlatten (\f -> Array.map (\why -> { name = f.name, why = why }) (cannotsIn f.body)) program.funs
+        ++ Array.mapAndFlatten (\c -> Array.map (\why -> { name = c.name, why = why }) (cannotsIn c.body)) program.cafs
+        ++ (when program.entry is
+                EntryNone why ->
+                    [ { name = "main", why = why } ]
+
+                _ ->
+                    []
+           )
+
+
+cannotsIn : Expr -> Array String
+cannotsIn expr =
+    when expr is
+        XCannot c ->
+            [ c.why ]
+
+        _ ->
+            Array.mapAndFlatten cannotsIn (children expr)
+
+
+{-| An expression's immediate subexpressions, a lifted lambda's body among
+them. -}
+children : Expr -> Array Expr
+children expr =
+    when expr is
+        XAt a ->
+            [ a.body ]
+
+        XLet l ->
+            [ l.value, l.body ]
+
+        XLetRec l ->
+            Array.pushLast l.body (Array.mapAndFlatten (\c -> Array.pushFirst c.fun.body c.captures) l.closures)
+
+        XSwitch s ->
+            Array.pushFirst s.on (Array.pushLast s.default (Array.map .body s.arms))
+
+        XStrCases s ->
+            Array.pushFirst s.on (Array.pushLast s.default (Array.map .body s.arms))
+
+        XCallTop c ->
+            c.args
+
+        XCallExtern c ->
+            c.args
+
+        XSlot l ->
+            [ l.value ]
+
+        XUnslot u ->
+            [ u.slot ]
+
+        XPrim p ->
+            p.args
+
+        XDict d ->
+            d.args
+
+        XApply a ->
+            Array.pushFirst a.fn a.args
+
+        XClosure c ->
+            Array.pushFirst c.fun.body c.captures
+
+        XPap p ->
+            p.args
+
+        XRecord r ->
+            r.fields
+
+        XUpdate u ->
+            Array.pushFirst u.base (Array.map .value u.fields)
+
+        XField f ->
+            [ f.base ]
+
+        XData d ->
+            d.args
+
+        XTag t ->
+            [ t.on ]
+
+        XPayload p ->
+            [ p.on ]
+
+        XArray a ->
+            a.items
+
+        XArrayLength a ->
+            [ a.on ]
+
+        XArrayItem a ->
+            [ a.on ]
+
+        XJoin j ->
+            Array.pushLast j.rest (Array.map .body j.joins)
+
+        XJump j ->
+            j.args
+
+        XBounce b ->
+            b.args
+
+        XCrash c ->
+            when c.crash is
+                Todo t ->
+                    [ t.message ]
+
+                Because _ ->
+                    []
+
+        _ ->
+            []

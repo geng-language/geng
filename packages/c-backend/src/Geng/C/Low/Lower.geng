@@ -1,0 +1,1031 @@
+module Geng.C.Low.Lower exposing
+    ( lower
+    )
+
+{-| Lowering a program's Core to `Geng.C.Low`: each definition, lambda, let,
+join and case, which lower one another. -}
+
+import Dict exposing (Dict)
+import Geng.C.Low exposing (ArmOf(..), Binding, Crash(..), Ctx, Entry(..), Expr(..), Fun, Global(..), Lit(..), Program, Shape(..), labelKey)
+import Geng.C.Low.Calls exposing (construct, ctorFieldTypes, ctorReads, dictNode, fieldOf, global, inlineRead, irrefutable)
+import Geng.C.Low.Libraries exposing (elementShape, hostFnMaker, libraryOf, literal, primSuffix, rootType, rooted, sourceName, tags, taskExtras, variable)
+import Geng.C.Low.Names exposing (at, bindLocal, ctorAt, extend, funParts, globalName, localName, pathRoot, provided, recordLayout, shapeOf, spellPath, step, tables, tag, tagged)
+import Geng.C.Low.Size exposing (nonTailOf, shallow, shallowFun, splitFuns)
+import Geng.C.Low.Trampoline exposing (bounce, freeVars, trampolines)
+import Geng.Core as Core
+import Geng.Core.Link as Link
+import Geng.Core.Prim as Prim
+import Set exposing (Set)
+import UInt32
+
+
+{-| A linked program, lowered from its first root.
+
+A root that is a `main` is run by the runtime; a root that is a value is
+printed, which is what the spike's programs are. A library (`how.library`,
+`runtime = "host"`) has every root lowered as any binding is and no `main()`,
+and each root that is a function a wrapper beside it ([`Library`](#Library)).
+-}
+lower : { library : Bool } -> Link.Program -> Program
+lower how linked =
+    let
+        made =
+            if how.library then
+                libraryOf (tables linked) linked
+
+            else
+                { library = { exports = [], types = [], enums = [], clashes = [] }, bindings = [] }
+
+        library =
+            made.library
+
+        program =
+            { linked | bindings = linked.bindings ++ made.bindings }
+
+        t =
+            tables program
+
+        top b =
+            let
+                c =
+                    globalName b.name
+
+                ctx =
+                    { tables = t
+                    , top = c
+                    , path = pathRoot
+                    , locals = Dict.empty
+                    , joins = Dict.empty
+                    , home = b.name.home
+                    , file = sourceName b.name.home
+                    , row = UInt32.toInt b.bind.binder.span.startRow
+                    }
+            in
+            when funParts b.bind.value is
+                Just lam ->
+                    let
+                        params =
+                            Array.indexedMap (\i x -> { name = localName x.name (step i (tag 'P' pathRoot)), shape = shapeOf t x.type_ }) lam.binders
+
+                        inner =
+                            Array.foldl
+                                (\pair acc -> bindLocal pair.binder.name { c = pair.param.name, shape = pair.param.shape, captured = False, inline = Nothing } acc)
+                                ctx
+                                (Array.map2 (\x p -> { binder = x, param = p }) lam.binders params)
+                    in
+                    { fun =
+                        Just
+                            { name = c
+                            , captures = []
+                            , params = params
+                            , result = shapeOf t lam.body.type_
+                            , body = rooted inner (lowerExpr inner lam.body)
+                            }
+                    , caf = Nothing
+                    }
+
+                Nothing ->
+                    { fun = Nothing
+                    , caf = Just { name = c, shape = shapeOf t b.bind.binder.type_, body = lowerExpr ctx b.bind.value }
+                    }
+
+        lowered =
+            Array.map top program.bindings
+
+        funs =
+            Array.mapAndKeepJust .fun lowered
+
+        groups =
+            trampolines t program funs
+
+        root =
+            Array.first program.roots
+
+        entry =
+            if how.library then
+                EntryLibrary library
+
+            else
+                programEntry
+
+        programEntry =
+            when root is
+                Nothing ->
+                    EntryNone "a program with no root"
+
+                Just q ->
+                    if Array.any (\m -> m.home.package == q.home.package && m.home.module_ == q.home.module_) program.mains && q.name == "main" then
+                        EntryMain (globalName q)
+
+                    else
+                        when Dict.get (Link.key q) t.globals is
+                            Just (GCaf caf) ->
+                                when rootType program q is
+                                    Just "Int" ->
+                                        EntryInt caf.c
+
+                                    Just "Float" ->
+                                        EntryFloat caf.c
+
+                                    Just "String" ->
+                                        EntryString caf.c
+
+                                    _ ->
+                                        EntryNone ("the root " ++ Link.key q ++ " is not an Int, a Float or a String")
+
+                            _ ->
+                                EntryNone ("the root " ++ Link.key q ++ " is not a value")
+
+        -- A CAF is not a function, but the lambdas it lifts are, and are cut
+        -- as any is (D784).
+        cafs =
+            Array.mapAndKeepJust .caf lowered
+                |> Array.map
+                    (\c ->
+                        let
+                            r =
+                                nonTailOf c.name pathRoot c.body
+                        in
+                        { caf = { c | body = r.expr }, helpers = r.helpers }
+                    )
+    in
+    { funs =
+        bounce groups funs
+            ++ (if how.library then
+                    Array.map hostFnMaker (Array.mapAndKeepJust .hostFn library.types)
+
+                else
+                    []
+               )
+            |> splitFuns groups
+            |> (\split -> split ++ Array.mapAndFlatten .helpers cafs)
+            |> Array.map shallowFun
+    , cafs = Array.map (\c -> c.caf) cafs |> Array.map (\c -> { c | body = (shallow pathRoot c.body).expr })
+    , groups = groups
+    , entry = entry
+    , defines = tags program.declared
+    }
+
+
+{-| A node, wrapped in an `XAt` naming its Geng file and row where those are
+not its parent's, which the printer writes as `#line` (D511, §NA30).
+
+A node from a file other than its binding's own is `core`'s or a package's
+code copied in, and it stands where its parent does: `Core.Pass.Inline` gives
+the root of such a copy the call's span (D514), and the nodes under it keep
+the rows they were written at, which a person stepping through `Main` has no
+use for.
+-}
+lowerExpr : Ctx -> Core.Expr -> Expr
+lowerExpr ctx expr =
+    let
+        row =
+            UInt32.toInt expr.span.startRow
+
+        file =
+            Dict.get (Link.homeKey ctx.home) ctx.tables.files
+                |> Maybe.andThen (\table -> Array.findFirst (\entry -> entry.id == expr.span.file) table)
+                |> Maybe.map (\found -> sourceName found.value.name)
+                |> Maybe.withDefault (sourceName ctx.home)
+    in
+    if row == 0 || (row == ctx.row && file == ctx.file) || file /= sourceName ctx.home then
+        lowerNode ctx expr
+
+    else
+        XAt { file = file, row = row, body = lowerNode { ctx | file = file, row = row } expr }
+
+
+lowerNode : Ctx -> Core.Expr -> Expr
+lowerNode ctx expr =
+    let
+        shape =
+            shapeOf ctx.tables expr.type_
+    in
+    when expr.node is
+        Core.EVar name ->
+            variable ctx name shape
+
+        Core.ELit lit ->
+            XLit { lit = literal lit, shape = shape }
+
+        Core.EGlobal q ->
+            global ctx q expr.type_ [] shape
+
+        Core.ELam lam ->
+            lambda ctx lam.binders lam.body
+
+        Core.EApp app ->
+            when app.fn.node is
+                Core.EGlobal q ->
+                    global ctx q app.fn.type_ (Array.indexedMap (\i a -> lowerExpr (at i ctx) a) app.args |> Array.map2 (\a x -> { expr = x, shape = shapeOf ctx.tables a.type_ }) app.args) shape
+
+                Core.EWitApp w ->
+                    witnessApplied ctx w.fn (w.args ++ app.args) shape
+
+                _ ->
+                    XApply
+                        { id = spellPath ctx.path
+                        , fn = lowerExpr (at 0 ctx) app.fn
+                        , args = Array.indexedMap (\i a -> lowerExpr (at (i + 1) ctx) a) app.args
+                        , argShapes = Array.map (\a -> shapeOf ctx.tables a.type_) app.args
+                        , shape = shape
+                        }
+
+        Core.ELet let_ ->
+            lowerLet ctx 0 let_.binds let_.body
+
+        Core.ELetRec rec ->
+            letRec ctx rec.binds rec.body
+
+        Core.ECase c ->
+            lowerCase ctx c.scrutinee c.alts c.fallback shape
+
+        Core.ECtor c ->
+            when Dict.get (Link.key c.name) ctx.tables.ctors is
+                Just info ->
+                    construct ctx info expr.type_ (Array.indexedMap (\i a -> lowerExpr (at i ctx) a) c.args) shape
+
+                Nothing ->
+                    XCannot { why = "the constructor " ++ Link.key c.name ++ " has no declaration", shape = shape }
+
+        Core.ERecord r ->
+            when recordLayout ctx.tables expr.type_ is
+                Just layout ->
+                    if Array.length layout == 0 then
+                        XLit { lit = LUnit, shape = U }
+
+                    else
+                        let
+                            -- By name, not searched for at each field (D781).
+                            given =
+                                Array.foldl (\v acc -> Dict.set v.field v.value acc) Dict.empty r.fields
+                        in
+                        XRecord
+                            { layout = layout
+                            , fields =
+                                Array.indexedMap
+                                    (\i f ->
+                                        when Dict.get f.field given is
+                                            Just value ->
+                                                lowerExpr (at i ctx) value
+
+                                            Nothing ->
+                                                XCannot { why = "a record with no value for ." ++ f.field, shape = f.shape }
+                                    )
+                                    layout
+                            }
+
+                Nothing ->
+                    XCannot { why = "a record literal whose type is not a record", shape = shape }
+
+        Core.EUpdate u ->
+            when recordLayout ctx.tables expr.type_ is
+                Just layout ->
+                    let
+                        base =
+                            lowerExpr (at 0 ctx) u.base
+
+                        fields =
+                            Array.indexedMap (\i f -> { field = f.field, value = lowerExpr (at (i + 1) ctx) f.value }) u.fields
+                    in
+                    when inlineRead base is
+                        -- A flat constructor's record, updated: the record
+                        -- built with the new fields in place of those
+                        -- payloads, rather than built and then copied (D522).
+                        Just _ ->
+                            let
+                                updated =
+                                    Array.foldl (\n acc -> Dict.set n.field n.value acc) Dict.empty fields
+                            in
+                            XRecord
+                                { layout = layout
+                                , fields =
+                                    Array.map
+                                        (\f ->
+                                            when Dict.get f.field updated is
+                                                Just value ->
+                                                    value
+
+                                                Nothing ->
+                                                    fieldOf base layout f.field f.shape
+                                        )
+                                        layout
+                                }
+
+                        Nothing ->
+                            XUpdate
+                                { id = spellPath ctx.path
+                                , layout = layout
+                                , base = base
+                                , fields = fields
+                                , inPlace = u.inPlace
+                                }
+
+                Nothing ->
+                    XCannot { why = "a record update whose type is not a record", shape = shape }
+
+        Core.EAccess a ->
+            when recordLayout ctx.tables a.base.type_ is
+                Just layout ->
+                    fieldOf (lowerExpr (at 0 ctx) a.base) layout a.field shape
+
+                Nothing ->
+                    XCannot { why = "a field ." ++ a.field ++ " read from something that is not a record", shape = shape }
+
+        Core.EArray a ->
+            XArray
+                { id = spellPath ctx.path
+                , shape = elementShape ctx.tables expr.type_
+                , items = Array.indexedMap (\i x -> lowerExpr (at i ctx) x) a.items
+                }
+
+        Core.EPrim p ->
+            when Prim.name p.op is
+                Just "dict_owner" ->
+                    XPrim { id = spellPath ctx.path, name = "dict_owner", args = [], argShapes = [], shape = shape }
+
+                Just "dict_node" ->
+                    dictPrim ctx "node" p.args expr.type_ shape
+
+                Just "dict_edit" ->
+                    dictPrim ctx "edit" p.args expr.type_ shape
+
+                Just "dict_edit_value" ->
+                    dictPrim ctx "edit_value" p.args expr.type_ shape
+
+                Just name ->
+                    let
+                        argShapes =
+                            Array.map (\x -> shapeOf ctx.tables x.type_) p.args
+
+                        extra =
+                            taskExtras ctx.tables name (Array.map .type_ p.args) expr.type_
+                    in
+                    XPrim
+                        { id = spellPath ctx.path
+                        , name = name ++ primSuffix name argShapes shape ++ extra.suffix
+                        , args = Array.indexedMap (\i x -> lowerExpr (at i ctx) x) p.args ++ extra.adapters
+                        , argShapes = argShapes ++ Array.map (\_ -> P) extra.adapters
+                        , shape = shape
+                        }
+
+                Nothing ->
+                    XCannot { why = "a primitive code past the table", shape = shape }
+
+        Core.EJoin j ->
+            join ctx j.binds j.body shape
+
+        Core.EJump j ->
+            when Dict.get j.join ctx.joins is
+                Just target ->
+                    XJump
+                        { label = target.label
+                        , params = target.params
+                        , args = Array.indexedMap (\i x -> lowerExpr (at i ctx) x) j.args
+                        , shape = shape
+                        }
+
+                Nothing ->
+                    XCannot { why = "a jump to " ++ j.join ++ ", which is not in scope", shape = shape }
+
+        Core.ETyLam t ->
+            lowerExpr ctx t.body
+
+        Core.ETyApp t ->
+            lowerExpr ctx t.fn
+
+        Core.EWitLam _ ->
+            when funParts expr is
+                Just lam ->
+                    lambda ctx lam.binders lam.body
+
+                Nothing ->
+                    XCannot { why = "a witness abstraction with no witnesses", shape = shape }
+
+        Core.EWitApp w ->
+            witnessApplied ctx w.fn w.args shape
+
+        Core.ECrash crash ->
+            when crash is
+                Core.Todo todo ->
+                    XCrash { crash = Todo { todo = todo.todo, message = lowerExpr (at 0 ctx) todo.message }, shape = shape }
+
+                Core.IncompleteMatch ->
+                    XCrash { crash = Because "incomplete match", shape = shape }
+
+                Core.StackExhausted ->
+                    XCrash { crash = Because "stack exhausted", shape = shape }
+
+                Core.Unreachable ->
+                    XCrash { crash = Because "unreachable", shape = shape }
+
+
+-- GLOBALS AND CALLS
+
+
+{-| A witness application, with the arguments applied after it: one spine, so
+a global taking witnesses and arguments together (`funParts`) is called with
+both at once. A witness is a record of methods, or `{}` for a class with none,
+and is passed at its record's shape, as the binder it meets has it.
+-}
+witnessApplied : Ctx -> Core.Expr -> Array Core.Expr -> Shape -> Expr
+witnessApplied ctx fn args shape =
+    when fn.node is
+        Core.EWitApp w ->
+            witnessApplied ctx w.fn (w.args ++ args) shape
+
+        Core.ETyApp t ->
+            witnessApplied ctx t.fn args shape
+
+        Core.EGlobal q ->
+            global ctx q fn.type_ (Array.indexedMap (\i a -> { expr = lowerExpr (at i ctx) a, shape = shapeOf ctx.tables a.type_ }) args) shape
+
+        _ ->
+            XApply
+                { id = spellPath ctx.path
+                , fn = lowerExpr (at 0 ctx) fn
+                , args = Array.indexedMap (\i a -> lowerExpr (at (i + 1) ctx) a) args
+                , argShapes = Array.map (\a -> shapeOf ctx.tables a.type_) args
+                , shape = shape
+                }
+
+
+-- LAMBDAS
+
+
+{-| A lambda that is not a top-level binding: lifted, and what it refers to
+from outside captured.
+
+Closure conversion happens here and only here. Core says what is in scope and
+what the body mentions; the capture set is the difference, computed.
+-}
+lambda : Ctx -> Array Core.Binder -> Core.Expr -> Expr
+lambda ctx binders body =
+    let
+        fun =
+            liftedFun ctx binders body
+    in
+    XClosure
+        { fun = fun.fun
+        , captures = fun.captures
+        }
+
+
+liftedFun : Ctx -> Array Core.Binder -> Core.Expr -> { fun : Fun, captures : Array Expr }
+liftedFun ctx binders body =
+    let
+        name =
+            ctx.top ++ "__l" ++ spellPath ctx.path
+
+        bound =
+            Set.fromArray (Array.map .name binders)
+
+        free =
+            freeVars body
+                |> Set.keepIf (\n -> not (Set.member n bound))
+                |> Set.toArray
+                |> Array.mapAndKeepJust (\n -> Dict.get n ctx.locals |> Maybe.map (\l -> { core = n, local = l }))
+
+        params =
+            Array.indexedMap (\i x -> { name = localName x.name (step i (tag 'P' ctx.path)), shape = shapeOf ctx.tables x.type_ }) binders
+
+        inner =
+            { ctx
+                | locals =
+                    Array.foldl
+                        (\pair acc -> Dict.set pair.binder.name { c = pair.param.name, shape = pair.param.shape, captured = False, inline = Nothing } acc)
+                        (Array.foldl (\f acc -> Dict.set f.core { c = f.local.c, shape = f.local.shape, captured = True, inline = Nothing } acc) Dict.empty free)
+                        (Array.map2 (\x p -> { binder = x, param = p }) binders params)
+                , top = name
+                , path = pathRoot
+                , joins = Dict.empty
+            }
+    in
+    { fun =
+        { name = name
+        , captures = Array.map (\f -> { name = f.local.c, shape = f.local.shape }) free
+        , params = params
+        , result = shapeOf ctx.tables body.type_
+        , body = rooted inner (lowerExpr inner body)
+        }
+    , captures =
+        Array.map
+            (\f ->
+                when f.local.inline is
+                    Just e ->
+                        e
+
+                    Nothing ->
+                        if f.local.captured then
+                            XCapture { name = f.local.c, shape = f.local.shape }
+
+                        else
+                            XVar { name = f.local.c, shape = f.local.shape }
+            )
+            free
+    }
+
+
+-- LETS AND JOINS
+
+
+lowerLet : Ctx -> Int -> Array Core.Bind -> Core.Expr -> Expr
+lowerLet ctx i binds body =
+    when Array.first binds is
+        Nothing ->
+            lowerExpr (at i ctx) body
+
+        Just b ->
+            let
+                here =
+                    at i ctx
+
+                name =
+                    localName b.binder.name here.path
+
+                shape =
+                    shapeOf ctx.tables b.binder.type_
+
+                value =
+                    lowerExpr here b.value
+            in
+            XLet
+                { name = name
+                , shape = shape
+                , value = value
+                , body = lowerLet (bindLocal b.binder.name { c = name, shape = shape, captured = False, inline = Nothing } ctx) (i + 1) (Array.dropFirst 1 binds) body
+                }
+
+
+{-| A recursive group of local functions: every member is in scope in every
+member, captured like any other variable, and the printer allocates them all
+before it fills in the captures that point at each other.
+-}
+letRec : Ctx -> Array Core.Bind -> Core.Expr -> Expr
+letRec ctx binds body =
+    let
+        names =
+            Array.indexedMap (\i b -> { core = b.binder.name, c = localName b.binder.name (tag 'R' (step i ctx.path)) }) binds
+
+        inner =
+            Array.foldl (\n acc -> bindLocal n.core { c = n.c, shape = P, captured = False, inline = Nothing } acc) ctx names
+
+        closures =
+            Array.indexedMap
+                (\i b ->
+                    let
+                        c =
+                            Array.get i names |> Maybe.map .c |> Maybe.withDefault ""
+                    in
+                    when funParts b.value is
+                        Just lam ->
+                            let
+                                lifted =
+                                    liftedFun (at i inner) lam.binders lam.body
+                            in
+                            Just { name = c, fun = lifted.fun, captures = lifted.captures }
+
+                        Nothing ->
+                            Nothing
+                )
+                binds
+    in
+    if Array.all (\c -> c /= Nothing) closures then
+        XLetRec
+            { id = spellPath ctx.path
+            , closures = Array.mapAndKeepJust identity closures
+            , body = lowerExpr (at (Array.length binds) inner) body
+            }
+
+    else
+        XCannot { why = "a recursive local that is not a function", shape = shapeOf ctx.tables body.type_ }
+
+
+{-| Join points (C15): a label per binding and a `goto` per jump, as D80 wrote
+them for C. A join group may jump among itself, so every label is in scope in
+every body and in what follows.
+-}
+join : Ctx -> Array Core.Bind -> Core.Expr -> Shape -> Expr
+join ctx binds body shape =
+    let
+        heads =
+            Array.indexedMap
+                (\i b ->
+                    let
+                        here =
+                            at i ctx
+
+                        binders =
+                            when b.value.node is
+                                Core.ELam lam ->
+                                    lam.binders
+
+                                _ ->
+                                    []
+                    in
+                    { core = b.binder.name
+                    , label = "geng_join_" ++ spellPath here.path
+                    , params = Array.indexedMap (\k x -> { name = localName x.name (step k (tag 'J' here.path)), shape = shapeOf ctx.tables x.type_ }) binders
+                    , binders = binders
+                    , value = b.value
+                    }
+                )
+                binds
+
+        inner =
+            { ctx | joins = Array.foldl (\h acc -> Dict.set h.core { label = h.label, params = h.params } acc) ctx.joins heads }
+
+        joinBody i h =
+            let
+                here =
+                    at i inner
+
+                withParams =
+                    Array.foldl
+                        (\pair acc -> bindLocal pair.binder.name { c = pair.param.name, shape = pair.param.shape, captured = False, inline = Nothing } acc)
+                        here
+                        (Array.map2 (\x p -> { binder = x, param = p }) h.binders h.params)
+            in
+            when h.value.node is
+                Core.ELam lam ->
+                    lowerExpr withParams lam.body
+
+                _ ->
+                    lowerExpr withParams h.value
+    in
+    XJoin
+        { id = spellPath ctx.path
+        , joins = Array.indexedMap (\i h -> { label = h.label, params = h.params, body = joinBody i h }) heads
+        , rest = lowerExpr (at (Array.length binds) inner) body
+        , shape = shape
+        }
+
+
+-- CASES
+
+
+{-| A `case`: the scrutinee bound once, then a switch on its tag, its value or
+its string, or the one arm a pattern that cannot fail makes.
+
+The case pass (C4) is always on for native, so a constructor's arguments are
+variables or wildcards by the time this sees them; a nested pattern is refused
+rather than half compiled.
+-}
+lowerCase : Ctx -> Core.Expr -> Array Core.Alt -> Maybe Core.Expr -> Shape -> Expr
+lowerCase ctx scrutinee alts fallback shape =
+    let
+        onShape =
+            shapeOf ctx.tables scrutinee.type_
+
+        bound =
+            when scrutinee.node is
+                Core.EVar name ->
+                    when Dict.get name ctx.locals is
+                        Just _ ->
+                            { on = variable ctx name onShape, wrap = \x -> x, ctx = ctx }
+
+                        Nothing ->
+                            fresh
+
+                _ ->
+                    fresh
+
+        fresh =
+            let
+                name =
+                    "geng_s_" ++ spellPath ctx.path
+            in
+            { on = XVar { name = name, shape = onShape }
+            , wrap = \x -> XLet { name = name, shape = onShape, value = lowerExpr (at 0 ctx) scrutinee, body = x }
+            , ctx = ctx
+            }
+
+        default =
+            when fallback is
+                Just f ->
+                    Just (\c -> lowerExpr (at (Array.length alts + 1) c) f)
+
+                Nothing ->
+                    Nothing
+
+        -- One alternative and no fallback is a pattern the frontend has
+        -- proved covers the type, or a leaf of the case pass re-destructuring
+        -- the pattern its tests have matched, every test in it a wildcard
+        -- (`Core.Pass.Case.destructure`): either way it matches, however
+        -- nested it is, and is only read.
+        destructuring =
+            when { alt = Array.first alts, fallback = fallback } is
+                { alt = Just only, fallback = Nothing } ->
+                    if Array.length alts == 1 then
+                        Just only
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+    in
+    when destructuring is
+        Just only ->
+            when irrefutable True bound.ctx (tag 'D' ctx.path) only.pattern bound.on scrutinee.type_ is
+                Ok binds ->
+                    bound.wrap (bindAll (at 1 bound.ctx) binds only.body)
+
+                Err why ->
+                    XCannot { why = why, shape = shape }
+
+        Nothing ->
+            bound.wrap (cases bound.ctx bound.on onShape scrutinee.type_ alts default shape)
+
+
+cases : Ctx -> Expr -> Shape -> Core.Type -> Array Core.Alt -> Maybe (Ctx -> Expr) -> Shape -> Expr
+cases ctx on onShape type_ alts fallback shape =
+    let
+        kind =
+            when type_ is
+                Core.TCon c ->
+                    when Dict.get (Link.key c.name) ctx.tables.datas is
+                        Just decl ->
+                            if Set.member (Link.key c.name) ctx.tables.enums then
+                                "enum"
+
+                            else if Set.member (Link.key c.name) provided then
+                                if c.name.name == "String" || c.name.name == "BigInt" then
+                                    -- a chain of equality tests: a `BigInt`
+                                    -- is a pointer as a `String` is (Dgmk30)
+                                    "string"
+
+                                else if c.name.home.module_ == "Array" && c.name.name == "Array" then
+                                    "array"
+
+                                else
+                                    "value"
+
+                            else
+                                "data"
+
+                        Nothing ->
+                            if c.name.home.module_ == "String" && c.name.name == "String" then
+                                "string"
+
+                            else if c.name.home.module_ == "Basics" && c.name.name == "BigInt" then
+                                "string"
+
+                            else if c.name.home.module_ == "Array" && c.name.name == "Array" then
+                                "array"
+
+                            else
+                                "value"
+
+                _ ->
+                    "value"
+
+        -- Each alternative, as an arm with a label or as the one that
+        -- catches everything. What follows a catch-all cannot be reached.
+        classified =
+            Array.indexedFoldl
+                (\i alt acc ->
+                    if acc.default /= Nothing then
+                        acc
+
+                    else
+                        let
+                            here =
+                                at (i + 1) ctx
+                        in
+                        when armOf here kind on onShape type_ alt shape is
+                            Labelled arm ->
+                                -- A label met before is an arm that cannot
+                                -- be reached. Looked up by its key, not
+                                -- against every arm so far, which was n² in
+                                -- a `when`'s branches (D780).
+                                when labelKey arm.label is
+                                    Just key ->
+                                        if Set.member key acc.seen then
+                                            acc
+
+                                        else
+                                            { acc | arms = Array.pushLast arm acc.arms, seen = Set.set key acc.seen }
+
+                                    Nothing ->
+                                        if Array.any (\a -> a.label == arm.label) acc.arms then
+                                            acc
+
+                                        else
+                                            { acc | arms = Array.pushLast arm acc.arms }
+
+                            CatchAll body ->
+                                { acc | default = Just body }
+
+                            Refused why ->
+                                { acc | default = Just (XCannot { why = why, shape = shape }) }
+                )
+                { arms = [], default = Nothing, seen = Set.empty }
+                alts
+
+        default =
+            when classified.default is
+                Just d ->
+                    d
+
+                Nothing ->
+                    when fallback is
+                        Just f ->
+                            f ctx
+
+                        Nothing ->
+                            XCrash { crash = Because "incomplete match", shape = shape }
+
+        -- the arm of a datatype's only constructor, which every value of it
+        -- is (Dnene7)
+        single =
+            when type_ is
+                Core.TCon c ->
+                    when Dict.get (Link.key c.name) ctx.tables.datas is
+                        Just decl ->
+                            if tagged decl then
+                                Nothing
+
+                            else
+                                Maybe.map .body (Array.first classified.arms)
+
+                        Nothing ->
+                            Nothing
+
+                _ ->
+                    Nothing
+    in
+    if Array.length classified.arms == 0 then
+        default
+
+    else if kind == "data" then
+        when single is
+            Just arm ->
+                -- the only constructor, which has no tag to test (Dnene7)
+                arm
+
+            Nothing ->
+                XSwitch { id = spellPath ctx.path, on = XTag { on = on }, onShape = I4, arms = classified.arms, default = default, shape = shape }
+
+    else if kind == "array" then
+        XSwitch { id = spellPath ctx.path, on = XArrayLength { on = on }, onShape = I4, arms = classified.arms, default = default, shape = shape }
+
+    else if kind == "string" then
+        XStrCases { id = spellPath ctx.path, on = on, arms = classified.arms, default = default, shape = shape }
+
+    else
+        XSwitch { id = spellPath ctx.path, on = on, onShape = onShape, arms = classified.arms, default = default, shape = shape }
+
+
+armOf : Ctx -> String -> Expr -> Shape -> Core.Type -> Core.Alt -> Shape -> ArmOf
+armOf ctx kind on onShape type_ alt shape =
+    when alt.pattern is
+        Core.PWild ->
+            CatchAll (lowerExpr ctx alt.body)
+
+        Core.PVar b ->
+            let
+                name =
+                    localName b.name ctx.path
+            in
+            when inlineRead on is
+                Just _ ->
+                    CatchAll (lowerExpr (bindLocal b.name { c = name, shape = onShape, captured = False, inline = inlineRead on } ctx) alt.body)
+
+                Nothing ->
+                    CatchAll
+                        (XLet
+                            { name = name
+                            , shape = onShape
+                            , value = on
+                            , body = lowerExpr (bindLocal b.name { c = name, shape = onShape, captured = False, inline = Nothing } ctx) alt.body
+                            }
+                        )
+
+        Core.PAs as_ ->
+            let
+                name =
+                    localName as_.binder.name ctx.path
+
+                inner =
+                    bindLocal as_.binder.name { c = name, shape = onShape, captured = False, inline = inlineRead on } ctx
+
+                wrap x =
+                    when inlineRead on is
+                        Just _ ->
+                            x
+
+                        Nothing ->
+                            XLet { name = name, shape = onShape, value = on, body = x }
+            in
+            when armOf inner kind on onShape type_ { pattern = as_.pattern, body = alt.body } shape is
+                Labelled arm ->
+                    Labelled { arm | body = wrap arm.body }
+
+                CatchAll body ->
+                    CatchAll (wrap body)
+
+                Refused why ->
+                    Refused why
+
+        Core.PLit lit ->
+            Labelled { label = literal lit, body = lowerExpr ctx alt.body }
+
+        Core.PCtor c ->
+            when Dict.get (Link.key c.name) ctx.tables.ctors is
+                Nothing ->
+                    Refused ("the constructor " ++ Link.key c.name ++ " has no declaration")
+
+                Just info ->
+                    if kind == "enum" then
+                        Labelled { label = LInt info.tag, body = lowerExpr ctx alt.body }
+
+                    else
+                        let
+                            ctor =
+                                ctorAt ctx.tables info type_
+
+                            reads =
+                                ctorReads info ctor (ctorFieldTypes info type_) on
+
+                            binding =
+                                Array.indexedFoldl
+                                    (\i sub acc ->
+                                        Result.andThen
+                                            (\found ->
+                                                when Array.get i reads is
+                                                    Just r ->
+                                                        irrefutable False ctx (extend (String.fromInt i) i (tag 'F' ctx.path)) sub r.read r.type_
+                                                            |> Result.map (\more -> found ++ more)
+
+                                                    Nothing ->
+                                                        Err ("the constructor " ++ Link.key c.name ++ " matched with more arguments than it has")
+                                            )
+                                            acc
+                                    )
+                                    (Ok [])
+                                    c.args
+                        in
+                        when binding is
+                            Err why ->
+                                Refused why
+
+                            Ok binds ->
+                                Labelled { label = LInt info.tag, body = bindAll ctx binds alt.body }
+
+        Core.PRecord _ ->
+            when irrefutable False ctx (tag 'S' ctx.path) alt.pattern on type_ is
+                Err why ->
+                    Refused why
+
+                Ok binds ->
+                    CatchAll (bindAll ctx binds alt.body)
+
+        Core.PArray a ->
+            when a.tail is
+                Just _ ->
+                    Refused "an array pattern with a rest, which a test on its length cannot decide"
+
+                Nothing ->
+                    when irrefutable False ctx (tag 'Y' ctx.path) alt.pattern on type_ is
+                        Ok binds ->
+                            Labelled { label = LInt (Array.length a.items), body = bindAll ctx binds alt.body }
+
+                        Err why ->
+                            Refused why
+
+
+bindAll : Ctx -> Array Binding -> Core.Expr -> Expr
+bindAll ctx binds body =
+    let
+        inner =
+            Array.foldl (\b acc -> bindLocal b.core { c = b.c, shape = b.shape, captured = False, inline = inlineRead b.read } acc) ctx binds
+    in
+    Array.foldr
+        (\b acc ->
+            when inlineRead b.read is
+                Just _ ->
+                    acc
+
+                Nothing ->
+                    XLet { name = b.c, shape = b.shape, value = b.read, body = acc }
+        )
+        (lowerExpr inner body)
+        binds
+
+
+{-| D582's primitives that make and write a `Dict` node, at the layout of the
+node, which is the type they answer. -}
+dictPrim : Ctx -> String -> Array Core.Expr -> Core.Type -> Shape -> Expr
+dictPrim ctx op args type_ shape =
+    when Dict.get dictNode ctx.tables.ctors is
+        Just info ->
+            XDict
+                { op = op
+                , ctor = ctorAt ctx.tables info type_
+                , args = Array.indexedMap (\i x -> lowerExpr (at i ctx) x) args
+                , shape = shape
+                }
+
+        Nothing ->
+            XCannot { why = "dict_" ++ op ++ " in a program with no Dict", shape = shape }

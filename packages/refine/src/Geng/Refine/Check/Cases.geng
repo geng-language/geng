@@ -1,0 +1,779 @@
+module Geng.Refine.Check.Cases exposing
+    ( distinct
+    , leaveBranch
+    , mergeValue
+    , noteDropped
+    , notePart
+    , patternFacts
+    , patternRecordFields
+    )
+
+{-| What a `when` and a pattern let the checker know in each branch. Part of
+`Geng.Refine.Check`, split from it whole. -}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Check.Elements exposing (payloadKnown)
+import Geng.Refine.Check.Terms exposing (constantTag, customPart, define, elementAtom, factOf, fieldOf, freshFor, freshKey, freshKeyAs, isCore, knowElements, lazyValue, measureKey, measureOf, nameTag, noteMeasure, qualKey, recordPart, retypeKey, tagKey, valueKeys)
+import Geng.Refine.Check.Types exposing (Branch, Condition, Context, Custom, Fact, Known, Record, State, Value(..), Walked)
+import Geng.Refine.Formula as F exposing (Formula)
+import Geng.Refine.Lin as Lin exposing (Lin)
+import UInt32
+
+
+{-| The facts an alternative learned in its own scope, a call's result
+refinement's, kept after the `case` under the alternative's condition:
+`c => fact` holds wherever the `case` was walked, when `c` holds exactly
+where the alternative runs (`exact`: its pattern's and every earlier
+alternative's conditions are all the checker states). `if again then step
+move else move` then knows `step`'s result after the `if`, and `when m is
+Just _ -> below n` says nothing of `n` after it. Only a fact about the
+alternative's own value is kept, since a merge of the values is all that
+reaches it from after the `case`: every `setU8` result in
+`Bytes.Builder.pushCodePoint`'s branches, kept, was a disjunction more in
+every later goal there and left them undecided.
+-}
+leaveBranch : Array Int -> Bool -> Formula -> Int -> Value -> State -> { leaving : Array Fact, dropped : Array Known }
+leaveBranch scope exact condition before value state =
+    let
+        keys =
+            valueKeys value
+
+        about atom =
+            let
+                key =
+                    when String.split " " atom is
+                        [ _, k ] ->
+                            k
+
+                        _ ->
+                            atom
+            in
+            Array.any (\k -> key == k || String.startsWith (k ++ ".") key) keys
+    in
+    let
+        mine =
+            Array.dropFirst before state.known
+                |> Array.keepIf (\k -> k.scope == scope)
+    in
+    if exact && Basics.not (Array.isEmpty keys) then
+        let
+            learned =
+                mine
+                    |> Array.map (\k -> { fact = k, atoms = F.atoms k.formula })
+
+            -- the facts that reach the value through the branch's own
+            -- facts, and through the definition of the value itself when an
+            -- inner `case` merged it: `set`'s result's length is its
+            -- argument's, a `set` inside it, whose length is the builder's;
+            -- an inner `if`'s value is defined from its branches', each
+            -- known of a call's result
+            atomsOf fs =
+                Array.mapAndFlatten .atoms fs
+
+            reach acc frontier =
+                let
+                    fresh =
+                        Array.keepIf (\a -> Basics.not (Dict.member a acc.atoms)) frontier
+
+                    atoms =
+                        Array.foldl (\a inner -> Dict.set a {} inner) acc.atoms fresh
+
+                    sorted =
+                        Array.foldl
+                            (\l inner ->
+                                if Array.any (\a -> Dict.member a atoms) l.atoms then
+                                    { inner | more = Array.pushLast l inner.more }
+
+                                else
+                                    { inner | left = Array.pushLast l inner.left }
+                            )
+                            { more = [], left = [] }
+                            acc.rest
+                in
+                if Array.isEmpty fresh then
+                    acc
+
+                else
+                    reach { atoms = atoms, kept = acc.kept ++ sorted.more, rest = sorted.left } (atomsOf sorted.more)
+
+            first =
+                Array.keepIf (\l -> Array.any about l.atoms) learned
+
+            -- by `definedAbout`, the atoms defined of each key and of each
+            -- of its fields, so an `if` left is not a walk of every
+            -- definition (§WR49)
+            aboutDefined =
+                Array.foldl (\k acc -> Dict.union (Dict.get k state.definedAbout |> Maybe.withDefault Dict.empty) acc) Dict.empty keys
+                    |> Dict.keys
+                    |> Array.mapAndFlatten (\k -> Dict.get k state.defined |> Maybe.map (\d -> F.atoms d.formula) |> Maybe.withDefault [])
+        in
+        let
+            reached =
+                reach { atoms = Dict.empty, kept = first, rest = Array.keepIf (\l -> Basics.not (Array.any about l.atoms)) learned } (atomsOf first ++ aboutDefined)
+        in
+        { leaving = Array.map (\l -> factOf (F.any [ F.not condition, l.fact.formula ]) l.fact.origin) reached.kept
+        , dropped = Array.map .fact reached.rest
+        }
+
+    else
+        { leaving = [], dropped = mine }
+
+
+{-| The facts a branch let go of at its `case`, noted when explaining. -}
+noteDropped : Bool -> Expr -> Array Known -> State -> State
+noteDropped exact e dropped state =
+    if state.explaining && Basics.not (Array.isEmpty dropped) then
+        let
+            line =
+                String.fromInt (UInt32.toInt e.span.startRow)
+
+            why =
+                if exact then
+                    "a fact about it was learned in a branch of the case on line " ++ line ++ " and let go of when the case's branches were merged, since it does not reach the branch's value"
+
+                else
+                    "a fact about it was learned in a branch of the case on line " ++ line ++ " and let go of when its branches were merged, since that branch's condition is not one the checker states exactly"
+        in
+        { state | dropped = state.dropped ++ Array.map (\k -> { atoms = F.atoms k.formula, why = why }) dropped }
+
+    else
+        state
+
+
+{-| A `case`'s value from its branches' values, each under its branch's
+condition: the one value every branch gives; an `Int`, or a container's
+measure, equal to each branch's under that branch's condition, from an
+`if`'s two branches as D850 merges an `Int`; and a record field by
+field, so that `t = if c then { t1 | x = 0 } else t1` keeps what is known of
+`t1`'s other fields (`m4-refine-t1.md` TO6). Any other is a value nothing is
+known of. `at` is the key a record's field is merged under, `room.count`; a
+`case` itself takes a fresh one.
+-}
+mergeValue : String -> Int -> Maybe String -> Core.Type -> Array Branch -> State -> Walked
+mergeValue display line at type_ branches state =
+    let
+        -- A branch's condition holds wherever the branch runs, whether or
+        -- not it is all that does (`known`), so each value under its
+        -- branch's condition is sound with either; only two branches, as
+        -- D850's `Int` is, and not in the probe walk.
+        two =
+            Array.length branches == 2 && Basics.not state.probing
+
+        origin =
+            "from the case on line " ++ String.fromInt line
+
+        keyed st =
+            when at is
+                Just k ->
+                    { key = k, state = st }
+
+                Nothing ->
+                    freshKey display st
+
+        unknown =
+            when at is
+                Just k ->
+                    { value = lazyValue k type_, state = noteMeasure k type_ state }
+
+                Nothing ->
+                    freshFor display type_ state
+
+        every pick =
+            Array.foldl
+                (\b acc ->
+                    when { acc = acc, picked = pick b.value } is
+                        { acc = Just xs, picked = Just x } ->
+                            Just (Array.pushLast { condition = b.condition, x = x } xs)
+
+                        _ ->
+                            Nothing
+                )
+                (Just [])
+                branches
+    in
+    when Array.first branches is
+        Nothing ->
+            unknown
+
+        Just first ->
+            if Array.all (\b -> sameValue first.value b.value) branches then
+                { value = first.value, state = state }
+
+            else
+                when
+                    { ints = every asInt
+                    , containers = every asContainer
+                    , records = every asRecord
+                    , customs = every asCustom
+                    , measure = measureOf type_
+                    }
+                is
+                    { ints = Just ls } ->
+                        if two then
+                            let
+                                made =
+                                    keyed state |> retypeKey type_
+
+                                r =
+                                    Lin.variable made.key
+                            in
+                            { value = VInt r
+                            , state = define made.key (F.any (Array.map (\b -> F.all [ b.condition, F.eq r b.x ]) ls)) origin made.state
+                            }
+
+                        else
+                            unknown
+
+                    { containers = Just ks, measure = Just m } ->
+                        if two then
+                            let
+                                made =
+                                    keyed state
+
+                                atom =
+                                    measureKey m made.key
+
+                                size k =
+                                    Lin.variable (measureKey m k)
+                            in
+                            { value = VContainer made.key
+                            , state =
+                                define atom
+                                    (F.any (Array.map (\b -> F.all [ b.condition, F.eq (Lin.variable atom) (size b.x) ]) ks))
+                                    origin
+                                    (noteMeasure made.key type_ made.state)
+                            }
+
+                        else
+                            unknown
+
+                    { customs = Just cs } ->
+                        if two then
+                            mergeCustoms origin keyed cs state
+
+                        else
+                            unknown
+
+                    { records = Just rs } ->
+                        when type_ is
+                            Core.TRecord { fields } ->
+                                mergeRecords display line keyed fields branches rs two state
+
+                            _ ->
+                                unknown
+
+                    _ ->
+                        unknown
+
+
+{-| A custom type's values merged under one key: its tag is each branch's
+under that branch's condition, as an `Int` is (D850), and so is each `Int`
+argument a branch built in place, read from the value's own key in a branch
+that did not; any other argument is kept when every branch built it as one
+value, and is otherwise the merged value's own, with nothing known of it.
+-}
+mergeCustoms : String -> (State -> { key : String, state : State }) -> Array { condition : Formula, x : Custom } -> State -> Walked
+mergeCustoms origin keyed cs state0 =
+    let
+        made =
+            keyed state0
+
+        tagAtom =
+            tagKey made.key
+
+        named =
+            Array.foldl
+                (\c st ->
+                    when { ctor = c.x.ctor, tag = constantTag c.x.tag } is
+                        { ctor = Just n, tag = Just t } ->
+                            nameTag tagAtom t n st
+
+                        _ ->
+                            st
+                )
+                made.state
+                cs
+
+        tagged =
+            define tagAtom
+                (F.any (Array.map (\c -> F.all [ c.condition, F.eq (Lin.variable tagAtom) c.x.tag ]) cs))
+                origin
+                named
+
+        ats =
+            Array.foldl (\c acc -> Array.foldl (\k inner -> Dict.set k {} inner) acc (Dict.keys c.x.known)) Dict.empty cs
+                |> Dict.keys
+
+        -- A branch that built another constructor in place says nothing
+        -- of this one's argument; one whose constructor is not known
+        -- reads it from its own key.
+        intOf at c =
+            when Dict.get at c.x.known is
+                Just (VInt l) ->
+                    Just (Just l)
+
+                Just _ ->
+                    Nothing
+
+                Nothing ->
+                    if Lin.isConstant c.x.tag then
+                        Just Nothing
+
+                    else
+                        Just (Just (Lin.variable (c.x.key ++ "." ++ at)))
+
+        payload at acc =
+            let
+                ints =
+                    Array.foldl
+                        (\c inner ->
+                            when { inner = inner, l = intOf at c } is
+                                { inner = Just ls, l = Just l } ->
+                                    Just (Array.pushLast { condition = c.condition, tag = c.x.tag, value = l } ls)
+
+                                _ ->
+                                    Nothing
+                        )
+                        (Just [])
+                        cs
+
+                shared =
+                    when Array.first cs |> Maybe.andThen (\c -> Dict.get at c.x.known) is
+                        Just v ->
+                            if Array.all (\c -> Dict.get at c.x.known |> Maybe.map (sameValue v) |> Maybe.withDefault False) cs then
+                                Just v
+
+                            else
+                                Nothing
+
+                        Nothing ->
+                            Nothing
+            in
+            when { shared = shared, ints = ints } is
+                { shared = Just v } ->
+                    { acc | known = Dict.set at v acc.known }
+
+                { ints = Just ls } ->
+                    let
+                        atom =
+                            made.key ++ "." ++ at
+
+                        r =
+                            Lin.variable atom
+                    in
+                    { known = Dict.set at (VInt r) acc.known
+                    , state =
+                        define atom
+                            (F.any
+                                (Array.map
+                                    (\b ->
+                                        F.all
+                                            (Array.pushFirst b.condition
+                                                (Array.pushFirst (F.eq (Lin.variable tagAtom) b.tag)
+                                                    (b.value |> Maybe.map (\v -> [ F.eq r v ]) |> Maybe.withDefault [])
+                                                )
+                                            )
+                                    )
+                                    ls
+                                )
+                            )
+                            origin
+                            acc.state
+                    }
+
+                _ ->
+                    acc
+
+        merged =
+            Array.foldl payload { known = Dict.empty, state = tagged } ats
+
+        -- its element one of the branches' (§WR56): each branch's payload
+        -- written in place known first, a `Nothing` none; only where some
+        -- branch's elements are known, so that a merge of values nothing
+        -- is known of stays as it was
+        written =
+            Array.foldl (\c st -> payloadKnown c.x st) merged.state cs
+
+        branchKeys =
+            Array.map (\c -> c.x.key) cs
+
+        payloadName =
+            Array.first cs |> Maybe.map (\c -> c.x.payload) |> Maybe.withDefault "Just"
+
+        withElements =
+            if Basics.not (Dict.member (payloadName ++ ".0") merged.known) && Array.any (\k -> Dict.member k written.elements) branchKeys then
+                let
+                    placeholder =
+                        elementAtom written
+                in
+                knowElements made.key { atom = placeholder.atom, formula = F.all [], origin = origin, made = [], oneOf = [ { keys = branchKeys, values = [] } ] } placeholder.state
+
+            else
+                merged.state
+    in
+    { value = VCustom { key = made.key, tag = Lin.variable tagAtom, ctor = Nothing, known = merged.known, payload = Array.first cs |> Maybe.map (\c -> c.x.payload) |> Maybe.withDefault "Just" }, state = withElements }
+
+
+{-| Records merged field by field under one key: a field the same in every
+branch is that value, and one that is not is merged under `key.field`. One
+atom says which branch was taken, so that each field's definition reads it
+and not the branch's whole condition again: the conditions multiplied out
+field by field were past the solver's budget in
+`Bytes.Builder.pushCodePoint`.
+-}
+mergeRecords : String -> Int -> (State -> { key : String, state : State }) -> Array Core.FieldType -> Array Branch -> Array { condition : Formula, x : Record } -> Bool -> State -> Walked
+mergeRecords display line keyed fields branches0 rs two state0 =
+    let
+        made =
+            keyed state0
+
+        selected =
+            if two then
+                let
+                    branch =
+                        freshKeyAs "c" (display ++ "'s branch") made.state
+
+                    s =
+                        Lin.variable branch.key
+                in
+                { branches = Array.indexedMap (\i b -> { b | condition = F.eq s (Lin.fromInt i) }) branches0
+                , state =
+                    define branch.key
+                        (F.any (Array.indexedMap (\i b -> F.all [ withoutRepeats b.condition, F.eq s (Lin.fromInt i) ]) branches0))
+                        ("from the case on line " ++ String.fromInt line)
+                        branch.state
+                }
+
+            else
+                { branches = branches0, state = made.state }
+
+        merged =
+            Array.foldl
+                (\f acc ->
+                    let
+                        read =
+                            Array.foldl
+                                (\pair inner ->
+                                    let
+                                        got =
+                                            fieldOf pair.r.x f.field f.type_ inner.state
+                                    in
+                                    { values = Array.pushLast { condition = pair.b.condition, known = pair.b.known, value = got.value } inner.values
+                                    , state = got.state
+                                    }
+                                )
+                                { values = [], state = acc.state }
+                                (Array.map2 (\b r -> { b = b, r = r }) selected.branches rs)
+
+                        one =
+                            mergeValue (display ++ "." ++ f.field) line (Just (made.key ++ "." ++ f.field)) f.type_ read.values read.state
+                    in
+                    { known = Dict.set f.field one.value acc.known, state = one.state }
+                )
+                { known = Dict.empty, state = selected.state }
+                fields
+    in
+    { value = VRecord { key = made.key, known = merged.known }, state = merged.state }
+
+
+asInt : Value -> Maybe Lin
+asInt v =
+    when v is
+        VInt l ->
+            Just l
+
+        _ ->
+            Nothing
+
+
+asContainer : Value -> Maybe String
+asContainer v =
+    when v is
+        VContainer k ->
+            Just k
+
+        _ ->
+            Nothing
+
+
+asRecord : Value -> Maybe Record
+asRecord v =
+    when v is
+        VRecord r ->
+            Just r
+
+        _ ->
+            Nothing
+
+
+{-| A conjunction with each conjunct once (`distinct`): an `else` branch's
+condition has its test's negation twice. -}
+withoutRepeats : Formula -> Formula
+withoutRepeats f =
+    when f is
+        F.And fs ->
+            F.all (distinct fs)
+
+        _ ->
+            f
+
+
+{-| Two values the checker knows to be one: the same form, the same atom,
+the same container, the same record with the same fields written. -}
+sameValue : Value -> Value -> Bool
+sameValue a b =
+    when { a = a, b = b } is
+        { a = VInt x, b = VInt y } ->
+            x == y
+
+        { a = VBool x, b = VBool y } ->
+            x == y
+
+        { a = VContainer x, b = VContainer y } ->
+            x == y
+
+        { a = VRecord x, b = VRecord y } ->
+            x.key == y.key && sameKnown x.known y.known
+
+        { a = VCustom x, b = VCustom y } ->
+            x.key == y.key && x.tag == y.tag && sameKnown x.known y.known
+
+        _ ->
+            False
+
+
+sameKnown : Dict String Value -> Dict String Value -> Bool
+sameKnown x y =
+    Dict.count x == Dict.count y
+        && Array.all
+            (\k ->
+                when { l = Dict.get k x, r = Dict.get k y } is
+                    { l = Just l, r = Just r } ->
+                        sameValue l r
+
+                    _ ->
+                        False
+            )
+            (Dict.keys x)
+
+
+asCustom : Value -> Maybe Custom
+asCustom v =
+    when v is
+        VCustom c ->
+            Just c
+
+        _ ->
+            Nothing
+
+
+{-| What an alternative's pattern says of the subject where its body runs,
+what the next alternatives know from its not having matched, and whether the
+pattern is one whose condition this states exactly: a `Bool`'s constructor,
+an `Int` literal, a custom type's constructor (its tag, and what its
+arguments' patterns say of the payload), an array pattern (the array's
+length), and a record pattern (what its fields' patterns say), nested in any
+of them (`m4-refine-t1.md` TO9.3 items 1 and 2). A constructor's tag is also
+known to be one of its type's, wherever the pattern is.
+-}
+patternFacts : Context -> Value -> Pattern -> Array Formula -> State -> { here : Array Formula, after : Array Formula, known : Bool, state : State }
+patternFacts ctx subject pattern prior state =
+    let
+        c =
+            patternCondition ctx subject pattern state
+
+        always =
+            prior ++ c.always
+    in
+    { here = always ++ c.holds
+    , after =
+        if c.exact && Basics.not (Array.isEmpty c.holds) then
+            Array.pushLast (F.not (F.all c.holds)) always
+
+        else
+            always
+    , known = c.exact
+    , state = c.state
+    }
+
+
+{-| What a pattern's match says of the value it matches: `holds` where it
+matched, `exact` when it matched exactly where `holds` does, and `always`,
+what holds whether or not it did.
+-}
+patternCondition : Context -> Value -> Pattern -> State -> Condition
+patternCondition ctx subject pattern state =
+    let
+        none =
+            { holds = [], always = [], exact = True, state = state }
+
+        unknown =
+            { holds = [], always = [], exact = False, state = state }
+
+        parts items =
+            Array.foldl
+                (\item acc ->
+                    let
+                        inner =
+                            patternCondition ctx item.value item.pattern acc.state
+                    in
+                    { holds = acc.holds ++ inner.holds
+                    , always = acc.always ++ inner.always
+                    , exact = acc.exact && inner.exact
+                    , state = inner.state
+                    }
+                )
+                { holds = [], always = [], exact = True, state = state }
+                items
+    in
+    when { subject = subject, pattern = pattern } is
+        { pattern = PWild } ->
+            none
+
+        { pattern = PVar _ } ->
+            none
+
+        { pattern = PAs { pattern = p } } ->
+            patternCondition ctx subject p state
+
+        { subject = VBool f, pattern = PCtor { name, args = [] } } ->
+            if isCore "Basics" "True" name then
+                { none | holds = [ f ] }
+
+            else if isCore "Basics" "False" name then
+                { none | holds = [ F.not f ] }
+
+            else
+                unknown
+
+        { subject = VInt l, pattern = PLit (Core.LInt k) } ->
+            { none | holds = [ F.eq l (Lin.fromInt k) ] }
+
+        { subject = VCustom v, pattern = PCtor { name, tag, args } } ->
+            let
+                inner =
+                    parts (Array.indexedMap (\i arg -> { value = customPart v name.name i arg, pattern = arg }) args)
+
+                bounds =
+                    when Dict.get (qualKey name) ctx.ctorTags is
+                        Just range ->
+                            [ F.le (Lin.fromInt range.lo) v.tag, F.le v.tag (Lin.fromInt range.hi) ]
+
+                        Nothing ->
+                            []
+            in
+            { inner
+                | holds = Array.pushFirst (F.eq v.tag (Lin.fromInt (UInt32.toInt tag))) inner.holds
+                , always = bounds ++ inner.always
+                , state =
+                    Array.foldl (\arg st -> notePart v.key arg st)
+                        (when Lin.variables v.tag is
+                            [ atom ] ->
+                                nameTag atom (UInt32.toInt tag) name.name inner.state
+
+                            _ ->
+                                inner.state
+                        )
+                        args
+            }
+
+        { subject = VContainer k, pattern = PArray { items, tail } } ->
+            let
+                inner =
+                    parts (Array.map (\item -> { value = VOther, pattern = item }) items)
+
+                length =
+                    Lin.variable (measureKey "Array.length" k)
+
+                n =
+                    Lin.fromInt (Array.length items)
+            in
+            { inner
+                | holds =
+                    Array.pushFirst
+                        (when tail is
+                            Nothing ->
+                                F.eq length n
+
+                            Just _ ->
+                                F.le n length
+                        )
+                        inner.holds
+            }
+
+        { subject = VRecord r, pattern = PRecord { fields } } ->
+            let
+                inner =
+                    parts (Array.map (\f -> { value = recordPart r f.field f.pattern, pattern = f.pattern }) fields)
+            in
+            { inner | state = Array.foldl (\f st -> notePart (r.key ++ "." ++ f.field) f.pattern st) inner.state fields }
+
+        _ ->
+            unknown
+
+
+{-| A container a pattern's part names, its measure noted. -}
+notePart : String -> Pattern -> State -> State
+notePart key p state =
+    when p is
+        PArray _ ->
+            { state | measures = Dict.set key "Array.length" state.measures }
+
+        _ ->
+            when patternType p is
+                Just t ->
+                    noteMeasure key t state
+
+                Nothing ->
+                    state
+
+
+{-| The type of what a pattern matches, when its binder says it. -}
+patternType : Pattern -> Maybe Core.Type
+patternType pattern =
+    when pattern is
+        PVar b ->
+            Just b.type_
+
+        PAs { binder } ->
+            Just binder.type_
+
+        _ ->
+            Nothing
+
+
+{-| The fields of the record type a pattern matches, when it is a name's. -}
+patternRecordFields : Pattern -> Maybe (Array Core.FieldType)
+patternRecordFields pattern =
+    when patternType pattern is
+        Just (Core.TRecord { fields }) ->
+            Just fields
+
+        _ ->
+            Nothing
+
+
+{-| `fs` with each formula after its first left out. A repeated hypothesis
+says nothing more, but each repeated `or` doubles the branches the solver
+splits: a `False` branch after a `True` one knew its test was false twice, and
+a loop's candidate can be a test on its path, which left `String.toIntHelp`'s
+candidates undecided at the branch budget (§RF25.2).
+-}
+distinct : Array Formula -> Array Formula
+distinct fs =
+    Array.foldl
+        (\f acc ->
+            let
+                text =
+                    F.toString f
+            in
+            if Dict.member text acc.seen then
+                acc
+
+            else
+                { seen = Dict.set text {} acc.seen, kept = Array.pushLast f acc.kept }
+        )
+        { seen = Dict.empty, kept = [] }
+        fs
+        |> .kept

@@ -49,7 +49,8 @@ file, an index of the checker's own, is not written, and reads back as 0.
 
 -}
 
-import Geng.Refine.Check as Check exposing (About(..), Goal, Outcome(..))
+import Geng.Refine.Check as Check
+import Geng.Refine.Goal exposing (About(..), Goal, Outcome(..), aboutText)
 import Json.Decode as D
 import Json.Encode as E
 import UInt32
@@ -173,7 +174,7 @@ about a =
             E.object
                 ([ { key = "kind", value = E.string name } ]
                     ++ Array.map (\f -> { key = f.key, value = E.string f.value }) fields
-                    ++ [ { key = "text", value = E.string (Check.aboutText a) } ]
+                    ++ [ { key = "text", value = E.string (aboutText a) } ]
                 )
     in
     when a is

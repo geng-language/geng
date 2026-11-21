@@ -47,6 +47,9 @@ import Array.Builder as Builder
 import Dict exposing (Dict)
 import Float32
 import Geng.C.Low as Low
+import Geng.C.Low.Names as Names
+import Geng.C.Low.Reading as Reading
+import Geng.C.Low.Size as Size
 import Set exposing (Set)
 
 
@@ -140,14 +143,14 @@ sigName sig =
 
 
 {-| A record layout, under its struct's name. A name given a second, different
-layout is a clash of two hashed spellings (`Low.recordName`), which the
+layout is a clash of two hashed spellings (`Names.recordName`), which the
 program refuses with an `#error` rather than build both as one struct.
 -}
 record : Array Low.Field -> Found -> Found
 record layout found =
     let
         name =
-            Low.recordName layout
+            Names.recordName layout
     in
     when Dict.get name found.records is
         Just known ->
@@ -797,11 +800,11 @@ ctorMembers c =
 recordStruct : Array Low.Field -> String
 recordStruct layout =
     "struct "
-        ++ Low.recordName layout
+        ++ Names.recordName layout
         ++ " {\n"
         ++ String.join "" (Array.map (\f -> "    " ++ decl f.shape (fieldName f.field) ++ ";\n") (packed [ 8, 4, 2, 1 ] .shape layout))
         ++ "};\n\n"
-        ++ layoutTable (Low.recordName layout) (recordMembers layout)
+        ++ layoutTable (Names.recordName layout) (recordMembers layout)
 
 
 ctorStructDef : Low.Ctor -> String
@@ -1753,14 +1756,14 @@ adapterDef sig =
 
 recordMakerDecl : Array Low.Field -> String
 recordMakerDecl layout =
-    "GENG_UNUSED static void *geng_new_" ++ Low.recordName layout ++ "(" ++ params (Array.map (\f -> decl f.shape (fieldName f.field)) layout) ++ ");\n"
+    "GENG_UNUSED static void *geng_new_" ++ Names.recordName layout ++ "(" ++ params (Array.map (\f -> decl f.shape (fieldName f.field)) layout) ++ ");\n"
 
 
 recordMaker : Array Low.Field -> String
 recordMaker layout =
     let
         name =
-            Low.recordName layout
+            Names.recordName layout
     in
     "static void *geng_new_"
         ++ name
@@ -2156,7 +2159,7 @@ stmt ctx ind dest expr =
                     ind
                         ++ "{\n"
                         ++ String.join "" (Array.map .pre args)
-                        ++ String.join "" (Array.indexedMap (\k pair -> ind ++ "    " ++ decl (Low.shapeOfExpr pair.expr) (own k) ++ " = " ++ pair.v ++ ";\n") (Array.map2 (\e a -> { expr = e, v = a.v }) b.args args))
+                        ++ String.join "" (Array.indexedMap (\k pair -> ind ++ "    " ++ decl (Reading.shapeOfExpr pair.expr) (own k) ++ " = " ++ pair.v ++ ";\n") (Array.map2 (\e a -> { expr = e, v = a.v }) b.args args))
                         ++ "#ifdef GENG_MUSTTAIL\n"
                         ++ ind
                         ++ "    GENG_MUSTTAIL return geng_step_"
@@ -2206,7 +2209,7 @@ stmt ctx ind dest expr =
                     "geng_u_" ++ u.id
 
                 struct =
-                    "struct " ++ Low.recordName u.layout
+                    "struct " ++ Names.recordName u.layout
 
                 shapeOfField name =
                     Array.findFirst (\f -> f.field == name) u.layout
@@ -2281,7 +2284,7 @@ stmt ctx ind dest expr =
                     ++ "(sizeof *"
                     ++ temp
                     ++ ", "
-                    ++ header (Low.recordName u.layout) (recordMembers u.layout)
+                    ++ header (Names.recordName u.layout) (recordMembers u.layout)
                     ++ ");\n"
                     ++ ind
                     ++ "*"
@@ -2379,7 +2382,7 @@ constantTable items =
             in
             when item is
                 Low.XRecord r ->
-                    { maker = Just ("geng_new_" ++ Low.recordName r.layout), leaves = r.fields }
+                    { maker = Just ("geng_new_" ++ Names.recordName r.layout), leaves = r.fields }
 
                 Low.XData d ->
                     { maker = Just ("geng_new_" ++ ctorStruct d.ctor), leaves = d.args }
@@ -2394,11 +2397,11 @@ constantTable items =
         Just first ->
             let
                 shapes =
-                    Array.map Low.shapeOfExpr first.leaves
+                    Array.map Reading.shapeOfExpr first.leaves
 
                 fits f =
                     f.maker == first.maker
-                        && Array.map Low.shapeOfExpr f.leaves == shapes
+                        && Array.map Reading.shapeOfExpr f.leaves == shapes
                         && Array.all constant f.leaves
             in
             if Array.length items >= 16 && not (Array.isEmpty shapes) && Array.all fits forms then
@@ -2533,7 +2536,7 @@ value ctx ind expr =
         -- first, so a call's arguments run left to right, as they do on
         -- JavaScript and the BEAM, and a log or a crash in two of them is
         -- seen in the same order. A primitive is a value here and not a call,
-        -- but for `debug_log`, `tr_drop` and `bo_drop` (`Low.ordered`): nothing else one
+        -- but for `debug_log`, `tr_drop` and `bo_drop` (`Size.ordered`): nothing else one
         -- does can be seen.
         all items =
             let
@@ -2564,7 +2567,7 @@ value ctx ind expr =
                                         temp =
                                             "geng_h_" ++ id
                                     in
-                                    { pre = at.open ++ v.pre ++ ind ++ decl (Low.shapeOfExpr item) temp ++ " = " ++ v.v ++ ";\n" ++ at.close, v = temp }
+                                    { pre = at.open ++ v.pre ++ ind ++ decl (Reading.shapeOfExpr item) temp ++ " = " ++ v.v ++ ";\n" ++ at.close, v = temp }
 
                                 Nothing ->
                                     { pre = at.open ++ v.pre ++ at.close, v = v.v }
@@ -2681,14 +2684,14 @@ value ctx ind expr =
                 a =
                     all r.fields
             in
-            { pre = a.pre, v = "geng_new_" ++ Low.recordName r.layout ++ "(" ++ params a.vs ++ ")" }
+            { pre = a.pre, v = "geng_new_" ++ Names.recordName r.layout ++ "(" ++ params a.vs ++ ")" }
 
         Low.XField f ->
             let
                 b =
                     value ctx ind f.base
             in
-            { pre = b.pre, v = "((struct " ++ Low.recordName f.layout ++ " *) " ++ b.v ++ ")->" ++ fieldName f.field }
+            { pre = b.pre, v = "((struct " ++ Names.recordName f.layout ++ " *) " ++ b.v ++ ")->" ++ fieldName f.field }
 
         Low.XData d ->
             let
@@ -2741,7 +2744,7 @@ value ctx ind expr =
                 temp =
                     "geng_t_" ++ tempId expr
             in
-            { pre = ind ++ decl (Low.shapeOfExpr expr) temp ++ ";\n" ++ stmt ctx ind (Slot temp) expr
+            { pre = ind ++ decl (Reading.shapeOfExpr expr) temp ++ ";\n" ++ stmt ctx ind (Slot temp) expr
             , v = temp
             }
 
@@ -2766,7 +2769,7 @@ callId expr =
             Just c.id
 
         Low.XPrim p ->
-            if Low.ordered p.name then
+            if Size.ordered p.name then
                 Just p.id
 
             else

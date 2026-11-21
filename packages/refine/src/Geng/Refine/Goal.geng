@@ -1,0 +1,172 @@
+module Geng.Refine.Goal exposing
+    ( About(..)
+    , FieldElement
+    , Goal
+    , Outcome(..)
+    , Query
+    , TypeInvariant
+    , aboutText
+    )
+
+{-| A goal of the refinement checker and its outcome: what was asked, where
+and why, and whether it was proved. `Geng.Refine.Check` makes them, and
+`Geng.Refine.Report` and `Geng.Refine.Error` show them.
+
+@docs Goal, About, aboutText, Outcome, FieldElement, Query
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Node(..), Pattern(..), Step(..))
+import Geng.Refine.Formula as F exposing (Formula)
+
+
+-- RESULTS
+
+
+{-| One condition the walk raised: in which package, module and definition,
+where (the call, or the tail), what it is about, what was required as its
+author wrote it, and how it came out; and what an error needs (D811, §RF26):
+the requirement as it reads here, its names the call's values; the facts the
+solver was given, each with where it came from; for arithmetic refuted, its
+exact value under the counterexample; and a rewrite from D813's list, when
+one applies and is proved.
+-}
+type alias Goal =
+    { module_ : String
+    , package : String
+    , definition : String
+    , span : Core.Span
+    , about : About
+    , requirement : String
+    , here : String
+    , facts : Array { text : String, origin : String }
+    , exact : Maybe String
+    , rewrite : Maybe String
+    , outcome : Outcome
+    , notes : Array String
+    , candidate : Bool
+    }
+
+
+{-| What a goal is about: a callee's argument refinement at a call (a refined
+callback's, at a call of it, among them); a definition's result refinement
+at a tail; the result refinement of a callback, at a lambda's tail; a
+refined callback or a callee's refinements as a whole, which are not checked
+where they are; a definition whose own refinements cannot be bound; a loop's
+invariant, where it is inferred and at each call; and arithmetic's
+obligation (D799), by its kind (`the sum`) and as written.
+-}
+type About
+    = Argument { callee : String, name : String }
+    | Result String
+    | CallbackResult String
+    | Callback String
+    | Refinements String
+    | OwnRefinements String
+    | Invariant String
+    | TypeInvariant String
+    | Obligation { kind : String, text : String, width : String }
+    | Fallback { kind : String, text : String, meantReason : String, meantWords : String }
+    | NotAFallback String
+    | UnusedReason { reason : String, words : String }
+    | ReasonWithoutWords String
+
+
+{-| The report's words for what a goal is about. -}
+aboutText : About -> String
+aboutText about =
+    when about is
+        Argument { callee, name } ->
+            callee ++ "'s " ++ name
+
+        Result name ->
+            "the result of " ++ name
+
+        CallbackResult callee ->
+            callee ++ "'s callback's result"
+
+        Callback callee ->
+            callee ++ "'s callback"
+
+        Refinements callee ->
+            callee ++ "'s refinements"
+
+        OwnRefinements name ->
+            "the refinements of " ++ name
+
+        Invariant name ->
+            name ++ "'s invariant"
+
+        TypeInvariant name ->
+            "the invariant of " ++ name
+
+        Obligation { kind, text, width } ->
+            kind ++ " " ++ text ++ " stays within " ++ width
+
+        Fallback { kind, text } ->
+            kind ++ " " ++ text ++ " is unreachable"
+
+        NotAFallback reason ->
+            "meant " ++ reason ++ " is a fallback's value"
+
+        UnusedReason { reason } ->
+            "the reason " ++ reason ++ " is used by a meant"
+
+        ReasonWithoutWords reason ->
+            "the reason " ++ reason ++ " has a doc comment"
+
+
+{-| `Refuted` carries the values that break the goal, each named as the
+program writes it, nearest 0 where its bounds allow (§RF12.2). `NotChecked`
+is a goal the checker cannot state, with the reason; like `Undecided`, it
+refuses the program. `Undecided`'s reason is "" when the solver ran past its
+budget, and otherwise says why there is no answer.
+-}
+type Outcome
+    = Proved
+    | Refuted (Array { name : String, value : String })
+    | Undecided String
+    | NotChecked String
+    | Inferred String
+
+
+{-| One question the checker put to the solver, for the oracle gate
+(geng-lang `m4-refine.md` §RF25, D803): whether `goal` follows from
+`hypotheses`, and the solver's verdict. `kind` is what asked it: a `goal` or
+an `obligation` (each atom's range among its hypotheses), an `invariant`
+candidate tried at a loop's call, the `pruning` of an invariant's line, or a
+`rewrite` D813 offers only when it is proved (§RF26).
+-}
+type alias Query =
+    { module_ : String
+    , definition : String
+    , kind : String
+    , hypotheses : Array Formula
+    , goal : Formula
+    , verdict : F.Verdict
+    -- the Omega tests it took, every try of it added (`F.validCounted`)
+    , tests : Int
+    }
+
+
+{-| A refined record alias's invariant (`m4-refine-t1.md` TO17, Dnene22): the
+alias, its predicate, and the fields the predicate reads of the record, which
+an update of a record of no known type may not write. -}
+type alias TypeInvariant =
+    { alias : Core.QualName
+    , named : Core.Named
+    , reads : Dict String {}
+    , elements : Array FieldElement
+    }
+
+
+{-| An element a record alias's field names (`m4-refine-wrap.md` §WR32,
+Dgmk28): the field, its type, the name the predicate reads the record by, and
+the element. -}
+type alias FieldElement =
+    { field : String
+    , fieldType : Core.Type
+    , record : String
+    , named : Core.Named
+    }

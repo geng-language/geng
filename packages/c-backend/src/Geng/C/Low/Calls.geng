@@ -1,0 +1,765 @@
+module Geng.C.Low.Calls exposing
+    ( arrows
+    , construct
+    , ctorFieldTypes
+    , ctorReads
+    , dictNode
+    , fieldOf
+    , global
+    , inlineRead
+    , irrefutable
+    )
+
+{-| Globals and calls, and the dictionaries a case reads: what a call to a
+global, a primitive or a closure lowers to. Part of the lowering to
+`Geng.C.Low`, split from it whole. -}
+
+import Dict exposing (Dict)
+import Geng.C.Low exposing (Binding, Crossing(..), Ctor, CtorInfo, Ctx, Expr(..), ExternRow, Field, Global(..), Lit(..), Path, Shape(..), Tables, shapeCode)
+import Geng.C.Low.Names exposing (ctorArity, ctorAt, localName, recordFieldTypes, recordLayout, resultType, shapeOf, signature, spellPath, step, substitute, tag)
+import Geng.Core as Core
+import Geng.Core.Link as Link
+import Set exposing (Set)
+
+
+{-| A global, applied to however many arguments it is given — none, when it is
+used as a value. The cases are the calling convention.
+-}
+global : Ctx -> Core.QualName -> Core.Type -> Array { expr : Expr, shape : Shape } -> Shape -> Expr
+global ctx q type_ args shape =
+    when boundary q is
+        Just kind ->
+            crossing ctx kind type_ args shape
+
+        Nothing ->
+            globalAt ctx q type_ args shape
+
+
+boundary : Core.QualName -> Maybe Crossing
+boundary q =
+    if q.home.package /= "core" then
+        Nothing
+
+    else if (q.home.module_ == "Inbound" || q.home.module_ == "Migrate") && q.name == "check" then
+        Just Check
+
+    else if q.home.module_ == "Outbound" && q.name == "out" then
+        Just Out
+
+    else
+        Nothing
+
+
+{-| D516 · `Outbound.out h1 … hn v` boxes `v`'s slot, and `Inbound.check h1
+… hn place h` opens the slot `h` holds at the shape the reference's type asks
+for, a boundary crash naming `place` if it holds another. The holes are
+dropped, as JavaScript drops them: a `Dict` goes out as the value it is. Given
+fewer arguments than that, it is a closure taking the rest.
+-}
+crossing : Ctx -> Crossing -> Core.Type -> Array { expr : Expr, shape : Shape } -> Shape -> Expr
+crossing ctx kind type_ args shape =
+    let
+        spine =
+            arrows type_
+
+        isHole t =
+            when Array.takeFirst 2 (arrows t).args is
+                [ Core.TCon a, Core.TCon b ] ->
+                    a.name.home.module_ == "String" && a.name.name == "String" && b.name.home.module_ == "Extern" && b.name.name == "Handle"
+
+                _ ->
+                    False
+
+        holes =
+            when kind is
+                Out ->
+                    max 0 (Array.length spine.args - 1)
+
+                Check ->
+                    Array.length (takeWhile isHole spine.args)
+
+        total =
+            when kind is
+                Out ->
+                    holes + 1
+
+                Check ->
+                    holes + 2
+
+        subject =
+            when kind is
+                Out ->
+                    Array.get holes spine.args |> Maybe.withDefault (Core.TRecord { fields = [], row = Nothing })
+
+                Check ->
+                    after total type_
+
+        subjectShape =
+            shapeOf ctx.tables subject
+
+        convert given =
+            when kind is
+                Out ->
+                    XCallExtern
+                        { id = spellPath (tag 'B' ctx.path)
+                        , symbol = "geng_handle_box"
+                        , task = False
+                        , args = Array.map (\g -> XSlot { value = g.expr, from = g.shape }) given
+                        , argShapes = [ S ]
+                        , shape = P
+                        }
+
+                Check ->
+                    XUnslot
+                        { slot =
+                            XCallExtern
+                                { id = spellPath (tag 'B' ctx.path)
+                                , symbol = "geng_handle_open_" ++ shapeCode subjectShape
+                                , task = False
+                                , args = Array.map .expr given
+                                , argShapes = [ P, P ]
+                                , shape = S
+                                }
+                        , shape = subjectShape
+                        }
+
+        n =
+            Array.length args
+
+        kept =
+            Array.dropFirst holes args
+    in
+    if n >= total then
+        let
+            direct =
+                convert (Array.takeFirst (total - holes) kept)
+        in
+        if n == total then
+            direct
+
+        else
+            XApply
+                { id = spellPath ctx.path
+                , fn = direct
+                , args = Array.map .expr (Array.dropFirst total args)
+                , argShapes = Array.map .shape (Array.dropFirst total args)
+                , shape = shape
+                }
+
+    else
+        let
+            -- The parameters still to come, holes among them, and the
+            -- arguments given past the holes, which the closure captures.
+            wanted =
+                Array.dropFirst n (Array.takeFirst total spine.args)
+                    |> Array.indexedMap (\i t -> { name = "v_a" ++ String.fromInt i, shape = shapeOf ctx.tables t, hole = n + i < holes })
+
+            captured =
+                Array.indexedMap (\i g -> { name = "v_c" ++ String.fromInt i, shape = g.shape, expr = g.expr }) kept
+
+            given =
+                Array.map (\c -> { expr = XCapture { name = c.name, shape = c.shape }, shape = c.shape }) captured
+                    ++ (wanted |> Array.keepIf (\w -> not w.hole) |> Array.map (\w -> { expr = XVar { name = w.name, shape = w.shape }, shape = w.shape }))
+        in
+        XClosure
+            { fun =
+                { name =
+                    (when kind is
+                        Out ->
+                            "geng_w_outbound_"
+
+                        Check ->
+                            "geng_w_inbound_"
+                    )
+                        ++ String.join "" (Array.map (\c -> shapeCode c.shape) captured)
+                        ++ "_"
+                        ++ String.join "" (Array.map (\w -> shapeCode w.shape) wanted)
+                        ++ "_"
+                        ++ shapeCode subjectShape
+                , captures = Array.map (\c -> { name = c.name, shape = c.shape }) captured
+                , params = Array.map (\w -> { name = w.name, shape = w.shape }) wanted
+                , result =
+                    when kind is
+                        Out ->
+                            P
+
+                        Check ->
+                            subjectShape
+                , body = convert given
+                }
+            , captures = Array.map .expr captured
+            }
+
+
+{-| A function type's arguments along its result, and what is left. -}
+arrows : Core.Type -> { args : Array Core.Type, result : Core.Type }
+arrows type_ =
+    when type_ is
+        Core.TForall f ->
+            arrows f.body
+
+        Core.TFun f ->
+            let
+                inner =
+                    arrows f.result
+            in
+            { args = f.args ++ inner.args, result = inner.result }
+
+        _ ->
+            { args = [], result = type_ }
+
+
+{-| A function type with its first `k` arguments taken. -}
+after : Int -> Core.Type -> Core.Type
+after k type_ =
+    if k <= 0 then
+        type_
+
+    else
+        when type_ is
+            Core.TForall f ->
+                after k f.body
+
+            Core.TFun f ->
+                let
+                    count =
+                        Array.length f.args
+                in
+                if k >= count then
+                    after (k - count) f.result
+
+                else
+                    Core.TFun { f | args = Array.dropFirst k f.args }
+
+            _ ->
+                type_
+
+
+takeWhile : (a -> Bool) -> Array a -> Array a
+takeWhile keep items =
+    when Array.findFirst (\x -> not (keep x)) items is
+        Just found ->
+            Array.takeFirst found.index items
+
+        Nothing ->
+            items
+
+
+globalAt : Ctx -> Core.QualName -> Core.Type -> Array { expr : Expr, shape : Shape } -> Shape -> Expr
+globalAt ctx q type_ args shape =
+    let
+        n =
+            Array.length args
+
+        values =
+            Array.map .expr args
+
+        rest m callee =
+            XApply
+                { id = spellPath ctx.path
+                , fn = callee
+                , args = Array.dropFirst m values
+                , argShapes = Array.dropFirst m (Array.map .shape args)
+                , shape = shape
+                }
+    in
+    when Dict.get (Link.key q) ctx.tables.ctors is
+        Just info ->
+            if n == ctorArity info then
+                construct ctx info type_ values shape
+
+            else if n == 0 then
+                ctorWrapper ctx info type_
+
+            else
+                XCannot { why = "the constructor " ++ Link.key q ++ " given " ++ String.fromInt n ++ " arguments", shape = shape }
+
+        Nothing ->
+            when Dict.get (Link.key q) ctx.tables.globals is
+                Just (GFun f) ->
+                    let
+                        m =
+                            Array.length f.params
+                    in
+                    if n == 0 then
+                        XTopClosure { fn = f.c }
+
+                    else if n == m then
+                        XCallTop { id = spellPath ctx.path, fn = f.c, args = values, shape = shape }
+
+                    else if n > m then
+                        rest m (XCallTop { id = spellPath (tag 'C' ctx.path), fn = f.c, args = Array.takeFirst m values, shape = P })
+
+                    else
+                        XPap { fn = f.c, args = values }
+
+                Just (GCaf caf) ->
+                    if n == 0 then
+                        XCaf { id = spellPath ctx.path, fn = caf.c, shape = caf.shape }
+
+                    else
+                        rest 0 (XCaf { id = spellPath (tag 'C' ctx.path), fn = caf.c, shape = caf.shape })
+
+                Just (GExtern e) ->
+                    let
+                        m =
+                            Array.length e.params
+                    in
+                    -- The shapes are the call's: `Mono` leaves an extern with a
+                    -- row alone, so a variable in its type is whatever each
+                    -- use makes it. The C function is declared by the
+                    -- signature it is called at, as a primitive is, but for a
+                    -- variable, which crosses as a slot (D515), so that one
+                    -- row is one C function at every use.
+                    if n == m then
+                        callExtern ctx.tables (spellPath ctx.path) e type_ args shape
+
+                    else if n > m then
+                        rest m (callExtern ctx.tables (spellPath (tag 'C' ctx.path)) e type_ (Array.takeFirst m args) P)
+
+                    else
+                        let
+                            wrapper =
+                                externWrapper ctx.tables e type_
+                        in
+                        if n == 0 then
+                            wrapper
+
+                        else
+                            rest 0 wrapper
+
+                Just (GNoRow key) ->
+                    XCannot { why = "the extern " ++ key ++ " has no c row", shape = shape }
+
+                Nothing ->
+                    XCannot { why = Link.key q ++ " is referred to and not defined", shape = shape }
+
+
+construct : Ctx -> CtorInfo -> Core.Type -> Array Expr -> Shape -> Expr
+construct ctx info type_ values shape =
+    if Set.member (Link.key info.data.name) ctx.tables.enums then
+        XLit { lit = LInt info.tag, shape = I4 }
+
+    else
+        let
+            ctor =
+                ctorAt ctx.tables info type_
+        in
+        if Array.length ctor.fields == 0 then
+            XStaticData { ctor = ctor }
+
+        else
+            when info.flat is
+                Just names ->
+                    let
+                        layout =
+                            flatLayout names ctor
+
+                        record =
+                            Maybe.withDefault (XLit { lit = LUnit, shape = U }) (Array.first values)
+                    in
+                    when withoutAt record is
+                        XRecord r ->
+                            XData { ctor = ctor, args = r.fields }
+
+                        _ ->
+                            let
+                                name =
+                                    localName "flat" (tag 'R' ctx.path)
+
+                                base =
+                                    XVar { name = name, shape = P }
+                            in
+                            XLet
+                                { name = name
+                                , shape = P
+                                , value = record
+                                , body = XData { ctor = ctor, args = Array.map (\f -> XField { base = base, layout = layout, field = f.field, shape = f.shape }) layout }
+                                }
+
+                Nothing ->
+                    XData { ctor = ctor, args = values }
+
+
+{-| A flat constructor's record's layout: its fields' names at the shapes the
+constructor has them. -}
+flatLayout : Array String -> Ctor -> Array Field
+flatLayout names ctor =
+    Array.map2 (\name shape -> { field = name, shape = shape }) names ctor.fields
+
+
+{-| An expression without the locations around it. -}
+withoutAt : Expr -> Expr
+withoutAt expr =
+    when expr is
+        XAt a ->
+            withoutAt a.body
+
+        _ ->
+            expr
+
+
+{-| What a constructor pattern's arguments match, each read from `on` and at
+its type: the payloads, or for a flat constructor one record made of them,
+which a record pattern reads the payloads back out of (`fieldOf`) and a
+pattern that binds the record as a whole allocates, as the BEAM builds the
+map back (D443, D522).
+-}
+ctorReads : CtorInfo -> Ctor -> Array Core.Type -> Expr -> Array { read : Expr, type_ : Core.Type }
+ctorReads info ctor types on =
+    let
+        payload i =
+            XPayload { on = on, ctor = ctor, index = i, shape = Array.get i ctor.fields |> Maybe.withDefault P, mask = i == 0 && Link.key info.name == dictNode }
+    in
+    when info.flat is
+        Just names ->
+            [ { read = XRecord { layout = flatLayout names ctor, fields = Array.indexedMap (\i _ -> payload i) names }
+              , type_ = Core.TRecord { fields = Array.map2 (\name t -> { field = name, type_ = t }) names types, row = Nothing }
+              }
+            ]
+
+        Nothing ->
+            Array.indexedMap (\i t -> { read = payload i, type_ = t }) types
+
+
+{-| A record's field, taken straight from a record being built rather than
+through the record. -}
+fieldOf : Expr -> Array Field -> String -> Shape -> Expr
+fieldOf read layout field shape =
+    when withoutAt read is
+        XRecord r ->
+            when Array.findFirst (\f -> f.field == field) r.layout is
+                Just found ->
+                    Array.get found.index r.fields |> Maybe.withDefault (XField { base = read, layout = layout, field = field, shape = shape })
+
+                Nothing ->
+                    XField { base = read, layout = layout, field = field, shape = shape }
+
+        _ ->
+            XField { base = read, layout = layout, field = field, shape = shape }
+
+
+{-| A constructor with a field, used as a function. A flat one takes the
+record. -}
+ctorWrapper : Ctx -> CtorInfo -> Core.Type -> Expr
+ctorWrapper ctx info type_ =
+    let
+        ctor =
+            ctorAt ctx.tables info type_
+
+        params =
+            when info.flat is
+                Just _ ->
+                    [ { name = "v_f0", shape = P } ]
+
+                Nothing ->
+                    Array.indexedMap (\i s -> { name = "v_f" ++ String.fromInt i, shape = s }) ctor.fields
+
+        args =
+            when info.flat is
+                Just names ->
+                    flatLayout names ctor
+                        |> Array.map (\f -> XField { base = XVar { name = "v_f0", shape = P }, layout = flatLayout names ctor, field = f.field, shape = f.shape })
+
+                Nothing ->
+                    Array.map (\p -> XVar { name = p.name, shape = p.shape }) params
+    in
+    XClosure
+        { fun =
+            { name = ctor.data ++ "__c" ++ String.fromInt ctor.tag ++ "__w"
+            , captures = []
+            , params = params
+            , result = P
+            , body = XData { ctor = ctor, args = args }
+            }
+        , captures = []
+        }
+
+
+{-| The shapes a row's function is called at: every argument along its
+result, so that `UInt32 -> UInt32 -> seed` is called with both at once, and
+what is left. -}
+adapterSig : Tables -> Core.Type -> { params : Array Shape, result : Shape }
+adapterSig t type_ =
+    let
+        a =
+            arrows type_
+    in
+    { params = Array.map (shapeOf t) a.args, result = shapeOf t a.result }
+
+
+{-| A call of a `c` row with its arguments, each at the shape the use has. A
+parameter whose declared type is a variable is handed a slot, and a result
+that is one is read as the shape the use asks for (D515). A function is
+followed by an adapter for the shapes the use's type gives it (D757).
+-}
+callExtern : Tables -> String -> ExternRow -> Core.Type -> Array { expr : Expr, shape : Shape } -> Shape -> Expr
+callExtern t id e type_ args shape =
+    let
+        useArgs =
+            (arrows type_).args
+
+        adapterFor i =
+            let
+                sig =
+                    adapterSig t (Maybe.withDefault type_ (Array.get i useArgs))
+            in
+            { expr = XAdapter { args = sig.params, result = sig.result }, shape = P }
+
+        crossed =
+            args
+                |> Array.indexedMap
+                    (\i a ->
+                        if Maybe.withDefault False (Array.get i e.slots) then
+                            [ { expr = XSlot { value = a.expr, from = a.shape }, shape = S } ]
+
+                        else if Maybe.withDefault False (Array.get i e.adapted) then
+                            [ a, adapterFor i ]
+
+                        else
+                            [ a ]
+                    )
+                |> Array.flatten
+
+        call =
+            XCallExtern
+                { id = id
+                , symbol = e.symbol
+                , task = e.task
+                , args = Array.map .expr crossed
+                , argShapes = Array.map .shape crossed
+                , shape =
+                    if e.resultSlot then
+                        S
+
+                    else
+                        shape
+                }
+    in
+    if e.resultSlot then
+        XUnslot { slot = call, shape = shape }
+
+    else
+        call
+
+
+{-| An extern used as a function, or given fewer arguments than its row takes,
+at the shapes of the use: they are the declared ones but where the declared
+type has a variable, and a wrapper is named for them where it has one.
+-}
+externWrapper : Tables -> ExternRow -> Core.Type -> Expr
+externWrapper t e type_ =
+    let
+        use =
+            signature t type_
+
+        params =
+            Array.indexedMap (\i s -> { name = "v_a" ++ String.fromInt i, shape = s }) use.params
+
+        -- An adapted function's shapes are not in its own, which is `P`, so
+        -- they are spelled after the use's.
+        adapters =
+            (arrows type_).args
+                |> Array.indexedMap
+                    (\i a ->
+                        if Maybe.withDefault False (Array.get i e.adapted) then
+                            let
+                                sig =
+                                    adapterSig t a
+                            in
+                            "_" ++ String.join "" (Array.map shapeCode sig.params) ++ "_" ++ shapeCode sig.result
+
+                        else
+                            ""
+                    )
+                |> String.join ""
+
+        name =
+            if Array.any identity e.slots || e.resultSlot || Array.any identity e.adapted then
+                "geng_w_" ++ e.symbol ++ "_" ++ String.join "" (Array.map shapeCode use.params) ++ "_" ++ shapeCode use.result ++ adapters
+
+            else
+                "geng_w_" ++ e.symbol
+    in
+    XClosure
+        { fun =
+            { name = name
+            , captures = []
+            , params = params
+            , result = use.result
+            , body = callExtern t "" e type_ (Array.map (\p -> { expr = XVar { name = p.name, shape = p.shape }, shape = p.shape }) params) use.result
+            }
+        , captures = []
+        }
+
+
+{-| The variables a pattern that cannot fail binds, and how each is read out
+of the value it matches: a variable, a wildcard, an `as`, and a record of
+those, to any depth. The case pass leaves these where they are, since there
+is no test to make, so `Just { first, rest }` arrives whole.
+-}
+irrefutable : Bool -> Ctx -> Path -> Core.Pattern -> Expr -> Core.Type -> Result String (Array Binding)
+irrefutable known ctx path pattern read type_ =
+    let
+        nested i sub subRead subType found =
+            irrefutable known ctx (step i (tag 'N' path)) sub subRead subType
+                |> Result.map (\more -> found ++ more)
+    in
+    when pattern is
+        Core.PWild ->
+            Ok []
+
+        Core.PLit _ ->
+            if known then
+                Ok []
+
+            else
+                Err "a literal pattern nested inside another, which the case pass should have flattened"
+
+        Core.PCtor c ->
+            when Dict.get (Link.key c.name) ctx.tables.ctors is
+                Nothing ->
+                    Err ("the constructor " ++ Link.key c.name ++ " has no declaration")
+
+                Just info ->
+                    if not known then
+                        Err "a constructor pattern nested inside another, which the case pass should have flattened"
+
+                    else if Set.member (Link.key info.data.name) ctx.tables.enums then
+                        Ok []
+
+                    else
+                        let
+                            reads =
+                                ctorReads info (ctorAt ctx.tables info type_) (ctorFieldTypes info type_) read
+                        in
+                        Array.indexedFoldl
+                            (\i sub acc ->
+                                when Array.get i reads is
+                                    Just r ->
+                                        Result.andThen (nested i sub r.read r.type_) acc
+
+                                    Nothing ->
+                                        Err ("the constructor " ++ Link.key c.name ++ " matched with more arguments than it has")
+                            )
+                            (Ok [])
+                            c.args
+
+        Core.PArray a ->
+            let
+                element =
+                    when type_ is
+                        Core.TCon t ->
+                            Array.first t.args |> Maybe.withDefault (Core.TRecord { fields = [], row = Nothing })
+
+                        _ ->
+                            Core.TRecord { fields = [], row = Nothing }
+            in
+            when a.tail is
+                Just _ ->
+                    Err "an array pattern with a rest"
+
+                Nothing ->
+                    Array.indexedFoldl
+                        (\i sub acc ->
+                            Result.andThen
+                                (nested i sub (XArrayItem { on = read, index = i, shape = shapeOf ctx.tables element }) element)
+                                acc
+                        )
+                        (Ok [])
+                        a.items
+
+        Core.PVar b ->
+            Ok [ { core = b.name, c = localName b.name path, shape = shapeOf ctx.tables type_, read = read } ]
+
+        Core.PAs a ->
+            let
+                name =
+                    localName a.binder.name path
+
+                shape =
+                    shapeOf ctx.tables type_
+            in
+            irrefutable known ctx (tag 'A' path) a.pattern (Maybe.withDefault (XVar { name = name, shape = shape }) (inlineRead read)) type_
+                |> Result.map (\more -> Array.pushFirst { core = a.binder.name, c = name, shape = shape, read = read } more)
+
+        Core.PRecord r ->
+            when recordLayout ctx.tables type_ is
+                Nothing ->
+                    Err "a record pattern on something that is not a record"
+
+                Just layout ->
+                    let
+                        fieldTypes =
+                            recordFieldTypes type_
+                    in
+                    Array.indexedFoldl
+                        (\i f acc ->
+                            Result.andThen
+                                (\found ->
+                                    let
+                                        fieldType =
+                                            Array.findFirst (\x -> x.field == f.field) fieldTypes
+                                                |> Maybe.map (\x -> x.value.type_)
+                                                |> Maybe.withDefault (Core.TRecord { fields = [], row = Nothing })
+                                    in
+                                    irrefutable known ctx (step i (tag 'S' path)) f.pattern (fieldOf read layout f.field (shapeOf ctx.tables fieldType)) fieldType
+                                        |> Result.map (\more -> found ++ more)
+                                )
+                                acc
+                        )
+                        (Ok [])
+                        r.fields
+
+
+{-| A read a local may stand for rather than be bound to: a flat constructor's
+record made of its payloads, which reads nothing but the value it is in, so
+repeating it where the local is used is repeating loads (D522). -}
+inlineRead : Expr -> Maybe Expr
+inlineRead read =
+    when withoutAt read is
+        XRecord r ->
+            if Array.all isPayload r.fields then
+                Just read
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+isPayload : Expr -> Bool
+isPayload expr =
+    when withoutAt expr is
+        XPayload _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| `Dict`'s node, whose colour carries a transient's owner in its spare bits
+(D576): a colour is read masked, and D582's primitives make and write one. -}
+dictNode : String
+dictNode =
+    "core:Dict.RBNode_gren_builtin"
+
+
+{-| A constructor's fields' types at the type its value has. -}
+ctorFieldTypes : CtorInfo -> Core.Type -> Array Core.Type
+ctorFieldTypes info type_ =
+    let
+        args =
+            when resultType type_ is
+                Core.TCon c ->
+                    c.args
+
+                _ ->
+                    []
+
+        subst =
+            Array.map2 (\p a -> { p = p, a = a }) info.data.params args
+                |> Array.foldl (\pair d -> Dict.set pair.p pair.a d) Dict.empty
+    in
+    Array.map (substitute subst) info.fields

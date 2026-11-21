@@ -1,0 +1,489 @@
+module Geng.Refine.Check.Loops exposing
+    ( infer
+    , refs
+    )
+
+{-| Loops: a recursion's or a fold's invariant, substituted and asked at each
+turn. Part of `Geng.Refine.Check`, split from it whole. -}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Check.Calls exposing (substitute)
+import Geng.Refine.Check.Goals exposing (gather, isProved, solve)
+import Geng.Refine.Check.Terms exposing (binderKey, factOf, measureKey, measureShown, qualKey, recordBuilt, shapeKey, visible)
+import Geng.Refine.Check.Types exposing (Candidate, Loop, State, Value(..))
+import Geng.Refine.Formula as F
+import Geng.Refine.Goal exposing (Query)
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Width as Width exposing (Width)
+
+
+-- LOOPS
+
+
+{-| A loop's invariant by Houdini's method (§RF10.1, D805, D806): every
+candidate fact about its parameters, and the values around it that its body
+reads (`captured`), kept while every call that enters the loop establishes it
+and every call inside keeps it, assuming those still kept, until nothing
+changes. The candidates are §RF10's nine kinds and the comparisons the loop's
+body makes over the same values.
+-}
+infer : State -> String -> Array { name : String, value : Value } -> Loop
+infer probed key captured =
+    let
+        calls =
+            Array.keepIf (\c -> c.key == key) probed.recorded
+
+        none reason =
+            { params = Dict.get key probed.paramsOf |> Maybe.withDefault [] |> Array.map .value, invariant = [], reason = reason, queries = [], wrapped = [], answers = Nothing }
+    in
+    when Dict.get key probed.paramsOf is
+        Nothing ->
+            none "its definition was not walked"
+
+        Just params ->
+            if Dict.member key probed.escaped then
+                none "it is used as a value, so not every call is seen"
+
+            else if Array.any (\c -> Array.length c.args < Array.length params) calls then
+                none "a call gives it fewer arguments than it takes"
+
+            else
+                let
+                    values =
+                        Array.map .value params
+
+                    entries =
+                        Array.keepIf (\c -> Basics.not c.recursive) calls
+
+                    recursions =
+                        Array.keepIf .recursive calls
+
+                    -- A candidate holds at a call when it follows there, and
+                    -- when each sum it reads there stays within `Int`: in 32
+                    -- bits `0 <= i` is not kept by `i + 1` unless `i` is
+                    -- below the largest `Int`, and a candidate that held only
+                    -- by a sum's range would owe an obligation no goal asked
+                    -- for (D848).
+                    -- Only the facts the walk learned in scope at the call:
+                    -- one learned in another alternative, as a crashing
+                    -- primitive's in a branch that never answers, can
+                    -- contradict the others and prove every candidate.
+                    holds scope facts goal queries =
+                        let
+                            known =
+                                Array.map (\f -> factOf f "") facts ++ visible scope probed.known
+
+                            problem =
+                                gather known probed goal
+
+                            asked =
+                                solve "invariant" key problem goal { probed | queries = queries }
+
+                            within qs0 =
+                                problem.sums
+                                    |> Array.mapAndKeepJust (\k -> Dict.get k probed.sums |> Maybe.andThen (\sum -> sum.exact |> Maybe.map (\l -> { l = l, text = sum.text, width = sum.width })))
+                                    |> Array.foldl
+                                        (\sum acc ->
+                                            if acc.ok then
+                                                let
+                                                    range =
+                                                        Width.within sum.width sum.l
+
+                                                    bounded =
+                                                        solve "invariant" key (gather known probed range) range { probed | queries = acc.queries }
+                                                in
+                                                if isProved bounded.outcome then
+                                                    { acc | queries = bounded.state.queries }
+
+                                                else
+                                                    { ok = False, queries = bounded.state.queries, wrap = Just sum.text }
+
+                                            else
+                                                acc
+                                        )
+                                        { ok = True, queries = qs0, wrap = Nothing }
+                        in
+                        if isProved asked.outcome then
+                            within asked.state.queries
+
+                        else
+                            { ok = False, queries = asked.state.queries, wrap = Nothing }
+
+                    keeps among extra c queries =
+                        Array.foldl
+                            (\site acc ->
+                                if acc.ok then
+                                    when substitute values site.args c.formula is
+                                        Just f ->
+                                            holds site.scope (site.facts ++ extra) f acc.queries
+
+                                        Nothing ->
+                                            { ok = False, queries = acc.queries, wrap = Nothing }
+
+                                else
+                                    acc
+                            )
+                            { ok = True, queries = queries, wrap = Nothing }
+                            among
+
+                    established =
+                        keepWith (keeps entries []) (candidates probed key params captured) []
+
+                    kept current queries dropped =
+                        let
+                            next =
+                                keepWith (keeps recursions (Array.map .formula current)) current queries
+                        in
+                        if Array.length next.kept == Array.length current then
+                            { kept = current, queries = next.queries, wrapped = dropped }
+
+                        else
+                            kept next.kept next.queries (dropped ++ next.wrapped)
+
+                    invariant =
+                        kept established.kept established.queries established.wrapped
+
+                    pruned =
+                        minimal probed.recording
+                            (let
+                                offered =
+                                    candidates { probed | compared = Array.keepIf (\c -> Basics.not c.asked) probed.compared } key params captured
+                                        |> Array.foldl (\c acc -> Dict.set c.text {} acc) Dict.empty
+                             in
+                             probed.compared
+                                |> Array.keepIf (\c -> c.asked && Dict.member key c.inLoops && Basics.not (Dict.member c.candidate.text offered))
+                                |> Array.foldl (\c acc -> Dict.set c.candidate.text {} acc) Dict.empty
+                            )
+                            invariant.kept
+
+                    -- The candidates dropped only because a sum may wrap
+                    -- (D848), each once, those the invariant implies left out.
+                    wrapped =
+                        invariant.wrapped
+                            |> Array.keepIf
+                                (\w ->
+                                    Basics.not (Array.any (\c -> c.text == w.item.text) invariant.kept)
+                                        && (when F.valid (Array.map .formula invariant.kept) w.item.formula is
+                                                F.Proved ->
+                                                    False
+
+                                                _ ->
+                                                    True
+                                           )
+                                )
+                            |> Array.foldl
+                                (\w acc ->
+                                    if Array.any (\x -> x.candidate == w.item.text) acc then
+                                        acc
+
+                                    else
+                                        Array.pushLast { candidate = w.item.text, sum = w.sum } acc
+                                )
+                                []
+                in
+                { params = values, invariant = pruned.invariant, reason = "", queries = invariant.queries ++ pruned.queries, wrapped = wrapped, answers = Nothing }
+
+
+{-| The items `test` holds of, the questions it asks kept. -}
+keepWith : (a -> Array Query -> { ok : Bool, queries : Array Query, wrap : Maybe String }) -> Array a -> Array Query -> { kept : Array a, queries : Array Query, wrapped : Array { item : a, sum : String } }
+keepWith test items queries =
+    Array.foldl
+        (\item acc ->
+            let
+                tested =
+                    test item acc.queries
+            in
+            { kept =
+                if tested.ok then
+                    Array.pushLast item acc.kept
+
+                else
+                    acc.kept
+            , queries = tested.queries
+            , wrapped =
+                when tested.wrap is
+                    Just sum ->
+                        Array.pushLast { item = item, sum = sum } acc.wrapped
+
+                    Nothing ->
+                        acc.wrapped
+            }
+        )
+        { kept = [], queries = queries, wrapped = [] }
+        items
+
+
+{-| `invariant` without each candidate the others still kept imply, tried in
+order, so `0 <= j` goes where `0 < j` stays. It says no less, only shorter.
+-}
+minimal : Bool -> Dict String {} -> Array Candidate -> { invariant : Array Candidate, queries : Array Query }
+minimal recording asked invariant =
+    let
+        -- what the body asks is tried first, so that of two candidates
+        -- that say the same, the one the loop's own values offered stays
+        -- (`m4-refine-t1.md` TO27.2)
+        order =
+            Array.keepIf (\c -> Dict.member c.text asked) invariant
+                ++ Array.keepIf (\c -> Basics.not (Dict.member c.text asked)) invariant
+    in
+    Array.foldl
+        (\c acc ->
+            let
+                others =
+                    Array.keepIf (\o -> o.text /= c.text) acc.invariant
+
+                hypotheses =
+                    Array.map .formula others
+
+                tried =
+                    F.validCounted hypotheses c.formula
+
+                verdict =
+                    tried.verdict
+
+                queries =
+                    if recording then
+                        Array.pushLast { module_ = "", definition = "", kind = "pruning", hypotheses = hypotheses, goal = c.formula, verdict = verdict, tests = tried.tests } acc.queries
+
+                    else
+                        acc.queries
+            in
+            when verdict is
+                F.Proved ->
+                    { invariant = others, queries = queries }
+
+                _ ->
+                    { invariant = acc.invariant, queries = queries }
+        )
+        { invariant = invariant, queries = [] }
+        order
+
+
+{-| §RF10.1's candidates over a loop's parameters and the values it reads
+around it, each naming a parameter, and then the comparisons the loop's body
+makes over only those values; one of each text.
+-}
+candidates : State -> String -> Array { name : String, value : Value } -> Array { name : String, value : Value } -> Array Candidate
+candidates probed key params captured =
+    let
+        tagged =
+            Array.map (\p -> { name = p.name, value = p.value, param = True }) params
+                ++ Array.map (\c -> { name = c.name, value = c.value, param = False }) captured
+
+        ints =
+            Array.mapAndKeepJust
+                (\v ->
+                    when v.value is
+                        VInt l ->
+                            Just { name = v.name, lin = l, param = v.param }
+
+                        _ ->
+                            Nothing
+                )
+                tagged
+
+        containers =
+            Array.mapAndKeepJust
+                (\v ->
+                    when v.value is
+                        VContainer k ->
+                            Dict.get k probed.measures
+                                |> Maybe.map (\m -> { name = measureShown probed m ++ " " ++ v.name, lin = Lin.variable (measureKey m k), param = v.param })
+
+                        _ ->
+                            Nothing
+                )
+                tagged
+
+        zero =
+            Lin.fromInt 0
+
+        indexed xs =
+            Array.indexedMap (\i x -> { i = i, x = x }) xs
+
+        signs =
+            ints
+                |> Array.keepIf .param
+                |> Array.mapAndFlatten
+                    (\x ->
+                        [ { formula = F.le zero x.lin, text = "0 <= " ++ x.name }
+                        , { formula = F.lt zero x.lin, text = "0 < " ++ x.name }
+                        ]
+                    )
+
+        lengths =
+            ints
+                |> Array.mapAndFlatten
+                    (\x ->
+                        containers
+                            |> Array.keepIf (\c -> x.param || c.param)
+                            |> Array.mapAndFlatten
+                                (\c ->
+                                    [ { formula = F.le x.lin c.lin, text = x.name ++ " <= " ++ c.name }
+                                    , { formula = F.lt x.lin c.lin, text = x.name ++ " < " ++ c.name }
+                                    , { formula = F.eq x.lin c.lin, text = x.name ++ " == " ++ c.name }
+                                    ]
+                                )
+                    )
+
+        orders =
+            indexed ints
+                |> Array.mapAndFlatten
+                    (\a ->
+                        indexed ints
+                            |> Array.keepIf (\b -> a.i /= b.i && (a.x.param || b.x.param))
+                            |> Array.mapAndFlatten
+                                (\b ->
+                                    [ { formula = F.le a.x.lin b.x.lin, text = a.x.name ++ " <= " ++ b.x.name }
+                                    , { formula = F.lt a.x.lin b.x.lin, text = a.x.name ++ " < " ++ b.x.name }
+                                    ]
+                                        ++ (if a.i < b.i then
+                                                [ { formula = F.eq a.x.lin b.x.lin, text = a.x.name ++ " == " ++ b.x.name } ]
+
+                                            else
+                                                []
+                                           )
+                                )
+                    )
+
+        sameLengths =
+            indexed containers
+                |> Array.mapAndFlatten
+                    (\a ->
+                        indexed containers
+                            |> Array.keepIf (\b -> a.i < b.i && (a.x.param || b.x.param))
+                            |> Array.map (\b -> { formula = F.eq a.x.lin b.x.lin, text = a.x.name ++ " == " ++ b.x.name })
+                    )
+
+        paramAtoms =
+            Array.foldl (\x acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (Lin.variables x.lin)) Dict.empty (Array.keepIf .param (ints ++ containers))
+
+        allowed =
+            Array.foldl (\x acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (Lin.variables x.lin)) Dict.empty (ints ++ containers)
+
+        fromProgram =
+            probed.compared
+                |> Array.keepIf (\c -> Dict.member key c.inLoops)
+                |> Array.map .candidate
+                |> Array.keepIf
+                    (\c ->
+                        let
+                            atoms =
+                                F.atoms c.formula
+                        in
+                        Array.all (\a -> Dict.member a allowed) atoms && Array.any (\a -> Dict.member a paramAtoms) atoms
+                    )
+    in
+    (signs ++ lengths ++ orders ++ sameLengths ++ fromProgram)
+        |> Array.foldl
+            (\c acc ->
+                if Dict.member c.text acc.seen then
+                    acc
+
+                else
+                    { seen = Dict.set c.text {} acc.seen, kept = Array.pushLast c acc.kept }
+            )
+            { seen = Dict.empty, kept = [] }
+        |> .kept
+
+
+{-| The locals (`v:` and the name) and the globals (`g:` and `qualKey`) an
+expression reads, added to `acc`; a name a pattern or a lambda binds inside it
+is counted too, which only ever adds a candidate.
+-}
+refs : Expr -> Dict String {} -> Dict String {}
+refs e acc =
+    let
+        all es a =
+            Array.foldl refs a es
+
+        binds bs a =
+            Array.foldl (\b inner -> refs b.value (Dict.set ("b:" ++ binderKey b.binder) {} inner)) a bs
+    in
+    when e.node is
+        EVar name ->
+            Dict.set ("v:" ++ name) {} acc
+
+        EGlobal q ->
+            Dict.set ("g:" ++ qualKey q) {} acc
+
+        ELit _ ->
+            acc
+
+        ELam { body } ->
+            refs body acc
+
+        EApp { fn, args } ->
+            all args (refs fn acc)
+
+        ELet { binds = bs, body } ->
+            refs body (binds bs acc)
+
+        ELetRec { binds = bs, body } ->
+            refs body (binds bs acc)
+
+        ECase { scrutinee, alts, fallback } ->
+            let
+                withAlts =
+                    Array.foldl (\alt inner -> refs alt.body inner) (refs scrutinee acc) alts
+            in
+            when fallback is
+                Just body ->
+                    refs body withAlts
+
+                Nothing ->
+                    withAlts
+
+        ECtor { name, args } ->
+            all args (Dict.set ("c:" ++ qualKey name) {} acc)
+
+        ERecord { fields } ->
+            all (Array.map .value fields) (recordBuilt e.type_ acc)
+
+        EUpdate { base, fields } ->
+            let
+                written =
+                    when shapeKey e.type_ is
+                        Just _ ->
+                            recordBuilt e.type_ acc
+
+                        Nothing ->
+                            Array.foldl (\f inner -> Dict.set ("x:" ++ f.field) {} inner) acc fields
+            in
+            all (Array.map .value fields) (refs base written)
+
+        EAccess { base } ->
+            refs base acc
+
+        EArray { items } ->
+            all items acc
+
+        EPrim { args } ->
+            all args acc
+
+        EJoin { binds = bs, body } ->
+            refs body (binds bs acc)
+
+        EJump { args } ->
+            all args acc
+
+        ETyLam { body } ->
+            refs body acc
+
+        ETyApp { fn } ->
+            refs fn acc
+
+        EWitLam { body } ->
+            refs body acc
+
+        EWitApp { fn, args } ->
+            all args (refs fn acc)
+
+        ECrash crash ->
+            when crash is
+                Core.Todo { message } ->
+                    refs message acc
+
+                _ ->
+                    acc

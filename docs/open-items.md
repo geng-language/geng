@@ -11277,6 +11277,30 @@ the way to build the first Geng-written compiler from source.
       (`m4-refine-wrap.md` §WR13, Dgmk13,
       `accept/case-of-known-constructor-field`).*
 
+- [x] **The largest hand-written sources split for maintainability**
+      (Gilbert, 2026-11-20, from a census of every `.geng` file here and in
+      the vendored packages: median 44 lines, 99th percentile 1,861). Four
+      split, each a move of whole definitions, every one checked to appear
+      verbatim exactly once afterwards (`scripts/split/`):
+      `packages/refine`'s `Check.geng` (14,346 lines) into `Check` (the
+      entry points) and `Check.Types`, `Terms`, `Elements`, `Cases`,
+      `Calls`, `Goals`, `Loops`, `Results` and `Walk` (the definitions that
+      call one another, 3,400 lines), with the goal types the compiler
+      reads in an exposed `Geng.Refine.Goal`; `packages/c-backend`'s
+      `Low.geng` (5,949) into `Geng.C.Low` (the IR's types) and
+      `Low.Names`, `Reading`, `Calls`, `Size`, `Trampoline`, `Libraries`
+      and `Lower`; `packages/own`'s `Check.geng` (4,657) into `Check` and
+      `Check.Types`, `Affine`, `Uses`, `Walk` and `Module`, with the record
+      it writes in an exposed `Geng.Own.Record`; and the fork's
+      `parseUserArgs` (994 lines in one function) into a dispatch of 353
+      lines and a function for each large command (`commandMake`,
+      `commandRun`, `commandTest`, …), its helpers top-level functions of
+      the context. A module may not import one that imports it, so each
+      split follows the definitions' dependencies: what calls back into the
+      walk stays with it. Left as they were: the formatter's
+      `MakeRenderBox` and `Comments`, and the files of 2,900 to 3,600 lines
+      (`Print`, `Wire`, `Emit`, `Crypto`, `Toml.Edit`).
+
 ### M7 — before the public release (D439)
 
 **D439 · A milestone after every platform is built and before Geng is released

@@ -1,0 +1,740 @@
+module Geng.C.Low.Names exposing
+    ( at
+    , bindLocal
+    , ctorArity
+    , ctorAt
+    , extend
+    , funParts
+    , globalName
+    , localName
+    , pathRoot
+    , provided
+    , recordFieldTypes
+    , recordLayout
+    , recordName
+    , resultType
+    , shapeOf
+    , signature
+    , spellPath
+    , step
+    , substitute
+    , tables
+    , tag
+    , tagged
+    )
+
+{-| The lowering's names and shapes: what a value's C name is, which shape
+its representation takes, and the tables of `core`'s primitives the lowering
+reads. Part of the lowering to `Geng.C.Low`, split from it whole. -}
+
+import Bitwise
+import Dict exposing (Dict)
+import Geng.C.Low exposing (Ctor, CtorInfo, Ctx, Field, Global(..), Local, Path, Shape(..), Tables, shapeCode)
+import Geng.Core as Core
+import Geng.Core.Link as Link
+import Set exposing (Set)
+import UInt32
+
+
+tables : Link.Program -> Tables
+tables program =
+    let
+        enums =
+            program.declared
+                |> Array.keepIf
+                    (\d ->
+                        not (Set.member (Link.key d.name) provided)
+                            && Array.length d.ctors > 0
+                            && Array.all (\c -> Array.length c.fields == 0) d.ctors
+                    )
+                |> Array.map (\d -> Link.key d.name)
+                |> Set.fromArray
+
+        partial =
+            { globals = Dict.empty
+            , ctors =
+                program.declared
+                    |> Array.foldl
+                        (\d acc ->
+                            Array.foldl
+                                (\c inner ->
+                                    let
+                                        flat =
+                                            if Set.member (Link.key d.name) provided then
+                                                Nothing
+
+                                            else
+                                                flatRecord c.fields
+                                    in
+                                    Dict.set (Link.key c.name)
+                                        { data = d
+                                        , name = c.name
+                                        , tag = UInt32.toInt c.tag
+                                        , fields = Maybe.withDefault c.fields (Maybe.map (Array.map .type_) flat)
+                                        , flat = Maybe.map (Array.map .field) flat
+                                        }
+                                        inner
+                                )
+                                acc
+                                d.ctors
+                        )
+                        Dict.empty
+            , datas = Array.foldl (\d acc -> Dict.set (Link.key d.name) d acc) Dict.empty program.declared
+            , enums = enums
+            , files = Array.foldl (\f acc -> Dict.set (Link.homeKey f.home) f.table acc) Dict.empty program.files
+            }
+
+        binding b =
+            let
+                q =
+                    b.name
+            in
+            when funParts b.bind.value is
+                Just lam ->
+                    GFun
+                        { c = globalName q
+                        , params = Array.map (\x -> shapeOf partial x.type_) lam.binders
+                        , result = shapeOf partial lam.body.type_
+                        }
+
+                Nothing ->
+                    GCaf { c = globalName q, shape = shapeOf partial b.bind.binder.type_ }
+
+        extern e =
+            let
+                q =
+                    { home = e.home, name = e.extern.binder.name }
+            in
+            when Array.findFirst (\impl -> impl.language == Core.ExternC) e.extern.impls is
+                Just found ->
+                    let
+                        sig =
+                            signature partial e.extern.binder.type_
+
+                        vars =
+                            variables e.extern.binder.type_
+                    in
+                    GExtern
+                        { symbol = Maybe.withDefault (globalName q) (Array.first found.value.names)
+                        , task = isTask (resultType e.extern.binder.type_)
+                        , params = sig.params
+                        , result = sig.result
+                        , slots = vars.params
+                        , resultSlot = vars.result
+                        , adapted = adaptedParams e.extern.binder.type_
+                        }
+
+                Nothing ->
+                    GNoRow (Link.key q)
+    in
+    { partial
+        | globals =
+            Dict.empty
+                |> (\d -> Array.foldl (\b acc -> Dict.set (Link.key b.name) (binding b) acc) d program.bindings)
+                |> (\d -> Array.foldl (\e acc -> Dict.set (Link.key { home = e.home, name = e.extern.binder.name }) (extern e) acc) d program.externs)
+    }
+
+
+{-| The record a constructor's one field is, when it is a closed record with
+at least one field: `Geng.Beam.Flat.recordOf`. -}
+flatRecord : Array Core.Type -> Maybe (Array Core.FieldType)
+flatRecord fields =
+    when fields is
+        [ Core.TRecord r ] ->
+            if r.row == Nothing && Array.length r.fields > 0 then
+                Just r.fields
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| How many arguments a constructor takes in the Geng program: one, the
+record, for a flat one. -}
+ctorArity : CtorInfo -> Int
+ctorArity info =
+    when info.flat is
+        Just _ ->
+            1
+
+        Nothing ->
+            Array.length info.fields
+
+
+{-| A binding's value with any type abstraction taken off, which `Mono` has
+already done for every binding a program reaches. -}
+peel : Core.Expr -> Core.Node
+peel expr =
+    when expr.node is
+        Core.ETyLam t ->
+            peel t.body
+
+        node ->
+            node
+
+
+{-| A function's parameters and body: an `ELam`, or an `EWitLam` that
+specialization kept, where a constrained binding recurses at a type it grows
+(D654, D763). The witnesses come first and the arguments after them, one C
+function taking both, so a site applying both is one call and a site applying
+the witnesses alone is a partial application. A witness abstraction over
+anything else, a table with a context, is a function of its witnesses
+answering the record, never a CAF, since what it answers depends on them. -}
+funParts : Core.Expr -> Maybe { binders : Array Core.Binder, body : Core.Expr }
+funParts expr =
+    when peel expr is
+        Core.ELam lam ->
+            Just { binders = lam.binders, body = lam.body }
+
+        Core.EWitLam w ->
+            when funParts w.body is
+                Just inner ->
+                    Just { binders = w.binders ++ inner.binders, body = inner.body }
+
+                Nothing ->
+                    Just { binders = w.binders, body = w.body }
+
+        _ ->
+            Nothing
+
+
+signature : Tables -> Core.Type -> { params : Array Shape, result : Shape }
+signature t type_ =
+    when type_ is
+        Core.TForall f ->
+            signature t f.body
+
+        Core.TFun f ->
+            { params = Array.map (shapeOf t) f.args, result = shapeOf t f.result }
+
+        _ ->
+            { params = [], result = shapeOf t type_ }
+
+
+{-| Which of a row's parameters, and whether its result, are a type variable,
+at the level `signature` reads. -}
+variables : Core.Type -> { params : Array Bool, result : Bool }
+variables type_ =
+    let
+        isVar t =
+            when t is
+                Core.TVar _ ->
+                    True
+
+                _ ->
+                    False
+    in
+    when type_ is
+        Core.TForall f ->
+            variables f.body
+
+        Core.TFun f ->
+            { params = Array.map isVar f.args, result = isVar f.result }
+
+        _ ->
+            { params = [], result = isVar type_ }
+
+
+{-| Which of a row's parameters are a function. A row calls one at the shapes
+its use gives it, which the row cannot know where the declared type has a
+variable, and cannot spell where it does not, a C function pointer not being a
+closure; so it is handed an adapter for them with it (D757). `Time.every`'s
+builder answers the user's `msg`, which may be a `Float`.
+-}
+adaptedParams : Core.Type -> Array Bool
+adaptedParams type_ =
+    let
+        adapted t =
+            when t is
+                Core.TFun _ ->
+                    True
+
+                Core.TForall f ->
+                    adapted f.body
+
+                _ ->
+                    False
+    in
+    when type_ is
+        Core.TForall f ->
+            adaptedParams f.body
+
+        Core.TFun f ->
+            Array.map adapted f.args
+
+        _ ->
+            []
+
+
+{-| The types whose values the runtime provides: `Mono.provided`. `core`
+declares each with a constructor nothing builds, so read as declared each
+looks like an enum, and each is a pointer.
+-}
+provided : Set String
+provided =
+    Set.fromArray
+        [ "core:String.String"
+        , "core:Array.Array"
+        , "core:Array.Transient.Transient"
+        , "core:Bytes.Bytes"
+        , "core:Bytes.Transient.Transient"
+        , "core:Bytes.Owned.Owned"
+        , "core:Task.Internal.Task"
+        , "core:Source.Source"
+        , "core:Process.Id"
+        , "core:Basics.BigInt"
+        ]
+
+
+-- SHAPES
+
+
+{-| A type's shape: `Mono.shapeOf`. -}
+shapeOf : Tables -> Core.Type -> Shape
+shapeOf t type_ =
+    when type_ is
+        Core.TCon c ->
+            if c.name.home.package == "core" && c.name.home.module_ == "Basics" && Array.length c.args == 0 then
+                when scalar c.name.name is
+                    Just s ->
+                        s
+
+                    Nothing ->
+                        enumOrPointer t c.name
+
+            else if c.name.home.package == "core" && c.name.home.module_ == "Char" && c.name.name == "Char" then
+                I4
+
+            else
+                enumOrPointer t c.name
+
+        Core.TRecord r ->
+            if Array.length r.fields == 0 && r.row == Nothing then
+                U
+
+            else
+                P
+
+        Core.TForall f ->
+            shapeOf t f.body
+
+        _ ->
+            P
+
+
+enumOrPointer : Tables -> Core.QualName -> Shape
+enumOrPointer t q =
+    if Set.member (Link.key q) t.enums then
+        I4
+
+    else
+        P
+
+
+scalar : String -> Maybe Shape
+scalar name =
+    when name is
+        "Int" ->
+            Just I4
+
+        "UInt32" ->
+            Just I4
+
+        "Int64" ->
+            Just I8
+
+        "UInt64" ->
+            Just I8
+
+        "Int16" ->
+            Just I2
+
+        "UInt16" ->
+            Just I2
+
+        "Int8" ->
+            Just I1
+
+        "UInt8" ->
+            Just I1
+
+        "Float" ->
+            Just F8
+
+        "Float32" ->
+            Just F4
+
+        "$I1" ->
+            Just I1
+
+        "$I2" ->
+            Just I2
+
+        "$I4" ->
+            Just I4
+
+        "$I8" ->
+            Just I8
+
+        "$F4" ->
+            Just F4
+
+        "$F8" ->
+            Just F8
+
+        "$P" ->
+            Just P
+
+        _ ->
+            Nothing
+
+
+{-| A record type's layout. -}
+recordLayout : Tables -> Core.Type -> Maybe (Array Field)
+recordLayout t type_ =
+    when type_ is
+        Core.TRecord r ->
+            Just (Array.map (\f -> { field = f.field, shape = shapeOf t f.type_ }) r.fields)
+
+        Core.TForall f ->
+            recordLayout t f.body
+
+        _ ->
+            Nothing
+
+
+{-| A record type's fields, under any `TForall`, as `recordLayout` reads them.
+A record pattern's fields are typed from these, and reading only a bare
+`TRecord` typed every field of a quantified one as `{}`, a shape its layout
+did not have (geng-lang m4-refine.md §RF7.4).
+-}
+recordFieldTypes : Core.Type -> Array Core.FieldType
+recordFieldTypes type_ =
+    when type_ is
+        Core.TRecord r ->
+            r.fields
+
+        Core.TForall f ->
+            recordFieldTypes f.body
+
+        _ ->
+            []
+
+
+{-| A constructor at the type its value has: the datatype's arguments'
+shapes decide the struct, and substituting them into the constructor's
+declared fields gives each field's shape.
+-}
+ctorAt : Tables -> CtorInfo -> Core.Type -> Ctor
+ctorAt t info type_ =
+    let
+        args =
+            when resultType type_ is
+                Core.TCon c ->
+                    c.args
+
+                _ ->
+                    []
+
+        subst =
+            Array.map2 (\p a -> { p = p, a = a }) info.data.params args
+                |> Array.foldl (\pair d -> Dict.set pair.p pair.a d) Dict.empty
+
+        argShapes =
+            Array.map (shapeOf t) args
+    in
+    { data = dataName info.data.name argShapes
+    , name = info.name.name
+    , tag = info.tag
+    , tagged = tagged info.data
+    , fields = Array.map (\f -> shapeOf t (substitute subst f)) info.fields
+    }
+
+
+{-| Whether a datatype's constructors carry a tag: all but the only
+constructor of one, and a type the runtime provides, whose layout is its own
+(Dnene7). -}
+tagged : Core.DataDecl -> Bool
+tagged decl =
+    Array.length decl.ctors /= 1 || Set.member (Link.key decl.name) provided
+
+
+resultType : Core.Type -> Core.Type
+resultType type_ =
+    when type_ is
+        Core.TFun f ->
+            resultType f.result
+
+        Core.TForall f ->
+            resultType f.body
+
+        _ ->
+            type_
+
+
+substitute : Dict String Core.Type -> Core.Type -> Core.Type
+substitute subst type_ =
+    when type_ is
+        Core.TVar v ->
+            Maybe.withDefault type_ (Dict.get v subst)
+
+        Core.TCon c ->
+            Core.TCon { c | args = Array.map (substitute subst) c.args }
+
+        Core.TFun f ->
+            Core.TFun { args = Array.map (substitute subst) f.args, result = substitute subst f.result }
+
+        Core.TRecord r ->
+            Core.TRecord { r | fields = Array.map (\f -> { f | type_ = substitute subst f.type_ }) r.fields }
+
+        Core.TForall f ->
+            Core.TForall { f | body = substitute subst f.body }
+
+
+-- NAMES
+
+
+{-| A Core name as a C identifier: `g_core__Basics__add`. Each part is
+escaped so that the map is injective — an escape is `_` and a letter, so `__`
+occurs only where two parts meet — and a name specialization or
+monomorphization wrote (`map$kPP`, `$i$Eq$Shape$eq`) is as ordinary as any.
+-}
+globalName : Core.QualName -> String
+globalName q =
+    "g_" ++ escape q.home.package ++ "__" ++ escape q.home.module_ ++ "__" ++ escape q.name
+
+
+{-| A datatype at its arguments' shapes. -}
+dataName : Core.QualName -> Array Shape -> String
+dataName q shapes =
+    "geng_d_"
+        ++ escape q.home.package
+        ++ "__"
+        ++ escape q.home.module_
+        ++ "__"
+        ++ escape q.name
+        ++ (if Array.length shapes == 0 then
+                ""
+
+            else
+                "__" ++ String.join "" (Array.map shapeCode shapes)
+           )
+
+
+{-| A record layout's struct: each field's escaped name and its shape. An
+escape is `_` and a lowercase letter and a shape's code is uppercase, so the
+spelling is one layout's.
+
+Past `recordLimit` characters the name is `H` and the spelling's hash, as a
+path's is ([`Path`](#Path)): every read of a field casts to the struct, so a
+name of every field written at every read made an update of all `n` fields n²
+bytes of C (D781). `H` is in no spelling, so a hashed name is never a spelled
+one. Two layouts whose spellings hash alike would share a struct, so
+[`Geng.C.Print`](Geng-C-Print) compares the layouts each name is given and
+writes an `#error` for a name given two.
+-}
+recordName : Array Field -> String
+recordName layout =
+    let
+        spelled =
+            String.join "__" (Array.map (\f -> escape f.field ++ "_" ++ shapeCode f.shape) layout)
+    in
+    if String.count spelled <= recordLimit then
+        "geng_r_" ++ spelled
+
+    else
+        "geng_r_H" ++ hashText spelled
+
+
+{-| The longest record name spelled out. -}
+recordLimit : Int
+recordLimit =
+    64
+
+
+{-| A text's 64-bit hash in sixteen hex digits, each character's code mixed
+into the two lanes a path's steps are.
+-}
+hashText : String -> String
+hashText text =
+    let
+        lanes =
+            String.foldl (\c h -> { a = mixA h.a (Char.toCode c), b = mixB h.b (Char.toCode c) }) { a = pathRoot.a, b = pathRoot.b } text
+    in
+    hex8 lanes.a ++ hex8 lanes.b
+
+
+escape : String -> String
+escape text =
+    String.foldl
+        (\c acc ->
+            if Char.isAlphaNum c && Char.toCode c < 128 then
+                acc ++ String.fromChar c
+
+            else
+                acc ++ escapeChar c
+        )
+        ""
+        text
+
+
+escapeChar : Char -> String
+escapeChar c =
+    when c is
+        '_' ->
+            "_u"
+
+        '$' ->
+            "_d"
+
+        '.' ->
+            "_o"
+
+        '/' ->
+            "_s"
+
+        '-' ->
+            "_h"
+
+        '\'' ->
+            "_q"
+
+        _ ->
+            "_x" ++ String.fromInt (Char.toCode c) ++ "x"
+
+
+{-| The longest path spelled as its text. -}
+pathLimit : Int
+pathLimit =
+    32
+
+
+{-| A function's root. -}
+pathRoot : Path
+pathRoot =
+    { text = "", length = 0, a = 1779033703, b = -1150833019 }
+
+
+{-| A step's text, and its code mixed into the lanes. A tag's code is
+negative, so it is never an index's.
+-}
+extend : String -> Int -> Path -> Path
+extend piece code path =
+    let
+        length =
+            path.length + String.count piece
+    in
+    { text =
+        if length <= pathLimit then
+            path.text ++ piece
+
+        else
+            ""
+    , length = length
+    , a = mixA path.a code
+    , b = mixB path.b code
+    }
+
+
+{-| One lane: the state and the code, then murmur3's 32-bit finalizer. -}
+mixA : Int -> Int -> Int
+mixA h code =
+    let
+        x =
+            h * -1640531535 + code + 1795745351
+
+        y =
+            Bitwise.xor x (Bitwise.shiftRightZfBy 16 x) * -2048144789
+
+        z =
+            Bitwise.xor y (Bitwise.shiftRightZfBy 13 y) * -1028477387
+    in
+    Bitwise.xor z (Bitwise.shiftRightZfBy 16 z)
+
+
+{-| The other lane, with other constants and Wellons's `lowbias32`. -}
+mixB : Int -> Int -> Int
+mixB h code =
+    let
+        x =
+            h * 668265263 + code * 374761393 + 1013904223
+
+        y =
+            Bitwise.xor x (Bitwise.shiftRightZfBy 16 x) * 2146121005
+
+        z =
+            Bitwise.xor y (Bitwise.shiftRightZfBy 15 y) * -2073254261
+    in
+    Bitwise.xor z (Bitwise.shiftRightZfBy 16 z)
+
+
+{-| A path as a piece of a name: its text, or past `pathLimit` its hash. -}
+spellPath : Path -> String
+spellPath path =
+    if path.length <= pathLimit then
+        path.text
+
+    else
+        "H" ++ hex8 path.a ++ hex8 path.b
+
+
+hex8 : Int -> String
+hex8 h =
+    Array.range 0 7
+        |> Array.map (\k -> nibble (Bitwise.and 15 (Bitwise.shiftRightZfBy (28 - 4 * k) h)))
+        |> String.join ""
+
+
+nibble : Int -> String
+nibble n =
+    String.slice n (n + 1) "0123456789abcdef"
+
+
+{-| A path step: one character for an index under 36, which is nearly every
+one, so a path's text stays short.
+-}
+step : Int -> Path -> Path
+step i path =
+    if i < 10 then
+        extend (String.fromInt i) i path
+
+    else if i < 36 then
+        extend (String.slice i (i + 1) "0123456789abcdefghijklmnopqrstuvwxyz") i path
+
+    else
+        extend ("Z" ++ String.fromInt i ++ "Z") i path
+
+
+{-| A tag on a path: one of the capital letters that name a node's second
+name, its partial call's or its pattern's.
+-}
+tag : Char -> Path -> Path
+tag c path =
+    extend (String.fromChar c) (0 - 1 - Char.toCode c) path
+
+
+localName : String -> Path -> String
+localName name path =
+    "v_" ++ escape name ++ "_" ++ spellPath path
+
+
+at : Int -> Ctx -> Ctx
+at i ctx =
+    { ctx | path = step i ctx.path }
+
+
+bindLocal : String -> Local -> Ctx -> Ctx
+bindLocal name local ctx =
+    { ctx | locals = Dict.set name local ctx.locals }
+
+
+isTask : Core.Type -> Bool
+isTask type_ =
+    when type_ is
+        Core.TCon c ->
+            c.name.home.package == "core" && c.name.home.module_ == "Task.Internal" && c.name.name == "Task"
+
+        _ ->
+            False

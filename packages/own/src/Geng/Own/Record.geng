@@ -1,0 +1,426 @@
+module Geng.Own.Record exposing
+    ( Borrowed
+    , Fragment
+    , Hand
+    , Lend
+    , Mode(..)
+    , Param(..)
+    , Record
+    , homesInto
+    , maybeToArray
+    , moduleKey
+    , recordFromText
+    , recordToText
+    )
+
+{-| What the ownership checker records of a module for the modules that use
+it: each exposed function's parameters, how it hands and borrows them, and
+the record written to and read from the build's cache as text.
+
+@docs Record, Fragment, Param, Hand, Borrowed, Mode, Lend, recordToText, recordFromText
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Type(..))
+import Set exposing (Set)
+
+
+{-| A parameter's fact (§OW4.1): only looked at, used once, or used more than
+once, with the first reason it is.
+-}
+type Param
+    = PBorrow
+    | POnce
+    | PMany String
+
+
+{-| An argument a function lends a callback (D936): the `arg`th argument of
+the callback that is its `param`th parameter, which the function uses again,
+so that the callback may only look at it. An argument not lent is given.
+-}
+type alias Lend =
+    { param : Int
+    , arg : Int
+    }
+
+
+{-| A parameter a function takes only to hand it to a callback (D1034,
+`m4-owned-pages.md` §OP11): the `param`th parameter, every use that takes it
+on every path handing it, once, to the callback that is parameter `callback`
+as its `arg`th argument of the `count` it is called with. Its summary stays
+`POnce`; a call that hands it a borrow lends the callback that argument
+instead (`app`), when the callback takes exactly `count` arguments and its
+result is not a function and can hold nothing affine, so that nothing of the
+borrow leaves the call.
+-}
+type alias Hand =
+    { param : Int
+    , callback : Int
+    , arg : Int
+    , count : Int
+    }
+
+
+{-| A borrowed result's source: which parameter, and the field path into it. -}
+type alias Borrowed =
+    { index : Int
+    , path : Array String
+    }
+
+
+-- THE CONTEXT
+
+
+{-| How an expression's value is used where it stands. `Many` is handed to a
+parameter that may use it more than once; `Return` is a definition's result
+under the borrow rule, which a borrow may be only as the function's borrowed
+result. `Lend` is a value handed to a callback (D936): consumed, unless the
+binder is used again on the same path, when the walk is done again with the
+callback lent it (`Borrow` there).
+-}
+type Mode
+    = Consume
+    | Borrow
+    | Many String
+    | Return
+    | Lend
+
+
+maybeToArray : Maybe a -> Array a
+maybeToArray m =
+    when m is
+        Just x ->
+            [ x ]
+
+        Nothing ->
+            []
+
+
+moduleKey : Core.ModuleName -> String
+moduleKey n =
+    n.package ++ "\t" ++ n.module_
+
+
+{-| What one module's check found that a later check of another module reads
+(D938): its own definitions' facts.
+-}
+type alias Fragment =
+    { summaries : Dict String (Array Param)
+    , generic : Dict String (Array String)
+    , escapes : Dict String (Array Bool)
+    , rsums : Dict String (Array Borrowed)
+    , lends : Dict String (Array Lend)
+    , hands : Dict String (Array Hand)
+    }
+
+
+{-| A module's check, kept so that a later build need not check it again
+(m4-own.md §OW26): the modules it names, its declarations (its data types and
+its definitions' types, each definition's value dropped), its facts and its
+lines. Which Core and which checker it holds for is its key's business, which
+the build chooses.
+-}
+type alias Record =
+    { name : Core.ModuleName
+    , homes : Array String
+    , declarations : Core.Module
+    , facts : Fragment
+    , lines : Array String
+    }
+
+
+-- RECORDS AS TEXT
+
+
+{-| A record's facts, homes and lines as text, one fact a line, each field
+escaped. Its declarations are Core, which `Geng.Core.Wire.write` writes.
+-}
+recordToText : Record -> String
+recordToText r =
+    let
+        line fields =
+            String.join "\t" (Array.map escape fields) ++ "\n"
+
+        each tag dict show =
+            Dict.foldl (\k v acc -> acc ++ line (Array.pushFirst tag (Array.pushFirst k (show v)))) "" dict
+    in
+    line [ "geng-own-record", "2", r.name.package, r.name.module_ ]
+        ++ String.join "" (Array.map (\h -> line [ "H", h ]) r.homes)
+        ++ each "S" r.facts.summaries (Array.map paramText)
+        ++ each "G" r.facts.generic identity
+        ++ each "E"
+            r.facts.escapes
+            (Array.map
+                (\b ->
+                    if b then
+                        "1"
+
+                    else
+                        "0"
+                )
+            )
+        ++ each "R" r.facts.rsums (Array.map (\x -> String.join "." (Array.pushFirst (String.fromInt x.index) x.path)))
+        ++ each "L" r.facts.lends (Array.map (\l -> String.fromInt l.param ++ "." ++ String.fromInt l.arg))
+        ++ each "P" r.facts.hands (Array.map (\h -> String.fromInt h.param ++ "." ++ String.fromInt h.callback ++ "." ++ String.fromInt h.arg ++ "." ++ String.fromInt h.count))
+        ++ String.join "" (Array.map (\l -> line [ "V", l ]) r.lines)
+
+
+paramText : Param -> String
+paramText p =
+    when p is
+        PBorrow ->
+            "B"
+
+        POnce ->
+            "O"
+
+        PMany why ->
+            "M" ++ why
+
+
+{-| A record read back from [`recordToText`](#recordToText)'s text and its
+declarations. -}
+recordFromText : String -> Core.Module -> Result String Record
+recordFromText text declarations =
+    let
+        rows =
+            String.split "\n" text
+                |> Array.keepIf (\l -> l /= "")
+                |> Array.map (\l -> Array.map unescape (String.split "\t" l))
+
+        empty =
+            { name = declarations.name
+            , homes = []
+            , declarations = declarations
+            , facts = { summaries = Dict.empty, generic = Dict.empty, escapes = Dict.empty, rsums = Dict.empty, lends = Dict.empty, hands = Dict.empty }
+            , lines = []
+            }
+
+        ints field =
+            String.split "." field |> Array.mapAndKeepJust String.toInt
+
+        row fields acc =
+            acc
+                |> Result.andThen
+                    (\r ->
+                        let
+                            f =
+                                r.facts
+
+                            rest =
+                                Array.dropFirst 2 fields
+                        in
+                        when { tag = Array.get 0 fields, key = Array.get 1 fields } is
+                            { tag = Just "geng-own-record" } ->
+                                if Array.get 1 fields == Just "2" then
+                                    Ok r
+
+                                else
+                                    Err "a record of another version"
+
+                            { tag = Just "H", key = Just h } ->
+                                Ok { r | homes = Array.pushLast h r.homes }
+
+                            { tag = Just "V", key = Just l } ->
+                                Ok { r | lines = Array.pushLast l r.lines }
+
+                            { tag = Just "S", key = Just k } ->
+                                Ok { r | facts = { f | summaries = Dict.set k (Array.map paramFromText rest) f.summaries } }
+
+                            { tag = Just "G", key = Just k } ->
+                                Ok { r | facts = { f | generic = Dict.set k rest f.generic } }
+
+                            { tag = Just "E", key = Just k } ->
+                                Ok { r | facts = { f | escapes = Dict.set k (Array.map (\x -> x == "1") rest) f.escapes } }
+
+                            { tag = Just "R", key = Just k } ->
+                                Ok
+                                    { r
+                                        | facts =
+                                            { f
+                                                | rsums =
+                                                    Dict.set k
+                                                        (Array.mapAndKeepJust
+                                                            (\x ->
+                                                                let
+                                                                    parts =
+                                                                        String.split "." x
+                                                                in
+                                                                Array.first parts
+                                                                    |> Maybe.andThen String.toInt
+                                                                    |> Maybe.map (\i -> { index = i, path = Array.dropFirst 1 parts })
+                                                            )
+                                                            rest
+                                                        )
+                                                        f.rsums
+                                            }
+                                    }
+
+                            { tag = Just "L", key = Just k } ->
+                                Ok
+                                    { r
+                                        | facts =
+                                            { f
+                                                | lends =
+                                                    Dict.set k
+                                                        (Array.mapAndKeepJust
+                                                            (\x ->
+                                                                when ints x is
+                                                                    [ param, arg ] ->
+                                                                        Just { param = param, arg = arg }
+
+                                                                    _ ->
+                                                                        Nothing
+                                                            )
+                                                            rest
+                                                        )
+                                                        f.lends
+                                            }
+                                    }
+
+                            { tag = Just "P", key = Just k } ->
+                                Ok
+                                    { r
+                                        | facts =
+                                            { f
+                                                | hands =
+                                                    Dict.set k
+                                                        (Array.mapAndKeepJust
+                                                            (\x ->
+                                                                when ints x is
+                                                                    [ param, callback, arg, count ] ->
+                                                                        Just { param = param, callback = callback, arg = arg, count = count }
+
+                                                                    _ ->
+                                                                        Nothing
+                                                            )
+                                                            rest
+                                                        )
+                                                        f.hands
+                                            }
+                                    }
+
+                            _ ->
+                                Err ("a line the record cannot hold: " ++ String.join " " fields)
+                    )
+    in
+    when Array.first rows is
+        Just first ->
+            if Array.first first == Just "geng-own-record" then
+                Array.foldl row (Ok empty) rows
+
+            else
+                Err "not a record"
+
+        Nothing ->
+            Err "an empty record"
+
+
+paramFromText : String -> Param
+paramFromText t =
+    if t == "B" then
+        PBorrow
+
+    else if t == "O" then
+        POnce
+
+    else
+        PMany (String.dropFirst 1 t)
+
+
+escape : String -> String
+escape =
+    String.replace "\\" "\\\\" >> String.replace "\t" "\\t" >> String.replace "\n" "\\n"
+
+
+unescape : String -> String
+unescape t =
+    String.split "\\\\" t
+        |> Array.map (String.replace "\\t" "\t" >> String.replace "\\n" "\n")
+        |> String.join "\\"
+
+
+{-| The modules whose top-level definitions an expression names. -}
+homes : Expr -> Set String
+homes e =
+    homesInto e Set.empty
+
+
+{-| `homes`, added to a set as the walk goes: a union of the sets of each
+subexpression, as it was, was quadratic in a sum of N globals and cubic over
+the scaling gate's mesh of N modules (`m4-own.md` §OW27). -}
+homesInto : Expr -> Set String -> Set String
+homesInto e acc =
+    let
+        all es a =
+            Array.foldl homesInto a es
+    in
+    when e.node is
+        EGlobal g ->
+            Set.set (moduleKey g.home) acc
+
+        EVar _ ->
+            acc
+
+        ELit _ ->
+            acc
+
+        EAccess { base } ->
+            homesInto base acc
+
+        ECrash crash ->
+            when crash is
+                Core.Todo { message } ->
+                    homesInto message acc
+
+                _ ->
+                    acc
+
+        ETyLam { body } ->
+            homesInto body acc
+
+        ETyApp { fn } ->
+            homesInto fn acc
+
+        EWitLam { body } ->
+            homesInto body acc
+
+        EWitApp { fn, args } ->
+            all args (homesInto fn acc)
+
+        ELam { body } ->
+            homesInto body acc
+
+        EApp { fn, args } ->
+            all args (homesInto fn acc)
+
+        ELet { binds, body } ->
+            all (Array.map .value binds) (homesInto body acc)
+
+        ELetRec { binds, body } ->
+            all (Array.map .value binds) (homesInto body acc)
+
+        EJoin { binds, body } ->
+            all (Array.map .value binds) (homesInto body acc)
+
+        EJump { args } ->
+            all args acc
+
+        ECase { scrutinee, alts, fallback } ->
+            all (Array.map .body alts ++ maybeToArray fallback) (homesInto scrutinee acc)
+
+        ECtor { args } ->
+            all args acc
+
+        ERecord { fields } ->
+            all (Array.map .value fields) acc
+
+        EUpdate { base, fields } ->
+            all (Array.map .value fields) (homesInto base acc)
+
+        EArray { items } ->
+            all items acc
+
+        EPrim { args } ->
+            all args acc

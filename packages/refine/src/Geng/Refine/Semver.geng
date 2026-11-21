@@ -35,8 +35,10 @@ relies on its answer only for arguments it promises.
 import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Step(..))
-import Geng.Refine.Check as Check
+import Geng.Refine.Check.Results as Results
+import Geng.Refine.Check.Terms as Terms
 import Geng.Refine.Formula as F exposing (Formula)
+import Geng.Refine.Goal as Goal
 import Geng.Refine.Lin as Lin
 
 
@@ -80,7 +82,7 @@ how, and every question put to the solver, for the oracle gate (§RF25).
 type alias Verdict =
     { magnitude : Magnitude
     , reasons : Array String
-    , queries : Array Check.Query
+    , queries : Array Goal.Query
     }
 
 
@@ -174,14 +176,14 @@ starts from (D856): every call meets them, so a caller's program that called
 the old version met the old ones, and what a fact gives it is had only after
 such a call.
 -}
-comparePlace : Context -> Core.Named -> Maybe Core.Named -> Maybe Core.Named -> { magnitude : Magnitude, reason : Maybe String, queries : Array Check.Query }
+comparePlace : Context -> Core.Named -> Maybe Core.Named -> Maybe Core.Named -> { magnitude : Magnitude, reason : Maybe String, queries : Array Goal.Query }
 comparePlace context named old new =
     let
         name =
             "`" ++ named.binder.name ++ "`"
 
         asked =
-            Check.requires named.path
+            Results.requires named.path
 
         arguments =
             callbackArguments context named.path
@@ -195,7 +197,7 @@ comparePlace context named old new =
         read keys maybeNamed =
             when maybeNamed |> Maybe.andThen .predicate is
                 Just p ->
-                    Check.predicateOver keys p
+                    Terms.predicateOver keys p
 
                 Nothing ->
                     Just (F.Truth True)
@@ -324,14 +326,14 @@ comparePlace context named old new =
 
 
 {-| Whether `a` implies `b`, knowing `given` and what every value is. -}
-implies : Context -> String -> Formula -> Formula -> Formula -> { verdict : F.Verdict, query : Check.Query }
+implies : Context -> String -> Formula -> Formula -> Formula -> { verdict : F.Verdict, query : Goal.Query }
 implies context kind given a b =
     let
         goal =
             F.any [ F.not a, b ]
 
         hypotheses =
-            Check.atomBounds (F.atoms (F.all [ given, goal ]))
+            Terms.atomBounds (F.atoms (F.all [ given, goal ]))
                 |> (\bounds ->
                         if isTruth given then
                             bounds
@@ -395,7 +397,7 @@ callbackArguments context path =
         read keys named =
             named
                 |> Array.keepIf isArgument
-                |> Array.mapAndKeepJust (\n -> n.predicate |> Maybe.andThen (Check.predicateOver keys))
+                |> Array.mapAndKeepJust (\n -> n.predicate |> Maybe.andThen (Terms.predicateOver keys))
     in
     when Array.last path is
         Just StepResult ->
@@ -428,8 +430,8 @@ each it can read.
 callsMeet : Dict String { key : String, type_ : Core.Type } -> Array Core.Named -> Formula
 callsMeet keys named =
     named
-        |> Array.keepIf (\n -> Array.length n.path == 1 && Check.requires n.path)
-        |> Array.mapAndKeepJust (\n -> n.predicate |> Maybe.andThen (Check.predicateOver keys))
+        |> Array.keepIf (\n -> Array.length n.path == 1 && Results.requires n.path)
+        |> Array.mapAndKeepJust (\n -> n.predicate |> Maybe.andThen (Terms.predicateOver keys))
         |> (\fs ->
                 if Array.isEmpty fs then
                     F.Truth True
@@ -449,7 +451,7 @@ modelText context model f =
             (\atom ->
                 { name = displayAtom context atom
                 , value =
-                    when Check.memberParts atom is
+                    when Terms.memberParts atom is
                         -- a membership, a `Bool` (§WR47)
                         Just _ ->
                             if Dict.get atom model == Just BigInt.one then
@@ -478,7 +480,7 @@ modelText context model f =
 
 displayAtom : Context -> String -> String
 displayAtom context atom =
-    when Check.memberParts atom is
+    when Terms.memberParts atom is
         Just m ->
             "member " ++ (Dict.get m.id context.display |> Maybe.withDefault m.id) ++ " " ++ (Dict.get m.container context.display |> Maybe.withDefault m.container)
 

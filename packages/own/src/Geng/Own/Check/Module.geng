@@ -1,0 +1,549 @@
+module Geng.Own.Check.Module exposing
+    ( declarationsOf
+    , dedupe
+    , escapeSummaries
+    , handOf
+    , heldToMarks
+    , inOrder
+    , interfaceFacts
+    , isFunType
+    , loose
+    , markKinds
+    , markLines
+    , moduleHomes
+    , showParam
+    , spanIn
+    , summarize
+    , toFixedPoint
+    , whereIn
+    , withFragment
+    )
+
+{-| A module's and a program's checks: the summaries each definition leaves
+for its callers, and the order definitions are checked in. Part of
+`Geng.Own.Check`, split from it whole. -}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Type(..))
+import Geng.Own.Check.Affine exposing (holds, leaves)
+import Geng.Own.Check.Types exposing (Defined, Env, Facts, Handed, State, U, Uses, Violation, qkey, rootOf, spanKey)
+import Geng.Own.Check.Uses exposing (describe, escWalk, exempt, params, verdict)
+import Geng.Own.Record exposing (Fragment, Hand, Param(..), homesInto, moduleKey)
+import Set exposing (Set)
+import UInt32
+
+
+{-| A parameter's `Hand` (D1034), from its places' uses: each use that takes
+it is a lend, handed to one callback as one argument of one count, and none
+is taken twice on a path. A use list kept short (`seqU` keeps four spans) may
+have lost a span, so a full one gives no hand.
+-}
+handOf : Int -> Array Handed -> Array U -> Maybe Hand
+handOf i handed us =
+    let
+        taking =
+            Array.keepIf (\u -> u.cons > 0) us
+
+        spans =
+            Array.mapAndFlatten .consAt taking
+
+        lentKeys =
+            Array.mapAndFlatten (\u -> Array.map spanKey u.lent) taking
+
+        siteOf sp =
+            let
+                key =
+                    spanKey sp
+            in
+            if Array.member key lentKeys then
+                Array.findFirst (\h -> h.span == key) handed |> Maybe.map .value
+
+            else
+                Nothing
+
+        sites =
+            Array.map siteOf spans
+    in
+    if Array.isEmpty taking || Array.any (\u -> u.cons > 1 || Array.length u.consAt >= 4 || Array.length u.lent >= 4) taking then
+        Nothing
+
+    else
+        when Array.first sites is
+            Just (Just h) ->
+                if Array.all (\s -> s == Just h) (Array.map (Maybe.map (\x -> { x | span = h.span })) sites) then
+                    Just { param = i, callback = h.callback, arg = h.arg, count = h.count }
+
+                else
+                    Nothing
+
+            _ ->
+                Nothing
+
+
+{-| The findings left on places no binder in the definition closes: a
+top-level value used, or a generic call. -}
+loose : Uses -> Array Violation
+loose uses =
+    Dict.foldl
+        (\k u acc -> acc ++ Array.map (\bad -> { root = k.a, path = k.b, bad = bad, what = "" }) u.bad)
+        []
+        uses
+
+
+summarize : Array U -> Param
+summarize us =
+    when Array.first (Array.keepIf (\b -> not (Array.member b.kind exempt)) (Array.mapAndFlatten verdict us)) is
+        Just b ->
+            PMany b.kind
+
+        Nothing ->
+            if Array.any (\u -> u.cons > 0) us then
+                POnce
+
+            else
+                PBorrow
+
+
+{-| The kinds of violation a written signature's `taken` marks find (D920),
+which say nothing of whether a value is shared. -}
+markKinds : Array String
+markKinds =
+    [ "not-taken", "taken-looks", "taken-plain" ]
+
+
+{-| A definition written with a signature, top-level or in a `let`, held to
+its `taken` marks (D920, `m4-own.md` §OW28): an affine parameter the body takes
+must be marked, one marked must be taken, and a parameter whose type is not
+affine may not be marked. A parameter the body uses more than once is refused
+for that, and not again for its mark. A definition with no signature has its
+facts inferred and nothing to hold them to. A `not-taken` names the parameter and then where
+the body takes it; the other two name the marked name in the signature.
+-}
+heldToMarks : Env -> Core.Binder -> Expr -> Defined -> Array Violation
+heldToMarks env b v d =
+    if Array.any (\t -> t.name == b.name && t.span == b.span) env.home.typed then
+        let
+            named =
+                env.home.signatures
+                    |> Array.findFirst (\sig -> sig.binder.name == b.name && sig.binder.span == b.span)
+                    |> Maybe.map (\found -> found.value.named)
+                    |> Maybe.withDefault []
+        in
+        when params v is
+            Just lam ->
+                Array.indexedFoldl
+                    (\i p acc ->
+                        let
+                            affine =
+                                not (Array.isEmpty (leaves env.known p.type_))
+
+                            mark =
+                                Array.findFirst (\n -> n.taken && n.path == [ Core.StepArg i ]) named
+                                    |> Maybe.map .value
+
+                            fact =
+                                Array.get i d.summary |> Maybe.withDefault PBorrow
+
+                            found kind at =
+                                Array.pushLast
+                                    { root = rootOf p
+                                    , path = []
+                                    , bad = { kind = kind, at = at, note = "" }
+                                    , what = describe env [] p.type_
+                                    }
+                                    acc
+                        in
+                        when mark is
+                            Just n ->
+                                if not affine then
+                                    found "taken-plain" [ n.binder.span ]
+
+                                else if fact == PBorrow then
+                                    found "taken-looks" [ n.binder.span ]
+
+                                else
+                                    acc
+
+                            Nothing ->
+                                if affine && fact == POnce then
+                                    found "not-taken" (Array.pushFirst p.span (Array.get i d.takenAt |> Maybe.withDefault []))
+
+                                else
+                                    acc
+                    )
+                    []
+                    lam.binders
+
+            Nothing ->
+                []
+
+    else
+        []
+
+
+{-| A step to its fixed point, or its 41st step, as the census stopped. -}
+toFixedPoint : Eq a => (a -> a) -> a -> a
+toFixedPoint step start =
+    let
+        go n current =
+            let
+                next =
+                    step current
+            in
+            if next == current || n >= 40 then
+                next
+
+            else
+                go (n + 1) next
+    in
+    go 0 start
+
+
+{-| Whether each parameter of each of a module's functions escapes, to a fixed
+point from "none does", with its imports' given.
+-}
+escapeSummaries : Dict String (Array Bool) -> Core.Module -> Dict String (Array Bool)
+escapeSummaries imported m =
+    let
+        functions =
+            Array.mapAndKeepJust
+                (\b -> params b.value |> Maybe.map (\lam -> { key = qkey { home = m.name, name = b.binder.name }, lam = lam }))
+                m.defs
+
+        bottom =
+            Array.foldl (\f acc -> Dict.set f.key (Array.map (\_ -> False) f.lam.binders) acc) Dict.empty functions
+
+        step own =
+            let
+                esc =
+                    Dict.union own imported
+            in
+            Array.foldl
+                (\f acc ->
+                    let
+                        used =
+                            escWalk (Set.fromArray (Array.map .name f.lam.binders)) esc True f.lam.body
+                    in
+                    Dict.set f.key (Array.map (\p -> Set.member p.name used) f.lam.binders) acc
+                )
+                Dict.empty
+                functions
+    in
+    Dict.union (toFixedPoint step bottom) imported
+
+
+{-| An exposed function's facts a caller's check reads (`m4-own.md` §OW33,
+D970): the `I` line, which the documentation carries and `geng package diff`
+compares (D974), each fact a token naming the parameter by its index and its
+name, the signature's where it gives one:
+
+  - `escapes:i:name`: a function parameter that escapes (D929);
+  - `borrows:i:name:path`: the result is a borrow of that parameter, at that
+    field path (D930);
+  - `keeps-twice:a`: a value of type parameter `a` may be kept twice (D935);
+  - `lends:k.j:name`: the callback that is parameter `k` is lent its `j`th
+    argument (D936);
+  - `hands:i.k.j.n:name`: parameter `i` is taken only to be handed to the
+    callback that is parameter `k`, as its `j`th argument of `n` (D1034), in
+    place of `takes`: a caller may hand it a borrow when the callback only
+    looks at that argument;
+  - `takes:i:name`: a parameter whose type is affine or holds a type variable,
+    and that is not a function, is taken (D920, §OW6);
+  - `uses-many:i:name`: a function parameter called or kept more than once
+    (F4, D952, D960).
+
+None, when no fact holds.
+-}
+interfaceFacts : Core.Module -> Env -> State -> Dict String (Array Bool) -> String -> Core.Bind -> Array String
+interfaceFacts m env fixed escapes key b =
+    let
+        named =
+            m.signatures
+                |> Array.findFirst (\sig -> sig.binder.name == b.binder.name && sig.binder.span == b.binder.span)
+                |> Maybe.map (\found -> found.value.named)
+                |> Maybe.withDefault []
+
+        binders =
+            params b.value |> Maybe.map .binders |> Maybe.withDefault []
+
+        nameAt i =
+            when Array.findFirst (\n -> n.path == [ Core.StepArg i ]) named is
+                Just found ->
+                    found.value.binder.name
+
+                Nothing ->
+                    Array.get i binders |> Maybe.map .name |> Maybe.withDefault ("$" ++ String.fromInt i)
+
+        token kind i =
+            kind ++ ":" ++ String.fromInt i ++ ":" ++ nameAt i
+
+        summary =
+            Dict.get key fixed.summaries |> Maybe.withDefault []
+
+        perParam =
+            Array.indexedFoldl
+                (\i p acc ->
+                    let
+                        fact =
+                            Array.get i summary |> Maybe.withDefault PBorrow
+
+                        escaping =
+                            Dict.get key escapes |> Maybe.andThen (Array.get i) |> Maybe.withDefault False
+                    in
+                    if isFunType p.type_ then
+                        acc
+                            ++ (if escaping then
+                                    [ token "escapes" i ]
+
+                                else
+                                    []
+                               )
+                            ++ (when fact is
+                                    PMany _ ->
+                                        [ token "uses-many" i ]
+
+                                    _ ->
+                                        []
+                               )
+
+                    else if fact /= PBorrow && holds True env.known p.type_ then
+                        when Dict.get key fixed.hands |> Maybe.withDefault [] |> Array.findFirst (\h -> h.param == i) |> Maybe.map .value is
+                            Just h ->
+                                Array.pushLast ("hands:" ++ String.fromInt i ++ "." ++ String.fromInt h.callback ++ "." ++ String.fromInt h.arg ++ "." ++ String.fromInt h.count ++ ":" ++ nameAt i) acc
+
+                            Nothing ->
+                                Array.pushLast (token "takes" i) acc
+
+                    else
+                        acc
+                )
+                []
+                binders
+
+        borrows =
+            Dict.get key fixed.rsums
+                |> Maybe.withDefault []
+                |> Array.map (\r -> token "borrows" r.index ++ ":" ++ String.join "." r.path)
+
+        twice =
+            Dict.get key fixed.generic
+                |> Maybe.withDefault []
+                |> Array.map (\v -> "keeps-twice:" ++ v)
+
+        lends =
+            Dict.get key fixed.lends
+                |> Maybe.withDefault []
+                |> Array.map (\l -> "lends:" ++ String.fromInt l.param ++ "." ++ String.fromInt l.arg ++ ":" ++ nameAt l.param)
+    in
+    perParam ++ borrows ++ twice ++ lends
+
+
+{-| A function's parameters held to its signature's `taken` marks (D920): the
+`M` lines after their first three columns. -}
+markLines : Core.Module -> Env -> Array Param -> Core.Bind -> Array String
+markLines m env summary b =
+    let
+        named =
+            m.signatures
+                |> Array.findFirst (\sig -> sig.binder.name == b.binder.name && sig.binder.span == b.binder.span)
+                |> Maybe.map (\found -> found.value.named)
+                |> Maybe.withDefault []
+
+        taken =
+            named |> Array.keepIf .taken |> Array.map .path
+
+        nameOf i p =
+            Array.findFirst (\n -> n.path == [ Core.StepArg i ]) named
+                |> Maybe.map (\found -> found.value.binder.name)
+                |> Maybe.withDefault p.name
+    in
+    when params b.value is
+        Just lam ->
+            Array.indexedFoldl
+                (\i p acc ->
+                    let
+                        affine =
+                            not (Array.isEmpty (leaves env.known p.type_))
+
+                        marked =
+                            Array.member [ Core.StepArg i ] taken
+
+                        takes =
+                            when Array.get i summary is
+                                Just PBorrow ->
+                                    False
+
+                                Nothing ->
+                                    False
+
+                                _ ->
+                                    True
+
+                        agrees =
+                            if marked then
+                                affine && takes
+
+                            else
+                                not (affine && takes)
+                    in
+                    if affine || marked then
+                        Array.pushLast
+                            (String.join "\t"
+                                [ String.fromInt i
+                                , nameOf i p
+                                , if marked then
+                                    "taken"
+
+                                  else
+                                    "-"
+                                , if not affine then
+                                    "plain"
+
+                                  else if takes then
+                                    "takes"
+
+                                  else
+                                    "looks"
+                                , if agrees then
+                                    "agrees"
+
+                                  else
+                                    "differs"
+                                ]
+                            )
+                            acc
+
+                    else
+                        acc
+                )
+                []
+                lam.binders
+
+        Nothing ->
+            []
+
+
+showParam : Param -> String
+showParam p =
+    when p is
+        PBorrow ->
+            "PBorrow"
+
+        POnce ->
+            "POnce"
+
+        PMany why ->
+            "PMany \"" ++ why ++ "\""
+
+
+isFunType : Core.Type -> Bool
+isFunType t =
+    when t is
+        TFun _ ->
+            True
+
+        TForall { body } ->
+            isFunType body
+
+        _ ->
+            False
+
+
+dedupe : Array Violation -> Array Violation
+dedupe =
+    Array.foldl
+        (\v acc ->
+            if Array.any (\w -> w.root == v.root && w.path == v.path && w.bad.kind == v.bad.kind) acc then
+                acc
+
+            else
+                Array.pushLast v acc
+        )
+        []
+
+
+{-| A span in full, its module and both ends: `Module:row:col:row:col`. -}
+spanIn : Core.Module -> Core.Span -> String
+spanIn m sp =
+    whereIn m sp ++ ":" ++ String.fromInt (UInt32.toInt sp.endRow) ++ ":" ++ String.fromInt (UInt32.toInt sp.endCol)
+
+
+whereIn : Core.Module -> Core.Span -> String
+whereIn m sp =
+    let
+        file =
+            Array.findFirst (\f -> f.id == sp.file) m.files
+                |> Maybe.map (\f -> f.value.name.module_)
+                |> Maybe.withDefault "?"
+    in
+    file ++ ":" ++ String.fromInt (UInt32.toInt sp.startRow) ++ ":" ++ String.fromInt (UInt32.toInt sp.startCol)
+
+
+withFragment : Fragment -> Facts -> Facts
+withFragment f facts =
+    { facts
+        | summaries = Dict.union f.summaries facts.summaries
+        , generic = Dict.union f.generic facts.generic
+        , escapes = Dict.union f.escapes facts.escapes
+        , rsums = Dict.union f.rsums facts.rsums
+        , lends = Dict.union f.lends facts.lends
+        , hands = Dict.union f.hands facts.hands
+    }
+
+
+{-| The modules whose definitions a module names, itself left out. -}
+moduleHomes : Core.Module -> Array String
+moduleHomes m =
+    Array.foldl (\b s -> homesInto b.value s) Set.empty m.defs
+        |> Set.remove (moduleKey m.name)
+        |> Set.toArray
+
+
+{-| What of a module a later check reads without checking it: its data types
+and its definitions' types, each value a literal of the definition's type.
+-}
+declarationsOf : Core.Module -> Core.Module
+declarationsOf m =
+    { m
+        | classes = []
+        , instances = []
+        , defs = Array.map (\b -> { b | value = { node = ELit (Core.LInt 0), type_ = b.binder.type_, span = b.binder.span } }) m.defs
+        , defsRec = []
+        , exports = []
+        , main = Nothing
+        , externs = []
+        , inline = []
+        , aliases = []
+        , signatures = []
+        , typed = []
+        , measures = []
+    }
+
+
+{-| The modules by key in an order where each comes after every module it
+names, starting from the least key. Imports have no cycles, so neither does
+this.
+-}
+inOrder : Array { key : String, homes : Array String } -> Array String
+inOrder nodes =
+    let
+        byKey =
+            Array.foldl (\n acc -> Dict.set n.key n acc) Dict.empty nodes
+
+        visit key acc =
+            if Set.member key acc.seen then
+                acc
+
+            else
+                when Dict.get key byKey is
+                    Just n ->
+                        let
+                            after =
+                                Array.foldl visit { acc | seen = Set.set key acc.seen } (Array.sort n.homes)
+                        in
+                        { after | order = Array.pushLast key after.order }
+
+                    Nothing ->
+                        { acc | seen = Set.set key acc.seen }
+    in
+    (Array.foldl visit { seen = Set.empty, order = [] } (Array.sort (Dict.keys byKey))).order

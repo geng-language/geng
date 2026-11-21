@@ -1,0 +1,267 @@
+module Geng.C.Low.Trampoline exposing
+    ( bounce
+    , freeVars
+    , trampolines
+    )
+
+{-| A lambda's free variables, and the trampoline a self call bounces on
+(D14). Part of the lowering to `Geng.C.Low`, split from it whole. -}
+
+import Dict exposing (Dict)
+import Geng.C.Low exposing (Expr(..), Fun, Global(..), Group, Shape(..), Tables, shapeCode)
+import Geng.Core as Core
+import Geng.Core.Link as Link
+import Set exposing (Set)
+
+
+-- FREE VARIABLES
+
+
+{-| What an expression refers to and does not bind: closure conversion's
+input, which Core carries enough to compute and does not carry.
+-}
+freeVars : Core.Expr -> Set String
+freeVars expr =
+    when expr.node is
+        Core.EVar n ->
+            Set.singleton n
+
+        Core.EGlobal _ ->
+            Set.empty
+
+        Core.ELit _ ->
+            Set.empty
+
+        Core.ELam lam ->
+            Set.diff (freeVars lam.body) (Set.fromArray (Array.map .name lam.binders))
+
+        Core.EApp app ->
+            unions (Array.pushFirst app.fn app.args)
+
+        Core.ELet l ->
+            letFree l.binds l.body
+
+        Core.ELetRec l ->
+            Set.diff
+                (unions (Array.pushFirst l.body (Array.map .value l.binds)))
+                (Set.fromArray (Array.map (\b -> b.binder.name) l.binds))
+
+        Core.ECase c ->
+            Set.union (freeVars c.scrutinee)
+                (Set.union
+                    (Maybe.withDefault Set.empty (Maybe.map freeVars c.fallback))
+                    (Array.foldl (\alt acc -> Set.union (Set.diff (freeVars alt.body) (patternNames alt.pattern)) acc) Set.empty c.alts)
+                )
+
+        Core.ECtor c ->
+            unions c.args
+
+        Core.ERecord r ->
+            unions (Array.map .value r.fields)
+
+        Core.EUpdate u ->
+            unions (Array.pushFirst u.base (Array.map .value u.fields))
+
+        Core.EAccess a ->
+            freeVars a.base
+
+        Core.EArray a ->
+            unions a.items
+
+        Core.EPrim p ->
+            unions p.args
+
+        Core.EJoin j ->
+            letFree j.binds j.body
+
+        Core.EJump j ->
+            unions j.args
+
+        Core.ETyLam t ->
+            freeVars t.body
+
+        Core.ETyApp t ->
+            freeVars t.fn
+
+        Core.EWitLam w ->
+            Set.diff (freeVars w.body) (Set.fromArray (Array.map .name w.binders))
+
+        Core.EWitApp w ->
+            unions (Array.pushFirst w.fn w.args)
+
+        Core.ECrash crash ->
+            when crash is
+                Core.Todo todo ->
+                    freeVars todo.message
+
+                _ ->
+                    Set.empty
+
+
+unions : Array Core.Expr -> Set String
+unions exprs =
+    Array.foldl (\e acc -> Set.union (freeVars e) acc) Set.empty exprs
+
+
+letFree : Array Core.Bind -> Core.Expr -> Set String
+letFree binds body =
+    Array.foldr
+        (\b acc -> Set.union (freeVars b.value) (Set.remove b.binder.name acc))
+        (freeVars body)
+        binds
+
+
+patternNames : Core.Pattern -> Set String
+patternNames pattern =
+    when pattern is
+        Core.PVar b ->
+            Set.singleton b.name
+
+        Core.PWild ->
+            Set.empty
+
+        Core.PLit _ ->
+            Set.empty
+
+        Core.PCtor c ->
+            Array.foldl (\p acc -> Set.union (patternNames p) acc) Set.empty c.args
+
+        Core.PRecord r ->
+            Array.foldl (\f acc -> Set.union (patternNames f.pattern) acc) Set.empty r.fields
+
+        Core.PArray a ->
+            Array.foldl (\p acc -> Set.union (patternNames p) acc)
+                (Maybe.withDefault Set.empty (Maybe.map (\b -> Set.singleton b.name) a.tail))
+                a.items
+
+        Core.PAs a ->
+            Set.set a.binder.name (patternNames a.pattern)
+
+
+-- THE TRAMPOLINE (D14)
+
+
+{-| The recursive groups that need a trampoline: more than one member, every
+member a function, and one result shape among them.
+
+A self tail call is a join point by the time this sees it (D82), which is a
+`goto`; a tail call to another function of the group is a call, and grows the
+stack, unless the group is trampolined.
+-}
+trampolines : Tables -> Link.Program -> Array Fun -> Array Group
+trampolines t program funs =
+    let
+        byName =
+            Array.foldl (\f acc -> Dict.set f.name f acc) Dict.empty funs
+    in
+    program.recursive
+        |> Array.indexedMap
+            (\i members ->
+                let
+                    found =
+                        members
+                            |> Array.map
+                                (\k ->
+                                    when Dict.get k t.globals is
+                                        Just (GFun f) ->
+                                            Dict.get f.c byName
+
+                                        _ ->
+                                            Nothing
+                                )
+                in
+                if Array.length members > 1 && Array.all (\f -> f /= Nothing) found then
+                    let
+                        fs =
+                            Array.mapAndKeepJust identity found
+
+                        results =
+                            fs |> Array.map (\f -> shapeCode f.result) |> Set.fromArray
+                    in
+                    if Set.count results == 1 then
+                        Just
+                            { name = "geng_group" ++ String.fromInt i
+                            , result = Array.first fs |> Maybe.map .result |> Maybe.withDefault P
+                            , members = Array.map (\f -> { fn = f.name, params = f.params }) fs
+                            }
+
+                    else
+                        Nothing
+
+                else
+                    Nothing
+            )
+        |> Array.mapAndKeepJust identity
+
+
+{-| Each group member's tail calls to its siblings, made bounces. -}
+bounce : Array Group -> Array Fun -> Array Fun
+bounce groups funs =
+    let
+        index =
+            Array.foldl
+                (\g acc ->
+                    Array.indexedFoldl (\i m inner -> Dict.set m.fn { group = g.name, member = i, siblings = Array.map .fn g.members } inner) acc g.members
+                )
+                Dict.empty
+                groups
+    in
+    Array.map
+        (\f ->
+            when Dict.get f.name index is
+                Just here ->
+                    let
+                        members =
+                            Array.indexedFoldl (\i n acc -> Dict.set n i acc) Dict.empty here.siblings
+                    in
+                    { f | body = markBounces here.group members f.body }
+
+                Nothing ->
+                    f
+        )
+        funs
+
+
+markBounces : String -> Dict String Int -> Expr -> Expr
+markBounces group members expr =
+    when expr is
+        XCallTop c ->
+            when Dict.get c.fn members is
+                Just i ->
+                    XBounce { group = group, member = i, args = c.args, shape = c.shape }
+
+                Nothing ->
+                    expr
+
+        XLet l ->
+            XLet { l | body = markBounces group members l.body }
+
+        XLetRec l ->
+            XLetRec { l | body = markBounces group members l.body }
+
+        XSwitch s ->
+            XSwitch
+                { s
+                    | arms = Array.map (\a -> { a | body = markBounces group members a.body }) s.arms
+                    , default = markBounces group members s.default
+                }
+
+        XStrCases s ->
+            XStrCases
+                { s
+                    | arms = Array.map (\a -> { a | body = markBounces group members a.body }) s.arms
+                    , default = markBounces group members s.default
+                }
+
+        XJoin j ->
+            XJoin
+                { j
+                    | joins = Array.map (\x -> { x | body = markBounces group members x.body }) j.joins
+                    , rest = markBounces group members j.rest
+                }
+
+        XAt a ->
+            XAt { a | body = markBounces group members a.body }
+
+        _ ->
+            expr

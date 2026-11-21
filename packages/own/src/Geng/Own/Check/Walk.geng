@@ -1,0 +1,967 @@
+module Geng.Own.Check.Walk exposing
+    ( definition
+    )
+
+{-| The walk over a definition's Core: each expression, case, let, lambda and
+application, which walk one another. Part of `Geng.Own.Check`, split from it
+whole. -}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Type(..))
+import Geng.Own.Check.Affine exposing (holds, isAffine)
+import Geng.Own.Check.Module exposing (handOf, heldToMarks, isFunType, loose, summarize)
+import Geng.Own.Check.Types exposing (Defined, Env, Local, Violation, Walked, andOut, badAt, noOut, nothing, qkey, qual, readAt, rootOf, seqMany, seqW, spanKey, usesOnly, zeroU)
+import Geng.Own.Check.Uses exposing (altEnv, bind, bindBorrow, bindPlain, borrowSrc, borrowUse, built, callee, close, dataVars, handMark, handedLent, handedOn, holdsTaken, instantiate, isPrimWrite, isWriter, lamOf, leafForm, localCallee, manyHeld, mayHoldFn, mergeArms, occur, oncePrims, paramMode, params, pathCase, patternBinders, patternBindsAffine, patternPaths, placeOf, primModes, primName, resolve, scoped, unforall, varOnlyCtorLeaf)
+import Geng.Own.Record exposing (Lend, Mode(..), Param(..))
+import Set exposing (Set)
+
+
+{-| An expression in a mode: what it does to the places in scope, and what
+the binders it closes found.
+-}
+ex : Env -> Mode -> Expr -> Walked
+ex env mode e =
+    let
+        walked =
+            exAt env mode e
+    in
+    when mode is
+        Many why ->
+            if not (leafForm e) && lamOf e == Nothing && mayHoldFn env.known e.type_ then
+                { walked | uses = Dict.map (\k u -> manyHeld env e.span why k u) walked.uses }
+
+            else
+                walked
+
+        _ ->
+            walked
+
+
+exAt : Env -> Mode -> Expr -> Walked
+exAt env mode e =
+    if leafForm e then
+        when borrowSrc env e is
+            Just ps ->
+                seqW (ex0 env mode e) (borrowUse env e ps (mode /= Borrow && mode /= Return))
+
+            Nothing ->
+                ex0 env mode e
+
+    else
+        ex0 env mode e
+
+
+ex0 : Env -> Mode -> Expr -> Walked
+ex0 env mode e =
+    let
+        sp =
+            e.span
+    in
+    when e.node is
+        EVar n ->
+            usesOnly (occur env mode sp { name = n, path = [] } [])
+
+        EAccess { base } ->
+            when placeOf e is
+                Just p ->
+                    usesOnly (occur env mode sp p [])
+
+                Nothing ->
+                    ex env
+                        (if mode == Borrow then
+                            Borrow
+
+                         else
+                            Consume
+                        )
+                        base
+
+        EGlobal g ->
+            seqW
+                (if mode /= Borrow && isAffine env.known e.type_ then
+                    usesOnly (Dict.singleton { a = { a = g.name, b = spanKey sp }, b = [] } { zeroU | bad = [ badAt "top-level" sp (qual g) ] })
+
+                 else
+                    nothing
+                )
+                (instantiate env sp g e.type_)
+
+        ELit _ ->
+            nothing
+
+        ECrash crash ->
+            when crash is
+                Core.Todo { message } ->
+                    ex env Borrow message
+
+                _ ->
+                    nothing
+
+        ETyLam { body } ->
+            ex env mode body
+
+        ETyApp { fn } ->
+            ex env mode fn
+
+        EWitLam { body } ->
+            ex env mode body
+
+        EWitApp { fn, args } ->
+            seqW (seqMany [ ex env mode fn ]) (seqMany (Array.map (ex env Borrow) args))
+
+        ELam { binders, body } ->
+            lambdaWith False [] "" env mode sp binders body
+
+        EApp { fn, args } ->
+            app env sp e fn args
+
+        ELet { binds, body } ->
+            letIn env mode binds body
+
+        ELetRec { binds, body } ->
+            let
+                scope =
+                    Array.foldl
+                        (\one acc -> Dict.set one.binder.name { root = rootOf one.binder, leaves = [], closure = False } acc)
+                        Dict.empty
+                        binds
+
+                inner =
+                    { env | scope = Dict.union scope env.scope }
+
+                defs =
+                    seqMany (Array.map (\one -> ex inner (Many "a local recursive function") one.value) binds)
+            in
+            close inner (Array.map .binder binds) (seqW defs (ex inner mode body))
+
+        EJoin { binds, body } ->
+            seqW (seqMany (Array.map (\one -> ex env Consume one.value) binds)) (ex env mode body)
+
+        EJump { args } ->
+            seqMany (Array.map (ex env Consume) args)
+
+        ECase { scrutinee, alts, fallback } ->
+            when pathCase env scrutinee alts is
+                Just place ->
+                    let
+                        arms =
+                            Array.map (altPath env mode place) alts
+                                ++ (when fallback is
+                                        Just fb ->
+                                            [ ex env mode fb ]
+
+                                        Nothing ->
+                                            []
+                                   )
+                    in
+                    seqW (ex env Borrow scrutinee) (mergeArms arms)
+
+                Nothing ->
+                    caseTaking env mode scrutinee alts fallback
+
+        ECtor { args } ->
+            seqMany (Array.map (ex env (built mode)) args)
+
+        ERecord { fields } ->
+            seqMany (Array.map (\f -> ex env (built mode) f.value) fields)
+
+        EUpdate { base, fields } ->
+            let
+                b =
+                    when placeOf base is
+                        Just p ->
+                            usesOnly (occur env Consume sp p (Array.map (\f -> Array.pushLast f.field p.path) fields))
+
+                        Nothing ->
+                            ex env Consume base
+            in
+            seqW (seqMany (Array.map (\f -> ex env Consume f.value) fields)) b
+
+        EArray { items } ->
+            seqMany (Array.map (ex env Consume) items)
+
+        EPrim { op, args } ->
+            prim env sp e op args
+
+
+{-| A `when` as the rules decided read it: the scrutinee is taken when an arm
+binds what may hold an affine value, and each arm's binders are its own,
+unless the scrutinee is a borrow, when they borrow what it does.
+-}
+caseTaking : Env -> Mode -> Expr -> Array Core.Alt -> Maybe Expr -> Walked
+caseTaking env mode scrutinee alts fallback =
+    let
+        binds =
+            Array.any (\a -> patternBindsAffine env a.pattern) alts
+
+        src =
+            borrowSrc env scrutinee
+
+        s =
+            when src is
+                Just _ ->
+                    ex env Borrow scrutinee
+
+                Nothing ->
+                    ex env
+                        (if binds then
+                            Consume
+
+                         else
+                            Borrow
+                        )
+                        scrutinee
+
+        arms =
+            Array.map (alt env mode src) alts
+                ++ (when fallback is
+                        Just fb ->
+                            [ ex env mode fb ]
+
+                        Nothing ->
+                            []
+                   )
+
+        merged =
+            mergeArms arms
+    in
+    seqW s merged
+
+
+{-| An arm on a place (D967): a binder that may hold an affine value is the place
+in what was matched; any other is a binder of its own. -}
+altPath : Env -> Mode -> Local -> Core.Alt -> Walked
+altPath env mode place a =
+    let
+        paths =
+            patternPaths env [] a.pattern |> Maybe.withDefault []
+
+        step one acc =
+            if holds True env.known one.binder.type_ then
+                let
+                    bound =
+                        bind acc.env one.binder False
+                in
+                { env = { bound | scope = Dict.remove one.binder.name bound.scope, aliases = Dict.set one.binder.name { name = place.name, path = place.path ++ one.path } bound.aliases }
+                , own = acc.own
+                }
+
+            else
+                { env = bind acc.env one.binder False, own = Array.pushLast one.binder acc.own }
+
+        done =
+            Array.foldl step { env = env, own = [] } paths
+    in
+    close done.env done.own (ex done.env mode a.body)
+
+
+alt : Env -> Mode -> Maybe (Array Local) -> Core.Alt -> Walked
+alt env mode src a =
+    let
+        bs =
+            patternBinders a.pattern
+
+        inner =
+            altEnv env src bs
+    in
+    close inner bs (ex inner mode a.body)
+
+
+letIn : Env -> Mode -> Array Core.Bind -> Expr -> Walked
+letIn env mode binds body =
+    let
+        step b acc =
+            when borrowSrc acc.env b.value is
+                Just ps ->
+                    { env = bindBorrow acc.env b.binder ps
+                    , walked = seqW acc.walked (ex acc.env Borrow b.value)
+                    , bound = Array.pushFirst b.binder acc.bound
+                    }
+
+                Nothing ->
+                    let
+                        r =
+                            ex acc.env Consume b.value
+
+                        bound =
+                            bind acc.env b.binder (capturesAffine acc.env b.value || holdsTaken acc.env r b.binder.type_)
+
+                        local =
+                            localFacts acc.env b bound
+                    in
+                    { env = local.env
+                    , walked = seqW acc.walked { r | out = andOut r.out { noOut | violations = local.marks } }
+                    , bound = Array.pushFirst b.binder acc.bound
+                    }
+
+        done =
+            Array.foldl step { env = env, walked = nothing, bound = [] } binds
+    in
+    close done.env done.bound (seqW done.walked (ex done.env mode body))
+
+
+{-| A function a `let` binds, with its parameters' facts (D961), unless it
+answers a borrow of one, which a local's call does not track: a call of it
+then takes every argument, as a call of a local did before. A local written
+with a signature is held to its `taken` marks (D920), whose violations are
+`marks`. -}
+localFacts : Env -> Core.Bind -> Env -> { env : Env, marks : Array Violation }
+localFacts env b bound =
+    if env.walkLocals && params b.value /= Nothing then
+        let
+            -- The locals inside it are walked without facts of their own, so
+            -- that a local nested d deep is walked d + 1 times, not 2^d; the
+            -- facts of the locals around it are still read.
+            d =
+                definition { env | walkLocals = False } b.value
+        in
+        { env =
+            if Array.isEmpty d.rsum then
+                { bound | locals = Dict.set b.binder.name d.summary bound.locals }
+
+            else
+                bound
+        , marks = heldToMarks env b.binder b.value d
+        }
+
+    else
+        { env = bound, marks = [] }
+
+
+{-| Whether a value is a lambda that captures an affine value. -}
+capturesAffine : Env -> Expr -> Bool
+capturesAffine env v =
+    when v.node is
+        ELam { binders, body } ->
+            let
+                inner =
+                    Array.foldl bindPlain env binders
+
+                walked =
+                    ex inner Borrow body
+
+                own =
+                    Array.map rootOf binders
+            in
+            Dict.foldl
+                (\k _ found ->
+                    found
+                        || (not (Array.member k.a own)
+                                && (when scoped env k.a is
+                                        Just s ->
+                                            not (Array.isEmpty s.leaves) || s.closure
+
+                                        Nothing ->
+                                            False
+                                   )
+                           )
+                )
+                False
+                walked.uses
+
+        ETyLam { body } ->
+            capturesAffine env body
+
+        _ ->
+            False
+
+
+{-| A lambda: its body walked with its parameters in scope, each checked;
+what it uses of the places around it is a capture, made when the lambda is,
+and refused when the lambda may be called more than once. With `borrowing`,
+a lambda handed to a parameter that does not escape: what it only reads of
+the places around it is read where it is made.
+-}
+lambdaWith : Bool -> Array Int -> String -> Env -> Mode -> Core.Span -> Array Core.Binder -> Expr -> Walked
+lambdaWith borrowing lentArgs who env mode sp binders body =
+    let
+        bound =
+            Array.foldl bindPlain env binders
+
+        lentBinders =
+            Array.mapAndKeepJust (\j -> Array.get j binders) lentArgs
+
+        inner =
+            { bound | lent = Array.foldl (\b acc -> Set.set b.name acc) bound.lent lentBinders }
+
+        body_ =
+            ex inner Consume body
+
+        lentRoots =
+            Array.map rootOf lentBinders
+
+        kept =
+            Dict.map
+                (\k u ->
+                    if Array.member k.a lentRoots && u.cons > 0 then
+                        { u | bad = Array.pushLast { kind = "callback-keeps", at = Array.takeFirst 1 u.consAt, note = who } u.bad }
+
+                    else
+                        u
+                )
+                body_.uses
+
+        closed =
+            close inner binders { body_ | uses = kept }
+
+        many =
+            when mode is
+                Many why ->
+                    [ badAt "closure-many" sp why ]
+
+                _ ->
+                    []
+
+        captured =
+            Dict.foldl
+                (\k u acc ->
+                    let
+                        used =
+                            u.cons > 0 || not (Array.isEmpty u.reads) || not (Array.isEmpty u.bad)
+
+                        mapped =
+                            when scoped env k.a is
+                                Nothing ->
+                                    u
+
+                                Just s ->
+                                    if not used then
+                                        zeroU
+
+                                    else if borrowing && u.cons == 0 && Array.isEmpty u.bad then
+                                        readAt sp
+
+                                    else if not (Array.isEmpty s.leaves) || s.closure then
+                                        { zeroU | cons = 1, consAt = [ sp ], captures = 1, bad = u.bad ++ many }
+
+                                    else if borrowing && Array.isEmpty many then
+                                        -- handed to a parameter that neither keeps
+                                        -- it nor calls it twice (D960): a use
+                                        { zeroU | cons = 1, consAt = [ sp ], captures = 1, bad = u.bad }
+
+                                    else
+                                        { zeroU | cons = 1, consAt = [ sp ], captures = 1, bad = [ badAt "captured" sp "" ] }
+                    in
+                    if mapped.cons > 0 || not (Array.isEmpty mapped.bad) || not (Array.isEmpty mapped.reads) then
+                        Dict.set k mapped acc
+
+                    else
+                        acc
+                )
+                Dict.empty
+                closed.uses
+    in
+    { uses = captured, out = closed.out }
+
+
+{-| A call: each argument in the mode the callee's parameter says, a place
+handed to a parameter that consumes it consumed after every argument is
+evaluated, as the call itself is. Calling a local function is a use of it.
+-}
+app : Env -> Core.Span -> Expr -> Expr -> Array Expr -> Walked
+app env sp whole f args =
+    let
+        name =
+            callee f
+
+        summary =
+            when name is
+                Just g ->
+                    Dict.get (qkey g) env.summaries
+
+                Nothing ->
+                    localCallee f |> Maybe.andThen (\n -> Dict.get n env.locals)
+
+        modeAt i a =
+            when summary |> Maybe.andThen (Array.get i) is
+                Just p ->
+                    if Array.any (\h -> h.param == i) applied then
+                        Borrow
+
+                    else
+                        paramMode p
+
+                Nothing ->
+                    if calledParam /= Nothing then
+                        lendMode a
+
+                    else
+                        Consume
+
+        label =
+            when name is
+                Just g ->
+                    qual g
+
+                Nothing ->
+                    localCallee f |> Maybe.withDefault ""
+
+        calledParam =
+            when f.node is
+                EVar n ->
+                    Dict.get n env.callbacks
+
+                _ ->
+                    Nothing
+
+        lendMode a =
+            if not (holds True env.known a.type_) then
+                Consume
+
+            else
+                when placeOf a is
+                    Just p ->
+                        if Dict.member p.name env.borrows || Set.member p.name env.lent || Set.member (spanKey a.span) env.borrowAt then
+                            Borrow
+
+                        else
+                            Lend
+
+                    Nothing ->
+                        if borrowSrc env a /= Nothing then
+                            Borrow
+
+                        else
+                            Consume
+
+        calleeLends =
+            name |> Maybe.andThen (\g -> Dict.get (qkey g) env.lends) |> Maybe.withDefault []
+
+        lentAt i =
+            (calleeLends |> Array.keepIf (\l -> l.param == i) |> Array.map .arg)
+                ++ (applied |> Array.keepIf (\h -> h.callback == i) |> Array.map .arg)
+
+        -- D1034: a parameter the callee only hands to a callback, given a
+        -- borrow, is lent: the callback is lent that argument instead, when
+        -- it is a lambda, a named function or a callback of this
+        -- definition's, the lend rules can hold, and when it takes the count
+        -- of arguments it is handed and answers nothing that can hold the
+        -- borrow
+        applied =
+            name
+                |> Maybe.andThen (\g -> Dict.get (qkey g) env.hands)
+                |> Maybe.withDefault []
+                |> Array.keepIf
+                    (\h ->
+                        when { a = Array.get h.param args, cb = Array.get h.callback args } is
+                            { a = Just a, cb = Just cb } ->
+                                isBorrowArg a && lendable h.count cb
+
+                            _ ->
+                                False
+                    )
+
+        isBorrowArg a =
+            when placeOf a is
+                Just p ->
+                    Dict.member p.name env.borrows || Set.member p.name env.lent || Set.member (spanKey a.span) env.borrowAt
+
+                Nothing ->
+                    borrowSrc env a /= Nothing
+
+        lendable count cb =
+            let
+                named =
+                    when cb.node is
+                        EVar n ->
+                            Dict.member n env.callbacks
+
+                        _ ->
+                            False
+            in
+            (lamOf cb /= Nothing || callee cb /= Nothing || named)
+                && (when unforall cb.type_ is
+                        TFun { args = cbArgs, result } ->
+                            Array.length cbArgs == count && not (isFunType result) && not (holds True env.known result) && not (mayHoldFn env.known result)
+
+                        _ ->
+                            False
+                   )
+
+        inMode m =
+            when m is
+                Many why ->
+                    Many (label ++ ": " ++ why)
+
+                _ ->
+                    m
+
+        fnUse =
+            when name is
+                Just _ ->
+                    ex env Borrow f
+
+                Nothing ->
+                    ex env Consume f
+
+        escapes i =
+            when name |> Maybe.andThen (\g -> Dict.get (qkey g) env.escapes) is
+                Just fs ->
+                    Array.get i fs |> Maybe.withDefault True
+
+                Nothing ->
+                    True
+
+        -- a lend that is there only because the callee was handed a borrow
+        -- (D1034) says so in its error
+        lender i =
+            if Array.any (\h -> h.callback == i) applied && not (Array.any (\l -> l.param == i) calleeLends) then
+                label ++ handMark
+
+            else
+                label
+
+        argEx i m a =
+            let
+                lentArgs =
+                    lentAt i
+            in
+            when lamOf a is
+                Just lam ->
+                    if not (escapes i) then
+                        lambdaWith True lentArgs (lender i) env (inMode m) a.span lam.binders lam.body
+
+                    else if not (Array.isEmpty lentArgs) then
+                        lambdaWith False lentArgs (lender i) env (inMode m) a.span lam.binders lam.body
+
+                    else
+                        ex env (inMode m) a
+
+                Nothing ->
+                    seqW (ex env (inMode m) a) (handedLent env (lender i) a lentArgs)
+
+        indexed =
+            Array.indexedMap (\i a -> { i = i, m = modeAt i a, a = a }) args
+
+        handedSites =
+            when calledParam is
+                Just k ->
+                    [ { uses = Dict.empty
+                      , out =
+                            { noOut
+                                | handed =
+                                    indexed
+                                        |> Array.keepIf (\x -> x.m == Lend && placeOf x.a /= Nothing)
+                                        |> Array.map (\x -> { span = spanKey x.a.span, callback = k, arg = x.i, count = Array.length args })
+                            }
+                      }
+                    ]
+
+                Nothing ->
+                    []
+
+        lentOut =
+            when calledParam is
+                Just k ->
+                    [ { uses = Dict.empty
+                      , out =
+                            { noOut
+                                | lends =
+                                    indexed
+                                        |> Array.keepIf (\x -> x.m == Borrow)
+                                        |> Array.map (\x -> { param = k, arg = x.i })
+                            }
+                      }
+                    ]
+
+                Nothing ->
+                    []
+
+        handedOnLends =
+            Array.mapAndKeepJust
+                (\x ->
+                    if placeOf x.a == Nothing || x.m == Borrow then
+                        Nothing
+
+                    else
+                        Just (handedLent env (lender x.i) x.a (lentAt x.i))
+                )
+                indexed
+
+        evaluated =
+            indexed
+                |> Array.keepIf (\x -> x.m == Borrow || placeOf x.a == Nothing)
+                |> Array.map (\x -> argEx x.i x.m x.a)
+
+        deferred =
+            Array.mapAndKeepJust
+                (\x ->
+                    if x.m /= Borrow then
+                        placeOf x.a |> Maybe.map (\p -> seqW (usesOnly (occur env (inMode x.m) x.a.span p [])) (handedOn env x.a))
+
+                    else
+                        Nothing
+                )
+                indexed
+
+        writes =
+            when name is
+                Just g ->
+                    if isWriter g then
+                        when Array.last args |> Maybe.andThen placeOf |> Maybe.map (resolve env) |> Maybe.andThen (\p -> Dict.get p.name env.scope) is
+                            Just s ->
+                                [ { uses = Dict.empty, out = { noOut | writes = [ { root = s.root, span = sp, what = label } ] } } ]
+
+                            Nothing ->
+                                []
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+    in
+    seqMany (Array.pushFirst fnUse (evaluated ++ deferred ++ handedOnLends ++ writes ++ lentOut ++ handedSites))
+
+
+{-| A primitive: each argument in its mode; a function handed to a primitive
+may be called many times, but for `oncePrims`'.
+-}
+prim : Env -> Core.Span -> Expr -> UInt32 -> Array Expr -> Walked
+prim env sp whole op args =
+    let
+        n =
+            primName op
+
+        isFun a =
+            when a.type_ is
+                TFun _ ->
+                    True
+
+                _ ->
+                    False
+
+        paired =
+            primModes n (Array.length args)
+                |> Array.indexedMap
+                    (\i m ->
+                        let
+                            a =
+                                Array.get i args |> Maybe.withDefault whole
+                        in
+                        { m =
+                            if isFun a then
+                                if i == 0 && Array.member n oncePrims then
+                                    Consume
+
+                                else
+                                    Many "a primitive"
+
+                            else
+                                m
+                        , a = a
+                        }
+                    )
+
+        evaluated =
+            paired
+                |> Array.keepIf (\x -> x.m == Borrow || placeOf x.a == Nothing)
+                |> Array.map (\x -> ex env x.m x.a)
+
+        deferred =
+            Array.mapAndKeepJust
+                (\x ->
+                    if x.m /= Borrow then
+                        placeOf x.a |> Maybe.map (\p -> seqW (usesOnly (occur env x.m x.a.span p [])) (handedOn env x.a))
+
+                    else
+                        Nothing
+                )
+                paired
+
+        writes =
+            if isPrimWrite n then
+                when Array.first args |> Maybe.andThen placeOf |> Maybe.map (resolve env) |> Maybe.andThen (\p -> Dict.get p.name env.scope) is
+                    Just s ->
+                        [ { uses = Dict.empty, out = { noOut | writes = [ { root = s.root, span = sp, what = "prim" } ] } } ]
+
+                    Nothing ->
+                        []
+
+            else
+                []
+
+        -- `tr_slice` copies elements out of a transient that still holds
+        -- them, so it keeps a value of each type variable of its element
+        -- twice (D935), as the loop of `get` and `push` it replaced did, and
+        -- `Builder.slice` is refused at an affine element (D932,
+        -- m4-puritty.md §VA16). `tr_append_slice` copies them onto another,
+        -- and `Builder.appendSlice` is refused as `slice` is (D996, §VA24).
+        -- `tr_fill` stores its one value in every slot of the run, and
+        -- `tr_copy_within` copies elements over others and leaves them
+        -- where they were, so `Array.repeat`, `Builder.fill`, `copyWithin`
+        -- and `moveWithin` keep a value twice and are refused there too: a
+        -- builder filled into many slots was one buffer written through
+        -- each (m4-own.md §OW14, m4-puritty.md §VA43).
+        copies =
+            if Array.member n [ "tr_slice", "tr_append_slice", "tr_fill", "tr_copy_within" ] then
+                [ { uses = Dict.empty, out = { noOut | dups = dataVars whole.type_ } } ]
+
+            else
+                []
+    in
+    seqMany (evaluated ++ deferred ++ writes ++ copies)
+
+
+{-| A definition walked with its parameters in scope: their summaries, and
+what its body found.
+-}
+definition : Env -> Expr -> Defined
+definition env v =
+    when params v is
+        Nothing ->
+            let
+                walked =
+                    ex env Consume v
+            in
+            { summary = []
+            , takenAt = []
+            , rsum = []
+            , hands = []
+            , out = andOut walked.out { noOut | violations = loose walked.uses }
+            }
+
+        Just lam ->
+            let
+                bound =
+                    Array.foldl bindPlain env lam.binders
+
+                inner =
+                    { bound
+                        | callbacks =
+                            Array.foldl
+                                (\b acc ->
+                                    if isFunType b.value.type_ then
+                                        Dict.set b.value.name b.index acc
+
+                                    else
+                                        acc
+                                )
+                                Dict.empty
+                                (Array.indexedMap (\i b -> { index = i, value = b }) lam.binders)
+                    }
+
+                walkWith en =
+                    ex en Return lam.body
+
+                first =
+                    walkWith inner
+
+                relent =
+                    first.out.relend ++ (close inner lam.binders { uses = first.uses, out = noOut }).out.relend
+
+                walked =
+                    if Array.isEmpty relent then
+                        first
+
+                    else
+                        walkWith { inner | borrowAt = Array.foldl Set.set inner.borrowAt relent }
+
+                src =
+                    borrowSrc inner lam.body |> Maybe.withDefault []
+
+                index n =
+                    Array.findFirst (\b -> b.name == n) lam.binders |> Maybe.map .index
+
+                rsum =
+                    Array.mapAndKeepJust (\p -> index p.name |> Maybe.map (\i -> { index = i, path = p.path })) src
+
+                bsp =
+                    lam.body.span
+
+                localBorrows =
+                    src
+                        |> Array.keepIf (\p -> index p.name == Nothing)
+
+                answeredVars =
+                    not (isAffine env.known lam.body.type_)
+
+                strays =
+                    if answeredVars then
+                        []
+
+                    else
+                        localBorrows
+                            |> Array.map (\p -> { root = { a = p.name, b = spanKey bsp }, path = p.path, bad = badAt "borrow-escapes" bsp "answers a borrow of a local", what = "" })
+
+                strayDups =
+                    if answeredVars && not (Array.isEmpty localBorrows) then
+                        dataVars lam.body.type_
+
+                    else
+                        []
+
+                paramUses =
+                    Array.map
+                        (\b ->
+                            let
+                                r =
+                                    rootOf b
+                            in
+                            Dict.foldl
+                                (\k u acc ->
+                                    if k.a == r then
+                                        Array.pushLast { leaf = k.b, u = u } acc
+
+                                    else
+                                        acc
+                                )
+                                []
+                                walked.uses
+                        )
+                        lam.binders
+
+                summary =
+                    Array.map2
+                        (\b us ->
+                            let
+                                all =
+                                    summarize (Array.map .u us)
+                            in
+                            when all is
+                                PMany _ ->
+                                    -- §OW29: a type variable's leaf used more
+                                    -- than once is the G fact's; the parameter
+                                    -- is still taken
+                                    when summarize (us |> Array.keepIf (\one -> not (varOnlyCtorLeaf env b one.leaf)) |> Array.map .u) is
+                                        PMany why ->
+                                            PMany why
+
+                                        _ ->
+                                            POnce
+
+                                _ ->
+                                    all
+                        )
+                        lam.binders
+                        paramUses
+
+                closed =
+                    close inner lam.binders { uses = walked.uses, out = noOut }
+
+                hands =
+                    Array.indexedMap (\i us -> { i = i, us = us }) paramUses
+                        |> Array.mapAndKeepJust
+                            (\x ->
+                                when { p = Array.get x.i summary, b = Array.get x.i lam.binders } is
+                                    { p = Just POnce, b = Just b } ->
+                                        if isFunType b.type_ then
+                                            Nothing
+
+                                        else
+                                            handOf x.i walked.out.handed (Array.map .u x.us)
+
+                                    _ ->
+                                        Nothing
+                            )
+            in
+            { summary = summary
+            , takenAt = Array.map (Array.mapAndFlatten (\one -> one.u.consAt)) paramUses
+            , rsum = rsum
+            , hands = hands
+            , out =
+                walked.out
+                    |> andOut closed.out
+                    |> (\o -> andOut o { noOut | violations = loose closed.uses })
+                    |> (\o -> andOut o { noOut | violations = strays, dups = strayDups })
+            }

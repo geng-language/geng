@@ -1,0 +1,493 @@
+module Geng.Refine.Check.Results exposing
+    ( asksOf
+    , buildsInvariant
+    , buildsRefined
+    , callsRefined
+    , constantOf
+    , isCandidate
+    , isFallback
+    , isTopLevel
+    , isUnusedReason
+    , mergeRepeats
+    , outcomeText
+    , owingDefs
+    , queryText
+    , requires
+    , unusedReasons
+    )
+
+{-| What a check produces and how it is shown: the reports, the profile, the
+queries and the summary. Part of `Geng.Refine.Check`, split from it whole. -}
+
+import BigInt
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Blast as Blast
+import Geng.Refine.Check.Elements exposing (hasPredicate)
+import Geng.Refine.Check.Loops exposing (refs)
+import Geng.Refine.Check.Terms exposing (binderKey, newGoal, productFactors, qualKey, spanText)
+import Geng.Refine.Check.Types exposing (Constant(..), CtorContract, TopLoop)
+import Geng.Refine.Formula as F
+import Geng.Refine.Goal exposing (About(..), Goal, Outcome(..), Query, TypeInvariant, aboutText)
+import Geng.Refine.Lin as Lin exposing (Lin)
+import UInt32
+
+
+{-| One goal for each place, however often it was walked: a `let`'s
+function walked at each of its calls (`m4-refine-t1.md` TO27.1) asks what
+its body asks once a call. The goals of one place, about one thing, are one
+goal whose outcome is the worst of theirs, so a fallback that can run at one
+call can run, and a condition holds only if it held at every call. -}
+mergeRepeats : Array Goal -> Array Goal
+mergeRepeats goals =
+    let
+        keyOf g =
+            g.definition ++ "|" ++ String.fromInt (UInt32.toInt g.span.file) ++ ":" ++ spanText g.span ++ "|" ++ aboutText g.about ++ "|" ++ g.requirement
+
+        rank outcome =
+            when outcome is
+                Proved ->
+                    0
+
+                Inferred _ ->
+                    1
+
+                NotChecked _ ->
+                    2
+
+                Undecided _ ->
+                    3
+
+                Refuted _ ->
+                    4
+
+        merged =
+            Array.foldl
+                (\g acc ->
+                    let
+                        key =
+                            keyOf g
+                    in
+                    when Dict.get key acc.at is
+                        Just i ->
+                            when Array.get i acc.kept is
+                                Just earlier ->
+                                    if rank g.outcome > rank earlier.outcome then
+                                        { acc | kept = Array.set i g acc.kept }
+
+                                    else
+                                        acc
+
+                                Nothing ->
+                                    acc
+
+                        Nothing ->
+                            { at = Dict.set key (Array.length acc.kept) acc.at, kept = Array.pushLast g acc.kept }
+                )
+                { at = Dict.empty, kept = [] }
+                goals
+    in
+    merged.kept
+
+
+queryText : Int -> Query -> String
+queryText index query =
+    let
+        named =
+            Array.foldl (\f acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (F.atoms f)) Dict.empty (Array.pushLast query.goal query.hypotheses)
+
+        -- what a bit call's atom and a product's mean, for the oracle to
+        -- write as bit vectors (`m4-refine-wrap.md` §WR26): the method, its
+        -- type and its operands, or the two factors
+        definitions =
+            Dict.keys named
+                |> Array.mapAndKeepJust
+                    (\a ->
+                        when Blast.bitCall a is
+                            Just c ->
+                                Just { line = "; define (" ++ c.method ++ " " ++ c.width.name ++ " |" ++ a ++ "| " ++ String.join " " (Array.map Lin.toSmtLib c.operands) ++ ")", atoms = Array.mapAndFlatten (\l -> Dict.keys l.coeffs) c.operands }
+
+                            Nothing ->
+                                when productFactors a is
+                                    Just f ->
+                                        Just { line = "; define (product |" ++ a ++ "| |" ++ f.left ++ "| |" ++ f.right ++ "|)", atoms = [] }
+
+                                    Nothing ->
+                                        Nothing
+                    )
+
+        -- a bit call's operands are declared, and given their values in a
+        -- model, though no formula names them
+        atoms =
+            Array.foldl (\d acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc d.atoms) named definitions
+                |> Dict.keys
+
+        verdict =
+            when query.verdict is
+                F.Proved ->
+                    "proved"
+
+                F.Refuted _ ->
+                    "refuted"
+
+                F.Undecided ->
+                    "undecided"
+
+        model =
+            when query.verdict is
+                F.Refuted values ->
+                    "; model\n"
+                        ++ String.join ""
+                            (Array.map
+                                (\a -> "(assert (= |" ++ a ++ "| " ++ smtNumber (Dict.get a values |> Maybe.withDefault BigInt.zero) ++ "))\n")
+                                atoms
+                            )
+
+                _ ->
+                    ""
+
+        lines =
+            Array.flatten
+                [ [ "; query "
+                        ++ String.fromInt index
+                        ++ " "
+                        ++ query.module_
+                        ++ " "
+                        ++ (if query.definition == "" then
+                                "-"
+
+                            else
+                                -- one word: a fold's loop has spaces in its name
+                                String.replace " " "_" query.definition
+                           )
+                        ++ " "
+                        ++ query.kind
+                        ++ " "
+                        ++ verdict
+                  ]
+                , Array.map .line definitions
+                , Array.map (\a -> "(declare-const |" ++ a ++ "| Int)") atoms
+                , Array.map (\h -> "(assert " ++ F.toSmtLib h ++ ")") query.hypotheses
+                , [ "(assert (not " ++ F.toSmtLib query.goal ++ "))" ]
+                ]
+    in
+    String.join "\n" lines ++ "\n" ++ model ++ "; end\n"
+
+
+smtNumber : BigInt -> String
+smtNumber n =
+    if BigInt.isNegative n then
+        "(- " ++ BigInt.toString (BigInt.abs n) ++ ")"
+
+    else
+        BigInt.toString n
+
+
+{-| Each constructor with no arguments of a type a `meant` takes its reason
+from, that no `meant` names (TO23, `m4-refine-next.md` RX11.3): a reason
+nothing uses. Reported at the first `meant` that uses its type, since a type
+has no span in Core; the report holds it to the guard. -}
+unusedReasons : (Core.ModuleName -> Bool) -> Array Core.Module -> Array Goal
+unusedReasons own modules =
+    let
+        mine =
+            Array.keepIf (\m -> own m.name) modules
+
+        marks =
+            Array.flatten (Array.map .marks mine)
+
+        used =
+            Array.foldl (\x acc -> Dict.set (qualKey x.reason) {} acc) Dict.empty marks
+    in
+    Array.flatten
+        (Array.map
+            (\m ->
+                Array.mapAndFlatten
+                    (\d ->
+                        when Array.findFirst (\x -> Array.any (\c -> c.name == x.reason) d.ctors) marks is
+                            Just first ->
+                                d.ctors
+                                    |> Array.keepIf (\c -> Array.isEmpty c.fields && Basics.not (Dict.member (qualKey c.name) used))
+                                    |> Array.map
+                                        (\c ->
+                                            let
+                                                g =
+                                                    newGoal d.name.name first.value.span (UnusedReason { reason = c.name.home.module_ ++ "." ++ c.name.name, words = c.doc }) "" (Refuted [])
+                                            in
+                                            { g | module_ = m.name.module_, package = m.name.package }
+                                        )
+
+                            Nothing ->
+                                []
+                    )
+                    m.dataDecls
+            )
+            mine
+        )
+
+
+constantOf : Expr -> Maybe Constant
+constantOf e =
+    when e.node is
+        ELit (Core.LInt n) ->
+            Just (ConstInt n)
+
+        EArray { items } ->
+            Just (ConstSized { measure = "Array.length", size = Array.length items })
+
+        ELit (Core.LString text) ->
+            Just (ConstSized { measure = "String.count", size = String.count text })
+
+        ETyLam { body } ->
+            constantOf body
+
+        _ ->
+            Nothing
+
+
+{-| Whether a module with no signature of its own calls a function that asks
+something of its caller (D853), which is the only way it can owe a goal. A
+function whose predicates are all facts given to its caller, as
+`Array.pushLast`'s result is, owes it nothing, the binary's `owesCheck` rule.
+A program with no refinement is not walked at all.
+-}
+callsRefined : Dict String Core.Signature -> Dict String CtorContract -> { invariants : Dict String TypeInvariant, foreignShaped : Dict String { shapes : Array String, direct : Maybe String } } -> Core.Module -> Bool
+callsRefined globals contracts scoped m =
+    Array.foldl (\bind acc -> refs bind.value acc) Dict.empty m.defs
+        |> Dict.any
+            (\r _ ->
+                (String.startsWith "g:" r && (asksOf globals (String.dropFirst 2 r) || Dict.member (String.dropFirst 2 r) scoped.foreignShaped))
+                    || buildsRefined contracts r
+                    || buildsInvariant scoped.invariants r
+            )
+
+
+{-| Whether a reference is to a record built or updated of a shape with an
+invariant (`r:`), or to an update of a record of no known type writing a
+field one reads (`x:`, `m4-refine-t1.md` TO17). -}
+buildsInvariant : Dict String TypeInvariant -> String -> Bool
+buildsInvariant invariants r =
+    (String.startsWith "r:" r && Dict.member (String.dropFirst 2 r) invariants)
+        || (String.startsWith "x:" r && Dict.any (\_ inv -> Dict.member (String.dropFirst 2 r) inv.reads) invariants)
+
+
+{-| Whether a reference is to a constructor with a contract
+(`m4-refine-t1.md` TO13), which asks its argument of whoever applies it. -}
+buildsRefined : Dict String CtorContract -> String -> Bool
+buildsRefined contracts r =
+    String.startsWith "c:" r && Dict.member (String.dropFirst 2 r) contracts
+
+
+{-| Whether the global under this key has a signature with a predicate its
+caller is asked to show.
+-}
+asksOf : Dict String Core.Signature -> String -> Bool
+asksOf globals key =
+    when Dict.get key globals is
+        Just sig ->
+            Array.any (\n -> hasPredicate n && requires n.path) sig.named
+
+        Nothing ->
+            False
+
+
+{-| The definitions of a module that the walk takes (§RF36, D875): each one
+that owes a goal, by a signature of its own or of a `let` inside it with a
+predicate (a signature whose names are only `taken` owes nothing, D946), or by a
+reference to a function that asks something of its caller; and, closed over
+both, every unexported top-level loop one of them calls and every definition
+that calls one of those loops, since D831 infers a loop's invariant from each
+call to it and checks it at each. A definition that owes nothing has no goal,
+and nothing it says reaches one that does.
+-}
+owingDefs : Dict String Core.Signature -> Dict String CtorContract -> { invariants : Dict String TypeInvariant, foreignShaped : Dict String { shapes : Array String, direct : Maybe String } } -> Dict String Core.Signature -> Dict String TopLoop -> Core.Module -> Array Core.Bind
+owingDefs globals contracts scoped local tops m =
+    let
+        invariants =
+            scoped.invariants
+    in
+    let
+        withRefs =
+            Array.map (\bind -> { bind = bind, refs = refs bind.value Dict.empty, key = qualKey { home = m.name, name = bind.binder.name } }) m.defs
+
+        refinedAt key =
+            when Dict.get key local is
+                Just sig ->
+                    Array.any hasPredicate sig.named
+
+                Nothing ->
+                    False
+
+        owes entry =
+            refinedAt (binderKey entry.bind.binder)
+                -- a module with a `meant` is walked whole, each held to
+                -- being a fallback's value (TO23)
+                || Basics.not (Array.isEmpty m.marks)
+                || Dict.any
+                    (\r _ ->
+                        (String.startsWith "b:" r && refinedAt (String.dropFirst 2 r))
+                            || (String.startsWith "g:" r && asksOf globals (String.dropFirst 2 r))
+                            || buildsRefined contracts r
+                            || buildsInvariant invariants r
+                            || (String.startsWith "g:" r && Dict.member (String.dropFirst 2 r) scoped.foreignShaped)
+                    )
+                    entry.refs
+
+        callsLoopIn chosen entry =
+            Dict.any (\r _ -> String.startsWith "g:" r && Dict.member (String.dropFirst 2 r) tops && Dict.member (String.dropFirst 2 r) chosen) entry.refs
+
+        loopsCalledBy chosen =
+            Array.foldl
+                (\entry acc ->
+                    if Dict.member entry.key chosen then
+                        Dict.foldl
+                            (\r _ inner ->
+                                if String.startsWith "g:" r && Dict.member (String.dropFirst 2 r) tops then
+                                    Dict.set (String.dropFirst 2 r) {} inner
+
+                                else
+                                    inner
+                            )
+                            acc
+                            entry.refs
+
+                    else
+                        acc
+                )
+                chosen
+                withRefs
+
+        close chosen =
+            let
+                withLoops =
+                    loopsCalledBy chosen
+
+                withCallers =
+                    Array.foldl
+                        (\entry acc ->
+                            if callsLoopIn withLoops entry then
+                                Dict.set entry.key {} acc
+
+                            else
+                                acc
+                        )
+                        withLoops
+                        withRefs
+            in
+            if Dict.count withCallers == Dict.count chosen then
+                chosen
+
+            else
+                close withCallers
+
+        start =
+            Array.foldl
+                (\entry acc ->
+                    if owes entry then
+                        Dict.set entry.key {} acc
+
+                    else
+                        acc
+                )
+                Dict.empty
+                withRefs
+
+        chosenKeys =
+            close start
+    in
+    withRefs
+        |> Array.keepIf (\entry -> Dict.member entry.key chosenKeys)
+        |> Array.map .bind
+
+
+{-| Whether a goal is raised in a `@candidate` (`m4-refine-wrap.md` §WR11):
+its definition is one of the module's candidates, or a `let` inside one,
+`sizeFacts.go`. -}
+isCandidate : Core.Module -> String -> Bool
+isCandidate m written =
+    let
+        top =
+            String.split "." written |> Array.first |> Maybe.withDefault written
+    in
+    Array.any (\q -> q.home == m.name && q.name == top) m.candidates
+
+
+{-| Whether a goal asks if a fallback can run: a `Nothing` or `Err` branch,
+a catch-all after `Just` or `Ok`, or a `withDefault`'s default. -}
+isFallback : About -> Bool
+isFallback about =
+    when about is
+        Fallback _ ->
+            True
+
+        _ ->
+            False
+
+
+isUnusedReason : About -> Bool
+isUnusedReason about =
+    when about is
+        UnusedReason _ ->
+            True
+
+        _ ->
+            False
+
+
+isTopLevel : Core.Module -> Core.Signature -> Bool
+isTopLevel m sig =
+    Array.any (\bind -> binderKey bind.binder == binderKey sig.binder) m.defs
+
+
+outcomeText : Outcome -> String
+outcomeText outcome =
+    when outcome is
+        Proved ->
+            "proved"
+
+        Refuted [] ->
+            "refuted"
+
+        Refuted values ->
+            "refuted, with " ++ String.join ", " (Array.map (\v -> v.name ++ " = " ++ v.value) values)
+
+        Undecided _ ->
+            "undecided"
+
+        NotChecked reason ->
+            "not checked: " ++ reason
+
+        Inferred "" ->
+            "inferred"
+
+        Inferred reason ->
+            "inferred, since " ++ reason
+
+
+{-| Whether a predicate at this path is asked of the caller (D853): an
+argument's is, a callback's argument's is a fact the caller's callback is
+given, and a callback's result's is asked of it again. Each argument step
+turns it over.
+-}
+requires : Array Step -> Bool
+requires path =
+    modBy 2 (Array.length (Array.keepIf isArgStep path)) == 1
+
+
+isArgStep : Step -> Bool
+isArgStep step =
+    when step is
+        StepArg _ ->
+            True
+
+        StepResult ->
+            False
+
+        StepElement ->
+            False
+
+        StepKey ->
+            False
+
+        StepField _ ->
+            False

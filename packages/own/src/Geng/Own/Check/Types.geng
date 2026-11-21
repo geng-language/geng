@@ -1,0 +1,491 @@
+module Geng.Own.Check.Types exposing
+    ( Bad
+    , Defined
+    , Entry(..)
+    , Env
+    , Facts
+    , Handed
+    , Known
+    , Lambda
+    , Local
+    , Place
+    , Root
+    , Scoped
+    , State
+    , U
+    , Uses
+    , Violation
+    , Walked
+    , altM
+    , andOut
+    , badAt
+    , consumedAt
+    , emptyFacts
+    , mayHold
+    , noOut
+    , nothing
+    , qkey
+    , qual
+    , readAt
+    , rootOf
+    , seqM
+    , seqMany
+    , seqW
+    , spanKey
+    , usesOnly
+    , withDeclarations
+    , zeroU
+    )
+
+{-| The ownership checker's types and the facts, places and context the walk
+carries. Part of `Geng.Own.Check`, split from it whole. -}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Type(..))
+import Geng.Own.Record exposing (Borrowed, Hand, Lend, Mode(..), Param, Record)
+import Set exposing (Set)
+
+
+-- FACTS
+
+
+{-| What the modules checked so far say, which a module's check reads: every
+declared data type and top-level type (to tell what is affine, and to match a
+generic use's type against its declaration), and each function's facts.
+-}
+type alias Facts =
+    { data : Dict String Core.DataDecl
+    , reach : Set String
+    , types : Dict String Core.Type
+    , summaries : Dict String (Array Param)
+    , generic : Dict String (Array String)
+    , escapes : Dict String (Array Bool)
+    , rsums : Dict String (Array Borrowed)
+    , lends : Dict String (Array Lend)
+    , hands : Dict String (Array Hand)
+    }
+
+
+{-| No modules yet. -}
+emptyFacts : Facts
+emptyFacts =
+    { data = Dict.empty
+    , reach = Set.empty
+    , types = Dict.empty
+    , summaries = Dict.empty
+    , generic = Dict.empty
+    , escapes = Dict.empty
+    , rsums = Dict.empty
+    , lends = Dict.empty
+    , hands = Dict.empty
+    }
+
+
+{-| The modules' data types and top-level types, which are declarations and
+not facts: a type's affinity reads the declarations of every type it holds,
+which an import's import may declare.
+-}
+withDeclarations : Array Core.Module -> Facts -> Facts
+withDeclarations modules facts =
+    let
+        added =
+            Array.foldl
+                (\m acc ->
+                    { acc
+                        | data = Array.foldl (\d ds -> Dict.set (qkey d.name) d ds) acc.data m.dataDecls
+                        , types = Array.foldl (\b ts -> Dict.set (qkey { home = m.name, name = b.binder.name }) b.binder.type_ ts) acc.types m.defs
+                    }
+                )
+                facts
+                modules
+
+        new =
+            Array.mapAndFlatten .dataDecls modules
+    in
+    { added | reach = reaching new added.reach }
+
+
+{-| The data types that can hold an affine one, whatever their arguments: an
+affine one, and one with a field, outside a function's arrow, that names one.
+The new declarations are taken to their fixed point with the ones known given;
+a declaration names only its own module's and its imports'.
+-}
+reaching : Array Core.DataDecl -> Set String -> Set String
+reaching decls known =
+    let
+        step current =
+            Array.foldl
+                (\d acc ->
+                    if d.affine || Array.any (\ctor -> Array.any (namesAny current) ctor.fields) d.ctors then
+                        Set.set (qkey d.name) acc
+
+                    else
+                        acc
+                )
+                current
+                decls
+
+        next =
+            step known
+    in
+    if Set.count next == Set.count known then
+        known
+
+    else
+        reaching decls next
+
+
+{-| Whether a type names one of the data types, outside a function's arrow. -}
+namesAny : Set String -> Core.Type -> Bool
+namesAny names t =
+    when t is
+        TCon { name, args } ->
+            Set.member (qkey name) names || Array.any (namesAny names) args
+
+        TRecord { fields } ->
+            Array.any (\f -> namesAny names f.type_) fields
+
+        TFun _ ->
+            False
+
+        TVar _ ->
+            False
+
+        TForall { body } ->
+            namesAny names body
+
+
+{-| Whether a type may hold an affine value (or, with `vars`, a type
+variable): `holds` can be true only where this is, since every affine type it
+reaches is a data type `reaching` keeps or one an argument brings.
+-}
+mayHold : Bool -> Set String -> Core.Type -> Bool
+mayHold vars reach t =
+    when t is
+        TCon { name, args } ->
+            Set.member (qkey name) reach || Array.any (mayHold vars reach) args
+
+        TRecord { fields } ->
+            Array.any (\f -> mayHold vars reach f.type_) fields
+
+        TFun _ ->
+            False
+
+        TVar _ ->
+            vars
+
+        TForall { body } ->
+            mayHold vars reach body
+
+
+{-| Where a value was handed to a callback that is parameter `callback`, as
+its `arg`th argument of `count`, in `Lend` mode (`app`): a `Hand`'s
+evidence. -}
+type alias Handed =
+    { span : Array UInt32
+    , callback : Int
+    , arg : Int
+    , count : Int
+    }
+
+
+-- PLACES AND USES
+
+
+{-| A binder, told apart from another of the same name by where it is. The
+fields are named so that their derived order is the census's, name first and
+then the span's file, start and end, which decides which of two findings is
+reported first.
+-}
+type alias Root =
+    { a : String
+    , b : Array UInt32
+    }
+
+
+type alias Place =
+    { a : Root
+    , b : Array String
+    }
+
+
+type alias U =
+    { cons : Int
+    , consAt : Array Core.Span
+    , captures : Int
+    , reads : Array Core.Span
+    , bad : Array Bad
+    , lent : Array Core.Span
+    }
+
+
+type alias Bad =
+    { kind : String
+    , at : Array Core.Span
+    , note : String
+    }
+
+
+type alias Uses =
+    Dict Place U
+
+
+zeroU : U
+zeroU =
+    { cons = 0, consAt = [], captures = 0, reads = [], bad = [], lent = [] }
+
+
+consumedAt : Core.Span -> U
+consumedAt sp =
+    { zeroU | cons = 1, consAt = [ sp ] }
+
+
+readAt : Core.Span -> U
+readAt sp =
+    { zeroU | reads = [ sp ] }
+
+
+badAt : String -> Core.Span -> String -> Bad
+badAt kind sp note =
+    { kind = kind, at = [ sp ], note = note }
+
+
+spanKey : Core.Span -> Array UInt32
+spanKey sp =
+    [ sp.file, sp.startRow, sp.startCol, sp.endRow, sp.endCol ]
+
+
+rootOf : Core.Binder -> Root
+rootOf b =
+    { a = b.name, b = spanKey b.span }
+
+
+seqU : U -> U -> U
+seqU x y =
+    { cons = min 3 (x.cons + y.cons)
+    , consAt = Array.takeFirst 4 (x.consAt ++ y.consAt)
+    , captures = min 3 (x.captures + y.captures)
+    , reads = Array.takeFirst 4 (x.reads ++ y.reads)
+    , bad =
+        x.bad
+            ++ y.bad
+            ++ (if x.cons > 0 && not (Array.isEmpty y.reads) then
+                    [ { kind = "read-after", at = Array.takeFirst 1 x.consAt ++ Array.takeFirst 1 y.reads, note = "" } ]
+
+                else
+                    []
+               )
+    , lent = Array.takeFirst 4 (x.lent ++ y.lent)
+    }
+
+
+altU : U -> U -> U
+altU x y =
+    { cons = max x.cons y.cons
+    , consAt = Array.takeFirst 4 (x.consAt ++ y.consAt)
+    , captures = max x.captures y.captures
+    , reads = Array.takeFirst 4 (x.reads ++ y.reads)
+    , bad = x.bad ++ y.bad
+    , lent = Array.takeFirst 4 (x.lent ++ y.lent)
+    }
+
+
+unionWith : (v -> v -> v) -> Dict Place v -> Dict Place v -> Dict Place v
+unionWith f left right =
+    if Dict.isEmpty left then
+        right
+
+    else if Dict.isEmpty right then
+        left
+
+    else
+        Dict.foldl
+            (\k y acc ->
+                Dict.update k
+                    (\found ->
+                        when found is
+                            Just x ->
+                                Just (f x y)
+
+                            Nothing ->
+                                Just y
+                    )
+                    acc
+            )
+            left
+            right
+
+
+seqM : Uses -> Uses -> Uses
+seqM =
+    unionWith seqU
+
+
+altM : Uses -> Uses -> Uses
+altM =
+    unionWith altU
+
+
+type alias Scoped =
+    { root : Root
+    , leaves : Array (Array String)
+    , closure : Bool
+    }
+
+
+type alias Local =
+    { name : String
+    , path : Array String
+    }
+
+
+type alias Env =
+    { walkLocals : Bool
+    , summaries : Dict String (Array Param)
+    , known : Known
+    , scope : Dict String Scoped
+    , gleaves : Dict String (Array (Array String))
+    , generic : Dict String (Array String)
+    , types : Dict String Core.Type
+    , home : Core.Module
+    , escapes : Dict String (Array Bool)
+    , borrows : Dict String (Array Local)
+    , rsums : Dict String (Array Borrowed)
+    , lends : Dict String (Array Lend)
+    , hands : Dict String (Array Hand)
+    , callbacks : Dict String Int
+    , lent : Set String
+    , borrowAt : Set (Array UInt32)
+    , locals : Dict String (Array Param)
+    , aliases : Dict String Local
+    }
+
+
+type alias Violation =
+    { root : Root
+    , path : Array String
+    , bad : Bad
+    , what : String
+    }
+
+
+type alias Write =
+    { root : Root
+    , span : Core.Span
+    , what : String
+    }
+
+
+{-| What the walk gathers besides the uses: violations of closed binders,
+write sites, and the type variables of which a value is used more than once.
+-}
+type alias Out =
+    { violations : Array Violation
+    , writes : Array Write
+    , dups : Array String
+    , lends : Array Lend
+    , relend : Array (Array UInt32)
+    , handed : Array Handed
+    }
+
+
+noOut : Out
+noOut =
+    { violations = [], writes = [], dups = [], lends = [], relend = [], handed = [] }
+
+
+andOut : Out -> Out -> Out
+andOut x y =
+    { violations = x.violations ++ y.violations
+    , writes = x.writes ++ y.writes
+    , dups = x.dups ++ y.dups
+    , lends = x.lends ++ y.lends
+    , relend = x.relend ++ y.relend
+    , handed = x.handed ++ y.handed
+    }
+
+
+type alias Walked =
+    { uses : Uses
+    , out : Out
+    }
+
+
+nothing : Walked
+nothing =
+    { uses = Dict.empty, out = noOut }
+
+
+usesOnly : Uses -> Walked
+usesOnly uses =
+    { uses = uses, out = noOut }
+
+
+seqW : Walked -> Walked -> Walked
+seqW x y =
+    { uses = seqM x.uses y.uses, out = andOut x.out y.out }
+
+
+seqMany : Array Walked -> Walked
+seqMany =
+    Array.foldl (\w acc -> seqW acc w) nothing
+
+
+-- NAMES
+
+
+qkey : Core.QualName -> String
+qkey q =
+    q.home.package ++ "\t" ++ q.home.module_ ++ "\t" ++ q.name
+
+
+qual : Core.QualName -> String
+qual q =
+    q.home.module_ ++ "." ++ q.name
+
+
+-- AFFINE TYPES
+
+
+type alias Known =
+    { data : Dict String Core.DataDecl
+    , reach : Set String
+    }
+
+
+-- THE WALK
+
+
+type alias Lambda =
+    { binders : Array Core.Binder
+    , body : Expr
+    }
+
+
+-- SUMMARIES
+
+
+type alias Defined =
+    { summary : Array Param
+    , takenAt : Array (Array Core.Span)
+    , rsum : Array Borrowed
+    , hands : Array Hand
+    , out : Out
+    }
+
+
+-- A MODULE
+
+
+type alias State =
+    { summaries : Dict String (Array Param)
+    , generic : Dict String (Array String)
+    , rsums : Dict String (Array Borrowed)
+    , lends : Dict String (Array Lend)
+    , hands : Dict String (Array Hand)
+    }
+
+
+type Entry
+    = Kept Record
+    | Fresh Core.Module

@@ -14,8 +14,9 @@ import Bytes
 import Console
 import Geng.Core as Core
 import Geng.Core.Wire as Wire
-import Geng.Refine.Check as Check exposing (Outcome(..))
+import Geng.Refine.Check as Check
 import Geng.Refine.Formula as F
+import Geng.Refine.Goal as Goal exposing (Outcome(..))
 import Os.Env as Env
 import Os.File as File
 import Os.Path as Path
@@ -81,7 +82,7 @@ main =
             )
 
 
-check : Array Core.Module -> { goals : Array Check.Goal, queries : Array Check.Query }
+check : Array Core.Module -> { goals : Array Goal.Goal, queries : Array Goal.Query }
 check modules =
     Check.checkWith
         { recording = True, everyModule = False, explain = False, fallbacks = False }
@@ -89,7 +90,7 @@ check modules =
         modules
 
 
-summary : { goals : Array Check.Goal, queries : Array Check.Query } -> String
+summary : { goals : Array Goal.Goal, queries : Array Goal.Query } -> String
 summary run =
     let
         count p =

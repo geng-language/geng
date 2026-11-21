@@ -1,0 +1,575 @@
+module Geng.Refine.Check.Types exposing
+    ( Branch
+    , Callable
+    , Candidate
+    , Condition
+    , ConeIndex
+    , Constant(..)
+    , Context
+    , CtorContract
+    , Custom
+    , ElementFact
+    , Env
+    , Fact
+    , Handed
+    , Identity(..)
+    , Inline
+    , Integral(..)
+    , Kind(..)
+    , Known
+    , Loop
+    , Made
+    , MeasureDef
+    , MeasureDefined
+    , OneOf
+    , Operation(..)
+    , Part
+    , PartIndex
+    , PrimWrapper
+    , Readers
+    , Record
+    , State
+    , Sum
+    , SumUse(..)
+    , TagName
+    , Tail
+    , TopLoop
+    , Unfolding
+    , Value(..)
+    , Walked
+    )
+
+{-| The refinement checker's types: a goal and its outcome, what the walk
+keeps in its state, and the facts, values and indexes the other parts of the
+checker hand each other. Part of `Geng.Refine.Check`, split from it whole. -}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Formula as F exposing (Formula)
+import Geng.Refine.Goal exposing (About(..), Goal, Query, TypeInvariant)
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Width as Width exposing (Width)
+
+
+{-| What a top-level value is known to be from its definition alone: an `Int`
+literal's value, or an array literal's length or a string literal's count
+(`m4-refine-t1.md` TO28), with the measure's name. Globals never change, so
+every mention of one is the same value.
+-}
+type Constant
+    = ConstInt Int
+    | ConstSized { measure : String, size : Int }
+
+
+-- THE WALK
+
+
+type Value
+    = VInt Lin
+    | VBool Formula
+    | VContainer String
+    | VRecord Record
+    | VCustom Custom
+    | VFunction Callable
+    | VInline Inline
+    | VOpaque String
+    | VOther
+
+
+{-| A `let`'s function with no signature that is only ever called with all
+its arguments (`m4-refine-t1.md` TO27.1, Dnene56): its body is walked at each
+call with the call's arguments, as a measure is unfolded, so its goals are
+proved with what each call knows and its value is what its body answers. The
+names around its definition are kept, since its body reads them.
+-}
+type alias Inline =
+    { binders : Array Core.Binder
+    , body : Expr
+    , locals : Dict String Value
+    , definition : String
+    }
+
+
+{-| A record (`m4-refine-t1.md` TO2.3): the fields a literal or an update
+wrote, and its key, which every other field is read from. A field nothing
+wrote is the value `key.field` names: an `Int`'s atom, a container whose
+measures are atoms of their own, or a record whose key is that, so two reads
+of one field are one value.
+-}
+type alias Record =
+    { key : String
+    , known : Dict String Value
+    }
+
+
+{-| A custom type's value (`m4-refine-t1.md` TO9.3 item 1): its key, its
+constructor's tag, and, for a constructor written in place, its name and the
+arguments it was given, under `Ctor.i`. The tag of a value not built in
+place is the atom `key.#tag`, and an argument nothing wrote is the value
+`key.Ctor.i` names, so two matches of one value give one payload, as two
+reads of a record's field do.
+-}
+type alias Custom =
+    { key : String
+    , tag : Lin
+    , ctor : Maybe String
+    , known : Dict String Value
+    -- the constructor whose argument is its element, as a container's:
+    -- `Just`, or a `Result`'s `Ok` (§WR54)
+    , payload : String
+    }
+
+
+{-| A function whose calls the checker sees: its names, with their paths
+relative to it, and the values of the names around it that its predicates may
+read (D823, a callback's outer arguments).
+-}
+type alias Callable =
+    { name : String
+    , named : Array Core.Named
+    , scope : Dict String Value
+    , key : String
+    , loop : Maybe Loop
+    }
+
+
+{-| A loop's inferred invariant (D805, D806): the values its parameters are
+bound to in its body, the facts about them every call keeps, and why nothing
+was inferred when nothing could be.
+-}
+type alias Loop =
+    { params : Array Value
+    , invariant : Array Candidate
+    , reason : String
+    , queries : Array Query
+    , wrapped : Array { candidate : String, sum : String }
+    , answers : Maybe Int
+    }
+
+
+type alias Candidate =
+    { formula : Formula
+    , text : String
+    }
+
+
+{-| A top-level function that calls itself and is not exposed: its binder's
+key, and its invariant once inferred.
+-}
+type alias TopLoop =
+    { key : String
+    , loop : Maybe Loop
+    }
+
+
+{-| A constructor's contract (`m4-refine-t1.md` TO13): its argument's
+refinement, at `[StepArg 0]`, the elements its record's fields name (§WR62),
+and the argument's type, which the fields are read by. -}
+type alias CtorContract =
+    { refinement : Maybe Core.Named
+    , elements : Array Core.Named
+    , argType : Core.Type
+    }
+
+
+type alias Context =
+    { globals : Dict String Core.Signature
+    , constants : Dict String Constant
+    , prims : Dict String PrimWrapper
+    , ctorTags : Dict String { lo : Int, hi : Int }
+    , ctorContracts : Dict String CtorContract
+    , measureDefs : Dict String MeasureDef
+    , local : Dict String Core.Signature
+    , module_ : String
+    , home : Core.ModuleName
+    , tops : Dict String TopLoop
+    , helpers : Dict String Inline
+    }
+
+
+{-| A `@measure`: its parameter's name and its body, which a call of it
+walks with the parameter bound to the argument (`m4-refine-t1.md` TO14). -}
+type alias MeasureDef =
+    { param : String
+    , body : Expr
+    }
+
+
+{-| A fact, with where it came from as an error says it (§RF26), and its
+conjuncts each with the atoms it reads, split once where the fact is made
+rather than at every question that gathers it (§WR19). -}
+type alias Fact =
+    { formula : Formula
+    , origin : String
+    , parts : Array Part
+    }
+
+
+{-| A conjunct of a fact and its atoms, a product's factors among them. -}
+type alias Part =
+    { formula : Formula, atoms : Dict String {} }
+
+
+type alias Env =
+    { locals : Dict String Value
+    , names : Dict String Value
+    , facts : Array Fact
+    , definition : String
+    , inLoops : Dict String {}
+    , notes : Array String
+    , scope : Array Int
+    }
+
+
+{-| A fact the walk learned, and the scope it holds in: a result
+refinement's fact holds only where the call was made, inside the
+alternative, lambda or definition that made it (`enter`); one with no scope
+holds everywhere, as a definition of a value of its own does.
+-}
+type alias Known =
+    { formula : Formula, origin : String, parts : Array Part, scope : Array Int }
+
+
+type alias State =
+    { fresh : Int
+    , goals : Array Goal
+    , known : Array Known
+    -- `known` indexed for questions (§WR50), and the definitions in
+    -- `defined` and `sums` by the atoms they read, with each one's atoms
+    , knownIndex : KnownIndex
+    , readers : Readers
+    , display : Dict String String
+    , sums : Dict String Sum
+    , owed : Dict String {}
+    , probing : Bool
+    , recorded : Array Recorded
+    , paramsOf : Dict String (Array { name : String, value : Value })
+    , escaped : Dict String {}
+    , compared : Array { candidate : Candidate, inLoops : Dict String {}, asked : Bool }
+    , measures : Dict String String
+    , defined : Dict String Fact
+    , definedAbout : Dict String (Dict String {})
+    , globalValues : Dict String Value
+    , recording : Bool
+    , queries : Array Query
+    , unfolding : Array String
+    , measureDefs : Dict String MeasureDef
+    -- Each refined record alias's invariant, by its shape, and the records
+    -- already known to keep theirs (`m4-refine-t1.md` TO17)
+    , invariants : Dict String TypeInvariant
+    , assumed : Dict String {}
+    -- The modules that cannot see an invariant this one can, by the shapes
+    -- they cannot; the top-level values of those whose types name such a
+    -- shape; and the records that came from them, which no invariant is
+    -- assumed of (`m4-refine-t1.md` TO18.3, Dnene23)
+    , blind : Dict String (Dict String {})
+    , foreignShaped : Dict String { shapes : Array String, direct : Maybe String }
+    , foreign : Dict String {}
+    , blindDepth : Int
+    -- `GENG_REFINE_EXPLAIN` (geng-lang `m4-investigate.md` I5): the facts the
+    -- walk let go of, each with the atoms it was about and why, so that an
+    -- error can say where a fact about its goal was lost
+    , explaining : Bool
+    , dropped : Array { atoms : Array String, why : String }
+    -- constructors whose every field is a type variable (`checkWith`)
+    , parametric : Dict String {}
+    , fallbacks : Bool
+    -- the module's `meant` marks by where each is, with its reason, and
+    -- those a fallback has taken (TO23)
+    , meantAt : Dict String String
+    , meantUsed : Dict String {}
+    , reasonWords : Dict String String
+    -- what each array's elements, and each `Maybe`'s payload, are known
+    -- to be, by its key (§WR30, §WR33)
+    , elements : Dict String ElementFact
+    -- each `Maybe` `findFirst` or `findLast` answered, by its key, with the
+    -- key of the array it searched (§WR33)
+    , found : Dict String String
+    -- the refinements on each `Maybe`'s payload that is not an `Int`, by its
+    -- key (§WR33)
+    , payloadFacts : Dict String (Array PayloadFact)
+    -- the containers each container's elements are all members of, by its
+    -- key: a `Maybe` `Array.get` answered is within its array (§WR47)
+    , within : Dict String (Array String)
+    }
+
+
+{-| A call of a loop seen while its invariant is inferred: the facts there,
+the scope it was made in, its arguments, and whether it is made inside the
+loop's own body.
+-}
+type alias Recorded =
+    { key : String
+    , facts : Array Formula
+    , scope : Array Int
+    , args : Array Value
+    , recursive : Bool
+    }
+
+
+{-| An addition, subtraction, product or negation at `Int` the walk did
+(D827): its atom stands for its value. `exact` is the value as a linear form
+of the operands, `Nothing` for a product of two values, which is not linear.
+It owes that `exact` stays within `Int` the first time a goal's problem
+reaches it, decided under `facts`, the facts where it was done, and the first
+`known` of the module's known facts, those there were then.
+
+A `power` is code's `b ^ e` at a fixed width, `b` a constant of at least 2
+and `e` not a constant (`m4-refine-wrap.md` §WR45): its atom is
+`pureCallAtom`'s, not a sum's, and it owes that `e` is at most `top`, the
+largest exponent whose value the type holds, as a `*` owes its range.
+-}
+type alias Sum =
+    { index : Int
+    , width : Width
+    , exact : Maybe Lin
+    , kind : String
+    , text : String
+    , facts : Array Fact
+    , known : Int
+    , scope : Array Int
+    , definition : String
+    , span : Core.Span
+    , parts : Maybe { left : Lin, right : Lin }
+    , use : Maybe SumUse
+    , power : Maybe { base : BigInt, exponent : Lin, top : Int }
+    }
+
+
+{-| Where a sum's value goes, when it goes straight into one of D813's two
+shapes (§RF26): compared with another value, the sum on the left or not, or
+halved by `// 2`. Only a sum that is itself the operand is noted, so its value
+goes nowhere else and a rewrite there is the whole of its use.
+-}
+type SumUse
+    = Compared { symbol : String, other : Lin, sumOnLeft : Bool }
+    | Halved
+
+
+{-| What the result of a definition owes at each tail of its body: its
+refinement, and those on its elements (§WR30). -}
+type alias Tail =
+    { about : About
+    , named : Maybe Core.Named
+    , names : Dict String Value
+    , elements : Array Core.Named
+    -- the result's type, which a field's elements are read through (§WR61)
+    , type_ : Maybe Core.Type
+    }
+
+
+type alias Walked =
+    { value : Value
+    , state : State
+    }
+
+
+-- ELEMENTS
+
+
+{-| What each element of an array is known to be (`m4-refine-wrap.md` §WR30,
+Dgmk25): a formula over `atom`, which stands for any one of them, and where
+it came from. An array is never changed, so what holds of its elements where
+its key is made holds wherever the key is read. A fact is known of an
+element only where one is read, never of the array alone: an empty array's
+elements may be said to be anything, `False` among it. `made` are the
+callbacks that made the elements, each of which an element is the result of
+(§WR31).
+-}
+type alias ElementFact =
+    { atom : String
+    , formula : Formula
+    , origin : String
+    , made : Array Made
+    , oneOf : Array OneOf
+    }
+
+
+{-| An element that is one of several containers' elements or one of some
+values, `append`'s or `pushLast`'s of an array a callback made (§WR56): each
+container's element is read where the element is, in a scope of its own, as
+§WR31's callbacks are walked, and what each read learns is one side of a
+disjunction.
+-}
+type alias OneOf =
+    { keys : Array String, values : Array Lin }
+
+
+{-| A callback that made an array's elements, `map`'s, `indexedMap`'s or
+`initialize`'s (§WR31): each element is its result for an element of the
+array `element.from` at its argument `element.binder`, or for an index at
+`index.binder` from `index.low` up to and not including `index.high`. `env`
+is where the call was, and `ctx` its module's. With `flatten`, the element is
+not the result but its own element, as `Maybe.andThen`'s payload is its
+callback's result's (§WR33). With `orElement`, the element is the result or
+the element it was handed, as `update`'s are (§WR51). `key` is a `Dict`'s key `Dict.map` hands its
+callback beside the value (§WR46), one of the keys of `key.from`.
+-}
+type alias Made =
+    { ctx : Context
+    , env : Env
+    , callback : Expr
+    , element : Maybe { binder : Int, from : String }
+    , key : Maybe { binder : Int, from : String }
+    , index : Maybe { binder : Int, low : Lin, high : Lin }
+    , flatten : Bool
+    , orElement : Bool
+    , origin : String
+    }
+
+
+{-| A member's value: an `Int`'s sum, or another value's key. -}
+type Identity
+    = IntMember Lin
+    | KeyMember String
+
+
+{-| A refinement on a `Maybe`'s payload that is not an `Int` (§WR33): one
+payload has one key, so the refinement itself is kept, read with `names`, and
+known of the payload where a match finds `Just` or where it is given
+(`knowPayload`). An array's elements of such a type are not followed.
+-}
+type alias PayloadFact =
+    { named : Core.Named
+    , names : Dict String Value
+    , origin : String
+    }
+
+
+{-| A callback of `core`'s that is handed elements of an array or a `Set`,
+the payload of a `Maybe`, or the keys and values of a `Dict`, it is given:
+the callback's argument, and of each of its binders that is one, the
+argument it is an element of, and whether it is that `Dict`'s key (Dgmk33,
+§WR46). A lambda passed for it is walked after the call's other arguments,
+its binders known as elements are wherever one is read, so what the
+array's elements are known to be holds inside it.
+-}
+type alias Handed =
+    { callback : Int
+    , elements : Array { binder : Int, from : Int, keys : Bool }
+    }
+
+
+-- OPERATIONS
+
+
+type Operation
+    = OCompare { symbol : String, f : Lin -> Lin -> Formula }
+    | OAdd
+    | OSub
+    | OMul
+    | ONegate
+    | OSame
+    | ONot
+    | ODivide
+    | OIntegral Integral
+    | OBits { name : String, width : Width }
+    | OMeasure String
+    | OChoose String
+    | OEquiv Bool
+    | OIsCtor Int
+    | OEqCustom { same : Bool, range : Maybe { lo : Int, hi : Int } }
+    | OSubBy
+    | OAbs
+    | OBigTest String
+
+
+{-| `Integral`'s three methods that take the divisor first, `modBy d n`,
+`divFloor d n` and `remainderBy d n` (`m4-refine-wrap.md` §WR2, piece 1).
+-}
+type Integral
+    = IModBy
+    | IDivFloor
+    | IRemainderBy
+
+
+{-| A definition that is one primitive applied to its arguments in order, as
+`core`'s `@prim` declarations lower: the primitive's name and its arity.
+-}
+type alias PrimWrapper =
+    { op : String
+    , arity : Int
+    }
+
+
+type alias Branch =
+    { condition : Formula, known : Bool, value : Value }
+
+
+type alias Condition =
+    { holds : Array Formula, always : Array Formula, exact : Bool, state : State }
+
+
+{-| What a cone is grown from: the parts of an array of facts, by the atoms
+they read, and those of the facts the walk learned (`State.knownIndex`),
+which are indexed as they are learned and are chosen only where they hold
+(`visible`), so that a question costs its cone and not every fact in scope
+(§WR50). Built once for a goal's facts and shared by its conjuncts'
+questions, which ask of the same facts (§WR49). -}
+type alias ConeIndex =
+    { own : PartIndex
+    , known : PartIndex
+    , scope : Array Int
+    , knownUpTo : Int
+    , followBack : Bool
+    , keep : Maybe (Fact -> Bool)
+    }
+
+
+{-| Conjuncts by the atoms they read, each by its key, and those all of whose
+atoms are tags. -}
+type alias PartIndex =
+    { byAtom : Dict String (Dict String ConePart)
+    , tagged : Dict String ConePart
+    }
+
+
+{-| A conjunct of a fact: the fact's place (its index in an array of facts,
+or `knownBase` and its index in `State.known`), its own place in the fact,
+the scope the fact holds in and the fact. -}
+type alias ConePart =
+    { fact : Int, part : Int, key : String, formula : Formula, atoms : Dict String {}, scope : Array Int, whole : Fact }
+
+
+{-| The facts the walk learned, indexed up to `upTo` (§WR50). -}
+type alias KnownIndex =
+    { upTo : Int, parts : PartIndex }
+
+
+type alias Unfolding =
+    { names : Dict String Value
+    , defined : Array MeasureDefined
+    , count : Int
+    }
+
+
+{-| A tag's atom compared with a constructor's tag, so that the condition is
+shown with the constructor's name, `t is Leaf`. -}
+type alias TagName =
+    { atom : String
+    , tag : Int
+    , name : String
+    }
+
+
+type alias MeasureDefined =
+    { key : String
+    , formula : Formula
+    , origin : String
+    , shown : String
+    }
+
+
+type Kind
+    = IsInt
+    | IsContainer
+    | IsRecord
+    | IsBool
+    | IsCustom
+    | Neither
+
+
+{-| The definitions in `State.defined` and `State.sums`, by the atoms they
+read, and the atoms each reads (§WR50). -}
+type alias Readers =
+    { byAtom : Dict String (Dict String {}), reads : Dict String (Dict String {}) }
