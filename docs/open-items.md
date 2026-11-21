@@ -11338,6 +11338,25 @@ the way to build the first Geng-written compiler from source.
       built**: Gilbert wants it settled against the real program that
       needs it (§FR4's questions).
 
+- [ ] **A goal decided alone is undecided in a larger problem** (found
+      2026-11-21, bringing puritty's work from nene onto this checker):
+      `Vt.Jpeg.transformed`'s `64 * blockIndex`, with `blockIndex` clamped
+      to 6,250,000, is "could not decide" under `geng checks`, while the same
+      lines alone are proved by `make` and by `checks`; the block index is
+      an element of `Array.range 0 (bpl * f.mcusY * c.v - 1)`, whose end is
+      a product, and the cone that reaches it loses the proof.
+      `Vt.Parse.printUnicode`'s fallback at line 379 is undecided the same
+      way, where nene's checker (before §WR2) decided it. Since §WR7 a cone
+      follows a call's arguments; puritty's bounds (its 2026-11-21 commits)
+      stand in for what this item should give back.
+- [ ] **A sum beside a goal owes its range though the proof does not use
+      it** (2026-11-21): since §WR7 a goal's problem reaches the sums and
+      products in a call's arguments beside the value it is about, and each
+      one reached owes its range. Built against nene's toolchain, puritty
+      owed none of its 26 such in `vt`; Gilbert chose to bound them in
+      puritty rather than narrow the rule. Left as the rule stands: a sum
+      the cone reaches owes, whether or not the proof needs its value.
+
 ### M7 — before the public release (D439)
 
 **D439 · A milestone after every platform is built and before Geng is released
