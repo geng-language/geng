@@ -212,10 +212,12 @@ What holds it:
   change, and pass alone.
 
 **The upstream report** (§CR6 4) is
-`docs/upstream/compiler-closed-alias-built-at-every-mention.md`, not filed.
+`docs/upstream/compiler-closed-alias-built-at-every-mention.md`, filed as
+compiler#397. It states the problem and its cause only: no fix, since the
+maintainer does not take AI-written code.
 Every number in it is stock `gren` 0.6.6's, built from the tag: 400
 functions `Model -> Model` with a `Model` of 2,000 `Int`s three aliases deep
-peak at 1,531 MB, the same 400 over `Int` at 96 MB. Its `fix.patch` ports
-§CR7 to 0.6.6: sharing alone takes the 400 to 384 MB and reports two of a
-module's five mistakes; with the guard, 423 MB and the same five errors as
-0.6.6, byte for byte.
+peak at 1,531 MB, the same 400 over `Int` at 96 MB. §CR7 ported to 0.6.6
+was measured here and not sent: sharing alone takes the 400 to 384 MB and
+reports two of a module's five mistakes; with the guard, 423 MB and the
+same five errors as 0.6.6, byte for byte.

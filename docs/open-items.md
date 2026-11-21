@@ -4669,7 +4669,7 @@ referenced rather than repeated.
       corpus unchanged; §CR6 has the questions.* *Built (Dgmk41, §CR7):
       a closed alias is one variable for the module and a mismatch leaves
       it as it is; `geng` peaks at 2.0–2.8 GB on `Main` where it peaked at
-      5.3–9.3 GB. The upstream report is written, not filed. Left:
+      5.3–9.3 GB. The upstream report is filed as compiler#397. Left:
       compaction, to measure again (§CR6 3).*
 - [ ] **Nothing first-party is published** (§MF8.5). `geng init` and `geng
       package install` of a `github.com/geng-language/` package resolve against

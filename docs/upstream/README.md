@@ -78,7 +78,7 @@ corpus entry changes colour on its own.
 | `node-httpclient-crash-after-response-is-lost.md` | `gren-lang/node` | `accept/httpclient-crash-in-continuation` | [node#76](https://github.com/gren-lang/node/issues/76), still open, fixed in 6.2.1 by `b463a8d`: the reproduction crashes on 6.2.1 and exits 0 on 6.2.0 (2026-10-19) |
 | `compiler-common-import-and-definition-off-column.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-12) |
 | `compiler-addlocals-rebuilds-the-environment.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-12) |
-| `compiler-closed-alias-built-at-every-mention.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-11-20) |
+| `compiler-closed-alias-built-at-every-mention.md` | `gren-lang/compiler` | — | [compiler#397](https://github.com/gren-lang/compiler/issues/397) |
 | `core-parser-loop-example-quadratic.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-14); the fork's `many` and `Result.sequenceMap` are D720 (`m3-pushlast.md` §PL22) |
 | `compiler-common-indentation-fix-incomplete.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-16); follows up `compiler-common#14`; the fork's parser is D738 (`m3-sweep.md` §SW42) |
 | `compiler-common-type-arguments-are-whole-types.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-16); follows up `compiler-common#32`; the fork's parser is D738 (`m3-sweep.md` §SW42) |
