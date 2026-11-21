@@ -1,0 +1,120 @@
+module Main exposing (main)
+
+{-| An element that is itself a container, refined by its own measure
+(`m4-refine-wrap.md` Dnene65): `Array (q : Array Int where Array.length q ==
+64)`, the same as a `Dict`'s value and as a record alias's field's element.
+Known where an element is read (`get`, a `Dict`'s `get`, a record's field),
+asked where one is given (a literal, `pushLast`, `Dict.set`, an empty
+container), known of `withDefault`'s payload beside its default, and refused where it is not so or not followed (a callback's).
+-}
+
+import Array
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+type alias Quant =
+    (q : Array Int where Array.length q == 64)
+
+
+{-| An array's element read: its length known. -}
+fromArray : Array Quant -> Int
+fromArray qs =
+    when Array.get 0 qs is
+        Just q ->
+            Array.getProven 3 q
+
+        Nothing ->
+            0
+
+
+{-| A `Dict`'s value read. -}
+fromDict : Dict Int Quant -> Int
+fromDict d =
+    when Dict.get 1 d is
+        Just q ->
+            Array.getProven 3 q
+
+        Nothing ->
+            0
+
+
+{-| A literal's element of 64 given. -}
+madeArray : Array Quant
+madeArray =
+    [ Array.repeat 64 0 ]
+
+
+{-| A value of 64 set into an empty `Dict`. -}
+madeDict : Dict Int Quant
+madeDict =
+    Dict.set 1 (Array.repeat 64 0) Dict.empty
+
+
+type alias Tables =
+    { arr : Array Quant, dict : Dict Int Quant }
+
+
+{-| A record alias's fields' elements, an array's and a `Dict`'s: empty
+ones hold of every element. -}
+built : Tables
+built =
+    { arr = [], dict = Dict.empty }
+
+
+{-| A record alias's `Dict` field's value read. -}
+fromRecord : Tables -> Int
+fromRecord t =
+    when Dict.get 1 t.dict is
+        Just q ->
+            Array.getProven 3 q
+
+        Nothing ->
+            0
+
+
+{-| One of 63: refuted, the element 63 long. -}
+madeShort : Array Quant
+madeShort =
+    [ Array.repeat 63 0 ]
+
+
+{-| A value of 63 set into a `Dict` of 64s: refuted. -}
+setShort : Dict Int Quant -> Dict Int Quant
+setShort d =
+    Dict.set 2 (Array.repeat 63 0) d
+
+
+{-| An element of 64 pushed onto an array of 64s: each is one of them. -}
+passedOn : Array Quant -> Array Quant
+passedOn qs =
+    Array.pushLast (Array.repeat 64 1) qs
+
+
+{-| An array of arrays nothing is known of: refuted. -}
+fromPlain : Array (Array Int) -> Array Quant
+fromPlain qs =
+    qs
+
+
+{-| Elements a callback made: not followed for containers, refuted. -}
+mapped : Array Int -> Array Quant
+mapped ns =
+    Array.map (\n -> Array.repeat n 0) ns
+
+
+{-| A `Dict`'s value or a default of 64: either is 64 long. -}
+viaDefault : Dict Int Quant -> Int
+viaDefault d =
+    Array.getProven 3 (Maybe.withDefault (Array.repeat 64 0) (Dict.get 1 d))
+
+
+{-| Or a default of 3: refuted, the default too short. -}
+viaShortDefault : Dict Int Quant -> Int
+viaShortDefault d =
+    Array.getProven 3 (Maybe.withDefault (Array.repeat 3 0) (Dict.get 1 d))
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -281,7 +281,10 @@ knowPayload env key payload state =
                     acc
         )
         state
-        (Dict.get key state.payloadFacts |> Maybe.withDefault [])
+        -- its own, and those of each container it is within: a `Maybe`
+        -- `get` answered is within its array, whose elements' refinements
+        -- are its payload's (Dnene65)
+        (Array.mapAndFlatten (\k -> Dict.get k state.payloadFacts |> Maybe.withDefault []) (Array.pushFirst key (withinOf key state)))
 
 
 {-| The array `key` names made of `values` and of the elements of the arrays
@@ -290,6 +293,30 @@ value is not an `Int` the checker follows or an array's elements are not
 known. -}
 madeOf : String -> String -> Array Value -> Array Value -> State -> State
 madeOf key origin values from state =
+    madeOfInts key origin values from (madeOfContainers key values from state)
+
+
+{-| The containers given as `key`'s elements and those its elements came
+from, kept when every one is a container the checker follows: an element of
+`key` is then one of them, or one of theirs (Dnene65). -}
+madeOfContainers : String -> Array Value -> Array Value -> State -> State
+madeOfContainers key values from state =
+    let
+        given =
+            Array.mapAndKeepJust containerKey values
+
+        sources =
+            Array.mapAndKeepJust containerKey from
+    in
+    if Array.length given == Array.length values && Array.length sources == Array.length from then
+        { state | madeContainers = Dict.set key { values = given, from = sources } state.madeContainers }
+
+    else
+        state
+
+
+madeOfInts : String -> String -> Array Value -> Array Value -> State -> State
+madeOfInts key origin values from state =
     let
         placeholder =
             elementAtom state

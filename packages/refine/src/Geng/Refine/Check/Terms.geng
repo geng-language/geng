@@ -456,6 +456,13 @@ payloadRefined key origin names named container state =
         VCustom _ ->
             { state | payloadFacts = Dict.update key (\old -> Just (Array.pushLast { named = named, names = names, origin = origin } (Maybe.withDefault [] old))) state.payloadFacts }
 
+        -- an array's, a `Set`'s or a `Dict`'s elements that are themselves
+        -- containers or records, refined by their own measures or fields
+        -- (`Array (q : Array Int where Array.length q == 64)`): known of each
+        -- element read, as a `Maybe`'s payload is (Dnene65)
+        VContainer _ ->
+            { state | payloadFacts = Dict.update key (\old -> Just (Array.pushLast { named = named, names = names, origin = origin } (Maybe.withDefault [] old))) state.payloadFacts }
+
         _ ->
             state
 

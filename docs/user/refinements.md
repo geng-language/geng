@@ -418,6 +418,14 @@ as a refined alias, `cells : Array Byte` for `type alias Byte = (b : Int
 where 0 <= b && b < 256)`, and means what `cells : Array (b : Int where 0
 <= b && b < 256)` does (§WR60).
 
+An element that is itself a container may be refined by its own
+measure, `Array (q : Array Int where Array.length q == 64)` (Dnene65): a
+table of 64 read out of the array is known to be 64 long, and an element
+given (in a literal, by `pushLast` or `set`, a `Dict`'s by `Dict.set`) is
+asked to be. Elements a callback made (`map`, `initialize`) are not
+followed for such an element, and are refused. A record alias's field may
+name a `Dict`'s values so too, `quant : Dict Int Quant`.
+
 A `Set`'s elements are refined as an array's, `Set (d : Int where 0 <= d &&
 d < 16)`, and a `Dict`'s keys and values each, `Dict (k : Int where 0 <= k
 && k < 16) (v : Int where v > 0)` ([`m4-refine-wrap.md`] §WR46, Dgmk35).

@@ -5085,6 +5085,80 @@ sources of the compiler and `core` held to what it compiles by a gate, as
 Go's bootstrap toolchain and Rust's stage0 do. In the register
 (`open-items.md`, with the self-hosted compiler's item).
 
+## Dnene65 · An element's own measures, a `Dict`'s value in a record alias's field, and an index `initialize` hands
+
+Three gaps puritty's refinement pass met (puritty `docs/refine-survey.md`
+RS7), each closed here.
+
+**1. A record alias's field may name a `Dict`'s values.** `{ quant : Dict Int
+Quant }`, `Quant` a refined alias, was `MISPLACED REFINEMENT`, where an
+`Array`'s element in the same place was allowed (Dgmk28) and a `Dict`'s
+value in a signature too (Dgmk35). `Canonicalize.Type.aliasFieldElements`
+now takes a `Dict`'s second argument as the field's element (its value, as
+the checker reads it), the key left as written (`fieldContainer`).
+
+**2. An element's own measures.** The fix above let puritty write the
+field, and showed the larger gap under it: an element that is itself a
+container, refined by its own measure (`Array (q : Array Int where
+Array.length q == 64)`), was neither known where one is read nor asked
+where one is given; the checker followed `Int` elements and a `Maybe`'s
+payload only. Now, for an element of that kind:
+
+- **Known where it is read.** The refinement is kept for the container
+  (`payloadFacts`, which a `Maybe`'s payload used alone), and
+  `knowPayload` reads it for a payload of the container itself and of every
+  container it is within (§WR47), so `get`'s `Just`, a `Dict`'s `get` and
+  a record field's are each known it.
+- **Asked where it is given.** `madeOf` keeps, beside what it kept of `Int`
+  elements, the containers given as a container's elements and those its
+  elements came from (`madeContainers`). An element asked is then one of
+  the given, its measure theirs, or an element of a source, which has one
+  and is what the source's refinements and making say of it, two sources
+  deep. `core`'s `Dict.empty`, `Set.empty` and `Array.empty` are made of
+  nothing and count 0, so anything holds of their elements; `[]` already
+  was.
+- **`withDefault`'s value** is the default, its measure the result's, where
+  there is no payload, and the payload, what its containers say of their
+  elements, where there is one: `Maybe.withDefault (Array.repeat 64 1)
+  (Dict.get k quants)` is 64 long, as `Vt.Jpeg` reads its tables.
+- **Not followed**: elements a callback made (`map`, `initialize`), which
+  stay refused as they were, and records' and customs' elements.
+
+**3. `initialize` hands its callback an index from `offset` to `offset +
+n - 1`.** It said only the array's length; its callback's argument is now
+`(i : Int where offset <= i && i < offset + n)`, which the lambda knows as
+any callback's refined argument is (`indexedMap` and `indexedFoldl` already
+said theirs). `indexedKeepIf` says its index too, and the helpers both
+hand their callbacks to (`indexedKeepIfHelp`, the primitive
+`Array.Transient.generate`) say the same, so `core`'s own goals are proved
+and not left unchecked. `Char.fromCodeProven` is the character of a code
+`fromCode` answers `Just` of, with no `Maybe`; `Maybe.orElseLazy` is a
+grammar's next alternative, made only when the one before is `Nothing`, so
+that a library's alternatives are not written as fallbacks (gren-toml's
+were, below).
+
+**The libraries puritty takes** (puritty `docs/refine-survey.md` RS9):
+gren-toml, gren-argparse, gren-civil-time and gren-i18next report no
+fallback that can run unmarked, none that never runs and nothing open.
+gren-toml's marks were then read for what `meant` is for, a fallback that
+runs by design: its grammar's alternatives are `orElseLazy` and
+`Result.onError` chains, its upserts match a `Slot` of `Absent` and
+`Present`, `Toml.Ast.Document` says it has its last line, `TableArrayValue`
+at least one table and `Toml.Literal.key` a key of at least one part, which
+prove its empties, 78 marks to 57.
+
+**Measured.** `corpus/refine/element-measures`: an array's, a `Dict`'s and
+a record's `Dict` field's element read and proved, and `withDefault` with a
+default of 64 proved and of 3 refuted; a literal's, a `Dict.set`'s
+and an empty record's elements asked and proved; a pushed element of 64 onto
+refined elements proved; one of 63, a `Dict.set` of 63, an array of plain
+arrays and a callback's elements refused, each with its counterexample.
+puritty's `Vt.Jpeg` keeps its quantization tables as `Dict Int Quant` in its
+`Parsed` record, with no wrapper type, and `unzigAt i` in `Array.initialize
+64 0 (\i -> …)` needs no clamp. One finding in puritty's own code by the
+`initialize` change: an input method's preedit span, `p.first + p.length`
+from the X server, could wrap, and is now clamped to the old text.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
@@ -5164,3 +5238,7 @@ Go's bootstrap toolchain and Rust's stage0 do. In the register
   unchecked (`GENG_BOOTSTRAP`); the second, the new bundle's of itself,
   checks it and must match byte for byte; a self-hosted compiler keeps the
   rule and adds a pinned bootstrap compiler.
+- **Dnene65** — an element that is a container is known and asked by its
+  own measures, `withDefault`'s payload too; a record alias's field may name
+  a `Dict`'s values; `initialize` and `indexedKeepIf` say their callbacks'
+  index; `core` gains `Char.fromCodeProven` and `Maybe.orElseLazy`.

@@ -1,0 +1,100 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`fromPlain` promises this of its result:
+
+    Array.length q == 64
+
+and I cannot show it here:
+
+97|     qs
+        ^^
+
+I know nothing here that bears on it.
+
+With `Array.length q = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`madeShort` promises this of its result:
+
+    Array.length q == 64
+
+and I cannot show it here:
+
+79|     [ Array.repeat 63 0 ]
+        ^^^^^^^^^^^^^^^^^^^^^
+
+What I know here:
+
+    Array.length repeat's result at 79:7 == Array.length q
+        from what its container was made of
+    Array.length repeat's result at 79:7 == 63
+        from the result refinement of `repeat`
+
+With `Array.length q = 63` and `Array.length repeat's result at 79:7 = 63`, it is
+False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`mapped` promises this of its result:
+
+    Array.length q == 64
+
+and I cannot show it here:
+
+103|     Array.map (\n -> Array.repeat n 0) ns
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+I know nothing here that bears on it.
+
+With `Array.length q = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`setShort` promises this of its result:
+
+    Array.length q2 == 64
+
+and I cannot show it here:
+
+85|     Dict.set 2 (Array.repeat 63 0) d
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+What I know here:
+
+    Array.length repeat's result at 85:16 == Array.length q2
+        || (0 < Dict.count d && Array.length q2 == 64)
+        from what its container was made of
+    Array.length repeat's result at 85:16 == 63
+        from the result refinement of `repeat`
+
+With `Array.length q2 = 63`, `Array.length repeat's result at 85:16 = 63` and
+`Dict.count d = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`getProven` requires this of its argument `i`:
+
+    0 <= i && i < Array.length array
+
+and I cannot show it here:
+
+115|     Array.getProven 3 (Maybe.withDefault (Array.repeat 3 0) (Dict.get 1 d))
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    4 <= Array.length the call at 115:23
+
+What I know here:
+
+    Array.length repeat's result at 115:42 == 3
+        from the result refinement of `repeat`
+
+With `Array.length repeat's result at 115:42 = 3` and `Array.length the call at
+115:23 = 3`, it is False.
+
