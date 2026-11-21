@@ -1,0 +1,46 @@
+module Main exposing (main)
+
+{-| Five mistakes, each against `Big` or `Inner`, each its own definition.
+The solver gives a closed alias one variable for the module
+(m4-compiler-ram.md §CR7, Dgmk41); a mismatch must not make it `Error`,
+or every later mistake against it would be accepted and go unreported. -}
+
+import Task exposing (Task)
+
+
+type alias Inner =
+    { x : Int, y : Int }
+
+
+type alias Big =
+    { inner : Inner, name : String, count : Int }
+
+
+one : Big
+one =
+    { inner = { x = 1, y = 2 }, name = 3, count = 4 }
+
+
+two : Big
+two =
+    5
+
+
+three : Big -> Int
+three big =
+    big.name
+
+
+four : Big -> String
+four big =
+    big.count
+
+
+five : Inner
+five =
+    { x = "a", y = 2 }
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

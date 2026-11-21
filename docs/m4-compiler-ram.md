@@ -1,9 +1,10 @@
 # M4 · The compiler's memory on a large program (survey, 2026-11-20)
 
-Status: **survey, measured on gmktec7; questions for Gilbert in §CR6.**
-Nothing in the compiler is changed. The prototype of §CR4 is a patch against
-the fork, `bench/ram/closed-alias.patch`, and `bench/ram/measure.py` with
-`bench/ram/build.sh.example` is what measured it.
+Status: **survey, measured on gmktec7; Gilbert took §CR6's five leanings on
+2026-11-20 (Dgmk41), and §CR7 builds the first two.** The prototype of
+§CR4 is a patch against the fork, `bench/ram/closed-alias.patch`, kept for
+the record; `bench/ram/measure.py` with `bench/ram/build.sh.example` is what
+measured both.
 
 The register's item (`open-items.md`, "The compiler's memory on a large
 program") has `geng` at 10.3 GB when any module of puritty's app changes and
@@ -161,3 +162,60 @@ would keep every report; that is the design question in §CR6.
 5. **Releasing** (`open-items.md`'s item): if 1 brings puritty's `Main` from
    9–16 GB to about 3 GB, the Haskell front end does not need dropping for
    memory, and a first release with it is not held back by this.
+
+## Dgmk41 · A closed alias is one variable for the module, and a mismatch leaves it as it is
+
+Gilbert, 2026-11-20, taking §CR6's five leanings: the solver shares one
+variable per closed alias, carried by the solve rather than by thread and
+covering aliases whose arguments are closed; a mismatch that reaches a
+shared variable leaves it as it is, so every error is reported as with a
+copy of its own; compaction waits for a measurement after this; an upstream
+report is written once this is built, and not filed; and the Haskell front
+end is not dropped for memory.
+
+## CR7 · What is built
+
+**`geng` peaks at 2.0 GB and 2.8 GB over two `Main` builds, where it peaked
+at 5.3 GB and 9.3 GB.**
+
+- **The cache** (`Type.Solve`, `Closed`). The solve's state holds a map from
+  an alias and its arguments' keys (`ClosedKey`, an argument's key built only
+  where it holds no variable and no open record) to the alias's one
+  variable. `typeToVar` answers a closed alias from it; the first mention
+  checks the expansion closed once and builds it (`closedAlias`,
+  `closedToVar`) at the outermost rank and in no pool, as a closed nullary
+  type already is after generalizing, a closed alias inside it shared in
+  turn. An expansion that holds a variable after all is built per mention
+  as before. Foreign values' types (`srcTypeToVariable`) are not shared:
+  they were about 1% of the peak.
+- **The flag** (`Type.UnionFind`). A shared point's class carries a flag in
+  its weight's top bit, which a count of points never reaches; `union` keeps
+  it when either side has it and compares the counts without it.
+- **The errors** (`Type.Unify`). A mismatch at the top made both sides
+  `Error`; a shared side is now left as it is and only the other becomes
+  `Error`. Unifying with `Error` merged the other side into it; a shared
+  class is now left out of that merge (`mergeError`). Either would have
+  made every mention of the alias accept anything after a first mistake.
+
+What holds it:
+
+- **`reject/closed-alias-errors`**: five mistakes, each against `Big` or
+  `Inner` and each in its own definition, all five reported. With the flag
+  read as never set, three of the five (`one`, `three`, `four`) are not.
+- **`Type.UnionFindSpec`**: a shared class stays shared through a union
+  whichever side is kept, plain ones stay plain, and the flag is not counted
+  as weight. 464 examples.
+- **The gates**: the full sweep but `fmt-fuzz` passes, `core-golden`
+  among them (every case's Core, its types included, byte for byte) and
+  `run` (every reject case's wording). `string-promoted` on `geng-c-gc` and
+  the 64000 chain under `scaling` timed out in it, as they did before this
+  change, and pass alone.
+
+**The upstream report** (§CR6 4) is
+`docs/upstream/compiler-closed-alias-built-at-every-mention.md`, not filed.
+Every number in it is stock `gren` 0.6.6's, built from the tag: 400
+functions `Model -> Model` with a `Model` of 2,000 `Int`s three aliases deep
+peak at 1,531 MB, the same 400 over `Int` at 96 MB. Its `fix.patch` ports
+§CR7 to 0.6.6: sharing alone takes the 400 to 384 MB and reports two of a
+module's five mistakes; with the guard, 423 MB and the same five errors as
+0.6.6, byte for byte.

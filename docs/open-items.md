@@ -4666,7 +4666,11 @@ referenced rather than repeated.
       and 7 GB in use, 93% of it an annotation's closed alias (`Model`)
       built anew at each of its mentions. Sharing one variable per closed
       alias (a prototype) takes it to 1.32 GB live and 2.8 GB RSS, the
-      corpus unchanged; §CR6 has the questions.*
+      corpus unchanged; §CR6 has the questions.* *Built (Dgmk41, §CR7):
+      a closed alias is one variable for the module and a mismatch leaves
+      it as it is; `geng` peaks at 2.0–2.8 GB on `Main` where it peaked at
+      5.3–9.3 GB. The upstream report is written, not filed. Left:
+      compaction, to measure again (§CR6 3).*
 - [ ] **Nothing first-party is published** (§MF8.5). `geng init` and `geng
       package install` of a `github.com/geng-language/` package resolve against
       an organization with no repositories, so `init` cannot finish. The tree
