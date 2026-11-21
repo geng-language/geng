@@ -1,7 +1,8 @@
 # Releasing the toolchain and the standard library
 
 Status: **plan, written 2026-11-06 on gmktec7; Gilbert answered §RL9 the
-same day on nene (§RL10, Dnene8–Dnene11), all but the final package list.**
+same day on nene (§RL10, Dnene8–Dnene11), all but the final package list;
+the first release is Linux alone (§RL11, Dgmk42).**
 Nothing is built. Gilbert asked for this so
 that applications, starting with `~/prj/hangil-collab`, can build in CI against
 a released Geng instead of a checkout of this tree.
@@ -197,8 +198,10 @@ per release and of commits that span them.
   C runtime's sources and the licences, laid out so the front end finds
   everything relative to itself (which settles D307's open item). A
   `SHA256SUMS` file beside them.
-- **Platforms, first:** `linux-x64` and `windows-x64` (the Windows work,
-  `m4-windows.md`); macOS later (Dnene11). `linux-arm64` when asked.
+- **Platforms, first:** `linux-x64` only, a toolchain that cross-compiles
+  (Dgmk42, amending Dnene11): a Windows program is built from Linux with
+  D1062's target, and the toolchain itself on Windows comes later, with
+  macOS. `linux-arm64` when asked.
 - **Where:** GitHub releases of `github.com/geng-language/geng` (Dnene10),
   tagged `v0.1.0`.
 - **Installing:** download, check the sum, unpack, put `bin/` on the path. An
@@ -237,7 +240,8 @@ Go's, scaled down:
   platform before it is uploaded. A gate's failure stops the release.
 - **A gate for fetching over `https://`** against a real host, before any
   application depends on it (RL1).
-- GitHub's hosted runners for Linux and Windows; macOS's with macOS.
+- GitHub's hosted runners for Linux; Windows's and macOS's when their
+  toolchains come (Dgmk42).
 
 ## RL7 · What changes for an application
 
@@ -259,8 +263,8 @@ For `hangil-collab`:
 4. Rename the standard library packages (if RL3 is agreed); move the goldens.
 5. A gate that installs the tarball into an empty directory and builds a
    corpus program with nothing from this tree on the path.
-6. CI: the fast gates on push; the release workflow on a tag, Linux and
-   Windows.
+6. CI: the fast gates on push; the release workflow on a tag, on Linux
+   (Dgmk42).
 7. The `https://` resolver gate.
 8. Tag `v0.1.0` in `geng-language/geng`; hangil-collab's CI uses it.
 
@@ -293,5 +297,21 @@ For `hangil-collab`:
    come from there, so §RL8 step 8 waits on the organization.
 4. **Dnene11 · The first platforms are Linux x64 and Windows x64**; macOS
    comes later. §RL4 and §RL6 drop macOS from the first release and its CI.
+   *Amended by Dgmk42 (§RL11): the first release is Linux x64 alone, a
+   toolchain that cross-compiles.*
 
 Open: §RL3.1's final list.
+
+## RL11 · Dgmk42 · The first release is a Linux toolchain that cross-compiles
+
+Gilbert, 2026-11-20, on gmktec7: the first release delivers a toolchain for
+`linux-x64` only, one that can cross-compile (a Windows program built from
+Linux, D1062). It amends Dnene11's first platforms, which named Windows x64
+beside Linux: the compiler on Windows (D1063) and the dev setup there
+(D1064) no longer come before the first release. §RL6's release workflow
+builds on Linux alone.
+
+The order before it, as Gilbert set it the same day: puritty's latest work,
+pushed from nene, is pulled here and built, its build problems fixed and
+more of its code refined with what the checker now reads; then the standard
+library's contents (§RL3.1) are decided; then §RL8 step 2.

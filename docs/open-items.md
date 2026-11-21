@@ -4669,8 +4669,9 @@ referenced rather than repeated.
       corpus unchanged; §CR6 has the questions.* *Built (Dgmk41, §CR7):
       a closed alias is one variable for the module and a mismatch leaves
       it as it is; `geng` peaks at 2.0–2.8 GB on `Main` where it peaked at
-      5.3–9.3 GB. The upstream report is filed as compiler#397. Left:
-      compaction, to measure again (§CR6 3).*
+      5.3–9.3 GB. The upstream report is filed as compiler#397. Compaction,
+      measured again (§CR8), saves 0.3–0.9 GB for a fifth more time
+      and is left off.*
 - [ ] **Nothing first-party is published** (§MF8.5). `geng init` and `geng
       package install` of a `github.com/geng-language/` package resolve against
       an organization with no repositories, so `init` cannot finish. The tree
@@ -11053,6 +11054,8 @@ the way to build the first Geng-written compiler from source.
       fork could build on Windows (GHC does) but is not the path chosen. Today's build is
       `devbox run build` over vendored working trees, and the harness
       leans on `systemd-run`, `perf` and Linux paths.
+      *Not before the first release (Dgmk42, `releasing.md` §RL11): the
+      first release is a Linux toolchain that cross-compiles.*
 - [ ] **D1064: the dev setup on Windows.** Claude Code and the tools on
       Gilbert's Windows machine. The first question is WSL2 (the Linux
       tooling unchanged, Windows binaries tested on the host) or native

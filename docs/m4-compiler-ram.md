@@ -221,3 +221,21 @@ peak at 1,531 MB, the same 400 over `Int` at 96 MB. §CR7 ported to 0.6.6
 was measured here and not sent: sharing alone takes the 400 to 384 MB and
 reports two of a module's five mistakes; with the guard, 423 MB and the
 same five errors as 0.6.6, byte for byte.
+
+## CR8 · Compaction, measured again (§CR6 3)
+
+With §CR7 built, three `Main` builds each way, alternating, on a `geng`
+built with `-rtsopts` from the same source:
+
+| `GHCRTS` | `geng` peak RSS | wall |
+|---|---|---|
+| `-N` (as built) | 2.48, 2.93, 3.20 GB | 126, 120, 122 s |
+| `-N -c` | 2.19, 2.22, 2.27 GB | 148, 150, 146 s |
+
+Compaction takes 0.3 to 0.9 GB off the peak and makes the runs steadier,
+for about 25 s more on a two-minute build, a fifth. With the live data
+down to a third (§CR7), the copying collector's room is no longer what puts
+a build out of reach, so **the build stays as it is**: `-with-rtsopts=-N`,
+no `-c`. A user whose machine is short of memory can set `GHCRTS=-c` once
+the binary is built with `-rtsopts`, which it is not today; that is for the
+release's notes if a report asks for it.
