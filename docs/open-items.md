@@ -11313,6 +11313,16 @@ the way to build the first Geng-written compiler from source.
       runs, but the report should say the loop is never called rather than
       that its goals hold.
 
+- [ ] **A file read as a stream of fixed-size records** (Gilbert,
+      2026-11-20; `m4-file-records.md`): replaying a large recorded input
+      log without loading it all. Surveyed: a loop over `Os.File.read`
+      already folds 1.6 GB of 16-byte records in 24 MB natively at about
+      2.8 GB/s, so the runtime is not in the way; what a program lacks is
+      the loop, with the record that straddles two pieces. An API is
+      proposed (`Os.File.foldRecords`, `Bytes.foldRecords`) and **not
+      built**: Gilbert wants it settled against the real program that
+      needs it (§FR4's questions).
+
 ### M7 — before the public release (D439)
 
 **D439 · A milestone after every platform is built and before Geng is released

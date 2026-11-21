@@ -1,0 +1,96 @@
+module Main exposing (main)
+
+{-| A file of fixed-size records, folded over: `RECORD_FILE` names it,
+`RECORD_SIZE` the bytes in a record and `RECORD_MODE` how it is read.
+
+  - `chunks`: a handle read a piece at a time, a record that straddles two
+    pieces carried over, and every whole record in a piece folded where it is.
+  - `whole`: the file read into one `Bytes`, then folded.
+
+The fold adds each record's first byte; the program prints the number of
+records and the sum.
+
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Dict
+import Os.Env
+import Os.Error exposing (Error)
+import Os.File as File exposing (Access(..), Handle)
+import Os.Path as Path
+import Task exposing (Task)
+import UInt8
+
+
+main : Task Never {}
+main =
+    Os.Env.getEnvironmentVariables
+        |> Task.andThen
+            (\vars ->
+                let
+                    path =
+                        Dict.get "RECORD_FILE" vars |> Maybe.withDefault "records.bin"
+
+                    size =
+                        Dict.get "RECORD_SIZE" vars |> Maybe.andThen String.toInt |> Maybe.withDefault 16
+
+                    mode =
+                        Dict.get "RECORD_MODE" vars |> Maybe.withDefault "chunks"
+                in
+                File.initialize
+                    |> Task.andThen
+                        (\fs ->
+                            (if mode == "whole" then
+                                File.readFile fs (Path.fromString path)
+                                    |> Task.map (\bytes -> foldRecords size bytes 0 (Bytes.length bytes // size * size) { count = 0, sum = 0 })
+
+                             else
+                                File.withHandle fs ForRead (Path.fromString path) (\h -> chunks size h Bytes.empty { count = 0, sum = 0 })
+                            )
+                                |> Task.andThen (\r -> Console.write (String.fromInt r.count ++ " records, sum " ++ String.fromInt r.sum ++ "\n"))
+                                |> Task.onError (\e -> Console.write ("failed: " ++ Os.Error.kindToString e.kind ++ " in " ++ e.operation ++ "\n"))
+                        )
+            )
+
+
+type alias Acc =
+    { count : Int, sum : Int }
+
+
+{-| Each piece, the carried bytes of a straddling record in front of it. -}
+chunks : Int -> Handle -> Bytes -> Acc -> Task Error Acc
+chunks size h carried acc =
+    File.read h
+        |> Task.andThen
+            (\piece ->
+                if Bytes.isEmpty piece then
+                    Task.succeed acc
+
+                else
+                    let
+                        buffer =
+                            if Bytes.isEmpty carried then
+                                piece
+
+                            else
+                                Bytes.flatten [ carried, piece ]
+
+                        whole =
+                            Bytes.length buffer // size * size
+                    in
+                    chunks size h (Bytes.slice whole (Bytes.length buffer) buffer) (foldRecords size buffer 0 whole acc)
+            )
+
+
+foldRecords : Int -> Bytes -> Int -> Int -> Acc -> Acc
+foldRecords size bytes at end acc =
+    if at >= end then
+        acc
+
+    else
+        let
+            first =
+                Bytes.get at bytes |> Maybe.map UInt8.toInt |> Maybe.withDefault 0
+        in
+        foldRecords size bytes (at + size) end { count = acc.count + 1, sum = acc.sum + first }
