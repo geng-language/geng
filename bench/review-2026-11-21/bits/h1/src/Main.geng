@@ -1,0 +1,262 @@
+module Main exposing (main)
+
+import BigInt
+import Bitwise
+import Console
+import Dict
+import Geng.Refine.Atom as Atom
+import Geng.Refine.Blast as Blast
+import Geng.Refine.Formula as F exposing (Formula(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Omega exposing (Answer(..))
+import Geng.Refine.Width as Width
+import Task exposing (Task)
+
+
+next : Int -> Int
+next n =
+    Bitwise.and 0x7FFFFFFF (n * 1103515245 + 12345)
+
+
+types : Array { name : String, bits : Int, signed : Bool }
+types =
+    [ { name = "Int", bits = 32, signed = True }
+    , { name = "Int8", bits = 8, signed = True }
+    , { name = "UInt8", bits = 8, signed = False }
+    , { name = "Int16", bits = 16, signed = True }
+    , { name = "UInt16", bits = 16, signed = False }
+    , { name = "UInt32", bits = 32, signed = False }
+    , { name = "Int64", bits = 64, signed = True }
+    , { name = "UInt64", bits = 64, signed = False }
+    ]
+
+
+norm t v =
+    if t.signed then
+        BigInt.toSigned t.bits v
+
+    else
+        BigInt.maskTo t.bits v
+
+
+randBig : Int -> BigInt
+randBig seed =
+    let
+        a =
+            next seed
+
+        b =
+            next a
+
+        c =
+            next b
+
+        raw =
+            BigInt.add (BigInt.shiftLeftBy 40 (BigInt.fromInt a)) (BigInt.add (BigInt.shiftLeftBy 15 (BigInt.fromInt b)) (BigInt.fromInt c))
+    in
+    when modBy 7 (next c) is
+        0 ->
+            BigInt.zero
+
+        1 ->
+            BigInt.fromInt -1
+
+        2 ->
+            BigInt.shiftLeftBy (modBy 65 a) BigInt.one
+
+        3 ->
+            BigInt.subBy BigInt.one (BigInt.shiftLeftBy (modBy 65 a) BigInt.one)
+
+        _ ->
+            raw
+
+
+counts : Array Int
+counts =
+    [ -2147483648, -5, -1, 0, 1, 2, 3, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 256, 1000, 65536, 1073741824, 2147483647 ]
+
+
+reference t name args =
+    let
+        a =
+            Array.get 0 args |> Maybe.withDefault BigInt.zero
+
+        b =
+            Array.get 1 args |> Maybe.withDefault BigInt.zero
+
+        k =
+            BigInt.toInt a |> Maybe.withDefault 0
+    in
+    when name is
+        "and" ->
+            norm t (BigInt.and a b)
+
+        "or" ->
+            norm t (BigInt.or a b)
+
+        "xor" ->
+            norm t (BigInt.xor a b)
+
+        "complement" ->
+            norm t (BigInt.complement a)
+
+        "popCount" ->
+            BigInt.fromInt (BigInt.popCount (BigInt.maskTo t.bits a))
+
+        "shiftLeftBy" ->
+            if k < 1 then
+                b
+
+            else if k >= t.bits then
+                BigInt.zero
+
+            else
+                norm t (BigInt.shiftLeftBy k b)
+
+        "shiftRightBy" ->
+            if k < 1 then
+                b
+
+            else if k >= t.bits then
+                if BigInt.isNegative b then
+                    BigInt.fromInt -1
+
+                else
+                    BigInt.zero
+
+            else
+                BigInt.shiftRightBy k b
+
+        _ ->
+            if k < 1 then
+                b
+
+            else if k >= t.bits then
+                BigInt.zero
+
+            else
+                norm t (BigInt.shiftRightBy k (BigInt.maskTo t.bits b))
+
+
+call : String -> String -> Array Lin -> String
+call typeName name operands =
+    let
+        key =
+            Atom.callKey "u" ("core:Bitwise.$i$Bits$" ++ typeName ++ "$" ++ name) (Array.map (\l -> "i" ++ Atom.encodeLin l) operands)
+    in
+    when Width.named typeName is
+        Just w ->
+            if name == "popCount" then
+                key
+
+            else
+                Width.typed w key
+
+        Nothing ->
+            key
+
+
+check t name seed mode =
+    let
+        shift =
+            String.startsWith "shift" name
+
+        unary =
+            name == "complement" || name == "popCount"
+
+        v0 =
+            if shift then
+                BigInt.fromInt (Array.get (modBy (Array.length counts) (next (seed * 13))) counts |> Maybe.withDefault 0)
+
+            else
+                norm t (randBig (seed * 7 + 1))
+
+        v1 =
+            norm t (randBig (seed * 11 + 5))
+
+        args =
+            if unary then
+                [ v0 ]
+
+            else
+                [ v0, v1 ]
+
+        names =
+            Array.indexedMap
+                (\i _ ->
+                    if shift && i == 0 then
+                        "k"
+
+                    else if t.name == "Int" then
+                        "v" ++ String.fromInt i
+
+                    else
+                        "v" ++ String.fromInt i ++ "^" ++ t.name
+                )
+                args
+
+        key =
+            call t.name name (Array.map Lin.variable names)
+
+        want =
+            reference t name args
+
+        pin n v =
+            if mode == 0 then
+                F.eq (Lin.variable n) (Lin.constant v)
+
+            else
+                Not (NonZero (Lin.sub (Lin.variable n) (Lin.constant v)))
+
+        pins =
+            Array.map2 pin names args
+
+        label =
+            t.name ++ " " ++ name ++ " " ++ String.join " " (Array.map BigInt.toString args) ++ " mode " ++ String.fromInt mode
+
+        other =
+            (Blast.satisfiable 100000 (Array.pushLast (F.ne (Lin.variable key) (Lin.constant want)) pins)).answer
+
+        same =
+            (Blast.satisfiable 100000 (Array.pushLast (F.eq (Lin.variable key) (Lin.constant want)) pins)).answer
+    in
+    (when other is
+        Unsat ->
+            []
+
+        Sat m ->
+            [ label ++ ": other value " ++ (Dict.get key m |> Maybe.map BigInt.toString |> Maybe.withDefault "?") ++ " want " ++ BigInt.toString want ]
+
+        Unknown ->
+            [ label ++ ": unknown(ne)" ]
+    )
+        ++ (when same is
+                Sat _ ->
+                    []
+
+                Unsat ->
+                    [ label ++ ": want " ++ BigInt.toString want ++ " impossible" ]
+
+                Unknown ->
+                    [ label ++ ": unknown(eq)" ]
+           )
+
+
+main : Task Never {}
+main =
+    let
+        methods =
+            [ "and", "or", "xor", "complement", "popCount", "shiftLeftBy", "shiftRightBy", "shiftRightZfBy" ]
+
+        fails =
+            Array.mapAndFlatten
+                (\t ->
+                    Array.mapAndFlatten
+                        (\m ->
+                            Array.mapAndFlatten (\i -> check t m (i * 97 + String.count m + t.bits) (modBy 2 i)) (Array.range 1 40)
+                        )
+                        methods
+                )
+                types
+    in
+    Console.write (String.join "\n" fails ++ "\ndone " ++ String.fromInt (Array.length fails) ++ "\n")

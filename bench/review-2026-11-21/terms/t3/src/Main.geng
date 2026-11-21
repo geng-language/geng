@@ -1,0 +1,64 @@
+module Main exposing (main)
+
+import Console
+import Task exposing (Task)
+
+
+type Shape
+    = Square Int
+    | Empty
+
+
+@measure
+depth : Shape -> Int
+depth s =
+    when s is
+        Square _ ->
+            -4
+
+        _ ->
+            0
+
+
+needs : (s : Shape where depth s == 100) -> Int
+needs s =
+    depth s
+
+
+callB0 : Int -> Int
+callB0 n =
+    needs (Square n)
+
+
+type alias R =
+    { n : Int, tag : Int }
+
+
+anyOf : ((x : R where Array.member x items) -> Bool) -> (items : Array R) -> Bool
+anyOf keep items =
+    Array.any (\x -> keep { x | n = 0 }) items
+
+
+needsPos : (n : Int where n > 0) -> Bool
+needsPos n =
+    n > 5
+
+
+use : Array (r : R where r.n > 0) -> Bool
+use sizes =
+    anyOf (\x -> needsPos x.n) sizes
+
+
+main : Task Never {}
+main =
+    Console.write
+        (String.join " "
+            [ String.fromInt (callB0 1)
+            , if use [ { n = 3, tag = 1 } ] then
+                "t"
+
+              else
+                "f"
+            ]
+            ++ "\n"
+        )

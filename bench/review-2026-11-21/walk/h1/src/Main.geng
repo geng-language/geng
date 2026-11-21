@@ -1,0 +1,51 @@
+module Main exposing (main)
+
+import Console
+import Task exposing (Task)
+
+
+positive : (a : Int) -> (r : Int where a > 0 && r == a)
+positive a =
+    if a > 0 then
+        a
+
+    else
+        Debug.todo "not positive"
+
+
+later : Array Int -> Int
+later arr =
+    let
+        go i =
+            if i >= Array.length arr then
+                0
+
+            else
+                let
+                    rest =
+                        go (i - 1)
+
+                    p =
+                        positive i
+                in
+                Array.getProven i arr + rest + p
+    in
+    go 0
+
+
+twice : Array Int -> Int -> Int
+twice a x =
+    let
+        at k =
+            Array.getProven k a
+    in
+    if 0 <= x && x < Array.length a then
+        at x + at (x + 1)
+
+    else
+        0
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (later [ 1, 2 ]) ++ "\n")

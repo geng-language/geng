@@ -1,0 +1,44 @@
+module Main exposing (main)
+
+import Console
+import Task exposing (Task)
+
+
+type alias Keys =
+    { stack : Array Int
+    , at : Int where 0 <= at && at < Array.length stack
+    }
+
+
+flags : Keys -> Int
+flags k =
+    Array.getProven k.at k.stack
+
+
+direct : Int -> Int
+direct n =
+    flags { stack = [], at = n }
+
+
+viaLet : Int -> Int
+viaLet n =
+    let
+        k =
+            { stack = [], at = n }
+    in
+    flags k
+
+
+empty : { stack : Array a, at : Int }
+empty =
+    { stack = [], at = 3 }
+
+
+viaTop : Int -> Int
+viaTop n =
+    flags empty
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (viaLet 5 + viaTop 1 + direct 2) ++ "\n")

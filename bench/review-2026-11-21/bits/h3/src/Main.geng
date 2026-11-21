@@ -1,0 +1,125 @@
+module Main exposing (main)
+
+import Bitwise
+import Console
+import Geng.Sat as Sat
+import Task exposing (Task)
+
+
+next : Int -> Int
+next n =
+    Bitwise.and 0x7FFFFFFF (n * 1103515245 + 12345)
+
+
+mix : Int -> Int
+mix x0 =
+    let
+        a =
+            Bitwise.xor x0 (Bitwise.shiftRightZfBy 16 x0) * 0x45D9F3B
+
+        b =
+            Bitwise.xor a (Bitwise.shiftRightZfBy 16 a) * 0x45D9F3B
+    in
+    Bitwise.xor b (Bitwise.shiftRightZfBy 16 b)
+
+
+problem : Int -> { vars : Int, clauses : Array (Array Int) }
+problem seed =
+    let
+        s1 =
+            next (seed * 6007)
+
+        vars =
+            130 + modBy 100 (s1 // 16)
+
+        ratio =
+            415 + modBy 25 (next s1 // 16)
+
+        m =
+            (vars * ratio) // 100
+
+        clause i =
+            let
+                c0 =
+                    next (s1 + i * 131)
+
+                size =
+                    if modBy 8 (c0 // 32) == 0 then
+                        2 + modBy 4 (c0 // 512)
+
+                    else
+                        3
+            in
+            Array.range 1 size
+                |> Array.map
+                    (\j ->
+                        let
+                            r =
+                                mix (seed * 1000003 + i * 97 + j)
+
+                            v =
+                                1 + modBy vars (Bitwise.shiftRightZfBy 9 r)
+                        in
+                        if Bitwise.and 1 (Bitwise.shiftRightZfBy 5 (mix (r + 77))) == 0 then
+                            v
+
+                        else
+                            negate v
+                    )
+    in
+    { vars = vars, clauses = Array.range 1 m |> Array.map clause }
+
+
+holds : Array Bool -> Array Int -> Bool
+holds model clause =
+    Array.any
+        (\l ->
+            if l > 0 then
+                Array.get l model == Just True
+
+            else
+                Array.get (negate l) model == Just False
+        )
+        clause
+
+
+run : Int -> String
+run seed =
+    let
+        p =
+            problem seed
+
+        d =
+            Sat.defaults
+
+        options =
+            if modBy 2 seed == 0 then
+                d
+
+            else
+                { d | firstReduce = 10 + modBy 50 seed, reduceStep = modBy 7 seed }
+
+        r =
+            Sat.solve options p.vars p.clauses
+
+        answer =
+            when r.answer is
+                Sat.Satisfiable model ->
+                    if Array.all (holds model) p.clauses then
+                        "sat"
+
+                    else
+                        "BADMODEL"
+
+                Sat.Unsatisfiable ->
+                    "unsat"
+
+                Sat.Unknown ->
+                    "unknown"
+    in
+    "c answer " ++ answer ++ " conflicts " ++ String.fromInt r.conflicts ++ " deleted " ++ String.fromInt r.deleted ++ "\np cnf " ++ String.fromInt p.vars ++ " " ++ String.fromInt (Array.length p.clauses) ++ "\n" ++ String.join "\n" (Array.map (\c -> String.join " " (Array.map String.fromInt c) ++ " 0") p.clauses) ++ "\n"
+
+
+main : Task Never {}
+main =
+    Console.write (String.join "" (Array.map run (Array.range 1 150)))

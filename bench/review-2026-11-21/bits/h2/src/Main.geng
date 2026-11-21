@@ -1,0 +1,310 @@
+module Main exposing (main)
+
+import BigInt
+import Bitwise
+import Console
+import Dict
+import Geng.Refine.Atom as Atom
+import Geng.Refine.Blast as Blast
+import Geng.Refine.Formula as F exposing (Formula(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Omega exposing (Answer(..))
+import Geng.Refine.Width as Width
+import Task exposing (Task)
+
+
+next : Int -> Int
+next n =
+    Bitwise.and 0x7FFFFFFF (n * 1103515245 + 12345)
+
+
+type T
+    = Cmp { kind : Int, terms : Array { c : Int, v : Int }, k : Int }
+    | AndT (Array T)
+    | OrT (Array T)
+    | NotT T
+
+
+xName =
+    "x^Int8"
+
+
+yName =
+    "y^UInt8"
+
+
+lx =
+    Lin.variable xName
+
+
+ly =
+    Lin.variable yName
+
+
+callKey typeName name operands typed =
+    let
+        key =
+            Atom.callKey "u" ("core:Bitwise.$i$Bits$" ++ typeName ++ "$" ++ name) (Array.map (\l -> "i" ++ Atom.encodeLin l) operands)
+    in
+    if typed then
+        Width.typed (Width.named typeName |> Maybe.withDefault Width.int) key
+
+    else
+        key
+
+
+c1Name =
+    callKey "Int8" "xor" [ lx, Lin.add (Lin.scale (BigInt.fromInt 2) lx) (Lin.fromInt 3) ] True
+
+
+c2Name =
+    callKey "UInt8" "shiftLeftBy" [ lx, ly ] True
+
+
+c3Name =
+    callKey "Int8" "popCount" [ Lin.sub lx ly ] False
+
+
+pName =
+    "p[" ++ xName ++ "*" ++ yName ++ "]"
+
+
+names =
+    [ xName, yName, c1Name, c2Name, c3Name, pName ]
+
+
+s8 v =
+    modBy 256 (v + 128) - 128
+
+
+pop v n acc =
+    if n == 0 then
+        acc
+
+    else
+        pop (v // 2) (n - 1) (acc + modBy 2 v)
+
+
+vals x y =
+    [ x
+    , y
+    , s8 (Bitwise.xor x (s8 (2 * x + 3)))
+    , if x < 1 then
+        y
+
+      else if x >= 8 then
+        0
+
+      else
+        modBy 256 (y * (2 ^ x))
+    , pop (modBy 256 (x - y)) 8 0
+    , x * y
+    ]
+
+
+eval : Array Int -> T -> Bool
+eval vs t =
+    when t is
+        Cmp { kind, terms, k } ->
+            let
+                s =
+                    Array.foldl (\term acc -> acc + term.c * (Array.get term.v vs |> Maybe.withDefault 0)) k terms
+            in
+            if kind == 0 then
+                s >= 0
+
+            else if kind == 1 then
+                s == 0
+
+            else
+                s /= 0
+
+        AndT ts ->
+            Array.all (eval vs) ts
+
+        OrT ts ->
+            Array.any (eval vs) ts
+
+        NotT inner ->
+            not (eval vs inner)
+
+
+toF : T -> Formula
+toF t =
+    when t is
+        Cmp { kind, terms, k } ->
+            let
+                l =
+                    Array.foldl (\term acc -> Lin.add acc (Lin.scale (BigInt.fromInt term.c) (Lin.variable (Array.get term.v names |> Maybe.withDefault "?")))) (Lin.fromInt k) terms
+            in
+            if kind == 0 then
+                AtLeastZero l
+
+            else if kind == 1 then
+                Zero l
+
+            else
+                NonZero l
+
+        AndT ts ->
+            And (Array.map toF ts)
+
+        OrT ts ->
+            Or (Array.map toF ts)
+
+        NotT inner ->
+            Not (toF inner)
+
+
+consts =
+    [ 0, 1, -1, 2, 3, 5, 7, -8, 15, 16, -16, 31, 100, -100, 127, -128, 255, 256, -3, 4 ]
+
+
+pick seed arr =
+    Array.get (modBy (Array.length arr) seed) arr |> Maybe.withDefault 0
+
+
+gen : Int -> Int -> T
+gen seed depth =
+    let
+        s1 =
+            next seed
+
+        s2 =
+            next s1
+
+        s3 =
+            next s2
+
+        s4 =
+            next s3
+
+        r =
+            modBy 10 (s1 // 16)
+    in
+    if depth > 0 && r == 0 then
+        AndT [ gen (s2 + 1) (depth - 1), gen (s3 + 2) (depth - 1) ]
+
+    else if depth > 0 && r <= 2 then
+        OrT [ gen (s2 + 1) (depth - 1), gen (s3 + 2) (depth - 1) ]
+
+    else if depth > 0 && r == 3 then
+        NotT (gen (s2 + 1) (depth - 1))
+
+    else if r == 4 then
+        -- a choice: (c && v == k1) || (not c && v == k2)
+        let
+            v =
+                modBy 2 (s2 // 8)
+
+            c =
+                gen (s3 + 5) 0
+        in
+        OrT [ AndT [ c, Cmp { kind = 1, terms = [ { c = 1, v = v } ], k = 0 - pick (s3 // 8) [ 0, 1, 2, 3, 5, 7 ] } ], AndT [ NotT c, Cmp { kind = 1, terms = [ { c = 1, v = v } ], k = 0 - pick (s4 // 8) [ 0, 1, 4, 6, 9, 100 ] } ] ]
+
+    else if r == 5 then
+        -- a bound on x or y
+        let
+            v =
+                modBy 2 (s2 // 8)
+
+            c =
+                pick (s3 // 8) [ 1, -1, 1, -1, 2, -3 ]
+        in
+        Cmp { kind = 0, terms = [ { c = c, v = v } ], k = pick (s4 // 8) consts }
+
+    else
+        let
+            nterms =
+                1 + modBy 3 (s2 // 8)
+
+            terms =
+                Array.range 1 nterms
+                    |> Array.map (\i -> { c = pick (next (s3 + i) // 8) [ 1, -1, 2, -2, 3, -4, 1, -1, 4 ], v = modBy 6 (next (s4 + i * 3) // 8) })
+        in
+        Cmp { kind = pick (s4 // 64) [ 0, 0, 0, 1, 1, 2 ], terms = terms, k = pick (s3 // 64) consts }
+
+
+brute : Array T -> Bool
+brute ts =
+    bruteFrom ts -128 0
+
+
+bruteFrom ts x y =
+    if x > 127 then
+        False
+
+    else if y > 255 then
+        bruteFrom ts (x + 1) 0
+
+    else if Array.all (eval (vals x y)) ts then
+        True
+
+    else
+        bruteFrom ts x (y + 1)
+
+
+one : Int -> Maybe String
+one seed =
+    let
+        s1 =
+            next (seed * 7919)
+
+        n =
+            2 + modBy 4 (s1 // 8)
+
+        ts =
+            Array.range 1 n |> Array.map (\i -> gen (next (s1 + i * 31)) 2)
+
+        want =
+            brute ts
+
+        got =
+            (Blast.satisfiable 100000 (Array.map toF ts)).answer
+    in
+    when got is
+        Unsat ->
+            if want then
+                Just ("seed " ++ String.fromInt seed ++ ": blaster Unsat, brute force Sat")
+
+            else
+                Nothing
+
+        Sat m ->
+            let
+                x =
+                    Dict.get xName m |> Maybe.andThen BigInt.toInt
+
+                y =
+                    Dict.get yName m |> Maybe.andThen BigInt.toInt
+            in
+            if not want then
+                Just ("seed " ++ String.fromInt seed ++ ": blaster Sat, brute force Unsat")
+
+            else
+                when { x = x, y = y } is
+                    { x = Just xv, y = Just yv } ->
+                        if Array.all (eval (vals xv yv)) ts then
+                            Nothing
+
+                        else
+                            Just ("seed " ++ String.fromInt seed ++ ": model does not hold x=" ++ String.fromInt xv ++ " y=" ++ String.fromInt yv)
+
+                    _ ->
+                        -- an atom no formula names
+                        Nothing
+
+        Unknown ->
+            Just ("seed " ++ String.fromInt seed ++ ": unknown")
+
+
+main : Task Never {}
+main =
+    let
+        results =
+            Array.range 1 1500 |> Array.map (\i -> { r = one i, sat = 0 })
+
+        fails =
+            Array.mapAndKeepJust .r results
+    in
+    Console.write (String.join "\n" fails ++ "\ndone " ++ String.fromInt (Array.length fails) ++ " sat " ++ String.fromInt (Array.length (Array.keepIf (\i -> brute (Array.range 1 (2 + modBy 4 (next (i * 7919) // 8)) |> Array.map (\j -> gen (next (next (i * 7919) + j * 31)) 2))) (Array.range 1 1500))) ++ "\n")

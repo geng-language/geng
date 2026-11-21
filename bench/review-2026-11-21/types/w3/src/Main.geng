@@ -1,0 +1,25 @@
+module Main exposing (main)
+
+import Task exposing (Task)
+import Dict exposing (Dict)
+
+
+outer x =
+    let
+        inner : Inspect a => a -> String
+        inner y =
+            Debug.log "y" y |> (\_ -> Debug.log "x" x) |> (\_ -> "done")
+    in
+    inner 7
+
+go _ =
+    Debug.log "outer" (outer { name = "n", items = [ Just 1.5 ] })
+
+
+main : Task Never {}
+main =
+    let
+        _ =
+            go {}
+    in
+    Task.succeed {}

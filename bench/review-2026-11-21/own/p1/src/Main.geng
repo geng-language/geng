@@ -1,0 +1,113 @@
+module Main exposing (main)
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+look2 : Builder Int -> Int -> Int
+look2 b i =
+    Builder.length b + i
+
+
+-- partial application of a borrowing function, then write, then call
+partial : Builder Int -> Int
+partial b =
+    let
+        f =
+            look2 b
+
+        c =
+            Builder.pushLast 7 b
+    in
+    f 0 * 100 + Builder.length c
+
+
+-- a task holding the builder
+viaTask : Builder Int -> Task Never (Builder Int)
+viaTask b =
+    Task.succeed b
+
+
+taskTwice : Builder Int -> Int
+taskTwice b =
+    let
+        t =
+            Task.succeed b
+
+        c =
+            Builder.pushLast 1 b
+    in
+    Builder.length c
+
+
+-- dict storing a builder
+viaDict : Builder Int -> Int
+viaDict b =
+    let
+        d =
+            Dict.set 1 b Dict.empty
+
+        c =
+            Builder.pushLast 1 b
+    in
+    Builder.length c + Dict.count d
+
+
+-- closures in a repeated array
+viaRepeat : Builder Int -> Array (Array Int)
+viaRepeat b =
+    Array.repeat 2 (\x -> Builder.toArray (Builder.pushLast x b))
+        |> Array.map (\f -> f 5)
+
+
+-- tuple-ish laundering through a type variable
+wrap : a -> { v : a }
+wrap x =
+    { v = x }
+
+
+viaWrap : Builder Int -> Int
+viaWrap b =
+    let
+        w =
+            wrap b
+
+        c =
+            Builder.pushLast 1 w.v
+
+        d =
+            Builder.pushLast 2 w.v
+    in
+    Builder.length c + Builder.length d
+
+
+-- scrutinee plus branch
+viaWhen : Builder Int -> Builder Int
+viaWhen b =
+    when Builder.toArray (Builder.pushLast 1 b) is
+        [] ->
+            b
+
+        _ ->
+            Builder.pushLast 2 b
+
+
+-- array of builders read twice
+viaGet : Array (Builder Int) -> Int
+viaGet rows =
+    when { a = Array.get 0 rows, b = Array.get 0 rows } is
+        { a = Just x, b = Just y } ->
+            Builder.length (Builder.pushLast 1 x) + Builder.length (Builder.pushLast 2 y)
+
+        _ ->
+            0
+
+
+main : Task Never {}
+main =
+    Console.write
+        (String.fromInt
+            (partial (Builder.empty 0))
+        )

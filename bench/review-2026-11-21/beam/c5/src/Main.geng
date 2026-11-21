@@ -1,0 +1,35 @@
+module Main exposing (main)
+
+import Console
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+{-| Remove `key`, and answer the keys of `others` that are no longer found. -}
+removeAndList : Int -> Array Int -> Dict Int Int -> Array Int
+removeAndList key others dict =
+    lost (Dict.remove key dict) others 0 []
+
+
+lost : Dict Int Int -> Array Int -> Int -> Array Int -> Array Int
+lost dict others i acc =
+    when Array.get i others is
+        Nothing ->
+            acc
+
+        Just k ->
+            if Dict.member k dict then
+                lost dict others (i + 1) acc
+
+            else
+                lost dict others (i + 1) (Array.pushLast k acc)
+
+
+main : Task Never {}
+main =
+    let
+        d =
+            Dict.empty |> Dict.set 1 1 |> Dict.set 2 2 |> Dict.set 3 3 |> Dict.set 4 4 |> Dict.set 5 5
+    in
+    Console.write ("built in Geng, remove 3, lost: " ++ String.fromInt (Array.length (removeAndList 3 [ 1, 2, 4, 5 ] d)) ++ "\n")
+        |> Task.map (\_ -> {})

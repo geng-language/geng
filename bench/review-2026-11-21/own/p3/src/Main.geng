@@ -1,0 +1,67 @@
+module Main exposing (main)
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+-- B: a generic function that keeps an element twice, given closures
+dupFirst : Array a -> Array a
+dupFirst arr =
+    when Array.get 0 arr is
+        Just x ->
+            Array.pushLast x arr
+
+        Nothing ->
+            arr
+
+
+viaDupFirst : (taken b : Builder Int) -> Array (Array Int)
+viaDupFirst b =
+    dupFirst [ \x -> Builder.toArray (Builder.pushLast x b) ]
+        |> Array.indexedMap (\i f -> f (i + 5))
+
+
+-- C: a top-level function that closes over a builder made once
+counter : Int -> Array Int
+counter =
+    let
+        b =
+            Builder.empty 4
+    in
+    \x -> Builder.toArray (Builder.pushLast x b)
+
+
+-- D: a callback kept by a partial application
+keep : (Int -> Int) -> (Array Int -> Array Int)
+keep f =
+    Array.map f
+
+
+viaKeep : (taken b : Builder Int) -> Array Int
+viaKeep b =
+    let
+        g =
+            keep (\x -> x + Builder.length b)
+
+        c =
+            Builder.pushLast 1 b
+    in
+    g [ 0, Builder.length c ]
+
+
+-- G: Task.fail
+viaFail : (taken b : Builder Int) -> Task Never String
+viaFail b =
+    Task.fail b
+        |> Task.onError (\b2 -> Task.succeed (Builder.toArray (Builder.pushLast 1 b2)))
+        |> Task.map2 (\two one -> inspect one ++ " " ++ inspect two) (Task.succeed (Builder.toArray (Builder.pushLast 2 b)))
+
+
+main : Task Never {}
+main =
+    Console.write ("dupFirst " ++ inspect (viaDupFirst (Builder.empty 4)) ++ "\n")
+        |> Task.andThen (\_ -> Console.write ("counter " ++ inspect (counter 1) ++ inspect (counter 2) ++ "\n"))
+        |> Task.andThen (\_ -> Console.write ("keep " ++ inspect (viaKeep (Builder.empty 4)) ++ "\n"))
+        |> Task.andThen (\_ -> viaFail (Builder.empty 4))
+        |> Task.andThen (\s -> Console.write ("fail " ++ s ++ "\n"))

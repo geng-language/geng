@@ -1,0 +1,44 @@
+module Main exposing (main)
+
+import Task exposing (Task)
+import Array
+
+
+ping : Int -> Int -> Int
+ping x y =
+    if y > 100 then
+        pong x (y - 1)
+
+    else
+        y + x
+
+
+pong : Int -> Int -> Int
+pong x y =
+    if y > 100 then
+        ping x (y - 1)
+
+    else
+        y - x
+
+
+t : Int -> Int
+t n =
+    Debug.log "left" n |> ping (Debug.log "right" (n + 1))
+
+
+v : (Int -> Int -> Int) -> Int -> Int
+v f n =
+    Debug.log "left-local" n |> f (Debug.log "right-local" (n + 1))
+
+
+main : Task Never {}
+main =
+    let
+        _ =
+            Debug.log "t" (t (Array.length [ 1 ]))
+
+        _ =
+            Debug.log "v" (v ping (Array.length [ 1 ]))
+    in
+    Task.succeed {}

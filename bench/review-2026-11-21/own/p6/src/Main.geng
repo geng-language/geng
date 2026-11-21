@@ -1,0 +1,114 @@
+module Main exposing (main)
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+type alias Row =
+    Builder Int
+
+
+type Box a
+    = Box a
+
+
+aliasTwice : Row -> Int
+aliasTwice r =
+    Builder.length (Builder.pushLast 1 r) + Builder.length (Builder.pushLast 2 r)
+
+
+boxTwice : Box Row -> Int
+boxTwice box =
+    when box is
+        Box r ->
+            Builder.length (Builder.pushLast 1 r) + Builder.length (unbox box)
+
+
+unbox : Box a -> a
+unbox (Box x) =
+    x
+
+
+writeElem : Array Row -> Int
+writeElem rows =
+    when Array.get 0 rows is
+        Just x ->
+            Builder.length (Builder.pushLast 1 x)
+
+        Nothing ->
+            0
+
+
+viaIdentity : Array Row -> Int
+viaIdentity rows =
+    when identity (Array.get 0 rows) is
+        Just x ->
+            Builder.length (Builder.pushLast 1 x)
+
+        Nothing ->
+            0
+
+
+viaDefault : Array Row -> Row -> Int
+viaDefault rows d =
+    Builder.length (Builder.pushLast 1 (Maybe.withDefault d (Array.get 0 rows)))
+
+
+apply : (a -> b) -> a -> b
+apply f x =
+    f x
+
+
+viaApply : Array Row -> Int
+viaApply rows =
+    when Array.get 0 rows is
+        Just x ->
+            Builder.length (apply (Builder.pushLast 1) x)
+
+        Nothing ->
+            0
+
+
+viaFoldAcc : Array Row -> Row -> Int
+viaFoldAcc rows start =
+    Builder.length (Builder.pushLast 1 (Array.foldl (\row acc -> row) start rows))
+
+
+viaLocalRec : Row -> Int
+viaLocalRec b =
+    let
+        go n =
+            if n == 0 then
+                0
+
+            else
+                Builder.length (Builder.pushLast n b) + go (n - 1)
+    in
+    go 2
+
+
+viaLocalTwice : Row -> Int
+viaLocalTwice b =
+    let
+        f x =
+            Builder.length (Builder.pushLast x b)
+    in
+    f 1 + f 2
+
+
+viaRecordFns : Row -> Int
+viaRecordFns b =
+    let
+        r =
+            { push = \x -> Builder.length (Builder.pushLast x b) }
+
+        g =
+            r.push
+    in
+    g 1 + r.push 2
+
+
+main : Task Never {}
+main =
+    Console.write "x\n"

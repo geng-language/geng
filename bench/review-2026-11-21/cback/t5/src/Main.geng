@@ -1,0 +1,25 @@
+module Main exposing (main)
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+import UInt8
+
+
+grow : Int -> (taken b : Builder UInt8) -> Builder UInt8
+grow n b =
+    if n <= 0 then
+        b
+
+    else
+        grow (n - 1) (Builder.pushLast (UInt8.fromInt n) b)
+
+
+main : Task Never {}
+main =
+    let
+        b =
+            Builder.repeat 2147483647 (UInt8.fromInt 1)
+                |> grow 3
+    in
+    Console.write (String.fromInt (Builder.length b) ++ "\n")

@@ -1,0 +1,35 @@
+module Main exposing (main)
+
+import Array
+import Console
+import Task exposing (Task)
+
+
+sumWith : Int -> Array Int -> Int
+sumWith k xs =
+    let
+        step x acc =
+            if x > k then
+                acc + x * k
+
+            else
+                acc
+
+        twice a b =
+            step a (step b 0)
+    in
+    Array.foldl step (twice 1 2) xs
+
+
+count : Int -> Int -> Int
+count n acc =
+    if n <= 0 then
+        acc
+
+    else
+        count (n - 1) (acc + n // 3 + modBy 7 n)
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (sumWith 2 [ 1, 2, 3 ]) ++ String.fromInt (count 10 0) ++ "\n")
