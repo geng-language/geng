@@ -989,7 +989,7 @@ primOperation op =
 
         -- a conversion to a wider type is the same value (§WR15); one that
         -- may wrap is a value of its type the checker knows only the range
-        -- of, as any other primitive's is
+        -- of, as any other primitive's is, but for the two narrowings below
         "i8_to_i32" ->
             Just OSame
 
@@ -1013,6 +1013,13 @@ primOperation op =
 
         "i32_to_big" ->
             Just OSame
+
+        -- a narrowing, the low bits as two's complement (Dnene66)
+        "i64_to_i32" ->
+            Just (ONarrow 32)
+
+        "big_to_i64" ->
+            Just (ONarrow 64)
 
         "i64_to_big" ->
             Just OSame
@@ -1130,6 +1137,16 @@ applyOperation env e op args values state =
 
         { op = OSame, values = [ VInt a ] } ->
             { value = VInt a, state = state }
+
+        { op = ONarrow bits, values = [ VInt a ] } ->
+            -- a narrowing keeps the low bits as two's complement, `toSigned`
+            -- read exactly (Dnene66), so a value that fits is itself
+            when Bits.read Width.bigInt "toSigned" [ Lin.fromInt bits, a ] is
+                Just l ->
+                    { value = VInt l, state = state }
+
+                Nothing ->
+                    fresh
 
         { op = ONot, values = [ VBool f ] } ->
             { value = VBool (F.not f), state = state }

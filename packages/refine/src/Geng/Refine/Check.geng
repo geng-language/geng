@@ -79,9 +79,9 @@ import UInt32
 
 
 {-| The checker's work by definition (`GENG_REFINE_PROFILE`, geng-lang
-`m4-investigate.md` I1): each definition's goals by outcome, its questions
-and the Omega tests they took, most tests first; then the costliest
-questions. Counts of work, not seconds, so that two builds, or two machines,
+`m4-investigate.md` I1): each definition's goals by outcome, its questions,
+the Omega tests they took and the bit-blaster's clauses and conflicts, the most work
+first; then the costliest questions. Counts of work, not seconds, so that two builds, or two machines,
 compare exactly.
 -}
 renderProfile : Array Goal -> Array Query -> String
@@ -136,9 +136,9 @@ renderProfile goals queries =
                             nameOf q.module_ q.definition
 
                         row =
-                            Dict.get key acc |> Maybe.withDefault { questions = 0, tests = 0 }
+                            Dict.get key acc |> Maybe.withDefault { questions = 0, tests = 0, clauses = 0, conflicts = 0 }
                     in
-                    Dict.set key { questions = row.questions + 1, tests = row.tests + q.tests } acc
+                    Dict.set key { questions = row.questions + 1, tests = row.tests + q.tests, clauses = row.clauses + q.clauses, conflicts = row.conflicts + q.conflicts } acc
                 )
                 Dict.empty
                 queries
@@ -152,19 +152,19 @@ renderProfile goals queries =
                     (\k ->
                         { name = k
                         , goals = Dict.get k byGoal |> Maybe.withDefault { proved = 0, refuted = 0, undecided = 0, other = 0 }
-                        , work = Dict.get k byQuery |> Maybe.withDefault { questions = 0, tests = 0 }
+                        , work = Dict.get k byQuery |> Maybe.withDefault { questions = 0, tests = 0, clauses = 0, conflicts = 0 }
                         }
                     )
-                |> Array.sortBy (\r -> 0 - r.work.tests)
+                |> Array.sortBy (\r -> 0 - r.work.tests - r.work.clauses - r.work.conflicts)
 
         num n w =
             String.padLeft w ' ' (String.fromInt n)
 
         line r =
-            num r.work.tests 9 ++ num r.work.questions 10 ++ num r.goals.proved 8 ++ num r.goals.refuted 9 ++ num r.goals.undecided 11 ++ "  " ++ r.name
+            num r.work.tests 9 ++ num r.work.clauses 10 ++ num r.work.conflicts 10 ++ num r.work.questions 10 ++ num r.goals.proved 8 ++ num r.goals.refuted 9 ++ num r.goals.undecided 11 ++ "  " ++ r.name
 
         total =
-            Array.foldl (\q acc -> { questions = acc.questions + 1, tests = acc.tests + q.tests }) { questions = 0, tests = 0 } queries
+            Array.foldl (\q acc -> { questions = acc.questions + 1, tests = acc.tests + q.tests, clauses = acc.clauses + q.clauses, conflicts = acc.conflicts + q.conflicts }) { questions = 0, tests = 0, clauses = 0, conflicts = 0 } queries
 
         verdictText v =
             when v is
@@ -179,22 +179,23 @@ renderProfile goals queries =
 
         costliest =
             queries
-                |> Array.sortBy (\q -> 0 - q.tests)
+                |> Array.sortBy (\q -> 0 - q.tests - q.clauses - q.conflicts)
                 |> Array.takeFirst 10
-                |> Array.map (\q -> num q.tests 9 ++ "  " ++ String.padRight 10 ' ' (verdictText q.verdict) ++ String.padRight 12 ' ' q.kind ++ nameOf q.module_ q.definition)
+                |> Array.map (\q -> num q.tests 9 ++ num q.clauses 10 ++ num q.conflicts 10 ++ "  " ++ String.padRight 10 ' ' (verdictText q.verdict) ++ String.padRight 12 ' ' q.kind ++ nameOf q.module_ q.definition)
     in
     String.join "\n"
         ([ "The refinement checker's work, by definition (geng-lang m4-investigate.md I1)."
          , "A test is one run of the Omega test; a question's budget is " ++ String.fromInt F.branchBudget ++ "."
+         , "Clauses and conflicts are the bit-blaster's and its SAT solver's, for a question with a bit operation between values the Omega test did not prove."
          , ""
-         , "    tests questions  proved  refuted  undecided  definition"
+         , "    tests   clauses conflicts questions  proved  refuted  undecided  definition"
          ]
             ++ Array.map line rows
-            ++ [ num total.tests 9 ++ num total.questions 10 ++ "                            (all)"
+            ++ [ num total.tests 9 ++ num total.clauses 10 ++ num total.conflicts 10 ++ num total.questions 10 ++ "                            (all)"
                , ""
                , "The costliest questions:"
                , ""
-               , "    tests  verdict   kind        definition"
+               , "    tests   clauses conflicts  verdict   kind        definition"
                ]
             ++ costliest
         )

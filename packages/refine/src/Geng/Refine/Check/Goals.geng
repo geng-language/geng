@@ -23,7 +23,7 @@ whole. -}
 import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
-import Geng.Refine.Atom exposing (callLemmas, callOperands, callParts, decodeLin, isPow, isRemainder, powLemmas, remainderLemmas, remainderParts, unescapeAtom)
+import Geng.Refine.Atom exposing (bigIntBitLemmas, callLemmas, callOperands, callParts, decodeLin, isPow, isRemainder, powLemmas, remainderLemmas, remainderParts, unescapeAtom)
 import Geng.Refine.Blast as Blast
 import Geng.Refine.Check.Cases exposing (distinct)
 import Geng.Refine.Check.Terms exposing (atomBounds, atomIndex, atomSet, displayOf, explainGoal, factOf, factorSet, intMembership, isCore, isJust, isNothing, isProduct, isSum, isTag, isTruth, isWrittenSum, memberParts, newGoal, notChecked, operand, predicate, productFactors, productLemmas, tagFact, unfoldMeasures, visible, withFactors)
@@ -231,14 +231,26 @@ askConjunct env index state goal =
 
             else
                 let
+                    readsExtra atoms =
+                        Array.any (\k -> Dict.member k (withFactors atoms)) extra
+
                     bringsExtra f =
-                        Array.any (\k -> Dict.member k (withFactors (atomSet f.formula))) extra
+                        readsExtra (atomSet f.formula)
 
                     -- a value defined through such a sum, a `withDefault`
-                    -- of the call, is left undefined too
+                    -- of the call, is left undefined too; a definition's
+                    -- atoms are those `define` kept (Dnene66)
+                    definesExtra key f =
+                        when Dict.get key state.readers.reads is
+                            Just atoms ->
+                                readsExtra atoms
+
+                            Nothing ->
+                                bringsExtra f
+
                     smaller =
                         gatherFrom { index | followBack = False, keep = Just (\f -> Basics.not (bringsExtra f)) }
-                            { sums = state.sums, defined = Dict.keepIf (\_ f -> Basics.not (bringsExtra f)) state.defined, readers = state.readers }
+                            { sums = state.sums, defined = Dict.keepIf (\key f -> Basics.not (definesExtra key f)) state.defined, readers = state.readers }
                             goal
                 in
                 if Array.any (\k -> Basics.not (Array.member k ownSums)) smaller.sums then
@@ -944,6 +956,17 @@ gatherFrom index { sums, defined, readers } goal =
         opens a =
             isSum a || isProduct a || isRemainder a || isJust (callParts a) || Dict.member a defined
 
+        -- the atoms a definition reads: a merged `if`'s are `State.readers`'s,
+        -- kept when it was defined, since its formula can be deep and the
+        -- cone of every question reaching it would walk it again (Dnene66)
+        definitionAtoms a =
+            when { defines = Dict.member a defined, reads = Dict.get a readers.reads } is
+                { defines = True, reads = Just kept } ->
+                    kept
+
+                _ ->
+                    definitionOf a |> Maybe.map atomSet |> Maybe.withDefault (Dict.union (factorSet a) (callOperands a))
+
         scope =
             index.scope
 
@@ -1035,7 +1058,7 @@ gatherFrom index { sums, defined, readers } goal =
 
                         withOpened =
                             if opens a then
-                                reachAll (Dict.keys (definitionOf a |> Maybe.map atomSet |> Maybe.withDefault (Dict.union (factorSet a) (callOperands a)))) withBack
+                                reachAll (Dict.keys (definitionAtoms a)) withBack
 
                             else
                                 withBack
@@ -1083,6 +1106,7 @@ gatherFrom index { sums, defined, readers } goal =
             ++ remainderLemmas atoms
             ++ callLemmas atoms
             ++ powLemmas atoms (Array.mapAndFlatten formulaConstants ([ goal ] ++ Array.map .formula chosen))
+            ++ bigIntBitLemmas atoms (Array.mapAndFlatten formulaConstants ([ goal ] ++ Array.map .formula chosen))
     , facts =
         -- each fact any of whose conjuncts was chosen, as its chosen
         -- conjuncts: a record's invariant over N fields shows the one a
@@ -1330,7 +1354,7 @@ solve kind definitionName problem goal state =
                 Nothing
     , state =
         if state.recording then
-            { state | queries = Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = powPinned.hypotheses, goal = goal, verdict = settled, tests = firstTry.tests + secondTry.tests + powPinned.tests + nearest.tests } state.queries }
+            { state | queries = Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = powPinned.hypotheses, goal = goal, verdict = settled, tests = firstTry.tests + secondTry.tests + powPinned.tests + nearest.tests, clauses = Maybe.withDefault 0 (Maybe.map .clauses blasted), conflicts = Maybe.withDefault 0 (Maybe.map .conflicts blasted) } state.queries }
 
         else
             state

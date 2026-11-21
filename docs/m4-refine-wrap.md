@@ -5159,6 +5159,122 @@ puritty's `Vt.Jpeg` keeps its quantization tables as `Dict Int Quant` in its
 `initialize` change: an input method's preedit span, `p.first + p.length`
 from the X server, could wrap, and is now clamped to the old text.
 
+## Dnene66 · A `BigInt` narrowed to an `Int`, `BigInt`'s bits between two values, an `if` as a record's field, and the bit-blaster's words
+
+Four requests from a program generator that writes Geng: its output keeps
+wide values as `BigInt`, cuts them down to `Int` to index arrays, and holds
+its memories as refined arrays in records. Each request came with a
+reproduction, refuted or slow where it should be proved and quick.
+
+**1. A narrowing the checker sees through.** `BigInt.toInt : BigInt -> Maybe
+Int` said nothing, so `Maybe.withDefault 0 (BigInt.toInt x)` of an `x` from
+0 to 31 was refuted at -1. `toInt` now says it:
+
+    toInt : (value : BigInt) -> (r : Maybe (n : Int where BigInt.fromInt n == value) where Maybe.isJust r == BigInt.fitsSigned 32 value)
+
+and `BigInt.toIntProven`, its `Just` for a value known to fit, has no
+`Maybe`. Three things made that signature possible, each in the fork's
+canonicalizer or the checker:
+
+- `BigInt` names its own exact functions by its own name in a refinement,
+  `BigInt.fromInt n`, as `core`'s containers name their measures (§RF27),
+  typed from the table (`bigIntAnnotation`), since its own annotations are
+  not solved where its signatures are;
+- a `BigInt` test (`isZero` … `fitsUnsigned`) is a condition, which `==`
+  may compare with another (`bigIntTests`);
+- the two narrowing primitives `toIntProven` is made of are read exactly,
+  `i64_to_i32` as `toSigned 32` and `big_to_i64` as `toSigned 64`, through
+  remainders as `Bits.read` reads `toSigned` (`ONarrow`), where each was a
+  value known only by its type's range. A value that fits is itself.
+
+`withDefault`'s payload then carries the `Just`'s fact (Dnene65), so the
+generator's code is proved as written.
+
+**2. `BigInt`'s `and`, `or` and `xor` between two values.** By a constant
+each is exact (§WR36); between two values each was an atom the bit-blaster
+has no word for, refuted at -1 for two operands below `2^32`.
+`Atom.bigIntBitLemmas` gives each such atom what two's complement over
+unbounded integers says of it: `and` of a value at least 0 is from 0 to that
+value, and of two below 0 below 0; `or` of two at least 0 is from the larger
+to their sum, of one below 0 below 0; `xor` of one sign is at least 0, of
+two at least 0 at most their sum, of two signs below 0; and for each power
+of two the question holds a constant at or one from, operands from 0 to
+below it give a result from 0 to below it, as `powLemmas` takes its
+exponents from the question's constants (§WR38).
+
+**3. An `if` as a record's field.** `{ cells = if c then Array.set i d
+m.cells else m.cells }` kept the cells' length and lost their elements'
+range, where the same `if` as a function's result, or around the whole
+record, kept both. `Cases.mergeValue` merged the branches' containers'
+measures and not their elements; it now says each element of the merged
+container is one of a branch's (`madeOf`, as a container a function builds
+from its sources is, Dnene65).
+
+**4. Checking time.** The generator's programs are one large step function
+each. Two, measured on nene:
+
+| program | goals | before | after the bit-blaster's words | and the kept atoms |
+|---|---|---|---|---|
+| 255 lines | 37 | 15.9 s; 955,366 clauses | 140,817 clauses | 7.1 s |
+| 941 lines | 179 | 15.8 s | 16.0 s | 8.7 s |
+
+Wall times of `geng make`, the checker included, each taken with gates
+running beside it, so each is if anything high.
+
+Every column is with items 1 to 3; the second program's 3 refuted goals
+were item 1's, and it is 178 proved and 1 undecided in both. Its time on
+the generator's machine, several minutes, was with an older compiler.
+
+The profile (`GENG_REFINE_PROFILE`, `m4-investigate.md` I1) counted the
+Omega test alone, 1,278 tests for the first, while a CPU profile put most of
+its time in the bit-blaster's SAT solver. Each question now records the
+bit-blaster's clauses and its solver's conflicts, and the profile shows both
+beside the tests. Five questions took about 190,000 clauses each: every
+`Int` atom was a word of 32 bits, though the program's values are of 2 to
+4 bits, and every sum and comparison over them was as wide. Two changes to
+`Blast`, each exact:
+
+- **An atom's word holds its range and no more.** `rangesOf` takes the
+  ranges the question's conjuncts give its atoms: an atom's own bounds, and
+  through each equality and inequality over several from the others' ranges
+  (`s = last + 2`, `s = 4 * q + m`), a few rounds over; and a disjunction's
+  as the hull of its branches', so that a value an `if` chooses,
+  `(c && v == 1) || (not c && v == 0)`, is from 0 to 1. Every value that
+  satisfies the question is within them, and the narrower word extends to
+  its type's width wherever an operation reads it, so the answers are the
+  same.
+- **A fact every value of its atoms' words satisfies is `True`**, and one
+  none does `False`, with no sum built: the type's range each atom is stated
+  within, above all, two 34-bit comparisons for every atom before.
+
+A third program, about 6,300 lines in one function, ran 40 minutes without
+an answer before and still does: sampled over five minutes, most of its time
+was in taking the atoms of very deep formulas, a nested `if`'s merged value
+defined over its branches' conditions. Two places took them again for each
+question though `define` keeps them (`State.readers.reads`): the cone,
+opening a definition it reaches, and the lean question's test of each
+definition for a sum it does not reach; and leaving a branch took them for
+each definition about the value. Each now reads the kept atoms, and the
+same five minutes spend 69,144 samples there where they spent 232,544. The
+program then ran its checking thread out of JavaScript heap at 33 minutes:
+the formulas' size is the question, kept in `open-items.md`.
+
+The first program's 37 verdicts are the same; its clauses fall 6.8 times
+and the SAT solver's own functions took over 5 s of its busy time before, and
+the bit-blaster with its solver takes 2.2 s now; the Omega test
+is now the larger part. The second's time was not the bit-blaster's (no
+question reached it), and its one undecided goal, a record invariant of 94
+conjuncts, is the same with and without the change.
+
+**Measured.** `corpus/refine/bigint-narrowing`: the narrowing through
+`withDefault`, `toIntProven` of a value below 256 and of a masked one, `xor`
+of two below `2^32`, `or` between its operands and 256, `and` at most its
+non-negative operand, and the `if` as a record's field, proved; a default
+outside its range, `toIntProven` of any value, an operand of 9 bits against
+a bound of 8, a negative operand to `or`, and a branch writing 256 into
+elements below 256, refuted, each with its counterexample. `core`'s own
+goals in `toInt` and `toIntProven` proved (the refine gate's `core` case).
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
@@ -5242,3 +5358,12 @@ from the X server, could wrap, and is now clamped to the old text.
   own measures, `withDefault`'s payload too; a record alias's field may name
   a `Dict`'s values; `initialize` and `indexedKeepIf` say their callbacks'
   index; `core` gains `Char.fromCodeProven` and `Maybe.orElseLazy`.
+- **Dnene66** — `BigInt.toInt` says its `Just` is the value and is there
+  exactly when it fits, and `toIntProven` takes one known to; `BigInt`
+  names its own functions in a refinement, its tests are conditions, and
+  the narrowing primitives are read exactly; `and`, `or` and `xor` between
+  two `BigInt`s have their sign and power-of-two lemmas; an `if`'s merged
+  container keeps its elements' facts; the bit-blaster gives an atom the
+  bits of its range, folds facts its words decide, and the profile counts
+  its clauses and conflicts; a definition's atoms are read as `define`
+  kept them, not taken again for each question.

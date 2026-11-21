@@ -13,7 +13,7 @@ module Geng.Refine.Check.Cases exposing
 
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
-import Geng.Refine.Check.Elements exposing (payloadKnown)
+import Geng.Refine.Check.Elements exposing (madeOf, payloadKnown)
 import Geng.Refine.Check.Terms exposing (constantTag, customPart, define, elementAtom, factOf, fieldOf, freshFor, freshKey, freshKeyAs, isCore, knowElements, lazyValue, measureKey, measureOf, nameTag, noteMeasure, qualKey, recordPart, retypeKey, tagKey, valueKeys)
 import Geng.Refine.Check.Types exposing (Branch, Condition, Context, Custom, Fact, Known, Record, State, Value(..), Walked)
 import Geng.Refine.Formula as F exposing (Formula)
@@ -106,7 +106,15 @@ leaveBranch scope exact condition before value state =
             aboutDefined =
                 Array.foldl (\k acc -> Dict.union (Dict.get k state.definedAbout |> Maybe.withDefault Dict.empty) acc) Dict.empty keys
                     |> Dict.keys
-                    |> Array.mapAndFlatten (\k -> Dict.get k state.defined |> Maybe.map (\d -> F.atoms d.formula) |> Maybe.withDefault [])
+                    -- each definition's atoms as `define` kept them (Dnene66)
+                    |> Array.mapAndFlatten
+                        (\k ->
+                            if Dict.member k state.defined then
+                                Dict.get k state.readers.reads |> Maybe.map Dict.keys |> Maybe.withDefault []
+
+                            else
+                                []
+                        )
         in
         let
             reached =
@@ -243,6 +251,9 @@ mergeValue display line at type_ branches state =
                                     (F.any (Array.map (\b -> F.all [ b.condition, F.eq (Lin.variable atom) (size b.x) ]) ks))
                                     origin
                                     (noteMeasure made.key type_ made.state)
+                                    -- and each element one of a branch's
+                                    -- (Dnene66: an `if` as a record's field)
+                                    |> madeOf made.key origin [] (Array.map (\b -> VContainer b.x) ks)
                             }
 
                         else

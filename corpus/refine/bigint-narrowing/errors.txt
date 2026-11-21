@@ -1,0 +1,119 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`toIntProven` requires this of its argument `value`:
+
+    BigInt.fitsSigned 32 value
+
+and I cannot show it here:
+
+39|     BigInt.toIntProven x
+        ^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    -2147483648 <= x && x <= 2147483647
+
+I know nothing here that bears on it.
+
+With `x = -2147483649`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`narrowWrongDefault` promises this of its result:
+
+    1 <= r && r < 32
+
+and I cannot show it here:
+
+27|     Maybe.withDefault 0 (BigInt.toInt x)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 < the call at 27:5 && the call at 27:5 <= 31
+
+What I know here:
+
+    toInt's result at 27:25 is Just == (-2147483648 <= x && x <= 2147483647)
+        from the result refinement of `toInt`
+    (toInt's result at 27:25 is not Just && the call at 27:5 == 0)
+        || (toInt's result at 27:25 is Just && x == the call at 27:5)
+        the default or from the result refinement of `toInt`
+
+With `the call at 27:5 = 0` and `x = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`orSigned` promises this of its result:
+
+    0 <= r
+
+and I cannot show it here:
+
+72|     BigInt.or a b
+        ^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= or a b
+
+What I know here:
+
+    -1 <= a && a <= 255    from the refinement on `a`
+    0 <= b && b <= 255     from the refinement on `b`
+
+With `a = -1`, `b = 0` and `or a b = -1`, it is False.
+
+These values give `or a b` a result I do not check the call can answer, so they
+may be values the program cannot have.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+Every `Mem` keeps this, so a record of its shape built or updated here must:
+
+    0 <= x && x < 256
+
+and I cannot show it here:
+
+88|     { cells = if c then Array.set i 256 m.cells else m.cells }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with the new record's fields, that is:
+
+    0 <= x && x <= 255
+
+What I know here:
+
+    x == 256 || (0 <= x && x <= 255)    from the case on line 88
+
+With `x = 256`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`xorWider` promises this of its result:
+
+    r < 256
+
+and I cannot show it here:
+
+66|     BigInt.xor a b
+        ^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    xor a b <= 255
+
+What I know here:
+
+    0 <= a && a <= 511    from the refinement on `a`
+    0 <= b && b <= 255    from the refinement on `b`
+
+With `a = 256`, `b = 0` and `xor a b = 256`, it is False.
+
+These values give `xor a b` a result I do not check the call can answer, so they
+may be values the program cannot have.
+

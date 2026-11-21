@@ -68,7 +68,14 @@ type alias Outcome =
 type alias St =
     { g : Aig
     , words : Dict String (Array Int)
+    -- each atom's range where the problem bounds it by a conjunct of its
+    -- own, which its word need hold no more than
+    , ranges : Dict String Range
     }
+
+
+type alias Range =
+    { lo : Maybe BigInt, hi : Maybe BigInt }
 
 
 {-| Whether values of the atoms' types satisfy every one of `formulas`. -}
@@ -85,7 +92,7 @@ blasted : Int -> Array Formula -> Outcome
 blasted budget formulas =
     let
         built =
-            litsOf formulas 0 [] { g = Aig.empty {}, words = Dict.empty }
+            litsOf formulas 0 [] { g = Aig.empty {}, words = Dict.empty, ranges = rangesOf formulas }
 
         st =
             built.st
@@ -224,26 +231,31 @@ formulaLit f st =
             }
 
         AtLeastZero l ->
+            -- one every value of its atoms' words satisfies, or none does,
+            -- is a constant, and builds no sum (Dnene66): the type's range
+            -- each atom is stated within, most of all
             let
-                made =
-                    linWord l st
+                within =
+                    wordsRange l st
             in
-            { st = made.st, lit = Aig.negate (Aig.sign made.word) }
+            when { lo = within.range.lo, hi = within.range.hi } is
+                { lo = Just lo } ->
+                    if BigInt.isNegative lo then
+                        atLeastZero l within.st
+
+                    else
+                        { st = within.st, lit = Aig.true }
+
+                _ ->
+                    atLeastZero l within.st
 
         Zero l ->
-            let
-                made =
-                    linWord l st
-            in
-            onGraph (Aig.isZero made.word) made.st
+            zeroLit l st
 
         NonZero l ->
             let
-                made =
-                    linWord l st
-
                 zero =
-                    onGraph (Aig.isZero made.word) made.st
+                    zeroLit l st
             in
             { st = zero.st, lit = Aig.negate zero.lit }
 
@@ -267,6 +279,108 @@ formulaLit f st =
                     formulaLit inner st
             in
             { st = made.st, lit = Aig.negate made.lit }
+
+
+atLeastZero : Lin -> (taken st : St) -> { st : St, lit : Int }
+atLeastZero l st =
+    let
+        within =
+            wordsRange l st
+    in
+    when within.range.hi is
+        Just hi ->
+            if BigInt.isNegative hi then
+                { st = within.st, lit = Aig.false }
+
+            else
+                signLit l within.st
+
+        Nothing ->
+            signLit l within.st
+
+
+signLit : Lin -> (taken st : St) -> { st : St, lit : Int }
+signLit l st =
+    let
+        made =
+            linWord l st
+    in
+    { st = made.st, lit = Aig.negate (Aig.sign made.word) }
+
+
+zeroLit : Lin -> (taken st : St) -> { st : St, lit : Int }
+zeroLit l st =
+    let
+        within =
+            wordsRange l st
+
+        never =
+            (Maybe.map (\lo -> BigInt.compare lo BigInt.zero == GT) within.range.lo |> Maybe.withDefault False)
+                || (Maybe.map BigInt.isNegative within.range.hi |> Maybe.withDefault False)
+
+        always =
+            within.range.lo == Just BigInt.zero && within.range.hi == Just BigInt.zero
+    in
+    if never then
+        { st = within.st, lit = Aig.false }
+
+    else if always then
+        { st = within.st, lit = Aig.true }
+
+    else
+        let
+            made =
+                linWord l within.st
+        in
+        onGraph (Aig.isZero made.word) made.st
+
+
+{-| The values `l` takes over every value of its atoms' words: a word of `n`
+bits from `-2^(n-1)` to `2^(n-1) - 1`, and from 0 where its sign is 0. -}
+wordsRange : Lin -> (taken st : St) -> { st : St, range : Range }
+wordsRange l st =
+    let
+        vars =
+            Lin.variables l
+
+        found =
+            wordsOf vars 0 [] st
+
+        wordRange word =
+            let
+                half =
+                    BigInt.shiftLeftBy (Array.length word - 1) BigInt.one
+            in
+            { lo =
+                if Array.last word == Just Aig.false then
+                    BigInt.zero
+
+                else
+                    BigInt.negate half
+            , hi = BigInt.subBy BigInt.one half
+            }
+
+        term name word =
+            let
+                c =
+                    Lin.coefficient name l
+
+                r =
+                    wordRange word
+            in
+            if BigInt.isNegative c then
+                { lo = BigInt.mul c r.hi, hi = BigInt.mul c r.lo }
+
+            else
+                { lo = BigInt.mul c r.lo, hi = BigInt.mul c r.hi }
+
+        total =
+            Array.foldl
+                (\t acc -> { lo = BigInt.add acc.lo t.lo, hi = BigInt.add acc.hi t.hi })
+                { lo = l.const, hi = l.const }
+                (Array.map2 term vars found.words)
+    in
+    { st = found.st, range = { lo = Just total.lo, hi = Just total.hi } }
 
 
 {-| A gate made on the state's graph. -}
@@ -392,6 +506,259 @@ fixedOf w =
             { lo = BigInt.fromInt -2147483648, hi = BigInt.fromInt 2147483647, bits = 32 }
 
 
+{-| The ranges the problem's conjuncts give its atoms (`m4-refine-wrap.md`
+Dnene66): an atom's own bounds, `x >= 0` and `15 - x >= 0`, and through
+each equality and inequality over several, from the ranges of the others,
+a few rounds over: `s = last + 2` with `last` from 0 to 3 is from 2 to 5,
+and `s = 4 * q + m` bounds `q`. Every value that satisfies the problem is
+within them, so an atom's word holds them and no more: a value of 4 bits is
+not a word of 32, and nor is every sum and comparison it reaches.
+-}
+rangesOf : Array Formula -> Dict String Range
+rangesOf formulas =
+    rangesUnder 2 formulas Dict.empty
+
+
+{-| The ranges `formulas`, all of them holding, give beyond `known`: each
+fact a few rounds over, and a disjunction the hull of what each of its
+branches gives, a branch read the same way `depth` deep, so that a value an
+`if` chooses, `(c && v == 1) || (not c && v == 0)`, is from 0 to 1. A
+branch that cannot hold, `False`, adds nothing to the hull. -}
+rangesUnder : Int -> Array Formula -> Dict String Range -> Dict String Range
+rangesUnder depth formulas known =
+    let
+        conjuncts f =
+            when f is
+                And fs ->
+                    Array.mapAndFlatten conjuncts fs
+
+                _ ->
+                    [ f ]
+
+        all =
+            Array.mapAndFlatten conjuncts formulas
+
+        facts =
+            all
+                |> Array.mapAndKeepJust
+                    (\f ->
+                        when f is
+                            AtLeastZero l ->
+                                Just { l = l, equal = False }
+
+                            Zero l ->
+                                Just { l = l, equal = True }
+
+                            -- `l < 0` is `-l - 1 >= 0`
+                            Not (AtLeastZero l) ->
+                                Just { l = Lin.sub (Lin.negate l) (Lin.fromInt 1), equal = False }
+
+                            _ ->
+                                Nothing
+                    )
+
+        disjunctions =
+            if depth <= 0 then
+                []
+
+            else
+                all
+                    |> Array.mapAndKeepJust
+                        (\f ->
+                            when f is
+                                Or fs ->
+                                    Just (Array.keepIf (\g -> g /= Truth False) fs)
+
+                                _ ->
+                                    Nothing
+                        )
+
+        hull branches ranges =
+            when Array.map (\g -> rangesUnder (depth - 1) [ g ] ranges) branches is
+                [] ->
+                    ranges
+
+                each ->
+                    let
+                        keys =
+                            Array.first each |> Maybe.map Dict.keys |> Maybe.withDefault []
+
+                        union x acc =
+                            let
+                                rs =
+                                    Array.mapAndKeepJust (Dict.get x) each
+                            in
+                            if Array.length rs /= Array.length each then
+                                acc
+
+                            else
+                                let
+                                    lo =
+                                        if Array.all (\r -> r.lo /= Nothing) rs then
+                                            Array.mapAndKeepJust .lo rs |> Array.popFirst |> Maybe.map (\p -> Array.foldl BigInt.min p.first p.rest)
+
+                                        else
+                                            Nothing
+
+                                    hi =
+                                        if Array.all (\r -> r.hi /= Nothing) rs then
+                                            Array.mapAndKeepJust .hi rs |> Array.popFirst |> Maybe.map (\p -> Array.foldl BigInt.max p.first p.rest)
+
+                                        else
+                                            Nothing
+                                in
+                                intersect x { lo = lo, hi = hi } acc
+                    in
+                    Array.foldl union ranges keys
+
+        round _ ranges =
+            Array.foldl hull (Array.foldl narrowBy ranges facts) disjunctions
+    in
+    Array.foldl round known [ 1, 2, 3, 4 ]
+
+
+{-| `x`'s range narrowed to `found` as well. -}
+intersect : String -> Range -> Dict String Range -> Dict String Range
+intersect x found ranges =
+    let
+        tighter pick a b =
+            when { a = a, b = b } is
+                { a = Just p, b = Just q } ->
+                    Just (pick p q)
+
+                { a = Nothing } ->
+                    b
+
+                _ ->
+                    a
+
+        old =
+            Dict.get x ranges |> Maybe.withDefault { lo = Nothing, hi = Nothing }
+    in
+    if found.lo == Nothing && found.hi == Nothing then
+        ranges
+
+    else
+        Dict.set x { lo = tighter BigInt.max old.lo found.lo, hi = tighter BigInt.min old.hi found.hi } ranges
+
+
+{-| What one fact, `l >= 0` or `l == 0`, says of each of its atoms, from the
+ranges of its others. -}
+narrowBy : { l : Lin, equal : Bool } -> Dict String Range -> Dict String Range
+narrowBy fact ranges =
+    let
+        vars =
+            Lin.variables fact.l
+
+        rangeOf x =
+            Dict.get x ranges |> Maybe.withDefault { lo = Nothing, hi = Nothing }
+
+        -- the range of `c * x`
+        scaled c r =
+            if BigInt.isNegative c then
+                { lo = Maybe.map (BigInt.mul c) r.hi, hi = Maybe.map (BigInt.mul c) r.lo }
+
+            else
+                { lo = Maybe.map (BigInt.mul c) r.lo, hi = Maybe.map (BigInt.mul c) r.hi }
+
+        plus a b =
+            { lo = Maybe.map2 BigInt.add a.lo b.lo, hi = Maybe.map2 BigInt.add a.hi b.hi }
+
+        -- the range of the form without `x`
+        rest x =
+            Array.foldl
+                (\y acc ->
+                    if y == x then
+                        acc
+
+                    else
+                        plus acc (scaled (Lin.coefficient y fact.l) (rangeOf y))
+                )
+                { lo = Just fact.l.const, hi = Just fact.l.const }
+                vars
+
+        floorDiv c a =
+            BigInt.divBy c a
+
+        ceilDiv c a =
+            BigInt.divBy c (BigInt.negate a) |> Maybe.map BigInt.negate
+
+        one x acc =
+            let
+                c =
+                    Lin.coefficient x fact.l
+
+                r =
+                    rest x
+
+                -- `c * x` is at least `-r.hi`, and for an equality at most `-r.lo`
+                atLeast =
+                    Maybe.map BigInt.negate r.hi
+
+                atMost =
+                    if fact.equal then
+                        Maybe.map BigInt.negate r.lo
+
+                    else
+                        Nothing
+
+                found =
+                    if BigInt.isNegative c then
+                        { lo = Maybe.andThen (ceilDiv c) atMost, hi = Maybe.andThen (floorDiv c) atLeast }
+
+                    else
+                        { lo = Maybe.andThen (ceilDiv c) atLeast, hi = Maybe.andThen (floorDiv c) atMost }
+            in
+            intersect x found acc
+    in
+    Array.foldl one ranges vars
+
+
+{-| The bits a word needs for every value from `lo` to `hi`, its sign
+included, when that is fewer than its type's: from 0 up, the magnitude's
+bits and a sign of 0; otherwise two's complement. -}
+narrowed : Fixed -> Maybe Range -> Maybe { bits : Int, signed : Bool }
+narrowed w range =
+    when range is
+        Just { lo = Just lo0, hi = Just hi0 } ->
+            let
+                lo =
+                    BigInt.max lo0 w.lo
+
+                hi =
+                    BigInt.min hi0 w.hi
+
+                needed =
+                    if BigInt.isNegative lo then
+                        { bits = Basics.max (BigInt.bitLength hi) (BigInt.bitLength (BigInt.subBy BigInt.one (BigInt.negate lo))) + 1, signed = True }
+
+                    else
+                        { bits = Basics.max 1 (BigInt.bitLength hi), signed = False }
+
+                own =
+                    if BigInt.isNegative w.lo then
+                        w.bits
+
+                    else
+                        w.bits + 1
+
+                total =
+                    if needed.signed then
+                        needed.bits
+
+                    else
+                        needed.bits + 1
+            in
+            if BigInt.compare lo hi /= GT && total < own then
+                Just needed
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
 makeWord : String -> (taken st : St) -> { st : St, word : Array Int }
 makeWord atom st =
     when bitCall atom is
@@ -422,11 +789,15 @@ makeWord atom st =
                         w =
                             fixedOf (Width.ofAtom atom)
 
+                        shape =
+                            narrowed w (Dict.get atom st.ranges)
+                                |> Maybe.withDefault { bits = w.bits, signed = BigInt.isNegative w.lo }
+
                         signed =
-                            BigInt.isNegative w.lo
+                            shape.signed
 
                         made =
-                            onGraphWord (Aig.inputs w.bits) st
+                            onGraphWord (Aig.inputs shape.bits) st
                     in
                     { st = made.st
                     , word =

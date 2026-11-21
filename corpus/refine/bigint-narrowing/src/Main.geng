@@ -1,0 +1,93 @@
+module Main exposing (main)
+
+{-| A `BigInt` narrowed to an `Int`, its bits between two values, and an
+`if` as a record's field (`m4-refine-wrap.md` Dnene66). `BigInt.toInt` says
+its `Just` is the value and is there exactly when the value fits, so a
+narrowing through `withDefault` keeps the value's range; `toIntProven`
+takes a value known to fit. `and`, `or` and `xor` of two values keep a
+power of two the operands are below, and their signs. An `if` choosing a
+container keeps its elements' facts where it is a record's field, as it did
+as a function's result. Each is refused where it is not so.
+-}
+
+import Array
+import BigInt
+import Task exposing (Task)
+
+
+{-| Narrowed through the `Maybe`: the value's range. -}
+narrow : (x : BigInt where 0 <= x && x < 32) -> (r : Int where 0 <= r && r < 32)
+narrow x =
+    Maybe.withDefault 0 (BigInt.toInt x)
+
+
+{-| The default, 0, is outside the range promised. -}
+narrowWrongDefault : BigInt -> (r : Int where 1 <= r && r < 32)
+narrowWrongDefault x =
+    Maybe.withDefault 0 (BigInt.toInt x)
+
+
+{-| Known to fit: no `Maybe`. -}
+narrowProven : (x : BigInt where 0 <= x && x < 256) -> (r : Int where 0 <= r && r < 256)
+narrowProven x =
+    BigInt.toIntProven x
+
+
+{-| Not known to fit: refused. -}
+narrowUnknown : BigInt -> Int
+narrowUnknown x =
+    BigInt.toIntProven x
+
+
+{-| A wide value always fits once masked. -}
+narrowMasked : BigInt -> (r : Int where 0 <= r && r < 65536)
+narrowMasked x =
+    BigInt.toIntProven (BigInt.maskTo 16 x)
+
+
+xorRange : (a : BigInt where 0 <= a && a < 4294967296) -> (b : BigInt where 0 <= b && b < 4294967296) -> (r : BigInt where 0 <= r && r < 4294967296)
+xorRange a b =
+    BigInt.xor a b
+
+
+orRange : (a : BigInt where 0 <= a && a < 256) -> (b : BigInt where 0 <= b && b < 256) -> (r : BigInt where a <= r && b <= r && r < 256)
+orRange a b =
+    BigInt.or a b
+
+
+andBelow : (a : BigInt where 0 <= a) -> BigInt -> (r : BigInt where 0 <= r && r <= a)
+andBelow a b =
+    BigInt.and a b
+
+
+{-| One operand wider than the bound: refused. -}
+xorWider : (a : BigInt where 0 <= a && a < 512) -> (b : BigInt where 0 <= b && b < 256) -> (r : BigInt where r < 256)
+xorWider a b =
+    BigInt.xor a b
+
+
+{-| A negative operand: refused. -}
+orSigned : (a : BigInt where -1 <= a && a < 256) -> (b : BigInt where 0 <= b && b < 256) -> (r : BigInt where 0 <= r)
+orSigned a b =
+    BigInt.or a b
+
+
+type alias Mem =
+    { cells : Array (x : Int where 0 <= x && x < 256) where Array.length cells == 8 }
+
+
+{-| The `if` is the field. -}
+writeInRecord : Mem -> Bool -> (i : Int where 0 <= i && i < 8) -> (d : Int where 0 <= d && d < 256) -> Mem
+writeInRecord m c i d =
+    { cells = if c then Array.set i d m.cells else m.cells }
+
+
+{-| One branch writes an element outside the invariant: refused. -}
+writeWrongInRecord : Mem -> Bool -> (i : Int where 0 <= i && i < 8) -> Mem
+writeWrongInRecord m c i =
+    { cells = if c then Array.set i 256 m.cells else m.cells }
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

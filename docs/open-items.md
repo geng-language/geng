@@ -11372,6 +11372,19 @@ the way to build the first Geng-written compiler from source.
       puritty rather than narrow the rule. Left as the rule stands: a sum
       the cone reaches owes, whether or not the proof needs its value.
 
+- [ ] **The refinement checker on one very large function**
+      (`m4-refine-wrap.md` Dnene66): a generated program of about 6,300
+      lines, one step function, ran over 40 minutes without an answer, and
+      after Dnene66 ran its checking thread out of JavaScript heap at 33
+      minutes. Sampled, the time is in taking the atoms of very deep
+      formulas, a value a nested `if` merges defined over its branches'
+      conditions; Dnene66 stopped recomputing a definition's atoms for each
+      question, which cut that work to under a third, and the walk's own
+      taking of them once each is what is left. The formulas' size is the
+      question: a merged value's definition holding its branches'
+      conditions by reference, an atom of their own, rather than written
+      out. Until then such a program checks as smaller functions.
+
 ### M7 — before the public release (D439)
 
 **D439 · A milestone after every platform is built and before Geng is released

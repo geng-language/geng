@@ -1,5 +1,6 @@
 module Geng.Refine.Atom exposing
-    ( callKey
+    ( bigIntBitLemmas
+    , callKey
     , callLemmas
     , callOperands
     , callParts
@@ -26,7 +27,7 @@ reaches, and `remainderOperands` and `callOperands` are what the cone
 follows each to, as a product's are its factors (`m4-refine-t1.md` TO19).
 
 @docs remainderKey, isRemainder, remainderParts, remainderOperands, remainderLemmas
-@docs callKey, callParts, callOperands, callLemmas, powLemmas, largestWithin
+@docs callKey, callParts, callOperands, callLemmas, powLemmas, bigIntBitLemmas, largestWithin
 @docs encodeLin, decodeLin, escapeAtom, unescapeAtom
 
 -}
@@ -371,6 +372,104 @@ callLemmas atoms =
                     []
     in
     Array.mapAndFlatten bounded calls ++ Array.mapAndFlatten (\x -> Array.mapAndFlatten (pair x) calls) calls
+
+
+{-| What `BigInt`'s `and`, `or` and `xor` of two values are
+(`m4-refine-wrap.md` Dnene66), which the bit-blaster has no word for
+(§WR36), so that each was a value the checker knew nothing of. With `x` and
+`y` the operands and `v` the result:
+
+  - `and` of a value at least 0 is from 0 to that value, and of two below 0
+    is below 0;
+  - `or` of two values at least 0 is from the larger to their sum, and of
+    one below 0 is below 0;
+  - `xor` of two of one sign is at least 0, and of two values at least 0
+    at most their sum; of two of different signs it is below 0;
+  - for each power of two `p` the problem holds a constant at or one from,
+    two operands from 0 to below `p` give a result from 0 to below `p`, the
+    width a program's values are held to (`x < 2^32`).
+
+Each is a fact of two's complement over unbounded integers, which is what
+a `BigInt` is.
+-}
+bigIntBitLemmas : Array String -> Array BigInt -> Array Formula
+bigIntBitLemmas atoms constants =
+    let
+        zero =
+            Lin.fromInt 0
+
+        powers =
+            constants
+                |> Array.mapAndFlatten (\c -> [ BigInt.abs c, BigInt.add (BigInt.abs c) BigInt.one, BigInt.subBy BigInt.one (BigInt.abs c) ])
+                |> Array.keepIf (\c -> BigInt.popCount c == 1 && BigInt.compare c BigInt.one == GT)
+                |> Array.foldl
+                    (\c acc ->
+                        if Array.member c acc then
+                            acc
+
+                        else
+                            Array.pushLast c acc
+                    )
+                    []
+
+        lemmas atom =
+            when callParts atom is
+                Just parts ->
+                    when { function = unescapeAtom parts.function, args = Array.mapAndKeepJust intArgument parts.args, count = Array.length parts.args } is
+                        { function = function, args = [ x, y ], count = 2 } ->
+                            if String.startsWith "core:BigInt." function then
+                                about (String.dropFirst (String.count "core:BigInt.") function) x y (Lin.variable atom)
+
+                            else
+                                []
+
+                        _ ->
+                            []
+
+                Nothing ->
+                    []
+
+        bothNatural x y =
+            [ F.lt x zero, F.lt y zero ]
+
+        within x y v =
+            Array.map
+                (\p ->
+                    F.any
+                        (bothNatural x y
+                            ++ [ F.ge x (Lin.constant p), F.ge y (Lin.constant p), F.all [ F.ge v zero, F.lt v (Lin.constant p) ] ]
+                        )
+                )
+                powers
+
+        about name x y v =
+            when name is
+                "and" ->
+                    [ F.any [ F.lt x zero, F.all [ F.ge v zero, F.le v x ] ]
+                    , F.any [ F.lt y zero, F.all [ F.ge v zero, F.le v y ] ]
+                    , F.any [ F.ge x zero, F.ge y zero, F.lt v zero ]
+                    ]
+                        ++ within x y v
+
+                "or" ->
+                    [ F.any (bothNatural x y ++ [ F.all [ F.ge v x, F.ge v y, F.le v (Lin.add x y) ] ])
+                    , F.any [ F.ge x zero, F.lt v zero ]
+                    , F.any [ F.ge y zero, F.lt v zero ]
+                    ]
+                        ++ within x y v
+
+                "xor" ->
+                    [ F.any (bothNatural x y ++ [ F.all [ F.ge v zero, F.le v (Lin.add x y) ] ])
+                    , F.any [ F.ge x zero, F.ge y zero, F.ge v zero ]
+                    , F.any [ F.lt x zero, F.ge y zero, F.lt v zero ]
+                    , F.any [ F.ge x zero, F.lt y zero, F.lt v zero ]
+                    ]
+                        ++ within x y v
+
+                _ ->
+                    []
+    in
+    Array.mapAndFlatten lemmas atoms
 
 
 {-| What `b ^ e` is, `Basics`' `pow` of a literal base `b` of at least 2 and

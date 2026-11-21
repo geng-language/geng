@@ -126,7 +126,13 @@ firstOf : (a : Array x where Array.length a > 0) -> x
   `fitsUnsigned`, and the bits `and`, `or`, `xor`, `complement`,
   `shiftLeftBy`, `shiftRightBy`, `maskTo` and `toSigned`:
   `BigInt.fitsUnsigned 64 x`, `r == BigInt.fromInt n` ([`m4-refine-wrap.md`]
-  §WR43, §WR52, below);
+  §WR43, §WR52, below). A test is a condition, so `Maybe.isJust r ==
+  BigInt.fitsSigned 32 x` compares two. `BigInt.toInt` says its `Just` is
+  the value and is there exactly when the value fits in an `Int`, so
+  `Maybe.withDefault 0 (BigInt.toInt x)` of an `x` from 0 to 31 is from 0 to
+  31; `BigInt.toIntProven` takes a value known to fit and has no `Maybe`.
+  `and`, `or` and `xor` between two values keep their operands' signs and a
+  power of two they are both below, `x < 2^32` (Dnene66);
 - `Array.member`, `Set.member` and `Dict.member` of two names or fields, a
   value and its container: `(x : a where Array.member x items)`, that the
   value was read out of the container ([`m4-refine-wrap.md`] §WR47, below);
