@@ -8775,6 +8775,16 @@ every milestone piece starts (a survey that is meant to find things):
         into plain values: `Array.getProven`, the first element of an array
         known not to be empty, a `Dict` lookup of a key known to be present
         (a membership fact, which needs sets in the solver).
+- [ ] **A pinned bootstrap compiler for the self-hosted compiler**
+      (`m4-refine-wrap.md` Dnene64). The front end's first build is now
+      unchecked and its second checked and reproducing itself, which got
+      past an old `app` that could not read a newer Core. A compiler written
+      in Geng alone keeps that, and still needs its first stage to compile
+      the new sources: to decide, a bootstrap release the compiler's and
+      `core`'s sources are held to by a gate, moved past a feature before
+      the compiler uses it.
+      *Dnene64, 2026-11-21: Gilbert asked whether the self-hosted compiler
+      has the problem; the Haskell-binary half of it goes, the rest is this.*
 - [ ] **How long the Haskell compiler is kept, and when the self-hosted,
       Geng-based compiler takes over.** The Haskell compiler is useful as a
       point of comparison with Gren; M4 already gates the self-hosted

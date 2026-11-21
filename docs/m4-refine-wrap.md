@@ -5039,6 +5039,52 @@ one operand written as a remainder's; and a call the checker cannot read by
 a constant is the atom the same call is in code, which the bit-blaster
 reads.
 
+## Dnene64 · The front end's first build is unchecked; its second checks it and must match
+
+**What happened (2026-11-21, nene).** After 74 commits of geng-lang and 33
+of the fork were pulled, `devbox run build` built the binary and failed in
+`build_front_end.sh`: "CANNOT CHECK OWNERSHIP … I cannot read
+core.Array.corepb: byte 37576: UnknownField { number = 6, wireType = 0 }".
+The front end is built by the previous `app` driving the new `geng`. The
+new binary writes Core in its format, which had grown a field since
+(Named's field 6, an element's refinement, §WR30, which `core`'s `Array`
+now uses), and the old `app`'s ownership checker reads that Core with the
+decoder it was built with, which refuses a field it does not know. nene's
+`app` was from 2026-11-18; gmktec7's, rebuilt as each change landed, had
+never fallen behind one. §WR14's new primitive was the same failure.
+
+It was got past by copying gmktec7's `app`, built at the same fork commit
+(`cce34a5c`): the bundle is JavaScript and the same on every machine, and
+the build from it gave a bundle byte for byte its (SHA-256 `e40ded97…`).
+
+**The decision.** The first of `build_front_end.sh`'s two builds sets
+`GENG_BOOTSTRAP`, and the binary takes a build with it as checked
+(`Generate.refinementCut`): nothing is staged, so the old `app` reads no
+Core. The flag is the binary's because the binary is the new one in that
+build; the old `app` could not learn a flag of its own. The second build is
+the new bundle's of itself, with its own ownership and refinement checkers,
+and must give the same bundle byte for byte before it replaces `app`, as it
+already had to (§G49.2), so no bundle replaces `app` that has not passed
+its own checks.
+
+**Measured.** With `app` from 2026-11-14, older than every wire change of
+the week (the gates mirror's on gmktec7, SHA-256 `7f75caad…`): built without
+the flag, the failure above, byte for byte; through `build_front_end.sh`,
+success, and `app` is `e40ded97…`, the bundle gmktec7 built.
+
+**When the compiler is Geng's alone.** This failure goes with the Haskell
+binary: a self-hosted compiler's first stage is the old compiler writing and
+reading its own format, and the second the new one, with caches kept apart
+by the compiler's key. What stays is the bootstrap every self-hosting
+compiler has: the first stage must compile the new sources, which fails
+when they (or `core`, which it compiles too) use what the old compiler does
+not have, or pass only a newer checker than its. The answer carried over
+from here: the first stage is built unchecked, the second with every check
+and must reproduce itself; and a pinned bootstrap compiler, a release, the
+sources of the compiler and `core` held to what it compiles by a gate, as
+Go's bootstrap toolchain and Rust's stage0 do. In the register
+(`open-items.md`, with the self-hosted compiler's item).
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
@@ -5114,3 +5160,7 @@ reads.
 - **Dgmk38** — a cone is grown from an index of its facts, shared by a
   conjunction's conjuncts, and a branch's definitions are found by key
   (§WR49).
+- **Dnene64** — the front end's first build, the previous `app`'s, is
+  unchecked (`GENG_BOOTSTRAP`); the second, the new bundle's of itself,
+  checks it and must match byte for byte; a self-hosted compiler keeps the
+  rule and adds a pinned bootstrap compiler.
