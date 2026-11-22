@@ -5,7 +5,7 @@ module Case
 
 -- aliases
   Case.Acc = { k : Basics.Int, out : Array.Transient.Transient Basics.UInt8 }
-  Case.Back = { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } }
+  Case.Back = { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) }
   Case.Page = { n : Basics.Int, text : Bytes.Owned.Owned }
 
 -- files
@@ -30,27 +30,27 @@ module Case
   show
   results
 
-signature push at 68:1 : ({ n : Basics.Int, text : Bytes.Owned.Owned }, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
-  arg 0 taken p : { n : Basics.Int, text : Bytes.Owned.Owned }
-  arg 1 taken b : { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } }
+signature push at 68:1 : ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) })
+  arg 0 taken p : { n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page
+  arg 1 taken b : { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back
 
-signature fill at 77:1 : (Basics.Int, Basics.Int, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
-  arg 2 taken b : { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } }
+signature fill at 77:1 : (Basics.Int, Basics.Int, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) })
+  arg 2 taken b : { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back
 
-signature trim at 88:1 : (Basics.Int, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
-  arg 1 taken b : { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } }
+signature trim at 88:1 : (Basics.Int, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) })
+  arg 1 taken b : { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back
 
-signature gather at 111:1 : (Basics.Int, Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned }, { k : Basics.Int, out : Array.Transient.Transient Basics.UInt8 } -> { k : Basics.Int, out : Array.Transient.Transient Basics.UInt8 })
-  arg 2 taken acc : { k : Basics.Int, out : Array.Transient.Transient Basics.UInt8 }
+signature gather at 111:1 : (Basics.Int, Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page), { k : Basics.Int, out : Array.Transient.Transient Basics.UInt8 } as Case.Acc -> { k : Basics.Int, out : Array.Transient.Transient Basics.UInt8 })
+  arg 2 taken acc : { k : Basics.Int, out : Array.Transient.Transient Basics.UInt8 } as Case.Acc
 
-signature compact at 128:1 : ({ bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
-  arg 0 taken b : { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } }
+signature compact at 128:1 : ({ bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) })
+  arg 0 taken b : { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back
 
-signature after at 138:1 : (Basics.Int, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
-  arg 1 taken b : { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } }
+signature after at 138:1 : (Basics.Int, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) })
+  arg 1 taken b : { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back
 
 
-after : (Basics.Int, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
+after : (Basics.Int, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) })
 after =
   \n, b ->
     case
@@ -100,7 +100,7 @@ bytesFrom =
               256i32
               seed
 
-compact : ({ bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
+compact : ({ bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) })
 compact =
   \b ->
     let
@@ -123,7 +123,7 @@ compact =
                 access .pages
                   b
 
-copyOf : ({ n : Basics.Int, text : Bytes.Owned.Owned } -> { n : Basics.Int, text : Bytes.Owned.Owned })
+copyOf : ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page -> { n : Basics.Int, text : Bytes.Owned.Owned })
 copyOf =
   \p ->
     let
@@ -157,7 +157,7 @@ copyOf =
           .text =
             $ftext
 
-emptyBack : (Basics.Int -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
+emptyBack : (Basics.Int -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) })
 emptyBack =
   \k ->
     record
@@ -190,7 +190,7 @@ emptyPage =
                 0i32
 
 
-gather : (Basics.Int, Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned }, { k : Basics.Int, out : Array.Transient.Transient Basics.UInt8 } -> { k : Basics.Int, out : Array.Transient.Transient Basics.UInt8 })
+gather : (Basics.Int, Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page), { k : Basics.Int, out : Array.Transient.Transient Basics.UInt8 } as Case.Acc -> { k : Basics.Int, out : Array.Transient.Transient Basics.UInt8 })
 gather =
   \i, pages, acc ->
     case
@@ -256,7 +256,7 @@ page =
           .text =
             $ftext
 
-push : ({ n : Basics.Int, text : Bytes.Owned.Owned }, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
+push : ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) })
 push =
   \p, b ->
     let
@@ -299,7 +299,7 @@ push =
               .pages =
                 $fpages
 
-fill : (Basics.Int, Basics.Int, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
+fill : (Basics.Int, Basics.Int, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) })
 fill =
   \i, k, b ->
     case
@@ -368,7 +368,7 @@ total =
       0i32
       o
 
-backFrom : (Basics.Int, Basics.Int, Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } -> Basics.Int)
+backFrom : (Basics.Int, Basics.Int, Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) -> Basics.Int)
 backFrom =
   \i, acc, pages ->
     case
@@ -400,7 +400,7 @@ backFrom =
         acc
 
 
-backTotal : ({ bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> Basics.Int)
+backTotal : ({ bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back -> Basics.Int)
 backTotal =
   \b ->
     app
@@ -410,7 +410,7 @@ backTotal =
       access .pages
         b
 
-show : ({ bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> String.String)
+show : ({ bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back -> String.String)
 show =
   \b ->
     app
@@ -457,7 +457,7 @@ show =
                         Case.backTotal
                         b
 
-trim : (Basics.Int, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
+trim : (Basics.Int, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) })
 trim =
   \limit, b ->
     case

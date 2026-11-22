@@ -14,7 +14,7 @@ module Case
   afterRemove
 
 data Case.Msg
-  | 0 Case.Got { request : { body : Bytes.Bytes, headers : Dict.Dict String.String String.String, method : HttpServer.Method, url : { fragment : Maybe.Maybe String.String, host : String.String, path : String.String, port_ : Maybe.Maybe Basics.Int, protocol : Url.Protocol, query : Maybe.Maybe String.String } }, response : Internal.Response.Response }
+  | 0 Case.Got { request : { body : Bytes.Bytes, headers : Dict.Dict String.String String.String, method : HttpServer.Method, url : { fragment : Maybe.Maybe String.String, host : String.String, path : String.String, port_ : Maybe.Maybe Basics.Int, protocol : Url.Protocol, query : Maybe.Maybe String.String } as Url.Url } as HttpServer.Request, response : Internal.Response.Response }
 
 
 extern finish : (Extern.Handle -> Task.Internal.Task x (Array.Array String.String))
@@ -94,7 +94,7 @@ afterRemove =
                       " "
                       client
 
-describe : ({ body : Bytes.Bytes, headers : Dict.Dict String.String String.String, method : HttpServer.Method, url : { fragment : Maybe.Maybe String.String, host : String.String, path : String.String, port_ : Maybe.Maybe Basics.Int, protocol : Url.Protocol, query : Maybe.Maybe String.String } } -> String.String)
+describe : ({ body : Bytes.Bytes, headers : Dict.Dict String.String String.String, method : HttpServer.Method, url : { fragment : Maybe.Maybe String.String, host : String.String, path : String.String, port_ : Maybe.Maybe Basics.Int, protocol : Url.Protocol, query : Maybe.Maybe String.String } as Url.Url } as HttpServer.Request -> String.String)
 describe =
   \request ->
     app

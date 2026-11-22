@@ -2721,3 +2721,77 @@ of 143; `Screen`, `Back`, `Keys`, `Geo`, `Header`, `Frame`, `Huffman`,
    commit, every gate unmoved but `core-golden`); then the checker's
    rules, with puritty's checks list as the measurement TO30.4 could not
    make.
+
+### Dnene67 · A refined record alias is a nominal type
+
+Gilbert, 2026-11-22, on TO30.6: "I accept your leanings. Yes, let's do
+this."
+
+1. TO30.1's four rules: an invariant is assumed of a value whose type names
+   its alias; an update of a named record is the record's alias and is
+   asked there; a value whose type does not name the alias is asked where
+   it enters a place that does; a record that names no alias is a record.
+   This supersedes Dnene22's matching by shape and its two refusals, and
+   Dnene23's scoping and boundary.
+2. A lambda's parameter is named by inference (TO30.3), since a Gren
+   lambda takes no annotation.
+3. The order of work: Core carries the alias name with nothing reading it,
+   then the checker's rules, measured against puritty's checks list.
+
+## TO31 · Dnene67, step 1: Core carries the alias's name (plan, 2026-11-22)
+
+**Where the name lives.** Core's types are hash-consed and compared by id
+(`Core.AST.Type`), and the passes key on them: `Specialize`, `Mono` and
+`FoldSpec` name a copy by its types. A name in the type would make a named
+and an unnamed record two types to every pass, and copies would split. So
+the name is carried only as far as the checker reads:
+
+- `TRecord_` gains the alias it was written as, a closed record's only.
+  `TRecord fields row` matches any record and builds an unnamed one, so no
+  reader changes; `recordAlias` reads the name, and lowering alone builds a
+  named record (`namedRecord`).
+- Lowering names a record where the type checker's type for it is the
+  alias: from an annotation, a node's or binder's inferred type, an alias's
+  body, a field typed with an alias.
+- The checker's stage, and the cache's `.grenc`, carry the names; the wire
+  writes them as `TRecord.alias`, field 3, absent for none.
+- `Core.Erase.aliases` maps every type in a module to its unnamed one, and
+  `Generate` runs it before `Pass.run` and before any backend reads Core.
+  The passes and the backends see the Core they see today.
+
+**What holds it.** `core-golden`'s `passed/` and `mono/` goldens, the
+`run` gate's output and every other gate are unmoved; the `accept/` and
+`link/` goldens and the checker's stage move where a type names an alias,
+and the `wire` gate's second codec reads field 3.
+
+### TO31.1 · Built (2026-11-22)
+
+| where | what |
+|---|---|
+| fork, `Core/AST.hs` | `TRecord_` holds the alias; `TRecord` matches any record and builds an unnamed one; `namedRecord`, `recordAlias`; an interned type knows whether a named record is in it (`typeHasAlias`) |
+| fork, `Core/Lower/Type.hs`, `Type/Type.hs` | an alias whose body is a closed record lowers to that record named; an alias of an alias takes the inner one's name; node types are named the same way |
+| fork, `Core/Erase.hs` | `eraseType`, each type once a run by its id, and `aliases` over a whole module |
+| fork, `Generate.hs` | `passed` erases before `Pass.runAccounted`; `owing` compares an invariant's shape with a record write's erased type |
+| fork, `Core/Wire`, `schema` | `TRecord.alias`, field 3, a qualified name; a named record's type-table key is an unnamed one's and then `1, alias` |
+| fork, `Core/Pretty.hs` | a named record prints `{ … } as Main.Keys` |
+| `core-wire`, `harness/wire.py` | the field, read and written, and the key |
+| `c-backend`, `own` | the record types they build say `alias = Nothing`; `refine` only matches records, and is unchanged |
+
+**What the gates found on the way.** `owing` compared a record write's type
+with an invariant alias's body by identity: once the write was named and the
+body was not, `wide-record`, `invariant-loops` and `alias-elements-alone`
+were not walked at all, and their goals left the report (the oracle failed
+on two of them). It compares erased types now. And `scaling`'s
+`source/records`, updates of a 250-field record, allocated 10.8 times per
+doubling in the passes, against a bound of 6: every update node's named
+record was erased afresh. `eraseType` keeps what it erased by id, and the
+series is in bounds.
+
+**What moved.** The 35 `core-golden` `accept/` goldens and the dependency
+Core's hashes, where a type names a record alias, each by `as <Alias>`; no
+`passed/` or `mono/` golden, which is the Core every pass and backend reads.
+puritty's checks report is the same 4,507 lines, built with the final
+compiler. The wire's 345 modules are 10,009 bytes (0.27%) larger
+(`harness/wire/SIZES.txt`): 8,499 of them under a type, since a named
+record is a type-table entry of its own (`FieldType` 5,706, `TRecord`
+913), and 1,510 elsewhere.

@@ -24,7 +24,7 @@ module Case
   long
   results
 
-accepted : (Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a -> String.String)
+accepted : (Result.Result ({ offset : Basics.Int, rule : Protobuf.Rule.Rule } as Protobuf.Decode.Error) a -> String.String)
 accepted =
   \result ->
     case
@@ -122,7 +122,7 @@ canonical =
           Case.fromInts
           ints
 
-decode : (Array.Array Basics.Int -> Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } Edges.Every)
+decode : (Array.Array Basics.Int -> Result.Result ({ offset : Basics.Int, rule : Protobuf.Rule.Rule } as Protobuf.Decode.Error) Edges.Every)
 decode =
   \ints ->
     app
@@ -177,7 +177,7 @@ decodesTo =
           Case.decode
           ints
 
-field : ((Edges.Every -> a), Array.Array Basics.Int -> Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a)
+field : ((Edges.Every -> a), Array.Array Basics.Int -> Result.Result ({ offset : Basics.Int, rule : Protobuf.Rule.Rule } as Protobuf.Decode.Error) a)
 field =
   \get, ints ->
     app
@@ -187,7 +187,7 @@ field =
         Case.decode
         ints
 
-holds : forall a. (Basics.Eq a) => (a, Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a -> Basics.Bool)
+holds : forall a. (Basics.Eq a) => (a, Result.Result ({ offset : Basics.Int, rule : Protobuf.Rule.Rule } as Protobuf.Decode.Error) a -> Basics.Bool)
 holds =
   \wit $w0 ->
     \expected, result ->
@@ -245,7 +245,7 @@ nested =
         1i32
         depth
 
-read : (Protobuf.Decode.Decoder a, Array.Array Basics.Int -> Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a)
+read : (Protobuf.Decode.Decoder a, Array.Array Basics.Int -> Result.Result ({ offset : Basics.Int, rule : Protobuf.Rule.Rule } as Protobuf.Decode.Error) a)
 read =
   \decoder, ints ->
     app

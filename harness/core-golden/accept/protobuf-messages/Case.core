@@ -21,7 +21,7 @@ module Case
   unknowns
   results
 
-accepted : (Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a -> String.String)
+accepted : (Result.Result ({ offset : Basics.Int, rule : Protobuf.Rule.Rule } as Protobuf.Decode.Error) a -> String.String)
 accepted =
   \result ->
     case
@@ -107,7 +107,7 @@ canonical =
           Case.fromInts
           ints
 
-decode : (Array.Array Basics.Int -> Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } Demo.Shape)
+decode : (Array.Array Basics.Int -> Result.Result ({ offset : Basics.Int, rule : Protobuf.Rule.Rule } as Protobuf.Decode.Error) Demo.Shape)
 decode =
   \ints ->
     app
@@ -117,7 +117,7 @@ decode =
         Case.fromInts
         ints
 
-field : ((Demo.Shape -> a), Array.Array Basics.Int -> Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a)
+field : ((Demo.Shape -> a), Array.Array Basics.Int -> Result.Result ({ offset : Basics.Int, rule : Protobuf.Rule.Rule } as Protobuf.Decode.Error) a)
 field =
   \get, ints ->
     app
@@ -127,7 +127,7 @@ field =
         Case.decode
         ints
 
-holds : forall a. (Basics.Eq a) => (a, Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a -> Basics.Bool)
+holds : forall a. (Basics.Eq a) => (a, Result.Result ({ offset : Basics.Int, rule : Protobuf.Rule.Rule } as Protobuf.Decode.Error) a -> Basics.Bool)
 holds =
   \wit $w0 ->
     \expected, result ->

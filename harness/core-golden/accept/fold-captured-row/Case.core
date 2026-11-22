@@ -4,7 +4,7 @@ module Case
   Case.results
 
 -- aliases
-  Case.Fact = { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } }
+  Case.Fact = { formula : Case.Formula, origin : String.String, parts : Array.Array ({ atoms : Dict.Dict String.String {  }, formula : Case.Formula } as Case.Part) }
   Case.Part = { atoms : Dict.Dict String.String {  }, formula : Case.Formula }
   Case.Sum = { exact : Maybe.Maybe (Array.Array String.String), index : Basics.Int, kind : String.String }
 
@@ -206,7 +206,7 @@ atomSet =
         Case.atomsOf
         f
 
-factOf : (Case.Formula, String.String -> { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } })
+factOf : (Case.Formula, String.String -> { formula : Case.Formula, origin : String.String, parts : Array.Array ({ atoms : Dict.Dict String.String {  }, formula : Case.Formula } as Case.Part) })
 factOf =
   \f, origin ->
     let
@@ -314,7 +314,7 @@ isTag =
       "tag "
       a
 
-gatherWith : (Basics.Bool, Array.Array { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } }, { s | defined : Dict.Dict String.String { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } }, sums : Dict.Dict String.String { exact : Maybe.Maybe (Array.Array String.String), index : Basics.Int, kind : String.String } }, Case.Formula -> { atoms : Array.Array String.String, facts : Array.Array { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } }, hypotheses : Array.Array Case.Formula, sums : Array.Array String.String })
+gatherWith : (Basics.Bool, Array.Array ({ formula : Case.Formula, origin : String.String, parts : Array.Array ({ atoms : Dict.Dict String.String {  }, formula : Case.Formula } as Case.Part) } as Case.Fact), { s | defined : Dict.Dict String.String ({ formula : Case.Formula, origin : String.String, parts : Array.Array ({ atoms : Dict.Dict String.String {  }, formula : Case.Formula } as Case.Part) } as Case.Fact), sums : Dict.Dict String.String ({ exact : Maybe.Maybe (Array.Array String.String), index : Basics.Int, kind : String.String } as Case.Sum) }, Case.Formula -> { atoms : Array.Array String.String, facts : Array.Array ({ formula : Case.Formula, origin : String.String, parts : Array.Array ({ atoms : Dict.Dict String.String {  }, formula : Case.Formula } as Case.Part) } as Case.Fact), hypotheses : Array.Array Case.Formula, sums : Array.Array String.String })
 gatherWith =
   \followBack, facts, $2, goal ->
     case

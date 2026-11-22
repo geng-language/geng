@@ -24,11 +24,11 @@ module Case
   ownedFrom
   results
 
-signature pagesFrom at 72:1 : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } -> Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned })
-  arg 3 taken b : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned }
+signature pagesFrom at 72:1 : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) -> Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page))
+  arg 3 taken b : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page)
 
-signature writeOver at 98:1 : (Basics.Int, Basics.Int, Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } -> Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned })
-  arg 2 taken b : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned }
+signature writeOver at 98:1 : (Basics.Int, Basics.Int, Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) -> Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page))
+  arg 2 taken b : Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page)
 
 
 bytesFrom : (Basics.Int, Basics.Int -> Bytes.Owned.Owned)
@@ -70,7 +70,7 @@ pageOf =
           40000i32
           seed
 
-pagesFrom : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } -> Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned })
+pagesFrom : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) -> Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page))
 pagesFrom =
   \i, k, seed, b ->
     case
@@ -103,7 +103,7 @@ pagesFrom =
             b
 
 
-pages : (Basics.Int, Basics.Int -> Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned })
+pages : (Basics.Int, Basics.Int -> Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page))
 pages =
   \k, seed ->
     app
@@ -212,7 +212,7 @@ ownedTotals =
       ""
       b
 
-pageTotal : ({ n : Basics.Int, text : Bytes.Owned.Owned } -> Basics.Int)
+pageTotal : ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page -> Basics.Int)
 pageTotal =
   \p ->
     app
@@ -224,7 +224,7 @@ pageTotal =
         access .text
           p
 
-totalsFrom : (Basics.Int, String.String, Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } -> String.String)
+totalsFrom : (Basics.Int, String.String, Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) -> String.String)
 totalsFrom =
   \i, acc, b ->
     case
@@ -256,7 +256,7 @@ totalsFrom =
         acc
 
 
-pagesTotal : (Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } -> String.String)
+pagesTotal : (Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) -> String.String)
 pagesTotal =
   \b ->
     app
@@ -265,7 +265,7 @@ pagesTotal =
       ""
       b
 
-writeOver : (Basics.Int, Basics.Int, Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } -> Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned })
+writeOver : (Basics.Int, Basics.Int, Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page) -> Array.Transient.Transient ({ n : Basics.Int, text : Bytes.Owned.Owned } as Case.Page))
 writeOver =
   \i, k, b ->
     case

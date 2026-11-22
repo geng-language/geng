@@ -378,7 +378,7 @@ intType =
 
 unitType : Core.Type
 unitType =
-    Core.TRecord { fields = [], row = Nothing }
+    Core.TRecord { fields = [], row = Nothing, alias = Nothing }
 
 
 isUnit : Core.Type -> Bool
@@ -626,7 +626,7 @@ lookInside t namer cross synth span type_ =
                                 args =
                                     if k.flat then
                                         [ expr (Core.ERecord { fields = Array.map (\p -> { field = p.name, value = valueOf p }) fields })
-                                            (Core.TRecord { fields = Array.map (\p -> { field = p.name, type_ = p.type_ }) fields, row = Nothing })
+                                            (Core.TRecord { fields = Array.map (\p -> { field = p.name, type_ = p.type_ }) fields, row = Nothing, alias = Nothing })
                                         ]
 
                                     else
@@ -1343,7 +1343,7 @@ taskExtras : Tables -> String -> Array Core.Type -> Core.Type -> { suffix : Stri
 taskExtras t name args result =
     let
         arg i =
-            Maybe.withDefault (Core.TRecord { fields = [], row = Nothing }) (Array.get i args)
+            Maybe.withDefault (Core.TRecord { fields = [], row = Nothing, alias = Nothing }) (Array.get i args)
 
         valueOf type_ =
             taskPart 1 type_ |> shapeOf t

@@ -74,7 +74,7 @@ digits : String.String
 digits =
   "0123456789abcdef"
 
-f32 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.Float), encoder : (Bytes.Endianness, Basics.Float -> Bytes.Encode.Encoder), name : String.String, show : (Basics.Float -> String.String), size : Basics.Int }
+f32 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.Float), encoder : (Bytes.Endianness, Basics.Float -> Bytes.Encode.Encoder), name : String.String, show : (Basics.Float -> String.String), size : Basics.Int } as Case.Width
 f32 =
   record
     .decoder =
@@ -88,7 +88,7 @@ f32 =
     .size =
       4i32
 
-f64 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.Float), encoder : (Bytes.Endianness, Basics.Float -> Bytes.Encode.Encoder), name : String.String, show : (Basics.Float -> String.String), size : Basics.Int }
+f64 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.Float), encoder : (Bytes.Endianness, Basics.Float -> Bytes.Encode.Encoder), name : String.String, show : (Basics.Float -> String.String), size : Basics.Int } as Case.Width
 f64 =
   record
     .decoder =
@@ -285,7 +285,7 @@ hexStep =
             Bytes.Decode.unsignedInt8
 
 
-i16 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.Int16), encoder : (Bytes.Endianness, Basics.Int16 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.Int16 -> String.String), size : Basics.Int }
+i16 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.Int16), encoder : (Bytes.Endianness, Basics.Int16 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.Int16 -> String.String), size : Basics.Int } as Case.Width
 i16 =
   record
     .decoder =
@@ -304,7 +304,7 @@ i16 =
     .size =
       2i32
 
-i32 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.Int), encoder : (Bytes.Endianness, Basics.Int -> Bytes.Encode.Encoder), name : String.String, show : (Basics.Int -> String.String), size : Basics.Int }
+i32 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.Int), encoder : (Bytes.Endianness, Basics.Int -> Bytes.Encode.Encoder), name : String.String, show : (Basics.Int -> String.String), size : Basics.Int } as Case.Width
 i32 =
   record
     .decoder =
@@ -318,7 +318,7 @@ i32 =
     .size =
       4i32
 
-i8 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.Int8), encoder : (Bytes.Endianness, Basics.Int8 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.Int8 -> String.String), size : Basics.Int }
+i8 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.Int8), encoder : (Bytes.Endianness, Basics.Int8 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.Int8 -> String.String), size : Basics.Int } as Case.Width
 i8 =
   let
     $fdecoder =
@@ -374,7 +374,7 @@ row =
         " = "
         value
 
-short : ({ decoder : (Bytes.Endianness -> Bytes.Decode.Decoder a), encoder : (Bytes.Endianness, a -> Bytes.Encode.Encoder), name : String.String, show : (a -> String.String), size : Basics.Int } -> Array.Array String.String)
+short : ({ decoder : (Bytes.Endianness -> Bytes.Decode.Decoder a), encoder : (Bytes.Endianness, a -> Bytes.Encode.Encoder), name : String.String, show : (a -> String.String), size : Basics.Int } as Case.Width -> Array.Array String.String)
 short =
   \width ->
     let
@@ -471,7 +471,7 @@ toHex =
         String.join
         " "
 
-readAndWrite : ({ decoder : (Bytes.Endianness -> Bytes.Decode.Decoder a), encoder : (Bytes.Endianness, a -> Bytes.Encode.Encoder), name : String.String, show : (a -> String.String), size : Basics.Int }, Bytes.Endianness, String.String -> String.String)
+readAndWrite : ({ decoder : (Bytes.Endianness -> Bytes.Decode.Decoder a), encoder : (Bytes.Endianness, a -> Bytes.Encode.Encoder), name : String.String, show : (a -> String.String), size : Basics.Int } as Case.Width, Bytes.Endianness, String.String -> String.String)
 readAndWrite =
   \width, e, input ->
     let
@@ -541,7 +541,7 @@ readAndWrite =
                 err
 
 
-both : ({ decoder : (Bytes.Endianness -> Bytes.Decode.Decoder a), encoder : (Bytes.Endianness, a -> Bytes.Encode.Encoder), name : String.String, show : (a -> String.String), size : Basics.Int }, Array.Array String.String -> Array.Array String.String)
+both : ({ decoder : (Bytes.Endianness -> Bytes.Decode.Decoder a), encoder : (Bytes.Endianness, a -> Bytes.Encode.Encoder), name : String.String, show : (a -> String.String), size : Basics.Int } as Case.Width, Array.Array String.String -> Array.Array String.String)
 both =
   \width, inputs ->
     app
@@ -562,7 +562,7 @@ both =
               input
         inputs
 
-u16 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.UInt16), encoder : (Bytes.Endianness, Basics.UInt16 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.UInt16 -> String.String), size : Basics.Int }
+u16 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.UInt16), encoder : (Bytes.Endianness, Basics.UInt16 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.UInt16 -> String.String), size : Basics.Int } as Case.Width
 u16 =
   record
     .decoder =
@@ -581,7 +581,7 @@ u16 =
     .size =
       2i32
 
-u32 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.UInt32), encoder : (Bytes.Endianness, Basics.UInt32 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.UInt32 -> String.String), size : Basics.Int }
+u32 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.UInt32), encoder : (Bytes.Endianness, Basics.UInt32 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.UInt32 -> String.String), size : Basics.Int } as Case.Width
 u32 =
   record
     .decoder =
@@ -595,7 +595,7 @@ u32 =
     .size =
       4i32
 
-u8 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.UInt8), encoder : (Bytes.Endianness, Basics.UInt8 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.UInt8 -> String.String), size : Basics.Int }
+u8 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.UInt8), encoder : (Bytes.Endianness, Basics.UInt8 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.UInt8 -> String.String), size : Basics.Int } as Case.Width
 u8 =
   let
     $fdecoder =

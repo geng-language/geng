@@ -1073,6 +1073,7 @@ type TRecord
     = TRecord
         { fields : Array.Array FieldType
         , row : Maybe.Maybe Basics.UInt32
+        , alias : Maybe.Maybe Basics.UInt32
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -1082,6 +1083,7 @@ defaultTRecord =
     TRecord
         { fields = []
         , row = Maybe.Nothing
+        , alias = Maybe.Nothing
         , unknown_fields = []
         }
 
@@ -1099,6 +1101,9 @@ decodeTRecord =
                     2 ->
                         Maybe.Just (Protobuf.Decode.optional Protobuf.Decode.uint32 (\v (TRecord m) -> TRecord { m | row = Maybe.Just v }))
 
+                    3 ->
+                        Maybe.Just (Protobuf.Decode.optional Protobuf.Decode.uint32 (\v (TRecord m) -> TRecord { m | alias = Maybe.Just v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (TRecord m) -> TRecord { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -1111,6 +1116,7 @@ encodeTRecord =
         (\(TRecord m) ->
             [ Protobuf.Encode.repeated encodeFieldType 1 m.fields
             , Protobuf.Encode.optional Protobuf.Encode.uint32 2 m.row
+            , Protobuf.Encode.optional Protobuf.Encode.uint32 3 m.alias
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

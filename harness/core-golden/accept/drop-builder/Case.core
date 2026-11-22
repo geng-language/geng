@@ -20,8 +20,8 @@ module Case
   loop
   results
 
-signature wider at 50:1 : ({ cells : Array.Transient.Transient Basics.Int, width : Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, width : Basics.Int })
-  arg 0 taken g : { cells : Array.Transient.Transient Basics.Int, width : Basics.Int }
+signature wider at 50:1 : ({ cells : Array.Transient.Transient Basics.Int, width : Basics.Int } as Case.Grid -> { cells : Array.Transient.Transient Basics.Int, width : Basics.Int })
+  arg 0 taken g : { cells : Array.Transient.Transient Basics.Int, width : Basics.Int } as Case.Grid
 
 
 grid : (Basics.Int, Basics.Int -> { cells : Array.Transient.Transient Basics.Int, width : Basics.Int })
@@ -48,7 +48,7 @@ grid =
       .width =
         width
 
-rowAt : (Basics.Int, { n : Basics.Int, rows : Array.Transient.Transient (Array.Transient.Transient Basics.Int) } -> Array.Transient.Transient Basics.Int)
+rowAt : (Basics.Int, { n : Basics.Int, rows : Array.Transient.Transient (Array.Transient.Transient Basics.Int) } as Case.Rows -> Array.Transient.Transient Basics.Int)
 rowAt =
   \y, r ->
     case
@@ -112,7 +112,7 @@ sum =
           b
         b
 
-total : ({ cells : Array.Transient.Transient Basics.Int, width : Basics.Int } -> Basics.Int)
+total : ({ cells : Array.Transient.Transient Basics.Int, width : Basics.Int } as Case.Grid -> Basics.Int)
 total =
   \g ->
     app
@@ -159,7 +159,7 @@ loop =
                 t
 
 
-wider : ({ cells : Array.Transient.Transient Basics.Int, width : Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, width : Basics.Int })
+wider : ({ cells : Array.Transient.Transient Basics.Int, width : Basics.Int } as Case.Grid -> { cells : Array.Transient.Transient Basics.Int, width : Basics.Int })
 wider =
   \g ->
     update

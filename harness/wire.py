@@ -592,6 +592,10 @@ def check_type_table(types: list[dict], schema: Schema, base: int) -> None:
             )
         if member == "record":
             row = [1, val["row"]] if "row" in val else [0]
+            # a named record's alias (m4-refine-t1.md TO31), after what an
+            # unnamed one has
+            if "alias" in val:
+                row = row + [1, val["alias"]]
             fields = [[f.get("field", 0), f.get("type", 0)] for f in val.get("fields", [])]
             return [tag] + counted(fields) + row
         return (

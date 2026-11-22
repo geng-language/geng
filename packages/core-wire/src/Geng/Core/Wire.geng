@@ -943,8 +943,9 @@ typeMember ctx member =
                 r.fields
                 |> Result.andThen
                     (\fields ->
-                        optional "record.row" stringAt ctx r.row
-                            |> Result.map (\row -> Core.TRecord { fields = fields, row = row })
+                        Result.map2 (\row named -> Core.TRecord { fields = fields, row = row, alias = named })
+                            (optional "record.row" stringAt ctx r.row)
+                            (optional "record.alias" (name_ "record.alias") ctx r.alias)
                     )
 
         V7.Type_Forall (V7.TForall f) ->
@@ -1022,6 +1023,15 @@ typeKeys types =
 
                                             Nothing ->
                                                 [ 0 ]
+                                       )
+                                    -- a named record's alias (TO31), as the
+                                    -- writers key it
+                                    ++ (when r.alias is
+                                            Just named ->
+                                                [ 1, ix named ]
+
+                                            Nothing ->
+                                                []
                                        )
                             }
 
@@ -2204,6 +2214,14 @@ seeType t seen =
                 let
                     withFields =
                         Array.foldl (\ft acc -> seeType ft.type_ (seeString ft.field acc)) started r.fields
+                            |> (\acc ->
+                                    when r.alias is
+                                        Just named ->
+                                            seeName named acc
+
+                                        Nothing ->
+                                            acc
+                               )
                 in
                 when r.row is
                     Just row ->
@@ -2636,6 +2654,15 @@ typeSortKey strings names table t =
                         Nothing ->
                             [ 0 ]
                    )
+                -- a named record's alias (TO31), after what an unnamed one
+                -- has, as the Haskell writer keys it
+                ++ (when r.alias is
+                        Just named ->
+                            [ 1, qualIx_ named ]
+
+                        Nothing ->
+                            []
+                   )
 
         Core.TForall f ->
             [ 5 ]
@@ -2837,8 +2864,8 @@ emitTypeEntry t x =
                 (typeIx t f.result)
 
         Core.TRecord r ->
-            Result.map2
-                (\fields row -> typeMsg (V7.Type_Record (V7.TRecord { fields = fields, row = row, unknown_fields = [] })))
+            Result.map3
+                (\fields row named -> typeMsg (V7.Type_Record (V7.TRecord { fields = fields, row = row, alias = named, unknown_fields = [] })))
                 (allOk
                     (\ft ->
                         Result.map2
@@ -2849,6 +2876,7 @@ emitTypeEntry t x =
                     r.fields
                 )
                 (maybeOk (strIx t) r.row)
+                (maybeOk (nameIx t) r.alias)
 
         Core.TForall f ->
             Result.map3

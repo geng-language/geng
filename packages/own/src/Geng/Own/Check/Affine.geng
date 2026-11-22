@@ -166,7 +166,7 @@ subst sub t =
             TFun { args = Array.map (subst sub) args, result = subst sub result }
 
         TRecord { fields, row } ->
-            TRecord { fields = Array.map (\f -> { f | type_ = subst sub f.type_ }) fields, row = row }
+            TRecord { fields = Array.map (\f -> { f | type_ = subst sub f.type_ }) fields, row = row, alias = Nothing }
 
         TForall { vars, constraints, body } ->
             TForall { vars = vars, constraints = constraints, body = subst (Array.foldl Dict.remove sub vars) body }

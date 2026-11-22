@@ -4,7 +4,7 @@ module Case
   Case.results
 
 -- aliases
-  Case.Back = { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } }
+  Case.Back = { count : Basics.Int, pages : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page) }
   Case.Page = { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }
 
 -- files
@@ -29,11 +29,11 @@ module Case
 signature pushFrom at 41:1 : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient Basics.UInt8 -> Array.Transient.Transient Basics.UInt8)
   arg 3 taken b : Array.Transient.Transient Basics.UInt8
 
-signature pagesInto at 85:1 : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
-  arg 4 taken b : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }
+signature pagesInto at 85:1 : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page) -> Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page))
+  arg 4 taken b : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page)
 
-signature backsInto at 114:1 : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } } -> Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } })
-  arg 3 taken b : Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } }
+signature backsInto at 114:1 : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient ({ count : Basics.Int, pages : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back) -> Array.Transient.Transient ({ count : Basics.Int, pages : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back))
+  arg 3 taken b : Array.Transient.Transient ({ count : Basics.Int, pages : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back)
 
 
 pushFrom : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient Basics.UInt8 -> Array.Transient.Transient Basics.UInt8)
@@ -121,7 +121,7 @@ page =
             .text =
               $ftext
 
-pagesInto : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
+pagesInto : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page) -> Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page))
 pagesInto =
   \i, k, n, seed, b ->
     case
@@ -156,7 +156,7 @@ pagesInto =
             b
 
 
-backOf : (Basics.Int, Basics.Int, Basics.Int -> { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } })
+backOf : (Basics.Int, Basics.Int, Basics.Int -> { count : Basics.Int, pages : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page) })
 backOf =
   \k, n, seed ->
     let
@@ -181,7 +181,7 @@ backOf =
           .pages =
             $fpages
 
-backsInto : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } } -> Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } })
+backsInto : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient ({ count : Basics.Int, pages : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back) -> Array.Transient.Transient ({ count : Basics.Int, pages : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back))
 backsInto =
   \i, k, seed, b ->
     case
@@ -219,7 +219,7 @@ backsInto =
             b
 
 
-backsOf : (Basics.Int, Basics.Int -> Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } })
+backsOf : (Basics.Int, Basics.Int -> Array.Transient.Transient ({ count : Basics.Int, pages : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back))
 backsOf =
   \k, seed ->
     app
@@ -267,7 +267,7 @@ total =
       0i32
       o
 
-pageTotal : ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Basics.Int)
+pageTotal : ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page -> Basics.Int)
 pageTotal =
   \p ->
     app
@@ -285,7 +285,7 @@ pageTotal =
       access .cols
         p
 
-backFrom : (Basics.Int, Basics.Int, Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Basics.Int)
+backFrom : (Basics.Int, Basics.Int, Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page) -> Basics.Int)
 backFrom =
   \i, acc, pages ->
     case
@@ -312,7 +312,7 @@ backFrom =
         acc
 
 
-backTotal : ({ count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } } -> Basics.Int)
+backTotal : ({ count : Basics.Int, pages : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back -> Basics.Int)
 backTotal =
   \b ->
     app
@@ -322,7 +322,7 @@ backTotal =
       access .pages
         b
 
-placed : (Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } }, Array.Array Basics.Int -> Basics.Int)
+placed : (Array.Transient.Transient ({ count : Basics.Int, pages : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back), Array.Array Basics.Int -> Basics.Int)
 placed =
   \backs, places ->
     app

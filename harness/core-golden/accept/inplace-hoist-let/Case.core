@@ -5,7 +5,7 @@ module Case
 
 -- aliases
   Case.Screen = { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int }
-  Case.Term = { hist : Basics.Int, screen : { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int } }
+  Case.Term = { hist : Basics.Int, screen : { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int } as Case.Screen }
 
 -- files
   0 Case
@@ -19,7 +19,7 @@ module Case
   show
   results
 
-cellAt : (Basics.Int, { hist : Basics.Int, screen : { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int } } -> Basics.Int)
+cellAt : (Basics.Int, { hist : Basics.Int, screen : { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int } as Case.Screen } as Case.Term -> Basics.Int)
 cellAt =
   \p, t ->
     app
@@ -43,7 +43,7 @@ show =
         String.fromInt
         xs
 
-slot : ({ base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int }, Basics.Int -> Basics.Int)
+slot : ({ base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int } as Case.Screen, Basics.Int -> Basics.Int)
 slot =
   \s, y ->
     app
@@ -56,7 +56,7 @@ slot =
           s
         y
 
-phys : ({ base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int }, Basics.Int -> Basics.Int)
+phys : ({ base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int } as Case.Screen, Basics.Int -> Basics.Int)
 phys =
   \s, y ->
     case
@@ -82,7 +82,7 @@ phys =
               s
 
 
-rows : ({ hist : Basics.Int, screen : { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int } } -> Array.Array Basics.Int)
+rows : ({ hist : Basics.Int, screen : { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int } as Case.Screen } as Case.Term -> Array.Array Basics.Int)
 rows =
   \t ->
     app
@@ -110,7 +110,7 @@ rows =
             t
         -1i32
 
-term : (Basics.Int -> { hist : Basics.Int, screen : { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int } })
+term : (Basics.Int -> { hist : Basics.Int, screen : { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int } as Case.Screen })
 term =
   \turn ->
     record
