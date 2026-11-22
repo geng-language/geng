@@ -2,6 +2,7 @@ module Geng.Refine.Check exposing
     ( check
     , checkWith
     , memberParts
+    , productLemmas
     , refused
     , render
     , renderProfile
@@ -59,7 +60,7 @@ proved. A loop used as a value has nothing inferred.
 
 @docs check, refused, render
 @docs checkWith, renderQueries, renderProfile, renderSummary
-@docs memberParts
+@docs memberParts, productLemmas
 
 -}
 
@@ -835,3 +836,11 @@ container's key has no space, while the value's sum may. -}
 memberParts : String -> Maybe { id : String, container : String }
 memberParts =
     Geng.Refine.Check.Terms.memberParts
+
+
+{-| What every product of two values keeps, for the products a problem
+reaches (`p[a*b]`), for a test to hold to the products themselves
+(review-2026-11-21 §8.4). -}
+productLemmas : Array String -> Array F.Formula
+productLemmas =
+    Geng.Refine.Check.Terms.productLemmas

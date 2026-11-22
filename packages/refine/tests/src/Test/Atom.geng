@@ -3,7 +3,8 @@ module Test.Atom exposing (tests)
 {-| The atoms named by what they are of (geng-lang `m4-refine-wrap.md` §WR5,
 §WR7): that a name reads back as it was made, whatever the atoms inside it
 are called, and that what `remainderLemmas`, `callLemmas` and `powLemmas`
-say is what `Basics` computes. Each lemma is held to `modBy`, `divFloor`, `remainderBy`
+say is what `Basics` computes, and the product lemmas and `BigInt`'s bit
+lemmas what the products and the operations are (review-2026-11-21 §8.4). Each lemma is held to `modBy`, `divFloor`, `remainderBy`
 and `//` themselves over a box of dividends and divisors: true of the value
 they answer (sound), and, by a literal, of no other (exact).
 -}
@@ -80,6 +81,20 @@ tests =
             [ test "modBy is sound and exact" <| \_ -> literalExact "m" (\k v -> modBy k v) (\k v -> divFloor k v) "f", test "divFloor is sound and exact" <| \_ -> literalExact "f" (\k v -> divFloor k v) (\k v -> modBy k v) "m", test "remainderBy is sound and exact" <| \_ -> literalExact "t" (\k v -> remainderBy k v) (\k v -> v // magnitude k) "q", test "// is sound and exact" <| \_ -> literalExact "q" (\k v -> v // k) (\k v -> remainderBy k v) "t" ]
         , describe "remainders by a value, against Basics"
             [ test "modBy's fact holds of what it answers" <| \_ -> valueSound "m" (\d v -> modBy d v), test "divFloor's fact holds of what it answers" <| \_ -> valueSound "f" (\d v -> divFloor d v), test "remainderBy's fact holds of what it answers" <| \_ -> valueSound "t" (\d v -> remainderBy d v), test "divFloor's fact pins it within a divisor of 0" <| \_ -> quotientNearZero ]
+        , describe "remainders by a value at Int's ends, and at 8 bits exhaustively (review-2026-11-21 §8.4)"
+            (Array.mapAndFlatten
+                (\w ->
+                    [ test (w.label ++ ": modBy") <| \_ -> valueSoundOver w.width w.divisors w.dividends "m" (\d v -> modBy d v), test (w.label ++ ": divFloor") <| \_ -> valueSoundOver w.width w.divisors w.dividends "f" (\d v -> divFloor d v), test (w.label ++ ": remainderBy") <| \_ -> valueSoundOver w.width w.divisors w.dividends "t" (\d v -> remainderBy d v) ]
+                )
+                [ { label = "Int's ends", width = Width.int, divisors = intEnds, dividends = intEnds }
+                , { label = "Int8, every pair", width = Width.named "Int8" |> Maybe.withDefault Width.int, divisors = Array.range -128 127, dividends = Array.range -128 127 }
+                , { label = "UInt8, every pair", width = Width.named "UInt8" |> Maybe.withDefault Width.int, divisors = Array.range 0 255, dividends = Array.range 0 255 }
+                ]
+            )
+        , describe "products (review-2026-11-21 §8.4)"
+            [ test "the sign, layout and congruence lemmas hold of the products themselves" <| \_ -> productSound ]
+        , describe "BigInt's bit operations (review-2026-11-21 §8.4)"
+            [ test "and" <| \_ -> bitSound "and" BigInt.and, test "or" <| \_ -> bitSound "or" BigInt.or, test "xor" <| \_ -> bitSound "xor" BigInt.xor ]
         , describe "equal calls"
             [ test "equal arguments, different results: refused" <| \_ -> callsAllowed { a = 3, b = 3, ra = 1, rb = 2 } |> Expect.equal False
             , test "equal arguments, equal results: allowed" <| \_ -> callsAllowed { a = 3, b = 3, ra = 1, rb = 1 } |> Expect.equal True
@@ -205,6 +220,148 @@ valueSound kind answer =
                 (Array.range -6 6)
     in
     Expect.equal [] failures
+
+
+{-| `valueSound` at a width: each lemma for `kind`'s atom of that type holds
+of what `Basics` answers wrapped to the type, for every divisor and dividend
+given, 0 among the divisors. `//` by a value has no lemma to hold, and is
+not here: a test with no lemma would pass whatever they said. -}
+valueSoundOver : Width.Width -> Array Int -> Array Int -> String -> (Int -> Int -> Int) -> Expectation
+valueSoundOver width divisors values kind answer =
+    let
+        key =
+            Width.typed width (Atom.remainderKey kind y x)
+
+        lemmas =
+            Atom.remainderLemmas [ key ]
+
+        wrapped n =
+            when width.fixed is
+                Just range ->
+                    let
+                        span =
+                            BigInt.add (BigInt.subBy range.lo range.hi) BigInt.one
+
+                        shifted =
+                            BigInt.modBy span (BigInt.subBy range.lo (BigInt.fromInt n))
+                                |> Maybe.withDefault BigInt.zero
+                    in
+                    BigInt.add shifted range.lo
+
+                Nothing ->
+                    BigInt.fromInt n
+
+        failures =
+            Array.mapAndFlatten
+                (\d ->
+                    Array.mapAndKeepJust
+                        (\v ->
+                            let
+                                at =
+                                    Dict.empty
+                                        |> Dict.set "x" (BigInt.fromInt v)
+                                        |> Dict.set "y" (BigInt.fromInt d)
+                                        |> Dict.set key (wrapped (answer d v))
+                            in
+                            if Array.all (F.holdsAt at) lemmas then
+                                Nothing
+
+                            else
+                                Just ("d = " ++ String.fromInt d ++ ", v = " ++ String.fromInt v)
+                        )
+                        values
+                )
+                divisors
+    in
+    Expect.equal { lemmas = True, failures = [] } { lemmas = Basics.not (Array.isEmpty lemmas), failures = Array.takeFirst 5 failures }
+
+
+intEnds : Array Int
+intEnds =
+    [ negate 2147483647 - 1, negate 2147483647, -2, -1, 0, 1, 2, 2147483646, 2147483647 ]
+
+
+{-| Every product lemma, for two products with a factor in common and a
+square, holds where each product is the product of its factors, over a box
+of factors of both signs. -}
+productSound : Expectation
+productSound =
+    let
+        as_ =
+            "p[a*s]"
+
+        ns =
+            "p[n*s]"
+
+        aa =
+            "p[a*a]"
+
+        lemmas =
+            Check.productLemmas [ as_, ns, aa ]
+
+        box =
+            Array.range -7 7
+
+        failures =
+            Array.mapAndFlatten
+                (\a ->
+                    Array.mapAndFlatten
+                        (\n ->
+                            Array.mapAndKeepJust
+                                (\s ->
+                                    if Array.all (F.holdsAt (model [ { first = "a", second = a }, { first = "n", second = n }, { first = "s", second = s }, { first = as_, second = a * s }, { first = ns, second = n * s }, { first = aa, second = a * a } ])) lemmas then
+                                        Nothing
+
+                                    else
+                                        Just { a = a, n = n, s = s }
+                                )
+                                box
+                        )
+                        box
+                )
+                box
+    in
+    Expect.equal { lemmas = True, failures = [] } { lemmas = Basics.not (Array.isEmpty lemmas), failures = Array.takeFirst 5 failures }
+
+
+{-| `BigInt.and`, `or` and `xor`'s lemmas hold of what they answer, with the
+powers of two 256 puts in the problem, over operands of both signs and
+operands at and around 256. -}
+bitSound : String -> (BigInt -> BigInt -> BigInt) -> Expectation
+bitSound operation op =
+    let
+        key =
+            Atom.callKey "u" ("core:BigInt." ++ operation) [ "i" ++ Atom.encodeLin x, "i" ++ Atom.encodeLin y ]
+
+        lemmas =
+            Atom.bigIntBitLemmas [ key ] [ BigInt.fromInt 256 ]
+
+        operands =
+            Array.range -40 40 ++ [ 254, 255, 256, 257, 511, 512, -255, -256, -257 ]
+
+        failures =
+            Array.mapAndFlatten
+                (\a ->
+                    Array.mapAndKeepJust
+                        (\b ->
+                            let
+                                at =
+                                    Dict.empty
+                                        |> Dict.set "x" (BigInt.fromInt a)
+                                        |> Dict.set "y" (BigInt.fromInt b)
+                                        |> Dict.set key (op (BigInt.fromInt a) (BigInt.fromInt b))
+                            in
+                            if Array.all (F.holdsAt at) lemmas then
+                                Nothing
+
+                            else
+                                Just { a = a, b = b }
+                        )
+                        operands
+                )
+                operands
+    in
+    Expect.equal { lemmas = True, failures = [] } { lemmas = Basics.not (Array.isEmpty lemmas), failures = Array.takeFirst 5 failures }
 
 
 {-| Where a dividend is within one divisor of 0, on either side, `divFloor`'s

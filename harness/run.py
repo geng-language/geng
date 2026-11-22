@@ -1518,6 +1518,66 @@ class GengCGc(GengC):
         return self.SLOW.get(f"{case.kind}/{case.name}")
 
 
+class GengCGcc(GengC):
+    """`geng-c` compiled by gcc (review-2026-11-21 N7).
+
+    gcc is the Windows compiler (§WN15) and was never given the accept corpus:
+    `native` compiles twelve programs with it, and nothing else does. It
+    evaluates a call's arguments right to left where clang goes left to
+    right, so a program whose generated C depends on the order (N2) answers
+    differently here, a differential for free. UBSan as `geng-c` has it; the
+    machine's gcc, since the devbox carries none.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-c-gcc"
+        self.description = "geng-c compiled by gcc, which evaluates arguments right to left (UBSan)"
+
+    def env(self) -> dict[str, str]:
+        e = super().env()
+        e["GENG_CC"] = shutil.which("gcc") or "gcc"
+        # gcc's C says "no return statement" of a function whose body is a
+        # loop that never ends (`Basics.never`), where clang says nothing;
+        # `geng-c` holds the backend's returns to clang's -Werror
+        e["GENG_CFLAGS"] += " -Wno-return-type"
+        return e
+
+    def available(self) -> str | None:
+        return super().available() or (None if shutil.which("gcc") else "no gcc on PATH")
+
+
+# The JavaScript passes (`Core.Pass.defaultNames`), and the ones a
+# `geng-hs-without-<pass>` target takes out alone: all but `specialize`, and
+# but `mutual` and `tailcall`, whose constant stack for a tail call is a
+# guarantee and not an optimization (D331): without them eleven deep cases
+# overflow the stack, as they should.
+JS_PASSES = ["specialize", "foldspec", "transient", "arraypop", "inlinematch", "float", "floatin", "mutual", "case", "tailcall", "inplace"]
+ABLATED = ["foldspec", "transient", "arraypop", "inlinematch", "float", "floatin", "case", "inplace"]
+
+
+class GengWithout(GengHaskell):
+    """`geng-hs` with one of its passes taken out (review-2026-11-21 §8.7).
+
+    No pass but `specialize` has unit tests, and nothing tests two together:
+    `geng-hs` runs them all and `geng-hs-nopasses` none, so a pass that is
+    only right because another ran before or after it passes both. Each of
+    these runs every case with the default list less one pass, so a program
+    answers the same with any one of them gone.
+    """
+
+    def __init__(self, gone: str) -> None:
+        super().__init__()
+        self.gone = gone
+        self.name = f"geng-hs-without-{gone}"
+        self.description = f"geng-hs without its {gone} pass -> node"
+
+    def env(self) -> dict[str, str]:
+        e = super().env()
+        e["GENG_CORE_PASSES"] = ",".join(p for p in JS_PASSES if p != self.gone)
+        return e
+
+
 WINDOWS_TOOLS = REPO / ".harness-work" / "windows-toolchain"
 
 
@@ -1666,7 +1726,9 @@ TARGETS: dict[str, Target] = {
         GengBeam(),
         GengC(),
         GengCGc(),
+        GengCGcc(),
         GengCWindows(),
+        *[GengWithout(p) for p in ABLATED],
     ]
 }
 

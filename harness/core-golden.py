@@ -328,6 +328,9 @@ class Runner:
     ) -> None:
         env = dict(self.env)
         env.update(extra or {})
+        # every pass's Core held to Core.Lint (review-2026-11-21 §8.5): a
+        # violation stops the build, naming the pass
+        env["GENG_CORE_LINT"] = "1"
         if self.typed:
             env["GENG_DUMP_TYPES"] = self.typed
         if passed is not None:

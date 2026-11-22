@@ -43,6 +43,30 @@ compile per case makes with `GENG_MONO_STRICT=1` (`docs/m3-native.md` §NA19). A
 table: compiled with `GENG_DUMP_PRIMS`, it must reach every live primitive but
 those (`accept/prim-coverage`, `docs/m1b-int.md` §I21, D337).
 
+Every compile it makes sets `GENG_CORE_LINT=1`, so the Core lowering makes and
+the Core each pass makes is held to `Core.Lint` (review-2026-11-21 §8.5), and
+a violation stops the build naming the pass: every variable and jump in
+scope, every global and constructor bound somewhere in the program, no
+shadowing, a module's top-level names unique, constructors and primitives
+given their arity, and no call given more arguments than its function's type
+takes. Two conventions are let be, each where it is made: lowering names an
+argument pattern's binder by its position (`$0`), so a lambda taking a
+pattern inside another reuses the name, and a loop `TailCall` makes takes its
+parameters by the function's own names. The switch works on any build.
+
+`geng-c-gcc` is `geng-c` compiled by the machine's gcc (review N7): gcc is
+Windows' compiler and was given only `native`'s twelve programs, and it
+evaluates a call's arguments right to left, so a program whose C depends on
+the order answers differently there. It passes over gcc's "no return
+statement" for a function that loops forever (`Basics.never`), which clang
+does not say and `geng-c` holds the backend to. The eight
+`geng-hs-without-<pass>` targets each run the corpus with one of the
+JavaScript passes taken out (review §8.7): `foldspec`, `transient`,
+`arraypop`, `inlinematch`, `float`, `floatin`, `case` and `inplace`, so a pass
+right only because another ran with it is caught. `mutual` and `tailcall` are
+not among them: a tail call's constant stack is a guarantee (D331), and
+without them eleven deep cases overflow the stack, as they should.
+
 `harness/repl.py` was a gate for `geng repl` until D410 deleted the REPL on
 2026-09-21 (D69: there is no REPL; `docs/m2-interop.md` §EI18.5). Its sessions
 went with it.
