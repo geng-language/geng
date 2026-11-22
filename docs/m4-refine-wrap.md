@@ -4910,6 +4910,56 @@ not check the calls can answer"); the verdict is right. A power's value at
 an exponent the problem does not name is not known exactly, so the model
 is free there.
 
+## WR67 · The code review's second fixes (2026-11-21)
+
+Four more of `docs/review-2026-11-21.md`'s critical findings are the
+checker's (§10 step 2), each with a case that was proved and is refused now:
+
+1. **R2, a signature's names beside values of the same name.**
+   `constrainRefinements` bound a signature's names under their own names,
+   and in the solver an outer binding of the name is found first: beside a
+   top-level `n : UInt8`, `(n : Int where Bitwise.complement n > 0)` was
+   typed, and its instance chosen, at `UInt8`, and `f 1000` was proved. A
+   `let` signature naming an enclosing argument of another type was a
+   spurious TYPE MISMATCH. Each name is now bound under `$sig$<name>` and
+   each predicate renamed to read it, as a contract's and an element's are
+   (`$refined`). `corpus/refine/signature-name-beside-value`: `callF` and
+   `g` refuted, `callPositive` (a name beside a `String`) proved.
+2. **R5, a callback's callback.** `callbackLambda` bound a lambda's binders
+   fresh, so a binder the callee hands a function for, whose own arguments
+   the callback's signature refines, was an unknown function and nothing was
+   asked where the lambda called it; the callee assumed it. Such a binder is
+   now a function with those refinements, as `refined` binds a refined
+   function's callback. `corpus/refine/nested-callbacks`: a lambda in range
+   proved, one out of range refuted, three levels deep likewise, and a named
+   function, eta-expanded, refused as "not checked" (D829), its binder shown
+   as "the function `h` hands its callback" where the expansion's `$eta0` was.
+3. **R7, a quotient of exact arithmetic.** A predicate's arithmetic is
+   exact (D809), so `(x * y) // 1` divides a product that may be past `Int`;
+   `atomBounds` held the quotient's atom to `Int`, and the remainder lemma
+   then held the product there, so `x * y` in the body was proved to stay
+   within `Int`. A remainder or quotient atom is held to its type only when
+   its dividend is one value of the program (`heldToType`: a constant, or a
+   single atom that is itself held); otherwise its lemmas bound it from its
+   dividend. `corpus/refine/exact-quotient`: `product` and `total` owe their
+   range and are refused; `halved`, a quotient of a value, is proved as
+   before. `Blast`'s fallback of 32 bits for an atom it cannot type (R19b)
+   is not changed and is still open.
+4. **R8, a `Bitwise` call with two meanings.** By a constant count `Bits`
+   read a shift over the unbounded integer, `shiftRightBy 1 (x + y)` as
+   `divFloor 2 (x + y)`; by a count that is a value, `Blast` takes the
+   operand's low bits. An operand of `complement`, `and`, `or`, `xor` and
+   the shifts (not a shift's count) is now wrapped to its type first, as the
+   machine holds it, unless its range, from its atoms' types, is already
+   within the type (`fitsIn`): `-set - 1` of an `Int` is, `x + y` is not.
+   `corpus/refine/bits-exact-operand`: `g`'s call refuted with
+   `x = y = 2147483647`; inside `f`, `x + y` is now proved to stay within
+   `Int` from `y`'s refinement, which is true: an arithmetic shift of a
+   negative is negative at any count. `bit-flags`' counterexample is
+   unchanged because of `fitsIn`; without it the wrap showed through.
+
+The refine gate holds 98 cases.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

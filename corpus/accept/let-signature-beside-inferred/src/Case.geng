@@ -1,0 +1,27 @@
+module Case exposing (results)
+
+{-| An unannotated function with an annotated helper whose signature names a
+type variable (review-2026-11-21 T2). The outer function's inferred variable
+was named `a` too, since it avoided only its own type's names, and the node
+types made the two one variable: `inner "s"`'s `Eq String` answered
+`x == z` on arrays, and `outer [ 1, 2 ] [ 1, 2 ]` was `False`. An invented
+name now avoids the names a `let` signature uses.
+
+-}
+
+
+outer x z =
+    let
+        inner : Eq a => a -> Bool
+        inner y =
+            y == y && x == z
+    in
+    inner "s"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "outer [ 1, 2 ] [ 1, 2 ]", value = inspect (outer [ 1, 2 ] [ 1, 2 ]) }
+    , { name = "outer [ 1 ] [ 2 ]", value = inspect (outer [ 1 ] [ 2 ]) }
+    , { name = "outer \"x\" \"x\"", value = inspect (outer "x" "x") }
+    ]

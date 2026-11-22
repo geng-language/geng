@@ -2940,8 +2940,59 @@ callbackLambda ctx env callee names callbacks handed lambda state =
                 entered =
                     enter env state
 
-                bound =
+                fresh =
                     bindFresh binders entered.env entered.state
+
+                -- a binder the callback is handed a function for, whose own
+                -- arguments the callback's signature refines: a function
+                -- with those refinements, which a call of it in the body
+                -- asks, as `refined` binds a refined function's callback
+                -- (review-2026-11-21 R5)
+                deeperAt j =
+                    callbacks
+                        |> Array.keepIf
+                            (\named ->
+                                when Array.first named.path is
+                                    Just (StepArg i) ->
+                                        i == j && isCallbackPath named.path
+
+                                    _ ->
+                                        False
+                            )
+                        |> Array.map (\named -> { named | path = Array.dropFirst 1 named.path })
+
+                bound =
+                    let
+                        env0 =
+                            fresh.env
+
+                        locals =
+                            Array.indexedMap (\j b -> { j = j, b = b }) binders
+                                |> Array.foldl
+                                    (\{ j, b } acc ->
+                                        let
+                                            deeper =
+                                                deeperAt j
+                                        in
+                                        if Array.isEmpty deeper then
+                                            acc
+
+                                        else
+                                            let
+                                                -- a binder the compiler made, an eta
+                                                -- expansion's, is shown as what it is
+                                                shown =
+                                                    if String.startsWith "$" b.name then
+                                                        "the function " ++ callee ++ " hands its callback"
+
+                                                    else
+                                                        b.name
+                                            in
+                                            Dict.set b.name (VFunction { name = shown, named = deeper, scope = names, key = "", loop = Nothing }) acc
+                                    )
+                                    env0.locals
+                    in
+                    { fresh | env = { env0 | locals = locals } }
 
                 valueOf b =
                     Dict.get b.name bound.env.locals |> Maybe.withDefault VOther

@@ -518,3 +518,33 @@ linear still. What is left is `sink` asking each of the record's N operands
 whether it reads a binding, for each of N bindings; it is in the register,
 since the probe's smallest record has 250 fields. All fifteen gates pass.
 
+## FI14 · A read is not moved past `Transient`'s in-place write (2026-11-21)
+
+Review-2026-11-21 P1. `Transient` runs before this pass and makes a loop's
+`Dict.set` a twin that writes the version in place, and a `Dict` is not
+affine, so §FI4's rule did not hold a read of it: in a loop that read
+`Dict.get 0 d`, updated `d`, and used the read in one branch only, the read
+moved into the branch, past the write, and read the new value. A `Set`'s
+twin added an element that should not have been there. Both on node's and
+native's default passes.
+
+A binding no longer moves when it reads a local that a later binding or
+the body hands to an in-place write (`written-in-place`): an argument of a
+call of a global that writes in place (`writing`: one holding `dict_edit`
+or `dict_edit_value`, and every global naming one, to a fixed point, but
+for a loop's entry, which makes an owner of its own and writes only the
+nodes it makes) or of those primitives, a local a plain `let` binds such a
+one to, and the scrutinee of a `case` whose pattern binds one (natively the
+inliner opens a `Set`'s twin, and the `Dict` written is the binder of a
+`case` on the `Set`). Without the entry's exception the closure reached
+every caller of a loop that builds a `Dict`, and the census showed
+`Json.Value.run`'s bindings refused for writes it does not make.
+
+One golden moved: in `set-transient`'s native Core a read of `Set.size s`
+stays before the `case` on `s` where it moved into it. Both read before the
+write; the rule cannot tell that step from one that crosses it, and keeps
+the read where it is.
+`ArrayTransient` writes only a transient, which is affine already; its
+`tr_from_array` copies. `corpus/accept/dict-transient-floatin` holds both
+loops. Making in-place writes visible in Core (review §8.3) is not done.
+

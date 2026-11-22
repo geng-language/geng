@@ -1,0 +1,22 @@
+module Main exposing (main)
+
+{-| D157 holds of a destructuring too (review-2026-11-21 T1): it has no
+argument patterns, so `a` is one number, and an `Int` index and a `Float`
+sum cannot both be it. Before, the destructuring generalized it and Core
+added an `i32` to a `Float`.
+
+-}
+
+
+pair : {} -> { f : Float, i : Maybe Int }
+pair _ =
+    let
+        { a, b } =
+            { a = 1, b = 2 }
+    in
+    { i = Array.get a [ 0, 1 ], f = a + 1.5 }
+
+
+main : String
+main =
+    inspect (pair {})

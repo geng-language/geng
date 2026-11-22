@@ -35,6 +35,7 @@ module Geng.Own.Check.Uses exposing
     , patternBinders
     , patternBindsAffine
     , patternPaths
+    , pipe
     , placeOf
     , primModes
     , primName
@@ -88,6 +89,45 @@ localCallee e =
 
         EWitApp { fn } ->
             localCallee fn
+
+        _ ->
+            Nothing
+
+
+{-| A pipe as the call it makes: core's `Basics.apR x (f a)` and
+`Basics.apL (f a) x` are `f a x`. They apply their function on the spot, so
+the call inside is not a closure that outlives anything
+(review-2026-11-21 O1).
+-}
+pipe : Expr -> Maybe { fn : Expr, args : Array Expr, applied : Expr }
+pipe e =
+    let
+        basics name g =
+            g.home.package == "core" && g.home.module_ == "Basics" && g.name == name
+
+        applied f x =
+            when f.node is
+                EApp inner ->
+                    { fn = inner.fn, args = Array.pushLast x inner.args, applied = f }
+
+                _ ->
+                    { fn = f, args = [ x ], applied = f }
+    in
+    when e.node is
+        EApp { fn, args } ->
+            when { g = callee fn, args = args } is
+                { g = Just g, args = [ x, f ] } ->
+                    if basics "apR" g then
+                        Just (applied f x)
+
+                    else if basics "apL" g then
+                        Just (applied x f)
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
 
         _ ->
             Nothing
@@ -1366,24 +1406,13 @@ escWalk names esc ctx e =
                 (Set.fromArray (Array.map .name binders))
 
         EApp { fn, args } ->
-            let
-                flags =
-                    when callee fn |> Maybe.andThen (\g -> Dict.get (qkey g) esc) is
-                        Just fs ->
-                            fs
+            when pipe e is
+                -- a pipe is the call it makes (`x |> f a`)
+                Just call ->
+                    escWalk names esc ctx { e | node = EApp { fn = call.fn, args = call.args } }
 
-                        Nothing ->
-                            []
-
-                headUse =
-                    when fn.node is
-                        EVar _ ->
-                            Set.empty
-
-                        _ ->
-                            escWalk names esc False fn
-            in
-            unionsOf (Array.pushFirst headUse (Array.indexedMap (\i a -> escWalk names esc (Array.get i flags |> Maybe.withDefault True) a) args))
+                Nothing ->
+                    escApp names esc ctx fn args
 
         ELet { binds, body } ->
             unionsOf (Array.pushFirst (escWalk names esc ctx body) (Array.map (\b -> escWalk names esc True b.value) binds))
@@ -1436,6 +1465,36 @@ escWalk names esc ctx e =
 
         EPrim { args } ->
             unionsOf (Array.map (escWalk names esc True) args)
+
+
+{-| `escWalk` of a call that is not of a call. -}
+escApp : Set String -> Dict String (Array Bool) -> Bool -> Expr -> Array Expr -> Set String
+escApp names esc ctx fn args =
+    let
+        -- a call short of the callee's arguments makes a closure
+        -- that holds every argument it is given: each escapes
+        -- (review-2026-11-21 O1)
+        flags =
+            when callee fn |> Maybe.andThen (\g -> Dict.get (qkey g) esc) is
+                Just fs ->
+                    if Array.length args < Array.length fs then
+                        []
+
+                    else
+                        fs
+
+                Nothing ->
+                    []
+
+        headUse =
+            when fn.node is
+                EVar _ ->
+                    Set.empty
+
+                _ ->
+                    escWalk names esc False fn
+    in
+    unionsOf (Array.pushFirst headUse (Array.indexedMap (\i a -> escWalk names esc (Array.get i flags |> Maybe.withDefault True) a) args))
 
 
 {-| Which of `names` an expression mentions, called or not. -}
@@ -1529,7 +1588,8 @@ isWriter g =
 argument and their reads borrow it; an array's set, slice and append store or
 share what they are given; `Bytes.Owned`'s are made from a builder they take,
 copy a range onto one they take, and shorten one they take, and read the rest
-(D1031); everything else borrows. A list shorter than the
+(D1031); arithmetic, strings and `debug_log` borrow ('readOnlyPrim'); and
+everything else consumes. A list shorter than the
 arguments leaves the rest unwalked, as the census's `zip` did.
 -}
 primModes : String -> Int -> Array Mode
@@ -1615,8 +1675,25 @@ primModes n count =
             _ ->
                 all Consume
 
-    else
+    else if readOnlyPrim n then
         all Borrow
+
+    else
+        -- the task and source primitives keep what they are handed in the
+        -- task they make, and a `dict_` node keeps its value: an unknown
+        -- primitive is taken to keep its arguments (review-2026-11-21 O3).
+        -- `Task.succeed b` beside another use of `b` was accepted.
+        all Consume
+
+
+{-| The primitives that keep nothing they are handed: arithmetic,
+conversions, `BigInt`'s, a string's (whose folds call their function and
+keep it no longer), and `debug_log`.
+-}
+readOnlyPrim : String -> Bool
+readOnlyPrim n =
+    n == "debug_log"
+        || Array.any (\prefix -> String.startsWith prefix n) [ "i32_", "i64_", "u32_", "u64_", "i8_", "u8_", "i16_", "u16_", "f64_", "f32_", "char_", "str_", "big_" ]
 
 
 isPrimWrite : String -> Bool

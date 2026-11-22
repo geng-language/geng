@@ -3751,3 +3751,28 @@ puritty's core, built with the renamed compiler, gives the same dump of
 every bench input and the same count of every `perf.py` case as before
 it, to 0.1 M instructions; replay passes 325 of 325 and its unit tests 68
 of 68.
+
+## OW39 · A partial application and an unknown primitive keep what they are handed (2026-11-21)
+
+Two of `docs/review-2026-11-21.md`'s critical findings, both accepted
+programs that answered wrong:
+
+- **O1.** A call short of the callee's parameters makes a closure that
+  holds every argument until it is called, but the walk gave each argument
+  the callee's parameter mode: `let f = look2 b` beside a write of `b`
+  counted as a look, and `f 0` read the write. An under-saturated call's
+  argument is now a use (`Consume`, or `Many` where the parameter is used
+  many times), and `escWalk` takes every one as captured. A pipe's
+  function, `Builder.appendSlice 1 3 row` in `x |> Builder.appendSlice 1 3
+  row`, is applied on the spot by `Basics.apR` and is not such a closure:
+  the walk marks it saturated (`Env.piped`), and `escWalk` reads the pipe
+  as the call it makes. Without that, `core`'s own suite was refused.
+  `corpus/own/partial-application`; `accepted`'s `blankCell` keeps its
+  line.
+- **O3.** A primitive with no row borrowed every argument, and
+  `Task.succeed` and `Task.fail` store theirs: `Task.succeed b` beside
+  another use of `b` printed `[2, 1] [2]`. An unlisted primitive now
+  consumes; arithmetic, conversions, `BigInt`'s, a string's and `debug_log`
+  borrow (`readOnlyPrim`). `corpus/own/primitive-keeps`. A test that every
+  primitive of `Geng.Core.Prim` has a row is not written yet.
+

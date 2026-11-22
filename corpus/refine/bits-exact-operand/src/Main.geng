@@ -1,0 +1,33 @@
+module Main exposing (main)
+
+{-| A `Bitwise` call in a predicate means what the machine computes
+(review-2026-11-21 R8). By a constant count it was read over the unbounded
+integer, `shiftRightBy 1 (x + y)` as `divFloor 2 (x + y)`; by a count that
+is a value, `Blast` takes the operand's low 32 bits. The same refinement
+meant one in the callee and the other at the call, and `g 2147483647 1`
+was `-2147483648` with every goal proved. An operand not known to be
+within its type is wrapped to it first. -}
+
+import Bitwise
+import Task exposing (Task)
+
+
+f : (k : Int) -> (x : Int where 0 <= x) -> (y : Int where 0 <= y && Bitwise.shiftRightBy k (x + y) >= 0) -> (r : Int where r >= 0)
+f k x y =
+    x + y
+
+
+g : (x : Int where 0 <= x) -> (y : Int where 0 <= y) -> (r : Int where r >= 0)
+g x y =
+    f 1 x y
+
+
+{-| An operand within its type is itself: a byte's top bits. -}
+top : (b : Int where 0 <= b && b <= 255) -> (r : Int where 0 <= r && r <= 15)
+top b =
+    Bitwise.shiftRightBy 4 b
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

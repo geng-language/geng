@@ -1,0 +1,46 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`f` requires this of its argument `n`:
+
+    n > 0
+
+and I cannot show it here:
+
+47|     deep (\j -> j (\f -> f 0))
+                             ^^^
+
+With this call's values for its names, it can never hold.
+
+
+-- REFINEMENT NOT CHECKED ---------------------------------------- src/Main.geng
+
+I cannot check `the function h hands its callback`'s refinements here:
+
+35|     h bad [ 1, 2 ]
+          ^^^
+
+The reason: the function h hands its callback is used as a value, so its calls
+are not seen (D829).
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`f` requires this of its argument `i`:
+
+    0 <= i && i < Array.length a
+
+and I cannot show it here:
+
+30|     h (\f -> f 2) [ 1, 2 ]
+                 ^^^
+
+Here, with this call's values for its names, that is:
+
+    3 <= Array.length the array at 30:19
+
+What I know here:
+
+    Array.length the array at 30:19 == 2    an array's own length
+
+With `Array.length the array at 30:19 = 2`, it is False.
+

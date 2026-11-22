@@ -1,0 +1,64 @@
+module Main exposing (main)
+
+{-| A signature's names beside values of the same name in scope
+(review-2026-11-21 R2). A predicate is typed with its names bound under
+names no program can write, so a top-level value, or an enclosing argument,
+that shares a name is not what the predicate reads. Before, the outer `n :
+UInt8` was found first: `Bitwise.complement n` was read at `UInt8`, and
+`f 1000` was proved. -}
+
+import Array
+import Bitwise
+import Task exposing (Task)
+
+
+n : UInt8
+n =
+    5
+
+
+size : String
+size =
+    "a string"
+
+
+{-| `n` is `f`'s argument, an `Int`: `complement 1000` is negative. -}
+f : (n : Int where Bitwise.complement n > 0) -> Int
+f x =
+    if 0 <= x then
+        Array.getProven x (Array.repeat 255 7)
+
+    else
+        0
+
+
+callF : Int
+callF =
+    f 1000
+
+
+{-| A name beside a `String` of the same name types as an `Int`. -}
+positive : (size : Int where size > 0) -> Int
+positive s =
+    s
+
+
+callPositive : Int
+callPositive =
+    positive 3
+
+
+{-| A `let` signature's name beside an enclosing argument of another type. -}
+g : Int -> String -> Int
+g n2 m =
+    let
+        h : (m : Int where 0 < m) -> Int
+        h y =
+            y
+    in
+    h n2
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -2321,11 +2321,25 @@ stmt ctx ind dest expr =
 
                 slot i =
                     "((" ++ ctype a.shape ++ " *) geng_array_items(" ++ temp ++ "))[" ++ i ++ "]"
+
+                -- An array of pointers too large for a nursery chunk is
+                -- allocated old and remembered once, for the next minor
+                -- collection; an item that allocates can start one in the
+                -- middle of the fill, and every young pointer stored after
+                -- it is in an old object nothing remembers. Each store is
+                -- followed by the barrier, which costs a test while the
+                -- array is young (review-2026-11-21 N1).
+                barrier i =
+                    if a.shape == Low.P then
+                        " geng_write_barrier(" ++ temp ++ ", &" ++ slot i ++ ", " ++ slot i ++ ");"
+
+                    else
+                        ""
             in
             when constantTable a.items is
                 Just table ->
                     alloc
-                        ++ literalTable ctx ind a.id slot table
+                        ++ literalTable ctx ind a.id slot barrier table
                         ++ put ind dest temp
 
                 Nothing ->
@@ -2335,7 +2349,7 @@ stmt ctx ind dest expr =
                     in
                     String.join "" (Array.map .pre items)
                         ++ alloc
-                        ++ String.join "" (Array.indexedMap (\i v -> ind ++ slot (String.fromInt i) ++ " = " ++ v.v ++ ";\n") items)
+                        ++ String.join "" (Array.indexedMap (\i v -> ind ++ slot (String.fromInt i) ++ " = " ++ v.v ++ ";" ++ barrier (String.fromInt i) ++ "\n") items)
                         ++ put ind dest temp
 
         _ ->
@@ -2418,8 +2432,8 @@ constantTable items =
 are made from in a loop. Every constant prints as a C constant expression, a
 string literal and a static object as their addresses.
 -}
-literalTable : Ctx -> String -> String -> (String -> String) -> { maker : Maybe String, shapes : Array Low.Shape, rows : Array (Array Low.Expr) } -> String
-literalTable ctx ind id slot table =
+literalTable : Ctx -> String -> String -> (String -> String) -> (String -> String) -> { maker : Maybe String, shapes : Array Low.Shape, rows : Array (Array Low.Expr) } -> String
+literalTable ctx ind id slot barrier table =
     let
         name =
             "geng_lit_" ++ id
@@ -2478,10 +2492,13 @@ literalTable ctx ind id slot table =
         ++ "; "
         ++ index
         ++ "++) "
+        ++ "{ "
         ++ slot index
         ++ " = "
         ++ item
-        ++ ";\n"
+        ++ ";"
+        ++ barrier index
+        ++ " }\n"
 
 
 {-| Whether an expression prints as a C expression with nothing before it. -}

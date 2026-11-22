@@ -7,6 +7,7 @@ module Collections exposing
     , counts
     , handedOut
     , holder
+    , lostOnRemove
     , members
     , orderArray
     , orderBool
@@ -75,6 +76,41 @@ built under `Ord`, `keys` answers Geng's order.
 byMaybeKey : Handle -> Array (Maybe Int)
 byMaybeKey h =
     Dict.keys (inbound "Collections.byMaybeKey" h : Dict (Maybe Int) String)
+
+
+sized : Handle -> Dict Int Int
+sized =
+    inbound "Collections.sized"
+
+
+{-| How many of the single removals from what came in lose a key besides
+the one removed (review-2026-11-21 E1). `Dict.remove` assumes the tree
+leans left, and the tree built from a map leaned right: 115 of the 820
+removals over sizes 1 to 40 lost another key.
+-}
+lostOnRemove : Handle -> Int
+lostOnRemove h =
+    let
+        d =
+            sized h
+
+        keys =
+            Dict.keys d
+    in
+    Array.foldl
+        (\k acc ->
+            let
+                after =
+                    Dict.remove k d
+            in
+            if Dict.count after == Array.length keys - 1 && Array.all (\j -> j == k || Dict.member j after) keys then
+                acc
+
+            else
+                acc + 1
+        )
+        0
+        keys
 
 
 {-| The keys of what came in, in `Dict`'s order, to show the tree is built

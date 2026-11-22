@@ -364,7 +364,12 @@ typedef struct geng_array_buffer {
 /* An array whose items are zero, as Boehm's memory is and the nursery's is
  * not (D561), for a caller that fills them one at a time and may allocate
  * between; and one whose items are left as they are, for the primitives
- * that write all of them before anything else is allocated. */
+ * that write all of them before anything else is allocated. A caller that
+ * allocates between stores follows each pointer store with
+ * `geng_write_barrier`: an array too large for a nursery chunk is allocated
+ * old and remembered for the next minor collection only, so one in the
+ * middle of the fill leaves the later stores unremembered
+ * (review-2026-11-21 N1). */
 void *geng_array_alloc(int32_t length, size_t size, int atomic);
 void *geng_array_alloc_unset(int32_t length, size_t size, int atomic);
 

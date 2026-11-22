@@ -11,7 +11,7 @@ import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Type(..))
 import Geng.Own.Check.Affine exposing (holds, isAffine)
 import Geng.Own.Check.Module exposing (handOf, heldToMarks, isFunType, loose, summarize)
 import Geng.Own.Check.Types exposing (Defined, Env, Local, Violation, Walked, andOut, badAt, noOut, nothing, qkey, qual, readAt, rootOf, seqMany, seqW, spanKey, usesOnly, zeroU)
-import Geng.Own.Check.Uses exposing (altEnv, bind, bindBorrow, bindPlain, borrowSrc, borrowUse, built, callee, close, dataVars, handMark, handedLent, handedOn, holdsTaken, instantiate, isPrimWrite, isWriter, lamOf, leafForm, localCallee, manyHeld, mayHoldFn, mergeArms, occur, oncePrims, paramMode, params, pathCase, patternBinders, patternBindsAffine, patternPaths, placeOf, primModes, primName, resolve, scoped, unforall, varOnlyCtorLeaf)
+import Geng.Own.Check.Uses exposing (altEnv, bind, bindBorrow, bindPlain, borrowSrc, borrowUse, built, callee, close, dataVars, handMark, handedLent, handedOn, holdsTaken, instantiate, isPrimWrite, isWriter, lamOf, leafForm, localCallee, manyHeld, mayHoldFn, mergeArms, occur, oncePrims, paramMode, params, pathCase, patternBinders, patternBindsAffine, patternPaths, pipe, placeOf, primModes, primName, resolve, scoped, unforall, varOnlyCtorLeaf)
 import Geng.Own.Record exposing (Lend, Mode(..), Param(..))
 import Set exposing (Set)
 
@@ -113,7 +113,15 @@ ex0 env mode e =
             lambdaWith False [] "" env mode sp binders body
 
         EApp { fn, args } ->
-            app env sp e fn args
+            -- a pipe applies its function on the spot: `f a` in `x |> f a`
+            -- is saturated, not a closure that outlives anything, and is
+            -- walked where it is, after `x` (review-2026-11-21 O1)
+            when pipe e is
+                Just call ->
+                    app { env | piped = Set.set (spanKey call.applied.span) env.piped } sp e fn args
+
+                Nothing ->
+                    app env sp e fn args
 
         ELet { binds, body } ->
             letIn env mode binds body
@@ -472,10 +480,32 @@ app env sp whole f args =
                 Nothing ->
                     localCallee f |> Maybe.andThen (\n -> Dict.get n env.locals)
 
+        -- a call short of the callee's parameters is a closure that keeps
+        -- every argument it is given until it is called, however the callee
+        -- uses them: `let f = look2 b` beside a write of `b` read the write
+        -- (review-2026-11-21 O1)
+        partial =
+            when summary is
+                Just ps ->
+                    Array.length args < Array.length ps && Basics.not (Set.member (spanKey sp) env.piped)
+
+                Nothing ->
+                    False
+
         modeAt i a =
             when summary |> Maybe.andThen (Array.get i) is
                 Just p ->
-                    if Array.any (\h -> h.param == i) applied then
+                    if partial then
+                        -- a borrow or a lend becomes a use; a use many
+                        -- times stays one
+                        when paramMode p is
+                            Many why ->
+                                Many why
+
+                            _ ->
+                                Consume
+
+                    else if Array.any (\h -> h.param == i) applied then
                         Borrow
 
                     else

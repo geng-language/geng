@@ -1,0 +1,191 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Inspect
+
+-- typed
+  inner
+  results
+
+outer : forall a1. (Basics.Eq a1) => (a1, a1 -> Basics.Bool)
+outer =
+  \wit $w0 ->
+    \x, z ->
+      let
+        inner$s0 =
+          \y ->
+            let
+              $m0 =
+                prim str_eq
+                  y
+                  y
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  app
+                    access .eq
+                      $w0
+                    x
+                    z
+                Basics.False#1 ->
+                  Basics.False#1
+
+      in
+        app
+          inner$s0
+          "s"
+
+outer$sb0133b47 : (String.String, String.String -> Basics.Bool)
+outer$sb0133b47 =
+  \x, z ->
+    let
+      inner$s0 =
+        \y ->
+          let
+            $m0 =
+              prim str_eq
+                y
+                y
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                prim str_eq
+                  x
+                  z
+              Basics.False#1 ->
+                Basics.False#1
+
+    in
+      app
+        inner$s0
+        "s"
+
+outer$sd73e8bf2 : (Array.Array Basics.Int, Array.Array Basics.Int -> Basics.Bool)
+outer$sd73e8bf2 =
+  \x, z ->
+    let
+      inner$s0 =
+        \y ->
+          let
+            $m1 =
+              prim str_eq
+                y
+                y
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n0 =
+                    prim arr_length
+                      x
+                in
+                  let
+                    $n1 =
+                      prim arr_length
+                        z
+                  in
+                    let
+                      $m0 =
+                        prim i32_eq
+                          $n0
+                          $n1
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          app
+                            Array.eqFrom$s33d80685
+                            0i32
+                            x
+                            z
+                        Basics.False#1 ->
+                          Basics.False#1
+
+              Basics.False#1 ->
+                Basics.False#1
+
+    in
+      app
+        inner$s0
+        "s"
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "outer [ 1, 2 ] [ 1, 2 ]"
+      .value =
+        let
+          $m0 =
+            app
+              Case.outer$sd73e8bf2
+              array
+                1i32
+                2i32
+              array
+                1i32
+                2i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "outer [ 1 ] [ 2 ]"
+      .value =
+        let
+          $m1 =
+            app
+              Case.outer$sd73e8bf2
+              array
+                1i32
+              array
+                2i32
+        in
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "outer "x" "x""
+      .value =
+        let
+          $m2 =
+            app
+              Case.outer$sb0133b47
+              "x"
+              "x"
+        in
+          case
+            $m2
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+

@@ -1,0 +1,57 @@
+module Main exposing (main)
+
+{-| A refinement on a callback's callback's argument (review-2026-11-21 R5).
+`h` hands its callback a function that needs its index in range; a lambda
+passed for that callback is asked it where it calls the function, and a
+named function, whose calls are not seen, is refused. Before, the callee
+assumed it and no caller was asked: `h bad [ 1, 2 ]` read index 1000000. -}
+
+import Array
+import Task exposing (Task)
+
+
+h : (((i : Int where 0 <= i && i < Array.length a) -> Int) -> Int) -> (a : Array Int) -> Int
+h k a =
+    k (\i -> Array.getProven i a)
+
+
+bad : (Int -> Int) -> Int
+bad f =
+    f 1000000
+
+
+inRange : Int
+inRange =
+    h (\f -> f 1) [ 1, 2 ]
+
+
+outOfRange : Int
+outOfRange =
+    h (\f -> f 2) [ 1, 2 ]
+
+
+named : Int
+named =
+    h bad [ 1, 2 ]
+
+
+{-| Three levels: the innermost argument's refinement is asked where the
+lambda two levels down calls it. -}
+deep : (((((n : Int where n > 0) -> Int) -> Int) -> Int) -> Int) -> Int
+deep k =
+    k (\g -> g (\n -> n))
+
+
+deepZero : Int
+deepZero =
+    deep (\j -> j (\f -> f 0))
+
+
+deepOne : Int
+deepOne =
+    deep (\j -> j (\f -> f 1))
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -1,0 +1,25 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`f` requires this of its argument `y`:
+
+    0 <= y && Bitwise.shiftRightBy k (x + y) >= 0
+
+and I cannot show it here:
+
+22|     f 1 x y
+        ^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= y
+        && 0 <= divFloor 2 (modBy 4294967296 (x + y + 2147483648) - 2147483648)
+
+What I know here:
+
+    0 <= x    from the refinement on `x`
+    0 <= y    from the refinement on `y`
+
+With `divFloor 2 (modBy 4294967296 (x + y + 2147483648) - 2147483648) = -1`,
+`modBy 4294967296 (x + y + 2147483648) = 2147483646`, `x = 2147483647` and `y =
+2147483647`, it is False.
+

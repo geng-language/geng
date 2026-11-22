@@ -41,7 +41,8 @@ main() ->
         {"order custom", fun() -> C:orderCustom(counted([spades, {hearts, 2}, clubs, {diamonds, true}, {hearts, 1}, {diamonds, false}])) end},
         {"order nested", fun() -> C:orderNested(counted([nothing, {just, {$b}}, {just, {}}, {just, {$a, $b}}])) end},
         {"passedToErlang 4", fun() -> C:passedToErlang(4) end},
-        {"throughCallback 5", fun() -> C:throughCallback(5) end}
+        {"throughCallback 5", fun() -> C:throughCallback(5) end},
+        {"lostOnRemove, sizes 1 to 60", fun() -> lists:sum([C:lostOnRemove(maps:from_list([{K, K * 10} || K <- lists:seq(1, N)])) || N <- lists:seq(1, 60)]) end}
     ]],
     erlang:halt(0).
 

@@ -3273,6 +3273,17 @@ never used, the module compiles — a signature promising more than it delivers,
 in dead code, with a witness parameter nothing ever supplies. Sound, and looser
 than GHC, which rejects it.
 
+*Added 2026-11-21 (review-2026-11-21 T2):* two type variables of one
+definition with one name were one to `Type.Resolve`: an unannotated
+function's variable, named by `toAnnotation` or carrying the hint `==`'s
+scheme lent it, and a `let` signature's rigid `a` inside it. `inner "s"`'s
+`Eq String` answered `x == z` on arrays. `toAnnotationAvoiding` keeps an
+annotation's invented names, and a flexible variable's hint, clear of the
+rigid names the module's `let` signatures use (a top-level annotation's own
+are left as written), so `outer` is `a1 -> a1 -> Bool`.
+`corpus/accept/let-signature-beside-inferred`. Keying `Bound` by a name
+unique per variable, the sturdier fix, is not done.
+
 ### G33.2 · D137 · A value's context is not inferred — §0's rule closes it
 
 **D137: an unannotated definition that takes no arguments does not carry an
@@ -5932,6 +5943,17 @@ annotation says what it generalizes. So is a recursive group, because Gren
 refuses a value that refers to itself and a function has arguments. Only the
 closed classes are here. An open class never reaches the unifier (D130), and
 its half of the rule has been `Type.Resolve`'s since D137.
+
+*Corrected 2026-11-21 (review-2026-11-21 T1):* "a function has arguments"
+is false of a lambda-valued definition, `count = \x -> … count (x - 1) …`,
+and a destructuring, `{ a, b } = { a = 1, b = 2 }`, has no argument
+patterns either. Both generalized a constrained variable, every use checked
+against its own copy, and `Type.Resolve` closed the definition to the
+default, so Core applied an `Int -> Int` to a `Float`. `constrainDestruct`'s
+`CLet` is now wrapped in `CRestrict`, and so is a recursive group's when any
+unannotated member has no argument patterns (`recDefsWith`).
+`corpus/reject/recursive-value-at-two-types` and
+`destructured-value-at-two-types` are refused.
 
 ### G50.2 · The finding: `defaultStuck` skipped every top-level variable
 

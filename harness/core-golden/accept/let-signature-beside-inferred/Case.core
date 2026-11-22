@@ -1,0 +1,93 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  inner
+  results
+
+outer : forall a1. (Basics.Eq a1) => (a1, a1 -> Basics.Bool)
+outer =
+  \wit $w0 ->
+    \x, z ->
+      let
+        inner =
+          \wit $w1 ->
+            \y ->
+              case
+                app
+                  access .eq
+                    $w1
+                  y
+                  y
+              of
+                Basics.True#0 ->
+                  app
+                    access .eq
+                      $w0
+                    x
+                    z
+                Basics.False#1 ->
+                  Basics.False#1
+
+      in
+        app
+          witapp
+            inner
+            String.$i$Eq$String
+          "s"
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "outer [ 1, 2 ] [ 1, 2 ]"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            witapp
+              Case.outer
+              witapp
+                Array.$i$Eq$Array
+                Basics.$i$Eq$Int
+            array
+              1i32
+              2i32
+            array
+              1i32
+              2i32
+    record
+      .name =
+        "outer [ 1 ] [ 2 ]"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            witapp
+              Case.outer
+              witapp
+                Array.$i$Eq$Array
+                Basics.$i$Eq$Int
+            array
+              1i32
+            array
+              2i32
+    record
+      .name =
+        "outer "x" "x""
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            witapp
+              Case.outer
+              String.$i$Eq$String
+            "x"
+            "x"
+

@@ -1,0 +1,233 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  fill
+  fillS
+  show
+  results
+
+fill : (Basics.Int, Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+fill =
+  \i, n, d ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        d
+      Basics.False#1 ->
+        let
+          old =
+            app
+              Maybe.withDefault
+              0i32
+              app
+                witapp
+                  Dict.get
+                  Basics.$i$Ord$Int
+                0i32
+                d
+        in
+          let
+            d2 =
+              app
+                witapp
+                  Dict.set
+                  Basics.$i$Ord$Int
+                0i32
+                app
+                  Basics.$i$Num$Int$add
+                  i
+                  100i32
+                d
+          in
+            case
+              app
+                Basics.$i$Eq$Int$eq
+                i
+                1i32
+            of
+              Basics.True#0 ->
+                app
+                  Case.fill
+                  app
+                    Basics.$i$Num$Int$add
+                    i
+                    1i32
+                  n
+                  d2
+              Basics.False#1 ->
+                app
+                  Case.fill
+                  app
+                    Basics.$i$Num$Int$add
+                    i
+                    1i32
+                  n
+                  app
+                    witapp
+                      Dict.set
+                      Basics.$i$Ord$Int
+                    i
+                    old
+                    d2
+
+
+
+fillS : (Basics.Int, Basics.Int, Set.Set Basics.Int -> Set.Set Basics.Int)
+fillS =
+  \i, n, s ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        s
+      Basics.False#1 ->
+        let
+          had =
+            app
+              witapp
+                Set.member
+                Basics.$i$Ord$Int
+              app
+                Basics.$i$Num$Int$add
+                i
+                1i32
+              s
+        in
+          let
+            s2 =
+              app
+                witapp
+                  Set.set
+                  Basics.$i$Ord$Int
+                app
+                  Basics.$i$Num$Int$add
+                  i
+                  1i32
+                s
+          in
+            case
+              app
+                Basics.$i$Eq$Int$eq
+                i
+                1i32
+            of
+              Basics.True#0 ->
+                app
+                  Case.fillS
+                  app
+                    Basics.$i$Num$Int$add
+                    i
+                    1i32
+                  n
+                  s2
+              Basics.False#1 ->
+                case
+                  had
+                of
+                  Basics.True#0 ->
+                    app
+                      Case.fillS
+                      app
+                        Basics.$i$Num$Int$add
+                        i
+                        1i32
+                      n
+                      app
+                        witapp
+                          Set.set
+                          Basics.$i$Ord$Int
+                        1000i32
+                        s2
+                  Basics.False#1 ->
+                    app
+                      Case.fillS
+                      app
+                        Basics.$i$Num$Int$add
+                        i
+                        1i32
+                      n
+                      s2
+
+
+
+
+show : (Dict.Dict Basics.Int Basics.Int -> String.String)
+show =
+  \d ->
+    app
+      Dict.foldl
+      \k, v, acc ->
+        app
+          String.$i$Appendable$String$append
+          acc
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              k
+            app
+              String.$i$Appendable$String$append
+              "="
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  v
+                " "
+      ""
+      d
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "fill 2 6 {0=7}"
+      .value =
+        app
+          Case.show
+          app
+            Case.fill
+            2i32
+            6i32
+            app
+              witapp
+                Dict.singleton
+                Basics.$i$Ord$Int
+              0i32
+              7i32
+    record
+      .name =
+        "fillS 2 6 {}"
+      .value =
+        app
+          String.join
+          ","
+          app
+            Array.map
+            String.fromInt
+            app
+              Set.toArray
+              app
+                Case.fillS
+                2i32
+                6i32
+                Set.empty
+

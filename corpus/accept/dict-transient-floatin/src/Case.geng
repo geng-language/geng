@@ -1,0 +1,69 @@
+module Case exposing (results)
+
+{-| A read of a `Dict` or a `Set` before an update of it in a loop the
+transient pass takes, the read used in one branch only (review-2026-11-21
+P1). `Transient` makes the update write the version in place, and `FloatIn`,
+which runs after it, moved the read into the branch that uses it, past the
+write: `fill`'s `old` read the new value at 0, and `fillS`'s `had` the
+element just added. A local handed to an in-place write is now one no read
+of it moves past.
+
+-}
+
+import Dict exposing (Dict)
+import Set exposing (Set)
+
+
+fill : Int -> Int -> Dict Int Int -> Dict Int Int
+fill i n d =
+    if i >= n then
+        d
+
+    else
+        let
+            old =
+                Maybe.withDefault 0 (Dict.get 0 d)
+
+            d2 =
+                Dict.set 0 (i + 100) d
+        in
+        if i == 1 then
+            fill (i + 1) n d2
+
+        else
+            fill (i + 1) n (Dict.set i old d2)
+
+
+fillS : Int -> Int -> Set Int -> Set Int
+fillS i n s =
+    if i >= n then
+        s
+
+    else
+        let
+            had =
+                Set.member (i + 1) s
+
+            s2 =
+                Set.set (i + 1) s
+        in
+        if i == 1 then
+            fillS (i + 1) n s2
+
+        else if had then
+            fillS (i + 1) n (Set.set 1000 s2)
+
+        else
+            fillS (i + 1) n s2
+
+
+show : Dict Int Int -> String
+show d =
+    Dict.foldl (\k v acc -> acc ++ String.fromInt k ++ "=" ++ String.fromInt v ++ " ") "" d
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "fill 2 6 {0=7}", value = show (fill 2 6 (Dict.singleton 0 7)) }
+    , { name = "fillS 2 6 {}", value = String.join "," (Array.map String.fromInt (Set.toArray (fillS 2 6 Set.empty))) }
+    ]

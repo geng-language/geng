@@ -1,0 +1,31 @@
+module Main exposing (main)
+
+{-| A quotient of exact arithmetic in a predicate (review-2026-11-21 R7).
+A predicate's arithmetic is exact, so `(x * y) // 1` divides a product that
+may be past `Int`; its quotient was held to `Int`, which bounded the
+product through the remainder lemma, and `x * y` in the body was proved to
+stay within `Int`: `bad 46341 46341` answered -2147479015. A remainder of
+what is not one of the program's values is bounded by its lemmas alone. -}
+
+import Task exposing (Task)
+
+
+product : (x : Int where 0 <= x) -> (y : Int where 0 <= y && (x * y) // 1 >= 0) -> (r : Int where r >= 0)
+product x y =
+    x * y
+
+
+total : (x : Int where 0 <= x) -> (y : Int where 0 <= y && (x + y) // 1 >= 0) -> (r : Int where r >= 0)
+total x y =
+    x + y
+
+
+{-| A quotient of a value the program holds is within its type, as before. -}
+halved : (x : Int where 0 <= x) -> (r : Int where 0 <= r && r <= 1073741823)
+halved x =
+    x // 2
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

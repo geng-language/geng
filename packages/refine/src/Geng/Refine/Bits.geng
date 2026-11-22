@@ -179,10 +179,40 @@ unbounded name operands =
 
 
 symbolic : Width -> Fixed -> String -> Array Lin -> Maybe Lin
-symbolic width fixed name operands =
+symbolic width fixed name operands0 =
     let
         n =
             fixed.bits
+
+        -- the operand as the machine holds it: a predicate's arithmetic is
+        -- exact, so `x + y` may be past the type, and the code's operation,
+        -- and `Blast`'s, sees its low `n` bits (review-2026-11-21 R8). An
+        -- atom of the type, or a constant within it, is itself.
+        machine l =
+            if within width l || fitsIn fixed l then
+                l
+
+            else if signed fixed then
+                Lin.sub (low width n (Lin.add l (Lin.constant (twoTo (n - 1))))) (Lin.constant (twoTo (n - 1)))
+
+            else
+                low width n l
+
+        -- a shift's count is an `Int` whatever the type shifted, and is not
+        -- wrapped to it
+        operands =
+            when { name = name, operands = operands0 } is
+                { name = "shiftRightBy", operands = [ k, x ] } ->
+                    [ k, machine x ]
+
+                { name = "shiftRightZfBy", operands = [ k, x ] } ->
+                    [ k, machine x ]
+
+                { name = "shiftLeftBy", operands = [ k, x ] } ->
+                    [ k, machine x ]
+
+                _ ->
+                    Array.map machine operands0
     in
     when { name = name, operands = Array.map (\l -> { lin = l, constant = constantOf l }) operands } is
         { name = "complement", operands = [ x ] } ->
@@ -251,6 +281,45 @@ symbolic width fixed name operands =
 
         _ ->
             Nothing
+
+
+{-| Whether every value `l` takes is within `fixed`'s range, by its atoms'
+types: `-x - 1` of an `Int` `x` is, `x + y` is not. An atom a product or a
+remainder names may be past its type (exact arithmetic, D809), so a form
+holding one does not fit.
+-}
+fitsIn : Fixed -> Lin -> Bool
+fitsIn fixed l =
+    let
+        range atom c =
+            if String.startsWith "p[" atom || String.startsWith "r[" atom then
+                Nothing
+
+            else
+                (Width.ofAtom atom).fixed
+                    |> Maybe.map
+                        (\f ->
+                            if BigInt.isNegative c then
+                                { lo = BigInt.mul c f.hi, hi = BigInt.mul c f.lo }
+
+                            else
+                                { lo = BigInt.mul c f.lo, hi = BigInt.mul c f.hi }
+                        )
+
+        total =
+            Dict.foldl
+                (\atom c acc ->
+                    Maybe.map2 (\a r -> { lo = BigInt.add a.lo r.lo, hi = BigInt.add a.hi r.hi }) acc (range atom c)
+                )
+                (Just { lo = l.const, hi = l.const })
+                l.coeffs
+    in
+    when total is
+        Just t ->
+            BigInt.compare t.lo fixed.lo /= LT && BigInt.compare t.hi fixed.hi /= GT
+
+        Nothing ->
+            False
 
 
 {-| A shift's count, an `Int` whatever the type shifted. -}

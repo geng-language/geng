@@ -22,7 +22,10 @@ geng_cancel geng_os_env_args(geng_wait *wait) {
     int32_t count = argc > 1 ? argc - 1 : 0;
     geng_array *args = geng_array_alloc(count, sizeof(void *), 0);
     void **items = geng_array_items(args);
-    for (int32_t k = 0; k < count; k++) items[k] = geng_os_bytes(argv[k + 1], strlen(argv[k + 1]));
+    for (int32_t k = 0; k < count; k++) {
+        items[k] = geng_os_bytes(argv[k + 1], strlen(argv[k + 1]));
+        geng_write_barrier(args, &items[k], items[k]);
+    }
     geng_succeed(wait, geng_slot_P(args));
     return (geng_cancel) {0};
 }
@@ -45,8 +48,12 @@ geng_cancel geng_os_env_variables(geng_wait *wait) {
         geng_array *pair = geng_array_alloc(2, sizeof(void *), 0);
         void **two = geng_array_items(pair);
         two[0] = geng_os_bytes(*e, (size_t) (equals - *e));
+        geng_write_barrier(pair, &two[0], two[0]);
         two[1] = geng_os_bytes(equals + 1, strlen(equals + 1));
-        items[k++] = pair;
+        geng_write_barrier(pair, &two[1], two[1]);
+        items[k] = pair;
+        geng_write_barrier(variables, &items[k], pair);
+        k++;
     }
     geng_succeed(wait, geng_slot_P(variables));
     return (geng_cancel) {0};

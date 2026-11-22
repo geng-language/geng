@@ -495,7 +495,16 @@ in `geng.c` behind `geng_alloc`, the allocation inline in `geng.h`. Nothing in
 - **What is old from the start**: anything larger than a chunk, and every
   `ANY` object (the scheduler's, and a row's), whose words no header
   describes. An old object that may hold pointers is scanned at the next
-  collection, by which time it is built; an `ANY` object is kept in a list of
+  collection, by which time it is built; *that was false (review-2026-11-21
+  N1, corrected 2026-11-21): a fill that allocates, an array literal of
+  records or `Os.Directory.list`'s names, can start the next collection in
+  the middle, and every young pointer stored after it was in an old object
+  nothing remembered. Each pointer store into an array being filled is now
+  followed by `geng_write_barrier`, in the C backend's array literals and in
+  `os`' C; `corpus/accept/large-pointer-literal` holds 4,200 records, built
+  from Python's `",\n".join('    { a = %d, b = "s%d" }' % (i, i) for i in
+  range(4200))`; and the review's 6,000-row program, which corrupted the
+  heap, answers right on every run.* An `ANY` object is kept in a list of
   disappearing links Boehm clears when it frees one, and every collection
   scans each live one.
 - **Boehm collects no more often than the budget** (D590, `m3-array.md`

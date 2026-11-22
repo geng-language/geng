@@ -146,6 +146,8 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `reject/literal-pattern-at-a-float` | D172, D154; `m1b-classes.md` §G49.7 | skipped on stock — needs classes; stock refuses it too, as a type mismatch |
 | `reject/negative-literal-pattern` | D86; `syntax.md` S5; `m1b-int.md` §I20 | rejected by both parsers, error text recorded |
 | `reject/binding-used-at-two-widths` | D157; `classes.md` §0.3; `m1b-classes.md` §G50 | skipped on stock — needs D2's types |
+| `reject/recursive-value-at-two-types` | D157; review-2026-11-21 T1; `m1b-classes.md` §G50.1 | skipped on stock — needs classes. A value with no argument patterns that recurses is monomorphic too |
+| `reject/destructured-value-at-two-types` | D157; review-2026-11-21 T1 | skipped on stock — needs classes. A destructured value is monomorphic |
 | `reject/dependency-missing-import` | `m2-beam-toptier.md` §TT37; `docs/upstream/compiler-dependency-failure-says-nothing.md` | skipped on stock (`task-main`); stock rejects it as `example/lib 1.0.0` and an empty note, naming no module |
 | `reject/host-export-does-not-cross` | D619, D620, D623; `ffi.md` F2; `m3-embed.md` §EM15 | skipped on stock (`classes`, `toolchain-core`); a library's export with a type variable, a constraint, an open record or a `Task`, each named, and the wrapper beside them accepted |
 | `reject/host-main` | D619, D622; `portable-core.md` P8 | skipped on stock (`toolchain-core`); a library has no `main`, refused at the `main` |
@@ -178,6 +180,9 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/json-kernel-edges` | D212–D218; `m1b-json.md` §O2, §O11, §O12 | diverges — 226 rows over every `Json` function, recorded against `Json.js` before the port; 61 moved when `Json` became Geng, each by a decision, and stock keeps the old answers, four of them stock defects reported for review |
 | `accept/json-deep` | D216; `m1b-json.md` §O6, §O12.5 | diverges — stock's `JSON.stringify` runs out of stack; so do `geng-hs-nopasses` and `geng-hs-spec`, which leave out the tail-call pass that makes the parser a loop. 100,000 levels parsed, encoded and parsed back |
 | `accept/array-length-past-tuple` | review-2026-11-21 E2; `m2-beam-toptier.md` §TT44.2 | passes — an array of 17,000,000 elements, a tree on the BEAM, and its length times 127, which wraps on every target |
+| `accept/dict-transient-floatin` | review-2026-11-21 P1; `m3-floatin.md` §FI4 | passes — a read of a `Dict` and a `Set` before their in-place update in a loop stays before it |
+| `accept/let-signature-beside-inferred` | review-2026-11-21 T2; `m1b-classes.md` §G33 | skipped on stock — needs classes. A `let` signature's type variable and the enclosing unannotated function's are two |
+| `accept/large-pointer-literal` | review-2026-11-21 N1; `m3-memory.md` §MM12 | passes — generated; 4,200 records in one literal, allocated old natively and filled under the write barrier |
 
 *Recounted 2026-09-13 with `ls`, when the four rows above were added: **69**
 accept cases, **27** rejections and **18** divergence records. None of the four

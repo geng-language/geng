@@ -1,0 +1,31 @@
+module Main exposing (main)
+
+{-| A primitive the checker has no row for keeps what it is handed
+(review-2026-11-21 O3): `Task.succeed` and `Task.fail` store their value
+in the task they make. Before, an unlisted primitive borrowed, so `b`
+handed to `Task.succeed` and pushed to again beside it was accepted, and
+printed `[2, 1] [2]`.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+viaTask : (taken b : Builder Int) -> Task Never String
+viaTask b =
+    Task.succeed b
+        |> Task.andThen (\b2 -> Task.succeed (Builder.toArray (Builder.pushLast 1 b2)))
+        |> Task.map2 (\two one -> inspect one ++ " " ++ inspect two) (Task.succeed (Builder.toArray (Builder.pushLast 2 b)))
+
+
+once : (taken b : Builder Int) -> Task Never String
+once b =
+    Task.succeed b
+        |> Task.map (\b2 -> inspect (Builder.toArray (Builder.pushLast 1 b2)))
+
+
+main : Task Never {}
+main =
+    once (Builder.empty 4)
+        |> Task.andThen (\s -> Console.write (s ++ "\n"))

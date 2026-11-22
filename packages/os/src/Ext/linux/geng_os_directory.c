@@ -123,10 +123,12 @@ geng_cancel geng_os_directory_list(void *path, geng_wait *wait) {
     geng_bytes *kinds = geng_os_bytes_alloc(count);
     for (size_t k = 0; k < count; k++) {
         items[k] = geng_os_bytes(entries[k].name, entries[k].length);
+        geng_write_barrier(answer, &items[k], items[k]);
         kinds->data[k] = entries[k].kind;
         free(entries[k].name);
     }
     items[count] = kinds;
+    geng_write_barrier(answer, &items[count], kinds);
     free(entries);
     return geng_os_succeed(wait, geng_slot_P(answer));
 }

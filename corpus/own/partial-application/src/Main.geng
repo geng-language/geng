@@ -1,0 +1,47 @@
+module Main exposing (main)
+
+{-| A call short of its function's arguments makes a closure that holds
+every argument it is given, however the function uses them
+(review-2026-11-21 O1). `look2` only looks at `b`, but `look2 b` keeps it
+until the closure is called, so a write of `b` before then is a second
+use. Before, it counted as a look, and `partial` answered 101 where the
+program says 1. Saturated, the same call is a look.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+look2 : Builder Int -> Int -> Int
+look2 b i =
+    Builder.length b + i
+
+
+partial : (taken b : Builder Int) -> Int
+partial b =
+    let
+        f =
+            look2 b
+
+        c =
+            Builder.pushLast 7 b
+    in
+    f 0 * 100 + Builder.length c
+
+
+saturated : (taken b : Builder Int) -> Int
+saturated b =
+    let
+        n =
+            look2 b 0
+
+        c =
+            Builder.pushLast 7 b
+    in
+    n * 100 + Builder.length c
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (saturated (Builder.empty 0)) ++ "\n")

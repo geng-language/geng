@@ -2441,7 +2441,17 @@ and calls `geng_in:dict_in/5` or `geng_in:set_in/4`, which check each key and
 value, sort the entries by it, keep the later of two keys it calls equal, as
 folding `Dict.set` would, and build a balanced red-black tree: every node
 black but the deepest level's, which is red where the tree is not full, so
-every path holds the same number of black nodes. Going out, `Inbound.outward`
+every path holds the same number of black nodes. *That tree was not the
+one `core` keeps (review-2026-11-21 E1, corrected 2026-11-21): `Dict` is a
+left-leaning red-black tree, a 2-3 tree, and its `remove` relies on no red
+node being a right child and none having two red children. With more
+entries on the right, a red node was a right child, and removing one key
+from a dict of 5 lost another; 115 of the 820 single removals over sizes 1
+to 40 did. `tree/1` now builds a 2-node or a 3-node (a black node whose
+left child is red) at each level, the entries spread as evenly as the
+children's heights allow, checked for N from 0 to 300; the old builder
+failed every N but 2^k - 1. `interop/inbound-collections`' `lostOnRemove`
+row removes each key of a dict from Erlang of each size 1 to 60.* Going out, `Inbound.outward`
 generates `$out$N`, which turns a `Dict` into a map from each key to its
 value and a `Set` into a map from each member to `[]`, which is what
 `sets:from_list(L, [{version, 2}])` builds — **D420's text says `true`, and

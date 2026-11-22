@@ -72,6 +72,7 @@ geng_cancel geng_os_env_args(geng_wait *wait) {
     for (int32_t k = 0; k < count; k++) {
         size_t length = wcslen(arg);
         items[k] = geng_os_wtf8(arg, (ptrdiff_t) length);
+        geng_write_barrier(args, &items[k], items[k]);
         arg += length + 1;
     }
     return geng_os_succeed(wait, geng_slot_P(args));
@@ -97,8 +98,12 @@ geng_cancel geng_os_env_variables(geng_wait *wait) {
         geng_bytes *value = geng_os_wtf8(equals + 1, -1);
         void **two = geng_array_items(pair);
         two[0] = name;
+        geng_write_barrier(pair, &two[0], name);
         two[1] = value;
-        ((void **) geng_array_items(variables))[k++] = pair;
+        geng_write_barrier(pair, &two[1], value);
+        void **item = (void **) geng_array_items(variables) + k++;
+        *item = pair;
+        geng_write_barrier(variables, item, pair);
     }
     FreeEnvironmentStringsW(block);
     return geng_os_succeed(wait, geng_slot_P(variables));

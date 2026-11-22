@@ -327,28 +327,51 @@ one_per_key([{K1, _} = First, {K2, _} = Second | Rest], Cmp) ->
 one_per_key(Entries, _) ->
     Entries.
 
-%% Sorted entries as a balanced red-black tree: every node black but the
-%% deepest level's, which is red where the tree is not full, so every path
-%% holds the same number of black nodes and no red node has a red parent.
+%% Sorted entries as the left-leaning red-black tree `core`'s `Dict` keeps,
+%% which is a 2-3 tree: a 2-node is a black node, and a 3-node a black node
+%% whose left child is red, so no red node is a right child and none has a
+%% red child (review-2026-11-21 E1). `Dict.remove`'s `removeMin` and
+%% `moveRedLeft` rely on both. A tree of black height H holds from 2^H - 1 to
+%% 3^H - 1 entries; each subtree is given H's 2-node when its entries less one
+%% fit two children of height H - 1, and a 3-node otherwise, the entries
+%% spread as evenly as the children allow. It was built with the deepest
+%% level red, more entries on the right, so a red node was a right child, or
+%% one of two red children, and removing one key could lose another.
 tree(Entries) ->
-    {Tree, []} = subtree(Entries, erlang:length(Entries), levels(erlang:length(Entries)), 1),
+    N = erlang:length(Entries),
+    {Tree, []} = subtree(Entries, N, levels(N)),
     Tree.
 
+%% The largest H with 2^H - 1 =< N.
 levels(N) -> levels(N + 1, 0).
 levels(1, Found) -> Found;
 levels(N, Found) -> levels(N bsr 1, Found + 1).
 
-subtree(Entries, 0, _, _) ->
+pow3(0) -> 1;
+pow3(K) -> 3 * pow3(K - 1).
+
+subtree(Entries, 0, 0) ->
     {rBEmpty_gren_builtin, Entries};
-subtree(Entries, N, Depth, Level) ->
-    Left = (N - 1) div 2,
-    {Before, [{K, V} | Rest]} = subtree(Entries, Left, Depth, Level + 1),
-    {After, Tail} = subtree(Rest, N - 1 - Left, Depth, Level + 1),
-    Color = case Level > Depth of
-                true -> red;
-                false -> black
-            end,
-    {{rBNode_gren_builtin, Color, K, Before, After, V}, Tail}.
+subtree(Entries, N, H) ->
+    Most = pow3(H - 1) - 1,
+    case N - 1 =< 2 * Most of
+        true ->
+            Left = N - 1 - (N - 1) div 2,
+            {Before, [{K, V} | Rest]} = subtree(Entries, Left, H - 1),
+            {After, Tail} = subtree(Rest, N - 1 - Left, H - 1),
+            {{rBNode_gren_builtin, black, K, Before, After, V}, Tail};
+        false ->
+            M = N - 2,
+            Q = M div 3,
+            R = M rem 3,
+            A = Q + erlang:min(R, 1),
+            B = Q + erlang:max(R - 1, 0),
+            {C1, [{K1, V1} | Rest1]} = subtree(Entries, A, H - 1),
+            {C2, [{K2, V2} | Rest2]} = subtree(Rest1, B, H - 1),
+            {C3, Tail} = subtree(Rest2, M - A - B, H - 1),
+            Red = {rBNode_gren_builtin, red, K1, C1, C2, V1},
+            {{rBNode_gren_builtin, black, K2, Red, C3, V2}, Tail}
+    end.
 
 %% `classes.md` §2.2's order for the key types whose `Ord` instance `core`
 %% writes and Erlang's own order matches: an integer, a `String` (a binary,
