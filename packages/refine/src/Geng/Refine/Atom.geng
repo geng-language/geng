@@ -183,6 +183,19 @@ remainderLemmas atoms =
                         v =
                             Lin.variable atom
 
+                        -- a signed type's least value, which is its own
+                        -- negation
+                        least =
+                            (Width.ofAtom atom).fixed
+                                |> Maybe.andThen
+                                    (\f ->
+                                        if BigInt.isNegative f.lo then
+                                            Just (Lin.constant f.lo)
+
+                                        else
+                                            Nothing
+                                    )
+
                         -- of the atom's own type (§WR15)
                         partner other =
                             Lin.variable (Width.typed (Width.ofAtom atom) (remainderKey other d n))
@@ -192,8 +205,32 @@ remainderLemmas atoms =
                             k =
                                 d.const
 
+                            size =
+                                BigInt.abs k
+
+                            -- by -1 a signed type's least value is its own
+                            -- quotient: the negation wraps (review R6)
+                            identity q r =
+                                let
+                                    exact =
+                                        F.eq n (Lin.add (Lin.scale k q) r)
+                                in
+                                when least is
+                                    Just lo ->
+                                        if k == BigInt.negate BigInt.one then
+                                            F.any
+                                                [ F.all [ F.eq n lo, F.eq q lo, F.eq r zero ]
+                                                , F.all [ F.ne n lo, exact ]
+                                                ]
+
+                                        else
+                                            exact
+
+                                    Nothing ->
+                                        exact
+
                             floored q r =
-                                [ F.eq n (Lin.add (Lin.scale k q) r)
+                                [ identity q r
                                 , if BigInt.isNegative k then
                                     F.all [ F.lt d r, F.le r zero ]
 
@@ -202,28 +239,50 @@ remainderLemmas atoms =
                                 ]
 
                             truncated q r =
-                                [ F.eq n (Lin.add (Lin.scale k q) r)
+                                [ identity q r
                                 , F.any
-                                    [ F.all [ F.ge n zero, F.le zero r, F.lt r d ]
-                                    , F.all [ F.lt n zero, F.lt (Lin.negate d) r, F.le r zero ]
+                                    [ F.all [ F.ge n zero, F.le zero r, F.lt r (Lin.constant size) ]
+                                    , F.all [ F.lt n zero, F.lt (Lin.constant (BigInt.negate size)) r, F.le r zero ]
                                     ]
                                 ]
+
+                            -- by 0 the quotient is 0 and the remainder the dividend
+                            byZeroConstant q r =
+                                [ F.eq q zero, F.eq r n ]
                         in
-                        when kind is
-                            "m" ->
-                                floored (partner "f") v
+                        if k == BigInt.zero then
+                            when kind is
+                                "m" ->
+                                    byZeroConstant (partner "f") v
 
-                            "f" ->
-                                floored v (partner "m")
+                                "f" ->
+                                    byZeroConstant v (partner "m")
 
-                            "t" ->
-                                truncated (partner "q") v
+                                "t" ->
+                                    byZeroConstant (partner "q") v
 
-                            "q" ->
-                                truncated v (partner "t")
+                                "q" ->
+                                    byZeroConstant v (partner "t")
 
-                            _ ->
-                                []
+                                _ ->
+                                    []
+
+                        else
+                            when kind is
+                                "m" ->
+                                    floored (partner "f") v
+
+                                "f" ->
+                                    floored v (partner "m")
+
+                                "t" ->
+                                    truncated (partner "q") v
+
+                                "q" ->
+                                    truncated v (partner "t")
+
+                                _ ->
+                                    []
 
                     else
                         let
@@ -252,11 +311,25 @@ remainderLemmas atoms =
                                             ]
                                 in
                                 [ F.any
-                                    [ F.all [ F.eq d zero, F.eq v zero ]
-                                    , F.all [ F.ge d one, byPositive d n v ]
-                                    -- floor (n / d) is floor (-n / -d)
-                                    , F.all [ F.le d (Lin.negate one), byPositive (Lin.negate d) (Lin.negate n) v ]
-                                    ]
+                                    ([ F.all [ F.eq d zero, F.eq v zero ]
+                                     , F.all [ F.ge d one, byPositive d n v ]
+                                     ]
+                                        ++ (when least is
+                                                -- by -1 the least value is its own quotient (review R6)
+                                                Just lo ->
+                                                    [ F.all [ F.eq d (Lin.negate one), F.eq n lo, F.eq v lo ]
+                                                    , F.all
+                                                        [ F.le d (Lin.negate one)
+                                                        , F.any [ F.ne d (Lin.negate one), F.ne n lo ]
+                                                        , byPositive (Lin.negate d) (Lin.negate n) v
+                                                        ]
+                                                    ]
+
+                                                Nothing ->
+                                                    -- floor (n / d) is floor (-n / -d)
+                                                    [ F.all [ F.le d (Lin.negate one), byPositive (Lin.negate d) (Lin.negate n) v ] ]
+                                           )
+                                    )
                                 ]
 
                             "t" ->
@@ -611,7 +684,8 @@ powLemmas atoms constants =
                 |> Array.takeFirst 12
 
         pair x y =
-            if x.key == y.key || x.function /= y.function then
+            -- one base: the function's name carries the type, not the base
+            if x.key == y.key || x.function /= y.function || x.b /= y.b then
                 []
 
             else

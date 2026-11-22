@@ -1,33 +1,42 @@
 module Main exposing (main)
 
-import Task exposing (Task)
-import Console
 import Array
 import Bytes exposing (Bytes)
+import Console
 import Dict exposing (Dict)
+import Task exposing (Task)
+
 
 type alias Keys =
     { stack : Array Int
     , at : Int where 0 <= at && at < Array.length stack
     }
 
+
 mk : Array a -> { stack : Array a, at : Int }
 mk s =
     { stack = s, at = 1000000 }
 
+
 mk2 s a =
     { stack = s, at = a }
 
-type Holder a = Holder { stack : Array a, at : Int }
+
+type Holder a
+    = Holder { stack : Array a, at : Int }
+
 
 unhold : Holder a -> { stack : Array a, at : Int }
 unhold h =
     when h is
-        Holder r -> r
+        Holder r ->
+            r
+
 
 read : Keys -> Int
 read k =
     Array.getProven k.at k.stack
+
 
 main : Task Never {}
 main =

@@ -266,7 +266,7 @@ SUITES = [
     # 223 since §WR58: an `Int`'s membership atom, and another value's, read
     # back as its value and its container.
     # 224 since §WR63: `divFloor` by a value pinned within a divisor of 0.
-    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 224, "failed": 0})], beam=True, native=True),
+    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 231, "failed": 0})], beam=True, native=True),
     # The SAT solver the checker gives questions encoded as clauses
     # (m4-refine-wrap.md §WR23, Dgmk21): small random problems against brute
     # force, every model checked, pigeonhole and parity, the budget and the

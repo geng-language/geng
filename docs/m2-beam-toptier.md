@@ -4445,7 +4445,9 @@ result inside 32 bits. Two strengths:
   says of a variable in each branch, the comparison written in the scrutinee
   or bound first by a `let` (the inliner nests it under one); and the
   primitives bounded on the BEAM whatever they are given: an array's length
-  (a tuple has at most 2^24 − 1 elements), a char's code, the narrowing
+  (non-negative and an `Int`; it said "a tuple has at most 2^24 − 1
+  elements", but a longer array is a tree, and the bound let `length * 127`
+  go unwrapped: review-2026-11-21 E2), a char's code, the narrowing
   conversions, `and` with a non-negative operand, a remainder or quotient by a
   literal (so `modBy 12 x + 1`, which the inliner leaves as `i32_rem`), `clz`,
   `ushr` by a literal. Parameters are unknown.

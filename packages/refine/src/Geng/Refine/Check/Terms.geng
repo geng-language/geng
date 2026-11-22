@@ -1391,7 +1391,8 @@ arithmetic env e kind written exact state =
             freshFor written e.type_ state
 
         { exact = Just l } ->
-            if Lin.isConstant l && inRange l.const then
+            -- within the operation's own type, not `Int`'s (review R9)
+            if Lin.isConstant l && inWidth (widthOf e.type_ |> Maybe.withDefault Width.int) l.const then
                 { value = VInt l, state = state }
 
             else
@@ -1663,9 +1664,15 @@ newSum env e kind text exact state =
     }
 
 
-inRange : BigInt -> Bool
-inRange n =
-    BigInt.compare n (BigInt.fromInt intMin) /= LT && BigInt.compare n (BigInt.fromInt intMax) /= GT
+{-| Whether `n` is within `width`'s range; every value is within `BigInt`'s. -}
+inWidth : Width -> BigInt -> Bool
+inWidth width n =
+    when width.fixed is
+        Just fixed ->
+            BigInt.compare n fixed.lo /= LT && BigInt.compare n fixed.hi /= GT
+
+        Nothing ->
+            True
 
 
 {-| `l` as the program would write it, each atom by its name, a sum's in

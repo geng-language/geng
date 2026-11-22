@@ -51,6 +51,11 @@ published as the semver cases' is. `expected.txt` holds three commands' output:
 and `geng make Main` in the application. The progress lines a build prints are
 dropped, each line kept from its last carriage return, and the work directory
 is written `<work>` wherever it shows.
+
+**The bootstrap step** (review-2026-11-21 R13). `GENG_BOOTSTRAP` lets the
+front end's first build through `build_front_end.sh` unchecked, and nothing
+else: `power-bases`, a refused case, is built with it set, to `1` and to the
+fork's own directory, and must be refused both times.
 """
 
 from __future__ import annotations
@@ -124,6 +129,35 @@ def report(case: Path) -> tuple[str | None, str]:
     if not errors.exists():
         return None, "the build wrote no errors file"
     return out.read_text(), errors.read_text()
+
+
+def bootstrap_refused() -> str | None:
+    """`GENG_BOOTSTRAP` lets only the front end's first build through
+    unchecked (review-2026-11-21 R13): `power-bases`, which is refused, built
+    with it set to `1` and to the fork's own directory, from the case's, must
+    be refused both times. None if it is, else what happened."""
+    case = CORPUS / "power-bases"
+    work = WORK / "bootstrap"
+    for value in ("1", str(FORK)):
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(parents=True)
+        shutil.copytree(case / "src", work / "src")
+        (work / "geng.toml").write_text(MANIFEST.format(src="src"))
+        e = env(work)
+        e.pop("GENG_UNCHECKED_REFINEMENTS", None)
+        e["GENG_BOOTSTRAP"] = value
+        proc = subprocess.run(
+            ["node", str(FORK / "app"), "make", "Main", "--output=out.js"],
+            cwd=work,
+            env=e,
+            capture_output=True,
+            timeout=600,
+        )
+        if proc.returncode == 0:
+            return f"built with GENG_BOOTSTRAP={value}"
+        if b"CANNOT SHOW A REFINEMENT" not in proc.stdout + proc.stderr:
+            return f"failed with GENG_BOOTSTRAP={value}, but not refused by the checker"
+    return None
 
 
 SEMVER = CORPUS / "semver"
@@ -550,7 +584,15 @@ def main() -> int:
             failed.append(name)
         else:
             print(f"[  ok  ] {name}: {text.splitlines()[0]}")
-    cases = cases + versions + packages + reports
+    bootstraps = [] if args.filter and not any(f in "bootstrap" for f in args.filter) else ["bootstrap"]
+    for name in bootstraps:
+        why = bootstrap_refused()
+        if why:
+            print(f"[ FAIL ] {name}: {why}")
+            failed.append(name)
+        else:
+            print(f"[  ok  ] {name}: a refused case is refused with GENG_BOOTSTRAP set")
+    cases = cases + versions + packages + reports + bootstraps
     print(f"\n{len(cases) - len(failed)}/{len(cases)} cases pass")
     if failed:
         print("failed: " + " ".join(failed))

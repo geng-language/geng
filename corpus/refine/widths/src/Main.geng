@@ -151,6 +151,28 @@ full b =
     b
 
 
+-- CONSTANTS PAST A TYPE'S RANGE (review-2026-11-21 R9)
+
+
+{-| 200 + 100 wraps as a byte, to 44: a constant is folded only within the
+operation's own type, and past it is a sum that owes its range. -}
+overByte : Int -> (r : UInt8 where r >= 0)
+overByte n =
+    200 + 100
+
+
+{-| 0 - 1 at `UInt32` is all ones, not -1. -}
+allOnes : Int -> (r : UInt32 where r + 1 == 0)
+allOnes n =
+    0 - 1
+
+
+{-| 127 + 1 at `Int8` is -128. -}
+pastInt8 : Int -> (r : Int8 where r > 0)
+pastInt8 n =
+    127 + 1
+
+
 main : Task Never {}
 main =
     Task.succeed {}

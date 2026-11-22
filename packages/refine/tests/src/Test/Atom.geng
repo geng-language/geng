@@ -72,6 +72,10 @@ tests =
                 )
                 [ "Int", "Int8", "UInt8", "UInt16", "Int64", "UInt64", "BigInt" ]
             )
+        , test "two bases' powers are not related as one base's (review R1)" <| \_ -> twoBases
+        , describe "a signed type's least value by -1 is its own quotient (review R6)"
+            [ test "Int, by a literal" <| \_ -> leastByMinusOne "Int" (negate 2147483647 - 1) False, test "Int, by a value" <| \_ -> leastByMinusOne "Int" (negate 2147483647 - 1) True, test "Int8, by a literal" <| \_ -> leastByMinusOne "Int8" -128 False, test "Int8, by a value" <| \_ -> leastByMinusOne "Int8" -128 True, test "Int16, by a literal" <| \_ -> leastByMinusOne "Int16" -32768 False ]
+        , test "a literal divisor of 0 gives a quotient of 0 and the dividend as remainder" <| \_ -> literalZero
         , describe "remainders by a literal, against Basics"
             [ test "modBy is sound and exact" <| \_ -> literalExact "m" (\k v -> modBy k v) (\k v -> divFloor k v) "f", test "divFloor is sound and exact" <| \_ -> literalExact "f" (\k v -> divFloor k v) (\k v -> modBy k v) "m", test "remainderBy is sound and exact" <| \_ -> literalExact "t" (\k v -> remainderBy k v) (\k v -> v // magnitude k) "q", test "// is sound and exact" <| \_ -> literalExact "q" (\k v -> v // k) (\k v -> remainderBy k v) "t" ]
         , describe "remainders by a value, against Basics"
@@ -234,6 +238,106 @@ quotientNearZero =
                 (Array.range -6 6)
     in
     Expect.equal [] failures
+
+
+{-| At `width`'s least value `lo`, `divFloor (-1) lo` is `lo` and `modBy
+(-1) lo` is 0, as the machine computes them; by a literal no other pair
+holds, and near `lo` and at the other end the negation still does. -}
+leastByMinusOne : String -> Int -> Bool -> Expectation
+leastByMinusOne typeName lo byValue =
+    let
+        width =
+            Width.named typeName |> Maybe.withDefault Width.int
+
+        divisor =
+            if byValue then
+                y
+
+            else
+                Lin.fromInt -1
+
+        f =
+            Width.typed width (Atom.remainderKey "f" divisor x)
+
+        m =
+            Width.typed width (Atom.remainderKey "m" divisor x)
+
+        lemmas =
+            Atom.remainderLemmas
+                (if byValue then
+                    [ f ]
+
+                 else
+                    [ f, m ]
+                )
+
+        holds v q r =
+            Array.all (F.holdsAt (model [ { first = "x", second = v }, { first = "y", second = -1 }, { first = f, second = q }, { first = m, second = r } ])) lemmas
+
+        hi =
+            negate (lo + 1)
+
+        expected v =
+            if v == lo then
+                lo
+
+            else
+                negate v
+
+        unsound =
+            [ lo, lo + 1, lo + 2, -1, 0, 1, hi - 1, hi ]
+                |> Array.keepIf (\v -> Basics.not (holds v (expected v) 0))
+
+        inexact =
+            if byValue then
+                []
+
+            else
+                [ lo + 1, hi ]
+                    |> Array.keepIf (\v -> holds lo v 0 || holds lo (lo + 1) 0)
+    in
+    Expect.equal { unsound = [], inexact = [] } { unsound = unsound, inexact = inexact }
+
+
+{-| `2 ^ x` and `3 ^ x` at their true values: every lemma holds. -}
+twoBases : Expectation
+twoBases =
+    let
+        key base =
+            Atom.callKey "u" "core:Basics.$i$Num$Int$pow" [ "i" ++ Atom.encodeLin (Lin.fromInt base), "i" ++ Atom.encodeLin x ]
+
+        lemmas =
+            Atom.powLemmas [ key 2, key 3 ] [ BigInt.fromInt 1, BigInt.fromInt 10 ]
+    in
+    Array.range 0 10
+        |> Array.keepIf
+            (\e ->
+                Basics.not (Array.all (F.holdsAt (model [ { first = "x", second = e }, { first = key 2, second = 2 ^ e }, { first = key 3, second = 3 ^ e } ])) lemmas)
+            )
+        |> Expect.equal []
+
+
+{-| By a literal 0 each kind's lemmas hold of what `Basics` answers, and
+are not `False`. -}
+literalZero : Expectation
+literalZero =
+    let
+        pair kind partnerKind q r =
+            let
+                key =
+                    Atom.remainderKey kind (Lin.fromInt 0) x
+
+                other =
+                    Atom.remainderKey partnerKind (Lin.fromInt 0) x
+            in
+            Array.all (F.holdsAt (model [ { first = "x", second = 7 }, { first = key, second = q }, { first = other, second = r } ])) (Atom.remainderLemmas [ key ])
+    in
+    Expect.equal [ True, True, True, True ]
+        [ pair "f" "m" (divFloor 0 7) (modBy 0 7)
+        , pair "m" "f" (modBy 0 7) (divFloor 0 7)
+        , pair "q" "t" (7 // 0) (remainderBy 0 7)
+        , pair "t" "q" (remainderBy 0 7) (7 // 0)
+        ]
 
 
 -- POW

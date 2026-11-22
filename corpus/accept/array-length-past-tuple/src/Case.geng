@@ -1,0 +1,20 @@
+module Case exposing (results)
+
+{-| An array longer than a BEAM tuple holds, 2^24 elements, is a tree there,
+and its length is still an `Int` that arithmetic wraps: `Range` bounded
+`Array.length` by 2^24 - 1, so `length * 127` was emitted without its wrap
+and came out positive on the BEAM and wrapped everywhere else
+(review-2026-11-21 E2).
+
+-}
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        a =
+            Array.repeat 17000000 7
+    in
+    [ { name = "length", value = String.fromInt (Array.length a) }
+    , { name = "length * 127", value = String.fromInt (Array.length a * 127) }
+    ]

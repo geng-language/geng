@@ -1,0 +1,56 @@
+module Main exposing (main)
+
+{-| `divFloor (-1) n` at a signed type's least value is that value
+(review-2026-11-21 R6): the negation wraps, so neither `n /= minInt` nor
+`r == -n` follows from it, and nothing past that is proved from a
+contradiction. -}
+
+import Array
+import Task exposing (Task)
+
+
+{-| Not the negation at `-2147483648`. -}
+negated : (n : Int) -> (r : Int where r == 0 - n)
+negated n =
+    divFloor (-1) n
+
+
+{-| Away from it, it is. -}
+negatedAbove : (n : Int where n > -2147483648) -> (r : Int where r == 0 - n)
+negatedAbove n =
+    divFloor (-1) n
+
+
+{-| By a value -1 too. -}
+byValue : (d : Int where d == 0 - 1) -> (n : Int where n < 0 - 2147483647) -> (r : Int where r >= 1)
+byValue d n =
+    divFloor d n
+
+
+{-| No contradiction at the least value: the index is not proved. -}
+index : Int -> Array Int -> Int
+index n a =
+    let
+        q =
+            divFloor (-1) n
+    in
+    if n < -2147483647 then
+        Array.getProven (q + 7) a
+
+    else
+        0
+
+
+{-| At `Int8` its least value, -128, is its own quotient. -}
+narrow : Int8 -> (r : Int8 where r >= 0)
+narrow n =
+    if n < 0 then
+        divFloor (-1) n
+
+    else
+        n
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

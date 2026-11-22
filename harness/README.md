@@ -331,6 +331,11 @@ first release, and `geng make Main` in the application must print
 `expected.txt`, with progress lines dropped and the work directory written
 `<work>`. `--show package/unproved` prints it.
 
+The `bootstrap` step builds `power-bases`, a refused case, with
+`GENG_BOOTSTRAP` set, to `1` and to the fork's own directory, and holds it
+refused both times: the flag lets only `build_front_end.sh`'s first build
+through unchecked (`m4-refine-wrap.md` §WR66, review-2026-11-21 R13).
+
 ```
 ./harness/refine.py
 ./harness/refine.py -f callbacks -v

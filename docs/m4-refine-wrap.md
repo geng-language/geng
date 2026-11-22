@@ -239,7 +239,7 @@ them:
 | divisor | `modBy d n` | `divFloor d n` | `remainderBy d n` |
 |---|---|---|---|
 | `0` | `n` | `0` | `n` |
-| a literal `k` | a fresh `r`, with a fresh `q`: `n == k*q + r`, `r` in `0..k-1` (or `k+1..0` for `k < 0`) | that `q` | `n - abs k * (n // abs k)`, by `divide` |
+| a literal `k` | a fresh `r`, with a fresh `q`: `n == k*q + r`, `r` in `0..k-1` (or `k+1..0` for `k < 0`); by `-1` at a signed type's least value, `q` is that value (§WR66) | that `q` | `n - abs k * (n // abs k)`, by `divide` |
 | anything else | `r` on `d`'s side of 0 and nearer it than `d`; `r == n` at `d == 0`; `r <= n` when `n >= 0` and `d > 0` (mirrored for `d < 0`) | fresh, `0` at `d == 0` | `r` on `n`'s side, nearer 0 than `d` and no further than `n`; `n` at `d == 0` |
 
 Dgmk5 said "only the range" for a divisor that is not a literal. What is
@@ -4854,6 +4854,62 @@ nothing open, and `TmuxMode.listKey`'s entry is gone from its baseline
 its range though the proof does not use it, stays as the rule is, by
 Gilbert's choice (2026-11-21).
 
+## WR66 · The code review's first fixes (2026-11-21)
+
+`docs/review-2026-11-21.md` found sixteen critical holes; its §10 puts the
+small ones first. Five are the checker's and are fixed here, each with a
+case that was "proved" or unchecked before and is refused now:
+
+1. **R1, two bases' powers.** `powLemmas` related any two `^` atoms of one
+   type by their exponents, so `3 ^ k` and `2 ^ k` were each at least the
+   other and `(3 ^ k) - (2 ^ k) == 0` was proved. A pair is now related only
+   at one base. `corpus/refine/power-bases`: `differ` and `notAbove`
+   refuted, `oneBase` (one base, one apart) proved.
+2. **R6, `divFloor (-1)` at the least value.** §WR4's table says a literal
+   divisor gives `n == k*q + r`, which over the integers makes
+   `divFloor (-1) n` equal `-n`. At a signed type's least value the code's
+   negation wraps and answers that value; held within `Int`, the lemma made
+   `n /= minInt` a fact everywhere the atom was, and a contradiction proved
+   anything (`Array.getProven (q + 7) a` beneath `n < -2147483647`). Now, by
+   a literal `-1` and by a value that is `-1`, the least value is its own
+   quotient, at the atom's own width: `corpus/refine/least-by-minus-one`,
+   four refuted at `Int` and `Int8`, the negation above the least value
+   proved. `remainderLemmas` is also total by a literal: by `0` it says the
+   quotient is 0 and the remainder the dividend, as `Basics` computes, where
+   it said `False`, and a truncating remainder by a negative literal is
+   bounded by the divisor's size. `Test.Atom` holds each against `Basics` at
+   `Int`, `Int8` and `Int16` (231 tests, 224 before; the seven fail on the
+   old lemmas).
+3. **R9, constants at other widths.** A constant sum was folded if it was
+   within `Int`, at every type: `200 + 100 : UInt8` was 300 and owed
+   nothing. It is folded only within its own type, and otherwise a sum that
+   owes its range: `corpus/refine/widths`' `overByte`, `allOnes`
+   (`0 - 1 : UInt32`) and `pastInt8` are each `ARITHMETIC MAY WRAP`.
+4. **R3, a module refined only on an alias field's elements.** The binary's
+   rule for which modules owe a check (`Generate.owing`) and what the
+   checker reads (`checkerReads`) looked at a record alias's invariant and
+   not at its field's elements (§WR32), which the checker asks where a
+   record is built and assumes where one is read. A module that built such a
+   record and owed nothing else was never walked, and the module reading it
+   trusted it. Both now read either (`holdsInvariant`), and an element's
+   predicate is kept with an invariant's: `corpus/refine/alias-elements-alone`'s
+   `Screen.build` is refuted with `c = -1`. The rule is still written twice,
+   in the binary and in the checker (review R14, §8.2), which is how it
+   drifted.
+5. **R13, `GENG_BOOTSTRAP`.** Dnene64's flag built any project unchecked,
+   by refinement and by ownership, and said nothing. It is honored now only
+   when its value is the directory the running binary is in and the build
+   is run from there, as `build_front_end.sh` runs it, and then a line on
+   stderr says `UNCHECKED BUILD`. `refine.py`'s `bootstrap` step builds
+   `power-bases` with it set to `1` and to the fork's directory and holds it
+   refused both times.
+
+The counterexample `differ` shows, `pow 2 k = 82, pow 3 k = 81` at `k = 9`,
+is not a value the program can have, and the error says so ("results I do
+not check the calls can answer"); the verdict is right. A power's value at
+an exponent the problem does not name is not known exactly, so the model
+is free there.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
@@ -5066,6 +5122,12 @@ the new bundle's of itself, with its own ownership and refinement checkers,
 and must give the same bundle byte for byte before it replaces `app`, as it
 already had to (§G49.2), so no bundle replaces `app` that has not passed
 its own checks.
+
+*Narrowed 2026-11-21 (§WR66, review R13):* the flag took any build as
+checked, wherever it was set. It is honored only when its value is the
+directory the running binary is in and the build is run from there, which
+`build_front_end.sh` now sets, and then the binary says `UNCHECKED BUILD`
+on stderr.
 
 **Measured.** With `app` from 2026-11-14, older than every wire change of
 the week (the gates mirror's on gmktec7, SHA-256 `7f75caad…`): built without

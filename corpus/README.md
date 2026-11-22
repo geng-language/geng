@@ -177,6 +177,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/protobuf-messages` | D175–D177; D180–D183; `packaging.md` K5; `m1b-protobuf.md` §Q2, §Q13 | skipped on stock, likewise. 54 rows over a module written by hand in K5's generated shape: proto3's decoding rules, unknown fields kept and written back, malformed input refused, and `canonical` against §Q2's table |
 | `accept/json-kernel-edges` | D212–D218; `m1b-json.md` §O2, §O11, §O12 | diverges — 226 rows over every `Json` function, recorded against `Json.js` before the port; 61 moved when `Json` became Geng, each by a decision, and stock keeps the old answers, four of them stock defects reported for review |
 | `accept/json-deep` | D216; `m1b-json.md` §O6, §O12.5 | diverges — stock's `JSON.stringify` runs out of stack; so do `geng-hs-nopasses` and `geng-hs-spec`, which leave out the tail-call pass that makes the parser a loop. 100,000 levels parsed, encoded and parsed back |
+| `accept/array-length-past-tuple` | review-2026-11-21 E2; `m2-beam-toptier.md` §TT44.2 | passes — an array of 17,000,000 elements, a tree on the BEAM, and its length times 127, which wraps on every target |
 
 *Recounted 2026-09-13 with `ls`, when the four rows above were added: **69**
 accept cases, **27** rejections and **18** divergence records. None of the four

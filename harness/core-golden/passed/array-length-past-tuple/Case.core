@@ -1,0 +1,105 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 String
+
+-- typed
+  results
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    $n2 =
+      prim tr_new
+        17000000i32
+    $n3 =
+      prim tr_fill
+        $n2
+        0i32
+        17000000i32
+        7i32
+    a =
+      prim tr_to_array
+        $n3
+  in
+    array
+      record
+        .name =
+          "length"
+        .value =
+          let
+            $n4 =
+              prim arr_length
+                a
+          in
+            let
+              $m0 =
+                prim i32_lt
+                  $n4
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n5 =
+                      app
+                        String.intDigits
+                        $n4
+                  in
+                    prim str_append
+                      "-"
+                      $n5
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      $n4
+
+      record
+        .name =
+          "length * 127"
+        .value =
+          let
+            $n6 =
+              prim arr_length
+                a
+            $n7 =
+              prim i32_mul
+                $n6
+                127i32
+          in
+            let
+              $m1 =
+                prim i32_lt
+                  $n7
+                  0i32
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  let
+                    $n8 =
+                      app
+                        String.intDigits
+                        $n7
+                  in
+                    prim str_append
+                      "-"
+                      $n8
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      $n7
+
+
