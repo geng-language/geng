@@ -8,8 +8,10 @@ alias of `Term`, and is `Term`; a value named `term` beside a bare `Term`
 does not take the predicate's name; and the constant `Keys.fresh`, of type
 `Term`, is known to keep it where it is used. Through a `Maybe`, a fold and
 a `Task`, a `Term` keeps its invariant, which every `Term` built is asked
-(TO17); an update generic in its record that writes `at` is refused, and so
-is a second refined alias of `Keys`'s shape (Dnene22).
+(TO17). A function generic in its record that writes `at` answers a `Keys`
+it was not asked of, so its answer is asked at the call (Dnene68 rule 3),
+and refuted past the end; a second refined alias of `Keys`'s shape is a type
+of its own (Dnene68).
 -}
 
 import Keys exposing (Model, Nested, Term)
@@ -95,14 +97,21 @@ later task =
     Task.map (\t -> Array.getProven t.keys.at t.keys.stack) task
 
 
-{-| Generic in its record, so nothing says it is a `Keys`: refused, since it
-writes `at`, which `Keys`'s invariant reads (TO17.2). -}
+{-| Generic in its record, so nothing says it answers a `Keys`: given one,
+what it answers is asked where the call's type names `Keys` (Dnene68). -}
 setAt : Int -> { r | at : Int } -> { r | at : Int }
 setAt n rec =
     { rec | at = n }
 
 
-{-| `Keys`'s shape, refined again: refused (Dnene22). -}
+{-| `at` set to the stack's length, past its end: refuted at the call. -}
+pastTheEnd : Term -> Term
+pastTheEnd t =
+    { t | keys = setAt (Array.length t.keys.stack) t.keys }
+
+
+{-| `Keys`'s shape, refined again: a type of its own (Dnene68), which a
+`Keys` is not. -}
 type alias Twin =
     { stack : Array Int
     , at : Int where at >= 0

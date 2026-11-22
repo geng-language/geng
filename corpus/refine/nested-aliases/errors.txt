@@ -1,57 +1,55 @@
--- REFINEMENT NOT CHECKED ---------------------------------------- src/Main.geng
-
-I cannot check the invariant of `Twin` here:
-
-108|     , at : Int where at >= 0
-                          ^^^^^^^
-
-The reason: `Twin` has the shape of `Keys`, which is refined too, and a record of
-one shape keeps one invariant (`m4-refine-t1.md` Dnene22).
-
-
 -- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
 
-Every `Keys` keeps this, so a record of its shape built or updated here must:
+Every `Keys` keeps this, so one made here must:
 
     0 <= keys.at && keys.at < Array.length keys.stack
 
 and I cannot show it here:
 
-31|     Keys.flags { keys = { stack = [ 7, 8 ], at = 2 }, depth = 0 }
+33|     Keys.flags { keys = { stack = [ 7, 8 ], at = 2 }, depth = 0 }
                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Here, with the new record's fields, that is:
 
-    3 <= Array.length the array at 31:35
+    3 <= Array.length the array at 33:35
 
 What I know here:
 
-    Array.length the array at 31:35 == 2    an array's own length
+    Array.length the array at 33:35 == 2    an array's own length
 
-With `Array.length the array at 31:35 = 2`, it is False.
-
-
--- REFINEMENT NOT CHECKED ---------------------------------------- src/Main.geng
-
-I cannot check the invariant of `Keys` here:
-
-102|     { rec | at = n }
-         ^^^^^^^^^^^^^^^^
-
-The reason: this update is of a record whose type is not known here, and it
-writes a field `Keys`'s invariant reads: a record of that shape updated here
-would not be held to it. Give the function a type naming the record.
+With `Array.length the array at 33:35 = 2`, it is False.
 
 
 -- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
 
-Every `Keys` keeps this, so a record of its shape built or updated here must:
+Every `Keys` keeps this, so one made here must:
 
     0 <= keys.at && keys.at < Array.length keys.stack
 
 and I cannot show it here:
 
-36|     { t | keys = { stack = t.keys.stack, at = t.keys.at + 1 } }
+110|     { t | keys = setAt (Array.length t.keys.stack) t.keys }
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with the new record's fields, that is:
+
+    0 <= the call at 110:18.at
+        && the call at 110:18.at < Array.length the call at 110:18.stack
+
+I know nothing here that bears on it.
+
+With `the call at 110:18.at = -1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+Every `Keys` keeps this, so one made here must:
+
+    0 <= keys.at && keys.at < Array.length keys.stack
+
+and I cannot show it here:
+
+38|     { t | keys = { stack = t.keys.stack, at = t.keys.at + 1 } }
                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Here, with the new record's fields, that is:

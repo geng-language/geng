@@ -1,0 +1,35 @@
+module Main exposing (main)
+
+{-| A refined record alias is a type of its own (m4-refine-t1.md Dnene68):
+`spanOf` answers a record of `Span`'s shape, written out in its type, and
+giving it where a `Span` is wanted is a type error. `spanOf` is this
+module's, so the hint is to say `Span` in its type.
+-}
+
+import Task exposing (Task)
+
+
+type alias Span =
+    { start : Int where 0 <= start
+    , end : Int where start <= end
+    }
+
+
+width : Span -> Int
+width s =
+    s.end - s.start
+
+
+spanOf : Int -> { start : Int, end : Int }
+spanOf n =
+    { start = n, end = -1 }
+
+
+crossed : Int
+crossed =
+    width (spanOf 3)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

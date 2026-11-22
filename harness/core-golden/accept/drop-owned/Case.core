@@ -157,7 +157,7 @@ bytesFrom =
           Array.Builder.empty
           n
 
-page : (Basics.Int, Basics.Int -> { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
+page : (Basics.Int, Basics.Int -> { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page)
 page =
   \n, seed ->
     let
@@ -224,7 +224,7 @@ pagesInto =
             b
 
 
-backOf : (Basics.Int, Basics.Int, Basics.Int -> { count : Basics.Int, pages : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page) })
+backOf : (Basics.Int, Basics.Int, Basics.Int -> { count : Basics.Int, pages : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page) } as Case.Back)
 backOf =
   \k, n, seed ->
     let
@@ -264,7 +264,7 @@ pagesOf =
           Array.Builder.empty
           k
 
-ringOf : (Basics.Int, Basics.Int, Basics.Int -> { head : Basics.Int, pages : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page), rows : Basics.Int })
+ringOf : (Basics.Int, Basics.Int, Basics.Int -> { head : Basics.Int, pages : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page), rows : Basics.Int } as Case.Ring)
 ringOf =
   \k, n, seed ->
     record
@@ -436,7 +436,7 @@ readWith =
         pages
       rows
 
-withoutPages : ({ head : Basics.Int, pages : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page), rows : Basics.Int } as Case.Ring -> { head : Basics.Int, pages : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page), rows : Basics.Int })
+withoutPages : ({ head : Basics.Int, pages : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page), rows : Basics.Int } as Case.Ring -> { head : Basics.Int, pages : Array.Transient.Transient ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } as Case.Page), rows : Basics.Int } as Case.Ring)
 withoutPages =
   \ring ->
     record

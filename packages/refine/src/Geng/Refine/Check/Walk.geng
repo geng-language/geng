@@ -18,8 +18,8 @@ import Geng.Refine.Check.Elements exposing (asLambda, etaExpand, functionType, h
 import Geng.Refine.Check.Goals exposing (askFallback, caseOrigin, catchAll, decide, decideQuietly, defaultValueSpan, emptyPartIndex, fallbackKind, markTaken, meantReason, require)
 import Geng.Refine.Check.Loops exposing (infer, refs)
 import Geng.Refine.Check.Results exposing (requires)
-import Geng.Refine.Check.Terms exposing (applyOperation, assumeInvariant, binderKey, containerKey, customPart, define, elementAtom, elementsAs, elementsFromNamed, enter, factOf, fieldOf, fieldValue, freshFor, freshIntKey, freshKey, headOf, isCore, isJust, keysOf, know, knowElements, knowHere, lazyValue, measureKey, memberFormula, memberIdentity, moduleKey, nameTag, newGoal, notChecked, operation, payloadOfCtor, predicate, primWrapper, qualKey, recordPart, refuseForeign, refuseOpenUpdate, remainder, retypeLin, shapeKey, spanText, stripTypes, truncatedQuotient, unfoldMeasures, visible, wideLiteral)
-import Geng.Refine.Check.Types exposing (Callable, Constant(..), Context, CtorContract, Env, Fact, Inline, Integral(..), Loop, Made, MeasureDef, OneOf, Operation(..), State, Tail, TopLoop, Value(..), Walked)
+import Geng.Refine.Check.Terms exposing (aliasKey, applyOperation, assumeInvariant, binderKey, containerKey, customPart, define, elementAtom, elementsAs, elementsFromNamed, enter, factOf, fieldOf, fieldValue, freshFor, freshIntKey, freshKey, headOf, isCore, isJust, keysOf, know, knowElements, knowHere, lazyValue, measureKey, memberFormula, memberIdentity, moduleKey, nameTag, newGoal, notChecked, operation, payloadOfCtor, predicate, primWrapper, qualKey, recordPart, remainder, retypeLin, spanText, stripTypes, truncatedQuotient, unfoldMeasures, visible, wideLiteral)
+import Geng.Refine.Check.Types exposing (Callable, Constant(..), Context, CtorContract, Env, Fact, Inline, Integral(..), Loop, Made, MeasureDef, OneOf, Operation(..), Record, State, Tail, TopLoop, Value(..), Walked)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Outcome(..), TypeInvariant)
 import Geng.Refine.Lin as Lin exposing (Lin)
@@ -60,13 +60,8 @@ emptyState recording explaining =
     , measureDefs = Dict.empty
     , invariants = Dict.empty
     , assumed = Dict.empty
-    , blind = Dict.empty
-    , foreignShaped = Dict.empty
-    , foreign = Dict.empty
-    , blindDepth = 0
     , explaining = explaining
     , dropped = []
-    , parametric = Dict.empty
     , fallbacks = False
     , meantAt = Dict.empty
     , meantUsed = Dict.empty
@@ -1081,7 +1076,22 @@ leaf ctx env e state =
                 built =
                     VRecord { key = made.key, known = known }
             in
-            { value = built, state = askInvariant env e built made.state }
+            { value = built
+            , state =
+                -- a literal whose type is the alias is where a record becomes
+                -- the alias's, and is asked there (`m4-refine-t1.md` Dnene68)
+                when aliasKey e.type_ is
+                    Just key ->
+                        when genericLiteral env e key made.state is
+                            Just refused ->
+                                refused
+
+                            Nothing ->
+                                askInvariant env e.span key built made.state
+
+                    Nothing ->
+                        made.state
+            }
 
         EUpdate { base, fields } ->
             let
@@ -1111,12 +1121,15 @@ leaf ctx env e state =
             in
             { value = updated
             , state =
-                when shapeKey e.type_ is
-                    Just _ ->
-                        askInvariant env e updated record.state
+                -- an update is of its base's alias, asked where it is
+                -- written; a record of no alias's is a record (TO30.1 rules
+                -- 2 and 4)
+                when updateAlias e base r0 record.state is
+                    Just key ->
+                        askInvariant env e.span key updated record.state
 
                     Nothing ->
-                        refuseOpenUpdate env e (Array.map .field fields) record.state
+                        record.state
             }
 
         EAccess { base, field } ->
@@ -1177,7 +1190,6 @@ leaf ctx env e state =
 globalValue : Context -> Env -> Expr -> Core.QualName -> State -> Walked
 globalValue ctx env e q state =
     globalValueOf ctx env e q state
-        |> boundary env e q False
 
 
 globalValueOf : Context -> Env -> Expr -> Core.QualName -> State -> Walked
@@ -1354,27 +1366,29 @@ call ctx env e fn args state =
 
 callHead : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
 callHead ctx env e head args state =
-    when head.fn.node is
-        EGlobal q ->
-            if Dict.member (qualKey q) state.foreignShaped then
+    when { node = head.fn.node, alias = aliasKey e.type_ } is
+        { node = EGlobal q, alias = Just key } ->
+            if Dict.member (qualKey q) ctx.rowResults then
+                -- a function generic in a record's row answering a refined
+                -- alias's value: it may have updated a field the invariant
+                -- reads, so what it answers is asked, not assumed
+                -- (`m4-refine-t1.md` Dnene68 rule 3)
                 let
-                    -- what it answers came from a module
-                    -- that cannot see the invariant, so is
-                    -- not assumed to keep it, and is asked
-                    -- (`m4-refine-t1.md` TO18.3)
                     walked =
-                        callDirect ctx env e head args (probeDefault ctx env e head args { state | blindDepth = state.blindDepth + 1 })
-
-                    st =
-                        walked.state
+                        callNamed ctx env { e | type_ = unnamedType e.type_ } head args state
                 in
-                boundary env e q True { walked | state = { st | blindDepth = st.blindDepth - 1 } }
+                { walked | state = askInvariant env e.span key walked.value walked.state }
 
             else
-                callDirect ctx env e head args (probeDefault ctx env e head args state)
+                callNamed ctx env e head args state
 
         _ ->
-            callDirect ctx env e head args (probeDefault ctx env e head args state)
+            callNamed ctx env e head args state
+
+
+callNamed : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
+callNamed ctx env e head args state =
+    callDirect ctx env e head args (probeDefault ctx env e head args state)
 
 
 callDirect : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
@@ -3397,32 +3411,7 @@ bindPattern contracts subject pattern env state =
             { env = env, state = state }
 
         PCtor { name, args } ->
-            let
-                -- a constructor of a module that cannot see an invariant
-                -- this one does: what it binds came from there
-                -- (`m4-refine-t1.md` TO18.3)
-                blindCtor =
-                    Dict.member (moduleKey name.home) state.blind && Basics.not (Dict.member (qualKey name) state.parametric)
-
-                entered =
-                    if blindCtor then
-                        { state | blindDepth = state.blindDepth + 1 }
-
-                    else
-                        state
-
-                left r =
-                    if blindCtor then
-                        let
-                            st =
-                                r.state
-                        in
-                        { r | state = { st | blindDepth = st.blindDepth - 1 } }
-
-                    else
-                        r
-            in
-            bindCtor contracts subject name args env entered |> left
+            bindCtor contracts subject name args env state
 
         PRecord { fields } ->
             when subject is
@@ -3559,47 +3548,19 @@ probeDefault ctx env e head args state0 =
             state0
 
 
-{-| A call of, or a reference to, a value of a module that cannot see an
-invariant this one sees, whose type names its shape (`m4-refine-t1.md`
-TO18.3, Dnene23): its record was built where the invariant was not asked.
-Answering one of the shape, it is asked of what it answers; any other
-mention, a record of the shape inside what it answers or given to a
-callback, cannot be, and is refused. -}
-boundary : Env -> Expr -> Core.QualName -> Bool -> Walked -> Walked
-boundary env e q called walked =
-    when Dict.get (qualKey q) walked.state.foreignShaped is
-        Just mention ->
-            let
-                st =
-                    walked.state
-            in
-            when { direct = mention.direct, called = called, result = shapeKey e.type_ } is
-                { direct = Just k, called = True, result = Just r } ->
-                    if k == r then
-                        { walked | state = askInvariant env e walked.value { st | foreign = st.foreign } }
-
-                    else
-                        { walked | state = refuseForeign env e q mention st }
-
-                _ ->
-                    { walked | state = refuseForeign env e q mention st }
-
-        Nothing ->
-            walked
-
-
-{-| A record built or updated where its type is a shape with an invariant:
-the invariant asked of it, as a constructor's contract is of its argument
-(`m4-refine-t1.md` TO17). -}
-askInvariant : Env -> Expr -> Value -> State -> State
-askInvariant env e value state =
-    when shapeKey e.type_ |> Maybe.andThen (\key -> Dict.get key state.invariants) is
+{-| A record that becomes a refined record alias's value, where it is built
+or updated as one or where it enters a place of the alias (`m4-refine-t1.md`
+TO30.1, Dnene67): the invariant asked of it, as a constructor's contract is of
+its argument, and the record known to be the alias's from here on. -}
+askInvariant : Env -> Core.Span -> String -> Value -> State -> State
+askInvariant env span key value state =
+    when Dict.get key state.invariants is
         Just inv ->
             let
                 own =
                     when inv.named.predicate is
                         Just p ->
-                            require env e.span (TypeInvariant inv.alias.name) inv.named.source (Dict.singleton inv.named.binder.name value) p state
+                            require env span (TypeInvariant inv.alias.name) inv.named.source (Dict.singleton inv.named.binder.name value) p state
 
                         Nothing ->
                             state
@@ -3609,13 +3570,107 @@ askInvariant env e value state =
                 VRecord r ->
                     Array.foldl
                         (\fe acc ->
-                            owesElements env e.span (TypeInvariant inv.alias.name) (Dict.singleton fe.record value) fe.named (fieldValue r fe.field fe.fieldType) acc
+                            owesElements env span (TypeInvariant inv.alias.name) (Dict.singleton fe.record value) fe.named (fieldValue r fe.field fe.fieldType) acc
                         )
                         own
                         inv.elements
+                        |> (\st -> { st | assumed = Dict.set r.key key st.assumed })
 
                 _ ->
                     own
 
         Nothing ->
             state
+
+
+{-| A literal that is a refined alias's only where a call of the generic
+definition building it is used as one (`m4-refine-t1.md` Dnene68): a field
+the invariant reads is of a type variable here, so the invariant cannot be
+read of it, and the fix is the definition's type. -}
+genericLiteral : Env -> Expr -> String -> State -> Maybe State
+genericLiteral env e key state =
+    let
+        generic =
+            when e.type_ is
+                Core.TRecord { fields } ->
+                    Array.mapAndKeepJust
+                        (\f ->
+                            when f.type_ is
+                                Core.TVar _ ->
+                                    Just f.field
+
+                                _ ->
+                                    Nothing
+                        )
+                        fields
+
+                _ ->
+                    []
+    in
+    when Dict.get key state.invariants is
+        Just inv ->
+            when Array.keepIf (\f -> Dict.member f inv.reads) generic is
+                [] ->
+                    Nothing
+
+                read ->
+                    let
+                        builder =
+                            if env.definition == "" then
+                                "this definition"
+
+                            else
+                                "`" ++ env.definition ++ "`"
+
+                        named =
+                            String.join " and " (Array.map (\f -> "`" ++ f ++ "`") read)
+                    in
+                    Just
+                        (notChecked env
+                            e.span
+                            (TypeInvariant inv.alias.name)
+                            inv.named.source
+                            (builder
+                                ++ " builds this record with "
+                                ++ named
+                                ++ " of any type, and it is a `"
+                                ++ inv.alias.name
+                                ++ "` only where a call of it is used as one, so the invariant cannot be read here. Give "
+                                ++ builder
+                                ++ " a type that answers a `"
+                                ++ inv.alias.name
+                                ++ "`, and this record is checked against it"
+                            )
+                            state
+                        )
+
+        Nothing ->
+            Nothing
+
+
+{-| A record type with its alias's name taken off. -}
+unnamedType : Core.Type -> Core.Type
+unnamedType t =
+    when t is
+        Core.TRecord r ->
+            Core.TRecord { r | alias = Nothing }
+
+        _ ->
+            t
+
+
+{-| The alias an update is of: its type's, else its base's, the alias its
+base record is known to be or its base's type names (TO30.1 rule 2). -}
+updateAlias : Expr -> Expr -> Record -> State -> Maybe String
+updateAlias e base r state =
+    when aliasKey e.type_ is
+        Just key ->
+            Just key
+
+        Nothing ->
+            when Dict.get r.key state.assumed is
+                Just key ->
+                    Just key
+
+                Nothing ->
+                    aliasKey base.type_

@@ -1,5 +1,7 @@
 module Geng.Refine.Check.Terms exposing
-    ( applyOperation
+    ( aliasKey
+    , aliasesIn
+    , applyOperation
     , assumeInvariant
     , atomBounds
     , atomIndex
@@ -23,7 +25,6 @@ module Geng.Refine.Check.Terms exposing
     , fieldTypeOf
     , fieldValue
     , fieldsRead
-    , foreignTo
     , freshFor
     , freshIntKey
     , freshKey
@@ -75,14 +76,10 @@ module Geng.Refine.Check.Terms exposing
     , qualKey
     , recordBuilt
     , recordPart
-    , refuseForeign
-    , refuseOpenUpdate
     , remainder
     , resultOf
     , retypeKey
     , retypeLin
-    , shapeKey
-    , shapesIn
     , spanText
     , stripTypes
     , tagFact
@@ -91,7 +88,6 @@ module Geng.Refine.Check.Terms exposing
     , unfoldMeasures
     , valueKeys
     , visible
-    , visibleTo
     , wideLiteral
     , withFactors
     )
@@ -3237,26 +3233,19 @@ simplify f =
 -- ATOMS
 
 
-{-| A record of a shape with an invariant (`m4-refine-t1.md` TO17, Dnene22)
-met with nothing known of it, a parameter, a call's result, a field or what a
-pattern binds: it keeps the invariant, as every record of the shape is asked
-to where it is built. Known once a record, for the whole definition, since
-it is a fact of that value wherever it is.
+{-| A record whose type names a refined record alias (`m4-refine-t1.md`
+TO30.1 rule 1, Dnene67), met with nothing known of it, a parameter, a call's
+result, a field or what a pattern binds: it keeps the invariant, as every
+value of the alias is asked to where it becomes one. Known once a record, for
+the whole definition, since it is a fact of that value wherever it is, and
+the record is then known to be the alias's (`assumed`).
 -}
 assumeInvariant : Core.Type -> Value -> State -> State
 assumeInvariant type_ value state =
-    when { key = shapeKey type_, value = value } is
+    when { key = aliasKey type_, value = value } is
         { key = Just key, value = VRecord r } ->
             if Dict.member r.key state.assumed then
                 state
-
-            else if state.blindDepth > 0 then
-                -- bound out of a constructor of a module that cannot see the
-                -- invariant: from it, so foreign
-                noteNotAssumed key r.key { state | foreign = Dict.set r.key {} state.foreign }
-
-            else if isForeign r.key state then
-                noteNotAssumed key r.key state
 
             else
                 when Dict.get key state.invariants is
@@ -3274,13 +3263,13 @@ assumeInvariant type_ value state =
                                         in
                                         when predicate unfolded.names unfolded.expr is
                                             Just f ->
-                                                know f ("from the invariant of `" ++ inv.alias.name ++ "`") { marked | assumed = Dict.set r.key {} marked.assumed }
+                                                know f ("from the invariant of `" ++ inv.alias.name ++ "`") { marked | assumed = Dict.set r.key key marked.assumed }
 
                                             Nothing ->
-                                                { marked | assumed = Dict.set r.key {} marked.assumed }
+                                                { marked | assumed = Dict.set r.key key marked.assumed }
 
                                     Nothing ->
-                                        { state | assumed = Dict.set r.key {} state.assumed }
+                                        { state | assumed = Dict.set r.key key state.assumed }
                         in
                         -- what each element a field names is, known of the
                         -- field's array (§WR32)
@@ -3306,20 +3295,6 @@ isTypeVar t =
 
         _ ->
             False
-
-
-{-| An invariant not assumed of a record, noted when explaining. -}
-noteNotAssumed : String -> String -> State -> State
-noteNotAssumed shape key state =
-    if state.explaining then
-        let
-            alias =
-                Dict.get shape state.invariants |> Maybe.map (\inv -> inv.alias.name) |> Maybe.withDefault "its type"
-        in
-        { state | dropped = Array.pushLast { atoms = [ key ], why = "the invariant of `" ++ alias ++ "` was not assumed of it, since it came from a module that cannot see the invariant (m4-refine-t1.md TO18.3)" } state.dropped }
-
-    else
-        state
 
 
 {-| For a goal not proved, when explaining: each atom of the goal that no
@@ -3357,146 +3332,9 @@ explainGoal state goal given =
             )
 
 
-{-| Whether a value's key, or a key it was read out of, is of a record that
-came from a module that cannot see an invariant (`m4-refine-t1.md` TO18.3). -}
-isForeign : String -> State -> Bool
-isForeign key state =
-    if Dict.isEmpty state.foreign then
-        False
-
-    else
-        String.split "." key
-            |> Array.foldl
-                (\part acc ->
-                    let
-                        prefix =
-                            if acc.prefix == "" then
-                                part
-
-                            else
-                                acc.prefix ++ "." ++ part
-                    in
-                    { prefix = prefix, found = acc.found || Dict.member prefix state.foreign }
-                )
-                { prefix = "", found = False }
-            |> .found
-
-
-refuseForeign : Env -> Expr -> Core.QualName -> { shapes : Array String, direct : Maybe String } -> State -> State
-refuseForeign env e q mention state =
-    Array.foldl
-        (\k acc ->
-            when Dict.get k acc.invariants is
-                Just inv ->
-                    notChecked env
-                        e.span
-                        (TypeInvariant inv.alias.name)
-                        inv.named.source
-                        ("`" ++ q.name ++ "`, of `" ++ q.home.module_ ++ "`, which cannot see `" ++ inv.alias.name ++ "`, gives or takes a record of its shape that is not its own result, so the record cannot be held to the invariant where it crosses. Call it where what it answers is the record itself, or check the record's fields where you use it")
-                        acc
-
-                Nothing ->
-                    acc
-        )
-        state
-        mention.shapes
-
-
-{-| An update of a record of no known type, in a function generic in its
-record, that writes a field an invariant reads: nothing says what record it
-is, so it cannot be held to the invariant, and is refused (`m4-refine-t1.md`
-TO17.2). -}
-refuseOpenUpdate : Env -> Expr -> Array String -> State -> State
-refuseOpenUpdate env e written state =
-    let
-        broken =
-            Dict.foldl
-                (\_ inv acc ->
-                    if Array.any (\f -> Dict.member f inv.reads) written then
-                        Array.pushLast inv acc
-
-                    else
-                        acc
-                )
-                []
-                state.invariants
-    in
-    Array.foldl
-        (\inv acc ->
-            notChecked env
-                e.span
-                (TypeInvariant inv.alias.name)
-                inv.named.source
-                ("this update is of a record whose type is not known here, and it writes a field `" ++ inv.alias.name ++ "`'s invariant reads: a record of that shape updated here would not be held to it. Give the function a type naming the record")
-                acc
-        )
-        state
-        broken
-
-
-{-| For a module that sees `visible`: the modules that cannot see one of
-them, by the shapes they cannot, and the top-level values of those whose
-types name such a shape (`m4-refine-t1.md` TO18.3). -}
-foreignTo : Dict String (Dict String {}) -> Dict String { shapes : Array String, direct : Maybe String } -> Dict String TypeInvariant -> { blind : Dict String (Dict String {}), foreignShaped : Dict String { shapes : Array String, direct : Maybe String } }
-foreignTo seenOf mentionsOf seen0 =
-    let
-        blind =
-            Dict.foldl
-                (\home seen acc ->
-                    let
-                        unseen =
-                            Dict.keepIf (\k _ -> Basics.not (Dict.member k seen)) seen0
-                                |> Dict.map (\_ _ -> {})
-                    in
-                    if Dict.isEmpty unseen then
-                        acc
-
-                    else
-                        Dict.set home unseen acc
-                )
-                Dict.empty
-                seenOf
-    in
-    { blind = blind
-    , foreignShaped =
-        Dict.keepIf
-            (\q mention ->
-                when Dict.get (homeOfKey q) blind is
-                    Just unseen ->
-                        Array.any (\k -> Dict.member k unseen) mention.shapes
-
-                    Nothing ->
-                        False
-            )
-            mentionsOf
-    }
-
-
-{-| The invariants a module sees (`m4-refine-t1.md` TO18.3). -}
-visibleTo : Dict String (Dict String {}) -> Dict String TypeInvariant -> Core.ModuleName -> Dict String TypeInvariant
-visibleTo seenOf invariants name =
-    when Dict.get (moduleKey name) seenOf is
-        Just seen ->
-            Dict.keepIf (\k _ -> Dict.member k seen) invariants
-
-        Nothing ->
-            Dict.empty
-
-
 moduleKey : Core.ModuleName -> String
 moduleKey name =
     name.package ++ ":" ++ name.module_
-
-
-{-| The module key of a `qualKey`: what comes before its last `.`. -}
-homeOfKey : String -> String
-homeOfKey key =
-    when String.lastIndexOf "." key is
-        Just i ->
-            String.slice 0 i key
-
-        Nothing ->
-            key
 
 
 {-| The package a reference (`g:` or `c:` and a `qualKey`) is to, or `""`
@@ -3519,22 +3357,22 @@ packageOfRef r =
         ""
 
 
-{-| Every closed record's shape in a type, outermost first. -}
-shapesIn : Core.Type -> Array String -> Array String
-shapesIn t acc =
+{-| Every refined record alias a type names, by its key, outermost first. -}
+aliasesIn : Core.Type -> Array String -> Array String
+aliasesIn t acc =
     when t is
         Core.TVar _ ->
             acc
 
         Core.TCon { args } ->
-            Array.foldl shapesIn acc args
+            Array.foldl aliasesIn acc args
 
         Core.TFun { args, result } ->
-            shapesIn result (Array.foldl shapesIn acc args)
+            aliasesIn result (Array.foldl aliasesIn acc args)
 
         Core.TRecord { fields } ->
-            Array.foldl (\f inner -> shapesIn f.type_ inner)
-                (when shapeKey t is
+            Array.foldl (\f inner -> aliasesIn f.type_ inner)
+                (when aliasKey t is
                     Just k ->
                         Array.pushLast k acc
 
@@ -3544,7 +3382,7 @@ shapesIn t acc =
                 fields
 
         Core.TForall { body } ->
-            shapesIn body acc
+            aliasesIn body acc
 
 
 {-| A function type's final result; any other type itself. -}
@@ -3572,55 +3410,24 @@ fieldTypeOf field t =
             Nothing
 
 
-{-| A record type's shape, the key its invariant is found by: its fields and
-their types written out, fields in order (Core's records are), and only for a
-closed record. -}
-shapeKey : Core.Type -> Maybe String
-shapeKey t =
+{-| The key a record type's invariant is found by: the refined record alias
+its type names, a closed record's only (`m4-refine-t1.md` TO30.1, Dnene67).
+A record whose type names none is a record, and keeps no invariant.
+-}
+aliasKey : Core.Type -> Maybe String
+aliasKey t =
     when t is
-        Core.TRecord { row = Nothing } ->
-            Just (typeKey t)
+        Core.TRecord { row = Nothing, alias = Just name } ->
+            Just (qualKey name)
 
         _ ->
             Nothing
 
 
-typeKey : Core.Type -> String
-typeKey t =
-    when t is
-        Core.TVar v ->
-            "'" ++ v
-
-        Core.TCon { name, args } ->
-            if Array.isEmpty args then
-                qualKey name
-
-            else
-                qualKey name ++ "(" ++ String.join "," (Array.map typeKey args) ++ ")"
-
-        Core.TFun { args, result } ->
-            "(" ++ String.join "," (Array.map typeKey args) ++ "->" ++ typeKey result ++ ")"
-
-        Core.TRecord { fields, row } ->
-            "{"
-                ++ String.join "," (Array.map (\f -> f.field ++ ":" ++ typeKey f.type_) fields)
-                ++ (when row is
-                        Just r ->
-                            "|" ++ r
-
-                        Nothing ->
-                            ""
-                   )
-                ++ "}"
-
-        Core.TForall { body } ->
-            typeKey body
-
-
-{-| A record literal's or update's shape, for `owingDefs`. -}
+{-| A record literal's or update's alias, for `owingDefs`. -}
 recordBuilt : Core.Type -> Dict String {} -> Dict String {}
 recordBuilt t acc =
-    when shapeKey t is
+    when aliasKey t is
         Just key ->
             Dict.set ("r:" ++ key) {} acc
 

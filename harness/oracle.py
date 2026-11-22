@@ -186,6 +186,12 @@ def build(program: Program) -> tuple[str | None, str, float]:
             return None, why, seconds
         # A package case asks in the package's make and in the application's.
         parts = [f for f in (out, out.with_name(out.stem + "-app.smt2")) if f.exists()]
+        if not parts and program.package and "REFINED TYPE NEEDED" in diff:
+            # The application is refused by the type checker before the
+            # refinement checker runs (m4-refine-t1.md Dnene68,
+            # `package/boundary`): nothing is asked, so Z3 has nothing to
+            # agree with. The refine gate holds the refusal itself.
+            return "", "refused by the type checker", seconds
         if not parts:
             return None, "the diff wrote no queries" if program.semver else "the package's make wrote no queries", seconds
         return "".join(f.read_text() for f in parts), "", seconds
@@ -333,6 +339,9 @@ def main() -> int:
             if args.verbose:
                 print(why)
             failed.append(program.name)
+            continue
+        if text == "" and why:
+            print(f"[  ok  ] {program.name}: asks nothing, {why}")
             continue
         queries = parse(text)
         if not queries:

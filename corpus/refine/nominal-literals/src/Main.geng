@@ -1,0 +1,52 @@
+module Main exposing (main, fromMk, fromLet, fromLambda)
+
+{-| A record becomes a refined record alias's where it is built as one
+(m4-refine-t1.md Dnene68), and is asked there. `mk` has no signature, so
+its literal is a `Keys` where a call of it is used as one: asked inside
+`mk`, and refuted, since nothing there says `at` is within `stack`
+(review-2026-11-21 R4's first face). A `let`'s literal used as a `Keys` is
+asked where it is written, and proved (R4's second); so is one built in a
+lambda and handed through `Array.map`.
+-}
+
+import Task exposing (Task)
+
+
+type alias Keys =
+    { stack : Array Int
+    , at : Int where 0 <= at && at < Array.length stack
+    }
+
+
+read : Keys -> Int
+read k =
+    Array.getProven k.at k.stack
+
+
+mk a b =
+    { stack = a, at = b }
+
+
+fromMk : Int
+fromMk =
+    read (mk [] 9)
+
+
+fromLet : Int
+fromLet =
+    let
+        one =
+            { stack = [ 4 ], at = 0 }
+    in
+    read one
+
+
+fromLambda : Array Int -> Array Int
+fromLambda xs =
+    Array.map (\x -> { stack = [ x ], at = 0 }) xs
+        |> Array.map read
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

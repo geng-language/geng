@@ -353,13 +353,15 @@ signature's position, `Maybe { index : Int where index >= 0 }`. An
 extensible record, `{ r | index : Int where ... }`, is refused with
 `MISPLACED REFINEMENT` until a program shows it is wanted.
 
-**A refined record alias is a type invariant** (Dnene22,
-[`m4-refine-t1.md` TO18]). Its predicate holds of every record of its
-shape: the compiler asks it wherever such a record is built or updated, and
-knows it wherever one turns up, through a `Maybe`, a fold's accumulator, a
-`Task` or another record's field. Where the alias is written it is just its
-type, so a function taking a `Keys` asks nothing of its caller and can be
-passed around like any other.
+**A refined record alias is a type of its own** (Dnene68,
+[`m4-refine-t1.md` TO32]), and its predicate is an invariant: it holds of
+every value of the alias. A record becomes one only where it is built as
+one, a literal or an update whose type is the alias, and the compiler asks
+the predicate there; it then knows it wherever one turns up, through a
+`Maybe`, a fold's accumulator, a `Task` or another record's field. Where the
+alias is written it is just its type, so a function taking a `Keys` asks
+nothing of its caller and can be passed around like any other. An alias
+with no refinement is a name for its record, as in Gren.
 
 ```gren
 type alias Keys =
@@ -382,9 +384,41 @@ later task =
     Task.map (\t -> Array.getProven t.keys.at t.keys.stack) task
 ```
 
-Two refined aliases of one shape are refused, and so is a function generic
-in its record (`{ r | at : Int } -> { r | at : Int }`) that writes a field
-an invariant reads: nothing there says which record it is updating.
+A record type written out, `{ stack : Array Int, at : Int }` in a
+signature, a library's or `core`'s, is not a `Keys`, even with its fields,
+and giving one where a `Keys` is wanted is a type error:
+
+```
+-- REFINED TYPE NEEDED ------------------------------------- src/Main.geng
+
+`width` needs a `Span`, but this argument is a record of the same shape:
+
+23|     width (Refined.spanOf 3)
+              ^^^^^^^^^^^^^^^^^^
+`spanOf` answers:
+
+    { end : Int, start : Int }
+
+A `Span` is more than its shape: every one must keep
+
+    0 <= span.start && span.start <= span.end
+
+and a record becomes a `Span` only where it is built as one, so that this can be
+checked there.
+
+Hint: Build a `Span` from it, and the check happens where you build it:
+
+    { end = r.end, start = r.start }
+
+where `r` is what `spanOf` answers.
+```
+
+A function of your own that makes one says so in its type, `spanOf : Int ->
+Span`, and its record is asked where it is built, inside it. Two refined
+aliases of one shape are two types. A function generic in its record
+(`{ r | at : Int } -> { r | at : Int }`) can be given a `Keys`, and since it
+may write a field the invariant reads, what it answers is asked where the
+call's type is a `Keys`.
 
 **An array's elements may be refined** ([`m4-refine-wrap.md`] §WR30 to
 §WR33, Dgmk26 to Dgmk29): `Array (x : Int where 0 <= x && x < 256)`, and
@@ -414,7 +448,7 @@ firstCell : { width : Int, cells : Array (c : Int where 0 <= c && c < 256) } -> 
 
 There it is a contract of the call, asked of the record a caller gives
 and known by the function, where on a record alias it is the alias's
-invariant, asked wherever a record of its shape is built. A variant's
+invariant, asked wherever one is built. A variant's
 record may name them too, `type Screen = Screen { cells : Array (c : Int
 where 0 <= c && c < 256) }`: they are asked where `Screen` is applied and
 known where a pattern matches it (§WR62). A field of a
@@ -1346,4 +1380,5 @@ has used the first design.
 [`m4-refine-t1.md` TO13]: ../m4-refine-t1.md#to13--piece-4-built-refined-payloads
 [`m4-refine-t1.md` TO14]: ../m4-refine-t1.md#to14--piece-5-a-packages-own-measures-measure--the-build
 [`m4-refine-t1.md` TO19]: ../m4-refine-t1.md#to19--route-b-a-product-of-two-values
+[`m4-refine-t1.md` TO32]: ../m4-refine-t1.md#to32--dnene67-step-2-the-checkers-rules-and-what-they-found-2026-11-22
 [`m4-refine-wrap.md`]: ../m4-refine-wrap.md

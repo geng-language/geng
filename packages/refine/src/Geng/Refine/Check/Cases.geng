@@ -484,8 +484,36 @@ mergeRecords display line keyed fields branches0 rs two state0 =
                 )
                 { known = Dict.empty, state = selected.state }
                 fields
+
+        -- a record every branch of which is known to be one alias's is
+        -- that alias's (`m4-refine-t1.md` TO30.1, Dnene67)
+        aliases =
+            Array.map (\pair -> Dict.get pair.x.key merged.state.assumed) rs
+
+        alias =
+            when Array.first aliases is
+                Just (Just first) ->
+                    if Array.all (\a -> a == Just first) aliases then
+                        Just first
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        st =
+            merged.state
     in
-    { value = VRecord { key = made.key, known = merged.known }, state = merged.state }
+    { value = VRecord { key = made.key, known = merged.known }
+    , state =
+        when alias is
+            Just a ->
+                { st | assumed = Dict.set made.key a st.assumed }
+
+            Nothing ->
+                st
+    }
 
 
 asInt : Value -> Maybe Lin

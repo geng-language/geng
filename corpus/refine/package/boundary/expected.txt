@@ -8,48 +8,47 @@ exit 0
 
 == geng make Main, in an application that lists it
 exit non-zero
--- REFINEMENT NOT CHECKED ---------------------------------------- src/Main.geng
+Detected problems in 1 module.
+-- REFINED TYPE NEEDED ------------------------------------------- src/Main.geng
 
-I cannot check the invariant of `Span` here:
-
-38|     Refined.eachSpan (\s -> s.end - s.start)
-        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-The reason: `eachSpan`, of `Refined`, which cannot see `Span`, gives or takes a
-record of its shape that is not its own result, so the record cannot be held to
-the invariant where it crosses. Call it where what it answers is the record
-itself, or check the record's fields where you use it.
-
-
--- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
-
-Every `Span` keeps this, so a record of its shape built or updated here must:
-
-    0 <= span.start && span.start <= span.end
-
-and I cannot show it here:
+`width` needs a `Span`, but this argument is a record of the same shape:
 
 23|     width (Refined.spanOf 3)
               ^^^^^^^^^^^^^^^^^^
+`spanOf` answers:
 
-Here, with the new record's fields, that is:
+    { end : Int, start : Int }
 
-    0 <= the call at 23:11.start
-        && the call at 23:11.start <= the call at 23:11.end
+A `Span` is more than its shape: every one must keep
 
-I know nothing here that bears on it.
+    0 <= span.start && span.start <= span.end
 
-With `the call at 23:11.start = -1`, it is False.
+and a record becomes a `Span` only where it is built as one, so that this can be
+checked there.
 
+Hint: Build a `Span` from it, and the check happens where you build it:
 
--- REFINEMENT NOT CHECKED ---------------------------------------- src/Main.geng
+    { end = r.end, start = r.start }
 
-I cannot check the invariant of `Span` here:
+where `r` is what `spanOf` answers.
 
-28|     when Refined.maybeSpan 3 is
-             ^^^^^^^^^^^^^^^^^^^
+-- REFINED TYPE NEEDED ------------------------------------------- src/Main.geng
 
-The reason: `maybeSpan`, of `Refined`, which cannot see `Span`, gives or takes a
-record of its shape that is not its own result, so the record cannot be held to
-the invariant where it crosses. Call it where what it answers is the record
-itself, or check the record's fields where you use it.
+`width` needs a `Span`, but this argument is a record of the same shape:
+
+30|             width s
+                      ^
+`s` is:
+
+    { end : Int, start : Int }
+
+A `Span` is more than its shape: every one must keep
+
+    0 <= span.start && span.start <= span.end
+
+and a record becomes a `Span` only where it is built as one, so that this can be
+checked there.
+
+Hint: Build a `Span` from it, and the check happens where you build it:
+
+    { end = s.end, start = s.start }

@@ -1,0 +1,36 @@
+module Main exposing (main)
+
+{-| `Array.findFirst` answers a `{ index : Int, value : a }`, a record type
+written out in `core` (review-2026-11-21 R4): it is not a `Found`, the
+alias of its shape whose index is within the array, and giving it as one is
+a type error (m4-refine-t1.md Dnene68). `core` cannot name `Found`, so the
+hint is to build one, where it is asked.
+-}
+
+import Task exposing (Task)
+
+
+type alias Found =
+    { index : Int where 0 <= index && index < 10
+    , value : Int
+    }
+
+
+at : Found -> Int
+at f =
+    f.index
+
+
+firstBig : Array Int -> Int
+firstBig xs =
+    when Array.findFirst (\x -> x > 5) xs is
+        Just found ->
+            at found
+
+        Nothing ->
+            0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

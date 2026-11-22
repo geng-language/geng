@@ -2795,3 +2795,146 @@ compiler. The wire's 345 modules are 10,009 bytes (0.27%) larger
 (`harness/wire/SIZES.txt`): 8,499 of them under a type, since a named
 record is a type-table entry of its own (`FieldType` 5,706, `TRecord`
 913), and 1,510 elsewhere.
+
+## TO32 · Dnene67, step 2: the checker's rules, and what they found (2026-11-22)
+
+**Built first**, and changed by Dnene68 before it was committed (TO33 says
+what stayed): the checker keys an invariant by the alias's name
+(`aliasKey`) and knows, of each record, the alias it is (`assumed`, record
+key to alias). A literal whose type names the alias is asked where it is
+written; an update is its base's alias and asked there; a value entering a
+place whose type names an alias (an argument, by the callee's declared type;
+a result, through the result's tail; a `let`'s binder; a literal's field) is
+asked unless known to be the alias's. A record merged from branches that are
+all one alias's is that alias's. Package scoping, the boundary and both
+Dnene22 refusals are gone.
+
+Three changes in the fork made the names reach the checker:
+
+- `Core.Lower.Type`'s collapse of a function's result took apart every
+  alias there, a record's too, so `first : … -> Move` had an unnamed result.
+  Only an alias for a function is taken apart now.
+- Gren's unifier, meeting an alias and a structure, unifies the structure
+  with the alias's real type and leaves the structure unnamed. A record
+  meeting an alias of a closed record now becomes the alias (`namedRecord`
+  in `Type/Unify.hs`), so a read's node, a pattern's payload and a lambda's
+  parameter are the alias's: `Array.map (\x -> x.a) ts` over an `Array T`
+  types `x` as `T` (TO30.3). A structure that is the alias's own real type
+  is left alone (a variable cannot be its own alias: the first build of the
+  front end ran out of memory on that), and a closed record kept as a chain,
+  `{ a | { b } }`, after meeting an open one, is followed to its end.
+
+95 of the 98 refine cases pass; `nested-aliases` and `record-aliases` move
+as the rules say (the refusals gone; a literal given to a parameter written
+as a plain record is a record).
+
+**What it found.** `package/boundary`'s `width (Refined.spanOf 3)`, a
+package's `{ start = 3, end = -1 }` given to `width : Span -> Int`, is asked
+nothing, and proved. Gren's types are structural, so inference names the
+package's record `Span` because it is used as one, and rule 1 assumes the
+invariant of a value whose type names the alias. Naming by inference is
+sound for asking and unsound for assuming, and the same leak has no
+crossing to ask at when it goes through generic code or a container
+(`Array.map Refined.spanOf ns` given where an `Array Span` is wanted).
+
+### Dnene68 · A refined record alias is nominal in the type checker
+
+Gilbert, 2026-11-22, choosing between this, assuming only where a value's
+origin is known, and going back to shapes: "with these better error
+messages, I agree. I choose this one." It revises Dnene67's rules 1, 3 and
+4; rule 2 and the order of work stand.
+
+1. **A refined record alias** (one with an invariant or element
+   refinements) **unifies with a record literal's type, an update's, an open
+   record's** (a field read, a record pattern, an annotation `{ r | f : t }`)
+   **and a type variable, and not with a closed record type written out**:
+   an annotation's, a library's signature's, a constructor's argument's.
+   Every value of the alias is then one built or updated as the alias, and
+   asked there, so the invariant is assumed of every value whose type names
+   it. An alias with no refinement is structural, as in Gren.
+2. **Where a closed record written out meets the alias**, the type checker
+   reports it (`NOT A SPAN`): the alias's invariant, the function the record
+   came from, and a hint by where that function is. One that can name the
+   alias is told to say so in its type (`spanOf : Int -> Span`), so its
+   record is asked where it is built; one that cannot (another package,
+   `core`) is shown building the alias from the record, where the literal
+   is asked.
+3. **A function generic in a record's row** (`{ r | start : Int } -> { r |
+   start : Int }`) can update a field the invariant reads and answer the
+   alias's value unasked: its answer is asked where the call's type names
+   the alias and the callee's declared result does not. A function generic
+   in a type variable cannot make a value of it, so its answer (`Maybe.withDefault`'s)
+   is assumed.
+4. The R4 faces: `read (mk [] 9)` and `findFirst`'s record given as a
+   `Found` are type errors; the `let`-generalized literal is measured once
+   built.
+
+## TO33 · Dnene68 built: nominal in the type checker (2026-11-22)
+
+**Where a closed record came from** is kept at the end of its row
+(`Type.Type.Closure`, on `EmptyRecord1` and `EmptyRecordN`): `Born` for a
+record literal's, `Written` for a record type written out (an annotation, a
+signature, an interface's type), and `Refined home name` for a nominal
+alias's body. A nominal alias is one refined by an invariant or by its
+fields' elements; the canonicalizer knows which (`Env.Alias`'s new flag)
+and says so on the alias it names (`Can.AliasType`'s `Holey`/`Filled`
+carry it, and interfaces with them), and `Type.Instantiate` and
+`Type.Solve.srcTypeToVar` end the alias's body record in its name. Two
+row ends meet as `meetClosures` says: a literal becomes what it meets, two
+written records are one, and a written record and a nominal alias, or two
+nominal aliases, are a mismatch. Since the row end is a variable of its
+own, the mark survives every row unification: a field read's record, a
+pattern's payload, a lambda's parameter and an update's record are the
+alias's when their row ends in it. A literal's row end is shared by every
+use of a generalized definition (Gren never generalizes an empty record), so
+a literal that is the alias's anywhere is the alias's where it is written.
+
+**Core** names a record by its row end (`recordOf`, `emptyRecordOf`), and
+an inferred type in an interface keeps the name (`termToCanType` wraps
+the record in its alias). The unifier change of TO32 (`namedRecord`) is
+gone: row ends do what it did, and soundly.
+
+**The error.** Where the two sides of a mismatch differ only in a nominal
+alias, `Reporting.Error.Type` reports `REFINED TYPE NEEDED` (a fixed title,
+Gilbert's choice over one naming the alias): what was wanted, the record
+given and where it came from, the alias's invariant as written, and a hint
+by where the record came from. `Compile` hands the reporter each nominal
+alias the module sees, with its invariant (`Nominals`), and the module's
+own definitions; a call of one of those is told to say the alias in its
+type, anything else is shown the literal that builds one.
+
+**The checker** asks a literal whose type is the alias, and an update of
+the alias's value, where they are written, and assumes the invariant of
+every value whose type is the alias. The crossings of TO32 (an argument,
+a result, a `let`'s binder, a literal's field) went: every value of the
+alias was built as one and asked there, so asking again at a crossing only
+asked what the checker had lost track of (puritty's `Vt.Kitty`, 1471, was
+refuted that way). A function generic in its result's row is the one
+crossing left (`rowResults`): where a call of one has the alias's type,
+what it answers is asked, not assumed (Dnene68 rule 3;
+`corpus/refine/nested-aliases`' `pastTheEnd`, refuted).
+
+**What moved.**
+
+| where | what |
+|---|---|
+| `corpus/reject` | `refined-alias-from-written-record`, the hint to say `Span` in `spanOf`'s type; `refined-alias-from-core-record`, `findFirst`'s record given as a `Found` (R4's third face), the hint to build one |
+| `corpus/refine` | `nominal-literals`: R4's first face, `mk` with no signature, is asked at its literal and refused, since its `stack` and `at` are type variables there, with the fix in the reason (`genericLiteral`: "Give `mk` a type that answers a `Keys`"); the second, a `let`'s literal, is asked where it is written and proved; so is a lambda's handed through `Array.map` |
+| `core-golden` | 20 `accept/` goldens and 14 dependency hashes, each by `as <Alias>` on a result: `Core.Lower.Type`'s collapse no longer takes a record alias apart (TO32) |
+| `harness/oracle.py` | a package case the type checker refuses asks nothing, and is passed with that said (`package/boundary`) |
+| `harness/wire/SIZES.txt` | 1,213 bytes smaller over 345 modules (3,709,162 to 3,707,949): a record named by its row end in one place is the same type-table entry where it was two |
+| `corpus/refine/package/boundary` | the package's `spanOf` and `maybeSpan` records given as `Span`s are type errors, where Dnene23 asked one and refused the other |
+| `corpus/refine/nested-aliases` | `Twin` is a type of its own, not refused; `setAt`'s update is not refused, and its answer given as a `Keys` is asked at the call |
+| `corpus/refine/record-aliases` | a literal given to `deep`, whose parameter is a record written out, is a record, and asked nothing (`deep`'s own predicate is) |
+| 17 cases' `errors.txt` | "so a record of its shape built or updated here must" is "so one made here must" |
+| `docs/user/refinements.md` | the record alias section: a type of its own, the error, row-generic functions |
+
+**puritty** type-checks unchanged: no `REFINED TYPE NEEDED` in its 47
+modules and their dependencies. Its checks report is 4,515 lines against
+4,507, the 8 new all proved or inferred and none gone: updates in `let`
+helpers whose record is now known to be the alias (`TmuxMode`'s `State` in
+`listKey`, `menuKey`, `treeKey`, `viKey`; `Main.Model` in `sshAsked`), and
+a literal built as `Vt.Jpeg.Info`.
+
+All 18 gates pass (`fmt-fuzz` not run: no syntax changed), and the fork's
+464 tests.

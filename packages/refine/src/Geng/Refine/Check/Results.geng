@@ -251,20 +251,27 @@ function whose predicates are all facts given to its caller, as
 `Array.pushLast`'s result is, owes it nothing, the binary's `owesCheck` rule.
 A program with no refinement is not walked at all.
 -}
-callsRefined : Dict String Core.Signature -> Dict String CtorContract -> { invariants : Dict String TypeInvariant, foreignShaped : Dict String { shapes : Array String, direct : Maybe String } } -> Core.Module -> Bool
+callsRefined : Dict String Core.Signature -> Dict String CtorContract -> { invariants : Dict String TypeInvariant, rowResults : Dict String {} } -> Core.Module -> Bool
 callsRefined globals contracts scoped m =
     Array.foldl (\bind acc -> refs bind.value acc) Dict.empty m.defs
         |> Dict.any
             (\r _ ->
-                (String.startsWith "g:" r && (asksOf globals (String.dropFirst 2 r) || Dict.member (String.dropFirst 2 r) scoped.foreignShaped))
+                (String.startsWith "g:" r && (asksOf globals (String.dropFirst 2 r) || crosses scoped (String.dropFirst 2 r)))
                     || buildsRefined contracts r
                     || buildsInvariant scoped.invariants r
             )
 
 
-{-| Whether a reference is to a record built or updated of a shape with an
-invariant (`r:`), or to an update of a record of no known type writing a
-field one reads (`x:`, `m4-refine-t1.md` TO17). -}
+{-| Whether the global under this key is generic in its result's row, so
+that what it answers may be asked (`m4-refine-t1.md` Dnene68 rule 3). -}
+crosses : { invariants : Dict String TypeInvariant, rowResults : Dict String {} } -> String -> Bool
+crosses scoped key =
+    Dict.member key scoped.rowResults
+
+
+{-| Whether a reference is to a record built or updated as a refined record
+alias's (`r:`), or to an update writing a field an invariant reads (`x:`),
+which may be of one (`m4-refine-t1.md` TO17, Dnene67). -}
 buildsInvariant : Dict String TypeInvariant -> String -> Bool
 buildsInvariant invariants r =
     (String.startsWith "r:" r && Dict.member (String.dropFirst 2 r) invariants)
@@ -300,7 +307,7 @@ that calls one of those loops, since D831 infers a loop's invariant from each
 call to it and checks it at each. A definition that owes nothing has no goal,
 and nothing it says reaches one that does.
 -}
-owingDefs : Dict String Core.Signature -> Dict String CtorContract -> { invariants : Dict String TypeInvariant, foreignShaped : Dict String { shapes : Array String, direct : Maybe String } } -> Dict String Core.Signature -> Dict String TopLoop -> Core.Module -> Array Core.Bind
+owingDefs : Dict String Core.Signature -> Dict String CtorContract -> { invariants : Dict String TypeInvariant, rowResults : Dict String {} } -> Dict String Core.Signature -> Dict String TopLoop -> Core.Module -> Array Core.Bind
 owingDefs globals contracts scoped local tops m =
     let
         invariants =
@@ -329,7 +336,7 @@ owingDefs globals contracts scoped local tops m =
                             || (String.startsWith "g:" r && asksOf globals (String.dropFirst 2 r))
                             || buildsRefined contracts r
                             || buildsInvariant invariants r
-                            || (String.startsWith "g:" r && Dict.member (String.dropFirst 2 r) scoped.foreignShaped)
+                            || (String.startsWith "g:" r && crosses scoped (String.dropFirst 2 r))
                     )
                     entry.refs
 

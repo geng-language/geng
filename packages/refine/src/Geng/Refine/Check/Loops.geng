@@ -10,7 +10,7 @@ import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Check.Calls exposing (substitute)
 import Geng.Refine.Check.Goals exposing (gather, isProved, solve)
-import Geng.Refine.Check.Terms exposing (binderKey, factOf, measureKey, measureShown, qualKey, recordBuilt, shapeKey, visible)
+import Geng.Refine.Check.Terms exposing (binderKey, factOf, measureKey, measureShown, qualKey, recordBuilt, visible)
 import Geng.Refine.Check.Types exposing (Candidate, Loop, State, Value(..))
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (Query)
@@ -443,13 +443,11 @@ refs e acc =
 
         EUpdate { base, fields } ->
             let
+                -- an update is of its base's alias, which its own type may
+                -- not name (`m4-refine-t1.md` TO30.1 rule 2): every field it
+                -- writes, and its alias when its type names one
                 written =
-                    when shapeKey e.type_ is
-                        Just _ ->
-                            recordBuilt e.type_ acc
-
-                        Nothing ->
-                            Array.foldl (\f inner -> Dict.set ("x:" ++ f.field) {} inner) acc fields
+                    Array.foldl (\f inner -> Dict.set ("x:" ++ f.field) {} inner) (recordBuilt e.type_ acc) fields
             in
             all (Array.map .value fields) (refs base written)
 

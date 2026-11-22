@@ -184,6 +184,9 @@ type alias Context =
     , home : Core.ModuleName
     , tops : Dict String TopLoop
     , helpers : Dict String Inline
+    -- every top-level function whose result is a record with a row variable
+    -- (`m4-refine-t1.md` Dnene68 rule 3)
+    , rowResults : Dict String {}
     }
 
 
@@ -254,25 +257,16 @@ type alias State =
     , queries : Array Query
     , unfolding : Array String
     , measureDefs : Dict String MeasureDef
-    -- Each refined record alias's invariant, by its shape, and the records
-    -- already known to keep theirs (`m4-refine-t1.md` TO17)
+    -- Each refined record alias's invariant, by the alias's key, and the
+    -- records known to be an alias's, by their keys: assumed to keep its
+    -- invariant or asked to (`m4-refine-t1.md` TO17, Dnene67)
     , invariants : Dict String TypeInvariant
-    , assumed : Dict String {}
-    -- The modules that cannot see an invariant this one can, by the shapes
-    -- they cannot; the top-level values of those whose types name such a
-    -- shape; and the records that came from them, which no invariant is
-    -- assumed of (`m4-refine-t1.md` TO18.3, Dnene23)
-    , blind : Dict String (Dict String {})
-    , foreignShaped : Dict String { shapes : Array String, direct : Maybe String }
-    , foreign : Dict String {}
-    , blindDepth : Int
+    , assumed : Dict String String
     -- `GENG_REFINE_EXPLAIN` (geng-lang `m4-investigate.md` I5): the facts the
     -- walk let go of, each with the atoms it was about and why, so that an
     -- error can say where a fact about its goal was lost
     , explaining : Bool
     , dropped : Array { atoms : Array String, why : String }
-    -- constructors whose every field is a type variable (`checkWith`)
-    , parametric : Dict String {}
     , fallbacks : Bool
     -- the module's `meant` marks by where each is, with its reason, and
     -- those a fallback has taken (TO23)

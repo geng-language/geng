@@ -70,7 +70,7 @@ import Geng.Refine.Check.Elements exposing (hasPredicate)
 import Geng.Refine.Check.Goals exposing (spanKey)
 import Geng.Refine.Check.Loops exposing (infer, refs)
 import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isTopLevel, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
-import Geng.Refine.Check.Terms exposing (binderKey, fieldTypeOf, fieldsRead, foreignTo, isTypeVar, measureNames, moduleKey, newGoal, packageOfRef, primWrapper, qualKey, resultOf, shapeKey, shapesIn, spanText, visibleTo)
+import Geng.Refine.Check.Terms exposing (aliasKey, aliasesIn, binderKey, fieldTypeOf, fieldsRead, measureNames, newGoal, primWrapper, qualKey, resultOf, spanText)
 import Geng.Refine.Check.Types exposing (Constant, CtorContract, MeasureDef, PrimWrapper)
 import Geng.Refine.Check.Walk exposing (definition, emptyEnv, emptyState)
 import Geng.Refine.Formula as F
@@ -352,32 +352,6 @@ checkWith options own modules =
                 Dict.empty
                 modules
 
-        -- The constructors every field of which is a type variable, `Just`
-        -- and `Ok`: such a constructor cannot have built what it holds, so
-        -- matching one of a module that cannot see an invariant does not
-        -- make what it binds foreign (TO18.3; `m4-investigate.md` IV6)
-        parametric =
-            Array.foldl
-                (\m acc ->
-                    Array.foldl
-                        (\data inner ->
-                            Array.foldl
-                                (\c most ->
-                                    if Basics.not (Array.isEmpty c.fields) && Array.all isTypeVar c.fields then
-                                        Dict.set (qualKey c.name) {} most
-
-                                    else
-                                        most
-                                )
-                                inner
-                                data.ctors
-                        )
-                        acc
-                        m.dataDecls
-                )
-                Dict.empty
-                modules
-
         -- Each constructor whose argument is refined, and its contract
         -- (`m4-refine-t1.md` TO13), from every module, as `ctorTags`.
         ctorContracts =
@@ -436,8 +410,8 @@ checkWith options own modules =
                 modules
 
         -- Each refined record alias's invariant (`m4-refine-t1.md` TO17,
-        -- Dnene22), by its shape. A second alias of one shape is refused
-        -- below, at its predicate.
+        -- Dnene67), by the alias's key: an alias of a refined alias is the
+        -- inner one, whose name its record carries.
         declaredInvariants =
             Array.foldl
                 (\m acc ->
@@ -482,8 +456,8 @@ checkWith options own modules =
                                         _ ->
                                             Nothing
                             in
-                            when { invariant = whole, key = shapeKey a.type_ } is
-                                { invariant = Just named, key = Just key } ->
+                            when { invariant = whole, key = aliasKey a.type_ |> Maybe.withDefault (qualKey a.name) } is
+                                { invariant = Just named, key = key } ->
                                     Array.pushLast { key = key, invariant = { alias = a.name, named = named, reads = Dict.union elementReads (fieldsRead named), elements = elements } } inner
 
                                 _ ->
@@ -507,32 +481,10 @@ checkWith options own modules =
                 Dict.empty
                 declaredInvariants
 
-        -- Which invariants each module sees (`m4-refine-t1.md` TO18.3,
-        -- Dnene23): those of its own package, and of a package it names a
-        -- definition of, which it then depends on. One that only reaches
-        -- the alias's package through another is taken not to: its records
-        -- are then checked where they cross into one that does, which is
-        -- sound.
-        seenOf =
-            if Dict.isEmpty invariants then
-                Dict.empty
-
-            else
-                Array.foldl
-                    (\m acc ->
-                        let
-                            packages =
-                                Array.foldl (\bind inner -> refs bind.value inner) Dict.empty m.defs
-                                    |> Dict.foldl (\r _ inner -> Dict.set (packageOfRef r) {} inner) (Dict.singleton m.name.package {})
-                        in
-                        Dict.set (moduleKey m.name) (Dict.keepIf (\_ inv -> Dict.member inv.alias.home.package packages) invariants |> Dict.map (\_ _ -> {})) acc
-                    )
-                    Dict.empty
-                    modules
-
-        -- The invariant shapes each top-level value's type names, with the
-        -- one its result is when that is all it names.
-        mentionsOf =
+        -- Every top-level function generic in its result's row: what it
+        -- answers is asked where its type names a refined alias
+        -- (`m4-refine-t1.md` Dnene68 rule 3).
+        rowResults =
             if Dict.isEmpty invariants then
                 Dict.empty
 
@@ -541,29 +493,11 @@ checkWith options own modules =
                     (\m acc ->
                         Array.foldl
                             (\bind inner ->
-                                let
-                                    named =
-                                        shapesIn bind.binder.type_ []
-                                            |> Array.keepIf (\k -> Dict.member k invariants)
-                                in
-                                if Array.isEmpty named then
-                                    inner
+                                when resultOf bind.binder.type_ is
+                                    Core.TRecord { row = Just _ } ->
+                                        Dict.set (qualKey { home = m.name, name = bind.binder.name }) {} inner
 
-                                else
-                                    Dict.set (qualKey { home = m.name, name = bind.binder.name })
-                                        { shapes = named
-                                        , direct =
-                                            when { result = shapeKey (resultOf bind.binder.type_), named = named } is
-                                                { result = Just r, named = [ only ] } ->
-                                                    if r == only then
-                                                        Just r
-
-                                                    else
-                                                        Nothing
-
-                                                _ ->
-                                                    Nothing
-                                        }
+                                    _ ->
                                         inner
                             )
                             acc
@@ -571,30 +505,6 @@ checkWith options own modules =
                     )
                     Dict.empty
                     modules
-
-        sameShape =
-            declaredInvariants
-                |> Array.mapAndKeepJust
-                    (\d ->
-                        when Dict.get d.key invariants is
-                            Just first ->
-                                if first.alias /= d.invariant.alias then
-                                    let
-                                        goal =
-                                            newGoal d.invariant.alias.name
-                                                d.invariant.named.binder.span
-                                                (TypeInvariant d.invariant.alias.name)
-                                                d.invariant.named.source
-                                                (NotChecked ("`" ++ d.invariant.alias.name ++ "` has the shape of `" ++ first.alias.name ++ "`, which is refined too, and a record of one shape keeps one invariant (`m4-refine-t1.md` Dnene22)"))
-                                    in
-                                    Just { goal | module_ = d.invariant.alias.home.module_, package = d.invariant.alias.home.package }
-
-                                else
-                                    Nothing
-
-                            Nothing ->
-                                Nothing
-                    )
 
         prims =
             Array.foldl
@@ -617,21 +527,17 @@ checkWith options own modules =
     modules
         |> Array.keepIf
             (\m ->
-                let
-                    seenHere =
-                        visibleTo seenOf invariants m.name
-                in
-                own m.name && (options.everyModule || Basics.not (Array.isEmpty m.signatures) || Basics.not (Array.isEmpty m.marks) || callsRefined globals ctorContracts { invariants = seenHere, foreignShaped = (foreignTo seenOf mentionsOf seenHere).foreignShaped } m)
+                own m.name && (options.everyModule || Basics.not (Array.isEmpty m.signatures) || Basics.not (Array.isEmpty m.marks) || callsRefined globals ctorContracts { invariants = invariants, rowResults = rowResults } m)
             )
         |> Array.foldl
             (\m acc ->
                 let
                     checked =
-                        checkModule options { ctorDocs = ctorDocs, globals = globals, constants = constants, prims = prims, ctorTags = ctorTags, ctorContracts = ctorContracts, measureDefs = measureDefs, invariants = invariants, seenOf = seenOf, mentionsOf = mentionsOf, parametric = parametric } m
+                        checkModule options { ctorDocs = ctorDocs, globals = globals, constants = constants, prims = prims, ctorTags = ctorTags, ctorContracts = ctorContracts, measureDefs = measureDefs, invariants = invariants, rowResults = rowResults } m
                 in
                 { goals = acc.goals ++ checked.goals, queries = acc.queries ++ checked.queries }
             )
-            { goals = sameShape, queries = [] }
+            { goals = [], queries = [] }
         |> (\checked ->
                 { checked
                     | goals =
@@ -685,24 +591,9 @@ walked to infer their invariants, with goals off, and then walked again
 knowing them; the second walk's atoms start where the first's stopped, so the
 loops' parameters keep the atoms their invariants are about.
 -}
-checkModule : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool } -> { ctorDocs : Dict String String, globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String CtorContract, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, seenOf : Dict String (Dict String {}), mentionsOf : Dict String { shapes : Array String, direct : Maybe String }, parametric : Dict String {} } -> Core.Module -> { goals : Array Goal, queries : Array Query }
-checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, seenOf, mentionsOf, parametric } m =
+checkModule : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool } -> { ctorDocs : Dict String String, globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String CtorContract, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, rowResults : Dict String {} } -> Core.Module -> { goals : Array Goal, queries : Array Query }
+checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, rowResults } m =
     let
-        -- The invariants this module sees, the modules that cannot see one
-        -- of them, and the values of those whose types name its shape
-        -- (`m4-refine-t1.md` TO18.3, Dnene23).
-        visibleHere =
-            visibleTo seenOf invariants m.name
-
-        boundaryHere =
-            foreignTo seenOf mentionsOf visibleHere
-
-        blind =
-            boundaryHere.blind
-
-        foreignShaped =
-            boundaryHere.foreignShaped
-
         exported =
             Array.foldl (\q acc -> Dict.set (qualKey q) {} acc) Dict.empty m.exports
 
@@ -730,7 +621,7 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
                 m.defs
 
             else
-                owingDefs globals ctorContracts { invariants = visibleHere, foreignShaped = foreignShaped } local allTops m
+                owingDefs globals ctorContracts { invariants = invariants, rowResults = rowResults } local allTops m
 
         tops =
             Array.foldl
@@ -783,14 +674,14 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
                         owes =
                             Dict.any
                                 (\r _ ->
-                                    (String.startsWith "g:" r && (asksOf globals (String.dropFirst 2 r) || Dict.member (String.dropFirst 2 r) foreignShaped))
+                                    (String.startsWith "g:" r && (asksOf globals (String.dropFirst 2 r) || Dict.member (String.dropFirst 2 r) rowResults))
                                         || buildsRefined ctorContracts r
-                                        || buildsInvariant visibleHere r
+                                        || buildsInvariant invariants r
                                 )
                                 reads
 
                         invariantParam =
-                            Array.any (\b -> Array.any (\k -> Dict.member k visibleHere) (shapesIn b.type_ [])) lam.binders
+                            Array.any (\b -> Array.any (\k -> Dict.member k invariants) (aliasesIn b.type_ [])) lam.binders
 
                         doesArithmetic =
                             Dict.any (\r _ -> String.startsWith "g:core:Basics.$i$Num$" r) reads
@@ -818,10 +709,11 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
             , home = m.name
             , tops = tops
             , helpers = helpers
+            , rowResults = rowResults
             }
 
         initial =
-            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = visibleHere, blind = blind, foreignShaped = foreignShaped, parametric = parametric, fallbacks = fallbacks, meantAt = meantAt, reasonWords = reasonWords }
+            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = invariants, fallbacks = fallbacks, meantAt = meantAt, reasonWords = reasonWords }
 
         meantAt =
             Array.foldl (\x acc -> Dict.set (spanKey x.span) (x.reason.home.module_ ++ "." ++ x.reason.name) acc) Dict.empty m.marks
