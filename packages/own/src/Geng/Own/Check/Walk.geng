@@ -11,7 +11,7 @@ import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Type(..))
 import Geng.Own.Check.Affine exposing (holds, isAffine)
 import Geng.Own.Check.Module exposing (handOf, heldToMarks, isFunType, loose, summarize)
 import Geng.Own.Check.Types exposing (Defined, Env, Local, Violation, Walked, andOut, badAt, noOut, nothing, qkey, qual, readAt, rootOf, seqMany, seqW, spanKey, usesOnly, zeroU)
-import Geng.Own.Check.Uses exposing (altEnv, bind, bindBorrow, bindPlain, borrowSrc, borrowUse, built, callee, close, dataVars, handMark, handedLent, handedOn, holdsTaken, instantiate, isPrimWrite, isWriter, lamOf, leafForm, localCallee, manyHeld, mayHoldFn, mergeArms, occur, oncePrims, paramMode, params, pathCase, patternBinders, patternBindsAffine, patternPaths, pipe, placeOf, primModes, primName, resolve, scoped, unforall, varOnlyCtorLeaf)
+import Geng.Own.Check.Uses exposing (altEnv, bind, bindBorrow, bindPlain, borrowSrc, borrowUse, built, callee, close, dataVars, etaExpand, handMark, handedLent, handedOn, holdsTaken, instantiate, isPrimWrite, isWriter, lamOf, leafForm, localCallee, manyHeld, mayHoldFn, mergeArms, occur, oncePrims, paramMode, params, pathCase, patternBinders, patternBindsAffine, patternPaths, pipe, placeOf, primModes, primName, resolve, scoped, unforall, varOnlyCtorLeaf)
 import Geng.Own.Record exposing (Lend, Mode(..), Param(..))
 import Set exposing (Set)
 
@@ -121,7 +121,23 @@ ex0 env mode e =
                     app { env | piped = Set.set (spanKey call.applied.span) env.piped } sp e fn args
 
                 Nothing ->
-                    app env sp e fn args
+                    -- a call short of its arguments, handed where it is only
+                    -- borrowed (a callback that is called and not kept),
+                    -- lives for that call and borrows what it is given, as a
+                    -- pipe's function does; anywhere it may outlive the call
+                    -- (bound, stored, answered, or kept by the callee) it is
+                    -- the lambda it makes, held to a lambda's rules
+                    -- (review-2026-11-21 O1)
+                    if Set.member (spanKey sp) env.piped || onlyBorrows mode then
+                        app { env | piped = Set.set (spanKey sp) env.piped } sp e fn args
+
+                    else
+                        when arityOf env fn |> Maybe.andThen (\n -> etaExpand n e) is
+                            Just lambda ->
+                                ex env mode lambda
+
+                            Nothing ->
+                                app env sp e fn args
 
         ELet { binds, body } ->
             letIn env mode binds body
@@ -462,6 +478,31 @@ lambdaWith borrowing lentArgs who env mode sp binders body =
     { uses = captured, out = closed.out }
 
 
+{-| Whether a mode only borrows what it is handed. -}
+onlyBorrows : Mode -> Bool
+onlyBorrows mode =
+    when mode is
+        Borrow ->
+            True
+
+        Lend ->
+            True
+
+        _ ->
+            False
+
+
+{-| How many arguments a function the walk knows takes. -}
+arityOf : Env -> Expr -> Maybe Int
+arityOf env f =
+    when callee f is
+        Just g ->
+            Dict.get (qkey g) env.summaries |> Maybe.map Array.length
+
+        Nothing ->
+            localCallee f |> Maybe.andThen (\n -> Dict.get n env.locals) |> Maybe.map Array.length
+
+
 {-| A call: each argument in the mode the callee's parameter says, a place
 handed to a parameter that consumes it consumed after every argument is
 evaluated, as the call itself is. Calling a local function is a use of it.
@@ -480,9 +521,8 @@ app env sp whole f args =
                 Nothing ->
                     localCallee f |> Maybe.andThen (\n -> Dict.get n env.locals)
 
-        -- a call short of the callee's parameters is a closure that keeps
-        -- every argument it is given until it is called, however the callee
-        -- uses them: `let f = look2 b` beside a write of `b` read the write
+        -- a call short of the callee's parameters whose type `etaExpand`
+        -- cannot read: a closure that keeps every argument it is given
         -- (review-2026-11-21 O1)
         partial =
             when summary is
@@ -496,8 +536,6 @@ app env sp whole f args =
             when summary |> Maybe.andThen (Array.get i) is
                 Just p ->
                     if partial then
-                        -- a borrow or a lend becomes a use; a use many
-                        -- times stays one
                         when paramMode p is
                             Many why ->
                                 Many why
@@ -658,7 +696,24 @@ app env sp whole f args =
                         ex env (inMode m) a
 
                 Nothing ->
-                    seqW (ex env (inMode m) a) (handedLent env (lender i) a lentArgs)
+                    let
+                        -- a partial application the callee calls and does
+                        -- not keep lives only for this call, and borrows what
+                        -- it is given, as a lambda here borrows what it
+                        -- captures (review-2026-11-21 O1)
+                        argEnv =
+                            when a.node is
+                                EApp _ ->
+                                    if not (escapes i) then
+                                        { env | piped = Set.set (spanKey a.span) env.piped }
+
+                                    else
+                                        env
+
+                                _ ->
+                                    env
+                    in
+                    seqW (ex argEnv (inMode m) a) (handedLent env (lender i) a lentArgs)
 
         indexed =
             Array.indexedMap (\i a -> { i = i, m = modeAt i a, a = a }) args

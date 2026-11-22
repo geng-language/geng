@@ -3760,15 +3760,23 @@ programs that answered wrong:
 - **O1.** A call short of the callee's parameters makes a closure that
   holds every argument until it is called, but the walk gave each argument
   the callee's parameter mode: `let f = look2 b` beside a write of `b`
-  counted as a look, and `f 0` read the write. An under-saturated call's
-  argument is now a use (`Consume`, or `Many` where the parameter is used
-  many times), and `escWalk` takes every one as captured. A pipe's
-  function, `Builder.appendSlice 1 3 row` in `x |> Builder.appendSlice 1 3
-  row`, is applied on the spot by `Basics.apR` and is not such a closure:
-  the walk marks it saturated (`Env.piped`), and `escWalk` reads the pipe
-  as the call it makes. Without that, `core`'s own suite was refused.
-  `corpus/own/partial-application`; `accepted`'s `blankCell` keeps its
-  line.
+  counted as a look, and `f 0` read the write. A partial application is now
+  read as the lambda it makes (`etaExpand`: `f a` with one argument missing
+  is `let $a = a in \x -> f $a x`, an argument that is not a name or a
+  literal bound outside, since the call evaluates it once), and the lambda
+  rules apply: kept while its builder is written, it is refused ("a function
+  captures it"). Two places keep the reading it had, since the closure
+  lives only for one call there: a pipe's function, which `Basics.apR`
+  applies on the spot, and a partial application handed to a parameter the
+  callee calls and does not keep (`Array.map`'s, `Maybe.map`'s,
+  `Array.foldl`'s), where a lambda borrows what it captures too
+  (`Env.piped`). The escape analysis reads an escaping partial application
+  as its lambda, and one whose type it cannot read as escaping whole.
+  The first version consumed every argument of any partial application;
+  puritty was refused at 27 sites (`Array.map (fittedIn s h) panes`,
+  `Maybe.map (ownTerm m boxed) m.ssh`) and `core`'s suite at its pipes,
+  neither of which this rule refuses. `corpus/own/partial-application`
+  holds the refused shape and both accepted ones.
 - **O3.** A primitive with no row borrowed every argument, and
   `Task.succeed` and `Task.fail` store theirs: `Task.succeed b` beside
   another use of `b` printed `[2, 1] [2]`. An unlisted primitive now

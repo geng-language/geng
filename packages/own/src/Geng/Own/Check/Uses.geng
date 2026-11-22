@@ -11,6 +11,7 @@ module Geng.Own.Check.Uses exposing
     , dataVars
     , describe
     , escWalk
+    , etaExpand
     , exempt
     , ftv
     , handMark
@@ -58,6 +59,7 @@ import Geng.Own.Check.Affine exposing (ctorStep, holds, isAffine, leaves, subst,
 import Geng.Own.Check.Types exposing (Bad, Env, Known, Lambda, Local, Place, Root, Scoped, U, Uses, Walked, altM, andOut, badAt, consumedAt, noOut, nothing, qkey, qual, readAt, rootOf, seqM, spanKey, usesOnly, zeroU)
 import Geng.Own.Record exposing (Lend, Mode(..), Param(..), maybeToArray)
 import Set exposing (Set)
+import UInt32
 
 
 {-| A function's parameters and body, under its type and witness lambdas. -}
@@ -128,6 +130,101 @@ pipe e =
 
                 _ ->
                     Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A call short of `arity` arguments as the closure it makes: `f a` with
+one argument missing is `let $a = a in \x -> f $a x`, each argument that is
+not a name or a literal bound outside the lambda, since the call evaluates
+it once, when the closure is made (review-2026-11-21 O1). The walk then
+holds the closure to every rule a lambda is held to: kept while its
+builder is written, it is refused; handed straight to a callback, it is
+lent as a lambda is. `Nothing` when the call is not short of `arity` or its
+type does not say what the rest of the arguments are.
+-}
+etaExpand : Int -> Expr -> Maybe Expr
+etaExpand arity e =
+    when e.node is
+        EApp { fn, args } ->
+            let
+                missing =
+                    arity - Array.length args
+
+                tag =
+                    String.join "_" (Array.map (\k -> String.fromInt (UInt32.toInt k)) [ e.span.startRow, e.span.startCol, e.span.endRow, e.span.endCol ])
+
+                rest =
+                    when e.type_ is
+                        Core.TFun f ->
+                            if Array.length f.args == missing then
+                                Just { params = f.args, result = f.result }
+
+                            else if Array.length f.args > missing then
+                                Just { params = Array.takeFirst missing f.args, result = Core.TFun { args = Array.dropFirst missing f.args, result = f.result } }
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+
+                simple a =
+                    when a.node is
+                        EVar _ ->
+                            True
+
+                        EGlobal _ ->
+                            True
+
+                        ELit _ ->
+                            True
+
+                        _ ->
+                            False
+
+                named =
+                    Array.indexedMap
+                        (\i a ->
+                            if simple a then
+                                { arg = a, bind = Nothing }
+
+                            else
+                                let
+                                    binder =
+                                        { name = "$arg" ++ tag ++ "_" ++ String.fromInt i, type_ = a.type_, span = a.span }
+                                in
+                                { arg = { node = EVar binder.name, type_ = a.type_, span = a.span }, bind = Just { binder = binder, value = a } }
+                        )
+                        args
+            in
+            if missing <= 0 then
+                Nothing
+
+            else
+                rest
+                    |> Maybe.map
+                        (\r ->
+                            let
+                                binders =
+                                    Array.indexedMap (\i t -> { name = "$eta" ++ tag ++ "_" ++ String.fromInt i, type_ = t, span = e.span }) r.params
+
+                                call =
+                                    { node = EApp { fn = fn, args = Array.map .arg named ++ Array.map (\b -> { node = EVar b.name, type_ = b.type_, span = e.span }) binders }, type_ = r.result, span = e.span }
+
+                                lambda =
+                                    { node = ELam { binders = binders, body = call }, type_ = e.type_, span = e.span }
+
+                                binds =
+                                    Array.mapAndKeepJust .bind named
+                            in
+                            if Array.isEmpty binds then
+                                lambda
+
+                            else
+                                { node = ELet { binds = binds, body = lambda }, type_ = e.type_, span = e.span }
+                        )
 
         _ ->
             Nothing
@@ -1412,7 +1509,21 @@ escWalk names esc ctx e =
                     escWalk names esc ctx { e | node = EApp { fn = call.fn, args = call.args } }
 
                 Nothing ->
-                    escApp names esc ctx fn args
+                    -- a call short of its arguments that escapes is the
+                    -- lambda it makes (review-2026-11-21 O1)
+                    when
+                        (if ctx then
+                            callee fn |> Maybe.andThen (\g -> Dict.get (qkey g) esc) |> Maybe.andThen (\fs -> etaExpand (Array.length fs) e)
+
+                         else
+                            Nothing
+                        )
+                    is
+                        Just lambda ->
+                            escWalk names esc ctx lambda
+
+                        Nothing ->
+                            escApp names esc ctx fn args
 
         ELet { binds, body } ->
             unionsOf (Array.pushFirst (escWalk names esc ctx body) (Array.map (\b -> escWalk names esc True b.value) binds))
@@ -1471,13 +1582,13 @@ escWalk names esc ctx e =
 escApp : Set String -> Dict String (Array Bool) -> Bool -> Expr -> Array Expr -> Set String
 escApp names esc ctx fn args =
     let
-        -- a call short of the callee's arguments makes a closure
-        -- that holds every argument it is given: each escapes
+        -- a call short of its arguments whose type `etaExpand` cannot
+        -- read makes a closure that holds every argument: each escapes
         -- (review-2026-11-21 O1)
         flags =
             when callee fn |> Maybe.andThen (\g -> Dict.get (qkey g) esc) is
                 Just fs ->
-                    if Array.length args < Array.length fs then
+                    if ctx && Array.length args < Array.length fs then
                         []
 
                     else

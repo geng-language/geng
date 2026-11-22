@@ -5,7 +5,10 @@ every argument it is given, however the function uses them
 (review-2026-11-21 O1). `look2` only looks at `b`, but `look2 b` keeps it
 until the closure is called, so a write of `b` before then is a second
 use. Before, it counted as a look, and `partial` answered 101 where the
-program says 1. Saturated, the same call is a look.
+program says 1. Saturated, the same call is a look; and handed to a
+callback the callee calls and does not keep (`Array.map`'s, `Maybe.map`'s),
+it lives only for that call and looks, as puritty's
+`Array.map (fittedIn s h) panes` does.
 -}
 
 import Array.Builder as Builder exposing (Builder)
@@ -42,6 +45,16 @@ saturated b =
     n * 100 + Builder.length c
 
 
+viaMap : Builder Int -> Array Int
+viaMap b =
+    Array.map (look2 b) [ 1, 2, 3 ]
+
+
+viaMaybe : Builder Int -> Maybe Int -> Maybe Int
+viaMaybe b m =
+    Maybe.map (look2 b) m
+
+
 main : Task Never {}
 main =
-    Console.write (String.fromInt (saturated (Builder.empty 0)) ++ "\n")
+    Console.write (String.fromInt (saturated (Builder.empty 0)) ++ " " ++ inspect (viaMap (Builder.empty 0)) ++ " " ++ inspect (viaMaybe (Builder.empty 0) (Just 4)) ++ "\n")
