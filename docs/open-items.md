@@ -6198,6 +6198,20 @@ backend's work begins rather than inside it.
       left have a call that is not a tail call, or a member used as a value.
       The fix, when a program shows it, is a dispatch that takes every argument
       of the widest member, since Erlang is untyped.
+- [ ] **A top-level group of tail calls goes deep in a real program, and
+      overflows on JavaScript** (found 2026-11-22, in puritty's code review
+      work: puritty `docs/code-review/README.md` VPN1). puritty's VT parser,
+      `ground`, `printAscii`, `printUnicode`, `escape` and the rest back
+      through `resume`, is a top-level all-tail group that recurses once a
+      row of text: one `Vt.feed` of about 30 KB (3,000 rows) overflows node's
+      stack, and the same input runs natively in 12 ms. `Core.Pass.Mutual`
+      takes local groups only (D479), and §MT4.1's survey found one top-level
+      all-tail group in 679 modules, at depth 1; this is a deep one.
+      Gilbert's choice: puritty's parser keeps its shape (its native costs
+      are measured, `vt-core.md` §VC13, §VC17), since puritty runs natively
+      and only its unit suites run the core on node, feeding large inputs in
+      pieces. For whoever extends D479: a top-level group is the case to take
+      next, and this one is a test for it.
 - [x] **A local recursive group's recorded types can be more general than its
       body** (found 2026-09-26, `pre-m3-tail.md` §MT5, §MT6). In
       `accept/mutual-tail-deep`'s `words`, the frontend records `inWord` as
