@@ -2558,3 +2558,166 @@ sums were asked their range for the first time (`byteAt (4 * g)`, `moved
 difference. A fallback question that can run still owes the sums it reads
 (`checks/fallbacks`' "the sum can wrap, and it feeds a read"): a wrapped
 index reads the wrong element, so that stays.
+
+## TO30 · A refined record alias as a nominal type: survey (2026-11-22)
+
+`docs/review-2026-11-21.md` R4: an invariant is found by the exact text of
+a record's type (Dnene22's shape), so a record built while its type still
+has a type variable is never asked, and is assumed once the type is
+instantiated: `read (mk [] 9)` with `mk : a -> b -> { stack : a, at : b }`
+reads out of bounds, and so does a `let`-generalized literal and `core`'s
+`Array.findFirst` answering `{ index : Int, value : a }`. The review gave two
+fixes: match shapes up to type variables (structural, as Dnene22 is), or make
+the invariant belong to the alias's name (nominal, TO18.3's option 2,
+which Dnene23 passed over for scoping). Gilbert, 2026-11-22: "I think
+Nominal is the correct choice, but yes do a survey, including the puritty
+code, to see what the change would mean for us."
+
+### TO30.1 · What nominal would mean
+
+1. **An invariant holds of a value whose type names the alias**: a binder
+   declared `Screen` (an argument, a `let`, a field of a record alias, a
+   call's result whose signature says `Screen`), and one whose inferred
+   type is `Screen` (a lambda's parameter given a `Screen`, a `let` of a
+   named value, what a pattern binds out of a `Maybe Screen`). It is
+   assumed there.
+2. **An update of a named record is the record's alias**, and is asked the
+   invariant where it is written, as today: `{ s | top = 0 }` of a `Screen`
+   is a `Screen`.
+3. **Where a value whose type does not name the alias enters a place that
+   does** (an argument whose parameter is `Screen`, a result the signature
+   says is `Screen`, a field of a record alias typed `Screen`, an annotated
+   `let`), it is asked the invariant there. A record literal is asked where
+   it enters its named place, which for almost every literal is where it is
+   written.
+4. **A record whose type does not name the alias is a record**: nothing is
+   asked of it and nothing assumed.
+
+What goes: matching by shape (`shapeKey`), Dnene22's refusal of two refined
+aliases of one shape (two names are two types), Dnene23's scoping by package
+and its boundary (TO18.4; a package that builds `{ start, end }` for its own
+reasons builds a record, and the crossing of rule 3 is the only boundary),
+and Dnene22's refusal of a generic update that writes an invariant's field
+(`setAt n keys` answers a record; it is asked where it becomes a `Keys`).
+R4's three faces become rule 3: `read (mk [] 9)` is asked at `read`'s
+argument and refuted; the `let`-generalized literal at `flags k`; `findFirst`'s
+record when it is given the name `Found`, and never assumed before.
+
+### TO30.2 · How it was measured
+
+A survey hook in the fork's `Compile.hs`, not committed to the fork
+(`bench/nominal-survey/compile-hook.patch`): with
+`GENG_NOMINAL_SURVEY` set, each module writes every refined record alias it
+declares, every expression whose type is a closed record with the alias
+name its node type carries, and every read of a local with the alias name
+its **binder's** type carries (an annotated argument's from the annotation,
+an unannotated one's, a lambda's and a `let`'s from the inferred type). A
+read's own node type is not the measure: `k.at` asks for any record with an
+`at` field, and Gren's unifier, meeting an alias and a structure, unifies
+the alias's body with the structure and leaves the structure unnamed, so
+the read of a `Keys` argument is an unnamed record at that node. What names
+a value is its binder.
+
+The checker's invariant goals are its report's `the invariant of` lines.
+puritty at `ad491c9` (2026-11-21), copied, its app built as `geng make Main
+--output=/dev/null` with a fresh cache.
+
+### TO30.3 · Counted
+
+**Aliases.** 19 record aliases with an invariant and one with element
+refinements only (`Vt.Jpeg.Parsed`): `Main.Model`, `TmuxMode.State`,
+`TmuxMode.Listing`, `Tmux.Layout.Pane`, `Vt.Term.Term`, `Screen`, `Back`,
+`Keys`, `Placement`, `Vt.View.Band`, `Vt.Placed.Geo`, `Vt.Png.Header`,
+`Vt.Inflate.Huffman`, five of `Vt.Jpeg`'s and `gren-toml`'s
+`Toml.Ast.Document`. No two share a shape.
+
+**Asked today**: 956 invariant goals, all proved: 923 at record updates and
+33 at record literals. Under rule 2 every update of a named record is asked
+where it is now. Of the literals, 16 have the alias as their node's type
+(they are where a `Screen` is expected) and 17 do not; under rule 3 those
+17 are asked where they enter their named place.
+
+**Assumed today, read through a binder** (each read of a local whose type
+is an invariant's shape):
+
+| binder | names the alias | names an alias of it | names none |
+|---|---:|---:|---:|
+| an annotated argument | 5,299 | 291 | 0 |
+| a `let` with no annotation | 750 | 20 | 372 |
+| a lambda's parameter | 66 | 47 | 285 |
+| an unannotated function's argument | 7 | 5 | 14 |
+| **all** | **6,122** | **363** | **671** |
+
+"An alias of it" is `type alias Term = Vt.State.Term` and the like, which
+Dnene21 already makes the alias itself. So 91% of reads already carry the
+name, every annotated argument does, and 671 (9%) would know nothing under
+rule 4. By alias: `Main.Model` 189 of 1,747, `TmuxMode.State` 145 of 1,397,
+`Tmux.Layout.Pane` 130 of 422, `Vt.Term.Term` 108 of 2,321, `Placement` 70
+of 143; `Screen`, `Back`, `Keys`, `Geo`, `Header`, `Frame`, `Huffman`,
+`Parsed` none.
+
+**Why the 671 name nothing.**
+- **A `let` bound to an update** (372): `cleared = { moded | copy = … }`,
+  `t = { t0 | x = t0.x - amount }`, `grabbed = if … then { s | grab = … }
+  else …`. Gren types an update structurally. Rule 2 names every one whose
+  base is named, so these are named by the rule, not by code.
+- **A lambda's parameter** (285): `Array.keepIf (\p -> p.z /= Nothing)
+  panes`, `Task.andThen (\next -> handle next.remote ms rest next)`. The
+  lambda is checked before the argument it is applied to; `p.z` makes `p`'s
+  type a structure first, and when `Array Pane` arrives the alias cannot
+  rename it. A Gren lambda takes no annotation, so the name has to come
+  from the checker: a type variable unified with a structure and then with
+  an alias whose body it matches takes the alias's name, or the element
+  type of the container a callback is handed names its parameter. Either
+  is a change to inference, small, and measured only once built.
+- **An unannotated function's argument** (14): helpers in `let`s; an
+  annotation names them.
+
+### TO30.4 · What it would mean for puritty
+
+- **Nothing to write for the 956 asks**: every one stays where it is, or
+  moves from a literal to the place the literal enters, with the same
+  values known.
+- **The 671 unnamed reads** become 0 to 14 with rule 2 and the inference
+  change, the 14 being helpers that take an annotation. Whether any of them
+  needs its invariant (a goal proved today only because of it) is not
+  known without the checker built: the survey counts reads, not the facts a
+  proof used. A first build would run puritty's checks list and say.
+- **What it removes**: the boundary refusals of TO18.4 (none in puritty
+  today), the two-of-one-shape refusal (none), and any chance of a library's
+  `{ start, end }` being held to puritty's alias (none today, but the class
+  of TO18.2).
+
+### TO30.5 · What it would cost the compiler
+
+- **Core carries the name.** Core erases aliases (§RF3). Rule 1 needs a
+  binder's type, a signature's, and a record alias's field types to say
+  which alias they are: a record type in Core gains the alias it was
+  written as (a field of `TRecord`, on the wire, absent where none), kept by
+  lowering from annotations and inferred types, ignored by every pass and
+  backend. A schema change, and `core-golden` moves where a type names an
+  alias.
+- **The checker** loses `shapeKey`, the scoping and the boundary, and gains
+  rule 3's crossing, found by comparing an expression's type with its
+  place's: one test where three mechanisms are now.
+- **Inference**: names for a lambda's parameter (TO30.3), measured once
+  built.
+- **The corpus**: 22 `corpus/refine` cases hold 88 invariant goals; most
+  stay, `package/boundary` and the cases written for Dnene22's refusals
+  change their point, and R4's three faces become cases.
+- **The guide**: `docs/user/refinements.md`'s record aliases section says
+  an invariant holds of every record of its shape and is asked wherever one
+  is built or updated, and that two aliases of one shape are refused; it
+  would say every value of the type, and drop the refusal.
+
+### TO30.6 · For Gilbert
+
+1. **Nominal, as TO30.1's four rules**: supersedes Dnene22's shape matching
+   and its two refusals, and Dnene23's scoping and boundary.
+2. **A lambda's parameter**: name it by inference (TO30.3), or leave the
+   285 unnamed and let rule 3 ask where they matter. Leaning: inference,
+   since a Gren lambda cannot be annotated.
+3. **Order of work**: Core carries the name and nothing reads it (one
+   commit, every gate unmoved but `core-golden`); then the checker's
+   rules, with puritty's checks list as the measurement TO30.4 could not
+   make.

@@ -1,0 +1,122 @@
+diff --git a/compiler/src/Compile.hs b/compiler/src/Compile.hs
+index 688979f0..a71aff54 100644
+--- a/compiler/src/Compile.hs
++++ b/compiler/src/Compile.hs
+@@ -78,6 +78,7 @@ compile platform application pkg ifaces modul =
+     () <- checkLiterals literalWidths
+     () <- checkMain platform modul annotations canonical
+     let core = Lower.lower platform annotations nodeTypes' coreNodeTypes' elaboration canonical
++    () <- surveyNominal canonical nodeTypes'
+     () <- dumpCore canonical core
+     return (Artifacts canonical annotations nodeTypes' core)
+ 
+@@ -439,3 +440,109 @@ checkMain platform modul annotations canonical =
+       Right ()
+     Left err ->
+       Left (E.BadMains (Localizer.fromModule modul) (OneOrMore.one err))
++
++
++-- | SURVEY ONLY, not for commit (geng-lang review-2026-11-21 R4): with
++-- @GENG_NOMINAL_SURVEY@ naming a file, append a line for every expression
++-- whose type is a closed record: its kind, module, line:column, the alias
++-- name its node type carries ('-' for none) and its sorted field names.
++surveyNominal :: Can.Module -> Map.Map Can.NodeId Can.Type -> Either E.Error ()
++surveyNominal canonical nodeTypes =
++  unsafePerformIO $
++    do
++      target <- Env.lookupEnv "GENG_NOMINAL_SURVEY"
++      case target of
++        Just dir | dir /= "" -> writeFile (dir ++ "/" ++ map (\ch -> if ch == '/' || ch == ' ' || ch == '"' then '_' else ch) (show (Can._name canonical)) ++ ".tsv") (concatMap decl (Map.toList (Can._aliases canonical)) ++ concatMap line exprs ++ concat (concatMap (bdef Map.empty) defs)) >> return (Right ())
++        _ -> return (Right ())
++  where
++    defs = declDefs (Can._decls canonical)
++    declDefs ds =
++      case ds of
++        Can.Declare d rest -> d : declDefs rest
++        Can.DeclareRec d others rest -> d : others ++ declDefs rest
++        Can.SaveTheEnvironment -> []
++    exprs = concatMap kinded (concatMap NodeId.defExprs defs)
++    kinded e@(Can.Expr _ _ value) =
++      (case value of
++         Can.Record _ -> [("literal", e)]
++         Can.Update _ _ -> [("update", e)]
++         Can.VarLocal _ -> [("local", e)]
++         Can.VarTopLevel _ _ -> [("top", e)]
++         Can.VarForeign {} -> [("foreign", e)]
++         Can.Call _ _ -> [("call", e)]
++         Can.Access _ _ -> [("field", e)]
++         Can.Case _ _ -> [("case", e)]
++         Can.If _ _ -> [("if", e)]
++         Can.Let _ _ -> [("let", e)]
++         _ -> []
++      )
++    home = ModuleName._module (Can._name canonical)
++    decl (name, alias@(Can.Alias _ body _ elements)) =
++      case body of
++        Can.TRecord fields Nothing
++          | Maybe.isJust (Can.aliasInvariant alias) || not (null elements) ->
++              "decl\t" ++ show (Can._name canonical) ++ "\t-\t" ++ Name.toChars home ++ "." ++ Name.toChars name ++ "\t" ++ List.intercalate "," (map Name.toChars (List.sort (Map.keys fields))) ++ "\t" ++ (if Maybe.isJust (Can.aliasInvariant alias) then "invariant" else "elements") ++ "\n"
++        _ -> ""
++    line (kind, Can.Expr nid (A.Region (A.Position r c) _) _) =
++      case Map.lookup nid nodeTypes >>= shape Nothing of
++        Just (named, fields) ->
++          kind ++ "\t" ++ show (Can._name canonical) ++ "\t" ++ show r ++ ":" ++ show c ++ "\t" ++ maybe "-" Name.toChars named ++ "\t" ++ List.intercalate "," (map Name.toChars (List.sort fields)) ++ "\n"
++        Nothing -> ""
++    shape named t =
++      case t of
++        Can.TAlias h name _ (Can.Filled real) -> shape (Just (maybe (qualified h name) id named)) real
++        Can.TAlias h name _ (Can.Holey real) -> shape (Just (maybe (qualified h name) id named)) real
++        Can.TRecord fields Nothing -> Just (named, Map.keys fields)
++        _ -> Nothing
++    qualified h name = Name.fromChars (Name.toChars (ModuleName._module h) ++ "." ++ Name.toChars name)
++    -- binders: each read of a local, attributed to its binder's kind and
++    -- whether the binder's type names an alias
++    shapeOf t = shape Nothing t
++    nodeType nid = Map.lookup nid nodeTypes
++    args t = case t of
++      Just (Can.TLambda a b) -> a : args (Just b)
++      Just (Can.TAlias _ _ _ (Can.Filled real)) -> args (Just real)
++      Just (Can.TAlias _ _ _ (Can.Holey real)) -> args (Just real)
++      _ -> []
++    pvar (A.At _ pat) = case pat of
++      Can.PVar x -> Just x
++      Can.PAlias _ x -> Just x
++      _ -> Nothing
++    bindAll env kind pairs = foldr (\(pat, t) acc -> maybe acc (\x -> Map.insert x (kind, t >>= shapeOf) acc) (pvar pat)) env pairs
++    bdef env d =
++      case d of
++        Can.TypedDef _ _ typedArgs body _ _ ->
++          bexpr (bindAll env "param-annotated" [(pat, Just t) | (pat, t) <- typedArgs]) body
++        Can.Def nid _ pats body ->
++          bexpr (bindAll env "param-inferred" (zip pats (map Just (args (nodeType nid)) ++ repeat Nothing))) body
++    letBound env d =
++      case d of
++        Can.TypedDef (A.At _ x) _ [] _ t _ -> Map.insert x ("let-annotated", shapeOf t) env
++        Can.Def nid (A.At _ x) [] _ -> Map.insert x ("let-inferred", nodeType nid >>= shapeOf) env
++        _ -> env
++    bexpr env (Can.Expr nid (A.Region (A.Position r c) _) value) =
++      case value of
++        Can.VarLocal x ->
++          case Map.lookup x env of
++            Just (kind, Just (named, fields)) ->
++              ["read\t" ++ show (Can._name canonical) ++ "\t" ++ show r ++ ":" ++ show c ++ "\t" ++ maybe "-" Name.toChars named ++ "\t" ++ List.intercalate "," (map Name.toChars (List.sort fields)) ++ "\t" ++ kind ++ "\n"]
++            _ -> []
++        Can.Lambda pats body ->
++          bexpr (bindAll env "lambda" (zip pats (map Just (args (nodeType nid)) ++ repeat Nothing))) body
++        Can.Let d body -> bdef env d ++ bexpr (letBound env d) body
++        Can.LetRec ds body -> let env' = foldl letBound env ds in concatMap (bdef env') ds ++ bexpr env' body
++        Can.LetDestruct pat v body -> bexpr env v ++ bexpr (bindAll env "destructured" [(pat, Nothing)]) body
++        Can.Case scrut branches ->
++          let Can.Expr sid _ _ = scrut
++           in bexpr env scrut ++ concatMap (\(Can.CaseBranch pat b) -> bexpr (bindAll env "case" [(pat, nodeType sid)]) b) branches
++        Can.Array items -> concatMap (bexpr env) items
++        Can.Negate inner -> bexpr env inner
++        Can.Annotated inner _ -> bexpr env inner
++        Can.Binop _ _ _ left right -> bexpr env left ++ bexpr env right
++        Can.Call func as -> concatMap (bexpr env) (func : as)
++        Can.If branches final -> concatMap (\(a, b) -> bexpr env a ++ bexpr env b) branches ++ bexpr env final
++        Can.Access record _ -> bexpr env record
++        Can.Update record fields -> bexpr env record ++ concatMap (\(Can.FieldUpdate _ v) -> bexpr env v) (Map.elems fields)
++        Can.Record fields -> concatMap (bexpr env) (Map.elems fields)
++        _ -> []
++
