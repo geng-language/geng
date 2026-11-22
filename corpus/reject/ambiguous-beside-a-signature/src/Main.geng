@@ -1,0 +1,30 @@
+module Main exposing (main)
+
+-- `classes.md` §0 and review-2026-11-21 T3: whether a variable takes a
+-- default is a fact about that variable, not about a signature's of the same
+-- name.
+--
+-- `cmp = (==)` is a value at an `Eq a` nothing decides, which is §0's
+-- ambiguity error. It compiled whenever a signature in the module wrote
+-- `(Num a, Eq a) => a`, as `isZero` does: defaults were looked up by name,
+-- the signature's rigid `a` lent the name its `Num`, and `cmp` was closed at
+-- `Int`, so `cmp [ 1, 2 ] [ 1, 2 ]` compared arrays with `Int`'s `==` and
+-- answered `False`.
+
+
+isZero : (Num a, Eq a) => a -> Bool
+isZero x =
+    x == 0
+
+
+cmp =
+    (==)
+
+
+main : String
+main =
+    if cmp [ 1, 2 ] [ 1, 2 ] && isZero 0 then
+        "equal"
+
+    else
+        "not equal"

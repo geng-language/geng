@@ -4215,6 +4215,20 @@ the case that exists to say §0 must not reach a variable a signature binds. The
 scope carries the rigid variables of every enclosing written signature too, and
 the fallback stops at them.
 
+*Added 2026-11-22 (review-2026-11-21 T3):* the other half of the same
+spelling problem was in what the map *held*. `toNodeTypes` collected each
+name's classes from every variable of that name in the module and united
+them, so `isZero : (Num a, Eq a) => a -> Bool` beside an unannotated
+`cmp = (==)` gave the name `a` a `Num`, and the value branch of `refuse`,
+which consults no scope's rigid set, closed `cmp`'s `a` at `Int`:
+`cmp [ 1, 2 ] [ 1, 2 ]` was `False`. Without `isZero`, `cmp` is ambiguous,
+as it should be. The map is now built from flexible variables only, since
+a rigid one is never defaulted, and a name two flexible variables give
+different classes gets no default, so each of them is decided as it would
+be alone (`Type.Type`'s `_flexible`). `corpus/reject/ambiguous-beside-a-signature`.
+Keying the defaults by the variable rather than its name, which would not
+need the agreement rule, is not done.
+
 ### G39.5 · The operator table had named nothing for two checkpoints
 
 `Generate.CoreJS.Expression.basicsCall` turns `Basics.add` into `+` and had an

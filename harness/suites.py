@@ -228,11 +228,12 @@ SUITES = [
     # measure unparenthesized refused. 511 since §WR37: `^` in a predicate.
     # 514 since §WR43: `BigInt`'s functions in one. 515 since §WR47: a
     # container's `member` in a callback's predicate. 516 since §WR52:
-    # `BigInt`'s `abs`, `min` and `max` in one.
+    # `BigInt`'s `abs`, `min` and `max` in one. 518 since review-2026-11-21
+    # T4: `a-b` is subtraction and `a -b` a negated argument.
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 516, "failed": 0})],
+        [Run("Main", {"passed": 518, "failed": 0})],
         beam=True,
         native=True,
     ),

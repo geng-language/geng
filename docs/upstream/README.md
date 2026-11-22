@@ -88,7 +88,7 @@ corpus entry changes colour on its own.
 | `browser-mapattribute-drops-the-decoder.md` | `gren-lang/browser` | — | [browser#107](https://github.com/gren-lang/browser/issues/107), filed by Gilbert 2026-11-08 |
 | `test-queue-updatefront-loses-items.md` | `gren-lang/test` | — | [test#5](https://github.com/gren-lang/test/issues/5), filed by Gilbert 2026-11-08; latent, `Queue` is internal and nothing calls `updateFront`; found by the refinement checker (`m4-refine-t1.md` TO7); the reproduction's sources checked in 2026-11-08 |
 | `elm-queue-updatefront-loses-items.md` | `turboMaCk/queue` | — | [queue#8](https://github.com/turboMaCk/queue/issues/8), filed by Gilbert 2026-11-08; the Elm original of the row above, the same defect in its latest release 1.2.0, where `updateFront` is exposed |
-| `compiler-common-minus-without-space-before.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-11-22); found by the code review (`review-2026-11-21.md` T4), where `geng fmt` rewrote `a-1` as `a -1` |
+| `compiler-common-minus-without-space-before.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-11-22); found by the code review (`review-2026-11-21.md` T4), where `geng fmt` rewrote `a-1` as `a -1`; the fork's `compiler-common` carries the fix |
 
 Seventy-two of the seventy-four were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against
