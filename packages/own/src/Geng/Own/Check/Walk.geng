@@ -763,9 +763,21 @@ app env sp whole f args =
                 )
                 indexed
 
+        -- a place handed to a parameter that borrows it, and a lambda, are
+        -- read during the call, after every argument is evaluated: a later
+        -- argument that writes the place in place writes it first
+        -- (review-2026-11-21 O2)
+        lasting x =
+            (x.m == Borrow && placeOf x.a /= Nothing) || isLambda x.a
+
         evaluated =
             indexed
-                |> Array.keepIf (\x -> x.m == Borrow || placeOf x.a == Nothing)
+                |> Array.keepIf (\x -> (x.m == Borrow || placeOf x.a == Nothing) && not (lasting x))
+                |> Array.map (\x -> argEx x.i x.m x.a)
+
+        during =
+            indexed
+                |> Array.keepIf lasting
                 |> Array.map (\x -> argEx x.i x.m x.a)
 
         deferred =
@@ -796,7 +808,7 @@ app env sp whole f args =
                 Nothing ->
                     []
     in
-    seqMany (Array.pushFirst fnUse (evaluated ++ deferred ++ handedOnLends ++ writes ++ lentOut ++ handedSites))
+    seqMany (Array.pushFirst fnUse (evaluated ++ deferred ++ during ++ handedOnLends ++ writes ++ lentOut ++ handedSites))
 
 
 {-| A primitive: each argument in its mode; a function handed to a primitive
@@ -838,9 +850,18 @@ prim env sp whole op args =
                         }
                     )
 
+        -- as a call's (review-2026-11-21 O2)
+        lasting x =
+            (x.m == Borrow && placeOf x.a /= Nothing) || isLambda x.a
+
         evaluated =
             paired
-                |> Array.keepIf (\x -> x.m == Borrow || placeOf x.a == Nothing)
+                |> Array.keepIf (\x -> (x.m == Borrow || placeOf x.a == Nothing) && not (lasting x))
+                |> Array.map (\x -> ex env x.m x.a)
+
+        during =
+            paired
+                |> Array.keepIf lasting
                 |> Array.map (\x -> ex env x.m x.a)
 
         deferred =
@@ -885,7 +906,7 @@ prim env sp whole op args =
             else
                 []
     in
-    seqMany (evaluated ++ deferred ++ writes ++ copies)
+    seqMany (evaluated ++ deferred ++ during ++ writes ++ copies)
 
 
 {-| A definition walked with its parameters in scope: their summaries, and
@@ -1050,3 +1071,20 @@ definition env v =
                     |> (\o -> andOut o { noOut | violations = loose closed.uses })
                     |> (\o -> andOut o { noOut | violations = strays, dups = strayDups })
             }
+
+
+{-| A lambda, through the type and witness lambdas around it. -}
+isLambda : Expr -> Bool
+isLambda e =
+    when e.node is
+        ELam _ ->
+            True
+
+        ETyLam { body } ->
+            isLambda body
+
+        EWitLam { body } ->
+            isLambda body
+
+        _ ->
+            False

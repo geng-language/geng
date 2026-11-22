@@ -3784,3 +3784,19 @@ programs that answered wrong:
   borrow (`readOnlyPrim`). `corpus/own/primitive-keeps`. A test that every
   primitive of `Geng.Core.Prim` has a row is not written yet.
 
+
+## OW40 · A borrowed argument is read during the call (2026-11-22)
+
+`docs/review-2026-11-21.md` O2, the last of its critical findings: a call
+sequenced each argument where it is written, a place handed to a parameter
+that borrows it included, and a later argument's in-place write was then
+after the borrow. But a borrow is read by the callee, during the call,
+after every argument is evaluated, so the write came first: `grew b
+(Builder.pushLast 1 b)` answered 0 for 1. A lambda handed to a call is the
+same, since what it captures is read when the callee calls it, and so is a
+record whose field a later argument writes (`lenOf t (Builder.pushLast 1
+t.x)`, 11 for 10). `app` and `prim` now sequence a borrowed place and a
+lambda after the other arguments and after the places the call consumes
+(`during`), so each of the three is a read after a use, and refused; read
+the value into a `let` first. `corpus/own/borrow-during-call` holds the
+three and the `let` that is accepted.

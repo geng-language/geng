@@ -1,0 +1,57 @@
+module Main exposing (main)
+
+{-| A place handed to a parameter that borrows it, and what a lambda
+handed to a call reads, are read during the call, after every argument is
+evaluated (review-2026-11-21 O2). A later argument that writes the same
+builder in place writes it first, so the read sees the write: `grew b
+(Builder.pushLast 1 b)` was 0 where it should be 1, the fold's lambda read
+a length of 1 where it should read 0, and `lenOf t (Builder.pushLast 1
+t.x)` was 11 where it should be 10. Each is refused now. `readFirst` reads
+the length before the write, into a `let`, and is accepted.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Task exposing (Task)
+
+
+grew : Builder Int -> Builder Int -> Int
+grew old new =
+    Builder.length new - Builder.length old
+
+
+viaArgs : (taken b : Builder Int) -> Int
+viaArgs b =
+    grew b (Builder.pushLast 1 b)
+
+
+viaFoldArg : (taken b : Builder Int) -> Int
+viaFoldArg b =
+    Array.foldl (\_ acc -> acc + Builder.length b) 0 (Builder.toArray (Builder.pushLast 7 b))
+
+
+type alias Two =
+    { x : Builder Int, n : Int }
+
+
+lenOf : Two -> Builder Int -> Int
+lenOf t new =
+    Builder.length new * 10 + Builder.length t.x
+
+
+viaField : (taken t : Two) -> Int
+viaField t =
+    lenOf t (Builder.pushLast 1 t.x)
+
+
+readFirst : (taken b : Builder Int) -> Int
+readFirst b =
+    let
+        before =
+            Builder.length b
+    in
+    Builder.length (Builder.pushLast 1 b) - before
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

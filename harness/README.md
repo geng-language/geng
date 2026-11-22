@@ -336,6 +336,14 @@ The `bootstrap` step builds `power-bases`, a refused case, with
 refused both times: the flag lets only `build_front_end.sh`'s first build
 through unchecked (`m4-refine-wrap.md` §WR66, review-2026-11-21 R13).
 
+Each case is built a second time with `GENG_REFINE_EVERY_MODULE=1`, which
+stages and walks every module, and its refusals outside `core` must be the
+default build's (review-2026-11-21 §8.2): the binary decides which modules
+owe a check, and a module it wrongly passes over is a goal never asked.
+R3, an alias refined only on its elements that the binary never staged,
+would have failed it. The second builds run four at a time beside the
+cases'.
+
 ```
 ./harness/refine.py
 ./harness/refine.py -f callbacks -v

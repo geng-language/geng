@@ -68,6 +68,7 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -129,6 +130,43 @@ def report(case: Path) -> tuple[str | None, str]:
     if not errors.exists():
         return None, "the build wrote no errors file"
     return out.read_text(), errors.read_text()
+
+
+def refusing(document: str) -> set[tuple]:
+    """The goals a report refuses outside `core`, each by where it is and what
+    it is about."""
+    return {
+        (g["package"], g["module"], g["definition"], g["span"]["start"]["row"], g["span"]["start"]["col"], g["about"]["text"], g["verdict"])
+        for g in json.loads(document)["goals"]
+        if g["refuses"] and g["package"] != "core"
+    }
+
+
+def every_module(case: Path) -> str | None:
+    """The case's `report.json` built with `GENG_REFINE_EVERY_MODULE=1`, which
+    stages and walks every module, or None when it does not build. A default
+    build walks only what the binary decides owes a check; review-2026-11-21
+    §8.2 holds that decision to walking everything: the refusals outside
+    `core` must be the same (R3 was an alias whose elements alone were
+    refined, which the binary never staged)."""
+    work = WORK / "every" / case.name
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    shutil.copytree(case / "src", work / "src")
+    (work / "geng.toml").write_text(MANIFEST.format(src="src"))
+    e = env(work, (case / "checks-core").exists(), (case / "explain").exists())
+    e["GENG_REFINE_EVERY_MODULE"] = "1"
+    proc = subprocess.run(
+        ["node", str(FORK / "app"), "make", "Main", "--output=out.js"],
+        cwd=work,
+        env=e,
+        capture_output=True,
+        timeout=600,
+    )
+    report_json = work / "report.json"
+    if proc.returncode != 0 or not report_json.exists():
+        return None
+    return report_json.read_text()
 
 
 def bootstrap_refused() -> str | None:
@@ -461,6 +499,10 @@ def main() -> int:
     if args.filter:
         cases = [c for c in cases if any(f in c.name for f in args.filter)]
     failed = []
+    # each case built again walking every module (§8.2), four at once beside
+    # the cases' own builds
+    pool = ThreadPoolExecutor(max_workers=4)
+    everything = {case: pool.submit(every_module, case) for case in cases}
     for case in cases:
         text, errors = report(case)
         if text is None:
@@ -507,6 +549,19 @@ def main() -> int:
                         tofile="now",
                     )
                 )
+        every = everything[case].result()
+        if every is None:
+            differs.append("does not build with GENG_REFINE_EVERY_MODULE")
+        else:
+            missed = refusing(every) - refusing(document)
+            extra = refusing(document) - refusing(every)
+            if missed or extra:
+                differs.append(f"walking every module refuses {len(missed)} more and {len(extra)} fewer outside core")
+                if args.verbose:
+                    for g in sorted(missed):
+                        print(f"  only walking every module: {g}")
+                    for g in sorted(extra):
+                        print(f"  only by default: {g}")
         if differs:
             print(f"[ FAIL ] {case.name}: " + ", ".join(differs))
             failed.append(case.name)
