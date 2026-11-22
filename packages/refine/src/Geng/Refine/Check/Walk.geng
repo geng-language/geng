@@ -18,7 +18,7 @@ import Geng.Refine.Check.Elements exposing (asLambda, etaExpand, functionType, h
 import Geng.Refine.Check.Goals exposing (askFallback, caseOrigin, catchAll, decide, decideQuietly, defaultValueSpan, emptyPartIndex, fallbackKind, markTaken, meantReason, require)
 import Geng.Refine.Check.Loops exposing (infer, refs)
 import Geng.Refine.Check.Results exposing (requires)
-import Geng.Refine.Check.Terms exposing (aliasKey, applyOperation, assumeInvariant, binderKey, containerKey, customPart, define, elementAtom, elementsAs, elementsFromNamed, enter, factOf, fieldOf, fieldValue, freshFor, freshIntKey, freshKey, headOf, isCore, isJust, keysOf, know, knowElements, knowHere, lazyValue, measureKey, memberFormula, memberIdentity, moduleKey, nameTag, newGoal, notChecked, operation, payloadOfCtor, predicate, primWrapper, qualKey, recordPart, remainder, retypeLin, spanText, stripTypes, truncatedQuotient, unfoldMeasures, visible, wideLiteral)
+import Geng.Refine.Check.Terms exposing (aliasKey, applyOperation, assumeInvariant, binderKey, callArgShown, containerKey, customPart, define, displayOf, elementAtom, elementsAs, elementsFromNamed, enter, factOf, fieldOf, fieldValue, freshFor, freshIntKey, freshKey, headOf, isCore, isJust, keysOf, know, knowElements, knowHere, lazyValue, measureKey, memberFormula, memberIdentity, moduleKey, nameTag, newGoal, notChecked, operation, payloadOfCtor, predicate, primWrapper, qualKey, recordPart, remainder, retypeLin, spanText, stripTypes, truncatedQuotient, unfoldMeasures, visible, wideLiteral)
 import Geng.Refine.Check.Types exposing (Callable, Constant(..), Context, CtorContract, Env, Fact, Inline, Integral(..), Loop, Made, MeasureDef, OneOf, Operation(..), Record, State, Tail, TopLoop, Value(..), Walked)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Outcome(..), TypeInvariant)
@@ -1074,7 +1074,7 @@ leaf ctx env e state =
                         |> Array.foldl (\pair acc -> Dict.set pair.field pair.value acc) Dict.empty
 
                 built =
-                    VRecord { key = made.key, known = known }
+                    VRecord { key = made.key, from = made.key, known = known }
             in
             { value = built
             , state =
@@ -1111,25 +1111,40 @@ leaf ctx env e state =
                                 made =
                                     freshKey ("the record at " ++ spanText base.span) walked.state
                             in
-                            { value = { key = made.key, known = Dict.empty }, state = made.state }
+                            { value = { key = made.key, from = made.key, known = Dict.empty }, state = made.state }
 
                 r0 =
                     record.value
 
+                -- An update is another value than its base: a key of its
+                -- own, and the fields it does not write read from where
+                -- the base's are (`Record`'s `from`, R11). It is shown as
+                -- it is written, `{ b | off = 5 }`, so that what is known of
+                -- it is not read as of its base.
+                shownAs =
+                    "{ "
+                        ++ displayOf record.state r0.key
+                        ++ " | "
+                        ++ String.join ", " (Array.map (\w -> w.field ++ " = " ++ callArgShown record.state w.value) written)
+                        ++ " }"
+
+                own =
+                    freshKey shownAs record.state
+
                 updated =
-                    VRecord { r0 | known = Array.foldl (\pair acc -> Dict.set pair.field pair.value acc) r0.known written }
+                    VRecord { key = own.key, from = r0.from, known = Array.foldl (\pair acc -> Dict.set pair.field pair.value acc) r0.known written }
             in
             { value = updated
             , state =
                 -- an update is of its base's alias, asked where it is
                 -- written; a record of no alias's is a record (TO30.1 rules
                 -- 2 and 4)
-                when updateAlias e base r0 record.state is
+                when updateAlias e base r0 own.state is
                     Just key ->
-                        askInvariant env e.span key updated record.state
+                        askInvariant env e.span key updated own.state
 
                     Nothing ->
-                        record.state
+                        own.state
             }
 
         EAccess { base, field } ->
@@ -1945,7 +1960,28 @@ madeElement env e made state =
                 withIndex =
                     when { index = made.index, value = made.index |> Maybe.andThen (\ix -> valueAt ix.binder) } is
                         { index = Just ix, value = Just (VInt i) } ->
-                            knowHere bound.env (F.all [ F.le ix.low i, F.lt i ix.high ]) made.origin withKey
+                            let
+                                within =
+                                    F.all [ F.le ix.low i, F.lt i ix.high ]
+
+                                -- the last, `high - 1`, is at most the count
+                                -- from a low end of at most 1, and a count is
+                                -- an `Int`
+                                fromLow =
+                                    Lin.isConstant ix.low && BigInt.compare ix.low.const (BigInt.fromInt 1) /= GT
+                            in
+                            -- within the ends only when the last is an `Int`:
+                            -- the kernel's `offset + index` wraps
+                            -- (`Array.initialize`, review-2026-11-21 R12)
+                            knowHere bound.env
+                                (if fromLow then
+                                    within
+
+                                 else
+                                    F.any [ F.lt (Lin.fromInt 2147483647) (Lin.sub ix.high (Lin.fromInt 1)), within ]
+                                )
+                                made.origin
+                                withKey
 
                         _ ->
                             withKey
@@ -3417,7 +3453,7 @@ bindPattern contracts subject pattern env state =
             when subject is
                 VRecord r ->
                     Array.foldl
-                        (\field acc -> bindPattern contracts (recordPart r field.field field.pattern) field.pattern acc.env (notePart (r.key ++ "." ++ field.field) field.pattern acc.state))
+                        (\field acc -> bindPattern contracts (recordPart r field.field field.pattern) field.pattern acc.env (notePart (r.from ++ "." ++ field.field) field.pattern acc.state))
                         { env = env, state = state }
                         fields
 

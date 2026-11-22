@@ -91,13 +91,19 @@ type alias Inline =
 
 
 {-| A record (`m4-refine-t1.md` TO2.3): the fields a literal or an update
-wrote, and its key, which every other field is read from. A field nothing
-wrote is the value `key.field` names: an `Int`'s atom, a container whose
-measures are atoms of their own, or a record whose key is that, so two reads
-of one field are one value.
+wrote, its key, which is which value it is, and `from`, the key every other
+field is read from. A field nothing wrote is the value `from.field` names:
+an `Int`'s atom, a container whose measures are atoms of their own, or a
+record whose key is that, so two reads of one field are one value. `from`
+is the record's own key but for an update, whose unwritten fields are its
+base's and whose key is its own: one key is one value, since a key is an
+identity (a measure's argument, an array's element, an invariant assumed),
+and an update is another value than its base (review-2026-11-21 R11,
+`m4-refine-wrap.md` §WR68).
 -}
 type alias Record =
     { key : String
+    , from : String
     , known : Dict String Value
     }
 

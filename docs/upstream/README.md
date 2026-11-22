@@ -88,13 +88,14 @@ corpus entry changes colour on its own.
 | `browser-mapattribute-drops-the-decoder.md` | `gren-lang/browser` | — | [browser#107](https://github.com/gren-lang/browser/issues/107), filed by Gilbert 2026-11-08 |
 | `test-queue-updatefront-loses-items.md` | `gren-lang/test` | — | [test#5](https://github.com/gren-lang/test/issues/5), filed by Gilbert 2026-11-08; latent, `Queue` is internal and nothing calls `updateFront`; found by the refinement checker (`m4-refine-t1.md` TO7); the reproduction's sources checked in 2026-11-08 |
 | `elm-queue-updatefront-loses-items.md` | `turboMaCk/queue` | — | [queue#8](https://github.com/turboMaCk/queue/issues/8), filed by Gilbert 2026-11-08; the Elm original of the row above, the same defect in its latest release 1.2.0, where `updateFront` is exposed |
+| `compiler-common-minus-without-space-before.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-11-22); found by the code review (`review-2026-11-21.md` T4), where `geng fmt` rewrote `a-1` as `a -1` |
 
-Seventy-one of the seventy-three were found against **stock `gren` 0.6.6**, with
+Seventy-two of the seventy-four were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against
 the Erlang/OTP 27 this repository's devbox pins, and the `turboMaCk/queue` one,
 the Elm original of `gren-lang/test`'s `Queue`, against Elm 0.19.1. Fifty-six
 rows link an issue upstream, the latest test#5 and queue#8 (2026-11-08); the
-counts below were written as of core#175 (2026-10-18) and twelve rows now wait
+counts below were written as of core#175 (2026-10-18) and thirteen rows now wait
 for review. Two were already recorded upstream,
 and one was taken up from its reproduction before it was filed
 (compiler-common#40, below). Four are not being filed: one judged not worth

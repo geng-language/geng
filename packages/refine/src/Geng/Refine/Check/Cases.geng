@@ -505,7 +505,7 @@ mergeRecords display line keyed fields branches0 rs two state0 =
         st =
             merged.state
     in
-    { value = VRecord { key = made.key, known = merged.known }
+    { value = VRecord { key = made.key, from = made.key, known = merged.known }
     , state =
         when alias is
             Just a ->
@@ -746,7 +746,7 @@ patternCondition ctx subject pattern state =
                 inner =
                     parts (Array.map (\f -> { value = recordPart r f.field f.pattern, pattern = f.pattern }) fields)
             in
-            { inner | state = Array.foldl (\f st -> notePart (r.key ++ "." ++ f.field) f.pattern st) inner.state fields }
+            { inner | state = Array.foldl (\f st -> notePart (r.from ++ "." ++ f.field) f.pattern st) inner.state fields }
 
         _ ->
             unknown

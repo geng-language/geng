@@ -9142,6 +9142,14 @@ every milestone piece starts (a survey that is meant to find things):
       and passed on every target run alone. The likeliest cause is the CLI
       ending the process before node has written a piped stdout; not looked
       into.
+- [ ] **A BEAM source row found one of ten parallel children's sources
+      freed under load.** Seen once, 2026-11-22, in the eighteen gates
+      beside each other (`m4-refine-wrap.md` §WR68's run): `geng_rt_rules`'
+      "a parallel child's source a handle was made for is kept by its
+      parent's pass" wanted 10 alive and got 9; `beam` alone passed. The row
+      counts after a `timer:sleep(20)` and a pass over 200 sources, so a
+      late start is one reading; a source freed while a handle names it,
+      which would be a runtime bug, is the other, and it is not looked into.
 - [ ] **`interop/probe-link`'s first row fails under load.** Seen once,
       2026-10-24, in the fifteen gates beside each other: "the helper
       crashes" read "the server lives on" where `exits boom` is right, and

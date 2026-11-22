@@ -4960,6 +4960,75 @@ checker's (§10 step 2), each with a case that was proved and is refused now:
 
 The refine gate holds 98 cases.
 
+## WR68 · An atom is one value: the review's high findings R10 to R12 (2026-11-22)
+
+Three of `docs/review-2026-11-21.md`'s high findings (§10 step 5), each a
+place where one atom stood for two values. `corpus/refine/atom-identity`
+holds a case of each that was proved and is refused now, beside one that is
+still proved.
+
+1. **R10, a user measure's atom read as a `core` measure's.** `isMeasure`
+   was "the name holds a space", and a user `@measure`'s atom,
+   `u:<measure>@<its argument's keys>`, holds one whenever an argument's
+   key does: `depth (Square (Array.length a))` was held at least 0, as
+   `Array.length v3` is, and with `depth`'s own definition (−4) the facts
+   were contradictory and anything was proved. A user measure's atom now
+   escapes its keys (`userMeasureKey`, `Atom.escapeAtom` and `^`), so it
+   holds no space and does not take an argument's width as its own; its
+   width is its result type's. `isMeasure` reads exactly `measureKey`'s
+   shape, two words, so a membership's atom (`member v4 of v3`) is no
+   longer held at least 0 either. `deepSquare` refuted with `depth s = -4`;
+   `measures`' `wrongCount`, refuted before without values, now shows
+   `corners s = 0`, with its user measure's atom named the new way (why
+   the old name gave no values was not looked into).
+   §8.1's whole change, one `Atom.classify`, is not done.
+2. **R11, an update keeping its base's key.** `{ b | off = 5 }` had `b`'s
+   key with `off` known, and a key is an identity: a measure's atom is
+   keyed by its argument's keys, so `offOf { b | off = 5 }` and
+   `offOf { b | off = 7 }` were one unknown, and `Array.member x items` was
+   proved of `{ x | n = 0 }`. A `Record` now has `from` beside `key`: the
+   key is which value it is, and `from` is where a field nothing wrote is
+   read, `from.field`. A literal's `from` is its key; an update's key is
+   fresh, shown as written (`{ b | off = 5 }`), and its `from` is its
+   base's, so an unwritten field is the base's field, one atom. One key is
+   then one value wherever a key is read as an identity (`assumed`,
+   membership, measures, `valueKeys`), not by convention at each.
+   Copying the unwritten fields, the review's first suggestion, was tried
+   and is wrong where the update's type does not list them: puritty's
+   `TmuxMode` updates `State` in a `let` function generalized over the
+   record's other fields, and copying by that type lost `ids` and `panes`,
+   so `State`'s invariant was refuted at five updates that keep it.
+   `updates` refuted with `five = 5`, the update by 7 proved; `padKept`, an
+   unwritten field read through the update, proved; `moveTo`, puritty's
+   shape, proved; `anyOf`'s `keep { x | n = 0 }` refuted, `keep x` proved.
+3. **R12, `Array.initialize`'s promise of a wrapped sum.** The kernel hands
+   the callback `offset + index` in wrapping `Int`, and
+   `Array.Transient.generate`, a primitive whose signature is trusted
+   (D847), promised `offset <= i && i < offset + n` exactly, as did
+   `initialize` and the element table (Dnene65):
+   `Array.initialize 3 2147483646 (\i -> big i)` was proved and handed
+   `big` −2147483648. The promise is now weakened to what is true:
+   `2147483647 - n < offset - 1 || (offset <= i && i < offset + n)`, the
+   ends only when the last index is an `Int`, and the table's index fact is
+   the same disjunction, but where the low end is a constant of at most 1
+   (`indexedMap`'s 0, an `offset` of 0 or 1), whose last index is at most
+   the count, an `Int`: there the disjunct can never hold, and a message
+   would only show it. An `offset` of 0 rules the first out, so every index
+   from 0 is known as before. Requiring `offset - 1 <= 2147483647 - n`
+   of every call, the review's first suggestion, was tried: it refused
+   puritty's `Window.decode`, whose `offset` is a position in the bytes and
+   whose callback asks nothing of its index, and, since a requirement
+   reaches the arithmetic in `n`, `Os.Path.plain`'s `2 * count - 1`; a call
+   owes nothing for a promise its callback does not use. `wrapped` and
+   `wrappedElements` refused, `fromZero` and `fromZeroElements` proved.
+   Every other trusted signature (50 in `core` with a refinement) was read
+   for a `+` or `-` in a promise: the rest are lengths,
+   `Array.Transient.length t + n`, `to - from`, which the program's values
+   cannot wrap, since a length is what the array has; none other promises
+   an `Int` the kernel computes.
+
+The refine gate holds 100 cases.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

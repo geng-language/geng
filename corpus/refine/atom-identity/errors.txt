@@ -1,0 +1,105 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`keep` requires this of its argument `x`:
+
+    Array.member x items
+
+and I cannot show it here:
+
+107|     Array.any (\x -> keep x || keep { x | n = 0 }) items
+                                    ^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    member ({ x | n = 0 }) items == 1
+
+I know nothing here that bears on it.
+
+With `member ({ x | n = 0 }) items = False`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`needsDepth` requires this of its argument `s`:
+
+    depth s == 100
+
+and I cannot show it here:
+
+38|     needsDepth (Square (Array.length a))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+What I know here:
+
+    depth s + 4 == 0    from the measure `depth`
+
+With `depth s = -4`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`seven` requires this of its argument `x`:
+
+    x == 7
+
+and I cannot show it here:
+
+74|     seven five + seven alsoSeven
+        ^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    five == 7
+
+What I know here:
+
+    offOf b == five    from the result refinement of `offset`
+    offOf b == 5       from the measure `offOf`
+
+With `five = 5` and `offOf b = 5`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`big` requires this of its argument `k`:
+
+    k >= 2147483646
+
+and I cannot show it here:
+
+124|     Array.initialize 3 2147483646 (\i -> big i)
+                                              ^^^^^
+
+Here, with this call's values for its names, that is:
+
+    2147483646 <= i
+
+What I know here:
+
+    True    from the refinement on `initialize`'s callback's `i`
+
+With `i = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`wrappedElements` promises this of its result:
+
+    x >= 2147483646
+
+and I cannot show it here:
+
+129|     Array.initialize 3 2147483646 (\i -> i)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    2147483646 <= x
+
+What I know here:
+
+    True      from what `initialize`'s callback makes
+    i == x    from what `initialize`'s callback makes
+
+With `i = 0` and `x = 0`, it is False.
+

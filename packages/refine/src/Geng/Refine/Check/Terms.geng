@@ -1983,7 +1983,7 @@ recordPart r field p =
             value
 
         Nothing ->
-            lazyFor (r.key ++ "." ++ field) p
+            lazyFor (r.from ++ "." ++ field) p
 
 
 {-| The value `key` names, of the type a pattern matches: its binder's, or
@@ -2005,7 +2005,7 @@ lazyFor key p =
                 customAt (payloadOfCtor name) key
 
         PRecord _ ->
-            VRecord { key = key, known = Dict.empty }
+            VRecord { key = key, from = key, known = Dict.empty }
 
         PArray _ ->
             VContainer key
@@ -2391,7 +2391,7 @@ measureValue defs visiting q def v type_ shown defined =
                         else
                             let
                                 key =
-                                    "u:" ++ qualKey q ++ "@" ++ String.join "," (valueKeys v)
+                                    userMeasureKey q type_ (valueKeys v)
 
                                 atom =
                                     Lin.variable key
@@ -3121,7 +3121,7 @@ predicateOver keys e =
                     VContainer entry.key
 
                 IsRecord ->
-                    VRecord { key = entry.key, known = Dict.empty }
+                    VRecord { key = entry.key, from = entry.key, known = Dict.empty }
 
                 IsBool ->
                     boolAtom entry.key
@@ -3526,7 +3526,7 @@ freshFor display type_ state =
                     freshKey display state
 
                 value =
-                    VRecord { key = made.key, known = Dict.empty }
+                    VRecord { key = made.key, from = made.key, known = Dict.empty }
             in
             { value = value, state = assumeInvariant type_ value made.state }
 
@@ -3570,7 +3570,7 @@ fieldOf r field type_ state =
             fieldValue r field type_
 
         key =
-            r.key ++ "." ++ field
+            r.from ++ "." ++ field
     in
     if Dict.member field r.known then
         { value = value, state = state }
@@ -3591,7 +3591,7 @@ fieldOf r field type_ state =
 
 
 {-| A record's field as a value, with nothing remembered: what was written
-there, or the value `key.field` names. -}
+there, or the value `from.field` names. -}
 fieldValue : Record -> String -> Core.Type -> Value
 fieldValue r field type_ =
     when Dict.get field r.known is
@@ -3599,7 +3599,7 @@ fieldValue r field type_ =
             v
 
         Nothing ->
-            lazyValue (r.key ++ "." ++ field) type_
+            lazyValue (r.from ++ "." ++ field) type_
 
 
 {-| The value `key` names, with nothing known of it. -}
@@ -3613,7 +3613,7 @@ lazyValue key type_ =
             VContainer key
 
         IsRecord ->
-            VRecord { key = key, known = Dict.empty }
+            VRecord { key = key, from = key, known = Dict.empty }
 
         IsBool ->
             boolAtom key
@@ -3932,9 +3932,35 @@ measureDisplayKey measure =
     "measure:" ++ measure
 
 
+{-| Whether an atom is a `core` measure's, `measureKey`'s `Array.length v3`:
+two words, the second a plain key. Another atom holds no space (a user
+measure's escapes its arguments', `userMeasureKey`) or more than one (a
+membership's, `member v4 of v3`), and a measure's is held at least 0, which
+another's need not be (review-2026-11-21 R10).
+-}
 isMeasure : String -> Bool
 isMeasure atom =
-    String.contains " " atom
+    when String.split " " atom is
+        [ measure, key ] ->
+            Basics.not (String.isEmpty measure) && Basics.not (String.isEmpty key)
+
+        _ ->
+            False
+
+
+{-| A user `@measure`'s atom for an argument whose value is made of `keys`:
+the measure and the keys escaped, so that no space in an argument's atom
+(`Array.length v3`) makes it read as a `core` measure's (`isMeasure`) and no
+`^Type` makes it read as of the argument's width; its own width, the
+measure's result type's, after it (`intKeyFor`).
+-}
+userMeasureKey : Core.QualName -> Core.Type -> Array String -> String
+userMeasureKey q type_ keys =
+    let
+        escaped k =
+            escapeAtom k |> String.replace "^" "%5E"
+    in
+    intKeyFor type_ ("u:" ++ escaped (qualKey q) ++ "@" ++ String.join "," (Array.map escaped keys))
 
 
 displayOf : State -> String -> String

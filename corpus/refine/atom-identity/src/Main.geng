@@ -1,0 +1,162 @@
+module Main exposing (main)
+
+{-| An atom is one value (review-2026-11-21 R10, R11, R12): a user measure
+of a `core` measure is not held at least 0 as a `core` measure is, a record
+update is another value than its base, and `Array.initialize`'s last index
+must be an `Int` for its promise to its callback to hold.
+-}
+
+import Console
+import Task exposing (Task)
+
+
+type Shape
+    = Square Int
+    | Empty
+
+
+@measure
+depth : Shape -> Int
+depth s =
+    when s is
+        Square _ ->
+            -4
+
+        _ ->
+            0
+
+
+needsDepth : (s : Shape where depth s == 100) -> Int
+needsDepth s =
+    depth s
+
+
+{-| R10: `depth` of a square built of `Array.length a` is -4, which a
+`core` measure's bounds would have called impossible. -}
+deepSquare : Array Int -> Int
+deepSquare a =
+    needsDepth (Square (Array.length a))
+
+
+type alias Box =
+    { off : Int, pad : Int }
+
+
+@measure
+offOf : Box -> Int
+offOf b =
+    when b is
+        { off } ->
+            off
+
+
+offset : (b : Box) -> (r : Int where r == offOf b)
+offset b =
+    b.off
+
+
+seven : (x : Int where x == 7) -> Int
+seven x =
+    x
+
+
+{-| R11: two updates of one record are two values, and each keeps the
+fields it does not write. -}
+updates : Box -> Int
+updates b =
+    let
+        five =
+            offset { b | off = 5 }
+
+        alsoSeven =
+            offset { b | off = 7 }
+    in
+    seven five + seven alsoSeven
+
+
+padKept : (b : Box where b.pad == 2) -> (r : Int where r == 2)
+padKept b =
+    let
+        moved =
+            { b | off = 9 }
+    in
+    moved.pad
+
+
+{-| An update in a `let` function generalized over the record's other
+fields: those are its base's, which the invariant reads. -}
+type alias Pair =
+    (p : { xs : Array Int, ys : Array Int, at : Int } where Array.length p.xs == Array.length p.ys)
+
+
+moveTo : Int -> Pair -> Pair
+moveTo i p =
+    let
+        moved j q =
+            { q | at = j }
+    in
+    moved i p
+
+
+type alias Item =
+    { n : Int, tag : Int }
+
+
+anyOf : ((x : Item where Array.member x items) -> Bool) -> (items : Array Item) -> Bool
+anyOf keep items =
+    Array.any (\x -> keep x || keep { x | n = 0 }) items
+
+
+big : (k : Int where k >= 2147483646) -> Int
+big k =
+    k
+
+
+natural : (k : Int where 0 <= k) -> Int
+natural k =
+    k
+
+
+{-| R12: indices from `2147483646` on wrap past the second, so neither the
+callback nor the array's elements are known to be at least the offset. -}
+wrapped : Array Int
+wrapped =
+    Array.initialize 3 2147483646 (\i -> big i)
+
+
+wrappedElements : Array (x : Int where x >= 2147483646)
+wrappedElements =
+    Array.initialize 3 2147483646 (\i -> i)
+
+
+{-| From 0 no index wraps, and both are known. -}
+fromZero : (n : Int) -> (r : Array Int where n < 1 || Array.length r == n)
+fromZero n =
+    Array.initialize n 0 (\i -> natural i)
+
+
+fromZeroElements : Int -> Array (x : Int where 0 <= x)
+fromZeroElements n =
+    Array.initialize n 0 (\i -> i)
+
+
+main : Task Never {}
+main =
+    Console.write
+        (String.join " "
+            [ String.fromInt (deepSquare [ 1 ])
+            , String.fromInt (updates { off = 1, pad = 2 })
+            , String.fromInt (padKept { off = 1, pad = 2 })
+            , String.fromInt (moveTo 4 { xs = [ 1 ], ys = [ 2 ], at = 0 }).at
+            , if anyOf (\x -> x.tag == 1) [ { n = 3, tag = 1 } ] then
+                "t"
+
+              else
+                "f"
+            , String.join "," (Array.map String.fromInt wrapped)
+            , String.join "," (Array.map String.fromInt wrappedElements)
+            , String.fromInt (Array.length (fromZeroElements 2))
+            , String.fromInt (Array.length (fromZero 4))
+            ]
+            ++ "\n"
+        )

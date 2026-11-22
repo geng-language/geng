@@ -920,8 +920,7 @@ mentionsValue value atom =
             String.endsWith (" " ++ k) atom
 
         VRecord r ->
-            String.startsWith (r.key ++ ".") atom
-                || String.contains (" " ++ r.key ++ ".") atom
+            Array.any (\k -> String.startsWith (k ++ ".") atom || String.contains (" " ++ k ++ ".") atom) [ r.key, r.from ]
                 || Array.any (\v -> mentionsValue v atom) (Dict.values r.known)
 
         VCustom c ->
