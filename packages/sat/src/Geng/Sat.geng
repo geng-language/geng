@@ -2,8 +2,11 @@ module Geng.Sat exposing
     ( Answer(..)
     , Options
     , Result
+    , Solver
     , defaults
     , solve
+    , solveUnder
+    , start
     )
 
 {-| A CDCL SAT solver (geng-lang `m4-refine-wrap.md` §WR22, §WR23, Dgmk21).
@@ -31,6 +34,14 @@ search updates its state at every step (§WR23).
 
 @docs Answer, Result, Options, defaults
 @docs solve
+
+A `Solver` reads the clauses once and is asked again and again, each time
+under assumptions: literals held true for that question alone, as MiniSat
+takes them, each decided first at a level of its own. What it learns, its
+learnt clauses, activities and saved phases, it keeps, so a question asked
+with a few more literals starts where the last one ended.
+
+@docs Solver, start, solveUnder
 
 -}
 
@@ -156,6 +167,72 @@ clause is ignored.
 -}
 solve : Options -> Int -> Array (Array Int) -> Result
 solve options vars clauses =
+    when loaded options vars clauses is
+        Nothing ->
+            { answer = Unsatisfiable, conflicts = 0, decisions = 0, deleted = 0 }
+
+        Just s ->
+            let
+                ran =
+                    search options [] (100 * luby 0) 0 0 s
+            in
+            { answer = ran.answer, conflicts = ran.s.conflicts, decisions = ran.s.decisions, deleted = ran.s.deleted }
+
+
+{-| A solver with the clauses read, as `solve` reads them, and nothing yet
+asked. -}
+type Solver
+    = Solver { options : Options, s : S }
+    | Contradictory
+
+
+{-| The clauses over variables 1 to `vars` read into a solver, to be asked
+by `solveUnder`; `options.budget` is not read, since each question has its
+own. -}
+start : Options -> Int -> Array (Array Int) -> Solver
+start options vars clauses =
+    when loaded options vars clauses is
+        Nothing ->
+            Contradictory
+
+        Just s ->
+            Solver { options = options, s = s }
+
+
+{-| Whether the clauses hold with every one of `assumptions` true, within
+`budget` more conflicts, and the solver to ask next. `Unsatisfiable` may be
+under the assumptions alone; the counts are this question's. A variable out
+of range in an assumption is ignored. -}
+solveUnder : Int -> Array Int -> (taken solver : Solver) -> { result : Result, solver : Solver }
+solveUnder budget assumptions solver =
+    when solver is
+        Contradictory ->
+            { result = { answer = Unsatisfiable, conflicts = 0, decisions = 0, deleted = 0 }, solver = Contradictory }
+
+        Solver { options, s } ->
+            let
+                base =
+                    { conflicts = s.conflicts, decisions = s.decisions, deleted = s.deleted }
+
+                ran =
+                    search { options | budget = s.conflicts + budget } (tidy s.vars assumptions) (100 * luby 0) 0 0 (backtrack 0 s)
+
+                result =
+                    { answer = ran.answer
+                    , conflicts = ran.s.conflicts - base.conflicts
+                    , decisions = ran.s.decisions - base.decisions
+                    , deleted = ran.s.deleted - base.deleted
+                    }
+            in
+            if ran.contradictory then
+                { result = result, solver = Contradictory }
+
+            else
+                { result = result, solver = Solver { options = options, s = ran.s } }
+
+
+loaded : Options -> Int -> Array (Array Int) -> Maybe S
+loaded options vars clauses =
     let
         nv =
             max 0 vars
@@ -166,7 +243,7 @@ solve options vars clauses =
         m =
             Array.length clauses
 
-        start =
+        empty =
             { vars = nv
             , a =
                 { value = Builder.repeat n 0
@@ -203,12 +280,7 @@ solve options vars clauses =
             , nextReduce = options.firstReduce
             }
     in
-    when load nv clauses 0 start is
-        Nothing ->
-            { answer = Unsatisfiable, conflicts = 0, decisions = 0, deleted = 0 }
-
-        Just s ->
-            search options (100 * luby 0) 0 0 s
+    load nv clauses 0 empty
 
 
 -- READING THE CLAUSES
@@ -1147,13 +1219,22 @@ lubyDown x size seq =
         lubyDown (modBy smaller x) smaller (seq - 1)
 
 
-finish : Answer -> S -> Result
+{-| What a search ends with: its answer, its state, and whether the clauses
+alone, with no assumption, have no solution. -}
+type alias Ran =
+    { answer : Answer
+    , s : S
+    , contradictory : Bool
+    }
+
+
+finish : Answer -> (taken s : S) -> Ran
 finish answer s =
-    { answer = answer, conflicts = s.conflicts, decisions = s.decisions, deleted = s.deleted }
+    { answer = answer, s = s, contradictory = False }
 
 
-search : Options -> Int -> Int -> Int -> (taken s : S) -> Result
-search options restartAt sinceRestart restarts s =
+search : Options -> Array Int -> Int -> Int -> Int -> (taken s : S) -> Ran
+search options assumptions restartAt sinceRestart restarts s =
     let
         propagated =
             propagate s
@@ -1167,7 +1248,7 @@ search options restartAt sinceRestart restarts s =
                 { p | conflicts = p.conflicts + 1 }
         in
         if counted.t.levels == 0 then
-            finish Unsatisfiable counted
+            { answer = Unsatisfiable, s = counted, contradictory = True }
 
         else
             let
@@ -1194,39 +1275,65 @@ search options restartAt sinceRestart restarts s =
                 finish Unknown reduced
 
             else if sinceRestart + 1 >= restartAt then
-                search options (100 * luby (restarts + 1)) 0 (restarts + 1) (backtrack 0 reduced)
+                search options assumptions (100 * luby (restarts + 1)) 0 (restarts + 1) (backtrack 0 reduced)
 
             else
-                search options restartAt (sinceRestart + 1) restarts reduced
+                search options assumptions restartAt (sinceRestart + 1) restarts reduced
 
     else
-        let
-            picked =
-                pickBranch p.a p.o
+        -- the assumptions first, each at a level of its own, one that is
+        -- already true at an empty one; one already false is the answer
+        when Array.get p.t.levels assumptions is
+            Just assumed ->
+                let
+                    value =
+                        litValue p.a assumed
+                in
+                if value == -1 then
+                    finish Unsatisfiable p
 
-            v =
-                picked.v
-        in
-        if v == 0 then
-            let
-                model =
-                    Array.map (\x -> x == 1) (Builder.slice 0 (Builder.length p.a.value) p.a.value)
-            in
-            finish (Satisfiable model) { p | o = picked.o }
+                else
+                    let
+                        t =
+                            p.t
 
-        else
-            let
-                l =
-                    if at v p.a.phase == 1 then
-                        v
+                        opened =
+                            { p | t = { t | lim = writeAt t.levels t.len t.lim, levels = t.levels + 1 } }
+                    in
+                    if value == 1 then
+                        search options assumptions restartAt sinceRestart restarts opened
 
                     else
-                        negate v
+                        search options assumptions restartAt sinceRestart restarts (enqueue assumed -1 opened)
 
-                t =
-                    p.t
+            Nothing ->
+                let
+                    picked =
+                        pickBranch p.a p.o
 
-                decided =
-                    { p | o = picked.o, t = { t | lim = writeAt t.levels t.len t.lim, levels = t.levels + 1 }, decisions = p.decisions + 1 }
-            in
-            search options restartAt sinceRestart restarts (enqueue l -1 decided)
+                    v =
+                        picked.v
+                in
+                if v == 0 then
+                    let
+                        model =
+                            Array.map (\x -> x == 1) (Builder.slice 0 (Builder.length p.a.value) p.a.value)
+                    in
+                    finish (Satisfiable model) { p | o = picked.o }
+
+                else
+                    let
+                        l =
+                            if at v p.a.phase == 1 then
+                                v
+
+                            else
+                                negate v
+
+                        t =
+                            p.t
+
+                        decided =
+                            { p | o = picked.o, t = { t | lim = writeAt t.levels t.len t.lim, levels = t.levels + 1 }, decisions = p.decisions + 1 }
+                    in
+                    search options assumptions restartAt sinceRestart restarts (enqueue l -1 decided)

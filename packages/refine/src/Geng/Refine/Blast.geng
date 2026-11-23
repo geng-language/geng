@@ -109,15 +109,19 @@ blasted budget formulas =
         options =
             Sat.defaults
 
+        asked =
+            Sat.start options cnf.vars cnf.clauses
+                |> Sat.solveUnder budget []
+
         result =
-            Sat.solve { options | budget = budget } cnf.vars cnf.clauses
+            asked.result
 
         answer =
             when result.answer is
                 Sat.Satisfiable found ->
                     let
                         model =
-                            smaller st.g st.words built.lits plain 0 [] found
+                            (smaller asked.solver (Array.mapAndKeepJust (\a -> Dict.get a st.words) plain) [] found).model
 
                         values =
                             Aig.evaluateInputs st.g (\node -> Array.get (node + 1) model |> Maybe.withDefault False)
@@ -144,31 +148,89 @@ smallBudget =
 
 {-| A model with its plain atoms made small where the question allows, for
 a refutation's values to read as a person would pick them: each atom in
-turn held to 0, else 1, else -1, with the values held before it, the solver
-asked again each time; an atom it cannot hold to any keeps what the last
-model gave. A model of the solver's own is any that satisfies, its values
-whatever its decisions on gates left them, `-2113927168` where `-1` does. -}
-smaller : Aig -> Dict String (Array Int) -> Array Int -> Array String -> Int -> Array Int -> Array Bool -> Array Bool
-smaller g words roots atoms i held model =
-    when Array.get i atoms is
-        Just atom ->
-            let
-                found =
-                    Dict.get atom words |> Maybe.andThen (\word -> holdOne g roots held word [ 0, 1, -1 ])
-            in
-            when found is
-                Just f ->
-                    smaller g words roots atoms (i + 1) f.held f.model
+turn held to 0, else 1, else -1, with the values held before it; an atom
+that can be none keeps what the last model gave. A model of the solver's own
+is any that satisfies, its values whatever its decisions on gates left them,
+`-2113927168` where `-1` does.
 
-                Nothing ->
-                    smaller g words roots atoms (i + 1) held model
+Each atom's value is the first of 0, 1, -1 the solver finds a model for with
+the values held before it, but fewer questions find it (review-2026-11-21
+RP2, `m4-refine-wrap.md` §WR70). A question answered with a model costs a
+value for every variable, and one with none, which a held bit soon
+contradicts, little; so a run of atoms is held to 0 at once, and split in
+two only where it cannot be, since where the run can be 0 each of its atoms
+can in turn. The question is read into the solver once, and each
+question after is asked of it under assumptions, the bits held, so what it
+learnt answering one it keeps for the next, and a question a held bit
+contradicts is answered by propagation alone; a value the last model already
+gives is taken without asking.
+-}
+smaller : (taken solver : Sat.Solver) -> Array (Array Int) -> Array Int -> Array Bool -> { solver : Sat.Solver, held : Array Int, model : Array Bool }
+smaller solver words held model =
+    let
+        zeroes =
+            Array.flatten words |> Array.map Aig.negate
+    in
+    if Array.isEmpty words then
+        { solver = solver, held = held, model = model }
 
-        Nothing ->
-            model
+    else
+        let
+            asked =
+                ask solver held zeroes model
+        in
+        when asked.model is
+            Just m ->
+                { solver = asked.solver, held = held ++ zeroes, model = m }
+
+            Nothing ->
+                when words is
+                    [ word ] ->
+                        -- 0 cannot be held: 1, else -1, else what it is
+                        holdFirst asked.solver held word model [ 1, -1 ]
+
+                    _ ->
+                        let
+                            half =
+                                Array.length words // 2
+
+                            first =
+                                smaller asked.solver (Array.takeFirst half words) held model
+                        in
+                        smaller first.solver (Array.dropFirst half words) first.held first.model
 
 
-holdOne : Aig -> Array Int -> Array Int -> Array Int -> Array Int -> Maybe { held : Array Int, model : Array Bool }
-holdOne g roots held word candidates =
+{-| A model with `held` and `lits` true: `model` where it has them, else the
+solver's under them as assumptions; `Nothing` where there is none within
+`smallBudget`. -}
+ask : (taken solver : Sat.Solver) -> Array Int -> Array Int -> Array Bool -> { solver : Sat.Solver, model : Maybe (Array Bool) }
+ask solver held lits model =
+    let
+        -- a literal's value in a model, indexed by variable as the solver
+        -- numbers them: a node's is the node plus one
+        holds =
+            Aig.litValue (\node -> Array.get (node + 1) model |> Maybe.withDefault False)
+    in
+    if Array.all holds lits then
+        { solver = solver, model = Just model }
+
+    else
+        let
+            asked =
+                Sat.solveUnder smallBudget (Array.map Aig.cnfLit (held ++ lits)) solver
+        in
+        when asked.result.answer is
+            Sat.Satisfiable m ->
+                { solver = asked.solver, model = Just m }
+
+            _ ->
+                { solver = asked.solver, model = Nothing }
+
+
+{-| The first of `candidates` the atom's word can hold with `held`, else the
+model as it is. -}
+holdFirst : (taken solver : Sat.Solver) -> Array Int -> Array Int -> Array Bool -> Array Int -> { solver : Sat.Solver, held : Array Int, model : Array Bool }
+holdFirst solver held word model candidates =
     when Array.first candidates is
         Just c ->
             let
@@ -183,24 +245,18 @@ holdOne g roots held word candidates =
                         )
                         word
 
-                cnf =
-                    Aig.toCnf g (roots ++ held ++ lits)
-
-                options =
-                    Sat.defaults
-
                 asked =
-                    Sat.solve { options | budget = smallBudget } cnf.vars cnf.clauses
+                    ask solver held lits model
             in
-            when asked.answer is
-                Sat.Satisfiable m ->
-                    Just { held = held ++ lits, model = m }
+            when asked.model is
+                Just m ->
+                    { solver = asked.solver, held = held ++ lits, model = m }
 
-                _ ->
-                    holdOne g roots held word (Array.dropFirst 1 candidates)
+                Nothing ->
+                    holdFirst asked.solver held word model (Array.dropFirst 1 candidates)
 
         Nothing ->
-            Nothing
+            { solver = solver, held = held, model = model }
 
 
 litsOf : Array Formula -> Int -> Array Int -> (taken st : St) -> { st : St, lits : Array Int }

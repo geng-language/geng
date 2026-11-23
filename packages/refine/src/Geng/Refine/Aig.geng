@@ -4,6 +4,7 @@ module Geng.Refine.Aig exposing
     , add
     , and2
     , andAll
+    , cnfLit
     , constant
     , empty
     , evaluate
@@ -60,7 +61,7 @@ variable `n + 1`.
 @docs and2, or2, xor2, mux, andAll, orAll
 @docs constant, resize, zeroExtend, add, sub, negateWord, mulConstant, mul
 @docs Shift, shiftBy, popCount, isZero, sign
-@docs evaluate, evaluateInputs, litValue, wordValue, toCnf
+@docs evaluate, evaluateInputs, litValue, wordValue, toCnf, cnfLit
 
 -}
 
@@ -753,6 +754,8 @@ toCnf g roots =
     { vars = g.size, clauses = Builder.toArray (Array.foldl (\r acc -> Builder.pushLast [ cnfLit r ] acc) gates roots) }
 
 
+{-| A literal as `toCnf`'s clauses name it: node `n`'s variable `n + 1`,
+negative where the literal is negated. -}
 cnfLit : Int -> Int
 cnfLit l =
     if Bitwise.and l 1 == 1 then

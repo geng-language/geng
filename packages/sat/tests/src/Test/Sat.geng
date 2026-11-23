@@ -5,7 +5,9 @@ every small random problem is brute force's, every model it gives satisfies
 every clause, it finds a model of every larger problem made to have one, it
 refutes the pigeonhole and parity formulas, it answers
 `Unknown` past its budget, and it deletes learnt clauses when the schedule
-says, the answers no different for it.
+says, the answers no different for it. A `Solver` asked again and again
+under assumptions answers each question as brute force does with the
+assumptions as clauses of one literal (review-2026-11-21 RP2).
 -}
 
 import Bitwise
@@ -78,6 +80,40 @@ tests =
                 answerOf 23 (parity 12) |> Expect.equal "unsat"
             , test "parity with one side dropped: satisfiable" <| \_ ->
                 answerOf 23 (Array.dropLast 1 (parity 12)) |> Expect.equal "sat"
+            ]
+        , describe "a solver asked again under assumptions"
+            [ test "500 problems, each one solver asked four times under random literals: every answer brute force's with the literals as clauses, every model holding both" <| \_ ->
+                assumedDisagreements bounded (problems 500 7) 8 |> Expect.equal []
+            , test "... and with learnt clauses reduced every few conflicts" <| \_ ->
+                assumedDisagreements often (problems 500 9) 10 |> Expect.equal []
+            , test "no assumptions: the answer solve gives" <| \_ ->
+                problems 200 11
+                    |> Array.keepIf (\p -> answer (Sat.solveUnder 100000 [] (Sat.start bounded p.vars p.clauses)).result.answer /= answerOf p.vars p.clauses)
+                    |> Array.length
+                    |> Expect.equal 0
+            , test "a contradiction found once is every answer after" <| \_ ->
+                let
+                    first =
+                        Sat.solveUnder 1000 [ 3 ] (Sat.start bounded 3 [ [ 1, 2 ], [ 1, -2 ], [ -1, 2 ], [ -1, -2 ] ])
+
+                    second =
+                        Sat.solveUnder 1000 [] first.solver
+                in
+                [ answer first.result.answer, answer second.result.answer ]
+                    |> Expect.equal [ "unsat", "unsat" ]
+            , test "an assumption and its negation: unsatisfiable, and the next question answered" <| \_ ->
+                let
+                    first =
+                        Sat.solveUnder 1000 [ 1, -1 ] (Sat.start bounded 2 [ [ 1, 2 ] ])
+
+                    second =
+                        Sat.solveUnder 1000 [ -1 ] first.solver
+                in
+                [ answer first.result.answer, answer second.result.answer ]
+                    |> Expect.equal [ "unsat", "sat" ]
+            , test "an empty clause read: every question unsatisfiable" <| \_ ->
+                answer (Sat.solveUnder 1000 [] (Sat.start bounded 2 [ [ 1 ], [] ])).result.answer
+                    |> Expect.equal "unsat"
             ]
         , describe "budget and reduction"
             [ test "past its budget the answer is Unknown" <| \_ ->
@@ -225,6 +261,71 @@ disagreements options ps =
     ps
         |> Array.map (\p -> { problem = p, solver = answer (Sat.solve options p.vars p.clauses).answer, brute = bruteForce p })
         |> Array.keepIf (\x -> (x.solver == "sat") /= x.brute || x.solver == "unknown")
+
+
+{-| Each problem read into one solver, asked four times under 0 to 3
+random literals, a literal and its negation now and then: each question
+whose answer is not brute force's with the literals as clauses of one, or
+whose model does not hold them all. -}
+assumedDisagreements : Sat.Options -> Array Problem -> Int -> Array { problem : Problem, assumed : Array Int, solver : String }
+assumedDisagreements options ps seed =
+    (Array.foldl
+        (\p acc ->
+            let
+                asked =
+                    Array.foldl
+                        (\_ inner ->
+                            let
+                                made =
+                                    randomClause p.vars inner.x
+
+                                x =
+                                    next made.x
+
+                                assumed =
+                                    Array.takeFirst (below 4 x) made.literals
+
+                                ran =
+                                    Sat.solveUnder options.budget assumed inner.solver
+
+                                all =
+                                    p.clauses ++ Array.map (\l -> [ l ]) assumed
+
+                                said =
+                                    answer ran.result.answer
+
+                                brute =
+                                    bruteForce { p | clauses = all }
+
+                                right =
+                                    when ran.result.answer is
+                                        Sat.Satisfiable model ->
+                                            brute && satisfies p.vars model all
+
+                                        Sat.Unsatisfiable ->
+                                            Basics.not brute
+
+                                        Sat.Unknown ->
+                                            False
+                            in
+                            { x = x
+                            , solver = ran.solver
+                            , wrong =
+                                if right then
+                                    inner.wrong
+
+                                else
+                                    Array.pushLast { problem = p, assumed = assumed, solver = said } inner.wrong
+                            }
+                        )
+                        { x = acc.x, solver = Sat.start options p.vars p.clauses, wrong = acc.wrong }
+                        (Array.range 1 4)
+            in
+            { x = asked.x, wrong = asked.wrong }
+        )
+        { x = seed * 6151 + 3, wrong = [] }
+        ps
+    ).wrong
 
 
 -- RANDOM PROBLEMS

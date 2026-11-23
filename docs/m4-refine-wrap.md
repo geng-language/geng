@@ -5066,6 +5066,54 @@ RP4.
 
 The refine gate holds 101 cases.
 
+## WR70 · A refuted model made small with one solver: the review's RP2 (2026-11-23)
+
+A model the bit-blaster finds is made small before an error shows it (§WR26):
+each plain atom in turn held to 0, else 1, else −1, with the values held
+before it. Each try encoded the whole graph again and solved from nothing,
+up to three times an atom. `bench/review-2026-11-21/bits/h4`, sixty
+constraints of `xor` and `shiftLeftBy` between values, 62 plain atoms, 64,387
+nodes and 188,104 clauses: 31.4 s here (the review measured 33.0 s), of
+which the first solve is under a second.
+
+Measured on the way, each on `h4` (`node`, wall time):
+
+| change | time |
+|---|---|
+| none | 31.4 s |
+| encoded once, a value the last model gives read and not asked | 30.5 s |
+| and the solver started at the last model's values | 13.5 s |
+| a run of atoms held to 0 at once instead (a solver each question) | 16.7 s |
+| a run at once, every question asked of one solver | 5.6 s |
+
+Asking the solver costs two ways. A question with a model sets every one of
+the 64,387 variables, 15,000 to 20,000 decisions each time; one with none is
+contradicted by a held bit at once, no decision made, but a solver made for
+it read and indexed every clause first. Holding a run of atoms to 0 at once,
+and splitting the run in two only where it cannot be, makes 30 questions
+with a model where there were 36, and 113 with none; one solver read once
+makes the 113 nearly free.
+
+So `Geng.Sat` has a `Solver`: `start` reads the clauses, and `solveUnder`
+asks under assumptions, literals true for that question alone, decided
+first each at a level of its own as MiniSat takes them; one already false
+answers `Unsatisfiable` for that question, and a conflict with no decision
+under it answers it for every question after. The learnt clauses,
+activities and saved phases stay from one question to the next. `solve` is
+`start` and one question with none, the same search as before. The suite's
+six new tests ask each of 500 random problems four times under random
+literals against brute force, with and without learnt clauses deleted every
+few conflicts; turning off the check of an assumption already false fails
+three of them. 28 tests, from 22.
+
+The values are the ones before, where they are made small: each atom's is
+the first of 0, 1, −1 there is a model for with those before it held, and a
+run can be 0 at once exactly when each of its atoms can in turn. An atom that
+can be none keeps what the last model gave, which was and is any model's;
+on `h4` 21 such atoms differ, the other 41 are the same. No case's report or
+errors changed. The review's third suggestion, to make small only the atoms
+an error shows, was not needed.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
