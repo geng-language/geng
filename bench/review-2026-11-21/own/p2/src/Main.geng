@@ -1,0 +1,69 @@
+module Main exposing (main)
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+look2 : Builder Int -> Int -> Int
+look2 b i =
+    Builder.length b + i
+
+
+-- partial application of a borrowing function, then write, then call
+partial : (taken b : Builder Int) -> Int
+partial b =
+    let
+        f =
+            look2 b
+
+        c =
+            Builder.pushLast 7 b
+    in
+    f 0 * 100 + Builder.length c
+
+
+sumOf : Builder Int -> Int -> Int
+sumOf b _ =
+    Array.foldl (+) 0 (Builder.slice 0 (Builder.length b) b)
+
+
+-- the closure escapes with the builder inside; the caller still owns it
+escape : Builder Int -> (Int -> Int)
+escape b =
+    sumOf b
+
+
+-- closures in a repeated array
+viaRepeat : (taken b : Builder Int) -> Array (Array Int)
+viaRepeat b =
+    Array.repeat 2 (\x -> Builder.toArray (Builder.pushLast x b))
+        |> Array.indexedMap (\i f -> f (i + 5))
+
+
+-- a task holding the builder, which the caller still has
+viaTask : (taken b : Builder Int) -> Task Never String
+viaTask b =
+    Task.succeed b
+        |> Task.andThen
+            (\b2 ->
+                let
+                    one =
+                        Builder.toArray (Builder.pushLast 1 b2)
+                in
+                Task.succeed one
+            )
+        |> Task.map2 (\two one -> inspect one ++ " " ++ inspect two) (Task.succeed (Builder.toArray (Builder.pushLast 2 b)))
+
+
+main : Task Never {}
+main =
+    let
+        g =
+            escape (Builder.pushLast 1 (Builder.empty 0))
+    in
+    Console.write ("partial " ++ String.fromInt (partial (Builder.empty 0)) ++ "\n")
+        |> Task.andThen (\_ -> Console.write ("repeat " ++ inspect (viaRepeat (Builder.empty 4)) ++ "\n"))
+        |> Task.andThen (\_ -> Console.write ("escape " ++ String.fromInt (g 0) ++ "\n"))
+        |> Task.andThen (\_ -> viaTask (Builder.empty 4))
+        |> Task.andThen (\s -> Console.write ("task " ++ s ++ "\n"))

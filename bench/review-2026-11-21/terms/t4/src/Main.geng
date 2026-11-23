@@ -1,0 +1,28 @@
+module Main exposing (main)
+
+import Bitwise
+import Console
+import Task exposing (Task)
+
+
+reverseBits : Int -> (t : Array Int where Array.length t == 4) -> Int
+reverseBits x0 t =
+    let
+        x1 =
+            Bitwise.or (Bitwise.and 0x55555555 (Bitwise.shiftRightZfBy 1 x0)) (Bitwise.shiftLeftBy 1 (Bitwise.and 0x55555555 x0))
+
+        x2 =
+            Bitwise.or (Bitwise.and 0x33333333 (Bitwise.shiftRightZfBy 2 x1)) (Bitwise.shiftLeftBy 2 (Bitwise.and 0x33333333 x1))
+
+        x3 =
+            Bitwise.or (Bitwise.and 0x0F0F0F0F (Bitwise.shiftRightZfBy 4 x2)) (Bitwise.shiftLeftBy 4 (Bitwise.and 0x0F0F0F0F x2))
+
+        x4 =
+            Bitwise.or (Bitwise.and 0x00FF00FF (Bitwise.shiftRightZfBy 8 x3)) (Bitwise.shiftLeftBy 8 (Bitwise.and 0x00FF00FF x3))
+    in
+    Array.getProven (Bitwise.and 3 x4) t
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (reverseBits 1 [ 1, 2, 3, 4 ]) ++ "\n")

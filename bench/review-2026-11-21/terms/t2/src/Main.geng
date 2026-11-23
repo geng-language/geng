@@ -1,0 +1,75 @@
+module Main exposing (main)
+
+import Console
+import Task exposing (Task)
+
+
+type Shape
+    = Square Int
+    | Empty
+
+
+@measure
+depth : Shape -> Int
+depth s =
+    when s is
+        Square _ ->
+            -4
+
+        _ ->
+            0
+
+
+needs : (s : Shape where depth s == 100) -> (r : Int where r == 100 + depth s - depth s)
+needs s =
+    depth s
+
+
+callB : Array Int -> Int
+callB a =
+    needs (Square (Array.length a))
+
+
+type alias Box =
+    { off : Int, pad : Int }
+
+
+@measure
+offOf : Box -> Int
+offOf b =
+    when b is
+        { off } ->
+            off
+
+
+g : (b : Box) -> (r : Int where r == offOf b)
+g b =
+    b.off
+
+
+h : (x : Int where x == 7) -> Int
+h x =
+    x
+
+
+callC : Box -> Int
+callC b =
+    let
+        r5 =
+            g { b | off = 5 }
+
+        r7 =
+            g { b | off = 7 }
+    in
+    h r5
+
+
+main : Task Never {}
+main =
+    Console.write
+        (String.join " "
+            [ String.fromInt (callB [ 1 ])
+            , String.fromInt (callC { off = 1, pad = 2 })
+            ]
+            ++ "\n"
+        )

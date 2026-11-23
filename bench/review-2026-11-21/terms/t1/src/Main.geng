@@ -1,0 +1,74 @@
+module Main exposing (main)
+
+import Console
+import Task exposing (Task)
+import UInt8
+import UInt32
+
+
+constA : (n : Int) -> (r : Int where r == 300 + n - n)
+constA n =
+    let
+        x : UInt8
+        x =
+            200 + 100
+    in
+    UInt8.toInt x
+
+
+constB : (n : Int) -> (r : UInt32 where r + 1 == 0 && n == n)
+constB n =
+    0 - 1
+
+
+dfl : (n : Int) -> (r : Int where r == 0 - n)
+dfl n =
+    divFloor (-1) n
+
+
+mdl : (n : Int) -> (r : Int where n > -2147483648 && r == 0)
+mdl n =
+    modBy (-1) n + divFloor (-1) n + n
+
+
+dfv : (d : Int where d == 0 - 1) -> (n : Int where n < 0 - 2147483647) -> (r : Int where r >= 1)
+dfv d n =
+    divFloor d n
+
+
+oob : Int -> Array Int -> Int
+oob n a =
+    let
+        q =
+            divFloor (-1) n
+    in
+    if n < -2147483647 then
+        Array.getProven (q + 7) a + 1000
+
+    else
+        222
+
+
+nanEq : Array Float -> Array Int -> Int
+nanEq xs a =
+    if xs == xs then
+        111
+
+    else
+        Array.getProven 5 a
+
+
+main : Task Never {}
+main =
+    Console.write
+        (String.join " "
+            [ String.fromInt (constA 1)
+            , String.fromInt (UInt32.toInt (constB 1))
+            , String.fromInt (dfl -2147483648)
+            , String.fromInt (mdl -2147483648)
+            , String.fromInt (dfv -1 -2147483648)
+            , String.fromInt (oob -2147483648 [ 1 ])
+            , String.fromInt (nanEq [ 0 / 0 ] [ 1 ])
+            ]
+            ++ "\n"
+        )

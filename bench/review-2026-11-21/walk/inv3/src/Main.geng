@@ -1,0 +1,30 @@
+module Main exposing (main)
+
+import Console
+import Task exposing (Task)
+
+
+type alias Found =
+    { index : Int
+    , value : Int where 0 <= value && value < 2
+    }
+
+
+pick : Found -> Int
+pick f =
+    Array.getProven f.value [ 10, 20 ]
+
+
+viaCore : Array Int -> Int
+viaCore xs =
+    when Array.findFirst (\x -> x > 5) xs is
+        Just f ->
+            pick f
+
+        Nothing ->
+            0
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (viaCore [ 1, 99 ]) ++ "\n")

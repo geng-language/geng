@@ -1,0 +1,114 @@
+module Main exposing (main)
+
+import Task exposing (Task)
+import Array
+
+
+crashA : Int -> Int
+crashA n =
+    if n > 0 then
+        Debug.todo "A"
+
+    else
+        1
+
+
+crashB : Int -> Int
+crashB n =
+    if n > 0 then
+        Debug.todo "B"
+
+    else
+        2
+
+
+always1 : Int -> Int -> Int
+always1 x y =
+    x
+
+
+add2 : Int -> Int -> Int
+add2 x y =
+    y + x
+
+
+second : Int -> Int -> Int
+second x y =
+    y
+
+
+type alias R =
+    { a : Int, b : Int }
+
+
+getB : R -> Int
+getB r =
+    r.b
+
+
+isJust : Maybe Int -> Int
+isJust m =
+    when m is
+        Just _ ->
+            1
+
+        Nothing ->
+            2
+
+
+t1 : Int -> Int
+t1 n =
+    always1 7 (crashA n)
+
+
+t2 : Int -> Int
+t2 n =
+    add2 (crashA n) (crashB n)
+
+
+t3 : Int -> Int
+t3 n =
+    crashA n |> add2 (crashB n)
+
+
+t4 : Int -> Int
+t4 n =
+    getB { a = crashA n, b = 2 }
+
+
+t5 : Int -> Int
+t5 n =
+    isJust (Just (crashA n))
+
+
+t6 : Int -> Int
+t6 n =
+    second (crashA n) (crashB n)
+
+
+t7 : Int -> Int
+t7 n =
+    { a = crashB n, b = crashA n }.b
+
+
+t8 : Int -> Int
+t8 n =
+    add2 (crashB n) <| crashA n
+
+
+t9 : Int -> Int
+t9 n =
+    let
+        r =
+            { b = crashB n, a = crashA n }
+    in
+    7
+
+
+main : Task Never {}
+main =
+    let
+        _ =
+            Debug.log "result" (t9 (Array.length [ 1 ]))
+    in
+    Task.succeed {}

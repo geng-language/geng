@@ -1,0 +1,125 @@
+module Main exposing (main)
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+type alias Inner =
+    { y : Int
+    , cells : Builder Int
+    }
+
+
+type alias T =
+    { n : Int
+    , m : Int
+    , cells : Builder Int
+    , inner : Inner
+    }
+
+
+type alias Box =
+    { held : T }
+
+
+new : Int -> T
+new n =
+    { n = n
+    , m = 10 * n
+    , cells = Builder.pushLast n (Builder.empty 1)
+    , inner = { y = n, cells = Builder.empty 1 }
+    }
+
+
+getHeld : Box -> T
+getHeld b =
+    b.held
+
+
+getInner : T -> Inner
+getInner t =
+    t.inner
+
+
+rowA : Int -> String
+rowA k =
+    let
+        t =
+            new k
+
+        i =
+            t.inner
+
+        h =
+            getInner t
+
+        j =
+            { h | y = 8 }
+    in
+    String.fromInt j.y ++ " " ++ String.fromInt i.y
+
+
+rowB : Int -> String
+rowB k =
+    let
+        t =
+            new k
+
+        i =
+            t.inner
+
+        w =
+            { wrapped = t }
+
+        h =
+            w.wrapped.inner
+
+        j =
+            { h | y = 8 }
+    in
+    String.fromInt j.y ++ " " ++ String.fromInt i.y
+
+
+rowC : Int -> String
+rowC k =
+    let
+        box =
+            { held = new k }
+
+        i =
+            box.held
+
+        h =
+            getHeld box
+
+        u =
+            { h | n = 4 }
+    in
+    String.fromInt u.n ++ " " ++ String.fromInt i.n
+
+
+rowD : Int -> String
+rowD k =
+    let
+        t =
+            new k
+    in
+    when t is
+        { inner } ->
+            let
+                h =
+                    getInner t
+
+                j =
+                    { h | y = 8 }
+            in
+            String.fromInt j.y ++ " " ++ String.fromInt inner.y
+
+
+main : Task Never {}
+main =
+    [ rowA 1, rowB 1, rowC 1, rowD 1 ]
+        |> Array.map (\s -> s ++ "\n")
+        |> String.join ""
+        |> Console.write

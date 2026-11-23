@@ -1,0 +1,53 @@
+module Main exposing (main)
+
+import Task exposing (Task)
+import Array
+
+
+f : Int -> Int -> Int
+f a =
+    if a == 1 then
+        Debug.todo "boom-f"
+
+    else
+        \b -> a + b
+
+
+always1 : Int -> Int -> Int
+always1 x y =
+    x
+
+
+pick : Array Int -> Int
+pick arr =
+    Array.length arr
+
+
+test1 : Array Int -> Int
+test1 arr =
+    let
+        g =
+            f (pick arr)
+    in
+    if Array.length arr > 5 then
+        g 2
+
+    else
+        0
+
+
+test2 : Array Int -> Int
+test2 arr =
+    always1 7 (f (pick arr) 3)
+
+
+main : Task Never {}
+main =
+    let
+        _ =
+            Debug.log "test2" (test2 [ 5, 6 ])
+
+        _ =
+            Debug.log "test1" (test1 [ 9 ])
+    in
+    Task.succeed {}

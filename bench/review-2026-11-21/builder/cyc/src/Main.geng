@@ -1,0 +1,23 @@
+module Main exposing (main)
+
+import Console
+import Task exposing (Task)
+
+
+table : Array Int
+table =
+    build 3
+
+
+build : Int -> Array Int
+build n =
+    if n <= 0 then
+        [ Array.length table ]
+
+    else
+        Array.pushLast n (build (n - 1))
+
+
+main : Task Never {}
+main =
+    Console.write (String.join "," (Array.map String.fromInt table) ++ "\n")

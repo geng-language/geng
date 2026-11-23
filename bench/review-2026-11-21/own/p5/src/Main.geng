@@ -1,0 +1,49 @@
+module Main exposing (main)
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+grew : Builder Int -> Builder Int -> Int
+grew old new =
+    Builder.length new - Builder.length old
+
+
+-- a borrowed argument and a later argument that writes the same builder
+viaArgs : (taken b : Builder Int) -> Int
+viaArgs b =
+    grew b (Builder.pushLast 1 b)
+
+
+-- a closure that reads, handed to a fold whose array is made by writing
+viaFoldArg : (taken b : Builder Int) -> Int
+viaFoldArg b =
+    Array.foldl (\_ acc -> acc + Builder.length b) 0 (Builder.toArray (Builder.pushLast 7 b))
+
+
+type alias Two =
+    { x : Builder Int, n : Int }
+
+
+lenOf : Two -> Builder Int -> Int
+lenOf t new =
+    Builder.length new * 10 + Builder.length t.x
+
+
+viaField : (taken t : Two) -> Int
+viaField t =
+    lenOf t (Builder.pushLast 1 t.x)
+
+
+main : Task Never {}
+main =
+    Console.write
+        ("args "
+            ++ String.fromInt (viaArgs (Builder.empty 4))
+            ++ " (1 is right)\nfold "
+            ++ String.fromInt (viaFoldArg (Builder.empty 4))
+            ++ " (0 is right)\nfield "
+            ++ String.fromInt (viaField { x = Builder.empty 4, n = 0 })
+            ++ " (10 is right)\n"
+        )

@@ -1,0 +1,92 @@
+module Main exposing (main)
+
+import Array
+import Console
+import Inspect exposing (Inspect)
+import Task exposing (Task)
+
+
+b1 : Int -> Array (Int -> Int) -> Array (Int -> Int)
+b1 n acc =
+    if n == 0 then
+        acc
+
+    else
+        b1 (n - 1) (Array.pushLast ((\a b -> a + b + n) 1000) acc)
+
+
+b2 : Int -> Array (Int -> Int) -> Array (Int -> Int)
+b2 n acc =
+    if n == 0 then
+        acc
+
+    else
+        b2 (n - 1) (Array.pushLast (1000 |> (\a b -> a + b + n)) acc)
+
+
+b3 : Int -> Array (Int -> Int) -> Array (Int -> Int)
+b3 n acc =
+    if n == 0 then
+        acc
+
+    else
+        let
+            pair =
+                { f = \b -> b + n, k = n }
+        in
+        b3 (n - 1) (Array.pushLast pair.f acc)
+
+
+b4 : Int -> Array (Int -> Int) -> Array (Int -> Int)
+b4 n acc =
+    if n == 0 then
+        acc
+
+    else
+        let
+            go m =
+                if m > n then
+                    m
+
+                else
+                    go (m + n)
+        in
+        b4 (n - 1) (Array.pushLast go acc)
+
+
+inner : Int -> Int -> Array (Int -> Int) -> Array (Int -> Int)
+inner n j acc =
+    if j == 0 then
+        acc
+
+    else
+        inner n (j - 1) (Array.pushLast (\b -> b + n * 10 + j) acc)
+
+
+b5 : Int -> Array (Int -> Int) -> Array (Int -> Int)
+b5 n acc =
+    if n == 0 then
+        acc
+
+    else
+        b5 (n - 1) (inner n 2 acc)
+
+
+b6 : Int -> Array (Int -> Int) -> Array (Int -> Int)
+b6 n acc =
+    when n is
+        0 ->
+            acc
+
+        _ ->
+            b6 (n - 1) (Array.map (\g -> \b -> g b + n) acc |> Array.pushLast (\b -> n))
+
+
+run : Array (Int -> Int) -> String
+run fs =
+    inspect (Array.map (\g -> g 0) fs) ++ "\n"
+
+
+main : Task Never {}
+main =
+    Console.write (run (b1 3 []) ++ run (b2 3 []) ++ run (b3 3 []) ++ run (b4 3 []) ++ run (b5 3 []) ++ run (b6 3 []))

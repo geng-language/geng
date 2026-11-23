@@ -1,0 +1,62 @@
+module Main exposing (main)
+
+import BigInt
+import Console
+import Dict
+import Geng.Refine.Atom as Atom
+import Geng.Refine.Blast as Blast
+import Geng.Refine.Formula as F exposing (Formula(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Omega exposing (Answer(..))
+import Task exposing (Task)
+
+
+call name operands =
+    Atom.callKey "u" ("core:Bitwise.$i$Bits$Int$" ++ name) (Array.map (\l -> "i" ++ Atom.encodeLin l) operands)
+
+
+v i =
+    Lin.variable ("v" ++ String.fromInt i)
+
+
+problem n unsat =
+    let
+        each i =
+            -- xor of neighbours, times a third (a product), at least 5
+            F.ge (Lin.add (Lin.variable (call "xor" [ v i, Lin.add (v (i + 1)) (v (i + 2)) ])) (Lin.variable (call "shiftLeftBy" [ v (i + 1), v i ]))) (Lin.fromInt 5)
+    in
+    Array.map each (Array.range 0 (n - 1))
+        ++ (if unsat then
+                [ F.eq (Lin.variable (call "and" [ v 0, v 1 ])) (Lin.fromInt 7), F.eq (Lin.variable (call "or" [ v 0, v 1 ])) (Lin.fromInt 3) ]
+
+            else
+                []
+           )
+
+
+main : Task Never {}
+main =
+    let
+        show label o =
+            label
+                ++ ": "
+                ++ (when o.answer is
+                        Sat _ ->
+                            "sat"
+
+                        Unsat ->
+                            "unsat"
+
+                        Unknown ->
+                            "unknown"
+                   )
+                ++ " nodes "
+                ++ String.fromInt o.nodes
+                ++ " clauses "
+                ++ String.fromInt o.clauses
+                ++ " conflicts "
+                ++ String.fromInt o.conflicts
+                ++ "\n"
+    in
+    Console.write (show "sat60" (Blast.satisfiable 100000 (problem 60 False)))
+        |> Task.andThen (\_ -> Console.write (show "unsat60" (Blast.satisfiable 100000 (problem 60 True))))

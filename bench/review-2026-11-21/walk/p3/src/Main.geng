@@ -1,0 +1,95 @@
+module Main exposing (main)
+
+import Console
+import Task exposing (Task)
+
+
+need1 : (n : Int where n > 0) -> Int
+need1 n =
+    n
+
+
+-- point-free with a result refinement
+pf : Int -> (r : Int where r > 0)
+pf =
+    negate
+
+
+usePf : Int -> Int
+usePf n =
+    need1 (pf n)
+
+
+-- tail is a lambda
+tl : Int -> Int -> (r : Int where r > 0)
+tl x =
+    \y -> x - y
+
+
+useTl : Int -> Int
+useTl n =
+    need1 (tl n 5)
+
+
+-- tail is a partial application
+sub : Int -> Int -> Int
+sub a b =
+    a - b
+
+
+tp : Int -> Int -> (r : Int where r > 0)
+tp x =
+    sub x
+
+
+useTp : Int -> Int
+useTp n =
+    need1 (tp n 5)
+
+
+-- tail is an if of lambdas
+ti : Int -> Int -> (r : Int where r > 0)
+ti x =
+    if x > 0 then
+        \y -> y
+
+    else
+        \y -> 0 - 1
+
+
+useTi : Int -> Int
+useTi n =
+    need1 (ti n 0)
+
+
+@candidate
+cand : Int -> (r : Int where r > 0)
+cand x =
+    need1 x
+
+
+-- let function, result refinement, point-free
+useLetPf : Int -> Int
+useLetPf n =
+    let
+        g : Int -> (r : Int where r > 0)
+        g =
+            negate
+    in
+    need1 (g n)
+
+
+-- result through when with crash
+viaTodo : Int -> (r : Int where r > 0)
+viaTodo x =
+    when x is
+        1 ->
+            1
+
+        _ ->
+            x
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (usePf 3 + useTl 1 + useTp 1 + useTi 0 + useLetPf 3) ++ "\n")

@@ -1,0 +1,34 @@
+module Main exposing (main)
+
+import Task exposing (Task)
+import Console
+import Array
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+
+type alias Keys =
+    { stack : Array Int
+    , at : Int where 0 <= at && at < Array.length stack
+    }
+
+mk : Array a -> { stack : Array a, at : Int }
+mk s =
+    { stack = s, at = 1000000 }
+
+mk2 s a =
+    { stack = s, at = a }
+
+type Holder a = Holder { stack : Array a, at : Int }
+
+unhold : Holder a -> { stack : Array a, at : Int }
+unhold h =
+    when h is
+        Holder r -> r
+
+read : Keys -> Int
+read k =
+    Array.getProven k.at k.stack
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (read (mk [ 1 ]) + read (mk2 [] 7) + read (unhold (Holder { stack = [ "a" ], at = 9 } |> \_ -> Holder { stack = [], at = 3 }))) ++ "\n")

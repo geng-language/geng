@@ -1,0 +1,64 @@
+module Main exposing (main)
+
+import Console
+import Dict exposing (Dict)
+import Set exposing (Set)
+import Task exposing (Task)
+
+
+fill : Int -> Int -> Dict Int Int -> Dict Int Int
+fill i n d =
+    if i >= n then
+        d
+
+    else
+        let
+            old =
+                Maybe.withDefault 0 (Dict.get 0 d)
+
+            d2 =
+                Dict.set 0 (i + 100) d
+        in
+        if i == 1 then
+            fill (i + 1) n d2
+
+        else
+            fill (i + 1) n (Dict.set i old d2)
+
+
+fillS : Int -> Int -> Set Int -> Set Int
+fillS i n s =
+    if i >= n then
+        s
+
+    else
+        let
+            had =
+                Set.member (i + 1) s
+
+            s2 =
+                Set.set (i + 1) s
+        in
+        if i == 1 then
+            fillS (i + 1) n s2
+
+        else if had then
+            fillS (i + 1) n (Set.set 1000 s2)
+
+        else
+            fillS (i + 1) n s2
+
+
+show : Dict Int Int -> String
+show d =
+    Dict.foldl (\k v acc -> acc ++ String.fromInt k ++ "=" ++ String.fromInt v ++ " ") "" d
+
+
+main : Task Never {}
+main =
+    Console.write
+        (show (fill 2 6 (Dict.singleton 0 7))
+            ++ "\n"
+            ++ String.join "," (Array.map String.fromInt (Set.toArray (fillS 2 6 Set.empty)))
+            ++ "\n"
+        )

@@ -1,0 +1,26 @@
+module Main exposing (main)
+
+import Array
+import Console
+import Screen exposing (Screen)
+import Task exposing (Task)
+
+
+palette : Array String
+palette =
+    [ "black", "red", "green", "blue" ]
+
+
+colorOf : Screen -> Int -> String
+colorOf screen i =
+    when Array.get i screen.cells is
+        Just c ->
+            Array.getProven c palette
+
+        Nothing ->
+            "none"
+
+
+main : Task Never {}
+main =
+    Console.write ("color: " ++ colorOf (Screen.make 7) 1 ++ "\n")

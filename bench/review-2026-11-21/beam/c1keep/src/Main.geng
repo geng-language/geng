@@ -1,0 +1,107 @@
+module Main exposing (main)
+
+import Console
+import Task exposing (Task)
+import Dict
+import Math
+
+
+big : Int -> Array Int
+big n =
+    Array.repeat n 7
+
+
+scale : Array Int -> Int
+scale a =
+    Array.length a * 127
+
+
+grow : Int -> String -> String
+grow n acc =
+    if n <= 0 then
+        acc
+
+    else
+        grow (n - 1) ("ab" ++ acc)
+
+
+growBack : Int -> String -> String
+growBack n acc =
+    if n <= 0 then
+        acc
+
+    else
+        growBack (n - 1) (acc ++ "ab")
+
+
+pushes : Int -> Array Int -> Array Int
+pushes n acc =
+    if n <= 0 then
+        acc
+
+    else
+        pushes (n - 1) (Array.pushLast n acc)
+
+
+show : String -> String -> Task Never {}
+show label v =
+    Console.write (label ++ ": " ++ v ++ "\n") |> Task.map (\_ -> {})
+
+
+b : Bool -> String
+b x =
+    if x then
+        "True"
+
+    else
+        "False"
+
+
+main : Task Never {}
+main =
+    let
+        a =
+            big 17000000
+
+        s1 =
+            grow 100 ""
+
+        s2 =
+            growBack 100 ""
+
+        s3 =
+            String.repeat 100 "ab"
+
+        t1 =
+            pushes 200 []
+
+        t2 =
+            Array.reverse (Array.initialize 200 0 (\i -> i + 1))
+
+        d =
+            Dict.empty |> Dict.set s1 1 |> Dict.set s2 2 |> Dict.set s3 3
+    in
+    [ show "len" (String.fromInt (Array.length a))
+    , show "len*127" (String.fromInt (scale a))
+    , show "len*127 > 0" (b (scale a > 0))
+    , show "s1 == s2" (b (s1 == s2))
+    , show "s1 == s3" (b (s1 == s3))
+    , show "[s1] == [s3]" (b ([ s1 ] == [ s3 ]))
+    , show "{s=s1} == {s=s3}" (b ({ s = s1 } == { s = s3 }))
+    , show "Just s1 == Just s3" (b (Just s1 == Just s2))
+    , show "compare" (b (compare s1 s3 == EQ))
+    , show "dict size" (String.fromInt (Dict.count d))
+    , show "t1 == t2" (b (t1 == t2))
+    , show "Just t1 == Just t2" (b (Just t1 == Just t2))
+    , show "0/0" (String.fromFloat (0 / 0))
+    , show "1/0" (String.fromFloat (1 / 0))
+    , show "sqrt -1" (String.fromFloat (Math.sqrt -1))
+    , show "1e308*10" (String.fromFloat (1.0e308 * 10))
+    , show "1 // 0" (String.fromInt (1 // 0))
+    , show "modBy 0 5" (String.fromInt (modBy 0 5))
+    , show "min // -1" (String.fromInt (-2147483648 // -1))
+    , show "-0.0" (String.fromFloat (-0.0))
+    , show "1/-0.0" (String.fromFloat (1 / -0.0))
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})

@@ -1,0 +1,38 @@
+module Main exposing (main)
+
+import Task exposing (Task)
+import Dict exposing (Dict)
+
+
+count =
+    \x ->
+        if x <= 0 then
+            x
+
+        else
+            count (x - 1) + 1
+
+half =
+    \x -> x // 2 + count 0
+
+asFloat : Float -> Float
+asFloat x =
+    count x
+
+asInt : Int -> Int
+asInt x =
+    count x
+
+go : {} -> { f : Float, i : Int }
+go _ =
+    Debug.log "count (expect f = 2.5, i = 2)" { f = asFloat 2.5, i = asInt 2 }
+
+
+main : Task Never {}
+main =
+    let
+        _ =
+            go {}
+    in
+    Task.succeed {}
+-- t

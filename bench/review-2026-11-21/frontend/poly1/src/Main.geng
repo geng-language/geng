@@ -1,0 +1,24 @@
+module Main exposing (main)
+
+import Task exposing (Task)
+import Console
+import Array
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+
+type alias Keys =
+    { stack : Array Int
+    , at : Int where 0 <= at && at < Array.length stack
+    }
+
+mk : a -> b -> { stack : a, at : b }
+mk s a =
+    { stack = s, at = a }
+
+read : Keys -> Int
+read k =
+    Array.getProven k.at k.stack
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (read (mk [] 5)) ++ "\n")
