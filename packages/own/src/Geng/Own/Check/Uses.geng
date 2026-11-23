@@ -17,10 +17,12 @@ module Geng.Own.Check.Uses exposing
     , handMark
     , handedLent
     , handedOn
+    , holdsFnAsWritten
     , holdsTaken
     , instantiate
     , isPrimWrite
     , isWriter
+    , keptTwiceArgs
     , lamOf
     , leafForm
     , localCallee
@@ -399,23 +401,30 @@ type or container that holds one.
 -}
 mayHoldFn : Known -> Core.Type -> Bool
 mayHoldFn known t =
-    fnSeen known.data Set.empty t
+    fnSeen True known.data Set.empty t
 
 
-fnSeen : Dict String Core.DataDecl -> Set String -> Core.Type -> Bool
-fnSeen ds seen t =
+{-| `mayHoldFn` with a type variable taken as holding none: what a type
+written out says, where a variable is the caller's to answer for. -}
+holdsFnAsWritten : Known -> Core.Type -> Bool
+holdsFnAsWritten known t =
+    fnSeen False known.data Set.empty t
+
+
+fnSeen : Bool -> Dict String Core.DataDecl -> Set String -> Core.Type -> Bool
+fnSeen vars ds seen t =
     when t is
         TFun _ ->
             True
 
         TVar _ ->
-            True
+            vars
 
         TRecord { fields } ->
-            Array.any (\f -> fnSeen ds seen f.type_) fields
+            Array.any (\f -> fnSeen vars ds seen f.type_) fields
 
         TForall { body } ->
-            fnSeen ds seen body
+            fnSeen vars ds seen body
 
         TCon { name, args } ->
             let
@@ -436,10 +445,10 @@ fnSeen ds seen t =
                                 sub =
                                     zipDict d.params args
                             in
-                            Array.any (\ctor -> Array.any (\field -> fnSeen ds (Set.set key seen) (subst sub field)) ctor.fields) d.ctors
+                            Array.any (\ctor -> Array.any (\field -> fnSeen vars ds (Set.set key seen) (subst sub field)) ctor.fields) d.ctors
 
                     Nothing ->
-                        Array.any (fnSeen ds seen) args
+                        Array.any (fnSeen vars ds seen) args
 
 
 {-| Whether a value walked took something tracked: an affine place or a
@@ -560,6 +569,54 @@ instantiate env sp g used =
             nothing
 
 
+{-| The parameters of a polymorphic global, at a use, that it may keep twice
+and that are given a value that may hold a function here: a closure handed
+to one may be called twice, so what it captured is used many times
+(review-2026-11-21 O6). `instantiate` refuses only an affine type there, and
+a closure that captured a builder is not affine itself: `Array.repeat 2 (\x
+-> toArray (pushLast x b))` wrote `b` twice.
+-}
+keptTwiceArgs : Env -> Core.QualName -> Core.Type -> Set Int
+keptTwiceArgs env g used =
+    let
+        key =
+            qkey g
+    in
+    when { dup = Dict.get key env.generic, declared = Dict.get key env.types } is
+        { dup = Just dup, declared = Just declared } ->
+            let
+                sub =
+                    match declared used
+
+                -- a variable given another type variable is the caller's,
+                -- whose own callers answer for it (`instantiate`'s `dups`)
+                holding =
+                    Array.keepIf (\v -> Dict.get v sub |> Maybe.map (holdsFnAsWritten env.known) |> Maybe.withDefault False) dup
+            in
+            if Array.isEmpty holding then
+                Set.empty
+
+            else
+                when unforall declared is
+                    TFun { args } ->
+                        Array.indexedFoldl
+                            (\i t acc ->
+                                if Array.any (\v -> Array.member v holding) (heldVars t) then
+                                    Set.set i acc
+
+                                else
+                                    acc
+                            )
+                            Set.empty
+                            args
+
+                    _ ->
+                        Set.empty
+
+        _ ->
+            Set.empty
+
+
 {-| The type each type variable of the first type has in the second; where
 two places give one, the first. -}
 match : Core.Type -> Core.Type -> Dict String Core.Type
@@ -663,6 +720,27 @@ ftv t =
 
         TForall { vars, body } ->
             Array.keepIf (\v -> not (Array.member v vars)) (ftv body)
+
+
+{-| The type variables a value of a type holds a value of: `ftv` but for a
+function's, whose values the function only takes or makes. -}
+heldVars : Core.Type -> Array String
+heldVars t =
+    when t is
+        TVar n ->
+            [ n ]
+
+        TCon { args } ->
+            Array.mapAndFlatten heldVars args
+
+        TFun _ ->
+            []
+
+        TRecord { fields, row } ->
+            Array.mapAndFlatten (\f -> heldVars f.type_) fields ++ maybeToArray row
+
+        TForall { vars, body } ->
+            Array.keepIf (\v -> not (Array.member v vars)) (heldVars body)
 
 
 nub : Eq a => Array a -> Array a

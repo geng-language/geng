@@ -11,7 +11,7 @@ import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Type(..))
 import Geng.Own.Check.Affine exposing (holds, isAffine)
 import Geng.Own.Check.Module exposing (handOf, heldToMarks, isFunType, loose, summarize)
 import Geng.Own.Check.Types exposing (Defined, Env, Local, Violation, Walked, andOut, badAt, noOut, nothing, qkey, qual, readAt, rootOf, seqMany, seqW, spanKey, usesOnly, zeroU)
-import Geng.Own.Check.Uses exposing (altEnv, bind, bindBorrow, bindPlain, borrowSrc, borrowUse, built, callee, close, dataVars, etaExpand, handMark, handedLent, handedOn, holdsTaken, instantiate, isPrimWrite, isWriter, lamOf, leafForm, localCallee, manyHeld, mayHoldFn, mergeArms, occur, oncePrims, paramMode, params, pathCase, patternBinders, patternBindsAffine, patternPaths, pipe, placeOf, primModes, primName, resolve, scoped, unforall, varOnlyCtorLeaf)
+import Geng.Own.Check.Uses exposing (altEnv, bind, bindBorrow, bindPlain, borrowSrc, borrowUse, built, callee, close, dataVars, etaExpand, handMark, handedLent, handedOn, holdsTaken, instantiate, isPrimWrite, isWriter, keptTwiceArgs, lamOf, leafForm, localCallee, manyHeld, mayHoldFn, mergeArms, occur, oncePrims, paramMode, params, pathCase, patternBinders, patternBindsAffine, patternPaths, pipe, placeOf, primModes, primName, resolve, scoped, unforall, varOnlyCtorLeaf)
 import Geng.Own.Record exposing (Lend, Mode(..), Param(..))
 import Set exposing (Set)
 
@@ -532,10 +532,23 @@ app env sp whole f args =
                 Nothing ->
                     False
 
+        -- a closure handed to a generic parameter the callee may keep twice
+        -- (O6)
+        keptTwice =
+            when name is
+                Just g ->
+                    keptTwiceArgs env g f.type_
+
+                Nothing ->
+                    Set.empty
+
         modeAt i a =
             when summary |> Maybe.andThen (Array.get i) is
                 Just p ->
-                    if partial then
+                    if Set.member i keptTwice && Basics.not (isAffine env.known a.type_) then
+                        Many label
+
+                    else if partial then
                         when paramMode p is
                             Many why ->
                                 Many why
@@ -917,8 +930,24 @@ definition env v =
     when params v is
         Nothing ->
             let
+                -- a top-level value that is a function is made once, and
+                -- every use of it is the same one, called at each, so what it
+                -- captured is used many times (review-2026-11-21 O5). Only a
+                -- function: a value that holds closures, a `Task` like `main`,
+                -- did its own work once when it was made, and walking all of
+                -- it many times refused that; its closures are not yet held
+                -- to this. An affine value is refused at its uses instead
+                -- ("top-level").
+                mode =
+                    when unforall v.type_ is
+                        TFun _ ->
+                            Many "a top-level value"
+
+                        _ ->
+                            Consume
+
                 walked =
-                    ex env Consume v
+                    ex env mode v
             in
             { summary = []
             , takenAt = []

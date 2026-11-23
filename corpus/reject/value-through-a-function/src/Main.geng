@@ -1,0 +1,24 @@
+module Main exposing (main)
+
+-- `a` is made by calling `f`, and `f`'s body reads `a`, so `a` is read before
+-- it is made. Canonicalization refused a value defined through another value,
+-- but took a function to name nothing, so this was accepted and printed 0;
+-- stock Gren stops it when the program loads (review-2026-11-21 P3).
+
+import Console
+import Task exposing (Task)
+
+
+a : Int
+a =
+    f {}
+
+
+f : {} -> Int
+f _ =
+    a + 1
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt a ++ "\n")

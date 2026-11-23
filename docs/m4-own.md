@@ -3800,3 +3800,59 @@ lambda after the other arguments and after the places the call consumes
 (`during`), so each of the three is a read after a use, and refused; read
 the value into a `let` first. `corpus/own/borrow-during-call` holds the
 three and the `let` that is accepted.
+
+## OW41 · A fixed point that settles or refuses, and a closure kept twice (2026-11-22)
+
+Three of `docs/review-2026-11-21.md`'s high findings (§10 step 5), each a
+program that was accepted and wrote one builder from two places.
+
+1. **O4, a fixed point cut short.** A module's facts were iterated to a
+   fixed point that stopped at its 41st step and kept what it had, and the
+   iteration was Jacobi: every definition read the step before's facts, so
+   a fact moved one call a step. A chain of 46 calls whose last writes its
+   argument was still "only looks" at the top, and `{ x = f1 b, y = f1 b }`
+   was accepted. A step now walks the definitions callees first (`inOrder`
+   over the globals each names, `Record.globalsInto`), each with what the
+   step already found of those before it, so a chain settles in one step and
+   only a cycle takes more. The limit is `64 + 16` a definition, and a module
+   that reaches it is refused (`unsettled`, a limit of the checker the
+   message says to report) rather than given facts that are not ones; the
+   escape summaries' fixed point stops after one step a parameter, past
+   which each only grows, and takes every parameter to escape short of it.
+   What a definition reads is one view, the step before's facts with the
+   imports', each walked definition's key replaced in it as it is walked.
+   The first version built that view anew for each definition, five
+   unions over the module's facts, and the scaling gate's front end timed
+   out on 16,000 declarations: a step was quadratic in a module's size.
+   The escape summaries' step reads the same way, callees first: with the
+   limit lifted it was still Jacobi, and `source/constraint-chain` (4,000
+   generic functions each calling the last) took 4,000 steps over 4,000
+   functions, its front end 68 s where it had been 1 s.
+   `corpus/own/long-call-chain`.
+2. **O6, generic code that keeps a closure twice.** `instantiate` refused a
+   generic callee's duplicated variable only at an affine type, and a
+   closure that captured a builder is not affine itself:
+   `Array.repeat 2 (\x -> toArray (pushLast x b))`, each closure then
+   called, gave `[[5], [5, 6]]`. A parameter whose type holds a variable
+   the callee may keep twice (`heldVars`: not inside a function's type),
+   given a type that may hold a function as written (`holdsFnAsWritten`, a
+   type variable left to the caller's callers as `dups` leaves it), is now
+   walked in `Many` (`keptTwiceArgs`), and a closure there that captured an
+   affine value is `closure-many`. An argument that is affine itself keeps
+   its own rules: the first version took every parameter that mentioned the
+   variable, and refused `core`'s `appendSlice` of two transients and
+   `mergeRuns`' comparison function, so the front end could not build
+   itself.
+3. **O5, a top-level function made once.** `counter = let b = Builder.empty
+   4 in \x -> toArray (pushLast x b)` is one closure, called at every use:
+   `counter 1`, `counter 2` gave `[1]`, `[1, 2]`. A top-level value whose
+   type is a function is now walked in `Many`, and the refusal names it as
+   a top-level value made once. Only a function: walking every value that
+   may hold one so, a `Task` like `main` included, refused `main`'s own
+   builders, which it uses once when it is made. **Open:** a top-level
+   `Task` or record whose closures capture a builder is not held to this.
+   `corpus/own/closures-kept-twice` holds the three refusals beside a
+   closure that captured nothing affine, one handed to `Array.map`, and a
+   function value that captures nothing, all accepted.
+
+The own gate holds 31 cases.

@@ -28,7 +28,7 @@ import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Type(..))
 import Geng.Own.Check.Affine exposing (holds, leaves)
 import Geng.Own.Check.Types exposing (Defined, Env, Facts, Handed, State, U, Uses, Violation, qkey, rootOf, spanKey)
 import Geng.Own.Check.Uses exposing (describe, escWalk, exempt, params, verdict)
-import Geng.Own.Record exposing (Fragment, Hand, Param(..), homesInto, moduleKey)
+import Geng.Own.Record exposing (Fragment, Hand, Param(..), globalsInto, homesInto, moduleKey)
 import Set exposing (Set)
 import UInt32
 
@@ -181,17 +181,24 @@ heldToMarks env b v d =
         []
 
 
-{-| A step to its fixed point, or its 41st step, as the census stopped. -}
-toFixedPoint : Eq a => (a -> a) -> a -> a
-toFixedPoint step start =
+{-| A step to its fixed point, and whether it got there within `limit`
+steps. Short of it the value is not a fact, and a caller must not use it as
+one: the census stopped at 41 steps and kept what it had, and a chain of 46
+calls was then "only looks" (review-2026-11-21 O4).
+-}
+toFixedPoint : Eq a => Int -> (a -> a) -> a -> { value : a, settled : Bool }
+toFixedPoint limit step start =
     let
         go n current =
             let
                 next =
                     step current
             in
-            if next == current || n >= 40 then
-                next
+            if next == current then
+                { value = next, settled = True }
+
+            else if n >= limit then
+                { value = next, settled = False }
 
             else
                 go (n + 1) next
@@ -213,23 +220,59 @@ escapeSummaries imported m =
         bottom =
             Array.foldl (\f acc -> Dict.set f.key (Array.map (\_ -> False) f.lam.binders) acc) Dict.empty functions
 
+        -- callees first, each read as this step has it, as `checkModule`'s
+        -- step does: a chain of calls settles in one step, where a fact
+        -- moved one call a step and a chain of n took n steps over n
+        -- functions
+        byKey =
+            Array.foldl (\f acc -> Dict.set f.key f acc) Dict.empty functions
+
+        ordered =
+            inOrder
+                (Array.map
+                    (\f ->
+                        { key = f.key
+                        , homes = Set.toArray (globalsInto qkey f.lam.body Set.empty) |> Array.keepIf (\k -> Dict.member k byKey)
+                        }
+                    )
+                    functions
+                )
+                |> Array.mapAndKeepJust (\k -> Dict.get k byKey)
+
         step own =
-            let
-                esc =
-                    Dict.union own imported
-            in
             Array.foldl
-                (\f acc ->
+                (\f { fresh, esc } ->
                     let
                         used =
                             escWalk (Set.fromArray (Array.map .name f.lam.binders)) esc True f.lam.body
+
+                        found =
+                            Array.map (\p -> Set.member p.name used) f.lam.binders
                     in
-                    Dict.set f.key (Array.map (\p -> Set.member p.name used) f.lam.binders) acc
+                    { fresh = Dict.set f.key found fresh, esc = Dict.set f.key found esc }
                 )
-                Dict.empty
-                functions
+                { fresh = Dict.empty, esc = Dict.union own imported }
+                ordered
+                |> .fresh
     in
-    Dict.union (toFixedPoint step bottom) imported
+    -- Each step can only add an escape, so one per parameter is enough; short
+    -- of the fixed point, every parameter is taken to escape, which refuses
+    -- more and never less.
+    let
+        limit =
+            Array.foldl (\f n -> n + Array.length f.lam.binders) 1 functions
+
+        fixed =
+            toFixedPoint limit step bottom
+
+        escaping =
+            if fixed.settled then
+                fixed.value
+
+            else
+                Dict.map (\_ ps -> Array.map (\_ -> True) ps) bottom
+    in
+    Dict.union escaping imported
 
 
 {-| An exposed function's facts a caller's check reads (`m4-own.md` §OW33,

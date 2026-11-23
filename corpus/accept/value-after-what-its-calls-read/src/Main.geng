@@ -1,0 +1,30 @@
+module Main exposing (main)
+
+-- `aStart` calls `step`, whose body reads `zHolder`, and `zHolder` names
+-- `aStart` inside a lambda, so the three are one group. Ordered by what each
+-- reads strictly, `aStart` read `step` and nothing else and, the least name
+-- ready, was made before `zHolder`; it must follow what `step` reads when it
+-- is called (review-2026-11-21 P3).
+
+import Console
+import Task exposing (Task)
+
+
+aStart : Int
+aStart =
+    step 1
+
+
+step : Int -> Int
+step n =
+    n + zHolder.base
+
+
+zHolder : { base : Int, get : {} -> Int }
+zHolder =
+    { base = 5, get = \_ -> aStart }
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt aStart ++ " " ++ String.fromInt (zHolder.get {}) ++ "\n")

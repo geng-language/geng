@@ -1116,6 +1116,21 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         "bytes",
         BOTH,
     ),
+    # A length of 2^63 or more is a negative `Int` once narrowed; the Haskell
+    # reader narrowed it before comparing and read past the buffer, a
+    # segfault from 21 bytes (review-2026-11-21 B2).
+    (
+        "length-past-int",
+        HEADER + bytes([0x0A, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01]),
+        "bytes",
+        BOTH,
+    ),
+    (
+        "length-two-to-the-63",
+        HEADER + bytes([0x0A, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01]),
+        "bytes",
+        BOTH,
+    ),
     # D92's string table, and the invariants that make it reproducible.
     (
         "table-out-of-order",
@@ -1533,6 +1548,8 @@ IDENTICAL = "identical"
 MUTATIONS = 12
 GENG_SAYS = {
     "bad-magic": "header | header: NotCoreFile",
+    "length-past-int": "{ offset = 11, rule = LengthOutOfRange } | { offset = 11, rule = LengthOutOfRange } | byte 11: LengthOutOfRange",
+    "length-two-to-the-63": "{ offset = 11, rule = LengthOutOfRange } | { offset = 11, rule = LengthOutOfRange } | byte 11: LengthOutOfRange",
     "version-six": "header | header: SchemaVersion (6 : UInt64)",
     "kind-unknown": "header | header: NoSuchKind (2 : UInt64)",
     "kind-non-minimal": "header | header: KindNotMinimal",

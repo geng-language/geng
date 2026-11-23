@@ -1,0 +1,73 @@
+module Case exposing (results)
+
+{-| A lambda applied on the spot to fewer arguments than it takes, in a
+self-tail-recursive function, answers a closure, and that closure keeps that
+time round's values (D580, `m3-fold.md` §FL6; review-2026-11-21 P2).
+
+D580 makes a closure that names a loop variable by a function of what it
+captures, and leaves a lambda applied on the spot where it is, since it runs
+that time round and nothing keeps it. That holds only when it is given all its
+parameters: `(\a b -> a + b + i) 1000` is a closure over `i`, and was left in
+the loop, so each one answered the last `i`. The pipes are the same.
+
+The rows: a two-parameter lambda given one argument, the same through `|>`
+and through `<|`, and a two-parameter lambda given both, which runs on the
+spot and was always right.
+
+-}
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "a lambda given one of two arguments", value = show (partly 1 4 []) }
+    , { name = "the same through |>", value = show (pipedRight 1 4 []) }
+    , { name = "the same through <|", value = show (pipedLeft 1 4 []) }
+    , { name = "a lambda given both", value = show (saturated 1 4 []) }
+    ]
+
+
+show : Array (Int -> Int) -> String
+show fs =
+    fs
+        |> Array.map (\f -> String.fromInt (f 0))
+        |> String.join ","
+
+
+partly : Int -> Int -> Array (Int -> Int) -> Array (Int -> Int)
+partly i n acc =
+    if i < n then
+        partly (i + 1) n (Array.pushLast ((\a b -> a + b + i) 1000) acc)
+
+    else
+        acc
+
+
+pipedRight : Int -> Int -> Array (Int -> Int) -> Array (Int -> Int)
+pipedRight i n acc =
+    if i < n then
+        pipedRight (i + 1) n (Array.pushLast (1000 |> (\a b -> a + b + i * 10)) acc)
+
+    else
+        acc
+
+
+pipedLeft : Int -> Int -> Array (Int -> Int) -> Array (Int -> Int)
+pipedLeft i n acc =
+    if i < n then
+        pipedLeft (i + 1) n (Array.pushLast ((\a b -> a + b + i * 100) <| 1000) acc)
+
+    else
+        acc
+
+
+saturated : Int -> Int -> Array (Int -> Int) -> Array (Int -> Int)
+saturated i n acc =
+    if i < n then
+        let
+            k =
+                (\a b -> a + b + i) 1000 1
+        in
+        saturated (i + 1) n (Array.pushLast (\b -> b + k) acc)
+
+    else
+        acc

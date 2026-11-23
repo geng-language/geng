@@ -297,13 +297,24 @@ fromGroup source g =
                     ]
 
             "closure-many" ->
-                Array.flatten
-                    [ [ Prose ("A function that captures `" ++ String.join "`, `" names ++ "` is handed to " ++ calleeName ++ " here, which may call it more than once:") ]
-                    , places
-                    , [ Prose (identity names v.what ++ " Each call would use it again.")
-                      , Prose "Hint: hand it through instead, as the accumulator of a fold or an argument of the function."
-                      ]
-                    ]
+                if callee == "a top-level value" then
+                    -- review-2026-11-21 O5
+                    Array.flatten
+                        [ [ Prose ("`" ++ v.definition ++ "` is a top-level value, made once, so every use of it is this one function, and it captures `" ++ String.join "`, `" names ++ "`:") ]
+                        , places
+                        , [ Prose (identity names v.what ++ " Each call would use it again.")
+                          , Prose ("Hint: make what it captures inside the function, or make `" ++ v.definition ++ "` take its arguments itself, `" ++ v.definition ++ " x = …`, so that each call makes its own.")
+                          ]
+                        ]
+
+                else
+                    Array.flatten
+                        [ [ Prose ("A function that captures `" ++ String.join "`, `" names ++ "` is handed to " ++ calleeName ++ " here, which may call it more than once:") ]
+                        , places
+                        , [ Prose (identity names v.what ++ " Each call would use it again.")
+                          , Prose "Hint: hand it through instead, as the accumulator of a fold or an argument of the function."
+                          ]
+                        ]
 
             "to-many" ->
                 Array.flatten
@@ -436,6 +447,15 @@ fromGroup source g =
                     , places
                     , [ Prose "Sharing such a value changes nothing for the caller, so the mark would say nothing. Only a parameter of an affine type, a `Builder`, a type declared `@affine` or a record that holds one, may be `taken`. A type parameter is not one: what generic code may do with a value written in place is worked out from its body."
                       , Prose "Hint: take `taken` out of the signature."
+                      ]
+                    ]
+
+            "unsettled" ->
+                Array.flatten
+                    [ [ Prose "I could not finish working out how this module's functions use their arguments, so I cannot say that any of them is used once:" ]
+                    , places
+                    , [ Prose "This is a limit of the checker, not something the program does wrong: each round of working it out should learn something until nothing is left, and this module's went on past the rounds I allow for its size. It is refused rather than let through unchecked."
+                      , Prose "Hint: please report it, with the module. Splitting the module, or a long cycle of functions that call each other, may get it through until then."
                       ]
                     ]
 

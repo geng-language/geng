@@ -6,6 +6,7 @@ module Geng.Own.Record exposing
     , Mode(..)
     , Param(..)
     , Record
+    , globalsInto
     , homesInto
     , maybeToArray
     , moduleKey
@@ -351,14 +352,24 @@ homes e =
 subexpression, as it was, was quadratic in a sum of N globals and cubic over
 the scaling gate's mesh of N modules (`m4-own.md` §OW27). -}
 homesInto : Expr -> Set String -> Set String
-homesInto e acc =
+homesInto =
+    globalsInto (\g -> moduleKey g.home)
+
+
+{-| Each top-level definition an expression names, by `key`, added to a set
+as `homesInto` adds their modules. -}
+globalsInto : (Core.QualName -> String) -> Expr -> Set String -> Set String
+globalsInto key e acc =
     let
+        go =
+            globalsInto key
+
         all es a =
-            Array.foldl homesInto a es
+            Array.foldl go a es
     in
     when e.node is
         EGlobal g ->
-            Set.set (moduleKey g.home) acc
+            Set.set (key g) acc
 
         EVar _ ->
             acc
@@ -367,48 +378,48 @@ homesInto e acc =
             acc
 
         EAccess { base } ->
-            homesInto base acc
+            go base acc
 
         ECrash crash ->
             when crash is
                 Core.Todo { message } ->
-                    homesInto message acc
+                    go message acc
 
                 _ ->
                     acc
 
         ETyLam { body } ->
-            homesInto body acc
+            go body acc
 
         ETyApp { fn } ->
-            homesInto fn acc
+            go fn acc
 
         EWitLam { body } ->
-            homesInto body acc
+            go body acc
 
         EWitApp { fn, args } ->
-            all args (homesInto fn acc)
+            all args (go fn acc)
 
         ELam { body } ->
-            homesInto body acc
+            go body acc
 
         EApp { fn, args } ->
-            all args (homesInto fn acc)
+            all args (go fn acc)
 
         ELet { binds, body } ->
-            all (Array.map .value binds) (homesInto body acc)
+            all (Array.map .value binds) (go body acc)
 
         ELetRec { binds, body } ->
-            all (Array.map .value binds) (homesInto body acc)
+            all (Array.map .value binds) (go body acc)
 
         EJoin { binds, body } ->
-            all (Array.map .value binds) (homesInto body acc)
+            all (Array.map .value binds) (go body acc)
 
         EJump { args } ->
             all args acc
 
         ECase { scrutinee, alts, fallback } ->
-            all (Array.map .body alts ++ maybeToArray fallback) (homesInto scrutinee acc)
+            all (Array.map .body alts ++ maybeToArray fallback) (go scrutinee acc)
 
         ECtor { args } ->
             all args acc
@@ -417,7 +428,7 @@ homesInto e acc =
             all (Array.map .value fields) acc
 
         EUpdate { base, fields } ->
-            all (Array.map .value fields) (homesInto base acc)
+            all (Array.map .value fields) (go base acc)
 
         EArray { items } ->
             all items acc

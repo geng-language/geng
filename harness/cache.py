@@ -67,7 +67,7 @@ Six checks per corpus accept case:
    every module it imports is still cached, is the one recompile that has to go
    and read its imports' interfaces off disk rather than being handed them.
 
-And three scenarios, authored here rather than taken from the corpus, because
+And four scenarios, authored here rather than taken from the corpus, because
 each is a *sequence of builds*, or a shape of project, and not a program:
 
 7. **The module nobody rebuilt.** `docs/m1a-cache.md` D99's case, and the one
@@ -90,6 +90,13 @@ each is a *sequence of builds*, or a shape of project, and not a program:
    special-case, because a package's fingerprint is over its own sources and a
    local package's sources are sources. Editing one must recompile that package
    and the project module that imports it, and nothing from the registry.
+
+10. **The build that died part way** (review-2026-11-21 B1, B3). A build that
+   wrote a library's new interface and died before `d.dat` must not leave the
+   next build believing that interface was the last finished build's, and a
+   `.grenc` truncated to half must be recompiled, not decoded as a smaller
+   module. Each module's `.greni` and `.grenc` fingerprints are in `d.dat`,
+   and the files are written by rename.
 """
 
 from __future__ import annotations
@@ -442,6 +449,59 @@ def check_stale_across_entrypoints(harness, verbose: bool) -> list[str]:
     return problems
 
 
+def check_interrupted_build(harness, verbose: bool) -> list[str]:
+    """A build that died part way, and a `.grenc` cut short.
+
+    review-2026-11-21 B1: a build that wrote `Lib`'s new `.greni` and died
+    before `d.dat` left the next build comparing `Lib`'s interface against
+    that file, finding it the same, and serving `AppA` compiled against the
+    old one. The death is simulated as the review did it: a whole build of
+    `AppB` with the new `Lib`, and then the `d.dat` from before it put back.
+    B3: a `.grenc` truncated to half could decode as a smaller module; with
+    its fingerprint in `d.dat` it is recompiled.
+    """
+    problems: list[str] = []
+    project = Project(harness, "interrupted")
+    project.src.mkdir(parents=True, exist_ok=True)
+    project.write("Lib", LIB.format(extra="", first=""))
+    project.write("AppA", APP.format(tag="A"))
+    project.write("AppB", APP.format(tag="B"))
+
+    project.build("AppA", "appA")
+    if project.run("appA") != "AppA sees Square":
+        return ["the fixture is wrong: AppA did not see Square"]
+    details = sorted(project.cache.rglob("d.dat"))
+    if len(details) != 1:
+        return [f"the fixture is wrong: {len(details)} d.dat files under .gren/"]
+    before = details[0].read_bytes()
+
+    project.write("Lib", LIB.format(extra="", first="Triangle\n    | "))
+    project.build("AppB", "appB")
+    details[0].write_bytes(before)
+
+    again = project.build("AppA", "appA")
+    if verbose:
+        print(f"           after the interrupted build, lowered: {', '.join(sorted(again)) or 'nothing'}")
+    if "AppA" not in again:
+        problems.append("AppA was served from the cache after a build died having written Lib's new interface")
+    answer = project.run("appA")
+    if answer != "AppA sees Square":
+        problems.append(f"AppA printed {answer!r} after the interrupted build, which is the stale answer")
+
+    grencs = sorted(project.cache.rglob("AppA.grenc"))
+    if len(grencs) != 1:
+        return problems + [f"the fixture is wrong: {len(grencs)} AppA.grenc files under .gren/"]
+    whole = grencs[0].read_bytes()
+    grencs[0].write_bytes(whole[: len(whole) // 2])
+    third = project.build("AppA", "appA")
+    if "AppA" not in third:
+        problems.append("a truncated AppA.grenc was read rather than recompiled")
+    answer = project.run("appA")
+    if answer != "AppA sees Square":
+        problems.append(f"AppA printed {answer!r} after its .grenc was truncated")
+    return problems
+
+
 # --------------------------------------------------------------------------
 # check 8: the dependencies are the machine's, not the project's
 
@@ -688,6 +748,7 @@ def main() -> int:
 
     for label, check in (
         ("the module nobody rebuilt", check_stale_across_entrypoints),
+        ("the build that died part way", check_interrupted_build),
         ("the dependencies nobody recompiled", check_shared_across_projects),
         ("the local dependency nobody special-cased", check_local_dependency),
     ):

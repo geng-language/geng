@@ -1,0 +1,245 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  results
+  show
+  partly
+  pipedRight
+  pipedLeft
+  saturated
+
+partly : (Basics.Int, Basics.Int, Array.Array ((Basics.Int -> Basics.Int)) -> Array.Array ((Basics.Int -> Basics.Int)))
+partly =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        app
+          Case.partly
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Array.pushLast
+            app
+              \a, b ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$add
+                    a
+                    b
+                  i
+              1000i32
+            acc
+      Basics.False#1 ->
+        acc
+
+
+pipedLeft : (Basics.Int, Basics.Int, Array.Array ((Basics.Int -> Basics.Int)) -> Array.Array ((Basics.Int -> Basics.Int)))
+pipedLeft =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        app
+          Case.pipedLeft
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Array.pushLast
+            app
+              Basics.apL
+              \a, b ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$add
+                    a
+                    b
+                  app
+                    Basics.$i$Num$Int$mul
+                    i
+                    100i32
+              1000i32
+            acc
+      Basics.False#1 ->
+        acc
+
+
+pipedRight : (Basics.Int, Basics.Int, Array.Array ((Basics.Int -> Basics.Int)) -> Array.Array ((Basics.Int -> Basics.Int)))
+pipedRight =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        app
+          Case.pipedRight
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Array.pushLast
+            app
+              Basics.apR
+              1000i32
+              \a, b ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$add
+                    a
+                    b
+                  app
+                    Basics.$i$Num$Int$mul
+                    i
+                    10i32
+            acc
+      Basics.False#1 ->
+        acc
+
+
+saturated : (Basics.Int, Basics.Int, Array.Array ((Basics.Int -> Basics.Int)) -> Array.Array ((Basics.Int -> Basics.Int)))
+saturated =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        let
+          k =
+            app
+              \a, b ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$add
+                    a
+                    b
+                  i
+              1000i32
+              1i32
+        in
+          app
+            Case.saturated
+            app
+              Basics.$i$Num$Int$add
+              i
+              1i32
+            n
+            app
+              Array.pushLast
+              \b ->
+                app
+                  Basics.$i$Num$Int$add
+                  b
+                  k
+              acc
+      Basics.False#1 ->
+        acc
+
+
+show : (Array.Array ((Basics.Int -> Basics.Int)) -> String.String)
+show =
+  \fs ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        fs
+        app
+          Array.map
+          \f ->
+            app
+              String.fromInt
+              app
+                f
+                0i32
+      app
+        String.join
+        ","
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a lambda given one of two arguments"
+      .value =
+        app
+          Case.show
+          app
+            Case.partly
+            1i32
+            4i32
+            array
+    record
+      .name =
+        "the same through |>"
+      .value =
+        app
+          Case.show
+          app
+            Case.pipedRight
+            1i32
+            4i32
+            array
+    record
+      .name =
+        "the same through <|"
+      .value =
+        app
+          Case.show
+          app
+            Case.pipedLeft
+            1i32
+            4i32
+            array
+    record
+      .name =
+        "a lambda given both"
+      .value =
+        app
+          Case.show
+          app
+            Case.saturated
+            1i32
+            4i32
+            array
+

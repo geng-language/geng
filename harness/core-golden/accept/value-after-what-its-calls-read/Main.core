@@ -1,0 +1,64 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+
+-- typed
+  aStart
+  step
+  zHolder
+  main
+
+main task
+
+
+rec aStart : Basics.Int
+aStart =
+  app
+    Main.step
+    1i32
+
+rec step : (Basics.Int -> Basics.Int)
+step =
+  \n ->
+    app
+      Basics.$i$Num$Int$add
+      n
+      access .base
+        Main.zHolder
+
+rec zHolder : { base : Basics.Int, get : ({  } -> Basics.Int) }
+zHolder =
+  record
+    .base =
+      5i32
+    .get =
+      \$0 ->
+        Main.aStart
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Console.write
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        Main.aStart
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.$i$Appendable$String$append
+          app
+            String.fromInt
+            app
+              access .get
+                Main.zHolder
+              record
+          "
+"
+

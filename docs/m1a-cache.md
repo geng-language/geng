@@ -221,6 +221,21 @@ part way through leaves `.greni` and `.grenc` files that nothing will trust
 rather than a claim it did not finish making good on. The cost of getting that
 wrong is one rebuild.
 
+*That paragraph was not true until 2026-11-22* (review-2026-11-21 B1, B3).
+Something did trust those files: a recompiled module's interface was compared
+with whatever `.greni` was on disk, so a build that wrote `Lib`'s new one and
+died before `d.dat` left the next build finding `Lib` unchanged and serving
+its importers compiled against the old one, a type error turned into a
+running, wrong program. A `.grenc` was believed if it decoded, and 17 of one
+file's 1,822 prefixes do; truncated to one of them the program built with
+`Success!` and failed when it ran. Now `d.dat` records, beside each module's
+build numbers, the fingerprints of the `.greni` and `.grenc` that build
+wrote (`Details.Local`'s `_interface` and `_core`). A module is cached only
+if its `.greni` on disk is the recorded one, its `.grenc` is read only if it
+is the recorded one, and a recompiled module's interface is "the same" only
+if it is the one recorded. The three files are written to a temporary file
+and renamed into place. `harness/cache.py`'s tenth check is both scenarios.
+
 **A module whose Core will not encode is not cached and does not stop the
 build.** D91's out-of-range `LIntLegacy` was the one thing a user could write
 that `Core.Wire.encode` refuses, and a program containing one still compiled to

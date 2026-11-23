@@ -404,6 +404,16 @@ as into one applied on the spot: it stays where it is, and the closures its
 body makes are looked at. `accept/drop-nested-loop` is the shape, and fails
 without the change.
 
+A lambda applied on the spot stays where it is only when it is given all
+its parameters (review-2026-11-21 P2, 2026-11-22). `(\a b -> a + b + i)
+1000` in the loop answers a closure over `i`, and left in place it kept the
+one `i`: three such closures gave `1004,1004,1004` for `1001,1002,1003`. A
+lambda given fewer arguments, and under `|>` or `<|` one of more than one
+parameter, is made by a maker as any closure is; a witness lambda
+(`EWitLam`) is a lambda in all of this, where it had been walked into and
+never lifted. `accept/closure-in-tail-loop-partial` holds the partial call,
+both pipes, and a saturated call beside them, and fails without the change.
+
 ### FL10.1 · The fold pass
 
 The prototype's pass (§FL2), with five changes:

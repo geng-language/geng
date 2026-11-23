@@ -1,0 +1,341 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 String
+
+-- typed
+  results
+  show
+  partly
+  pipedRight
+  pipedLeft
+  saturated
+
+partly : (Basics.Int, Basics.Int, Array.Array ((Basics.Int -> Basics.Int)) -> Array.Array ((Basics.Int -> Basics.Int)))
+partly =
+  \i, n, acc ->
+    join
+      $t0 =
+        \i, n, acc ->
+          let
+            $m0 =
+              prim i32_lt
+                i
+                n
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_add
+                    i
+                    1i32
+                  n
+                  let
+                    $n1 =
+                      app
+                        \a, b ->
+                          let
+                            $n0 =
+                              prim i32_add
+                                a
+                                b
+                          in
+                            prim i32_add
+                              $n0
+                              i
+                        1000i32
+                  in
+                    let
+                      $n2 =
+                        array
+                          $n1
+                    in
+                      prim arr_append
+                        acc
+                        $n2
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        i
+        n
+        acc
+
+pipedLeft : (Basics.Int, Basics.Int, Array.Array ((Basics.Int -> Basics.Int)) -> Array.Array ((Basics.Int -> Basics.Int)))
+pipedLeft =
+  \i, n, acc ->
+    join
+      $t0 =
+        \i, n, acc ->
+          let
+            $m0 =
+              prim i32_lt
+                i
+                n
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_add
+                    i
+                    1i32
+                  n
+                  let
+                    $n2 =
+                      app
+                        \a, b ->
+                          let
+                            $n0 =
+                              prim i32_add
+                                a
+                                b
+                          in
+                            let
+                              $n1 =
+                                prim i32_mul
+                                  i
+                                  100i32
+                            in
+                              prim i32_add
+                                $n0
+                                $n1
+                        1000i32
+                  in
+                    let
+                      $n3 =
+                        array
+                          $n2
+                    in
+                      prim arr_append
+                        acc
+                        $n3
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        i
+        n
+        acc
+
+pipedRight : (Basics.Int, Basics.Int, Array.Array ((Basics.Int -> Basics.Int)) -> Array.Array ((Basics.Int -> Basics.Int)))
+pipedRight =
+  \i, n, acc ->
+    join
+      $t0 =
+        \i, n, acc ->
+          let
+            $m0 =
+              prim i32_lt
+                i
+                n
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_add
+                    i
+                    1i32
+                  n
+                  let
+                    $n2 =
+                      app
+                        \a, b ->
+                          let
+                            $n0 =
+                              prim i32_add
+                                a
+                                b
+                          in
+                            let
+                              $n1 =
+                                prim i32_mul
+                                  i
+                                  10i32
+                            in
+                              prim i32_add
+                                $n0
+                                $n1
+                        1000i32
+                  in
+                    let
+                      $n3 =
+                        array
+                          $n2
+                    in
+                      prim arr_append
+                        acc
+                        $n3
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        i
+        n
+        acc
+
+saturated : (Basics.Int, Basics.Int, Array.Array ((Basics.Int -> Basics.Int)) -> Array.Array ((Basics.Int -> Basics.Int)))
+saturated =
+  \i, n, acc ->
+    join
+      $t0 =
+        \i, n, acc ->
+          let
+            $m0 =
+              prim i32_lt
+                i
+                n
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  k =
+                    prim i32_add
+                      1001i32
+                      i
+                in
+                  jump $t0
+                    prim i32_add
+                      i
+                      1i32
+                    n
+                    let
+                      $n2 =
+                        array
+                          \b ->
+                            prim i32_add
+                              b
+                              k
+                    in
+                      prim arr_append
+                        acc
+                        $n2
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        i
+        n
+        acc
+
+show : (Array.Array ((Basics.Int -> Basics.Int)) -> String.String)
+show =
+  \fs ->
+    app
+      String.join
+      ","
+      let
+        $n2 =
+          prim arr_length
+            fs
+      in
+        let
+          $n3 =
+            app
+              Array.mapHelp
+              \f ->
+                let
+                  $n0 =
+                    app
+                      f
+                      0i32
+                in
+                  let
+                    $m0 =
+                      prim i32_lt
+                        $n0
+                        0i32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n1 =
+                            app
+                              String.intDigits
+                              $n0
+                        in
+                          prim str_append
+                            "-"
+                            $n1
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n0
+
+              fs
+              0i32
+              $n2
+              prim tr_new
+                $n2
+        in
+          prim tr_to_array
+            $n3
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a lambda given one of two arguments"
+      .value =
+        app
+          Case.show
+          app
+            Case.partly
+            1i32
+            4i32
+            array
+    record
+      .name =
+        "the same through |>"
+      .value =
+        app
+          Case.show
+          app
+            Case.pipedRight
+            1i32
+            4i32
+            array
+    record
+      .name =
+        "the same through <|"
+      .value =
+        app
+          Case.show
+          app
+            Case.pipedLeft
+            1i32
+            4i32
+            array
+    record
+      .name =
+        "a lambda given both"
+      .value =
+        app
+          Case.show
+          app
+            Case.saturated
+            1i32
+            4i32
+            array
+

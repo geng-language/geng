@@ -1077,6 +1077,34 @@ This is a refinement of D79 and not a new decision: it makes a sentence that
 said "in codepoint order" say what it always had to mean for a strict backend,
 and it changes no order outside a cycle.
 
+**What a call reads is read now** — added 2026-11-22, review-2026-11-21 P3.
+A value made by calling a function runs that function's body, so it reads
+what the body reads. Within a group, a definition's strict relation now takes
+in the strict relation of each of the group's functions it calls with all
+their arguments outside a lambda (`|>` and `<|` included), and through the
+functions those bodies call in turn (`Core.Program.settle`, `calledIn`). A
+function only named, such as `P.loop [] arrayStep`, is not followed: `loop`
+holds it and calls it later. `accept/value-after-what-its-calls-read` is the
+case: `aStart = step 1`, `step n = n + zHolder.base`, and `zHolder` names
+`aStart` inside a lambda, so the three are a group. `aStart` read `step` and
+nothing else, so it was ready before `zHolder` and, the lesser name, came
+first, and its call read a `zHolder` not yet made.
+
+A real cycle through a call is refused before Core exists: canonicalization's
+second phase (stock's "direct" dependencies, which were the values a value
+names outside a lambda, and none at all for a function) now gives each
+definition of a cyclic group the values it names outside a lambda and the
+functions of the group it calls with all their arguments, and a component
+that holds a value is `CYCLIC DEFINITION`; a component of functions alone is
+recursion (`Canonicalize.Module.throughCalls`). `a = f {}` with
+`f _ = a + 1` was accepted and printed 0 (`reject/value-through-a-function`).
+Stock Gren stops the same program when it loads, with a check its JavaScript
+generator writes and the Core backends do not. The edge set changes only
+which cyclic groups are refused: a group that passes keeps the order the old
+edges gave it (`asBefore`), since that order is what a `main` in a cycle is
+reported in and what the witnesses are numbered by, and no Core in the
+goldens moved.
+
 **A `let` run's tie-break is where a binding is written** — amended
 2026-10-25, D941 (`m4-own.md` §OW18, §OW19, `m4-own-let-order.md`). At the
 other two levels the sentence above stands; in a `let` run, where more than

@@ -106,7 +106,7 @@ import Geng.Own.Check.Module exposing (declarationsOf, dedupe, escapeSummaries, 
 import Geng.Own.Check.Types exposing (Defined, Entry(..), Env, Facts, State, andOut, emptyFacts, noOut, qkey, withDeclarations)
 import Geng.Own.Check.Uses exposing (ftv, nub, params)
 import Geng.Own.Check.Walk exposing (definition)
-import Geng.Own.Record exposing (Fragment, Param(..), Record, moduleKey)
+import Geng.Own.Record exposing (Fragment, Param(..), Record, globalsInto, moduleKey)
 import Set exposing (Set)
 
 
@@ -185,20 +185,31 @@ checkModule facts0 m =
         escapes =
             escapeSummaries facts.escapes m
 
+        withFacts st =
+            { summaries = Dict.union st.summaries facts.summaries
+            , generic = Dict.union st.generic facts.generic
+            , rsums = Dict.union st.rsums facts.rsums
+            , lends = Dict.union st.lends facts.lends
+            , hands = Dict.union st.hands facts.hands
+            }
+
         envFor st =
+            envOf (withFacts st)
+
+        envOf view =
             { walkLocals = True
-            , summaries = Dict.union st.summaries facts.summaries
+            , summaries = view.summaries
             , known = { data = facts.data, reach = facts.reach }
             , scope = Dict.empty
             , gleaves = Dict.empty
-            , generic = Dict.union st.generic facts.generic
+            , generic = view.generic
             , types = facts.types
             , home = m
             , escapes = escapes
             , borrows = Dict.empty
-            , rsums = Dict.union st.rsums facts.rsums
-            , lends = Dict.union st.lends facts.lends
-            , hands = Dict.union st.hands facts.hands
+            , rsums = view.rsums
+            , lends = view.lends
+            , hands = view.hands
             , callbacks = Dict.empty
             , lent = Set.empty
             , borrowAt = Set.empty
@@ -207,45 +218,80 @@ checkModule facts0 m =
             , aliases = Dict.empty
             }
 
+        -- Callees first, each definition walked with what this step already
+        -- found of those before it, so a chain of calls settles in one step
+        -- and only a cycle takes more (review-2026-11-21 O4); a fact moved one
+        -- call a step when every definition read the step before's.
+        byKey =
+            Array.foldl (\b acc -> Dict.set (keyOf b) b acc) Dict.empty defs
+
+        ordered =
+            inOrder
+                (Array.map
+                    (\b ->
+                        { key = keyOf b
+                        , homes = Set.toArray (globalsInto qkey b.value Set.empty) |> Array.keepIf (\k -> Dict.member k byKey)
+                        }
+                    )
+                    defs
+                )
+                |> Array.mapAndKeepJust (\k -> Dict.get k byKey)
+
+        -- `view` is what a definition reads: the step before's facts with
+        -- the imports', each definition this step has walked replaced as it
+        -- is walked, one key at a time, so a step stays one pass over the
+        -- module (a union per definition made it quadratic in its size)
+        replaced key value imported view =
+            if Array.isEmpty value then
+                Dict.update key (\_ -> Dict.get key imported) view
+
+            else
+                Dict.set key value view
+
         step st =
-            let
-                stepEnv =
-                    envFor st
-            in
             Array.foldl
-                (\b acc ->
+                (\b { fresh, view } ->
                     let
                         d =
-                            defn stepEnv b
+                            defn (envOf view) b
 
                         key =
                             keyOf b
+
+                        generic =
+                            nub (Array.keepIf (\n -> Array.member n d.out.dups) (ftv b.binder.type_))
+
+                        lends =
+                            nub d.out.lends |> Array.sortBy (\l -> l.param * 1000 + l.arg)
+
+                        kept value dict =
+                            if Array.isEmpty value then
+                                dict
+
+                            else
+                                Dict.set key value dict
                     in
-                    { summaries = Dict.set key d.summary acc.summaries
-                    , generic = Dict.set key (nub (Array.keepIf (\n -> Array.member n d.out.dups) (ftv b.binder.type_))) acc.generic
-                    , rsums =
-                        if Array.isEmpty d.rsum then
-                            acc.rsums
-
-                        else
-                            Dict.set key d.rsum acc.rsums
-                    , lends =
-                        when nub d.out.lends is
-                            [] ->
-                                acc.lends
-
-                            found ->
-                                Dict.set key (Array.sortBy (\l -> l.param * 1000 + l.arg) found) acc.lends
-                    , hands =
-                        if Array.isEmpty d.hands then
-                            acc.hands
-
-                        else
-                            Dict.set key d.hands acc.hands
+                    { fresh =
+                        { summaries = Dict.set key d.summary fresh.summaries
+                        , generic = Dict.set key generic fresh.generic
+                        , rsums = kept d.rsum fresh.rsums
+                        , lends = kept lends fresh.lends
+                        , hands = kept d.hands fresh.hands
+                        }
+                    , view =
+                        { summaries = Dict.set key d.summary view.summaries
+                        , generic = Dict.set key generic view.generic
+                        , rsums = replaced key d.rsum facts.rsums view.rsums
+                        , lends = replaced key lends facts.lends view.lends
+                        , hands = replaced key d.hands facts.hands view.hands
+                        }
                     }
                 )
-                { summaries = Dict.empty, generic = Dict.empty, rsums = Dict.empty, lends = Dict.empty, hands = Dict.empty }
-                defs
+                { fresh = { summaries = Dict.empty, generic = Dict.empty, rsums = Dict.empty, lends = Dict.empty, hands = Dict.empty }
+                , view = withFacts st
+                }
+                ordered
+                |> .fresh
 
         bottom =
             { summaries =
@@ -266,14 +312,45 @@ checkModule facts0 m =
             , hands = Dict.empty
             }
 
+        -- A fact only grows, and each step that does not settle grows one;
+        -- a cycle of n definitions needs about n steps a level, so this is
+        -- far past any module's, and reaching it refuses the module rather
+        -- than keep a fact that is not one (`unsettled`).
+        settling =
+            toFixedPoint (64 + 16 * Array.length defs) step bottom
+
         fixed =
-            toFixedPoint step bottom
+            settling.value
 
         env =
             envFor fixed
 
+        unsettled =
+            if settling.settled then
+                []
+
+            else
+                when Array.first defs is
+                    Just first ->
+                        [ String.join "\t"
+                            [ "V"
+                            , m.name.package ++ ":" ++ m.name.module_
+                            , first.binder.name
+                            , ""
+                            , ""
+                            , "unsettled"
+                            , whereIn m first.binder.span
+                            , ""
+                            , spanIn m first.binder.span
+                            , ""
+                            ]
+                        ]
+
+                    Nothing ->
+                        []
+
         lines =
-            Array.mapAndFlatten (definitionLines m env fixed escapes) defs
+            unsettled ++ Array.mapAndFlatten (definitionLines m env fixed escapes) defs
     in
     { facts =
         { facts

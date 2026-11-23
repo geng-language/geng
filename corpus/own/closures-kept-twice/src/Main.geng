@@ -1,0 +1,78 @@
+module Main exposing (main)
+
+{-| A closure that captured a builder, kept twice (review-2026-11-21 O5, O6):
+by generic code that keeps its argument twice, and by a top-level value,
+which is made once and is the same at every use. Each was accepted, and each
+call wrote the one builder: `[[5], [5, 6]]` and `[1]`, `[1, 2]`. Beside
+each, what stays accepted: a closure that captured nothing affine, one
+handed to code that calls it once per element, and a top-level function
+value that captures nothing.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+dupFirst : Array a -> Array a
+dupFirst arr =
+    when Array.get 0 arr is
+        Just x ->
+            Array.pushLast x arr
+
+        Nothing ->
+            arr
+
+
+viaRepeat : (taken b : Builder Int) -> Array (Array Int)
+viaRepeat b =
+    Array.repeat 2 (\x -> Builder.toArray (Builder.pushLast x b))
+        |> Array.indexedMap (\i f -> f (i + 5))
+
+
+viaDupFirst : (taken b : Builder Int) -> Array (Array Int)
+viaDupFirst b =
+    dupFirst [ \x -> Builder.toArray (Builder.pushLast x b) ]
+        |> Array.indexedMap (\i f -> f (i + 5))
+
+
+counter : Int -> Array Int
+counter =
+    let
+        b =
+            Builder.empty 4
+    in
+    \x -> Builder.toArray (Builder.pushLast x b)
+
+
+plainRepeat : Int -> Array Int
+plainRepeat n =
+    Array.repeat 2 (\x -> x + n)
+        |> Array.indexedMap (\i f -> f i)
+
+
+mapped : Builder Int -> Array Int
+mapped b =
+    let
+        n =
+            Builder.length b
+    in
+    Array.map (\x -> x + n) [ 1, 2 ]
+
+
+increment : Int -> Int
+increment =
+    \x -> x + 1
+
+
+main : Task Never {}
+main =
+    Console.write
+        (inspect (viaRepeat (Builder.empty 4))
+            ++ inspect (viaDupFirst (Builder.empty 4))
+            ++ inspect (counter 1)
+            ++ inspect (plainRepeat 3)
+            ++ inspect (mapped (Builder.empty 4))
+            ++ String.fromInt (increment 1)
+            ++ "\n"
+        )
