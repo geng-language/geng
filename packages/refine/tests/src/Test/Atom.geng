@@ -25,7 +25,8 @@ import Test exposing (Test, describe, fuzz, test)
 tests : Test
 tests =
     describe "Geng.Refine.Atom"
-        [ describe "names read back"
+        [ describe "each kind's name is its own kind (review-2026-11-21 §8.1)" kinds
+        , describe "names read back"
             [ fuzz lin "a linear form, encoded and decoded" <| \l -> Atom.decodeLin (Atom.encodeLin l) |> Expect.equal (Just l)
             , fuzz name "an atom's name, escaped and unescaped" <| \a -> Atom.unescapeAtom (Atom.escapeAtom a) |> Expect.equal a
             , fuzz2 lin name "an Int's membership reads back as its sum and its container (m4-refine-wrap.md §WR58)" <| \l container ->
@@ -46,7 +47,7 @@ tests =
             , test "a remainder of a remainder of a product" <| \_ ->
                 let
                     inner =
-                        Atom.remainderKey "m" (Lin.fromInt 8) (Lin.add (Lin.variable "p[v1!index*v2]") (Lin.fromInt 1))
+                        Atom.remainderKey "m" (Lin.fromInt 8) (Lin.add (Lin.variable (Atom.productKey "v1.index" "v2")) (Lin.fromInt 1))
 
                     outer =
                         Lin.add (Lin.variable inner) (Lin.scale (BigInt.fromInt -3) (Lin.variable "Array.length v3"))
@@ -63,7 +64,7 @@ tests =
                         Atom.callKey "u" "app:Main.mix" [ "i" ++ Atom.encodeLin (Lin.variable "a"), "kv7" ]
                 in
                 Expect.all
-                    [ \k -> Atom.callParts k |> Maybe.map .function |> Expect.equal (Just (Atom.escapeAtom "app:Main.mix")), \k -> Atom.callOperands k |> Dict.keys |> Expect.equal [ "a" ], \k -> Atom.isRemainder k |> Expect.equal False ]
+                    [ \k -> Atom.callParts k |> Maybe.map .function |> Expect.equal (Just "app:Main.mix"), \k -> Atom.callOperands k |> Dict.keys |> Expect.equal [ "a" ], \k -> Atom.isRemainder k |> Expect.equal False ]
                     key
             ]
         , describe "pow of a literal base, against BigInt.powBy wrapped to the type"
@@ -648,11 +649,12 @@ name =
         [ "x"
         , "v3.index"
         , "Array.length v3"
-        , "p[v1~a*v2!b]"
+        , "p[v1%20a*v2%2Eb]"
         , "s12"
+        , "s3^Int8"
         , "b7"
         , "r[m/8/0;1:x]"
-        , "100%/;:[]*~!"
+        , "100%/;:[]*~!^,@"
         , "u[app:Main.f/i0;1:a]"
         ]
 
@@ -669,3 +671,76 @@ lin =
 fuzz2 : (Inspect a, Inspect b) => Fuzzer a -> Fuzzer b -> String -> (a -> b -> Expectation) -> Test
 fuzz2 fa fb label f =
     fuzz (Fuzz.pair fa fb) label (\p -> f p.first p.second)
+
+
+{-| Each constructor's name, of any atoms inside it, classifies as its own
+kind and reads back as it was made. -}
+kinds : Array Test
+kinds =
+    let
+        kindIs kind atom =
+            Atom.classify atom |> Expect.equal kind
+    in
+    [ fuzz2 lin lin "a remainder" <| \d n -> kindIs Atom.Remainder (Atom.remainderKey "m" d n)
+    , fuzz2 lin lin "a remainder of an Int8" <| \d n -> kindIs Atom.Remainder (Width.typed (widthNamed "Int8") (Atom.remainderKey "f" d n))
+    , fuzz lin "an Int's call" <| \l -> kindIs Atom.IntCall (Atom.callKey "u" "app:Main.f" [ "i" ++ Atom.encodeLin l ])
+    , fuzz lin "a Bool's call" <| \l -> kindIs Atom.BoolCall (Atom.callKey "b" "app:Main.p" [ "i" ++ Atom.encodeLin l ])
+    , fuzz2 lin name "an Int's membership" <| \l container ->
+        Expect.all
+            [ kindIs Atom.IntMembership
+            , Atom.memberParts >> Expect.equal (Just { id = Lin.toString l, container = container })
+            , Atom.isBool >> Expect.equal True
+            ]
+            (Atom.intMemberKey container l)
+    , fuzz name "another value's membership" <| \id ->
+        Expect.all
+            [ kindIs Atom.Membership
+            , Atom.memberParts >> Expect.equal (Just { id = id, container = "v9" })
+            , Atom.isBool >> Expect.equal True
+            ]
+            (Atom.memberKey id "v9")
+    , fuzz name "the memberships of a container" <| \container -> kindIs Atom.MembersOf (Atom.membersOf container)
+    , fuzz2 name name "a product" <| \p q ->
+        Expect.all
+            [ kindIs Atom.Product
+            , Atom.productFactors >> Expect.equal
+                                        (Just
+                                            (if p <= q then
+                                                { left = p, right = q }
+
+                                             else
+                                                { left = q, right = p }
+                                            )
+                                        )
+            , \k -> Expect.equal k (Atom.productKey q p)
+            ]
+            (Atom.productKey p q)
+    , fuzz2 name name "a product of a product" <| \p q ->
+        Atom.productFactors (Atom.productKey (Atom.productKey p q) "z")
+            |> Maybe.map .left
+            |> Maybe.andThen Atom.productFactors
+            |> Expect.equal
+                (Just
+                    (if p <= q then
+                        { left = p, right = q }
+
+                     else
+                        { left = q, right = p }
+                    )
+                )
+    , test "a sum, at Int and at Int8" <| \_ -> Expect.all [ \_ -> kindIs Atom.Sum (Atom.sumKey Width.int 4), \_ -> kindIs Atom.Sum (Atom.sumKey (widthNamed "Int8") 4) ] {}
+    , test "a fresh value, Bool and branch" <| \_ -> Expect.all [ \_ -> kindIs Atom.Value (Atom.valueKey 3), \_ -> kindIs Atom.BoolValue (Atom.boolKey 3), \_ -> kindIs Atom.Branch (Atom.branchKey 3) ] {}
+    , test "a field of a fresh value" <| \_ -> kindIs Atom.Value (Atom.valueKey 3 ++ ".sum")
+    , test "a value whose name begins as a sum's" <| \_ -> kindIs Atom.Value "size"
+    , test "a tag" <| \_ -> kindIs Atom.Tag (Atom.tagKey (Atom.valueKey 3 ++ ".0"))
+    , test "a core measure" <| \_ -> kindIs Atom.Measure (Atom.measureKey "Array.length" (Atom.valueKey 3))
+    , fuzz name "a user measure of any atom" <| \key -> kindIs Atom.UserMeasure (Width.typed (widthNamed "UInt8") (Atom.userMeasureName "app:Main.depth" [ key, "Array.length v3" ]))
+    , test "an element" <| \_ -> kindIs Atom.Element (Atom.elementKey 12)
+    , fuzz name "an atom of an Int8 inside another reads as an Int's" <| \key ->
+        Width.ofAtom (Atom.remainderKey "m" (Lin.fromInt 8) (Lin.variable (Width.typed (widthNamed "Int8") key))) |> Expect.equal Width.int
+    ]
+
+
+widthNamed : String -> Width.Width
+widthNamed typeName =
+    Width.named typeName |> Maybe.withDefault Width.int

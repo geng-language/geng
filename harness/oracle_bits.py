@@ -68,8 +68,8 @@ def is_symbol(e) -> bool:
 
 
 def type_of(symbol: str) -> tuple[int, bool]:
-    """An atom's type by the name after its last `^`, else `Int` (a `^` inside
-    a remainder's or a call's name is its operand's). A `BigInt` has
+    """An atom's type by the name after its last `^`, else `Int` (an atom's
+    name inside another's is escaped, `^` as `%5E`). A `BigInt` has
     none, and `oracle.py` puts no question with one as bit vectors."""
     name = symbol.strip("|")
     m = re.search(r"\^([A-Za-z][A-Za-z0-9]*)$", name)

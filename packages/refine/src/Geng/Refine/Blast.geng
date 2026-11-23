@@ -975,18 +975,10 @@ bitCall atom =
         Just parts ->
             let
                 function =
-                    Atom.unescapeAtom parts.function
+                    parts.function
 
                 operands =
-                    Array.mapAndKeepJust
-                        (\arg ->
-                            if String.startsWith "i" arg then
-                                Atom.decodeLin (String.dropFirst 1 arg)
-
-                            else
-                                Nothing
-                        )
-                        parts.args
+                    Array.mapAndKeepJust Atom.intArgument parts.args
             in
             when String.split ":Bitwise.$i$Bits$" function is
                 [ _, rest ] ->
@@ -994,7 +986,7 @@ bitCall atom =
                         [ typeName, name ] ->
                             when Width.named typeName is
                                 Just width ->
-                                    if String.startsWith "u[" atom && Array.length operands == Array.length parts.args && arity name == Just (Array.length operands) then
+                                    if Atom.classify atom == Atom.IntCall && Array.length operands == Array.length parts.args && arity name == Just (Array.length operands) then
                                         Just { method = name, width = width, operands = operands }
 
                                     else
@@ -1030,21 +1022,7 @@ arity name =
         Nothing
 
 
-{-| A product's two factors (`p[x*y]`, written by the checker's
-`productKey`, a space as `~` and a dot as `!`). -}
+{-| A product's two factors (`Atom.productFactors`). -}
 productOf : String -> Maybe { left : String, right : String }
 productOf atom =
-    if String.startsWith "p[" atom && String.endsWith "]" atom then
-        let
-            unescape name =
-                name |> String.replace "~" " " |> String.replace "!" "."
-        in
-        when String.split "*" (atom |> String.dropFirst 2 |> String.dropLast 1) is
-            [ x, y ] ->
-                Just { left = unescape x, right = unescape y }
-
-            _ ->
-                Nothing
-
-    else
-        Nothing
+    Atom.productFactors atom

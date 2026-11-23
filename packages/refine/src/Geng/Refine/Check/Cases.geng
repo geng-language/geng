@@ -13,8 +13,9 @@ module Geng.Refine.Check.Cases exposing
 
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Atom as Atom exposing (measureKey, tagKey)
 import Geng.Refine.Check.Elements exposing (madeOf, payloadKnown)
-import Geng.Refine.Check.Terms exposing (constantTag, customPart, define, elementAtom, factOf, fieldOf, freshFor, freshKey, freshKeyAs, isCore, knowElements, lazyValue, measureKey, measureOf, nameTag, noteMeasure, qualKey, recordPart, retypeKey, tagKey, valueKeys)
+import Geng.Refine.Check.Terms exposing (constantTag, customPart, define, elementAtom, factOf, fieldOf, freshFor, freshKey, freshKeyAs, isCore, knowElements, lazyValue, measureOf, nameTag, noteMeasure, qualKey, recordPart, retypeKey, valueKeys)
 import Geng.Refine.Check.Types exposing (Branch, Condition, Context, Custom, Fact, Known, Record, State, Value(..), Walked)
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin)
@@ -443,7 +444,7 @@ mergeRecords display line keyed fields branches0 rs two state0 =
             if two then
                 let
                     branch =
-                        freshKeyAs "c" (display ++ "'s branch") made.state
+                        freshKeyAs Atom.branchKey (display ++ "'s branch") made.state
 
                     s =
                         Lin.variable branch.key

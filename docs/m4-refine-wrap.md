@@ -5293,6 +5293,44 @@ worker, and every `Dict` with `String` keys pays it; the register holds
 it (`open-items.md`, "The JavaScript backend's string comparison tests for
 surrogates at each call"). `termCases`, at 0.1 s, is left as it is.
 
+## WR75 · An atom's kind read by one function, and every name made beside it: §8.1's first step (2026-11-23)
+
+The review's §8.1 found an atom's kind recovered from its name by string
+tests in five modules, with two escaping schemes, and R10 was one kind's
+name read as another's. Its first step is done; interning, an atom as an
+id with its parts in a table, is not.
+
+`Atom.classify` reads a name (its `^Type` taken off) as one of fifteen
+kinds: `Remainder`, `IntCall`, `BoolCall`, `IntMembership`, `Membership`,
+`MembersOf`, `Product`, `Sum`, `BoolValue`, `Branch`, `Tag`, `Measure`,
+`UserMeasure`, `Element` and `Value`. Each kind's constructor is in
+`Atom.geng` beside its test: `remainderKey`, `callKey`, `intMemberKey`,
+`memberKey`, `membersOf`, `productKey`, `sumKey`, `valueKey`, `boolKey`,
+`branchKey`, `tagKey`, `measureKey`, `userMeasureName` and `elementKey`,
+and `isSum`, `isProduct`, `isTag`, `isMeasure`, `isMembersOf`,
+`isRemainder` and `isBool` ask `classify`. `Terms`, `Goals`, `Blast` and
+`Bits` read no prefix of their own. `freshKeyAs` takes a constructor in
+place of a prefix, and `intArgument`, written four times, is written once.
+
+One escaping scheme. A product's factors were written with `~` for a
+space and `!` for a dot, and nothing else, so a product of a product
+(`p[p[a*b]*c]`) split on its inner `*` and had no factors; a user
+measure's arguments were escaped with `escapeAtom` and `^` besides. Both
+now use `escapeAtom`, which also takes `^`, `,` and `@`, so a typed atom
+inside a remainder or a call no longer puts a `^` in its outer name and
+`Width.ofAtom` reads the outer type alone. `callParts` gives its function
+unescaped, and its callers no longer unescape it.
+
+A `Sum`, `BoolValue` or `Branch` is its letter and a number and nothing
+else: `isSum` had answered `True` for any name starting with `s`.
+
+`packages/refine/tests`' `Test.Atom` holds each constructor's name, of
+any atoms inside it, to its own kind, and each that has parts to reading
+them back, a product of a product among them: 262 tests, 18 new. Atom
+names have changed, so a question's atoms sort differently; on puritty,
+the report is the same line for line (4,515 lines), and the refine,
+oracle and own gates pass.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

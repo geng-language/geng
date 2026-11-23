@@ -11,6 +11,7 @@ call back into the walk. Part of `Geng.Refine.Check`, split from it whole. -}
 import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Atom exposing (measureKey)
 import Geng.Refine.Bits as Bits
 import Geng.Refine.Check.Calls exposing (answersParam, bigIntByValue, callableOf, constructorCall, foldAsLoop, helperOf, inlineOf, knowAnswer, knowCtorContract, measureCalled, owePower, piped, pureCall, recordEquality, renameShown, stripLambda, substitute, withTagRange)
 import Geng.Refine.Check.Cases exposing (leaveBranch, mergeValue, noteDropped, notePart, patternFacts, patternRecordFields)
@@ -18,7 +19,7 @@ import Geng.Refine.Check.Elements exposing (asLambda, etaExpand, functionType, h
 import Geng.Refine.Check.Goals exposing (askFallback, caseOrigin, catchAll, decide, decideQuietly, defaultValueSpan, emptyPartIndex, fallbackKind, markTaken, meantReason, require)
 import Geng.Refine.Check.Loops exposing (infer, refs)
 import Geng.Refine.Check.Results exposing (requires)
-import Geng.Refine.Check.Terms exposing (aliasKey, applyOperation, assumeInvariant, binderKey, callArgShown, containerKey, customPart, define, displayOf, elementAtom, elementsAs, elementsFromNamed, enter, factOf, fieldOf, fieldValue, freshFor, freshIntKey, freshKey, headOf, isCore, isJust, keysOf, know, knowElements, knowHere, lazyValue, measureKey, memberFormula, memberIdentity, moduleKey, nameTag, newGoal, notChecked, operation, payloadOfCtor, predicate, primWrapper, qualKey, recordPart, remainder, retypeLin, spanText, stripTypes, truncatedQuotient, unfoldMeasures, visible, wideLiteral)
+import Geng.Refine.Check.Terms exposing (aliasKey, applyOperation, assumeInvariant, binderKey, callArgShown, containerKey, customPart, define, displayOf, elementAtom, elementsAs, elementsFromNamed, enter, factOf, fieldOf, fieldValue, freshFor, freshIntKey, freshKey, headOf, isCore, isJust, keysOf, know, knowElements, knowHere, lazyValue, memberFormula, memberIdentity, moduleKey, nameTag, newGoal, notChecked, operation, payloadOfCtor, predicate, primWrapper, qualKey, recordPart, remainder, retypeLin, spanText, stripTypes, truncatedQuotient, unfoldMeasures, visible, wideLiteral)
 import Geng.Refine.Check.Types exposing (Callable, Constant(..), Context, CtorContract, Env, Fact, Inline, Integral(..), Loop, Made, MeasureDef, OneOf, Operation(..), Record, State, Tail, TopLoop, Value(..), Walked)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Outcome(..), TypeInvariant)

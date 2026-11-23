@@ -25,10 +25,10 @@ whole. -}
 import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
-import Geng.Refine.Atom exposing (bigIntBitLemmas, callLemmas, callOperands, callParts, decodeLin, isPow, isRemainder, powLemmas, remainderLemmas, remainderParts, unescapeAtom)
+import Geng.Refine.Atom as Atom exposing (bigIntBitLemmas, callLemmas, callOperands, callParts, decodeLin, intArgument, isBool, isMembersOf, isPow, isProduct, isRemainder, isSum, isTag, memberParts, powLemmas, productFactors, remainderLemmas, remainderParts)
 import Geng.Refine.Blast as Blast
 import Geng.Refine.Check.Cases exposing (distinct)
-import Geng.Refine.Check.Terms exposing (atomBounds, atomIndex, atomSet, displayOf, explainGoal, factOf, factorSet, intMembership, isCore, isJust, isNothing, isProduct, isSum, isTag, isTruth, isWrittenSum, memberParts, newGoal, notChecked, operand, predicate, productFactors, productLemmas, tagFact, unfoldMeasures, visible, withFactors)
+import Geng.Refine.Check.Terms exposing (atomBounds, atomIndex, atomSet, displayOf, explainGoal, factOf, factorSet, intMembership, isCore, isJust, isNothing, isTruth, isWrittenSum, newGoal, notChecked, operand, predicate, productLemmas, tagFact, unfoldMeasures, visible, withFactors)
 import Geng.Refine.Check.Types exposing (ConeIndex, Env, Fact, PartIndex, Readers, State, Sum, SumUse(..), Value(..))
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
@@ -1135,11 +1135,6 @@ gatherFrom index { sums, defined, readers } goal =
     }
 
 
-isMembersOf : String -> Bool
-isMembersOf atom =
-    String.startsWith "members of " atom
-
-
 {-| Whether `goal` follows from its problem, every atom in `Int`'s range and
 every measure at least 0: a sum's range is its own obligation, assumed here.
 A refutation names the atoms the program does, not the sums made of them.
@@ -1323,7 +1318,7 @@ solve kind definitionName problem goal state =
 
                     else
                         problem.atoms
-                            |> Array.keepIf (\a -> (Basics.not (isSum a) || isNothing (Dict.get a state.sums |> Maybe.andThen .exact)) && Basics.not (String.startsWith "c" a) && Basics.not (isTag a) && Basics.not (isProduct a))
+                            |> Array.keepIf (\a -> (Basics.not (isSum a) || isNothing (Dict.get a state.sums |> Maybe.andThen .exact)) && Atom.classify a /= Atom.Branch && Basics.not (isTag a) && Basics.not (isProduct a))
                             |> Array.map
                                 (\a ->
                                     let
@@ -1332,7 +1327,7 @@ solve kind definitionName problem goal state =
                                     in
                                     { name = displayOf state a
                                     , value =
-                                        if String.startsWith "b" a || isJust (memberParts a) then
+                                        if isBool a then
                                             if BigInt.compare number BigInt.one == EQ then
                                                 "True"
 
@@ -1534,18 +1529,8 @@ powExact : Lin.Model -> String -> Maybe { exponent : Lin, at : BigInt, value : B
 powExact model atom =
     when callParts atom is
         Just { function, args } ->
-            if isPow (unescapeAtom function) then
-                when
-                    Array.map
-                        (\arg ->
-                            if String.startsWith "i" arg then
-                                decodeLin (String.dropFirst 1 arg)
-
-                            else
-                                Nothing
-                        )
-                        args
-                is
+            if isPow function then
+                when Array.map intArgument args is
                     [ Just b, Just e ] ->
                         let
                             base =

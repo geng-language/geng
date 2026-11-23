@@ -35,6 +35,7 @@ relies on its answer only for arguments it promises.
 import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Step(..))
+import Geng.Refine.Atom as Atom
 import Geng.Refine.Check.Results as Results
 import Geng.Refine.Check.Terms as Terms
 import Geng.Refine.Formula as F exposing (Formula)
@@ -453,7 +454,7 @@ modelText context model f =
             (\atom ->
                 { name = displayAtom context atom
                 , value =
-                    when Terms.memberParts atom is
+                    when Atom.memberParts atom is
                         -- a membership, a `Bool` (§WR47)
                         Just _ ->
                             if Dict.get atom model == Just BigInt.one then
@@ -482,7 +483,7 @@ modelText context model f =
 
 displayAtom : Context -> String -> String
 displayAtom context atom =
-    when Terms.memberParts atom is
+    when Atom.memberParts atom is
         Just m ->
             "member " ++ (Dict.get m.id context.display |> Maybe.withDefault m.id) ++ " " ++ (Dict.get m.container context.display |> Maybe.withDefault m.container)
 

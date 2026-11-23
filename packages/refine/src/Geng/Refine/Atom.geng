@@ -1,21 +1,44 @@
 module Geng.Refine.Atom exposing
-    ( bigIntBitLemmas
+    ( Kind(..)
+    , bigIntBitLemmas
+    , boolKey
+    , branchKey
     , callKey
     , callLemmas
     , callOperands
     , callParts
+    , classify
     , decodeLin
+    , elementKey
     , encodeLin
     , escapeAtom
+    , intArgument
+    , intMemberKey
+    , isBool
+    , isMeasure
+    , isMembersOf
     , isPow
+    , isProduct
     , isRemainder
+    , isSum
+    , isTag
     , largestWithin
+    , measureKey
+    , memberKey
+    , memberParts
+    , membersOf
     , powLemmas
+    , productFactors
+    , productKey
     , remainderKey
     , remainderLemmas
     , remainderOperands
     , remainderParts
+    , sumKey
+    , tagKey
     , unescapeAtom
+    , userMeasureName
+    , valueKey
     )
 
 {-| The atoms named by what they are of (`m4-refine-wrap.md` §WR5, §WR7): a
@@ -28,7 +51,10 @@ follows each to, as a product's are its factors (`m4-refine-t1.md` TO19).
 
 @docs remainderKey, isRemainder, remainderParts, remainderOperands, remainderLemmas
 @docs callKey, callParts, callOperands, callLemmas, powLemmas, bigIntBitLemmas, largestWithin
-@docs encodeLin, decodeLin, escapeAtom, unescapeAtom
+@docs encodeLin, decodeLin, escapeAtom, unescapeAtom, intArgument
+@docs Kind, classify, isBool, sumKey, isSum, valueKey, boolKey, branchKey
+@docs productKey, isProduct, productFactors, tagKey, isTag, measureKey, isMeasure, userMeasureName
+@docs elementKey, membersOf, isMembersOf, intMemberKey, memberKey, memberParts
 
 -}
 
@@ -79,6 +105,8 @@ decodeLin text =
                 |> (\start -> Array.foldl addTerm start (Array.dropFirst 1 parts))
 
 
+{-| A name inside another's, written with none of the characters an atom's
+name is read by: `%` and two hex digits for each. -}
 escapeAtom : String -> String
 escapeAtom name =
     name
@@ -93,11 +121,17 @@ escapeAtom name =
         |> String.replace "*" "%2A"
         |> String.replace "~" "%7E"
         |> String.replace "!" "%21"
+        |> String.replace "^" "%5E"
+        |> String.replace "," "%2C"
+        |> String.replace "@" "%40"
 
 
 unescapeAtom : String -> String
 unescapeAtom name =
     name
+        |> String.replace "%40" "@"
+        |> String.replace "%2C" ","
+        |> String.replace "%5E" "^"
         |> String.replace "%21" "!"
         |> String.replace "%7E" "~"
         |> String.replace "%2A" "*"
@@ -113,7 +147,7 @@ unescapeAtom name =
 
 isRemainder : String -> Bool
 isRemainder atom =
-    String.startsWith "r[" atom
+    classify atom == Remainder
 
 
 remainderParts : String -> Maybe { kind : String, divisor : Lin, dividend : Lin }
@@ -354,6 +388,8 @@ callKey prefix function encoded =
     prefix ++ "[" ++ escapeAtom function ++ "/" ++ String.join "/" encoded ++ "]"
 
 
+{-| A call's function, as `callKey` was given it, and its arguments as
+written. -}
 callParts : String -> Maybe { function : String, args : Array String }
 callParts atom =
     if String.startsWith "u[" atom || String.startsWith "b[" atom then
@@ -362,7 +398,7 @@ callParts atom =
                 Nothing
 
             parts ->
-                Array.first parts |> Maybe.map (\f -> { function = f, args = Array.dropFirst 1 parts })
+                Array.first parts |> Maybe.map (\f -> { function = unescapeAtom f, args = Array.dropFirst 1 parts })
 
     else
         Nothing
@@ -382,6 +418,7 @@ callOperands atom =
             Dict.empty
 
 
+{-| A call's argument that is an `Int`, `i` and its form. -}
 intArgument : String -> Maybe Lin
 intArgument arg =
     if String.startsWith "i" arg then
@@ -488,7 +525,7 @@ bigIntBitLemmas atoms constants =
         lemmas atom =
             when callParts atom is
                 Just parts ->
-                    when { function = unescapeAtom parts.function, args = Array.mapAndKeepJust intArgument parts.args, count = Array.length parts.args } is
+                    when { function = parts.function, args = Array.mapAndKeepJust intArgument parts.args, count = Array.length parts.args } is
                         { function = function, args = [ x, y ], count = 2 } ->
                             if String.startsWith "core:BigInt." function then
                                 about (String.dropFirst (String.count "core:BigInt.") function) x y (Lin.variable atom)
@@ -729,7 +766,7 @@ powLemmas atoms constants =
         powParts atom =
             when callParts atom is
                 Just { function, args } ->
-                    if isPow (unescapeAtom function) then
+                    if isPow function then
                         when Array.map intArgument args is
                             [ Just b, Just e ] ->
                                 if Lin.isConstant b && BigInt.compare b.const (BigInt.fromInt 2) /= LT && Basics.not (Lin.isConstant e) then
@@ -802,10 +839,330 @@ callBounds : String -> Maybe { lo : Int, hi : Int }
 callBounds function =
     -- `popCount` at each integer type is from 0 to its width (§WR15), and a
     -- `BigInt`'s `bitLength` and `popCount` are counts (§WR36)
-    if Array.any (\name -> String.endsWith (":BigInt." ++ name) (unescapeAtom function)) [ "bitLength", "popCount" ] then
+    if Array.any (\name -> String.endsWith (":BigInt." ++ name) function) [ "bitLength", "popCount" ] then
         Just { lo = 0, hi = 2147483647 }
 
     else
-        Array.findFirst (\w -> String.endsWith (":Bitwise.$i$Bits$" ++ w.name ++ "$popCount") (unescapeAtom function)) Width.all
+        Array.findFirst (\w -> String.endsWith (":Bitwise.$i$Bits$" ++ w.name ++ "$popCount") function) Width.all
             |> Maybe.andThen (\found -> Width.bits found.value)
             |> Maybe.map (\n -> { lo = 0, hi = n })
+
+
+{-| What an atom is of, read from its name (review-2026-11-21 §8.1). Every
+kind's name is made here, by the constructor beside its test, and an
+atom's type after `^` (`Width.typed`) is not part of its kind.
+
+  - `Remainder`: `r[` a remainder or quotient `]`, `remainderKey`.
+  - `IntCall`, `BoolCall`: `u[` or `b[` a pure call `]`, `callKey`.
+  - `IntMembership`: that an `Int` is one of a container's, a `Bool`'s call
+    of `member of` the container, `intMemberKey`.
+  - `Membership`: that another value is one of a container's, `member`
+    the value `of` the container, `memberKey`.
+  - `MembersOf`: what every `Int` membership of a container is filed
+    under, `membersOf`; never a value.
+  - `Product`: `p[` two atoms `*` `]`, `productKey`.
+  - `Sum`, `BoolValue`, `Branch`, `Value`: a fresh value, `s`, `b`, `c` or
+    `v` and its number (`sumKey`, `boolKey`, `branchKey`, `valueKey`); a
+    record's field, the record's key, `.` and the field, is a `Value`.
+  - `Tag`: a custom type's tag, `key.#tag`, `tagKey`.
+  - `Measure`: a `core` measure of a container, two words, `measureKey`.
+  - `UserMeasure`: a user `@measure` of values, `u:` and the parts
+    escaped, `userMeasureName`.
+  - `Element`: a placeholder for any one element, `an element` and a
+    number, `elementKey`.
+
+Each part of a name that is itself a name is escaped (`escapeAtom`), so
+no `^`, space, dot, bracket or separator inside reads as the outer name's.
+-}
+type Kind
+    = Remainder
+    | IntCall
+    | BoolCall
+    | IntMembership
+    | Membership
+    | MembersOf
+    | Product
+    | Sum
+    | BoolValue
+    | Branch
+    | Tag
+    | Measure
+    | UserMeasure
+    | Element
+    | Value
+
+
+classify : String -> Kind
+classify atom =
+    let
+        name =
+            Width.strip atom
+    in
+    if String.startsWith "r[" name then
+        Remainder
+
+    else if String.startsWith "u[" name then
+        IntCall
+
+    else if String.startsWith "b[" name then
+        if String.startsWith ("b[" ++ escapeAtom memberOfPrefix) name then
+            IntMembership
+
+        else
+            BoolCall
+
+    else if String.startsWith "p[" name then
+        Product
+
+    else if String.startsWith "members of " name then
+        MembersOf
+
+    else if String.startsWith "member " name then
+        Membership
+
+    else if String.startsWith "an element " name then
+        Element
+
+    else if String.startsWith "u:" name then
+        UserMeasure
+
+    else if String.endsWith ".#tag" name then
+        Tag
+
+    else if twoWords name then
+        Measure
+
+    else if numbered "s" name then
+        Sum
+
+    else if numbered "b" name then
+        BoolValue
+
+    else if numbered "c" name then
+        Branch
+
+    else
+        Value
+
+
+twoWords : String -> Bool
+twoWords name =
+    when String.split " " name is
+        [ measure, key ] ->
+            Basics.not (String.isEmpty measure) && Basics.not (String.isEmpty key)
+
+        _ ->
+            False
+
+
+numbered : String -> String -> Bool
+numbered prefix name =
+    String.startsWith prefix name
+        && (when String.toInt (String.dropFirst (String.count prefix) name) is
+                Just n ->
+                    n >= 0 && String.fromInt n == String.dropFirst (String.count prefix) name
+
+                Nothing ->
+                    False
+           )
+
+
+{-| A `Bool`'s atom: a fresh one, a call's or a membership's, shown as
+`True` or `False`. -}
+isBool : String -> Bool
+isBool atom =
+    when classify atom is
+        BoolValue ->
+            True
+
+        BoolCall ->
+            True
+
+        IntMembership ->
+            True
+
+        Membership ->
+            True
+
+        _ ->
+            False
+
+
+{-| A fresh `Int` of `width`, the `n`th value made. -}
+sumKey : Width.Width -> Int -> String
+sumKey width n =
+    Width.typed width ("s" ++ String.fromInt n)
+
+
+isSum : String -> Bool
+isSum atom =
+    classify atom == Sum
+
+
+{-| A fresh value, the `n`th made: an atom when it is an `Int`, and the
+key its fields and measures are named by when it is not. -}
+valueKey : Int -> String
+valueKey n =
+    "v" ++ String.fromInt n
+
+
+{-| A fresh `Bool`, the `n`th value made. -}
+boolKey : Int -> String
+boolKey n =
+    "b" ++ String.fromInt n
+
+
+{-| A branch's value where two `when` branches merge, the `n`th made. -}
+branchKey : Int -> String
+branchKey n =
+    "c" ++ String.fromInt n
+
+
+{-| The atom for the product of the atoms `x` and `y`, the same whichever is
+written first. Its name holds both, escaped, so that what a problem knows of
+it (its factors, `productFactors`) needs no state: a refinement's product
+(`term`) is made with none.
+-}
+productKey : String -> String -> String
+productKey x y =
+    let
+        sorted =
+            if x <= y then
+                { first = x, second = y }
+
+            else
+                { first = y, second = x }
+    in
+    "p[" ++ escapeAtom sorted.first ++ "*" ++ escapeAtom sorted.second ++ "]"
+
+
+isProduct : String -> Bool
+isProduct atom =
+    classify atom == Product
+
+
+productFactors : String -> Maybe { left : String, right : String }
+productFactors atom =
+    if isProduct atom && String.endsWith "]" atom then
+        when String.split "*" (atom |> String.dropFirst 2 |> String.dropLast 1) is
+            [ x, y ] ->
+                Just { left = unescapeAtom x, right = unescapeAtom y }
+
+            _ ->
+                Nothing
+
+    else
+        Nothing
+
+
+{-| The atom a custom type's tag is, `key.#tag`: never a field's name. -}
+tagKey : String -> String
+tagKey key =
+    key ++ ".#tag"
+
+
+{-| A tag's atom (`tagKey`). A fact over tags alone joins every problem
+(`gather`): what the alternatives on the way say of which constructor a
+value is, so that an alternative no value reaches is known to be one. -}
+isTag : String -> Bool
+isTag atom =
+    classify atom == Tag
+
+
+{-| A `core` measure's atom, `Array.length v3`: the measure and the key of
+its container. -}
+measureKey : String -> String -> String
+measureKey measure key =
+    measure ++ " " ++ key
+
+
+{-| Whether an atom is a `core` measure's, `measureKey`'s `Array.length v3`:
+two words, the second a plain key. Another atom holds no space (a user
+measure's escapes its arguments', `userMeasureName`) or more than one (a
+membership's, `member v4 of v3`), and a measure's is held at least 0, which
+another's need not be (review-2026-11-21 R10).
+-}
+isMeasure : String -> Bool
+isMeasure atom =
+    classify atom == Measure
+
+
+{-| A user `@measure`'s atom, before its own type, for the measure (by its
+qualified key) of an argument whose value is made of `keys`: each escaped,
+so that no space in an argument's atom (`Array.length v3`) makes it read as
+a `core` measure's and no `^Type` as of the argument's width.
+-}
+userMeasureName : String -> Array String -> String
+userMeasureName measure keys =
+    "u:" ++ escapeAtom measure ++ "@" ++ String.join "," (Array.map escapeAtom keys)
+
+
+{-| A placeholder for any one element, the `n`th value made, which every
+fact made with it has replaced before it is known or asked: its name has a
+space, so no program's value has it. -}
+elementKey : Int -> String
+elementKey n =
+    "an element " ++ String.fromInt n
+
+
+{-| The atom every `Int` membership of `container` is filed under: never a
+value, and left out of a problem's atoms. -}
+membersOf : String -> String
+membersOf container =
+    "members of " ++ container
+
+
+isMembersOf : String -> Bool
+isMembersOf atom =
+    classify atom == MembersOf
+
+
+memberOfPrefix : String
+memberOfPrefix =
+    "member of "
+
+
+{-| That the `Int` `l` is one of the container `key`'s, as a `Bool`'s atom:
+a call's, `member of key` of the value (§WR58), so that two equal values
+are both members or neither, as two calls of one function are (§WR7's
+`callLemmas`), and the cone follows it to the value's atoms. -}
+intMemberKey : String -> Lin -> String
+intMemberKey container l =
+    callKey "b" (memberOfPrefix ++ container) [ "i" ++ encodeLin l ]
+
+
+{-| That the value `id` names is one of the container `key`'s, as a
+`Bool`'s atom: its name has spaces, so no program's value has it. -}
+memberKey : String -> String -> String
+memberKey id container =
+    "member " ++ id ++ " of " ++ container
+
+
+{-| A membership's atom, as the value and the container (§WR47): an `Int`'s
+(`intMemberKey`) with its sum as the id, and another's (`memberKey`), whose
+container's key has no space while the value's sum may. -}
+memberParts : String -> Maybe { id : String, container : String }
+memberParts atom =
+    when classify atom is
+        IntMembership ->
+            when callParts atom is
+                Just { function, args = [ arg ] } ->
+                    intArgument arg |> Maybe.map (\l -> { id = Lin.toString l, container = String.dropFirst (String.count memberOfPrefix) function })
+
+                _ ->
+                    Nothing
+
+        Membership ->
+            when String.split " of " (String.dropFirst 7 atom) |> Array.popLast is
+                Just { last, initial } ->
+                    if Array.isEmpty initial then
+                        Nothing
+
+                    else
+                        Just { id = String.join " of " initial, container = last }
+
+                Nothing ->
+                    Nothing
+
+        _ ->
+            Nothing
