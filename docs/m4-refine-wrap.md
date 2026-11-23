@@ -5210,6 +5210,46 @@ checked first, and the error named the splinters.
 values, `0x55` undecided with the step budget's words. The refine gate holds
 103 cases.
 
+## WR73 · A memo of questions, measured on puritty and not built: the review's RP5 (2026-11-23)
+
+The review counted a quarter to a third of `corpus/refine/loops`'s
+questions as exact repeats, most from Houdini's rounds, and asked for a
+measurement on a puritty-sized build before a cache. On puritty's `app`
+build (47 modules, 76 s wall), `GENG_REFINE_QUERIES` recorded 26,692
+questions. Taken as their text before the model, 16,068 are distinct and
+10,624 (39.8%) are repeats, 9,829 of them inside the definition that asked
+them first.
+
+They are the cheap ones. `node --cpu-prof` puts the refinement worker at
+56.9 s, from 18.6 s into the build to its end, so it is the critical path:
+the main thread is idle and the ownership worker takes 15.6 s beside it.
+Of the 56.9 s, `Formula.validCounted` holds 11.5 s and `Blast.satisfiable`
+13.3 s. `bench/refine/replay`'s port of the solver timed each question:
+46.9 s in all, and 4.9 s (10.4%) on the repeats. The port has no
+bit-blaster, and its verdict differs from the recording on 48 questions.
+Of the 1,103 questions
+that name bits, 521 are repeats. The blaster's clauses are counted by
+definition and not by question, so its share is bounded by each
+definition's clauses times its share of repeats: about 26% of them, most
+from `Vt.Inflate.decodeLen`.
+
+| solver | time in the worker | repeats' share | at most saved |
+|---|---|---|---|
+| Omega (`validCounted`) | 11.5 s | 10.4% of the port's time | 1.2 s |
+| bit-blaster | 13.3 s | about 26% of clauses, by definition | 3.4 s |
+
+### Dnene70 · No memo of the checker's questions yet
+
+At most 4.6 s of a 76 s build, 6%, before the cost of keying each of
+26,692 questions by its formulas, and a key is as long as the question.
+That is not worth a cache's state threaded through the walk, by the rule
+that a small saving does not buy one. The design, if a larger build makes
+it worth it: a dictionary in `State` from a question's text (hypotheses
+and goal, after `F.normal`) to its verdict and tests. A blasted question
+would be keyed separately, as the blaster asks a different question. The
+register holds it (`open-items.md`, "A memo of the refinement checker's
+questions").
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

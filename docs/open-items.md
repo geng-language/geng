@@ -11407,6 +11407,13 @@ the way to build the first Geng-written compiler from source.
       question: a merged value's definition holding its branches'
       conditions by reference, an atom of their own, rather than written
       out. Until then such a program checks as smaller functions.
+- [ ] **A memo of the refinement checker's questions** (`m4-refine-wrap.md`
+      §WR73, Dnene70, review-2026-11-21 RP5): 39.8% of puritty's 26,692
+      questions are exact repeats, but they are the cheap ones: at most
+      4.6 s of a 76 s build, 1.2 s of the Omega test's 11.5 s and 3.4 s of
+      the bit-blaster's 13.3 s. Not built. The design is a dictionary in
+      `State` from a question's text to its verdict and tests, with a blasted
+      question keyed apart. Revisit when a build's repeats cost more.
 
 ### M7 — before the public release (D439)
 
