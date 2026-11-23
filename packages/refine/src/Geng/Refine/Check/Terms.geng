@@ -1211,7 +1211,14 @@ applyOperation env e op args values state =
                         fresh
 
         { op = ODivide, values = [ VInt a, VInt b ] } ->
-            if Lin.isConstant b && Basics.not (BigInt.isNegative b.const) && Basics.not (BigInt.isZero b.const) then
+            if Lin.isConstant a && Lin.isConstant b then
+                -- two constants: the quotient `Basics` computes at the
+                -- operands' type, truncating, 0 by 0, and wrapped as
+                -- `minValue // -1` is, as `divFloor`'s lemmas give its
+                -- (m4-refine-wrap.md §WR76)
+                { value = VInt (Lin.constant (constantQuotient (widthOf e.type_ |> Maybe.withDefault Width.int) a.const b.const)), state = state }
+
+            else if Lin.isConstant b && Basics.not (BigInt.isNegative b.const) && Basics.not (BigInt.isZero b.const) then
                 divide e.type_
                     a
                     b.const
@@ -1819,6 +1826,27 @@ remainderAt kind d n =
 
                 else
                     Lin.variable (remainderKey "t" d n)
+
+
+{-| `n // d` of two constants at `width`: truncating, 0 when `d` is 0, and
+past the type's range (only its minimum by -1) wrapped, as the program's
+is. -}
+constantQuotient : Width -> BigInt -> BigInt -> BigInt
+constantQuotient width n d =
+    let
+        q =
+            BigInt.quotBy d n |> Maybe.withDefault BigInt.zero
+    in
+    when width.fixed is
+        Just fixed ->
+            if BigInt.isNegative fixed.lo then
+                BigInt.toSigned fixed.bits q
+
+            else
+                BigInt.maskTo fixed.bits q
+
+        Nothing ->
+            q
 
 
 {-| `n // k` in a predicate, for a literal `k` other than 0: the truncating

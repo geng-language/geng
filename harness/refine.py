@@ -115,7 +115,7 @@ def report(case: Path) -> tuple[str | None, str]:
     shutil.copytree(case / "src", work / "src")
     (work / "geng.toml").write_text(MANIFEST.format(src="src"))
     proc = subprocess.run(
-        ["node", str(FORK / "app"), "make", "Main", "--output=out.js"],
+        ["node", str(FORK / "app"), "make", "Main", "--output=app"],
         cwd=work,
         env=env(work, (case / "checks-core").exists(), (case / "explain").exists()),
         capture_output=True,
@@ -531,6 +531,25 @@ def main() -> int:
                     )
         if (case / "checks-core").exists() and errors != "":
             differs.append("core has a goal not proved")
+        # a case with an `output.txt` has its program run, built as it is
+        # without the checker's verdict, and held to it: `fold-widths`'
+        # values as `harness/fold_widths.py` computes them (§WR76)
+        wanted = case / "output.txt"
+        if wanted.exists():
+            ran = subprocess.run(["node", "app"], cwd=WORK / case.name, env=env(WORK / case.name), capture_output=True, timeout=300)
+            got = ran.stdout.decode("utf-8", "replace")
+            if ran.returncode != 0 or got != wanted.read_text():
+                differs.append("output.txt differs")
+                if args.verbose:
+                    sys.stdout.writelines(
+                        difflib.unified_diff(
+                            wanted.read_text().splitlines(keepends=True),
+                            got.splitlines(keepends=True),
+                            fromfile=f"{case.name}/output.txt",
+                            tofile="now",
+                        )
+                    )
+                    sys.stdout.write(ran.stderr.decode("utf-8", "replace"))
         document = (WORK / case.name / "report.json").read_text()
         disagreements = json_disagrees(text, document)
         if disagreements:

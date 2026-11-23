@@ -341,6 +341,17 @@ whose fields render to that line. A case with a `report.json`
 (`ring-buffer`) is held to it byte for byte as well; `--show-json CASE`
 prints it.
 
+A case with an `output.txt` has its program, built as the gate builds it
+(refusals let through), run and its output held to that file.
+`fold-widths` is one: `harness/fold_widths.py` writes it, a function for
+each of `+`, `-`, `*`, `//`, `divFloor`, `remainderBy`, `modBy` and
+`negate` on constants at each of the eight fixed-width types, each
+promising the value it gives there, and `output.txt` the values Python
+computes, so the compiled functions and the script agree. Its
+`--check` holds the report to the rule review-2026-11-21 R9 broke: a value
+within its type is proved, and one past it is refused, but a division,
+which `Basics` defines to wrap (`m4-refine-wrap.md` §WR76).
+
 The cases in `corpus/refine/semver/` are two versions of a package's module
 (§RF29, D855). Each old one is committed and tagged `v1.0.0`, and git is told
 to fetch the package's URL from a bare clone of it; `geng package diff 1.0.0`

@@ -5331,6 +5331,36 @@ names have changed, so a question's atoms sort differently; on puritty,
 the report is the same line for line (4,515 lines), and the refine,
 oracle and own gates pass.
 
+## WR76 · Constant arithmetic at every width, held to the compiled program: the review's §8.4 (2026-11-23)
+
+The review asked for a differential test of the checker's folding of
+constants at every width against the compiled functions, as R9 found
+`200 + 100 : UInt8` folded to 300. `harness/fold_widths.py` writes
+`corpus/refine/fold-widths`: 984 functions, one for each of `+`, `-`,
+`*`, `//`, `divFloor`, `remainderBy`, `modBy` and `negate` on constants
+at each of the eight fixed-width types, the type's ends, -1, 0 and 1 as
+operands, each promising the value the operation gives at its type,
+wrapped. `main` writes every value. `harness/refine.py` now runs a case
+with an `output.txt` and holds its output to it, and the script writes
+that file from Python's arithmetic, so the compiled functions and the
+script agree on all 984 (on node, which the refine gate builds for).
+
+`--check` holds the report to the rule R9 broke: where the exact value is
+within the type the promise is proved and nothing in the function is
+refused, and where it is not the arithmetic is refused. A division past
+its type, the minimum by -1, is the exception: `Basics` defines it to
+wrap, it owes nothing, and its promise is proved.
+
+The first run found 72 functions breaking it, all `//` on two constants:
+the checker folded a quotient by a positive constant only when the
+dividend was a value (`divide`), and left any other quotient unknown,
+true but unproved. `divFloor`, `remainderBy` and `modBy` were folded by
+their lemmas, at their type (`divFloor -1 -128 : Int8` is -128, and a
+promise of 5 for it is refuted). `//` of two constants is now folded as
+`Basics` computes it at the type (`constantQuotient`): truncating, 0 by 0,
+and wrapped. All 984 keep the rule: 864 within their type, 120 past it.
+The quotient of a value by a negative constant is still unknown.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
