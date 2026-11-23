@@ -1493,6 +1493,25 @@ compiles in 0.54 s at clang `-O0`. No case the native corpus builds calls
 construction until step 6 runs one. *`accept/debug-log-barrier` runs one since
 D640 (`m3-sweep.md` §SW24).*
 
+*Amended 2026-11-23 (review-2026-11-21 N2): the premise, that nothing a
+primitive does but a log can be seen, stopped holding with D976, after which
+a builder's push writes in place. `{ count = Builder.length s.lines, lines =
+if x > 0 then Builder.pushLast x s.lines else s.lines }` printed 3 3 under
+clang where node prints 2 3, since the `if` printed as statements before the
+record and the read was left in the record's call; gcc, evaluating arguments
+right to left, moved a push beside the read too. Now `Size.ordered` is one
+table: a primitive that is seen (`debug_log`, a `source_`), frees
+(`tr_drop`, `bo_drop`), ends the program (`tr_new_or_crash`) or writes in
+place (a transient's or a bytes builder's writes, `bo_`'s, the `_u` appends),
+and a name the primitive table does not hold, is written into a temporary of
+its own; and `Size.shallow`, where a later child runs anything before its
+node (a call, an ordered primitive, a statement, a `Dict` edit), binds every
+child before it that is not a leaf ahead of it, as it already did for depth
+(D783). A primitive that only reads, `tr_get`, is left where it is: a write
+runs first only where it is written first. `accept/builder-read-beside-write`
+holds the three shapes on clang and gcc. The C it adds was not counted; the
+`scaling` gate's 1583 counts judged pass with it.*
+
 ## NA23 · Step 5, second group: strings, bytes, arrays and transients
 
 Built 2026-09-27. `StrOp`, `BytesOp`, `ArrOp` and `TransientOp` land together,

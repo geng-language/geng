@@ -14,6 +14,7 @@ import Dict exposing (Dict)
 import Geng.C.Low exposing (Arm, Crash(..), Expr(..), Fun, Group, Path, Shape(..), Where)
 import Geng.C.Low.Names exposing (pathRoot, spellPath, step)
 import Geng.C.Low.Reading exposing (children, shapeOfExpr)
+import Geng.Core.Prim as Prim
 import Set exposing (Set)
 
 
@@ -644,21 +645,30 @@ as a `let` is, and the node reads the temporary; so a chain of any depth
 prints as `let`s each 64 levels deep. Every child before it that could print
 anything before itself is bound too, in order, since a child's calls run
 before its parent's and a log or a crash in two siblings would otherwise be
-seen in another order (D506). A temporary is named by the child's path from
+seen in another order (D506).
+
+The same binding keeps the order where a later child runs something before
+the node, a call D506 writes into a temporary, an `ordered` primitive or a
+statement (`runs`): every child before it that is not a leaf is bound first,
+since what the node prints reads it only after the later child has run. A
+builder read and a push onto the same builder in one call's arguments read
+the builder after the push when it was not (review-2026-11-21 N2): the push
+writes in place since D976, which D506's premise, that nothing in an
+argument but a log or a crash could be seen, predates. A temporary is named by the child's path from
 the function's root, as every other name `Low` gives is, and spelled
 `geng_d_`, which no other name starts with.
 
 The walk is bottom-up and once over the tree, so it is linear in it at any
 depth.
 -}
-shallow : Path -> Expr -> { expr : Expr, depth : Int }
+shallow : Path -> Expr -> { expr : Expr, depth : Int, runs : Bool }
 shallow path expr =
     let
         sub i e =
             (shallow (step i path) e).expr
 
         statement e =
-            { expr = e, depth = 1 }
+            { expr = e, depth = 1, runs = True }
 
         -- `own` is whether D506 writes the child into a temporary, which
         -- `Print.value` does for every call in an argument list.
@@ -678,6 +688,7 @@ shallow path expr =
 
                                 else
                                     r.depth
+                            , runs = r.runs || (k.own && ownTemp r.expr)
                             , path = step i path
                             }
                         )
@@ -685,24 +696,35 @@ shallow path expr =
 
                 deepest =
                     Array.foldl (\d acc -> max d.depth acc) 0 done
+
+                runs =
+                    Array.any .runs done
+
+                -- the last child that is too deep, or that runs something
+                -- before the node, which every child before it is bound ahead
+                -- of; -1 when there is none
+                last =
+                    Array.indexedMap (\i d -> { i = i, deep = d.depth >= depthLimit || d.runs }) done
+                        |> Array.foldl
+                            (\d acc ->
+                                if d.deep then
+                                    d.i
+
+                                else
+                                    acc
+                            )
+                            -1
+
+                -- a child before `last` that prints anything when it is read
+                early =
+                    Array.indexedMap (\i d -> i < last && not (isLeaf d.expr)) done
+                        |> Array.any identity
             in
-            if deepest < depthLimit then
-                { expr = rebuild (Array.map .expr done), depth = deepest + 1 }
+            if deepest < depthLimit && not early then
+                { expr = rebuild (Array.map .expr done), depth = deepest + 1, runs = runs }
 
             else
                 let
-                    last =
-                        Array.indexedMap (\i d -> { i = i, deep = d.depth >= depthLimit }) done
-                            |> Array.foldl
-                                (\d acc ->
-                                    if d.deep then
-                                        d.i
-
-                                    else
-                                        acc
-                                )
-                                0
-
                     bound =
                         Array.indexedMap
                             (\i d ->
@@ -735,10 +757,16 @@ shallow path expr =
                         (rebuild (Array.map read bound))
                         bound
                 , depth = 1
+                , runs = True
                 }
 
         own es =
             Array.map (\e -> { expr = e, own = True }) es
+
+        -- a node that writes in place runs where it is written: the node
+        -- holding it binds it ahead of the children after it
+        writing inPlace r =
+            { r | runs = r.runs || inPlace }
 
         one e =
             [ { expr = e, own = False } ]
@@ -757,7 +785,7 @@ shallow path expr =
                 r =
                     shallow path a.body
             in
-            { expr = XAt { a | body = r.expr }, depth = r.depth }
+            { expr = XAt { a | body = r.expr }, depth = r.depth, runs = r.runs }
 
         XCallTop c ->
             node (own c.args) (\args -> XCallTop { c | args = args })
@@ -773,9 +801,13 @@ shallow path expr =
 
         XPrim p ->
             node (own p.args) (\args -> XPrim { p | args = args })
+                |> writing (ordered p.name)
 
         XDict d ->
+            -- `edit` and `edit_value` write the node in place when the loop
+            -- owns it (D582)
             node (own d.args) (\args -> XDict { d | args = args })
+                |> writing (String.startsWith "edit" d.op)
 
         XApply ap ->
             node (Array.pushFirst { expr = ap.fn, own = False } (own ap.args))
@@ -878,8 +910,17 @@ shallow path expr =
                 Because _ ->
                     statement expr
 
+        XCaf _ ->
+            -- a call with no arguments, which D506 writes into a temporary
+            -- of its own where it is an argument (`ownTemp`)
+            { expr = expr, depth = 1, runs = False }
+
         _ ->
-            statement expr
+            if isLeaf expr then
+                { expr = expr, depth = 1, runs = False }
+
+            else
+                statement expr
 
 
 {-| `Print.callId`: a node D506 writes into a temporary of its own when it is
@@ -913,13 +954,95 @@ ownTemp expr =
 
 
 {-| A primitive that does something besides answer, and so runs where it is
-written and once: `debug_log`, whose line is seen, D1026's `tr_drop`,
-which frees a buffer that nothing may read after it (`m4-free.md`), and
-D1031's `bo_drop`, which frees an owned value's bytes (`m4-owned-pages.md`).
+written and once (D506), `Print` writing it into a temporary of its own and
+`shallow` binding every sibling before it ahead of it.
+
+It is one that is seen, `debug_log` and a `source_`; one that frees,
+D1026's `tr_drop` (`m4-free.md`) and D1031's `bo_drop`
+(`m4-owned-pages.md`); one that ends the program, `tr_new_or_crash`; and,
+since D976, one that writes a builder, a transient or an owned value in
+place, whose old contents a sibling read before it must not see (review
+2026-11-21 N2). A name the primitive table does not hold is ordered too,
+so that a primitive added later is in order until it is placed here.
+
+The primitives that only read such a value, `tr_get` or `bt_length`, are
+not: a write runs first only where it is written first, and `shallow` binds a
+read written before it.
 -}
 ordered : String -> Bool
 ordered name =
-    String.startsWith "debug_log" name || String.startsWith "tr_drop" name || String.startsWith "bo_drop" name
+    when baseOf name is
+        Just base ->
+            Set.member base writes
+
+        Nothing ->
+            True
+
+
+{-| The primitives `ordered` answers yes for, by their names in the table. -}
+writes : Set String
+writes =
+    Set.fromArray
+        [ "debug_log"
+        , "source_new"
+        , "source_next"
+        , "source_close"
+        , "source_emit"
+        , "source_deliver"
+        , "tr_push"
+        , "tr_set"
+        , "tr_fill"
+        , "tr_set_array"
+        , "tr_copy_within"
+        , "tr_generate"
+        , "tr_rotate"
+        , "tr_append_slice"
+        , "tr_push_utf8"
+        , "tr_append_narrowed"
+        , "tr_drop"
+        , "tr_new_or_crash"
+        , "bt_set_u8"
+        , "bt_set_bytes"
+        , "bo_from_builder"
+        , "bo_append_to"
+        , "bo_take_first"
+        , "bo_drop"
+        , "str_append_u"
+        , "str_append_uu"
+        , "arr_append_u"
+        , "arr_append_uu"
+        ]
+
+
+{-| A primitive's name in the table, from its name in `Low`, which the
+lowering spells with its shapes after it: `tr_push_p` is `tr_push`. -}
+baseOf : String -> Maybe String
+baseOf name =
+    let
+        parts =
+            String.split "_" name
+
+        try k =
+            if k <= 0 then
+                Nothing
+
+            else
+                let
+                    candidate =
+                        String.join "_" (Array.takeFirst k parts)
+                in
+                if Set.member candidate primNames then
+                    Just candidate
+
+                else
+                    try (k - 1)
+    in
+    try (Array.length parts)
+
+
+primNames : Set String
+primNames =
+    Set.fromArray Prim.names
 
 
 {-| A node that prints nothing before itself and does nothing when it is

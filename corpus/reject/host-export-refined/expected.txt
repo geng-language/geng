@@ -1,0 +1,21 @@
+-- EXPORT DOES NOT CROSS -------------------------------------------------------
+
+This application's runtime is host, so it is a library, and every value the
+module it is built from exposes is exported for C, Go or Python to call by its
+name. These have types that cannot cross:
+
+    Main.pick: the refined argument i, 0 <= i && i < 3
+    Main.pickNat: the refined argument n, 0 <= n
+    Main.spanLength: the refined record Span
+    Main.withCallback: a callback's refined answer r, r > 0
+
+An export is one C function, so its type is one type, with no type variable and
+no constraint: expose a wrapper at one type instead, such as `sumInts : Array
+Int -> Int` for `sumAll : Num a => Array a -> a`. And a library runs no
+scheduler, so no Task, Source or Process.Id crosses: the host acts, and Geng
+computes (m3-embed.md D619, D620). Nor is anything the host gives refined, since
+nothing checks its value against the predicate: take the plain type, test it,
+and answer a Maybe or a Result.
+
+
+Success!

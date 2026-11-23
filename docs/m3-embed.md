@@ -634,6 +634,16 @@ constructor holds a `Task` passes, because what it holds is reached only
 through the accessors step 3's generator writes, and that generator decides
 what each one may hand out.
 
+- **a refinement on anything the host gives** (Dnene69, 2026-11-23): an
+  argument's predicate, a callback's answer's, or a record whose alias is
+  refined (TO17), anywhere the host supplies it. Nothing checks a host's
+  value against a predicate, so `pick : (i : Int where 0 <= i && i < 3) ->
+  Int` read past its table at `-1` and ended the host at `2000000000`
+  (review-2026-11-21 N3). A record crosses as a handle an export made, but
+  one answering the same record unrefined is a handle of the same type. A
+  refined answer crosses, since it is Geng's to keep and the refinement
+  checker holds it to it.
+
 The report is `EXPORT DOES NOT CROSS`:
 
 ```
@@ -643,8 +653,21 @@ The report is `EXPORT DOES NOT CROSS`:
     Main.sumAll: the type variable a, constrained by Num
 ```
 
+### Dnene69 · A host's value is never refined
+
+The review offered two fixes: refuse a refinement where the host gives a
+value, or have each export's C evaluate the predicate and answer a status.
+Refusing is D869's answer for the boundary the other way, an extern's
+signature, and it leaves nothing on the C side to get wrong; an author who
+wants the check writes it, taking the plain type and answering a `Maybe` or
+a `Result`, which the report suggests. Evaluating predicates in C stays open
+if a library needs it.
+
 ### What holds it
 
+- `reject/host-export-refined`: an argument, `Nat`, a callback's answer and
+  a refined record alias refused, a refined answer and the tested wrapper
+  crossing.
 - `reject/host-export-does-not-cross`, `reject/host-main` and
   `reject/host-nothing-to-export`, recorded on `geng-hs`. Every fork target
   refuses them, and stock skips them on `toolchain-core`. `harness/run.py`'s

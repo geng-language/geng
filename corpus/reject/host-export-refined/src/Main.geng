@@ -1,0 +1,60 @@
+module Main exposing (doubled, pick, pickChecked, pickNat, spanLength, withCallback)
+
+{-| An export is called from C, Go or Python with whatever the host passes,
+and nothing checks that value against a predicate. `pick` took `-1` and read
+past its table, and `2000000000` ended the host (review-2026-11-21 N3), so a
+refined argument is refused, `Nat` among them, and so is a callback's refined
+answer, which the host's function gives, and a refined record alias. `doubled`'s refined answer is Geng's
+to keep and the refinement checker holds it to it, so it crosses, as does
+`pickChecked`, which tests a plain `Int` and answers a `Maybe`.
+-}
+
+
+table : Array Int
+table =
+    [ 10, 20, 30 ]
+
+
+pick : (i : Int where 0 <= i && i < 3) -> Int
+pick i =
+    Array.getProven i table
+
+
+pickNat : Nat -> Int
+pickNat n =
+    n + 1
+
+
+pickChecked : Int -> Maybe Int
+pickChecked i =
+    if 0 <= i && i < 3 then
+        Just (Array.getProven i table)
+
+    else
+        Nothing
+
+
+doubled : Int -> (r : Int where r >= 0)
+doubled n =
+    if n < 0 then
+        0
+
+    else
+        n
+
+
+withCallback : (Int -> (r : Int where r > 0)) -> Int
+withCallback f =
+    f 1
+
+
+type alias Span =
+    { start : Int where 0 <= start, end : Int where start <= end }
+
+
+{-| A record the host hands back is a handle an export made, and one
+answering `{ start : Int, end : Int }` unrefined is a handle of the same
+type, so a refined record alias is refused where the host gives it. -}
+spanLength : Span -> Int
+spanLength s =
+    s.end - s.start

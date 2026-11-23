@@ -1,0 +1,190 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.State = { count : Basics.Int, lines : Array.Transient.Transient Basics.Int }
+
+-- files
+  0 Case
+
+-- typed
+  inIf
+  beside
+  pair
+  asArguments
+  start
+  run
+  results
+
+signature inIf at 24:1 : (Basics.Int, { count : Basics.Int, lines : Array.Transient.Transient Basics.Int } as Case.State -> { count : Basics.Int, lines : Array.Transient.Transient Basics.Int } as Case.State)
+  arg 1 taken s : { count : Basics.Int, lines : Array.Transient.Transient Basics.Int } as Case.State
+
+signature beside at 37:1 : (Basics.Int, { count : Basics.Int, lines : Array.Transient.Transient Basics.Int } as Case.State -> { count : Basics.Int, lines : Array.Transient.Transient Basics.Int } as Case.State)
+  arg 1 taken s : { count : Basics.Int, lines : Array.Transient.Transient Basics.Int } as Case.State
+
+signature asArguments at 49:1 : (Basics.Int, Array.Transient.Transient Basics.Int -> String.String)
+  arg 1 taken b : Array.Transient.Transient Basics.Int
+
+
+beside : (Basics.Int, { count : Basics.Int, lines : Array.Transient.Transient Basics.Int } as Case.State -> { count : Basics.Int, lines : Array.Transient.Transient Basics.Int } as Case.State)
+beside =
+  \x, s ->
+    record
+      .count =
+        app
+          Array.Builder.length
+          access .lines
+            s
+      .lines =
+        app
+          Array.Builder.pushLast
+          x
+          access .lines
+            s
+
+inIf : (Basics.Int, { count : Basics.Int, lines : Array.Transient.Transient Basics.Int } as Case.State -> { count : Basics.Int, lines : Array.Transient.Transient Basics.Int } as Case.State)
+inIf =
+  \x, s ->
+    record
+      .count =
+        app
+          Array.Builder.length
+          access .lines
+            s
+      .lines =
+        case
+          app
+            witapp
+              Basics.gt
+              Basics.$i$Ord$Int
+            x
+            0i32
+        of
+          Basics.True#0 ->
+            app
+              Array.Builder.pushLast
+              x
+              access .lines
+                s
+          Basics.False#1 ->
+            access .lines
+              s
+
+
+pair : (Basics.Int, Array.Array Basics.Int -> String.String)
+pair =
+  \n, a ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        n
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.fromInt
+          app
+            Array.length
+            a
+
+asArguments : (Basics.Int, Array.Transient.Transient Basics.Int -> String.String)
+asArguments =
+  \x, b ->
+    app
+      Case.pair
+      app
+        Array.Builder.length
+        b
+      app
+        Array.Builder.toArray
+        app
+          Array.Builder.pushLast
+          x
+          b
+
+start : (Basics.Int -> { count : Basics.Int, lines : Array.Transient.Transient Basics.Int } as Case.State)
+start =
+  \n ->
+    record
+      .count =
+        0i32
+      .lines =
+        app
+          Array.foldl
+          Array.Builder.pushLast
+          app
+            Array.Builder.empty
+            4i32
+          app
+            Array.range
+            1i32
+            n
+
+run : ((Basics.Int, { count : Basics.Int, lines : Array.Transient.Transient Basics.Int } as Case.State -> { count : Basics.Int, lines : Array.Transient.Transient Basics.Int } as Case.State) -> String.String)
+run =
+  \step ->
+    let
+      s =
+        app
+          Array.foldl
+          step
+          app
+            Case.start
+            1i32
+          array
+            5i32
+            6i32
+    in
+      app
+        String.$i$Appendable$String$append
+        app
+          String.fromInt
+          access .count
+            s
+        app
+          String.$i$Appendable$String$append
+          " "
+          app
+            String.fromInt
+            app
+              Array.Builder.length
+              access .lines
+                s
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "the push under an if"
+      .value =
+        app
+          Case.run
+          Case.inIf
+    record
+      .name =
+        "the push beside the read"
+      .value =
+        app
+          Case.run
+          Case.beside
+    record
+      .name =
+        "the push in a later argument"
+      .value =
+        app
+          Case.asArguments
+          9i32
+          app
+            Array.foldl
+            Array.Builder.pushLast
+            app
+              Array.Builder.empty
+              4i32
+            array
+              1i32
+              2i32
+

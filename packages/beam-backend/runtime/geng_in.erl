@@ -35,7 +35,7 @@
          unit/2, never/2, array/3, tuple/2, fn/4, fn_out/4, crash/3]).
 -export([dict_out/3, set_out/2]).
 -export([dict_in/5, set_in/4, cmp_plain/2, cmp_float/2, cmp_array/3, no_value/1]).
--export([dict_kept/5, set_kept/4, fun_kept/2, task_kept/2, touches/2]).
+-export([dict_kept/5, set_kept/4, fun_kept/2, task_kept/2, string_kept/2, touches/2]).
 
 -define(SIGN32, 16#80000000).
 -define(SIGN64, 16#8000000000000000).
@@ -269,6 +269,18 @@ entries(W, {rBNode_gren_builtin, _, K, L, R, Val}, Whole, Acc) ->
     entries(W, L, Whole, [{K, Val} | entries(W, R, Whole, Acc)]);
 entries(W, _, Whole, _) ->
     crash(W, Whole, <<"Dict, which is Geng's tree">>).
+
+%% A `String` of the build before, as Geng holds it: one binary, or, from
+%% `geng_limits:str_parts_from()` bytes on, two parts, `{gs, Rev, Back}`
+%% (D608), which `string/2` refuses since no value from Erlang is one. A
+%% server whose state held a long string built by prepending lost the state
+%% at every upgrade (review-2026-11-21 E3). The two parts are made one binary
+%% and checked as one from Erlang is, which a `String` of either form may be.
+-spec string_kept(binary(), term()) -> binary().
+string_kept(W, {gs, Rev, Back} = V) when erlang:is_binary(Rev), erlang:is_binary(Back) ->
+    string(W, geng_prim:str_flat(V));
+string_kept(W, V) ->
+    string(W, V).
 
 %% A function or a task of the build before is kept only when none of its
 %% code is code the upgrade reloads, which `geng_upgrade` puts in the process

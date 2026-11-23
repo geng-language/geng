@@ -1,0 +1,72 @@
+module Case exposing (results)
+
+{-| A builder read beside a write of the same builder, in one record's
+fields or one call's arguments (review-2026-11-21 N2). The read is written
+first and sees the builder before the push. Natively the push writes in
+place, so a C backend that ran the push first, or let the compiler pick the
+order of two arguments, answered the count after it: `inIf` printed 3 3
+under clang where node prints 2 3, and gcc, which evaluates arguments right
+to left, moved `beside` and `asArguments` too.
+
+-}
+
+import Array.Builder as Builder exposing (Builder)
+
+
+type alias State =
+    { count : Int
+    , lines : Builder Int
+    }
+
+
+{-| The write under an `if`, which prints as statements before the record. -}
+inIf : Int -> (taken s : State) -> State
+inIf x s =
+    { count = Builder.length s.lines
+    , lines =
+        if x > 0 then
+            Builder.pushLast x s.lines
+
+        else
+            s.lines
+    }
+
+
+{-| The write a plain argument beside the read. -}
+beside : Int -> (taken s : State) -> State
+beside x s =
+    { count = Builder.length s.lines
+    , lines = Builder.pushLast x s.lines
+    }
+
+
+pair : Int -> Array Int -> String
+pair n a =
+    String.fromInt n ++ " " ++ String.fromInt (Array.length a)
+
+
+asArguments : Int -> (taken b : Builder Int) -> String
+asArguments x b =
+    pair (Builder.length b) (Builder.toArray (Builder.pushLast x b))
+
+
+start : Int -> State
+start n =
+    { count = 0, lines = Array.foldl Builder.pushLast (Builder.empty 4) (Array.range 1 n) }
+
+
+run : (Int -> State -> State) -> String
+run step =
+    let
+        s =
+            Array.foldl step (start 1) [ 5, 6 ]
+    in
+    String.fromInt s.count ++ " " ++ String.fromInt (Builder.length s.lines)
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "the push under an if", value = run inIf }
+    , { name = "the push beside the read", value = run beside }
+    , { name = "the push in a later argument", value = asArguments 9 (Array.foldl Builder.pushLast (Builder.empty 4) [ 1, 2 ]) }
+    ]

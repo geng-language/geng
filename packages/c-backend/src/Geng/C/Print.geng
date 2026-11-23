@@ -2553,8 +2553,9 @@ value ctx ind expr =
         -- first, so a call's arguments run left to right, as they do on
         -- JavaScript and the BEAM, and a log or a crash in two of them is
         -- seen in the same order. A primitive is a value here and not a call,
-        -- but for `debug_log`, `tr_drop` and `bo_drop` (`Size.ordered`): nothing else one
-        -- does can be seen.
+        -- but for one that is seen, frees or writes in place (`Size.ordered`).
+        -- An argument before one of these that prints anything when it is read
+        -- `Size.shallow` has already bound ahead of it (review N2).
         all items =
             let
                 vs =

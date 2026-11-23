@@ -2824,6 +2824,13 @@ not refused by the compiler: the class has to hold at every type, since
 3. **The backend** (`Geng.Beam.Inbound`): the check generated in a second
    mode, `'$mig$N'`, whose `Dict` and `Set` are trees and whose function and
    `Task` fail; `geng_in` gets the tree readers.
+   *Amended 2026-11-23 (review-2026-11-21 E3): its `String` is
+   `geng_in:string_kept`, which takes D608's two parts too, made one binary
+   and checked as one from Erlang is. `geng_in:string` refused them, so a
+   server whose state held a string of 64 bytes or more built by prepending
+   was restarted, its state dropped, at every upgrade. Held by
+   `geng_prim_rules`' row for it at every split of the two-part text; no
+   release was built to see the upgrade itself.*
 4. **The `beam` package**: `Server.spec` and `StateMachine.spec` take the
    constraint and carry the check in the spec; `withMigration` on both.
    `geng_server` and `geng_statem`'s `code_change` do §TT28.1; a module-based

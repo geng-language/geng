@@ -757,6 +757,8 @@ str_parts_rows() ->
     row("two parts: str_slice answers one binary", true,
         fun() -> erlang:is_binary(geng_prim:str_slice(parts_at(?PARTS_TEXT, 20), 3, 50)) end),
     row("two parts: the text is past T", true, fun() -> byte_size(?PARTS_TEXT) >= 64 end),
+    row("two parts: an upgrade keeps a String in either form as the one binary", ok,
+        fun() -> parts_check({whole, fun(S) -> geng_in:string_kept(<<"state">>, S) end}) end),
     row("two parts: str_next, str_prev and str_char_at at every boundary", ok,
         fun() ->
             parts_check({offsets, fun(S, At) ->

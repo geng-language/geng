@@ -200,7 +200,13 @@ plain types type_ state =
         Core.TCon c ->
             when scalar c.name is
                 Just fn ->
-                    Ok { norm = Call fn, state = state }
+                    if state.migrating && fn == "geng_in:string" then
+                        -- a `String` Geng holds may be in two parts (D608),
+                        -- which no value from Erlang is (review E3)
+                        Ok { norm = Call "geng_in:string_kept", state = state }
+
+                    else
+                        Ok { norm = Call fn, state = state }
 
                 Nothing ->
                     if state.migrating && isTask c.name then
