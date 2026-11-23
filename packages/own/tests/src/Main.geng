@@ -1,0 +1,17 @@
+module Main exposing (main)
+
+{-| The ownership checker's own tests (review-2026-11-21 O3): what the
+corpus cannot hold, since no program reaches every primitive. -}
+
+import Expect
+import Geng.Own.Check as Check
+import Task exposing (Task)
+import Test
+import Test.Runner.Node exposing (run)
+
+
+main : Task Never {}
+main =
+    run <|
+        Test.describe "own"
+            [ Test.test "every primitive of Geng.Core.Prim has a row, and every row is a primitive's" <| \_ -> Check.primitivesUndecided |> Expect.equal { noRow = [], notPrimitive = [] } ]

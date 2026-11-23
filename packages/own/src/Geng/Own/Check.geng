@@ -2,6 +2,7 @@ module Geng.Own.Check exposing
     ( check
     , checkAll
     , checkModule
+    , primitivesUndecided
     )
 
 {-| The ownership checker (geng-lang `m4-own.md` §OW16.6, D938): §OW4.1's rule
@@ -96,15 +97,16 @@ from and held to until §OW31 retired it:
     its interface, which `geng docs` and `geng package diff` carry (§OW33,
     D970–D974), its tokens as `interfaceFacts` writes them.
 
-@docs check, checkModule, checkAll
+@docs check, checkModule, checkAll, primitivesUndecided
 
 -}
 
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Node(..), Pattern(..), Type(..))
+import Geng.Core.Prim as Prim
 import Geng.Own.Check.Module exposing (declarationsOf, dedupe, escapeSummaries, heldToMarks, inOrder, interfaceFacts, isFunType, markKinds, markLines, moduleHomes, showParam, spanIn, toFixedPoint, whereIn, withFragment)
 import Geng.Own.Check.Types exposing (Defined, Entry(..), Env, Facts, State, andOut, emptyFacts, noOut, qkey, withDeclarations)
-import Geng.Own.Check.Uses exposing (ftv, nub, params)
+import Geng.Own.Check.Uses exposing (ftv, nub, params, primRowsAgainst)
 import Geng.Own.Check.Walk exposing (definition)
 import Geng.Own.Record exposing (Fragment, Param(..), Record, globalsInto, moduleKey)
 import Set exposing (Set)
@@ -600,3 +602,11 @@ checkAll records modules =
             )
             { facts = given, lines = [], records = [] }
         |> (\done -> { lines = done.lines, records = done.records })
+
+
+{-| The primitives of `Geng.Core.Prim` the checker has no row for, and the
+rows it has for no primitive: both empty, which `packages/own/tests` holds
+(review-2026-11-21 O3). -}
+primitivesUndecided : { noRow : Array String, notPrimitive : Array String }
+primitivesUndecided =
+    primRowsAgainst Prim.names

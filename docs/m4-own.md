@@ -3897,3 +3897,25 @@ The row needed two things the gate did not have (`harness/README.md`,
 
 Found on the way, not followed: one line of nested `let`s 1,024 deep stops
 `geng fmt` on node (exit 1) and takes the native formatter 2.4 s.
+
+
+## OW43 · Every primitive's row written out, and held to the table (2026-11-23)
+
+The review's O3 found the checker's primitives decided by default, every
+argument borrowed, and §OW39 inverted it: an unknown primitive consumes
+every argument. What was left was the test against `Geng.Core.Prim` the
+review asked for, so that a new primitive is decided and not defaulted,
+and one thing more: the borrowing primitives were still decided by their
+names' prefixes (`str_`, `i32_`, `big_` and the rest), so a new `str_`
+primitive that keeps what it is handed would have been taken to borrow it.
+
+`Check/Uses.geng`'s `primRows` now names each of the 240 primitives with
+its row: every argument borrowed (181), every argument consumed (43), the
+first consumed and the rest borrowed (2), or each argument its own mode
+(14). It was written from what the prefixes decided, so no primitive's
+modes changed. `primModes` reads it, and a primitive it does not name
+consumes every argument, as before. `Geng.Own.Check.primitivesUndecided`
+is the table against `Geng.Core.Prim.names` both ways, and
+`packages/own/tests`, a new suite in `harness/suites.py`, holds it empty:
+removing `debug_log`'s row fails it, naming the primitive.
+

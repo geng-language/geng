@@ -42,6 +42,7 @@ module Geng.Own.Check.Uses exposing
     , placeOf
     , primModes
     , primName
+    , primRowsAgainst
     , resolve
     , scoped
     , unforall
@@ -1773,116 +1774,340 @@ isWriter g =
         && Array.member g.name [ "pushLast", "append", "set", "setMany", "fill", "copyWithin", "update", "swap", "moveWithin", "rotate", "appendSlice" ]
 
 
-{-| A primitive's arguments' modes: the transients' writes consume their first
-argument and their reads borrow it; an array's set, slice and append store or
-share what they are given; `Bytes.Owned`'s are made from a builder they take,
-copy a range onto one they take, and shorten one they take, and read the rest
-(D1031); arithmetic, strings and `debug_log` borrow ('readOnlyPrim'); and
-everything else consumes. A list shorter than the
-arguments leaves the rest unwalked, as the census's `zip` did.
+{-| A primitive's arguments' modes, by its row in `primRows`. A list
+shorter than the arguments leaves the rest unwalked, as the census's `zip`
+did. A primitive with no row consumes every argument: an unknown one is taken
+to keep what it is handed (review-2026-11-21 O3, where `Task.succeed b`
+beside another use of `b` was accepted).
 -}
 primModes : String -> Int -> Array Mode
 primModes n count =
-    let
-        all m =
+    when Dict.get n primRows is
+        Just (AllOf m) ->
             Array.repeat count m
 
-        firstThen m rest =
-            Array.pushFirst m (Array.repeat (count - 1) rest) |> Array.takeFirst count
-    in
-    if String.startsWith "tr_" n then
-        when n is
-            "tr_get" ->
-                Array.takeFirst count [ Borrow, Borrow ]
+        Just (FirstThen { first, rest }) ->
+            Array.pushFirst first (Array.repeat (count - 1) rest) |> Array.takeFirst count
 
-            "tr_length" ->
-                Array.takeFirst count [ Borrow ]
+        Just (Each modes) ->
+            Array.takeFirst count modes
 
-            -- a copy out, the transient left as it was (m4-puritty.md §VA16)
-            "tr_slice" ->
-                Array.takeFirst count [ Borrow, Borrow, Borrow ]
-
-            -- a copy of a run of the second onto the first, the second left
-            -- as it was (m4-puritty.md §VA24)
-            "tr_append_slice" ->
-                Array.takeFirst count [ Consume, Borrow, Borrow, Borrow ]
-
-            -- Dnene32 (m3-bytes-access.md §BA21): a read of a run of words,
-            -- and their low bytes onto a builder of bytes, the words' builder
-            -- left as it was
-            "tr_span_masked" ->
-                Array.takeFirst count [ Borrow, Borrow, Borrow, Borrow, Borrow ]
-
-            "tr_append_narrowed" ->
-                Array.takeFirst count [ Consume, Borrow, Borrow, Borrow ]
-
-            "tr_new" ->
-                Array.takeFirst count [ Borrow ]
-
-            "tr_from_array" ->
-                Array.takeFirst count [ Consume ]
-
-            _ ->
-                all Consume
-
-    else if String.startsWith "bytes_" n || String.startsWith "bt_" n then
-        when n is
-            "bt_set_u8" ->
-                firstThen Consume Borrow
-
-            "bt_set_bytes" ->
-                firstThen Consume Borrow
-
-            "bt_to_bytes" ->
-                Array.takeFirst count [ Consume ]
-
-            _ ->
-                all Borrow
-
-    else if String.startsWith "bo_" n then
-        when n is
-            "bo_from_builder" ->
-                Array.takeFirst count [ Consume ]
-
-            "bo_append_to" ->
-                Array.takeFirst count [ Consume, Borrow, Borrow, Borrow ]
-
-            "bo_take_first" ->
-                Array.takeFirst count [ Consume, Borrow ]
-
-            _ ->
-                all Borrow
-
-    else if String.startsWith "arr_" n then
-        when n is
-            "arr_length" ->
-                Array.takeFirst count [ Borrow ]
-
-            "arr_get" ->
-                Array.takeFirst count [ Borrow, Borrow ]
-
-            _ ->
-                all Consume
-
-    else if readOnlyPrim n then
-        all Borrow
-
-    else
-        -- the task and source primitives keep what they are handed in the
-        -- task they make, and a `dict_` node keeps its value: an unknown
-        -- primitive is taken to keep its arguments (review-2026-11-21 O3).
-        -- `Task.succeed b` beside another use of `b` was accepted.
-        all Consume
+        Nothing ->
+            Array.repeat count Consume
 
 
-{-| The primitives that keep nothing they are handed: arithmetic,
-conversions, `BigInt`'s, a string's (whose folds call their function and
-keep it no longer), and `debug_log`.
+{-| What a primitive does with its arguments: the same to each, one thing to
+the first and another to the rest, or each its own. -}
+type Row
+    = AllOf Mode
+    | FirstThen { first : Mode, rest : Mode }
+    | Each (Array Mode)
+
+
+{-| Every primitive of `Geng.Core.Prim`, by name, with its row, so that a new
+primitive is decided here rather than by its name's prefix
+(review-2026-11-21 O3; `packages/own/tests` holds the table to
+`Geng.Core.Prim.names` both ways):
+
+  - borrowed: arithmetic, conversions, `BigInt`'s, a string's (whose folds
+    call their function and keep it no longer), `debug_log`, and the reads
+    of bytes;
+  - a transient's writes consume it and its reads borrow it; an array's set,
+    slice and append store or share what they are given;
+  - `Bytes.Owned`'s are made from a builder they take, copy a range onto one
+    they take, and shorten one they take, and read the rest (D1031);
+  - the task, source and `dict_` primitives keep what they are handed, in
+    the task they make or the node.
 -}
-readOnlyPrim : String -> Bool
-readOnlyPrim n =
-    n == "debug_log"
-        || Array.any (\prefix -> String.startsWith prefix n) [ "i32_", "i64_", "u32_", "u64_", "i8_", "u8_", "i16_", "u16_", "f64_", "f32_", "char_", "str_", "big_" ]
+primRows : Dict String Row
+primRows =
+    Array.foldl
+        (\group acc -> Array.foldl (\n inner -> Dict.set n group.row inner) acc group.names)
+        Dict.empty
+        [ { row = AllOf Borrow
+          , names =
+                [ "i32_add"
+                , "i32_sub"
+                , "i32_mul"
+                , "i32_neg"
+                , "i32_div"
+                , "i32_rem"
+                , "i32_eq"
+                , "i32_lt"
+                , "i32_and"
+                , "i32_or"
+                , "i32_xor"
+                , "i32_not"
+                , "i32_shl"
+                , "i32_shr"
+                , "i32_ushr"
+                , "i64_add"
+                , "i64_sub"
+                , "i64_mul"
+                , "i64_neg"
+                , "i64_div"
+                , "i64_rem"
+                , "i64_eq"
+                , "i64_lt"
+                , "i64_and"
+                , "i64_or"
+                , "i64_xor"
+                , "i64_not"
+                , "i64_shl"
+                , "i64_shr"
+                , "i64_ushr"
+                , "u32_add"
+                , "u32_sub"
+                , "u32_mul"
+                , "u32_neg"
+                , "u32_div"
+                , "u32_rem"
+                , "u32_eq"
+                , "u32_lt"
+                , "u32_and"
+                , "u32_or"
+                , "u32_xor"
+                , "u32_not"
+                , "u32_shl"
+                , "u32_ushr"
+                , "u64_add"
+                , "u64_sub"
+                , "u64_mul"
+                , "u64_neg"
+                , "u64_div"
+                , "u64_rem"
+                , "u64_eq"
+                , "u64_lt"
+                , "u64_and"
+                , "u64_or"
+                , "u64_xor"
+                , "u64_not"
+                , "u64_shl"
+                , "u64_ushr"
+                , "f64_add"
+                , "f64_sub"
+                , "f64_mul"
+                , "f64_div"
+                , "f64_neg"
+                , "f64_abs"
+                , "f64_sqrt"
+                , "f64_floor"
+                , "f64_ceil"
+                , "f64_trunc"
+                , "f64_eq"
+                , "f64_lt"
+                , "f64_isnan"
+                , "f64_isinf"
+                , "f32_add"
+                , "f32_sub"
+                , "f32_mul"
+                , "f32_div"
+                , "f32_neg"
+                , "f32_abs"
+                , "f32_sqrt"
+                , "f32_floor"
+                , "f32_ceil"
+                , "f32_trunc"
+                , "f32_eq"
+                , "f32_lt"
+                , "f32_isnan"
+                , "f32_isinf"
+                , "i32_to_i64"
+                , "u32_to_i64"
+                , "u32_to_u64"
+                , "i64_to_i32"
+                , "u64_to_u32"
+                , "i32_as_u32"
+                , "u32_as_i32"
+                , "i64_as_u64"
+                , "u64_as_i64"
+                , "i32_to_f64"
+                , "i64_to_f64"
+                , "u64_to_f64"
+                , "f64_to_i32_trunc"
+                , "f64_to_i64_trunc"
+                , "f32_to_f64"
+                , "f64_to_f32"
+                , "f64_bits"
+                , "f64_from_bits"
+                , "f32_bits"
+                , "f32_from_bits"
+                , "char_to_i32"
+                , "i32_to_char"
+                , "str_length"
+                , "str_append"
+                , "str_slice"
+                , "str_eq"
+                , "str_cmp"
+                , "str_foldl"
+                , "str_foldr"
+                , "str_to_codepoints"
+                , "str_from_codepoints"
+                , "str_index_of"
+                , "str_to_utf8"
+                , "str_from_utf8"
+                , "str_utf8_valid"
+                , "bytes_length"
+                , "bytes_get_u8"
+                , "bytes_slice"
+                , "bytes_append"
+                , "bytes_eq"
+                , "bytes_cmp"
+                , "bytes_to_array"
+                , "bytes_from_array"
+                , "bt_new"
+                , "debug_log"
+                , "str_end"
+                , "str_find"
+                , "str_find_last"
+                , "str_offset_to_index"
+                , "str_next"
+                , "str_prev"
+                , "str_char_at"
+                , "f64_from_decimal"
+                , "i32_clz"
+                , "i8_to_i32"
+                , "u8_to_i32"
+                , "i16_to_i32"
+                , "u16_to_i32"
+                , "i32_to_i8"
+                , "i32_to_u8"
+                , "i32_to_i16"
+                , "i32_to_u16"
+                , "f64_high_word"
+                , "f64_low_word"
+                , "f64_from_words"
+                , "bt_length"
+                , "bo_length"
+                , "bo_get_u8"
+                , "bo_to_bytes"
+                , "bo_drop"
+                , "str_join"
+                , "str_append_u"
+                , "str_append_uu"
+                , "str_fresh"
+                , "bytes_span_within"
+                , "i32_popcnt"
+                , "i64_popcnt"
+                , "u32_popcnt"
+                , "u64_popcnt"
+                , "big_add"
+                , "big_sub"
+                , "big_mul"
+                , "big_neg"
+                , "big_quot"
+                , "big_rem"
+                , "big_eq"
+                , "big_lt"
+                , "big_and"
+                , "big_or"
+                , "big_xor"
+                , "big_shl"
+                , "big_shr"
+                , "i32_to_big"
+                , "i64_to_big"
+                , "big_to_i64"
+                ]
+          }
+        , { row = FirstThen { first = Consume, rest = Borrow }
+          , names =
+                [ "bt_set_u8"
+                , "bt_set_bytes"
+                ]
+          }
+        , { row = Each [ Consume ]
+          , names =
+                [ "bt_to_bytes"
+                , "tr_from_array"
+                , "bo_from_builder"
+                ]
+          }
+        , { row = Each [ Borrow ]
+          , names =
+                [ "arr_length"
+                , "tr_new"
+                , "tr_length"
+                ]
+          }
+        , { row = Each [ Borrow, Borrow ]
+          , names =
+                [ "arr_get"
+                , "tr_get"
+                ]
+          }
+        , { row = AllOf Consume
+          , names =
+                [ "arr_set"
+                , "arr_slice"
+                , "arr_append"
+                , "arr_insert"
+                , "arr_remove"
+                , "tr_push"
+                , "tr_set"
+                , "tr_to_array"
+                , "task_succeed"
+                , "task_fail"
+                , "task_and_then"
+                , "task_on_error"
+                , "task_concurrent"
+                , "task_race"
+                , "task_bracket"
+                , "task_finally"
+                , "source_new"
+                , "source_next"
+                , "source_close"
+                , "task_map2"
+                , "task_spawn"
+                , "task_kill"
+                , "task_parallel"
+                , "task_context"
+                , "task_with_context"
+                , "task_map"
+                , "dict_owner"
+                , "dict_node"
+                , "dict_edit"
+                , "dict_edit_value"
+                , "tr_fill"
+                , "tr_set_array"
+                , "tr_copy_within"
+                , "tr_generate"
+                , "tr_rotate"
+                , "tr_drop"
+                , "arr_append_u"
+                , "arr_append_uu"
+                , "arr_fresh"
+                , "source_emit"
+                , "source_deliver"
+                , "tr_new_or_crash"
+                , "tr_push_utf8"
+                ]
+          }
+        , { row = Each [ Borrow, Borrow, Borrow ]
+          , names = [ "tr_slice" ]
+          }
+        , { row = Each [ Consume, Borrow, Borrow, Borrow ]
+          , names =
+                [ "tr_append_slice"
+                , "bo_append_to"
+                , "tr_append_narrowed"
+                ]
+          }
+        , { row = Each [ Consume, Borrow ]
+          , names = [ "bo_take_first" ]
+          }
+        , { row = Each [ Borrow, Borrow, Borrow, Borrow, Borrow ]
+          , names = [ "tr_span_masked" ]
+          }
+        ]
+
+
+{-| The primitives `primRows` names that `Geng.Core.Prim` does not, and those
+it does not name, for the test. -}
+primRowsAgainst : Array String -> { noRow : Array String, notPrimitive : Array String }
+primRowsAgainst names =
+    { noRow = Array.keepIf (\n -> Basics.not (Dict.member n primRows)) names
+    , notPrimitive = Dict.keys primRows |> Array.keepIf (\n -> Basics.not (Array.member n names))
+    }
 
 
 isPrimWrite : String -> Bool
