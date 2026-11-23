@@ -5361,6 +5361,36 @@ promise of 5 for it is refuted). `//` of two constants is now folded as
 and wrapped. All 984 keep the rule: 864 within their type, 120 past it.
 The quotient of a value by a negative constant is still unknown.
 
+## WR77 · Every trusted contract in `core` called at its ends, on each backend: the review's §8.4 (2026-11-23)
+
+The review asked for a test of each refined `@prim` and `@externPure`
+signature in `core`, which the checker takes without proof, at the edges
+of what it asks, on each backend. There are 50 such signatures in 15
+modules (five primitives are copied into several: `primNewOrCrash`,
+`primSetBytes`, `primToBytes`, `primGetU8`, `primSlice`).
+`vendor/gren-lang/core/tests/src/Test/Contracts.geng` holds each of them
+to its promise, through the public function that reaches it, since
+`Array.Transient` and `Bytes.Transient` are not exposed: `Array.get`,
+`range`, `flatten`, `set`, `slice`, `append`, `insert`, `removeMany`,
+`initialize` (past `Int`'s end too, where R12 weakened the promise);
+`Array.Builder`'s `fromArray`, `toArray`, `pushUtf8` at each UTF-8
+length's ends and past them, `spanMasked` and `appendNarrowed` from the
+start, at the end, past it and backwards, `setMany`, `append`, `slice`,
+`pushLast`, and the transient's `set`, `get`, `fill`, `copyWithin`,
+`rotate` and `appendSlice`; `Bytes`' `flatten`, `spanWithin`, `get`,
+`fromCodePoints`, `slice` and `toHexString`; `Bytes.Owned`'s `get`,
+`appendTo`, `takeFirst` and `toBytes`; `Bytes.Builder`, `Encode` and
+`Decode`; and `String.split` and the index functions past a surrogate
+pair (`primOffsetToIndex`). A promise that bounds an answer rather than
+giving it (`spanMasked`'s, `spanWithin`'s) is checked as the bound, and
+at one input as the value.
+
+33 cases, all of which hold on node, BEAM and native, as `core`'s suite
+runs on all three (`harness/suites.py`'s `core`, `core-beam`,
+`core-native`; 1021 tests before, 1054 now). The test is written by hand,
+not generated: a new refined primitive needs a case added, which the
+suite does not enforce.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

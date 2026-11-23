@@ -162,8 +162,12 @@ SUITES = [
     # a builder pushed onto and from one an array made, read, a range pushed
     # onto a builder, shortened, empty, and copied out (m4-owned-pages.md §OP13).
     # 1021 since 2026-11-13: Array.findIndex, none, the last and the first of
-    # many, at each of the four sizes (m4-refine-t1.md TO22).
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 1021, "failed": 0})], beam=True, native=True),
+    # many, at each of the four sizes (m4-refine-t1.md TO22). 1054 since
+    # 2026-11-23: `Test.Contracts`, the 50 refined `@prim`/`@externPure`
+    # signatures core trusts, each called through the public function that
+    # reaches it at the ends of what it asks, and its promise held to what it
+    # answers (review-2026-11-21 §8.4, m4-refine-wrap.md §WR77).
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 1054, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",
