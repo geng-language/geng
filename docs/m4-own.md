@@ -3856,3 +3856,44 @@ program that was accepted and wrote one builder from two places.
    function value that captures nothing, all accepted.
 
 The own gate holds 31 cases.
+
+## OW42 · A local's captures read off its walk (2026-11-23)
+
+`docs/review-2026-11-21.md`'s O8: a build's time doubled with each level of
+nested local functions. `letIn` walks a `let`-bound value once, and then
+`capturesAffine` asked whether it is a lambda that captures an affine value
+by walking its body again, in which each nested `let` did the same, so a
+local d deep was walked 2^d times. A local nested 16 deep took 14.2 s to
+build, its front end 214.6 billion instructions against 12.3 billion with
+nothing in it. The first walk already answers it: `lambdaWith`'s uses are
+the lambda's captures, each place from around it that it uses, and
+`capturedAffine` reads them, a lambda (through `ETyLam`, as before) that uses
+a place holding leaves or a closure.
+
+The two were run side by side first, the build crashing where they
+disagreed, over the `own`, `refine`, `run` and `suites` gates and puritty's
+build: none did. Then the old walk went. Depth 16 builds in 0.8 s, and 128
+in 1.1 s.
+
+What is left is D961's: a local's facts walk it once more with the locals
+inside it walked without facts of their own, so a local d deep is walked
+d + 1 times, quadratic in depth. The scaling gate holds that as
+`source/local-functions`, a local N deep on one line at 32, 128 and 512,
+expected quadratic. Its front end above an empty program is 2.1, 9.7 and
+112 billion instructions, steps of 4.7 and 11.6 against the bound of 24.
+The row needed two things the gate did not have (`harness/README.md`,
+"How work grows"):
+
+- **The checkers are not in the front end's bytes.** The gate judged the
+  `source` family's front end by GHC's bytes (D728), and the checkers run
+  in node after it. The old walk's depth 16 allocated 1,305,464,136 bytes
+  against the new one's 1,305,413,912, while its instructions were 17 times
+  as many. A probe now names the counts its stage is judged on, here the
+  front end's instructions.
+- **A checked module is not checked again.** D957 keeps each module's
+  record in the home by its Core and the checker's fingerprint, so a second
+  gate run with the same checker counted no walk at all: depth 512 was 6.6 s
+  cold and 0.9 s warm. Such a probe's module gets a value no other run has.
+
+Found on the way, not followed: one line of nested `let`s 1,024 deep stops
+`geng fmt` on node (exit 1) and takes the native formatter 2.4 s.

@@ -1,0 +1,11 @@
+# A local function N deep on one line, each one's body a `let` binding the
+# next (review-2026-11-21 O8, whose walk doubled a level). The ownership
+# checker runs in node after the Haskell front end, so the front end is
+# judged on its instructions, which count it, and not on GHC's bytes, which
+# do not. Quadratic: D961 walks a local once for each local around it.
+kind = "compile"
+generator = "local-functions"
+expect = "2"
+sizes = [32, 512]
+targets = ["front"]
+judged = { front = ["instructions"] }

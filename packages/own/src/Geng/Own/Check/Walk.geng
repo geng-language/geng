@@ -308,7 +308,7 @@ letIn env mode binds body =
                             ex acc.env Consume b.value
 
                         bound =
-                            bind acc.env b.binder (capturesAffine acc.env b.value || holdsTaken acc.env r b.binder.type_)
+                            bind acc.env b.binder (capturedAffine acc.env b.value r || holdsTaken acc.env r b.binder.type_)
 
                         local =
                             localFacts acc.env b bound
@@ -352,39 +352,36 @@ localFacts env b bound =
         { env = bound, marks = [] }
 
 
-{-| Whether a value is a lambda that captures an affine value. -}
-capturesAffine : Env -> Expr -> Bool
-capturesAffine env v =
+{-| Whether a value is a lambda that captures an affine value, read off
+the uses its walk answered: a place it uses, from around it, that holds
+leaves or a closure. Walking the body again for the answer, as this did,
+walked a local nested d deep 2^d times (review-2026-11-21 O8). -}
+capturedAffine : Env -> Expr -> Walked -> Bool
+capturedAffine env v r =
+    typedLambda v
+        && Dict.foldl
+            (\k _ found ->
+                found
+                    || (when scoped env k.a is
+                            Just s ->
+                                not (Array.isEmpty s.leaves) || s.closure
+
+                            Nothing ->
+                                False
+                       )
+            )
+            False
+            r.uses
+
+
+typedLambda : Expr -> Bool
+typedLambda v =
     when v.node is
-        ELam { binders, body } ->
-            let
-                inner =
-                    Array.foldl bindPlain env binders
-
-                walked =
-                    ex inner Borrow body
-
-                own =
-                    Array.map rootOf binders
-            in
-            Dict.foldl
-                (\k _ found ->
-                    found
-                        || (not (Array.member k.a own)
-                                && (when scoped env k.a is
-                                        Just s ->
-                                            not (Array.isEmpty s.leaves) || s.closure
-
-                                        Nothing ->
-                                            False
-                                   )
-                           )
-                )
-                False
-                walked.uses
+        ELam _ ->
+            True
 
         ETyLam { body } ->
-            capturesAffine env body
+            typedLambda body
 
         _ ->
             False

@@ -215,6 +215,23 @@ def let_block(n: int, series: dict[str, str]) -> dict[str, str]:
 
 
 # --------------------------------------------------------------------------
+# local functions nested
+
+
+@source
+def local_functions(n: int, series: dict[str, str]) -> dict[str, str]:
+    """A local function N deep on one line, each one's body a `let` binding
+    the next: the ownership walk's shape that doubled per level
+    (review-2026-11-21 O8). One line, so that the source grows by N and not
+    by its indentation."""
+    expr = "y1 + 1"
+    for k in range(1, n + 1):
+        arg = "x" if k == n else f"y{k + 1}"
+        expr = f"let f{k} y{k} = {expr} in f{k} ({arg} + 1)"
+    return probe(f"{RUN}    String.fromInt (f 1)\n\n\nf : Int -> Int\nf x =\n    {expr}\n")
+
+
+# --------------------------------------------------------------------------
 # nesting, one line
 
 

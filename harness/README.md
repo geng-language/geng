@@ -762,6 +762,15 @@ reaches. `harness/scaling/expected.tsv` lists every flag the
 gate must raise, the quadratic canaries and the register's known-open steps;
 any other flag fails it, and so does a listed one that is not raised.
 
+The checkers run in node after the Haskell front end, so GHC's bytes do not
+count them. A probe whose work is theirs names the counts its stage is judged
+on instead (`judged = { front = ["instructions"] }` in its `probe.toml`, its
+floor in `choose` then 5%), and its `Probe` module gets a `fresh_` value no
+other run has. The checkers keep each module's record in the home by its Core
+(`docs/m4-own.md` D957), and without the value a second run with the same
+checker would read them and count no walk. `source/local-functions` is the
+one such probe (§OW42).
+
 ```bash
 ./harness/scaling.py -j 4                  # the gate
 ./harness/scaling.py -v --probe set-union  # one probe, every judged count printed

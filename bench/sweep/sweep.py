@@ -262,6 +262,11 @@ class Probe:
     shape: str = "pure"
     # `kind = "compile"`: time a rebuild after `Probe` changes (§SW5's cache).
     rebuild: bool = False
+    # A compile stage judged on other counts than its usual ones, by name:
+    # `judged = { front = ["instructions"] }` for a probe whose work is in
+    # the checkers, which run in node after the Haskell front end and so
+    # are not in its bytes.
+    judged: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def id(self) -> str:
@@ -315,6 +320,7 @@ def load_probes() -> list[Probe]:
                 generator=meta.get("generator", ""),
                 shape=meta.get("shape", "pure"),
                 rebuild=meta.get("rebuild", False),
+                judged=meta.get("judged", {}),
             )
         )
     return found

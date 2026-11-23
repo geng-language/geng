@@ -295,6 +295,10 @@ def fmt_drivers(probe: sweep.Probe) -> dict[str, list[str]]:
     return {t: sweep.build_fmt(probe, t.removeprefix("fmt-")) for t in ("fmt-native", "fmt-node") if t in probe.targets or t.removeprefix("fmt-") in probe.targets and probe.kind == "fmt"}
 
 
+# Per run, a value for `fresh_` that no earlier run used.
+_fresh = itertools.count(time.time_ns() % 2_000_000_000)
+
+
 def run_point(s: Series, cmd: list[str] | None, size: int, stages: list[str], drivers: dict[str, list[str]]) -> dict[str, dict]:
     """Every wanted target's count of one series at one size."""
     p = s.probe
@@ -306,6 +310,12 @@ def run_point(s: Series, cmd: list[str] | None, size: int, stages: list[str], dr
     # (each from nothing: the project's `.gren` would serve a second build),
     # then the formatter's drivers over the same modules.
     files = sweep.SOURCE_GENERATORS[p.generator](size, s.series)
+    if p.judged:
+        # The checkers keep each module's record in the home, keyed by its
+        # Core and their own fingerprint (m4-own.md D957), so a second run
+        # of an unchanged checker would read them and count no walk at all:
+        # a value no other run has makes the module's Core one never seen.
+        files = {**files, "Probe": files["Probe"] + f"\n\nfresh_ : Int\nfresh_ =\n    {next(_fresh)}\n"}
     where = WORK / "compile" / p.family / p.name / s.name / str(size)
     out: dict[str, dict] = {}
     if "front" in stages or "passes" in stages:
@@ -381,6 +391,23 @@ def read_expected() -> dict[tuple[str, str, str, str], str]:
         probe, series, target, metric, why = line.split("\t")
         out[(probe, series, target, metric)] = why
     return out
+
+
+def metrics(probe: sweep.Probe, target: str) -> tuple[str, ...]:
+    """The counts a series is judged on: its target's, or the probe's own
+    `judged` for that target."""
+    return tuple(probe.judged.get(target, METRICS[target]))
+
+
+def floor_of(probe: sweep.Probe, target: str) -> tuple[str, float]:
+    """`choose`'s floor for a compile stage: its own, or for a probe judged
+    on other counts, the first of them at 5%, the floor a whole build's
+    instructions take (D780)."""
+    metric, floor = COMPILE_FLOOR[target]
+    own = probe.judged.get(target)
+    if own and own[0] != metric:
+        return own[0], 0.05
+    return metric, floor
 
 
 def factor(probe: sweep.Probe) -> int:
@@ -553,7 +580,7 @@ def gate(args) -> int:
             if bad:
                 problems.append(f"failed: {s.probe.id} {s.name} {t} at {bad[0][0]}: {bad[0][1]['state']} {bad[0][1]['err'][-200:]}")
                 continue
-            for m in METRICS[t]:
+            for m in metrics(s.probe, t):
                 if base[t][m] == "" or any(p[m] == "" for p in pts):
                     problems.append(f"no count: {s.probe.id} {s.name} {t} {m}")
                     continue
@@ -582,7 +609,7 @@ def gate(args) -> int:
     out.close()
     for f in sorted(failures):
         print(f"FAIL {f}")
-    judged = sum(len(METRICS[t]) for s in chosen for t in s.targets() if sizes.get((s.probe.id, s.name, t)))
+    judged = sum(len(metrics(s.probe, t)) for s in chosen for t in s.targets() if sizes.get((s.probe.id, s.name, t)))
     print(f"scaling: {len(chosen)} series, {judged} counts judged, {unjudged} not judged, {len(expected)} expected flags, {len(failures)} failures, {time.monotonic() - start:.0f}s")
     return 1 if failures else 0
 
@@ -667,7 +694,7 @@ def choose(args) -> int:
             if not all(n in by_size and by_size[n]["state"] == "ok" for n in trio):
                 continue
             if target in COMPILE_FLOOR:
-                metric, floor = COMPILE_FLOOR[target]
+                metric, floor = floor_of(probe, target)
                 if base is None or not base[metric]:
                     continue
                 if float(by_size[trio[0]][metric]) - float(base[metric]) < floor * float(base[metric]):
