@@ -1,0 +1,66 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`getProven` requires this of its argument `i`:
+
+    0 <= i && i < Array.length array
+
+and I cannot show it here:
+
+22|     Array.getProven (Bitwise.and (Bitwise.shiftLeftBy 1 (Bitwise.and x 0x15)
+) 15) table
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= modBy 16 (modBy 4294967296 (modBy 4294967296 (2 * the bits at 22:57 + 2
+147483648)) - 2147483648)
+        && modBy 16 (modBy 4294967296 (modBy 4294967296 (2 * the bits at 22:57 +
+ 2147483648)) - 2147483648) < Array.length table
+
+What I know here:
+
+    Array.length table == 8    from the definition of `table`
+    modBy 2 x + modBy 32 x + modBy 8 x == modBy 16 x + modBy 4 x + the bits at 2
+2:57
+        from the bits on line 22
+
+With `Array.length table = 8`, `modBy 16 (modBy 4294967296 (modBy 4294967296 (2 *
+the bits at 22:57 + 2147483648)) - 2147483648) = 8`, `modBy 16 x = 4`, `modBy 2 x
+= 0`, `modBy 32 x = 4`, `modBy 4 x = 0`, `modBy 4294967296 (2 * the bits at 22:57
++ 2147483648) = 2147483656`, `modBy 4294967296 (modBy 4294967296 (2 * the bits at
+22:57 + 2147483648)) = 2147483656`, `modBy 8 x = 4`, `the bits at 22:57 = 4` and
+`x = 4`, it is False.
+
+
+-- CANNOT DECIDE A REFINEMENT ------------------------------------ src/Main.geng
+
+`getProven` requires this of its argument `i`:
+
+    0 <= i && i < Array.length array
+
+and I could not decide whether it holds here:
+
+27|     Array.getProven (Bitwise.and (Bitwise.shiftLeftBy 1 (Bitwise.and x 0x55)
+) 15) table
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= modBy 16 (modBy 4294967296 (modBy 4294967296 (2 * the bits at 27:57 + 2
+147483648)) - 2147483648)
+        && modBy 16 (modBy 4294967296 (modBy 4294967296 (2 * the bits at 27:57 +
+ 2147483648)) - 2147483648) < Array.length table
+
+What I know here:
+
+    Array.length table == 8    from the definition of `table`
+    modBy 128 x + modBy 2 x + modBy 32 x + modBy 8 x == modBy 16 x + modBy 4 x +
+ modBy 64 x + the bits at 27:57
+        from the bits on line 27
+
+I cannot decide it: finding whole numbers that fit the facts here takes more work
+than I do for one question. A test of the values it is about just before it, or a
+function of its own with the fact as a refinement, can settle it.
+

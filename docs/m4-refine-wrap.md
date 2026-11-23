@@ -5161,6 +5161,55 @@ caller's at every call. The row expects it quadratic.
 
 The refine gate holds 102 cases.
 
+## WR72 · One Omega test's work held to a budget: the review's RP4 (2026-11-23)
+
+The Omega test's one budget was `splinterBudget`: 4,096 splinters for one
+lower bound at one elimination. Nothing held their product, though each
+splinter is a problem that splinters again, and nothing held Fourier–Motzkin's
+combinations at all. §WR69's refuted mask,
+`Bitwise.and (Bitwise.shiftLeftBy 1 (Bitwise.and x 0x55)) 15` against an
+array of 8, ran out of the checker's memory in one test.
+
+Now a test has `stepBudget` of work. Each step, an equality solved or a
+variable eliminated, costs the forms the problem holds then. A shadow costs
+the combinations it would make, paid before they are made. The work left
+goes with the answer through each recursion (`Run`), and a test past it
+answers `Unknown`. The budget is 1,000,000 plus 16 times the problem's forms
+times its variables. Eliminating every variable exactly costs about that,
+and a flat budget held an easy problem as tight as a hard one:
+
+| budget | changed |
+|---|---|
+| 10,000 flat | `chain-let` undecided; three goals of puritty's undecided |
+| 100,000 flat | `chain-let` undecided (a `let` of 400 names) |
+| 10,000 + 16 × forms × variables | nothing: refine, oracle, puritty's report |
+| 1,000,000 + 16 × forms × variables | nothing, as kept |
+
+The floor kept is a hundred times the one that changed nothing.
+
+| `make` of the one module | before | after |
+|---|---|---|
+| mask `0x55`, undecided | out of memory after 20.2 s, 2.38 GB | 2.39 s, 644 MB |
+| mask `0x15`, refuted | | 0.47 s, 229 MB |
+
+An `Unknown` now says why: `Omega.Cause` is `Splits`, `Splinters`, `Steps`,
+`Conflicts` or `Unbounded`. Those are `Formula`'s tests, the splinters, this
+budget, the bit-blaster's conflicts, and a value of no fixed width the blaster
+cannot take. `F.Undecided` carries it to the goal, and `nearer`, which asks
+again of fewer facts, keeps the whole question's. Every undecided goal's
+error said that the facts need more cases than the checker tries for one
+goal (1,024), whichever limit it was. Only `Splits` still says that. The
+others say "I cannot decide it:" and which limit, and what can settle it, as
+`docs/user/refinements.md` now shows.
+
+A shadow that spends the budget answers `Unknown Steps` at once. The first
+build went on to the grey shadow with no work left, whose splinter count was
+checked first, and the error named the splinters.
+
+`corpus/refine/omega-budget` holds the two masks: `0x15` refuted with its
+values, `0x55` undecided with the step budget's words. The refine gate holds
+103 cases.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

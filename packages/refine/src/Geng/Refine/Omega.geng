@@ -1,7 +1,9 @@
 module Geng.Refine.Omega exposing
     ( Answer(..)
+    , Cause(..)
     , satisfiable
     , splinterBudget
+    , stepBudget
     )
 
 {-| Pugh's Omega test (1991): whether a conjunction of linear equalities and
@@ -20,14 +22,14 @@ upper bound on the variable has coefficient 1; otherwise through the real
 shadow (no solution there, none at all), the dark shadow (a solution there,
 one in the integers) and the grey shadow's splinters, each an equality tried
 in turn. A splinter count past `splinterBudget` answers `Unknown` rather than
-run on.
+run on, and so does a test whose work passes `stepBudget`.
 
 A solution is built as the answer is: an equality's variable takes its
 definition's value, and a variable eliminated by the exact case, the dark
 shadow or as bounded on one side only takes the value nearest 0 between its
 bounds, so that an error shows `level = -1` rather than the bottom of `Int`.
 
-@docs Answer, satisfiable, splinterBudget
+@docs Answer, Cause, satisfiable, splinterBudget, stepBudget
 
 -}
 
@@ -36,13 +38,26 @@ import Dict exposing (Dict)
 import Geng.Refine.Lin as Lin exposing (Lin, Model)
 
 
-{-| `Sat` with a solution, `Unsat`, or `Unknown` when the grey shadow needs more
-splinters than the budget allows.
+{-| `Sat` with a solution, `Unsat`, or `Unknown` with why.
 -}
 type Answer
     = Sat Model
     | Unsat
-    | Unknown
+    | Unknown Cause
+
+
+{-| Why a question is `Unknown`, so that an error can say: it ran past the
+tests one decision makes (`Geng.Refine.Formula`'s `branchBudget`), the
+splinters one lower bound needs (`splinterBudget`), one test's work
+(`stepBudget`) or the bit-blaster's conflicts (`Geng.Refine.Blast`), or it
+is about a value of no fixed width, which the bit-blaster cannot take.
+-}
+type Cause
+    = Splits
+    | Splinters
+    | Steps
+    | Conflicts
+    | Unbounded
 
 
 {-| The most splinters one lower bound may need before the answer is
@@ -53,6 +68,24 @@ splinterBudget =
     4096
 
 
+{-| The work one test may do past what its problem's size explains, before
+its answer is `Unknown`. Each step, an equality solved or a variable
+eliminated, costs the forms the problem holds then, and a shadow the
+combinations it would make, before it makes them. A test may spend this
+and 16 times its problem's forms times its variables: eliminating every
+variable exactly costs about that, and a `let` of 400 names, an easy
+problem, costs more than 100,000 (`corpus/refine/chain-let`). Nested inexact
+eliminations multiply their splinters, each a problem of its own, and
+Fourier–Motzkin's combinations grow with no bound of their own;
+`splinterBudget` holds one lower bound's count and not their product, and a
+refuted mask of bits ran out of memory in one test (geng-lang
+`m4-refine-wrap.md` §WR72, the review's RP4).
+-}
+stepBudget : Int
+stepBudget =
+    1000000
+
+
 {-| Whether `eqs` (each `= 0`) and `ineqs` (each `>= 0`) have a common integer
 solution.
 -}
@@ -60,10 +93,30 @@ satisfiable : Array Lin -> Array Lin -> Answer
 satisfiable eqs ineqs =
     when { e = normAll normEq eqs, i = normAll normIneq ineqs } is
         { e = Just normalEqs, i = Just normalIneqs } ->
-            solve { eqs = normalEqs, ineqs = normalIneqs, fresh = 0 }
+            let
+                forms =
+                    Array.length normalEqs + Array.length normalIneqs
+
+                variables =
+                    Array.length (variablesOf (normalEqs ++ normalIneqs))
+            in
+            (solve { eqs = normalEqs, ineqs = normalIneqs, fresh = 0, left = stepBudget + 16 * forms * variables }).answer
 
         _ ->
             Unsat
+
+
+{-| An answer and the work left after it. -}
+type alias Run =
+    { answer : Answer
+    , left : Int
+    }
+
+
+{-| `run`'s answer with its model changed by `f`, as `mapModel`. -}
+mapRun : (Model -> Model) -> Run -> Run
+mapRun f run =
+    { run | answer = mapModel f run.answer }
 
 
 {-| `answer` with the model of a `Sat` changed by `f`: how each step that
@@ -253,27 +306,41 @@ type alias Problem =
     { eqs : Array Lin
     , ineqs : Array Lin
     , fresh : Int
+    , left : Int
     }
 
 
-solve : Problem -> Answer
-solve p =
-    when Array.popFirst p.eqs is
-        Just { first, rest } ->
-            solveEq first { p | eqs = rest }
+{-| Each step costs the forms the problem holds, one at least, from the
+work `left` (`stepBudget`). -}
+solve : Problem -> Run
+solve p0 =
+    let
+        left =
+            p0.left - 1 - Array.length p0.eqs - Array.length p0.ineqs
 
-        Nothing ->
-            when tighten p.ineqs is
-                Contradiction ->
-                    Unsat
+        p =
+            { p0 | left = left }
+    in
+    if left < 0 then
+        { answer = Unknown Steps, left = 0 }
 
-                Equality { equal, kept } ->
-                    -- `equal` is a normalized inequality, so its gcd is 1
-                    -- and it is a normalized equality as well
-                    solve { p | eqs = [ equal ], ineqs = kept }
+    else
+        when Array.popFirst p.eqs is
+            Just { first, rest } ->
+                solveEq first { p | eqs = rest }
 
-                Tight kept ->
-                    eliminate { p | eqs = [], ineqs = kept }
+            Nothing ->
+                when tighten p.ineqs is
+                    Contradiction ->
+                        { answer = Unsat, left = left }
+
+                    Equality { equal, kept } ->
+                        -- `equal` is a normalized inequality, so its gcd is 1
+                        -- and it is a normalized equality as well
+                        solve { p | eqs = [ equal ], ineqs = kept }
+
+                    Tight kept ->
+                        eliminate { p | eqs = [], ineqs = kept }
 
 
 type Tightened
@@ -408,17 +475,17 @@ substituteAll name def p =
 
 
 {-| `solve` after `substituteAll`, `Unsat` when it found a form false. -}
-solveSubstituted : Maybe Problem -> Answer
-solveSubstituted substituted =
+solveSubstituted : Int -> Maybe Problem -> Run
+solveSubstituted left substituted =
     when substituted is
         Just p ->
             solve p
 
         Nothing ->
-            Unsat
+            { answer = Unsat, left = left }
 
 
-solveEq : Lin -> Problem -> Answer
+solveEq : Lin -> Problem -> Run
 solveEq e p =
     when unitVar e is
         Just { name, coeff } ->
@@ -427,8 +494,8 @@ solveEq e p =
                 def =
                     Lin.scale (BigInt.negate coeff) (Lin.without name e)
             in
-            solveSubstituted (substituteAll name def p)
-                |> mapModel (\m -> Dict.set name (Lin.valueIn m def) m)
+            solveSubstituted p.left (substituteAll name def p)
+                |> mapRun (\m -> Dict.set name (Lin.valueIn m def) m)
 
         Nothing ->
             let
@@ -475,12 +542,12 @@ solveEq e p =
                         def =
                             Lin.scale (BigInt.negate ck) (Lin.without k.name hat)
                     in
-                    solveSubstituted
+                    solveSubstituted p.left
                         (substituteAll k.name
                             def
-                            { eqs = Array.pushFirst e p.eqs, ineqs = p.ineqs, fresh = p.fresh + 1 }
+                            { p | eqs = Array.pushFirst e p.eqs, fresh = p.fresh + 1 }
                         )
-                        |> mapModel (\model -> Dict.set k.name (Lin.valueIn model def) model)
+                        |> mapRun (\model -> Dict.set k.name (Lin.valueIn model def) model)
 
 
 variablesOf : Array Lin -> Array String
@@ -518,7 +585,7 @@ boundsOf ineqs name =
     }
 
 
-eliminate : Problem -> Answer
+eliminate : Problem -> Run
 eliminate p =
     let
         counted =
@@ -553,7 +620,7 @@ eliminate p =
                 Dict.foldl (\name own acc -> pick (boundsOf own name) acc) m parts.own
         in
         solve { p | ineqs = parts.kept }
-            |> mapModel picks
+            |> mapRun picks
 
     else
         when Dict.findFirst (\_ c -> c.lowers == 0 || c.uppers == 0) counted is
@@ -564,7 +631,7 @@ eliminate p =
                         boundsOf p.ineqs key
                 in
                 solve { p | ineqs = b.rest }
-                    |> mapModel (pick b)
+                    |> mapRun (pick b)
 
             Nothing ->
                 let
@@ -583,7 +650,7 @@ eliminate p =
                 in
                 when Array.sortBy .cost pool |> Array.first is
                     Nothing ->
-                        Sat Dict.empty
+                        { answer = Sat Dict.empty, left = p.left }
 
                     Just chosen ->
                         eliminateVar p (boundsOf p.ineqs chosen.name)
@@ -696,52 +763,87 @@ shadow dark b =
         b.lowers
 
 
-{-| `solve` on `p` with the inequalities a shadow gave, `Unsat` when it
-found one false. -}
-solveShadow : Problem -> Maybe (Array Lin) -> Answer
-solveShadow p shadowed =
-    when shadowed is
-        Just ineqs ->
-            solve { p | ineqs = ineqs }
-
-        Nothing ->
-            Unsat
-
-
-eliminateVar : Problem -> Bounds -> Answer
-eliminateVar p b =
-    if b.exact then
-        solveShadow p (shadow False b)
-            |> mapModel (pick b)
+{-| `solve` on `p` with the inequalities `b`'s shadow gives, `Unsat` when
+it found one false. The combinations are paid for before they are made. -}
+solveShadow : Problem -> Bool -> Bounds -> Run
+solveShadow p dark b =
+    let
+        left =
+            p.left - Array.length b.lowers * Array.length b.uppers
+    in
+    if left < 0 then
+        { answer = Unknown Steps, left = 0 }
 
     else
-        when solveShadow p (shadow False b) is
+        when shadow dark b is
+            Just ineqs ->
+                solve { p | ineqs = ineqs, left = left }
+
+            Nothing ->
+                { answer = Unsat, left = left }
+
+
+eliminateVar : Problem -> Bounds -> Run
+eliminateVar p b =
+    if b.exact then
+        solveShadow p False b
+            |> mapRun (pick b)
+
+    else
+        let
+            real =
+                solveShadow p False b
+        in
+        -- a shadow that spent the budget leaves nothing for the next: its
+        -- `Unknown` is the answer, and not the grey shadow's splinter count
+        when real.answer is
             Unsat ->
-                Unsat
+                real
 
-            real ->
-                when solveShadow p (shadow True b) is
+            Unknown Steps ->
+                real
+
+            _ ->
+                let
+                    dark =
+                        solveShadow { p | left = real.left } True b
+                in
+                when dark.answer is
                     Sat m ->
-                        Sat (pick b m)
+                        { dark | answer = Sat (pick b m) }
 
-                    dark ->
-                        grey p b (isUnknown real || isUnknown dark)
+                    Unknown Steps ->
+                        dark
+
+                    _ ->
+                        grey { p | left = dark.left } b (unknownOf real.answer |> orElse (unknownOf dark.answer))
 
 
-isUnknown : Answer -> Bool
-isUnknown answer =
+{-| Why an answer is `Unknown`, if it is. -}
+unknownOf : Answer -> Maybe Cause
+unknownOf answer =
     when answer is
-        Unknown ->
-            True
+        Unknown cause ->
+            Just cause
 
         _ ->
-            False
+            Nothing
+
+
+orElse : Maybe a -> Maybe a -> Maybe a
+orElse second first =
+    when first is
+        Just _ ->
+            first
+
+        Nothing ->
+            second
 
 
 {-| The grey shadow: for each lower bound `a x >= alpha` and the largest upper
 coefficient `bmax`, the splinters `a x = alpha + i` for `i` from 0 to
 `(a * bmax - a - bmax) // bmax`. -}
-grey : Problem -> Bounds -> Bool -> Answer
+grey : Problem -> Bounds -> Maybe Cause -> Run
 grey p b shadowsUnknown =
     let
         bmax =
@@ -754,64 +856,60 @@ grey p b shadowsUnknown =
             in
             floorDiv (BigInt.subBy bmax (BigInt.subBy a (BigInt.mul a bmax))) bmax
 
-        try lower i limit =
+        try lower i limit left =
             if i > limit then
-                Unsat
+                { answer = Unsat, left = left }
 
             else
-                when
-                    (when normEq { lower | const = BigInt.subBy (BigInt.fromInt i) lower.const } is
-                        Trivial True ->
-                            solve p
+                let
+                    tried =
+                        when normEq { lower | const = BigInt.subBy (BigInt.fromInt i) lower.const } is
+                            Trivial True ->
+                                solve { p | left = left }
 
-                        Trivial False ->
-                            Unsat
+                            Trivial False ->
+                                { answer = Unsat, left = left }
 
-                        Keep splinter ->
-                            solve { p | eqs = Array.pushLast splinter p.eqs }
-                    )
-                is
-                    Sat m ->
-                        Sat m
-
-                    Unknown ->
-                        Unknown
-
+                            Keep splinter ->
+                                solve { p | eqs = Array.pushLast splinter p.eqs, left = left }
+                in
+                when tried.answer is
                     Unsat ->
-                        try lower (i + 1) limit
+                        try lower (i + 1) limit tried.left
+
+                    _ ->
+                        tried
     in
     Array.foldl
         (\lower acc ->
-            when acc is
-                Sat m ->
-                    Sat m
-
-                Unknown ->
-                    Unknown
-
+            when acc.answer is
                 Unsat ->
                     when BigInt.toInt (splinters lower) is
                         Just limit ->
                             if limit > splinterBudget then
-                                Unknown
+                                { acc | answer = Unknown Splinters }
 
                             else
-                                try lower 0 limit
+                                try lower 0 limit acc.left
 
                         Nothing ->
-                            Unknown
-        )
-        Unsat
-        b.lowers
-        |> (\answer ->
-                when answer is
-                    Unsat ->
-                        if shadowsUnknown then
-                            Unknown
+                            { acc | answer = Unknown Splinters }
 
-                        else
-                            Unsat
+                _ ->
+                    acc
+        )
+        { answer = Unsat, left = p.left }
+        b.lowers
+        |> (\run ->
+                when run.answer is
+                    Unsat ->
+                        when shadowsUnknown is
+                            Just cause ->
+                                { run | answer = Unknown cause }
+
+                            Nothing ->
+                                run
 
                     _ ->
-                        answer
+                        run
            )

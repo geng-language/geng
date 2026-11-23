@@ -43,7 +43,7 @@ one branch at a time, each branch put to the test again. More tests than
 import BigInt
 import Dict exposing (Dict)
 import Geng.Refine.Lin as Lin exposing (Lin, Model)
-import Geng.Refine.Omega as Omega exposing (Answer(..))
+import Geng.Refine.Omega as Omega exposing (Answer(..), Cause(..))
 
 
 {-| `AtLeastZero l` says `l >= 0`, `Zero l` that `l == 0` and `NonZero l` that
@@ -130,12 +130,12 @@ not f =
 
 {-| `Proved` when the goal holds wherever the hypotheses do; `Refuted` with
 values for which the hypotheses hold and the goal does not; `Undecided` when
-the search ran past a budget first.
+the search ran past a budget first, or could not be made, with why.
 -}
 type Verdict
     = Proved
     | Refuted Model
-    | Undecided
+    | Undecided Cause
 
 
 {-| The most Omega tests one decision makes before it is `Undecided`. -}
@@ -189,8 +189,8 @@ validCounted hypotheses goal0 =
                 Sat m ->
                     Refuted m
 
-                Unknown ->
-                    Undecided
+                Unknown cause ->
+                    Undecided cause
         , tests = asked.tests
         }
 
@@ -400,7 +400,7 @@ brought: splitting the goal first is what a proof needs, where the first
 decide : Conjunction -> Array (Array Formula) -> Int -> { answer : Answer, left : Int }
 decide conj0 ors0 left =
     if left <= 0 then
-        { answer = Unknown, left = 0 }
+        { answer = Unknown Splits, left = 0 }
 
     else
         when propagate conj0 ors0 is

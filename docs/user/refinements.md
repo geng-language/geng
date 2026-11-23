@@ -1155,6 +1155,13 @@ values it is about just before it, or a function of its own with the fact as a
 refinement, makes it one I can decide.
 ```
 
+The other limits say which they are, after "I cannot decide it:". Finding
+whole numbers that fit the facts can need more cases than the checker tries
+for one bound (4096), or more work than it does for one question: a mask of
+bits shifted and masked again can be that. The bits of the values can take
+more work than it does for one question. Each says what can settle it, as
+above.
+
 ### Asking without requiring: `@candidate`
 
 `@candidate` before an annotated value turns its refinements into

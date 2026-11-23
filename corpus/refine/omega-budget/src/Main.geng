@@ -1,0 +1,32 @@
+module Main exposing (main)
+
+{-| One Omega test's work held to a budget (review-2026-11-21 RP4). A mask
+shifted and masked again, against a table of 8, is refuted: an index of 8 is
+reachable. Each run of bits is two floored atoms, and the satisfiable
+question's inexact eliminations over them splinter, each splinter a problem
+that splinters again. At `0x15` the test finds a model; at `0x55` it ran out
+of memory, and now it stops at the budget, undecided.
+-}
+
+import Bitwise
+import Task exposing (Task)
+
+
+table : Array Int
+table =
+    [ 1, 2, 3, 4, 5, 6, 7, 8 ]
+
+
+narrow : Int -> Int
+narrow x =
+    Array.getProven (Bitwise.and (Bitwise.shiftLeftBy 1 (Bitwise.and x 0x15)) 15) table
+
+
+wide : Int -> Int
+wide x =
+    Array.getProven (Bitwise.and (Bitwise.shiftLeftBy 1 (Bitwise.and x 0x55)) 15) table
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

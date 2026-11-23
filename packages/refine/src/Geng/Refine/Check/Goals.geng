@@ -1281,8 +1281,8 @@ solve kind definitionName problem goal state =
                         Omega.Sat m ->
                             F.Refuted m
 
-                        Omega.Unknown ->
-                            F.Undecided
+                        Omega.Unknown cause ->
+                            F.Undecided cause
 
                 Nothing ->
                     powPinned.verdict
@@ -1296,8 +1296,8 @@ solve kind definitionName problem goal state =
         -- (`m4-refine-wrap.md` §WR65)
         nearest =
             when decided is
-                F.Undecided ->
-                    nearer powPinned.hypotheses goal
+                F.Undecided cause ->
+                    nearer cause powPinned.hypotheses goal
 
                 _ ->
                     { verdict = decided, tests = 0 }
@@ -1341,8 +1341,8 @@ solve kind definitionName problem goal state =
                             |> Array.sortBy .name
                             |> Refuted
 
-                F.Undecided ->
-                    Undecided ""
+                F.Undecided cause ->
+                    Undecided (undecidedReason cause)
     in
     { outcome = outcome
     , model =
@@ -1827,15 +1827,15 @@ the ring each is first reached in, those that mention one of the goal's own
 atoms, then those that mention an atom one hypothesis away, and so on up to
 `nearRings`. The nearest 1, 2, 4 and so on are asked, the nearest put where
 the search splits first, until one proves it or all of them have been
-asked. Proved when one does; otherwise undecided, since a goal refuted by
-some of its facts may hold under the rest.
+asked. Proved when one does; otherwise undecided, for the whole question's
+`cause`, since a goal refuted by some of its facts may hold under the rest.
 
 `Vt.Parse.printUnicode`'s fallback at line 379 is 155 hypotheses, 21 of
 them `or`s, past the budget together; Z3 proves it from the nearest 7, and
 every hypothesis over the atoms two rings out takes in all 21.
 -}
-nearer : Array Formula -> Formula -> { verdict : F.Verdict, tests : Int }
-nearer hypotheses goal =
+nearer : Omega.Cause -> Array Formula -> Formula -> { verdict : F.Verdict, tests : Int }
+nearer cause hypotheses goal =
     let
         withAtoms =
             Array.indexedMap (\i h -> { index = i, formula = h, atoms = F.atoms h, splits = F.splits h }) hypotheses
@@ -1923,12 +1923,40 @@ nearer hypotheses goal =
 
                 _ ->
                     if size >= Array.length nearestFirst then
-                        { verdict = F.Undecided, tests = tests + asked.tests }
+                        { verdict = F.Undecided cause, tests = tests + asked.tests }
 
                     else
                         ask (size * 2) (tests + asked.tests)
     in
     ask 1 0
+
+
+{-| An undecided goal's reason, as `Geng.Refine.Error` words it after "I
+cannot decide it: ", or "" for the tests one decision makes, which it words
+with `Geng.Refine.Formula.branchBudget` (geng-lang `m4-refine-wrap.md`
+§WR72).
+-}
+undecidedReason : Omega.Cause -> String
+undecidedReason cause =
+    let
+        settle =
+            ". A test of the values it is about just before it, or a function of its own with the fact as a refinement, can settle it"
+    in
+    when cause is
+        Omega.Splits ->
+            ""
+
+        Omega.Splinters ->
+            "finding whole numbers that fit the facts here needs more cases than I try for one bound (" ++ String.fromInt Omega.splinterBudget ++ ")" ++ settle
+
+        Omega.Steps ->
+            "finding whole numbers that fit the facts here takes more work than I do for one question" ++ settle
+
+        Omega.Conflicts ->
+            "the bits of the values here take more work than I do for one question" ++ settle
+
+        Omega.Unbounded ->
+            "it is about the bits of a value of no fixed width" ++ settle
 
 
 {-| How many rings `nearer` asks before it gives up. -}
