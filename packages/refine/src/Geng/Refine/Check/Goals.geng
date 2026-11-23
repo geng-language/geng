@@ -2,12 +2,14 @@ module Geng.Refine.Check.Goals exposing
     ( askFallback
     , caseOrigin
     , catchAll
+    , coneIndex
     , decide
     , decideQuietly
     , defaultValueSpan
     , emptyPartIndex
     , fallbackKind
     , gather
+    , gatherFrom
     , isProved
     , markTaken
     , meantReason
@@ -882,7 +884,10 @@ indexKnown state =
         }
 
 
-{-| An array of facts indexed for a question with nothing the walk learned. -}
+{-| An array of facts indexed for a question with nothing the walk learned.
+A caller asking many goals of the same facts indexes them once and asks
+each with `gatherFrom`, as `Loops.infer` does (geng-lang `m4-refine-wrap.md`
+§WR74). -}
 coneIndex : Bool -> Array Fact -> ConeIndex
 coneIndex followBack facts =
     { own = Array.indexedFoldl (\i fact acc -> indexFact "" i [] fact acc) emptyPartIndex facts

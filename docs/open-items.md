@@ -11414,6 +11414,16 @@ the way to build the first Geng-written compiler from source.
       the bit-blaster's 13.3 s. Not built. The design is a dictionary in
       `State` from a question's text to its verdict and tests, with a blasted
       question keyed apart. Revisit when a build's repeats cost more.
+- [ ] **The JavaScript backend's string comparison tests for surrogates at
+      each call**
+      (`m4-refine-wrap.md` §WR74, review-2026-11-21 RP6): the fork's
+      `_Str_cmp` (`Generate/CoreJS/Prim.hs`) runs a regular expression
+      over both strings for surrogates before it compares them, and that
+      was 2.3 s of self time in the refinement worker on puritty, of
+      48.8 s, through every `Dict` with `String` keys. A comparison that
+      walks code units and looks for a surrogate only where the strings
+      first differ gives the same order (D8's code point order). Not
+      changed; measure it on the gates' programs before changing it.
 
 ### M7 — before the public release (D439)
 

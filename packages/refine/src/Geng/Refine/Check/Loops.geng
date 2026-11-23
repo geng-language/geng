@@ -9,7 +9,7 @@ turn. Part of `Geng.Refine.Check`, split from it whole. -}
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Check.Calls exposing (substitute)
-import Geng.Refine.Check.Goals exposing (gather, isProved, solve)
+import Geng.Refine.Check.Goals exposing (coneIndex, gatherFrom, isProved, solve)
 import Geng.Refine.Check.Terms exposing (binderKey, factOf, measureKey, measureShown, qualKey, recordBuilt, visible)
 import Geng.Refine.Check.Types exposing (Candidate, Loop, State, Value(..))
 import Geng.Refine.Formula as F
@@ -69,13 +69,14 @@ infer probed key captured =
                     -- one learned in another alternative, as a crashing
                     -- primitive's in a branch that never answers, can
                     -- contradict the others and prove every candidate.
-                    holds scope facts goal queries =
+                    -- Each site's facts are indexed once a round, for every
+                    -- candidate asked there (`sitesIndexed`): indexed for
+                    -- each candidate, they were a fifth of puritty's
+                    -- checking (§WR74, the review's RP6).
+                    holds index goal queries =
                         let
-                            known =
-                                Array.map (\f -> factOf f "") facts ++ visible scope probed.known
-
                             problem =
-                                gather known probed goal
+                                gatherFrom index probed goal
 
                             asked =
                                 solve "invariant" key problem goal { probed | queries = queries }
@@ -91,7 +92,7 @@ infer probed key captured =
                                                         Width.within sum.width sum.l
 
                                                     bounded =
-                                                        solve "invariant" key (gather known probed range) range { probed | queries = acc.queries }
+                                                        solve "invariant" key (gatherFrom index probed range) range { probed | queries = acc.queries }
                                                 in
                                                 if isProved bounded.outcome then
                                                     { acc | queries = bounded.state.queries }
@@ -110,13 +111,22 @@ infer probed key captured =
                         else
                             { ok = False, queries = asked.state.queries, wrap = Nothing }
 
-                    keeps among extra c queries =
+                    sitesIndexed among extra =
+                        Array.map
+                            (\site ->
+                                { args = site.args
+                                , index = coneIndex True (Array.map (\f -> factOf f "") (site.facts ++ extra) ++ visible site.scope probed.known)
+                                }
+                            )
+                            among
+
+                    keeps indexed c queries =
                         Array.foldl
                             (\site acc ->
                                 if acc.ok then
                                     when substitute values site.args c.formula is
                                         Just f ->
-                                            holds site.scope (site.facts ++ extra) f acc.queries
+                                            holds site.index f acc.queries
 
                                         Nothing ->
                                             { ok = False, queries = acc.queries, wrap = Nothing }
@@ -125,15 +135,15 @@ infer probed key captured =
                                     acc
                             )
                             { ok = True, queries = queries, wrap = Nothing }
-                            among
+                            indexed
 
                     established =
-                        keepWith (keeps entries []) (candidates probed key params captured) []
+                        keepWith (keeps (sitesIndexed entries [])) (candidates probed key params captured) []
 
                     kept current queries dropped =
                         let
                             next =
-                                keepWith (keeps recursions (Array.map .formula current)) current queries
+                                keepWith (keeps (sitesIndexed recursions (Array.map .formula current))) current queries
                         in
                         if Array.length next.kept == Array.length current then
                             { kept = current, queries = next.queries, wrapped = dropped }

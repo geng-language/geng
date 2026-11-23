@@ -5250,6 +5250,49 @@ would be keyed separately, as the blaster asks a different question. The
 register holds it (`open-items.md`, "A memo of the refinement checker's
 questions").
 
+## WR74 · A site's facts indexed once a round, and the rest of RP6 measured (2026-11-23)
+
+The review read three repeated costs off the code: the cone of a goal
+rescanning every hypothesis each round, `Omega.tighten` building a string
+key per inequality per step, and `termCases` translating subterms again.
+Profiled on puritty's `app` build with `node --cpu-prof`, before any
+change:
+
+| function | inclusive time in the 56.9 s worker |
+|---|---|
+| `Loops.infer` (Houdini's rounds) | 32.9 s |
+| `Goals.coneIndex` | 11.7 s |
+| `Omega.tighten` | 4.4 to 5.0 s |
+| `termCases` | 0.1 s |
+
+`coneIndex` was most of it, and nearly all of that from `Loops.infer`:
+each candidate invariant at each site asked `gather`, which indexed the
+site's facts again for every goal, though they are the same for every
+candidate in a round. `Goals` now exposes `coneIndex` and `gatherFrom`,
+and `infer` indexes each site's facts once a round (`sitesIndexed`) and
+asks each candidate and each range of the index it built.
+
+| | before | after |
+|---|---|---|
+| `Goals.coneIndex` | 11.7 s | 3.0 s |
+| `Loops.infer` | 32.9 s | 23.7 s |
+| the refinement worker | 56.9 s | 48.8 s |
+| puritty's build, profiled | 76.2 s | 68.4 s |
+
+The report is the same, line for line (4,515 lines), and the gates pass
+(18/18).
+
+`Omega.tighten`'s time is spread over its `Dict`'s operations and the
+comparisons of their string keys, with no one site to remove. Shorter
+variable names in each test, tried, moved `Omega.satisfiable` from 9.5 s
+to 9.9 s, and were taken back. Much of a string key's cost is not the
+checker's: the JavaScript backend's `_Str_cmp` tests both strings for
+surrogates with a regular expression at every comparison that is not
+of equal strings, 2.3 s of self time in this
+worker, and every `Dict` with `String` keys pays it; the register holds
+it (`open-items.md`, "The JavaScript backend's string comparison tests for
+surrogates at each call"). `termCases`, at 0.1 s, is left as it is.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
