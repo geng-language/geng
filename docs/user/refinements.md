@@ -698,7 +698,10 @@ arguments: a helper of a line, `next k = at k`, proves at `next 1` what `at 1`
 would. Its goals are reported once, at the helper, holding only if they held
 at every call. A helper passed as a value (`Array.map next xs`) or given part
 of its arguments is walked once, knowing nothing of them, as before; give it
-a refined signature to say what it needs.
+a refined signature to say what it needs. So is a helper that would walk
+more than 32 bodies at one call, its own and those of the helpers it calls:
+helpers each calling the last twice double that count with each level, so
+the sixth of them is walked once, and the count starts again after it.
 
 **A fold of `core`'s is a loop** (Dnene57): `Array.foldl`, `foldr`,
 `indexedFoldl` and `indexedFoldr`, and the folds of `String`, `Set` and

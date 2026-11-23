@@ -1,0 +1,11 @@
+# N functions in one `let`, each calling the last twice (review-2026-11-21
+# RP3): the refinement checker walks each at each call, up to a bound of 32
+# walks a call. It runs in node after the Haskell front end, so the front end
+# is judged on its instructions, which count it. Quadratic in the number of
+# helpers in one `let` (m4-refine-wrap.md §WR71), not in their depth.
+kind = "compile"
+generator = "let-helpers"
+expect = "2"
+sizes = [64, 4096]
+targets = ["front"]
+judged = { front = ["instructions"] }

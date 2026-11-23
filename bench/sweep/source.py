@@ -232,6 +232,25 @@ def local_functions(n: int, series: dict[str, str]) -> dict[str, str]:
 
 
 # --------------------------------------------------------------------------
+# helpers a `let` walks at each call
+
+
+@source
+def let_helpers(n: int, series: dict[str, str]) -> dict[str, str]:
+    """N functions in one `let`, each calling the last twice, the first a
+    read the refinement checker proves: each is walked at each call
+    (Dnene56), and walked so the N-th would walk the first 2^N times
+    (review-2026-11-21 RP3)."""
+    defs = "".join(f"        h{k} i =\n            h{k - 1} i + h{k - 1} i\n\n" for k in range(1, n))
+    body = (
+        "f : Array Int -> Int -> Int\nf a x =\n    let\n"
+        "        h0 i =\n            if 0 <= i && i < Array.length a then\n                Array.getProven i a\n\n            else\n                0\n\n"
+        f"{defs.rstrip()}\n    in\n    h{n - 1} x"
+    )
+    return probe(f"{RUN}    String.fromInt (f [ 1 ] 0)\n\n\n{body}\n")
+
+
+# --------------------------------------------------------------------------
 # nesting, one line
 
 

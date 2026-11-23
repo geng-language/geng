@@ -514,12 +514,151 @@ letBind ctx scope bind acc =
         Nothing ->
             when inlinable scope bind is
                 Just lam ->
-                    { env = { env | locals = Dict.set bind.binder.name (VInline { binders = lam.binders, body = lam.body, locals = env.locals, definition = env.definition }) env.locals }
-                    , state = acc.state
-                    }
+                    let
+                        walks =
+                            1 + walksIn env.locals Dict.empty lam.body
+                    in
+                    if walks > inlineLimit then
+                        -- Walked at each call, it would walk its body and
+                        -- the helpers it calls more than `inlineLimit` times
+                        -- a call: it is walked once, as a helper passed as
+                        -- a value is. Helpers each calling the last twice
+                        -- doubled a level, and eleven took 8 s
+                        -- (review-2026-11-21 RP3).
+                        letValue ctx bind acc
+
+                    else
+                        { env = { env | locals = Dict.set bind.binder.name (VInline { binders = lam.binders, body = lam.body, locals = env.locals, definition = env.definition, walks = walks }) env.locals }
+                        , state = acc.state
+                        }
 
                 Nothing ->
                     letValue ctx bind acc
+
+
+{-| How many times one call of a `let`'s function walked at each call may walk
+a body, its own and those of the helpers it calls, past which it is walked
+once instead (RP3). -}
+inlineLimit : Int
+inlineLimit =
+    32
+
+
+{-| How many bodies walking an expression walks through the calls in it of
+functions walked at each call, `known` their walks a call, a `let`'s
+function inside it counted the same way, at most `inlineLimit + 1`: a bound,
+counting every call as made, whether or not its branch is. `inner` holds
+the walks of those a `let` inside it binds, `locals` the rest. -}
+walksIn : Dict String Value -> Dict String Int -> Expr -> Int
+walksIn locals inner e =
+    let
+        add a b =
+            min (inlineLimit + 1) (a + b)
+
+        all es =
+            Array.foldl (\x n -> add n (walksIn locals inner x)) 0 es
+
+        binds bs body =
+            let
+                made =
+                    Array.foldl
+                        (\b acc ->
+                            let
+                                lam =
+                                    stripLambda b.value
+                            in
+                            if Array.isEmpty lam.binders then
+                                { known = acc.known, walks = add acc.walks (walksIn locals acc.known b.value) }
+
+                            else
+                                { known = Dict.set b.binder.name (add 1 (walksIn locals acc.known lam.body)) acc.known, walks = acc.walks }
+                        )
+                        { known = inner, walks = 0 }
+                        bs
+            in
+            add made.walks (walksIn locals made.known body)
+
+        walksOf n =
+            when Dict.get n inner is
+                Just w ->
+                    w
+
+                Nothing ->
+                    when Dict.get n locals is
+                        Just (VInline inl) ->
+                            inl.walks
+
+                        _ ->
+                            0
+    in
+    when e.node is
+        EApp { fn, args } ->
+            let
+                head =
+                    headOf fn
+            in
+            when piped head.fn args e is
+                Just direct ->
+                    walksIn locals inner direct
+
+                Nothing ->
+                    when head.fn.node is
+                        EVar n ->
+                            add (walksOf n) (all args)
+
+                        _ ->
+                            add (walksIn locals inner fn) (all args)
+
+        ELam { body } ->
+            walksIn locals inner body
+
+        ELet { binds = bs, body } ->
+            binds bs body
+
+        ELetRec { binds = bs, body } ->
+            binds bs body
+
+        EJoin { binds = bs, body } ->
+            binds bs body
+
+        ECase { scrutinee, alts, fallback } ->
+            add (walksIn locals inner scrutinee) (all (Array.map .body alts ++ Maybe.withDefault [] (Maybe.map (\f -> [ f ]) fallback)))
+
+        ECtor { args } ->
+            all args
+
+        ERecord { fields } ->
+            all (Array.map .value fields)
+
+        EUpdate { base, fields } ->
+            add (walksIn locals inner base) (all (Array.map .value fields))
+
+        EAccess { base } ->
+            walksIn locals inner base
+
+        EArray { items } ->
+            all items
+
+        EPrim { args } ->
+            all args
+
+        EJump { args } ->
+            all args
+
+        ETyLam { body } ->
+            walksIn locals inner body
+
+        ETyApp { fn } ->
+            walksIn locals inner fn
+
+        EWitLam { body } ->
+            walksIn locals inner body
+
+        EWitApp { fn, args } ->
+            add (walksIn locals inner fn) (all args)
+
+        _ ->
+            0
 
 
 {-| A `let`'s function with no signature whose every use after it is a call

@@ -5114,6 +5114,53 @@ on `h4` 21 such atoms differ, the other 41 are the same. No case's report or
 errors changed. The review's third suggestion, to make small only the atoms
 an error shows, was not needed.
 
+## WR71 · A `let`'s function walked at each call, up to a bound: the review's RP3 (2026-11-23)
+
+Dnene56 walks a `let`'s function with no signature at each call, with that
+call's arguments, so a helper proves at the call what its caller's test
+gives. A helper that calls another walks it at each of its calls, so helpers
+each calling the last twice walk the first 2^d times: the review's
+`walk/perf11`, eleven of them, took 8.0 s, and each level doubled it.
+
+A helper is now walked at each call only while one call of it walks at most
+32 bodies, its own and those of the helpers it calls (`inlineLimit`). Its
+count (`Inline.walks`) is 1 and, for each call in its body of a helper walked
+at each call, that helper's count, the helpers a `let` inside it binds
+counted the same way (`walksIn`): a bound, since every call is counted as
+made whichever branch it is in. Past 32 it is walked once, as a helper passed
+as a value is, its parameters knowing nothing of the caller's; the helpers it
+calls are still walked at its calls, and one that calls it counts it as a
+call of a value, so the count starts again past it. The count saturates at 33, so it cannot
+wrap. A top-level helper (§WR8) calls none of its module's functions and
+counts 1.
+
+| `walk/perf11` | before | after |
+|---|---|---|
+| build | 8.0 s, 363 MB | 1.9 s, 287 MB |
+| report lines | 67 | 16 |
+
+The report is shorter because its range goals are owed only when a goal's
+problem reaches their sums, and `h5`, past the bound and walked once, now
+stands between `h6`…`h11` and the read: their subtractions reach no goal.
+`h0`'s read is proved, and `h1`'s `k - 1` is still refuted, so a strict
+build still refuses the program, as it did. A helper past the bound that
+needed its caller's facts would now not be proved there. That is the cost
+of the bound, and a refined signature on it says what it needs, as for a
+helper passed as a value. `corpus/refine/inline-bound` holds twelve helpers
+over a read guarded in the first, whose read proves, and a helper within the
+bound whose read proves by its caller's test.
+
+The `scaling` gate has `source/let-helpers`, N helpers in one `let` each
+calling the last twice, judged on the front end's instructions as
+`source/local-functions` is (`m4-own.md` §OW42). Above an empty program it
+is 2.7, 9.7 and 57.5 billion instructions at 64, 256 and 1,024 helpers, and
+816 billion at 4,096: linear in depth, and quadratic in how many helpers one
+`let` has. That part was there before and was not separated. A likely cause
+is `callInline` copying the locals around a helper's definition into the
+caller's at every call. The row expects it quadratic.
+
+The refine gate holds 102 cases.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

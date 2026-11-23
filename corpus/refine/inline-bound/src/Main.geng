@@ -1,0 +1,82 @@
+module Main exposing (main)
+
+{-| A `let`'s function walked at each call walks its body and the helpers
+it calls (Dnene56); past 32 walks a call it is walked once instead
+(review-2026-11-21 RP3). `deep`'s helpers each call the last twice, so the
+twelfth would walk h0 4,096 times: from h5 on each is walked once, and h0's
+own test proves its read. `shallow`'s helper is walked at its one call, and
+proves its read by the caller's test. -}
+
+import Console
+import Task exposing (Task)
+
+
+deep : Array Int -> Int -> Int
+deep a x =
+    let
+        h0 k =
+            if 0 <= k && k < Array.length a then
+                Array.getProven k a
+
+            else
+                0
+
+        h1 k =
+            h0 k + h0 k
+
+        h2 k =
+            h1 k + h1 k
+
+        h3 k =
+            h2 k + h2 k
+
+        h4 k =
+            h3 k + h3 k
+
+        h5 k =
+            h4 k + h4 k
+
+        h6 k =
+            h5 k + h5 k
+
+        h7 k =
+            h6 k + h6 k
+
+        h8 k =
+            h7 k + h7 k
+
+        h9 k =
+            h8 k + h8 k
+
+        h10 k =
+            h9 k + h9 k
+
+        h11 k =
+            h10 k + h10 k
+
+        h12 k =
+            h11 k + h11 k
+
+    in
+    h12 x
+
+
+shallow : Array Int -> Int -> Int
+shallow a x =
+    let
+        at k =
+            Array.getProven k a
+
+        twice k =
+            at k + at k
+    in
+    if 0 <= x && x < Array.length a then
+        twice x
+
+    else
+        0
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (deep [ 1, 2 ] 1 + shallow [ 3 ] 0))
