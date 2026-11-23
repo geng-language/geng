@@ -5029,6 +5029,43 @@ still proved.
 
 The refine gate holds 100 cases.
 
+## WR69 · Chained bit operations: the review's RP1, a stopgap (2026-11-23)
+
+An atom is named by its operands (§WR4), and `Bits.read` answers a bit
+operation by a constant as a sum of two floored atoms per run of the mask,
+each naming the whole of its operand. A second operation's atoms name the
+first's sum, so the names, and the work over them, grew by the runs of each
+mask in turn. A 32-bit reversal's steps, each masked by `0x55555555`,
+`0x33333333`, `0x0F0F0F0F`, `0x00FF00FF`, then `Bitwise.and s 7` to index an
+array of 8:
+
+| steps | before | after |
+|---|---|---|
+| 2 | 2.38 s, 376 MB | 1.86 s, 298 MB |
+| 3 | 7.14 s, 1.45 GB | 0.85 s, 266 MB |
+| 4 | out of memory after 31 s, 2.4 GB | 0.84 s, 252 MB |
+
+(`make` of the one module, wall time and peak resident memory, `/usr/bin/time`.)
+
+Now a `Bits.read` answer of more than one atom is bound to a fresh atom,
+`freshIntKey`, defined equal to it (`define`, as a `case`'s value is), so the
+next operation's atoms name that one atom. Nothing is lost to the solver,
+which has the definition. §8.1's interning, one name per value, is the
+review's real fix and is not done; this is its stopgap, at the one place
+`Bits.read`'s sums enter a value.
+
+`corpus/refine/bits-chained` holds four steps in one function and five
+through a call, both proved. The same shape refuted still runs out of
+memory, before and after, at one step as at four:
+`Bitwise.and (Bitwise.shiftLeftBy 1 (Bitwise.and x m)) 15` against an array
+of 8 is refuted in 0.95 s at `m = 5` and 2.75 s at `0x15`, and runs out of
+memory at `0x55`. `GENG_REFINE_PROFILE` at `0x15` counts one Omega test for
+the refuted goal and no bit-blasting: each run is two floored atoms, and a
+satisfiable question's inexact eliminations over them splinter, the review's
+RP4.
+
+The refine gate holds 101 cases.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

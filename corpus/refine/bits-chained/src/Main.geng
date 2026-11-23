@@ -1,0 +1,62 @@
+module Main exposing (main)
+
+{-| Bit operations chained (review-2026-11-21 RP1): a 32-bit reversal's four
+steps, each reading the one before, then masked to index a table. Each step's
+result is an atom of its own, defined as the step, so the next step's atoms
+name it and not all of it; before, the fourth step ran out of memory. Both
+are proved in bounds, the steps in one function and through a call.
+-}
+
+import Bitwise
+import Task exposing (Task)
+
+
+table : Array Int
+table =
+    [ 1, 2, 3, 4, 5, 6, 7, 8 ]
+
+
+reverse : Int -> Int
+reverse x =
+    let
+        s0 =
+            Bitwise.or (Bitwise.and (Bitwise.shiftRightZfBy 1 x) 0x55555555) (Bitwise.shiftLeftBy 1 (Bitwise.and x 0x55555555))
+
+        s1 =
+            Bitwise.or (Bitwise.and (Bitwise.shiftRightZfBy 2 s0) 0x33333333) (Bitwise.shiftLeftBy 2 (Bitwise.and s0 0x33333333))
+
+        s2 =
+            Bitwise.or (Bitwise.and (Bitwise.shiftRightZfBy 4 s1) 0x0F0F0F0F) (Bitwise.shiftLeftBy 4 (Bitwise.and s1 0x0F0F0F0F))
+
+        s3 =
+            Bitwise.or (Bitwise.and (Bitwise.shiftRightZfBy 8 s2) 0x00FF00FF) (Bitwise.shiftLeftBy 8 (Bitwise.and s2 0x00FF00FF))
+    in
+    Bitwise.or (Bitwise.shiftRightZfBy 16 s3) (Bitwise.shiftLeftBy 16 s3)
+
+
+pick : Int -> Int
+pick x =
+    let
+        s0 =
+            Bitwise.or (Bitwise.and (Bitwise.shiftRightZfBy 1 x) 0x55555555) (Bitwise.shiftLeftBy 1 (Bitwise.and x 0x55555555))
+
+        s1 =
+            Bitwise.or (Bitwise.and (Bitwise.shiftRightZfBy 2 s0) 0x33333333) (Bitwise.shiftLeftBy 2 (Bitwise.and s0 0x33333333))
+
+        s2 =
+            Bitwise.or (Bitwise.and (Bitwise.shiftRightZfBy 4 s1) 0x0F0F0F0F) (Bitwise.shiftLeftBy 4 (Bitwise.and s1 0x0F0F0F0F))
+
+        s3 =
+            Bitwise.or (Bitwise.and (Bitwise.shiftRightZfBy 8 s2) 0x00FF00FF) (Bitwise.shiftLeftBy 8 (Bitwise.and s2 0x00FF00FF))
+    in
+    Array.getProven (Bitwise.and s3 7) table
+
+
+pickReversed : Int -> Int
+pickReversed x =
+    Array.getProven (Bitwise.and (reverse x) 7) table
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

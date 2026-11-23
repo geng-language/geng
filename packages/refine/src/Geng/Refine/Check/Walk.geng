@@ -1492,7 +1492,31 @@ callOperationOrCall ctx env e head args state =
                     Nothing
                  ) is
                 Just l ->
-                    { value = VInt l, state = walked.state }
+                    if Array.length (Lin.variables l) <= 1 then
+                        { value = VInt l, state = walked.state }
+
+                    else
+                        -- More than one atom is bound to a fresh one, defined
+                        -- as it: the next operation's atoms name it, and not
+                        -- the whole of it, whose names already hold this
+                        -- one's operands. Chained, the names grew by the
+                        -- runs of each mask: a bit reversal's third step
+                        -- took 7 s and 1.4 GB and its fourth ran out of
+                        -- memory (review-2026-11-21 RP1).
+                        let
+                            made =
+                                freshIntKey e.type_ ("the bits at " ++ spanText e.span) walked.state
+
+                            r =
+                                Lin.variable made.key
+                        in
+                        { value = VInt r
+                        , state =
+                            define made.key
+                                (F.eq r l)
+                                ("from the bits on line " ++ String.fromInt (UInt32.toInt e.span.startRow))
+                                made.state
+                        }
 
                 Nothing ->
                     when { byValue = bigIntByValue e width name ints walked.state, call = pureCall head walked.values e.type_ walked.state } is
