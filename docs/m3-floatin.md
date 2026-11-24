@@ -548,3 +548,29 @@ the read where it is.
 `tr_from_array` copies. `corpus/accept/dict-transient-floatin` holds both
 loops. Making in-place writes visible in Core (review §8.3) is not done.
 
+
+## FI15 · Which types hold an affine value, in one module (2026-11-24)
+
+Review-2026-11-21 §8.3. Four predicates answered whether a type holds an
+affine value, two in this pass and two in `InPlace`, and they differ at a
+type variable, a function and an open record: `FloatIn.fieldHoldsAffine`
+and the second half of `InPlace.holdsRecAffine` say no, `FloatIn.holdsAffine`
+says yes. Each is right for its question, and nothing said which question
+was which. `Core.Affine` now has the set of affine data types (`declared`)
+and both questions, side by side with a table of their answers: `holds`,
+what the type says by itself (a data type's field, the record `InPlace`
+marks), and `mayHold`, what a value of it might carry (this pass's
+refusal). `InPlace`'s memoized walk keeps its own pass over a type and
+answers `holds` beside its question; it names `Affine.holds` as its
+definition. The emitted Core is unchanged (`core-golden`).
+
+**The rest of §8.3 is not done.** `Transient` and `arraypop` still run before
+`inline`, `float`, `floatin`, `mutual` and `case`, and only this pass knows
+a local is written in place (§FI14). Measured 2026-11-24, on `geng-hs`:
+`dict-transient`, `dict-transient-floatin`, `set-transient` and
+`array-set-transient` pass with `GENG_CORE_PASSES=specialize,transient` and
+each of `inline`, `inlinematch`, `float`, `case`, `mutual`, `floatin` and
+`tailcall` added alone, so none of the others moves those reads today. That
+is four programs, not a rule; the choice between running the writing passes
+after every pass that moves an expression and one `writesInPlace` the
+movers consult is still open.
