@@ -5579,6 +5579,63 @@ its question went to Z3 over `Int` with the call an unread atom.
 The oracle's 97 programs and 14,385 questions are unchanged; the refine
 gate is 108 cases.
 
+## WR83 · The walk's conventions: the fold's names held, shadowing and `readElement` argued (review §8.8, 2026-11-24)
+
+review-2026-11-21 §8.8 names three conventions of the walk that nothing
+enforces: no shadowing by bare name, the fold's magic names, and
+`readElement` only where an element exists. Each was read for what it
+rests on before an assertion was written for it.
+
+- **The fold's names.** `Calls.foldLoop` walks a fold as a loop with names
+  of its own (`the folded value`, `the accumulator`, `the index`, `an
+  index`, `whether it goes on`, `an element`, `a key`, `a value`, and
+  `foldl's step`), and `Walk.leaf` and `Walk.definition` read them back by
+  their text: a fresh `an element` is read as one of `the folded value`'s
+  elements, and a definition whose name has a space is the fold's loop. Two
+  things were unwritten: the names were literals in three modules
+  (`Calls`, `Walk`, `Table`'s fold rows), and they are safe only because a
+  program's name never has a space. The names are now written once, in
+  `Check.Table` (`theFoldedValue`, …, `stepOf`, and `isCheckers`, the
+  space test), and `Walk.definition` asks of every top-level definition,
+  before any fold is walked, whether the program itself names anything
+  with a space (`Table.namedByTheProgram` over `Loops.refs`, which now also
+  records a lambda's and a pattern's binders as `"n:"`, since an unused
+  parameter named `the folded value` would hide the fold's). One that does
+  is reported as not checked rather than walked. No program the compiler
+  lowers has one, so nothing moves; `Test.Table`'s seven new cases hold
+  every fold name to `isCheckers` and find a spaced name read, bound by a
+  lambda, a `let`, a pattern and an as-pattern (refine suite 280).
+- **Shadowing by bare name.** `Core.Lint` (§8.5) found lowering's `$0`
+  binders shadowing in nested pattern lambdas, so the premise "Gren has no
+  shadowing", written at `foldLoop`'s accumulator, is false of Core. It is
+  not needed, though: the walk's `locals` is a dictionary passed down,
+  so a binding shadows lexically, and every fact is over fresh atoms rather
+  than names. `foldLoop`'s parameter takes the step lambda's own name for
+  the accumulator, and shadows one around it only in the loop's body, which
+  is the lambda's body, where that name was the lambda's already; its
+  comment now says that. `usesOf` and `walksIn` count by bare name, and a
+  shadowed name can only miscount: `inlinable` then declines to inline, or
+  inlines a function at no call, and `walksIn` is a bound on work, not a
+  fact. No assertion is needed, and none is added.
+- **`readElement` only where an element exists.** Each of its 13 calls
+  reads a value that an element is, by where it is: a fold's turn (the
+  turn's element is fresh, and the body's facts hold of no turn when there
+  is none), a callback's argument the table says it is handed (`Handed`,
+  held to `core` by R21), a `Just`'s or `Ok`'s payload under the tag test
+  it was matched by, `findFirst`'s and `findLast`'s value under its `Just`,
+  a `Gives` effect's result, an element of what a flattening callback
+  answered (`madeElement`), and a member a predicate's `member` names.
+  Asserting it at each call would be a question to the solver per read, a
+  cost and a report change for a fact each call has by construction; the
+  list above is the argument, and the R21 table is what holds the
+  callbacks' and effects' rows to `core`.
+
+The refine gate's reports, the oracle's 14,385 questions and puritty's
+refine report are unchanged.
+
+**Left from §8.8:** splitting `Check/Terms.geng` and `Check/Walk.geng`, and
+the predicate grammar's two parsers and canonicalizer.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

@@ -2,7 +2,9 @@ module Geng.Refine.Check exposing
     ( check
     , checkWith
     , elementTableMisused
+    , foldNames
     , memberParts
+    , namedLikeTheCheckers
     , productLemmas
     , refused
     , render
@@ -63,6 +65,7 @@ proved. A loop used as a value has nothing inferred.
 @docs check, refused, render
 @docs checkWith, renderQueries, renderProfile, renderSummary
 @docs memberParts, productLemmas, elementTableMisused, requirementAskedAt
+@docs foldNames, namedLikeTheCheckers
 
 -}
 
@@ -850,6 +853,32 @@ gives it, or a function with two rows (review-2026-11-21 R21,
 elementTableMisused : Array String
 elementTableMisused =
     Geng.Refine.Check.Table.misused
+
+
+{-| The names the checker gives what it makes of a fold
+(`Check.Table`'s), for a test to hold each to being the checker's own
+(review-2026-11-21 §8.8). -}
+foldNames : Array String
+foldNames =
+    [ Geng.Refine.Check.Table.theFoldedValue
+    , Geng.Refine.Check.Table.theAccumulator
+    , Geng.Refine.Check.Table.theIndex
+    , Geng.Refine.Check.Table.anIndex
+    , Geng.Refine.Check.Table.whetherItGoesOn
+    , Geng.Refine.Check.Table.anElement
+    , Geng.Refine.Check.Table.aKey
+    , Geng.Refine.Check.Table.aValue
+    , Geng.Refine.Check.Table.stepOf "foldl"
+    ]
+        |> Array.keepIf Geng.Refine.Check.Table.isCheckers
+
+
+{-| The names in `e`, its variables' and its binders', that the walk would
+take for its own (review-2026-11-21 §8.8): it reports a definition with one
+as not checked. -}
+namedLikeTheCheckers : Core.Expr -> Array String
+namedLikeTheCheckers e =
+    Geng.Refine.Check.Table.namedByTheProgram (refs e Dict.empty)
 
 
 {-| Where a call's walk asks a requirement at `path` of its callee's

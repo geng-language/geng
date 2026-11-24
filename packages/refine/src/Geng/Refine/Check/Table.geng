@@ -3,9 +3,20 @@ module Geng.Refine.Check.Table exposing
     , Fold
     , Role(..)
     , Row
+    , aKey
+    , aValue
+    , anElement
+    , anIndex
     , find
+    , isCheckers
     , misused
+    , namedByTheProgram
     , rows
+    , stepOf
+    , theAccumulator
+    , theFoldedValue
+    , theIndex
+    , whetherItGoesOn
     )
 
 {-| What `core`'s functions do with elements, which no signature can say,
@@ -106,6 +117,106 @@ type alias Row =
     }
 
 
+-- THE FOLD'S NAMES
+
+
+{-| The names `Calls.foldLoop` gives what it makes of a fold, which
+`Walk.leaf` and `Walk.definition` read back: written once here
+(review-2026-11-21 §8.8). Each has a space in it, which no name of a
+program's has, so none can be one of the program's; `isCheckers` is that
+test, and `namedByTheProgram` is what the walk asks of every definition
+before it reads a name with a space as its own. -}
+theFoldedValue : String
+theFoldedValue =
+    "the folded value"
+
+
+{-| The loop's parameter when the step is not a lambda whose last parameter
+names it. -}
+theAccumulator : String
+theAccumulator =
+    "the accumulator"
+
+
+{-| An indexed fold's index in the loop, and the fresh value it is each
+turn. -}
+theIndex : String
+theIndex =
+    "the index"
+
+
+{-| -}
+anIndex : String
+anIndex =
+    "an index"
+
+
+{-| An unindexed fold's fresh test of whether it takes another turn. -}
+whetherItGoesOn : String
+whetherItGoesOn =
+    "whether it goes on"
+
+
+{-| A turn's element of an `Array` or `Set`, and a `Dict`'s key and value:
+each a fresh value read as one of the folded container's. -}
+anElement : String
+anElement =
+    "an element"
+
+
+{-| -}
+aKey : String
+aKey =
+    "a key"
+
+
+{-| -}
+aValue : String
+aValue =
+    "a value"
+
+
+{-| The loop a fold of `fold` is walked as. -}
+stepOf : String -> String
+stepOf fold =
+    fold ++ "'s step"
+
+
+{-| Whether `name` is one the checker made rather than the program's. -}
+isCheckers : String -> Bool
+isCheckers name =
+    String.contains " " name
+
+
+{-| The names a program's Core gives that `isCheckers` would take for the
+checker's own, each binder and variable in `refs` (`Loops.refs`'s keys:
+`"v:"` a variable's, `"b:"` a `let`'s binder's and `"n:"` a lambda's or a
+pattern's): empty for every program the
+compiler lowers, since a Geng name has no space. -}
+namedByTheProgram : Dict String {} -> Array String
+namedByTheProgram refs =
+    Dict.keys refs
+        |> Array.mapAndKeepJust
+            (\k ->
+                if (String.startsWith "v:" k || String.startsWith "n:" k) && isCheckers k then
+                    Just (String.dropFirst 2 k)
+
+                else if String.startsWith "b:" k then
+                    let
+                        name =
+                            String.dropFirst 2 k |> String.split "@" |> Array.first |> Maybe.withDefault ""
+                    in
+                    if isCheckers name then
+                        Just name
+
+                    else
+                        Nothing
+
+                else
+                    Nothing
+            )
+
+
 row : String -> String -> Array Role -> Role -> Row
 row module_ name shape result =
     { module_ = module_
@@ -201,10 +312,10 @@ rows =
     , row "Array" "any" [ Callback, Container ] Value |> hands one
     , row "Array" "all" [ Callback, Container ] Value |> hands one
     , row "Array" "partition" [ Callback, Container ] Value |> hands one
-    , row "Array" "foldl" [ Callback, Value, Container ] Value |> folds { elements = [ "an element" ], indexed = False }
-    , row "Array" "foldr" [ Callback, Value, Container ] Value |> folds { elements = [ "an element" ], indexed = False }
-    , row "Array" "indexedFoldl" [ Callback, Value, Container ] Value |> folds { elements = [ "an element" ], indexed = True }
-    , row "Array" "indexedFoldr" [ Callback, Value, Container ] Value |> folds { elements = [ "an element" ], indexed = True }
+    , row "Array" "foldl" [ Callback, Value, Container ] Value |> folds { elements = [ anElement ], indexed = False }
+    , row "Array" "foldr" [ Callback, Value, Container ] Value |> folds { elements = [ anElement ], indexed = False }
+    , row "Array" "indexedFoldl" [ Callback, Value, Container ] Value |> folds { elements = [ anElement ], indexed = True }
+    , row "Array" "indexedFoldr" [ Callback, Value, Container ] Value |> folds { elements = [ anElement ], indexed = True }
     -- Array.Builder
     , row "Array.Builder" "getProven" [ Value, Container ] Value |> does (Gives 1)
     , row "Array.Builder" "get" [ Value, Container ] Container |> does (MaybeGives 1)
@@ -260,8 +371,8 @@ rows =
     , row "Set" "any" [ Callback, Container ] Value |> hands one
     , row "Set" "all" [ Callback, Container ] Value |> hands one
     , row "Set" "partition" [ Callback, Container ] Value |> hands one
-    , row "Set" "foldl" [ Callback, Value, Container ] Value |> folds { elements = [ "an element" ], indexed = False }
-    , row "Set" "foldr" [ Callback, Value, Container ] Value |> folds { elements = [ "an element" ], indexed = False }
+    , row "Set" "foldl" [ Callback, Value, Container ] Value |> folds { elements = [ anElement ], indexed = False }
+    , row "Set" "foldr" [ Callback, Value, Container ] Value |> folds { elements = [ anElement ], indexed = False }
     -- Dict
     , row "Dict" "get" [ Value, Container ] Container |> does (MaybeGives 1)
     , row "Dict" "singleton" [ Value, Value ] Container |> does (keyed [ 1 ] [] [ 0 ] [])
@@ -282,8 +393,8 @@ rows =
     , row "Dict" "any" [ Callback, Container ] Value |> hands keyAndValue
     , row "Dict" "all" [ Callback, Container ] Value |> hands keyAndValue
     , row "Dict" "partition" [ Callback, Container ] Value |> hands keyAndValue
-    , row "Dict" "foldl" [ Callback, Value, Container ] Value |> folds { elements = [ "a key", "a value" ], indexed = False }
-    , row "Dict" "foldr" [ Callback, Value, Container ] Value |> folds { elements = [ "a key", "a value" ], indexed = False }
+    , row "Dict" "foldl" [ Callback, Value, Container ] Value |> folds { elements = [ aKey, aValue ], indexed = False }
+    , row "Dict" "foldr" [ Callback, Value, Container ] Value |> folds { elements = [ aKey, aValue ], indexed = False }
     -- String
     , row "String" "foldl" [ Callback, Value, Container ] Value |> folds { elements = [ "a character" ], indexed = False }
     , row "String" "foldr" [ Callback, Value, Container ] Value |> folds { elements = [ "a character" ], indexed = False }

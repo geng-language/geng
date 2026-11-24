@@ -148,7 +148,7 @@ foldLoop fold kind params step init over e =
             e.type_
 
         loopName =
-            fold ++ "'s step"
+            Table.stepOf fold
 
         loopType =
             Core.TFun { args = [ accType ], result = accType }
@@ -156,14 +156,15 @@ foldLoop fold kind params step init over e =
         lam =
             stripLambda step
 
-        -- a lambda's own name for the accumulator, which no name around it
-        -- can have, since Gren has no shadowing
+        -- a lambda's own name for the accumulator: the loop's parameter
+        -- shadows a name around it of the same name only in the loop's body,
+        -- which is the lambda's, where the name was the lambda's already
         accName =
             if Array.length lam.binders == Array.length params then
-                Array.last lam.binders |> Maybe.map .name |> Maybe.withDefault "the accumulator"
+                Array.last lam.binders |> Maybe.map .name |> Maybe.withDefault Table.theAccumulator
 
             else
-                "the accumulator"
+                Table.theAccumulator
 
         acc =
             at (EVar accName) accType
@@ -181,7 +182,7 @@ foldLoop fold kind params step init over e =
 
         turn =
             (if kind.indexed then
-                [ at (EVar "the index") int ]
+                [ at (EVar Table.theIndex) int ]
 
              else
                 []
@@ -214,27 +215,27 @@ foldLoop fold kind params step init over e =
             at (EApp { fn = at (EGlobal (basics "ltInt")) (Core.TFun { args = [ int, int ], result = bool }), args = [ a, b ] }) bool
 
         index =
-            at (EVar "the index") int
+            at (EVar Table.theIndex) int
 
         length =
-            at (EApp { fn = at (EGlobal { home = { package = "core", module_ = "Array" }, name = "length" }) (Core.TFun { args = [ over.type_ ], result = int }), args = [ at (EVar "the folded value") over.type_ ] }) int
+            at (EApp { fn = at (EGlobal { home = { package = "core", module_ = "Array" }, name = "length" }) (Core.TFun { args = [ over.type_ ], result = int }), args = [ at (EVar Table.theFoldedValue) over.type_ ] }) int
 
         body =
             if kind.indexed then
                 at
                     (ELet
-                        { binds = [ { binder = binder "the index" int, value = at (EVar "an index") int } ]
+                        { binds = [ { binder = binder Table.theIndex int, value = at (EVar Table.anIndex) int } ]
                         , body = when_ (lt index length) (when_ (lt (at (ELit (Core.LInt -1)) int) index) again)
                         }
                     )
                     accType
 
             else
-                when_ (at (EVar "whether it goes on") bool) again
+                when_ (at (EVar Table.whetherItGoesOn) bool) again
     in
     at
         (ELet
-            { binds = [ { binder = binder "the folded value" over.type_, value = over } ]
+            { binds = [ { binder = binder Table.theFoldedValue over.type_, value = over } ]
             , body =
                 at
                     (ELetRec

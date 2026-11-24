@@ -5,14 +5,68 @@ itself: every position a row's effect, callback or fold names is one of its
 arguments, in the role the row gives it, and no function has two rows
 (review-2026-11-21 R21, geng-lang `m4-refine-wrap.md` §WR78). The rows'
 roles are held to `core`'s signatures by `harness/element_table.py`.
+
+The names a fold is walked with each have a space, which marks them as the
+checker's, and a name of the program's with one is found wherever it is
+bound or read (review-2026-11-21 §8.8, §WR83).
 -}
 
 import Expect
+import Geng.Core as Core exposing (Node(..), Pattern(..))
 import Geng.Refine.Check as Check
 import Test exposing (Test, describe, test)
+import UInt32
 
 
 tests : Test
 tests =
     describe "the element table"
-        [ test "names each position in its row's role" <| \_ -> Check.elementTableMisused |> Expect.equal [] ]
+        [ test "names each position in its row's role" <| \_ -> Check.elementTableMisused |> Expect.equal []
+        , test "the fold's names are all the checker's" <| \_ -> Array.length Check.foldNames |> Expect.equal 9
+        , named "a program's names are its own" (lam [ "x", "acc" ] (let_ "y" (var "x") (var "acc"))) []
+        , named "a variable with a space" (lam [ "x" ] (var "an element")) [ "an element" ]
+        , named "an unused lambda binder with a space" (lam [ "the folded value" ] (var "y")) [ "the folded value" ]
+        , named "a let's binder with a space" (let_ "the index" (var "x") (var "x")) [ "the index" ]
+        , named "a pattern's binder with a space" (case_ (var "m") (PVar (binder "a key")) (var "x")) [ "a key" ]
+        , named "an as-pattern's binder with a space" (case_ (var "m") (PAs { binder = binder "a value", pattern = PWild }) (var "x")) [ "a value" ]
+        ]
+
+
+named : String -> Core.Expr -> Array String -> Test
+named name e want =
+    test name <| \_ -> Check.namedLikeTheCheckers e |> Expect.equal want
+
+
+span : Core.Span
+span =
+    { file = UInt32.fromInt 0, startRow = UInt32.fromInt 1, startCol = UInt32.fromInt 1, endRow = UInt32.fromInt 1, endCol = UInt32.fromInt 2 }
+
+
+at : Node -> Core.Expr
+at node =
+    { node = node, type_ = Core.TVar "a", span = span }
+
+
+binder : String -> Core.Binder
+binder name =
+    { name = name, type_ = Core.TVar "a", span = span }
+
+
+var : String -> Core.Expr
+var name =
+    at (EVar name)
+
+
+lam : Array String -> Core.Expr -> Core.Expr
+lam names body =
+    at (ELam { binders = Array.map binder names, body = body })
+
+
+let_ : String -> Core.Expr -> Core.Expr -> Core.Expr
+let_ name value body =
+    at (ELet { binds = [ { binder = binder name, value = value } ], body = body })
+
+
+case_ : Core.Expr -> Pattern -> Core.Expr -> Core.Expr
+case_ scrutinee pattern body =
+    at (ECase { scrutinee = scrutinee, alts = [ { pattern = pattern, body = body } ], fallback = Nothing })

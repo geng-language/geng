@@ -422,8 +422,8 @@ refs e acc =
         ELit _ ->
             acc
 
-        ELam { body } ->
-            refs body acc
+        ELam { binders, body } ->
+            refs body (named binders acc)
 
         EApp { fn, args } ->
             all args (refs fn acc)
@@ -437,7 +437,7 @@ refs e acc =
         ECase { scrutinee, alts, fallback } ->
             let
                 withAlts =
-                    Array.foldl (\alt inner -> refs alt.body inner) (refs scrutinee acc) alts
+                    Array.foldl (\alt inner -> refs alt.body (patternNames alt.pattern inner)) (refs scrutinee acc) alts
             in
             when fallback is
                 Just body ->
@@ -483,8 +483,8 @@ refs e acc =
         ETyApp { fn } ->
             refs fn acc
 
-        EWitLam { body } ->
-            refs body acc
+        EWitLam { binders, body } ->
+            refs body (named binders acc)
 
         EWitApp { fn, args } ->
             all args (refs fn acc)
@@ -496,3 +496,45 @@ refs e acc =
 
                 _ ->
                     acc
+
+
+{-| A lambda's binders, as `refs` has them: `"n:"` and the name, which only
+`Table.namedByTheProgram` reads. -}
+named : Array Core.Binder -> Dict String {} -> Dict String {}
+named binders acc =
+    Array.foldl (\b inner -> Dict.set ("n:" ++ b.name) {} inner) acc binders
+
+
+{-| A pattern's binders, as `named` has a lambda's. -}
+patternNames : Pattern -> Dict String {} -> Dict String {}
+patternNames pattern acc =
+    let
+        withTail tail =
+            when tail is
+                Just b ->
+                    Dict.set ("n:" ++ b.name) {} acc
+
+                Nothing ->
+                    acc
+    in
+    when pattern is
+        PVar b ->
+            Dict.set ("n:" ++ b.name) {} acc
+
+        PWild ->
+            acc
+
+        PLit _ ->
+            acc
+
+        PCtor { args } ->
+            Array.foldl patternNames acc args
+
+        PRecord { fields } ->
+            Array.foldl (\f inner -> patternNames f.pattern inner) acc fields
+
+        PArray { items, tail } ->
+            Array.foldl patternNames (withTail tail) items
+
+        PAs { binder, pattern = inner } ->
+            patternNames inner (Dict.set ("n:" ++ binder.name) {} acc)

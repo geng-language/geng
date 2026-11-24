@@ -95,15 +95,30 @@ definition ctx outer0 bind state0 =
             if outer.definition == "" then
                 { outer | definition = bind.binder.name }
 
-            else if String.contains " " bind.binder.name then
+            else if Table.isCheckers bind.binder.name then
                 -- a fold's loop (TO27.2), which the program does not name:
                 -- what its step does is reported as the function's
                 outer
 
             else
                 { outer | definition = outer.definition ++ "." ++ bind.binder.name }
+
+        -- asked of a top-level definition only, before any fold is walked
+        -- as its loop
+        spaced =
+            if outer.definition == "" then
+                Table.namedByTheProgram (refs bind.value (Dict.set ("b:" ++ binderKey bind.binder) {} Dict.empty))
+
+            else
+                []
     in
-    if outer.definition == "" && isJust (primWrapper bind.value) then
+    if outer.definition == "" && Basics.not (Array.isEmpty spaced) then
+        -- The walk reads a name with a space as one `Calls.foldLoop` made
+        -- (`Table.isCheckers`), so a program that had one would be read
+        -- wrongly; the compiler never gives one, and this says so if it does.
+        notChecked env bind.binder.span (Refinements bind.binder.name) "" ("the program names " ++ String.join ", " spaced ++ ", with a space, which the checker keeps for its own names (review-2026-11-21 §8.8)") state
+
+    else if outer.definition == "" && isJust (primWrapper bind.value) then
         -- A primitive has no body to prove its refinements by, so they are
         -- trusted (D847): `core`'s promise, as the primitives themselves are.
         state
@@ -1038,23 +1053,30 @@ leaf ctx env e state =
                     in
                     -- a fold's element, one of what it folds (`foldLoop`,
                     -- §WR30)
-                    when { name = name, folded = Dict.get "the folded value" env.locals } is
-                        { name = "an element", folded = Just (VContainer key) } ->
-                            { made | state = readElement env key made.value made.state }
+                    when Dict.get Table.theFoldedValue env.locals is
+                        Just folded ->
+                            if name == Table.anElement || name == Table.aValue then
+                                -- an `Array` or `Set` fold's element, or a
+                                -- `Dict` fold's value (§WR46)
+                                when folded is
+                                    VContainer key ->
+                                        { made | state = readElement env key made.value made.state }
 
-                        -- a `Dict` fold's value and key (§WR46)
-                        { name = "a value", folded = Just (VContainer key) } ->
-                            { made | state = readElement env key made.value made.state }
+                                    _ ->
+                                        made
 
-                        { name = "a key", folded = Just folded } ->
-                            when keysOf folded is
-                                VContainer key ->
-                                    { made | state = readElement env key made.value made.state }
+                            else if name == Table.aKey then
+                                when keysOf folded is
+                                    VContainer key ->
+                                        { made | state = readElement env key made.value made.state }
 
-                                _ ->
-                                    made
+                                    _ ->
+                                        made
 
-                        _ ->
+                            else
+                                made
+
+                        Nothing ->
                             made
 
         EGlobal q ->
