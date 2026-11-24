@@ -2096,6 +2096,29 @@ class PackagesWorkspace(Workspace):
         return decoded(proc)
 
 
+def dump_prim_js(root: Path) -> Path | str:
+    """The JavaScript the JS backend emits for each numeric primitive, as
+    `GENG_DUMP_PRIM_JS` writes it from a build of `accept/prim-coverage` in a
+    workspace under `root` (review-2026-11-21 §8.4, `m2-beam.md` §BM34): the
+    file `harness/beam-prim-diff/gen.js` reads, or why there is none. The
+    beam and native gates both hold their primitives to it, each from a
+    build in its own work directory.
+    """
+    target = TARGETS["geng-hs"]
+    cases = [c for c in load_cases(["accept"]) if c.name == "prim-coverage"]
+    if not cases:
+        return "there is no accept/prim-coverage to build"
+    ws = Workspace(target, 0, root)
+    ws.stage(cases[0])
+    dumped = ws.dir / "prim-js.tsv"
+    dumped.unlink(missing_ok=True)
+    built = ws.sh(target.compile_cmd(cases[0].entry_module, "app"), 900, {"GENG_DUMP_PRIM_JS": str(dumped)})
+    if built.returncode != 0 or not dumped.exists():
+        out = decoded(built)
+        return "accept/prim-coverage did not build, or wrote no GENG_DUMP_PRIM_JS:\n" + (out.stdout or "") + (out.stderr or "")
+    return dumped
+
+
 def run_case(ws: Workspace, case: Case, timeout: int) -> Result:
     target = ws.target
     missing = [f for f in case.requires if f not in target.features]

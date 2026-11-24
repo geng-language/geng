@@ -381,10 +381,14 @@ PRIM_RULES = HERE / "c-prim-diff" / "rules.c"
 def prim_diff() -> str | None:
     """`harness/c-prim-diff`: every primitive `geng_prim.h` has, against the
     JavaScript the JS backend emits for it, over `beam-prim-diff/gen.js`'s edge
-    values, under each of the three compiles (§NA22)."""
+    values, under each of the three compiles (§NA22). The JavaScript is the
+    compiler's own, dumped by `run.dump_prim_js` (`m2-beam.md` §BM34)."""
     WORK.mkdir(parents=True, exist_ok=True)
     table = WORK / "prim-rows.tsv"
-    gen = sh([str(run.devbox_bin() / "node"), str(PRIM_GEN)], WORK, dict(os.environ))
+    dumped = run.dump_prim_js(WORK / "prim-js")
+    if isinstance(dumped, str):
+        return dumped
+    gen = sh([str(run.devbox_bin() / "node"), str(PRIM_GEN), str(dumped)], WORK, dict(os.environ))
     if gen.returncode != 0:
         return "gen.js failed:\n" + indent(gen.stderr)
     table.write_text(gen.stdout)

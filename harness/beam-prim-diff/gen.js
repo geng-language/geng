@@ -1,15 +1,48 @@
 // The JavaScript the JS backend emits for each primitive, run over a list of
 // edge values (`harness/beam-prim-diff/README.md`, `docs/m2-beam.md` §BM19.5).
 //
-// Each expression here is transcribed from
-// `compiler/src/Generate/CoreJS/Prim.hs` — the `int32`, `uint32`, `bigint` and
-// `float` tables — with the argument names the primitive's arity gives it. A
-// transcription that drifts is the defect this is here to find, so the
-// transcription is one line per primitive and nothing is shared between two of
-// them.
+//     node gen.js PRIM-JS.tsv
+//
+// The numeric groups (integers at the four widths, `BigInt`, both floats and
+// the conversions) are not transcribed: `PRIM-JS.tsv` is what the compiler
+// writes under `GENG_DUMP_PRIM_JS`, each primitive's expression exactly as
+// `Generate/CoreJS/Prim.hs` emits it and the helpers those call, and each row
+// evaluates it (geng-lang review-2026-11-21 §8.4). The other groups' rows
+// state the answer the primitive's specification gives.
 //
 // Output: one row per line, `name <TAB> arg[|arg…] <TAB> result`, values
 // tagged by the README's table.
+
+const fs = require("fs");
+
+// `P.name(args…)`: the compiler's expression for the primitive `name`, its
+// arguments `a0`, `a1` and on, with the helpers it calls in scope.
+const P = (() => {
+  if (process.argv.length < 3) {
+    process.stderr.write("usage: node gen.js PRIM-JS.tsv (GENG_DUMP_PRIM_JS's file)\n");
+    process.exit(2);
+  }
+  const [table, helpers] = fs.readFileSync(process.argv[2], "utf8").split("== helpers\n");
+  const entries = table
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => {
+      const [name, arity, expr] = line.split("\t");
+      const params = Array.from({ length: Number(arity) }, (_, k) => "a" + k);
+      return `${JSON.stringify(name)}: function (${params.join(", ")}) { return ${expr}; }`;
+    });
+  return new Function(`${helpers}\nreturn {\n${entries.join(",\n")}\n};`)();
+})();
+
+// A row naming a primitive the compiler did not write is a disagreement too.
+const asked = new Set();
+const PP = new Proxy(P, {
+  get(target, name) {
+    asked.add(name);
+    if (!(name in target)) throw new Error("no JavaScript for " + String(name) + " in " + process.argv[2]);
+    return target[name];
+  },
+});
 
 const rows = [];
 
@@ -71,115 +104,103 @@ const SH64 = [0, 1, 7, 31, 32, 33, 62, 63];
 const asIntN = (x) => BigInt.asIntN(64, x);
 const asUintN = (x) => BigInt.asUintN(64, x);
 
-// `popcnt`'s two helpers, from `bitsHelpers` (geng-lang Dgmk14).
-function _Bits_popcount32(x) {
-  x = x - ((x >>> 1) & 0x55555555);
-  x = (x & 0x33333333) + ((x >>> 2) & 0x33333333);
-  x = (x + (x >>> 4)) & 0x0F0F0F0F;
-  return Math.imul(x, 0x01010101) >>> 24;
-}
-function _Bits_popcount64(x) {
-  var u = BigInt.asUintN(64, x);
-  return BigInt(_Bits_popcount32(Number(u & 0xFFFFFFFFn)) + _Bits_popcount32(Number(u >> 32n)));
-}
-
 for (const a of I32) {
-  row("i32_neg", [i(a)], i((-a) | 0));
-  row("i32_not", [i(a)], i(~a));
-  row("i32_clz", [i(a)], i(Math.clz32(a)));
-  row("i32_popcnt", [i(a)], i(_Bits_popcount32(a)));
+  row("i32_neg", [i(a)], i(PP.i32_neg(a)));
+  row("i32_not", [i(a)], i(PP.i32_not(a)));
+  row("i32_clz", [i(a)], i(PP.i32_clz(a)));
+  row("i32_popcnt", [i(a)], i(PP.i32_popcnt(a)));
   for (const s of SH32) {
-    row("i32_shl", [i(a), i(s)], i(a << s));
-    row("i32_shr", [i(a), i(s)], i(a >> s));
-    row("i32_ushr", [i(a), i(s)], i((a >>> s) | 0));
+    row("i32_shl", [i(a), i(s)], i(PP.i32_shl(a, s)));
+    row("i32_shr", [i(a), i(s)], i(PP.i32_shr(a, s)));
+    row("i32_ushr", [i(a), i(s)], i(PP.i32_ushr(a, s)));
   }
   for (const c of I32) {
-    row("i32_add", [i(a), i(c)], i((a + c) | 0));
-    row("i32_sub", [i(a), i(c)], i((a - c) | 0));
-    row("i32_mul", [i(a), i(c)], i(Math.imul(a, c)));
-    row("i32_eq", [i(a), i(c)], b(a === c));
-    row("i32_lt", [i(a), i(c)], b(a < c));
-    row("i32_and", [i(a), i(c)], i(a & c));
-    row("i32_or", [i(a), i(c)], i(a | c));
-    row("i32_xor", [i(a), i(c)], i(a ^ c));
+    row("i32_add", [i(a), i(c)], i(PP.i32_add(a, c)));
+    row("i32_sub", [i(a), i(c)], i(PP.i32_sub(a, c)));
+    row("i32_mul", [i(a), i(c)], i(PP.i32_mul(a, c)));
+    row("i32_eq", [i(a), i(c)], b(PP.i32_eq(a, c)));
+    row("i32_lt", [i(a), i(c)], b(PP.i32_lt(a, c)));
+    row("i32_and", [i(a), i(c)], i(PP.i32_and(a, c)));
+    row("i32_or", [i(a), i(c)], i(PP.i32_or(a, c)));
+    row("i32_xor", [i(a), i(c)], i(PP.i32_xor(a, c)));
     // A3 keeps a zero divisor out of the primitive, so neither side has an
     // answer for it and neither is asked.
     if (c !== 0) {
-      row("i32_div", [i(a), i(c)], i((a / c) | 0));
-      row("i32_rem", [i(a), i(c)], i((a % c) | 0));
+      row("i32_div", [i(a), i(c)], i(PP.i32_div(a, c)));
+      row("i32_rem", [i(a), i(c)], i(PP.i32_rem(a, c)));
     }
   }
 }
 
 for (const a of U32) {
-  row("u32_neg", [i(a)], i((-a) >>> 0));
-  row("u32_not", [i(a)], i(~a >>> 0));
-  row("u32_popcnt", [i(a)], i(_Bits_popcount32(a)));
+  row("u32_neg", [i(a)], i(PP.u32_neg(a)));
+  row("u32_not", [i(a)], i(PP.u32_not(a)));
+  row("u32_popcnt", [i(a)], i(PP.u32_popcnt(a)));
   for (const s of SH32) {
-    row("u32_shl", [i(a), i(s)], i((a << s) >>> 0));
-    row("u32_ushr", [i(a), i(s)], i(a >>> s));
+    row("u32_shl", [i(a), i(s)], i(PP.u32_shl(a, s)));
+    row("u32_ushr", [i(a), i(s)], i(PP.u32_ushr(a, s)));
   }
   for (const c of U32) {
-    row("u32_add", [i(a), i(c)], i((a + c) >>> 0));
-    row("u32_sub", [i(a), i(c)], i((a - c) >>> 0));
-    row("u32_mul", [i(a), i(c)], i(Math.imul(a, c) >>> 0));
-    row("u32_eq", [i(a), i(c)], b(a === c));
-    row("u32_lt", [i(a), i(c)], b(a < c));
-    row("u32_and", [i(a), i(c)], i((a & c) >>> 0));
-    row("u32_or", [i(a), i(c)], i((a | c) >>> 0));
-    row("u32_xor", [i(a), i(c)], i((a ^ c) >>> 0));
+    row("u32_add", [i(a), i(c)], i(PP.u32_add(a, c)));
+    row("u32_sub", [i(a), i(c)], i(PP.u32_sub(a, c)));
+    row("u32_mul", [i(a), i(c)], i(PP.u32_mul(a, c)));
+    row("u32_eq", [i(a), i(c)], b(PP.u32_eq(a, c)));
+    row("u32_lt", [i(a), i(c)], b(PP.u32_lt(a, c)));
+    row("u32_and", [i(a), i(c)], i(PP.u32_and(a, c)));
+    row("u32_or", [i(a), i(c)], i(PP.u32_or(a, c)));
+    row("u32_xor", [i(a), i(c)], i(PP.u32_xor(a, c)));
     if (c !== 0) {
-      row("u32_div", [i(a), i(c)], i((a / c) >>> 0));
-      row("u32_rem", [i(a), i(c)], i(a % c));
+      row("u32_div", [i(a), i(c)], i(PP.u32_div(a, c)));
+      row("u32_rem", [i(a), i(c)], i(PP.u32_rem(a, c)));
     }
   }
 }
 
 for (const a of I64) {
-  row("i64_neg", [i(a)], i(asIntN(-a)));
-  row("i64_not", [i(a)], i(~a));
-  row("i64_popcnt", [i(a)], i(_Bits_popcount64(a)));
+  row("i64_neg", [i(a)], i(PP.i64_neg(a)));
+  row("i64_not", [i(a)], i(PP.i64_not(a)));
+  row("i64_popcnt", [i(a)], i(PP.i64_popcnt(a)));
   for (const s of SH64) {
-    row("i64_shl", [i(a), i(s)], i(asIntN(a << BigInt(s))));
-    row("i64_shr", [i(a), i(s)], i(a >> BigInt(s)));
-    row("i64_ushr", [i(a), i(s)], i(asIntN(asUintN(a) >> BigInt(s))));
+    row("i64_shl", [i(a), i(s)], i(PP.i64_shl(a, s)));
+    row("i64_shr", [i(a), i(s)], i(PP.i64_shr(a, s)));
+    row("i64_ushr", [i(a), i(s)], i(PP.i64_ushr(a, s)));
   }
   for (const c of I64) {
-    row("i64_add", [i(a), i(c)], i(asIntN(a + c)));
-    row("i64_sub", [i(a), i(c)], i(asIntN(a - c)));
-    row("i64_mul", [i(a), i(c)], i(asIntN(a * c)));
-    row("i64_eq", [i(a), i(c)], b(a === c));
-    row("i64_lt", [i(a), i(c)], b(a < c));
-    row("i64_and", [i(a), i(c)], i(a & c));
-    row("i64_or", [i(a), i(c)], i(a | c));
-    row("i64_xor", [i(a), i(c)], i(a ^ c));
+    row("i64_add", [i(a), i(c)], i(PP.i64_add(a, c)));
+    row("i64_sub", [i(a), i(c)], i(PP.i64_sub(a, c)));
+    row("i64_mul", [i(a), i(c)], i(PP.i64_mul(a, c)));
+    row("i64_eq", [i(a), i(c)], b(PP.i64_eq(a, c)));
+    row("i64_lt", [i(a), i(c)], b(PP.i64_lt(a, c)));
+    row("i64_and", [i(a), i(c)], i(PP.i64_and(a, c)));
+    row("i64_or", [i(a), i(c)], i(PP.i64_or(a, c)));
+    row("i64_xor", [i(a), i(c)], i(PP.i64_xor(a, c)));
     if (c !== 0n) {
-      row("i64_div", [i(a), i(c)], i(asIntN(a / c)));
-      row("i64_rem", [i(a), i(c)], i(a % c));
+      row("i64_div", [i(a), i(c)], i(PP.i64_div(a, c)));
+      row("i64_rem", [i(a), i(c)], i(PP.i64_rem(a, c)));
     }
   }
 }
 
 for (const a of U64) {
-  row("u64_neg", [i(a)], i(asUintN(-a)));
-  row("u64_not", [i(a)], i(asUintN(~a)));
-  row("u64_popcnt", [i(a)], i(_Bits_popcount64(a)));
+  row("u64_neg", [i(a)], i(PP.u64_neg(a)));
+  row("u64_not", [i(a)], i(PP.u64_not(a)));
+  row("u64_popcnt", [i(a)], i(PP.u64_popcnt(a)));
   for (const s of SH64) {
-    row("u64_shl", [i(a), i(s)], i(asUintN(a << BigInt(s))));
-    row("u64_ushr", [i(a), i(s)], i(a >> BigInt(s)));
+    row("u64_shl", [i(a), i(s)], i(PP.u64_shl(a, s)));
+    row("u64_ushr", [i(a), i(s)], i(PP.u64_ushr(a, s)));
   }
   for (const c of U64) {
-    row("u64_add", [i(a), i(c)], i(asUintN(a + c)));
-    row("u64_sub", [i(a), i(c)], i(asUintN(a - c)));
-    row("u64_mul", [i(a), i(c)], i(asUintN(a * c)));
-    row("u64_eq", [i(a), i(c)], b(a === c));
-    row("u64_lt", [i(a), i(c)], b(a < c));
-    row("u64_and", [i(a), i(c)], i(a & c));
-    row("u64_or", [i(a), i(c)], i(a | c));
-    row("u64_xor", [i(a), i(c)], i(a ^ c));
+    row("u64_add", [i(a), i(c)], i(PP.u64_add(a, c)));
+    row("u64_sub", [i(a), i(c)], i(PP.u64_sub(a, c)));
+    row("u64_mul", [i(a), i(c)], i(PP.u64_mul(a, c)));
+    row("u64_eq", [i(a), i(c)], b(PP.u64_eq(a, c)));
+    row("u64_lt", [i(a), i(c)], b(PP.u64_lt(a, c)));
+    row("u64_and", [i(a), i(c)], i(PP.u64_and(a, c)));
+    row("u64_or", [i(a), i(c)], i(PP.u64_or(a, c)));
+    row("u64_xor", [i(a), i(c)], i(PP.u64_xor(a, c)));
     if (c !== 0n) {
-      row("u64_div", [i(a), i(c)], i(asUintN(a / c)));
-      row("u64_rem", [i(a), i(c)], i(a % c));
+      row("u64_div", [i(a), i(c)], i(PP.u64_div(a, c)));
+      row("u64_rem", [i(a), i(c)], i(PP.u64_rem(a, c)));
     }
   }
 }
@@ -197,27 +218,27 @@ const BIG = I64.concat([
 ]);
 const SHBIG = [0, 1, 31, 32, 33, 63, 64, 65, 100, 200];
 
-for (const a of I32) row("i32_to_big", [i(a)], i(BigInt(a)));
-for (const a of I64) row("i64_to_big", [i(a)], i(a));
+for (const a of I32) row("i32_to_big", [i(a)], i(PP.i32_to_big(a)));
+for (const a of I64) row("i64_to_big", [i(a)], i(PP.i64_to_big(a)));
 for (const a of BIG) {
-  row("big_neg", [i(a)], i(-a));
-  row("big_to_i64", [i(a)], i(asIntN(a)));
+  row("big_neg", [i(a)], i(PP.big_neg(a)));
+  row("big_to_i64", [i(a)], i(PP.big_to_i64(a)));
   for (const s of SHBIG) {
-    row("big_shl", [i(a), i(s)], i(a << BigInt(s)));
-    row("big_shr", [i(a), i(s)], i(a >> BigInt(s)));
+    row("big_shl", [i(a), i(s)], i(PP.big_shl(a, s)));
+    row("big_shr", [i(a), i(s)], i(PP.big_shr(a, s)));
   }
   for (const c of BIG) {
-    row("big_add", [i(a), i(c)], i(a + c));
-    row("big_sub", [i(a), i(c)], i(a - c));
-    row("big_mul", [i(a), i(c)], i(a * c));
-    row("big_eq", [i(a), i(c)], b(a === c));
-    row("big_lt", [i(a), i(c)], b(a < c));
-    row("big_and", [i(a), i(c)], i(a & c));
-    row("big_or", [i(a), i(c)], i(a | c));
-    row("big_xor", [i(a), i(c)], i(a ^ c));
+    row("big_add", [i(a), i(c)], i(PP.big_add(a, c)));
+    row("big_sub", [i(a), i(c)], i(PP.big_sub(a, c)));
+    row("big_mul", [i(a), i(c)], i(PP.big_mul(a, c)));
+    row("big_eq", [i(a), i(c)], b(PP.big_eq(a, c)));
+    row("big_lt", [i(a), i(c)], b(PP.big_lt(a, c)));
+    row("big_and", [i(a), i(c)], i(PP.big_and(a, c)));
+    row("big_or", [i(a), i(c)], i(PP.big_or(a, c)));
+    row("big_xor", [i(a), i(c)], i(PP.big_xor(a, c)));
     if (c !== 0n) {
-      row("big_quot", [i(a), i(c)], i(a / c));
-      row("big_rem", [i(a), i(c)], i(a % c));
+      row("big_quot", [i(a), i(c)], i(PP.big_quot(a, c)));
+      row("big_rem", [i(a), i(c)], i(PP.big_rem(a, c)));
     }
   }
 }
@@ -249,40 +270,40 @@ const F32 = F64.map(Math.fround);
 const fround = Math.fround;
 
 for (const a of F64) {
-  row("f64_neg", [f(a)], f(-a));
-  row("f64_abs", [f(a)], f(Math.abs(a)));
-  row("f64_sqrt", [f(a)], f(Math.sqrt(a)));
-  row("f64_floor", [f(a)], f(Math.floor(a)));
-  row("f64_ceil", [f(a)], f(Math.ceil(a)));
-  row("f64_trunc", [f(a)], f(Math.trunc(a)));
-  row("f64_isnan", [f(a)], b(a !== a));
-  row("f64_isinf", [f(a)], b(a === Infinity || a === -Infinity));
+  row("f64_neg", [f(a)], f(PP.f64_neg(a)));
+  row("f64_abs", [f(a)], f(PP.f64_abs(a)));
+  row("f64_sqrt", [f(a)], f(PP.f64_sqrt(a)));
+  row("f64_floor", [f(a)], f(PP.f64_floor(a)));
+  row("f64_ceil", [f(a)], f(PP.f64_ceil(a)));
+  row("f64_trunc", [f(a)], f(PP.f64_trunc(a)));
+  row("f64_isnan", [f(a)], b(PP.f64_isnan(a)));
+  row("f64_isinf", [f(a)], b(PP.f64_isinf(a)));
   for (const c of F64) {
-    row("f64_add", [f(a), f(c)], f(a + c));
-    row("f64_sub", [f(a), f(c)], f(a - c));
-    row("f64_mul", [f(a), f(c)], f(a * c));
-    row("f64_div", [f(a), f(c)], f(a / c));
-    row("f64_eq", [f(a), f(c)], b(a === c));
-    row("f64_lt", [f(a), f(c)], b(a < c));
+    row("f64_add", [f(a), f(c)], f(PP.f64_add(a, c)));
+    row("f64_sub", [f(a), f(c)], f(PP.f64_sub(a, c)));
+    row("f64_mul", [f(a), f(c)], f(PP.f64_mul(a, c)));
+    row("f64_div", [f(a), f(c)], f(PP.f64_div(a, c)));
+    row("f64_eq", [f(a), f(c)], b(PP.f64_eq(a, c)));
+    row("f64_lt", [f(a), f(c)], b(PP.f64_lt(a, c)));
   }
 }
 
 for (const a of F32) {
-  row("f32_neg", [f(a)], f(-a));
-  row("f32_abs", [f(a)], f(Math.abs(a)));
-  row("f32_sqrt", [f(a)], f(fround(Math.sqrt(a))));
-  row("f32_floor", [f(a)], f(Math.floor(a)));
-  row("f32_ceil", [f(a)], f(Math.ceil(a)));
-  row("f32_trunc", [f(a)], f(Math.trunc(a)));
-  row("f32_isnan", [f(a)], b(a !== a));
-  row("f32_isinf", [f(a)], b(a === Infinity || a === -Infinity));
+  row("f32_neg", [f(a)], f(PP.f32_neg(a)));
+  row("f32_abs", [f(a)], f(PP.f32_abs(a)));
+  row("f32_sqrt", [f(a)], f(PP.f32_sqrt(a)));
+  row("f32_floor", [f(a)], f(PP.f32_floor(a)));
+  row("f32_ceil", [f(a)], f(PP.f32_ceil(a)));
+  row("f32_trunc", [f(a)], f(PP.f32_trunc(a)));
+  row("f32_isnan", [f(a)], b(PP.f32_isnan(a)));
+  row("f32_isinf", [f(a)], b(PP.f32_isinf(a)));
   for (const c of F32) {
-    row("f32_add", [f(a), f(c)], f(fround(a + c)));
-    row("f32_sub", [f(a), f(c)], f(fround(a - c)));
-    row("f32_mul", [f(a), f(c)], f(fround(a * c)));
-    row("f32_div", [f(a), f(c)], f(fround(a / c)));
-    row("f32_eq", [f(a), f(c)], b(a === c));
-    row("f32_lt", [f(a), f(c)], b(a < c));
+    row("f32_add", [f(a), f(c)], f(PP.f32_add(a, c)));
+    row("f32_sub", [f(a), f(c)], f(PP.f32_sub(a, c)));
+    row("f32_mul", [f(a), f(c)], f(PP.f32_mul(a, c)));
+    row("f32_div", [f(a), f(c)], f(PP.f32_div(a, c)));
+    row("f32_eq", [f(a), f(c)], b(PP.f32_eq(a, c)));
+    row("f32_lt", [f(a), f(c)], b(PP.f32_lt(a, c)));
   }
 }
 
@@ -298,40 +319,40 @@ const NARROW = [0, 1, -1, 127, -128, 128, 255, 256, 32767, -32768, 32768, 65535,
   -1, 2147483647, -2147483648, 1000000, -1000000];
 
 for (const a of I32) {
-  row("i32_to_i64", [i(a)], i(BigInt(a)));
-  row("i32_as_u32", [i(a)], i(a >>> 0));
-  row("i32_to_f64", [i(a)], f(a));
-  row("char_to_i32", [i(Math.abs(a) % 1114112)], i(Math.abs(a) % 1114112));
-  row("i32_to_char", [i(Math.abs(a) % 1114112)], i(Math.abs(a) % 1114112));
+  row("i32_to_i64", [i(a)], i(PP.i32_to_i64(a)));
+  row("i32_as_u32", [i(a)], i(PP.i32_as_u32(a)));
+  row("i32_to_f64", [i(a)], f(PP.i32_to_f64(a)));
+  row("char_to_i32", [i(Math.abs(a) % 1114112)], i(PP.char_to_i32(Math.abs(a) % 1114112)));
+  row("i32_to_char", [i(Math.abs(a) % 1114112)], i(PP.i32_to_char(Math.abs(a) % 1114112)));
 }
 for (const a of NARROW) {
-  row("i32_to_i8", [i(a)], i((a << 24) >> 24));
-  row("i32_to_u8", [i(a)], i(a & 255));
-  row("i32_to_i16", [i(a)], i((a << 16) >> 16));
-  row("i32_to_u16", [i(a)], i(a & 65535));
+  row("i32_to_i8", [i(a)], i(PP.i32_to_i8(a)));
+  row("i32_to_u8", [i(a)], i(PP.i32_to_u8(a)));
+  row("i32_to_i16", [i(a)], i(PP.i32_to_i16(a)));
+  row("i32_to_u16", [i(a)], i(PP.i32_to_u16(a)));
 }
 // The four widenings take a value that is already in their width, which is
 // what a `Int8`/`UInt8`/`Int16`/`UInt16` is on both backends.
 for (const a of NARROW) {
-  row("i8_to_i32", [i((a << 24) >> 24)], i((a << 24) >> 24));
-  row("u8_to_i32", [i(a & 255)], i(a & 255));
-  row("i16_to_i32", [i((a << 16) >> 16)], i((a << 16) >> 16));
-  row("u16_to_i32", [i(a & 65535)], i(a & 65535));
+  row("i8_to_i32", [i((a << 24) >> 24)], i(PP.i8_to_i32((a << 24) >> 24)));
+  row("u8_to_i32", [i(a & 255)], i(PP.u8_to_i32(a & 255)));
+  row("i16_to_i32", [i((a << 16) >> 16)], i(PP.i16_to_i32((a << 16) >> 16)));
+  row("u16_to_i32", [i(a & 65535)], i(PP.u16_to_i32(a & 65535)));
 }
 for (const a of U32) {
-  row("u32_to_i64", [i(a)], i(BigInt(a)));
-  row("u32_to_u64", [i(a)], i(BigInt(a)));
-  row("u32_as_i32", [i(a)], i(a | 0));
+  row("u32_to_i64", [i(a)], i(PP.u32_to_i64(a)));
+  row("u32_to_u64", [i(a)], i(PP.u32_to_u64(a)));
+  row("u32_as_i32", [i(a)], i(PP.u32_as_i32(a)));
 }
 for (const a of I64) {
-  row("i64_to_i32", [i(a)], i(Number(BigInt.asIntN(32, a))));
-  row("i64_as_u64", [i(a)], i(asUintN(a)));
-  row("i64_to_f64", [i(a)], f(Number(a)));
+  row("i64_to_i32", [i(a)], i(PP.i64_to_i32(a)));
+  row("i64_as_u64", [i(a)], i(PP.i64_as_u64(a)));
+  row("i64_to_f64", [i(a)], f(PP.i64_to_f64(a)));
 }
 for (const a of U64) {
-  row("u64_to_u32", [i(a)], i(Number(BigInt.asUintN(32, a))));
-  row("u64_as_i64", [i(a)], i(asIntN(a)));
-  row("u64_to_f64", [i(a)], f(Number(a)));
+  row("u64_to_u32", [i(a)], i(PP.u64_to_u32(a)));
+  row("u64_as_i64", [i(a)], i(PP.u64_as_i64(a)));
+  row("u64_to_f64", [i(a)], f(PP.u64_to_f64(a)));
 }
 
 // A9's bit reinterpretations, and the two truncations. The truncations have
@@ -339,22 +360,22 @@ for (const a of U64) {
 // program can actually hand them.
 const TRUNC32 = [0, -0, 1.9, -1.9, 0.5, -0.5, 2147483647.0, -2147483648.0, 1e9, -1e9];
 const TRUNC64 = TRUNC32.concat([9.007199254740992e15, -9.007199254740992e15, 1e18, -1e18]);
-for (const a of TRUNC32) row("f64_to_i32_trunc", [f(a)], i(a | 0));
-for (const a of TRUNC64) row("f64_to_i64_trunc", [f(a)], i(BigInt(Math.trunc(a))));
+for (const a of TRUNC32) row("f64_to_i32_trunc", [f(a)], i(PP.f64_to_i32_trunc(a)));
+for (const a of TRUNC64) row("f64_to_i64_trunc", [f(a)], i(PP.f64_to_i64_trunc(a)));
 
 const fbits = new DataView(new ArrayBuffer(8));
 for (const a of F64) {
   fbits.setFloat64(0, a);
-  row("f64_bits", [f(a)], i(fbits.getBigUint64(0)));
-  row("f64_from_bits", [i(fbits.getBigUint64(0))], f(a));
+  row("f64_bits", [f(a)], i(PP.f64_bits(a)));
+  row("f64_from_bits", [i(fbits.getBigUint64(0))], f(PP.f64_from_bits(fbits.getBigUint64(0))));
 }
 for (const a of F32) {
   fbits.setFloat32(0, a);
-  row("f32_bits", [f(a)], i(fbits.getUint32(0)));
-  row("f32_from_bits", [i(fbits.getUint32(0))], f(a));
-  row("f32_to_f64", [f(a)], f(a));
+  row("f32_bits", [f(a)], i(PP.f32_bits(a)));
+  row("f32_from_bits", [i(fbits.getUint32(0))], f(PP.f32_from_bits(fbits.getUint32(0))));
+  row("f32_to_f64", [f(a)], f(PP.f32_to_f64(a)));
 }
-for (const a of F64) row("f64_to_f32", [f(a)], f(fround(a)));
+for (const a of F64) row("f64_to_f32", [f(a)], f(PP.f64_to_f32(a)));
 
 // D391's words: `bitsHelpers`' `_Float_highWord`, `_Float_lowWord` and
 // `_Float_fromWords`, over an `Int32Array` on the shared buffer and the high
@@ -365,15 +386,15 @@ const wi32 = new Int32Array(wf64.buffer);
 const whi = new Uint8Array(new Uint16Array([1]).buffer)[0];
 for (const a of F64) {
   wf64[0] = a;
-  row("f64_high_word", [f(a)], i(wi32[whi]));
-  row("f64_low_word", [f(a)], i(wi32[1 - whi]));
+  row("f64_high_word", [f(a)], i(PP.f64_high_word(a)));
+  row("f64_low_word", [f(a)], i(PP.f64_low_word(a)));
   const [h, l] = [wi32[whi], wi32[1 - whi]];
   wi32[whi] = h; wi32[1 - whi] = l;
-  row("f64_from_words", [i(h), i(l)], f(wf64[0]));
+  row("f64_from_words", [i(h), i(l)], f(PP.f64_from_words(h, l)));
 }
 for (const [h, l] of [[0x7ff00000, 0], [-1048576, 0], [0x7ff80000, 0], [0x7ff00000, 1], [-1, -1], [0, 1], [-2147483648, 0]]) {
   wi32[whi] = h; wi32[1 - whi] = l;
-  row("f64_from_words", [i(h), i(l)], f(wf64[0]));
+  row("f64_from_words", [i(h), i(l)], f(PP.f64_from_words(h, l)));
 }
 
 // D210's decimal. The precondition is R5's grammar, which `String.toFloat`
@@ -393,7 +414,7 @@ const DECIMALS = [
   "9007199254740993", "123456789012345678901234567890",
   "0.000000000000000000000000001",
 ];
-for (const d of DECIMALS) row("f64_from_decimal", [s(d)], f(Number(d)));
+for (const d of DECIMALS) row("f64_from_decimal", [s(d)], f(PP.f64_from_decimal(d)));
 
 // ---------------------------------------------------------------------------
 // StrOp — the ten whose answer is not an offset.
@@ -662,3 +683,8 @@ function btBuild(plan) {
 }
 
 process.stdout.write(rows.join("\n") + "\n");
+
+// The numeric primitives the compiler wrote that no row asks, for the README's
+// count; on stderr, so the table is the rows alone.
+const unasked = Object.keys(P).filter((name) => !asked.has(name));
+process.stderr.write(`${unasked.length} numeric primitives with no row: ${unasked.join(" ")}\n`);

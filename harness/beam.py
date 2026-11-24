@@ -466,14 +466,20 @@ def run_prim_diff(verbose: bool) -> int:
     """`geng_prim` against the JavaScript, primitive by primitive (§BM19.5).
 
     `gen.js` prints the table and `check.erl` reads it: nothing is committed
-    between the two, so a change to `Generate/CoreJS/Prim.hs` that the
-    transcription has not followed is a disagreement rather than a golden
-    nobody re-blessed. `harness/beam-prim-diff/README.md` says what that buys
-    and what it cannot catch.
+    between the two. The numeric groups' JavaScript is the compiler's own,
+    written by `GENG_DUMP_PRIM_JS` from a build of `accept/prim-coverage`
+    (review-2026-11-21 §8.4), so a change to `Generate/CoreJS/Prim.hs` is
+    what the BEAM's primitives are held to, not a transcription of it.
+    `harness/beam-prim-diff/README.md` says what that buys and what it cannot
+    catch.
     """
+    dumped = harness.dump_prim_js(WORK / "prim-js")
+    if isinstance(dumped, str):
+        print("FAIL beam-prim-diff: " + dumped)
+        return 1
     table = WORK / "prim-diff.tsv"
     gen = subprocess.run(
-        [tool("node"), str(PRIM_DIFF / "gen.js")], capture_output=True, text=True, timeout=300
+        [tool("node"), str(PRIM_DIFF / "gen.js"), str(dumped)], capture_output=True, text=True, timeout=300
     )
     if gen.returncode != 0:
         sys.stdout.write(gen.stderr)

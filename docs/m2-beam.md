@@ -4177,3 +4177,32 @@ What this backend does *not* do is written down where it was decided rather
 than listed here: no single-module reload and no two builds meeting across
 nodes (D371, §BM7), no unscoped Geng spawn (D368, §BM6), and no REPL on any
 target (D410).
+
+
+## BM34 · The primitive differential runs the compiler's JavaScript — **DONE, 2026-11-23**
+
+review-2026-11-21 §8.4 found §BM19.5's `gen.js` a hand transcription of
+`Generate/CoreJS/Prim.hs`: a regression there that the transcription did
+not follow would pass, since `geng_prim` would still agree with the copy.
+
+The compiler now writes the JavaScript itself. `GENG_DUMP_PRIM_JS=<file>`
+has the JavaScript backend write each live numeric primitive (the
+integers at four widths, `BigInt`, both floats and the conversions, 141)
+as `name <TAB> arity <TAB> expression`, the expression `Prim.prim` builds
+for arguments `a0`, `a1` and on, then `bitsHelpers`, the only helpers those
+call (`Generate.CoreJS.Prim.dumpTable`, `Generate.dumpPrimJs`). `beam.py`
+and `native.py` (for §NA22's C differential, which reads the same table)
+each build `accept/prim-coverage` with it set (`run.dump_prim_js`) and hand
+the file to `gen.js`,
+which makes a function of each expression and evaluates it for each row in
+place of the transcribed one; a row naming a primitive the file does not
+have fails.
+
+Measured: the table `gen.js` prints is byte for byte the one the
+transcription printed, 52,589 rows over 181 primitives, so the copy had
+not drifted; every one of the 141 has rows. Dropping `i32_add`'s `| 0` from
+the file changes 61 rows, which `check.erl` reports. The string, bytes and
+array groups' rows were never transcriptions (each states the answer the
+specification gives) and are as they were; the 76 primitives with no row of
+their own are in those groups and the task, source and dictionary ones.
+

@@ -158,7 +158,9 @@ ten million of them is a `RangeError` and there is no answer to compare.
 
 Before the programs it runs `harness/c-prim-diff` (§NA22): every primitive the
 kernel defines against the JavaScript, over `beam-prim-diff/gen.js`'s edge
-values, under the same three compiles.
+values, under the same three compiles. The numeric JavaScript is the
+compiler's own, dumped from a build of `accept/prim-coverage` as the beam
+gate's is (`m2-beam.md` §BM34).
 
 The corpus holds the rest of the backend from `run.py`: `geng-c` prints every
 case it builds as C and type-checks it (§NA21), which is where a node or a
@@ -599,12 +601,12 @@ a negative, what a zero-fill right shift does to one, that `arr_get` is
 0-based. A corpus program reaches those by accident if at all.
 
 **`harness/beam-prim-diff` is the other half of that claim**, and it is the
-half no one can read (`m2-beam.md` §BM19.5). `gen.js` is the JavaScript
-`Generate/CoreJS/Prim.hs` emits for each primitive, transcribed one line per
-primitive and run over lists of boundary values; `check.erl` puts the same
-rows through `geng_prim`. Nothing is committed between them, so a change to
-`CoreJS/Prim.hs` the transcription has not followed is a disagreement rather
-than a golden nobody re-blessed. What it cannot catch is a primitive both
+half no one can read (`m2-beam.md` §BM19.5). `gen.js` runs the JavaScript
+`Generate/CoreJS/Prim.hs` emits for each numeric primitive, as the compiler
+writes it under `GENG_DUMP_PRIM_JS` (review-2026-11-21 §8.4), over lists of
+boundary values; `check.erl` puts the same rows through `geng_prim`. Nothing
+is committed between them, so a change to `CoreJS/Prim.hs` is a
+disagreement rather than a golden nobody re-blessed. What it cannot catch is a primitive both
 backends get wrong, which is `accept/prim-coverage`'s job through `run.py`.
 `harness/wire-codec` is the same shape of claim.
 

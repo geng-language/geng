@@ -8,19 +8,28 @@ every primitive of a group, at every combination of a list of values chosen to
 sit on the boundaries, against **the JavaScript the JavaScript backend emits
 for the same primitive**, run by `node`.
 
-It is two programs and a file between them.
+It is two programs and a file between them, and a file the compiler writes.
 
-    gen.js       the JS backend's expression for each primitive, run over the
-                 value lists, printed as `name <TAB> args <TAB> result`
+    prim-js.tsv  the JS backend's expression for each numeric primitive, as
+                 `GENG_DUMP_PRIM_JS` writes it from a build of
+                 `accept/prim-coverage`, and the helpers those call
+    gen.js       each row's primitive run over the value lists, printed as
+                 `name <TAB> args <TAB> result`
     check.erl    the same rows through `geng_prim`, compared
 
-Nothing is committed between them: the table is generated on every run, so a
-change to `Generate/CoreJS/Prim.hs` that this file has not followed shows up as
-a disagreement rather than as a golden nobody re-blessed.
+Nothing is committed between them: the table is generated on every run. The
+numeric groups (the integers at four widths, `BigInt`, both floats and the
+conversions, 141 primitives, every one with a row) are not transcribed:
+`gen.js` evaluates the expression `Generate/CoreJS/Prim.hs` emits, so a
+change there is what the BEAM is held to (geng-lang review-2026-11-21 §8.4;
+it was a transcription, which a regression the transcription did not follow
+would have passed). The string, bytes and array groups' rows state the
+answer the specification gives, and a numeric row naming a primitive the
+compiler did not write fails.
 
-**What makes it a test and not a tautology** is that `gen.js` is a
-transcription of `compiler/src/Generate/CoreJS/Prim.hs` and `geng_prim.erl` is
-an independent implementation of the same specification on a runtime with
+**What makes it a test and not a tautology** is that `gen.js` runs the
+JavaScript `compiler/src/Generate/CoreJS/Prim.hs` emits and `geng_prim.erl`
+is an independent implementation of the same specification on a runtime with
 different integers, different strings and no non-finite floats.
 `harness/wire-codec` is the same shape of claim: a second codec, written from
 the schema, against the first.

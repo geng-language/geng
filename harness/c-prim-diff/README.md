@@ -4,7 +4,9 @@
 
 `harness/beam-prim-diff/gen.js` writes the table: every primitive, at every
 combination of a list of edge values, answered by the JavaScript the JS
-backend emits for it. `check.c` reads the same table and applies
+backend emits for it: the numeric groups' expressions are the compiler's own,
+written by `GENG_DUMP_PRIM_JS` from a build of `accept/prim-coverage`
+(`run.dump_prim_js`, `docs/m2-beam.md` §BM34), not a copy. `check.c` reads the same table and applies
 `packages/c-backend/runtime/geng_prim.h`'s primitive of the same name, and
 `native.py` compiles and runs it three ways — clang `-O2`, gcc `-O2`, clang
 under UBSan — as it compiles every program.

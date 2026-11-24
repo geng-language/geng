@@ -1,8 +1,9 @@
 /* `harness/beam-prim-diff/gen.js`'s rows through `geng_prim.h`
  * (docs/m3-native.md §NA22; `beam-prim-diff`'s README is the method).
  *
- * `gen.js` is a transcription of the JavaScript the JS backend emits for each
- * primitive, run over edge values; this reads its table, applies the C
+ * `gen.js` runs the JavaScript the JS backend emits for each numeric
+ * primitive, as `GENG_DUMP_PRIM_JS` writes it (docs/m2-beam.md §BM34), over
+ * edge values; this reads its table, applies the C
  * primitive of the same name to the decoded arguments and compares. It exits
  * 0 when every row of every primitive the kernel has agrees, and prints the
  * first twenty disagreements otherwise. A row for a primitive the kernel does
