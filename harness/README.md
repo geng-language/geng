@@ -389,6 +389,14 @@ operations' list in three places to `core`: the checker's
 `Bitwise`'s `class Bits`, its instances and `BigInt`'s signatures
 (`m4-refine-wrap.md` §WR82, review-2026-11-21 §8.8).
 
+The `predicate-grammar` step runs `harness/predicate_grammar.py`. The
+compiler's parser and canonicalizer read a predicate's operators and the
+functions it may call, with their operand counts, from one module,
+`AST/Predicate.hs`; the step holds the formatter's Geng parser
+(`compiler-common`'s `Compiler/Parse/Type.geng`) to it, it to `core`'s
+signatures, and the canonicalizer's types for `BigInt`'s functions to
+`core`'s (`m4-refine-wrap.md` §WR85, review-2026-11-21 §8.8).
+
 `semver/leftover-handoffs` runs `semver/major`'s `package diff`, `bump` and
 `validate` again with `GENG_REFINE_VERDICTS`, `GENG_REFINE_CHECKED`,
 `GENG_REFINE_HOLD` and `GENG_OWN_FACTS` left in the environment, and holds

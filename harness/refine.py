@@ -734,7 +734,21 @@ def main() -> int:
             failed.append(name)
         else:
             print(f"[  ok  ] {name}: the checker's and the oracle's bit operations agree with core's")
-    cases = cases + versions + leftovers + packages + reports + bootstraps + tables + bits
+    # the predicate grammar's tables, the Geng parser's and core's held to
+    # the compiler's one copy (§8.8, §WR85)
+    grammars = [] if args.filter and not any(f in "predicate-grammar" for f in args.filter) else ["predicate-grammar"]
+    for name in grammars:
+        import predicate_grammar
+
+        found = predicate_grammar.problems()
+        if found:
+            print(f"[ FAIL ] {name}: {len(found)} disagreement(s) in the predicate grammar")
+            for p in found:
+                print(f"  {p}")
+            failed.append(name)
+        else:
+            print(f"[  ok  ] {name}: the parsers' and the canonicalizer's tables agree with each other and core")
+    cases = cases + versions + leftovers + packages + reports + bootstraps + tables + bits + grammars
     print(f"\n{len(cases) - len(failed)}/{len(cases)} cases pass")
     if failed:
         print("failed: " + " ".join(failed))

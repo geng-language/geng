@@ -5692,6 +5692,48 @@ that factors them out.
 
 **Left from §8.8:** the predicate grammar's two parsers and canonicalizer.
 
+## WR85 · The predicate grammar's tables in one module, held (review §8.8, 2026-11-24)
+
+review-2026-11-21 §8.8: the predicate grammar was in three places, the
+compiler's parser (`Parse/Type.hs`), the formatter's (`compiler-common`'s
+`Compiler/Parse/Type.geng`) and the canonicalizer (`Canonicalize/Type.hs`).
+What they share is tables: the chain's 13 operators, the 3 unqualified
+remainders, and the qualified functions with their operand counts, 8 of
+`Bitwise`'s, 23 of `BigInt`'s, and a container's `member`. The parsers read
+a qualified function's count by its name alone, as two lists, and the
+canonicalizer by its module, as two more, with `complement` and `popCount`
+written a third time where it counts a `Bitwise` call's operands.
+
+- **`AST/Predicate.hs`** in the fork holds each table once: `operators`,
+  `remainders`, `bitsMethods`, `bigIntFunctions`, `bigIntTests`,
+  `containerMember`, and `qualifiedArities`, their union by name. The
+  parser's two lists are made from it, and the canonicalizer reads its
+  tables and counts a `Bitwise` call's operands by `bitsMethods`.
+- **`harness/predicate_grammar.py`**, the refine gate's
+  `predicate-grammar` case, holds what cannot read that module. The Geng
+  parser's operators, remainders and functions of one and two operands
+  must be the module's; no name may have two counts, since the parsers read
+  one; `bitsMethods` must be `core`'s `class Bits`, each remainder a method
+  of two arguments of `class Integral`, each `BigInt` function `core`'s of
+  its count and each test answer a `Bool`, `member` each container's; and
+  `Canonicalize/Type.hs`'s `bigIntAnnotation`, the types the `BigInt`
+  module's own predicates are given before its annotations are solved,
+  must be `core`'s signatures, all 23. All agree. Eight mutations of copies
+  (an operator dropped from the Geng parser or added to the module, a count
+  changed in the parser and in the module, `xor` given two counts, a test
+  that answers a `BigInt`, a wrong annotation, a remainder `core` lacks)
+  each fail it.
+
+The grammar's shape, which operand each position takes, is still written
+in both parsers, as code; the Geng one is the formatter's, which has to
+read a predicate back exactly as written. What holds the two shapes to
+each other is the corpus: every predicate in it is compiled by the one
+(the `run` gate) and formatted unchanged by the other (the `fmt` gate). The refine gate is
+109 cases; the reports, the oracle and puritty's refine report are
+unchanged.
+
+§8.8 is done.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
