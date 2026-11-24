@@ -27,6 +27,7 @@ import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom exposing (largestWithin, measureKey)
 import Geng.Refine.Check.Elements exposing (slotThrough)
+import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Terms exposing (callArgShown, callShown, define, elementsFromNamed, freshIntKey, headOf, isCore, isJust, knowHere, mapLin, multiply, nameCall, numMethod, operand, powAtom, predicate, pureCallAtom, qualKey, remainder, spanText, stripTypes, unfoldMeasures)
 import Geng.Refine.Check.Types exposing (Callable, Context, CtorContract, Env, Inline, Integral(..), Loop, MeasureDef, Operation(..), State, Value(..), Walked)
 import Geng.Refine.Formula as F exposing (Formula)
@@ -81,31 +82,8 @@ foldAsLoop head args e =
         { fn = EGlobal q, args = [ step, init, over ] } ->
             let
                 kind =
-                    if q.home.package /= "core" || Basics.not (q.name == "foldl" || q.name == "foldr" || q.name == "indexedFoldl" || q.name == "indexedFoldr") then
-                        Nothing
-
-                    else
-                        when { module_ = q.home.module_, indexed = String.startsWith "indexed" q.name } is
-                            { module_ = "Array", indexed = True } ->
-                                Just { elements = [ "an element" ], indexed = True }
-
-                            { indexed = True } ->
-                                Nothing
-
-                            { module_ = "Array" } ->
-                                Just { elements = [ "an element" ], indexed = False }
-
-                            { module_ = "String" } ->
-                                Just { elements = [ "a character" ], indexed = False }
-
-                            { module_ = "Set" } ->
-                                Just { elements = [ "an element" ], indexed = False }
-
-                            { module_ = "Dict" } ->
-                                Just { elements = [ "a key", "a value" ], indexed = False }
-
-                            _ ->
-                                Nothing
+                    Table.find { package = q.home.package, module_ = q.home.module_, name = q.name, arity = 3 }
+                        |> Maybe.andThen .fold
 
                 params =
                     functionArgs step.type_

@@ -371,6 +371,15 @@ The `bootstrap` step builds `power-bases`, a refused case, with
 refused both times: the flag lets only `build_front_end.sh`'s first build
 through unchecked (`m4-refine-wrap.md` §WR66, review-2026-11-21 R13).
 
+The `element-table` step runs `harness/element_table.py`, which holds each
+row of the checker's table of what `core`'s functions do with elements
+(`Check/Table.geng`) to the function's signature in `core`: the number of
+arguments, and each argument's and the result's role, a container, a
+function or another value. A reordered argument or a renamed function
+fails it, where it would have been a false fact (`m4-refine-wrap.md`
+§WR78, review-2026-11-21 R21). The refine suite's `Test.Table` holds each
+row's effect to the row's roles.
+
 Each case is built a second time with `GENG_REFINE_EVERY_MODULE=1`, which
 stages and walks every module, and its refusals outside `core` must be the
 default build's (review-2026-11-21 §8.2): the binary decides which modules

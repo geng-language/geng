@@ -666,7 +666,20 @@ def main() -> int:
             failed.append(name)
         else:
             print(f"[  ok  ] {name}: a refused case is refused with GENG_BOOTSTRAP set")
-    cases = cases + versions + packages + reports + bootstraps
+    # the element table's rows held to core's signatures (R21, §WR78)
+    tables = [] if args.filter and not any(f in "element-table" for f in args.filter) else ["element-table"]
+    for name in tables:
+        import element_table
+
+        found = element_table.problems()
+        if found:
+            print(f"[ FAIL ] {name}: {len(found)} row(s) disagree with core's signatures")
+            for p in found:
+                print(f"  {p}")
+            failed.append(name)
+        else:
+            print(f"[  ok  ] {name}: {len(element_table.rows())} rows agree with core's signatures")
+    cases = cases + versions + packages + reports + bootstraps + tables
     print(f"\n{len(cases) - len(failed)}/{len(cases)} cases pass")
     if failed:
         print("failed: " + " ".join(failed))

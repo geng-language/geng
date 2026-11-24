@@ -5391,6 +5391,46 @@ runs on all three (`harness/suites.py`'s `core`, `core-beam`,
 not generated: a new refined primitive needs a case added, which the
 suite does not enforce.
 
+## WR78 · One table of what `core`'s functions do with elements, held to their signatures: the review's R21 (2026-11-23)
+
+Three hand-written tables said what `core`'s functions do with elements,
+each by argument position: `Walk.elementTable` (what the elements of a
+call's answer are), `Elements.handedOf` (what a callback is handed, Dgmk33)
+and `Calls.foldAsLoop` (which folds are walked as loops, Dnene57). The
+review found them right for the fifteen functions it read, and nothing to
+stop a reordered argument in `core`, or a new function whose name matched
+one of their lists, from becoming a false fact.
+
+`Check/Table.geng` is the one table now: 121 rows, one a function and
+argument count, each naming the role of each argument and of the result
+(`Container`, `Callback`, `Value`), and any of an `Effect` (19 kinds,
+`Gives` to `DictUpdated`, each naming arguments by position), the
+`Handed` callback and its binders, and a `Fold`. The three read their part
+of the row (`Table.find`); the bodies of `elementTable`'s cases are as
+they were, selected by the effect. The name lists (`slice`, `takeFirst`
+and the rest kept some of their last argument's elements at any count)
+are a row each at the function's own count, so a call with fewer arguments
+than the function takes, which answered nothing an element could be known
+of, finds no row.
+
+Two checks hold it:
+
+- `Check.elementTableMisused`, held empty by the refine suite's
+  `Test.Table`: every position an effect, callback or fold names is one of
+  the row's arguments, in the role the row gives it, and no function has
+  two rows. Making `Array.get`'s `MaybeGives 1` a `MaybeGives 0` fails it.
+- `harness/element_table.py`, the refine gate's `element-table` step: each
+  row's function is read from `core`'s source, its type split at the
+  top-level arrows with refinement binders and `where` dropped, and each
+  argument and the result given a role (a function type, a container type
+  by its head, any other). Swapping `Array.get`'s two roles, making
+  `indexedMap`'s callback a value, or misspelling `Set.toggle` fails it,
+  each with the signature.
+
+All 121 rows agree with `core`, and the checker reads them as it read the
+three: the refine gate's reports and puritty's refine report (4515 lines)
+are unchanged.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

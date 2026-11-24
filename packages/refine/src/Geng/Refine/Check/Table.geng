@@ -1,0 +1,446 @@
+module Geng.Refine.Check.Table exposing
+    ( Effect(..)
+    , Fold
+    , Role(..)
+    , Row
+    , find
+    , misused
+    , rows
+    )
+
+{-| What `core`'s functions do with elements, which no signature can say,
+one row a function (review-2026-11-21 R21, `m4-refine-wrap.md` §WR78): what
+`Walk.elementTable` knows of the elements of what a call answers (§WR30,
+Dgmk25), what `Elements.handedOf` knows a callback is handed (Dgmk33), and
+which folds `Calls.foldAsLoop` walks as loops (D805).
+
+A row names its function and the role of each argument and of the result,
+and its effect names arguments by position. `misused` holds each effect to
+its row's roles, and `harness/element_table.py` (in the refine gate) holds
+each row's roles to the function's signature in `core`, so a reordered
+argument or a renamed function fails a gate rather than becoming a false
+fact. Each row is one line, `row "Module" "name" [ roles ] result`, for the
+script to read.
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Refine.Check.Types exposing (Handed)
+
+
+{-| What an argument or the result is, as the signature says: a container
+(`Array`, `Array.Builder`'s `Builder`, `Set`, `Dict`, `Maybe`, `Result`,
+`String`), a function, or any other value. -}
+type Role
+    = Container
+    | Callback
+    | Value
+
+
+{-| What a call does with elements, each argument named by its position.
+
+  - `Gives`: the result is one of the elements of the container at the
+    position; `MaybeGives`, the payload of the `Maybe` it answers;
+    `Finds`, `findFirst`'s `Just`, an index and an element.
+  - `PayloadByCallback`: a `Maybe`'s or a `Result`'s payload made by the
+    callback of the payload of the one given (§WR33, §WR54); `flatten`, of
+    a payload the callback answers.
+  - `Made`: the result's elements are the values at `values` and the
+    elements of the containers at `from`.
+  - `Divides`: `BigInt`'s divisions, `Just` exactly where the divisor is
+    not 0 (§WR55); which one by the row's name.
+  - `Defaulted`: `withDefault`'s, the default or the payload (§WR56).
+  - `ByCallback`, `IndexedByCallback`: each element the callback's result
+    for an element of the container (and its index) (§WR31).
+  - `Initialized`: each element the callback's for an index between the
+    offset and the offset and the count.
+  - `Ranged`: each element between the two ends.
+  - `Flattened`: each element one of the callback's result's (§WR51).
+  - `Updated`: each element the container's, or the callback's for one.
+  - `Kept`: each element one of the container's at the position (§WR47).
+  - `MadeKeyed`: a `Dict`'s values as `Made`, its keys the values at
+    `keys` and the keys of the dictionaries at `keysFrom` (§WR46);
+    `KeysMade`, its keys only; `KeysOf`, an array of a dictionary's keys.
+  - `DictByCallback`: a `Dict`'s values the callback's for a key and a
+    value; `flatten`, a `Just`'s payload of it (§WR51).
+  - `DictUpdated`: `Dict.update`'s values, the dictionary's or the payload
+    the callback answers for one (§WR56).
+
+-}
+type Effect
+    = Gives Int
+    | MaybeGives Int
+    | Finds Int
+    | PayloadByCallback { callback : Int, from : Int, flatten : Bool }
+    | Made { values : Array Int, from : Array Int }
+    | Divides
+    | Defaulted
+    | ByCallback { callback : Int, from : Int }
+    | IndexedByCallback { callback : Int, from : Int }
+    | Initialized { count : Int, offset : Int, callback : Int }
+    | Ranged { from : Int, to : Int }
+    | Flattened { callback : Int, from : Int }
+    | Updated { callback : Int, from : Int }
+    | Kept Int
+    | MadeKeyed { values : Array Int, from : Array Int, keys : Array Int, keysFrom : Array Int }
+    | KeysMade { keys : Array Int, keysFrom : Array Int }
+    | KeysOf Int
+    | DictByCallback { callback : Int, from : Int, flatten : Bool }
+    | DictUpdated { key : Int, callback : Int, from : Int }
+
+
+{-| A fold walked as a loop: what each turn is handed besides the
+accumulator, and whether an index too. -}
+type alias Fold =
+    { elements : Array String, indexed : Bool }
+
+
+type alias Row =
+    { module_ : String
+    , name : String
+    , shape : Array Role
+    , result : Role
+    , effect : Maybe Effect
+    , handed : Maybe Handed
+    , fold : Maybe Fold
+    }
+
+
+row : String -> String -> Array Role -> Role -> Row
+row module_ name shape result =
+    { module_ = module_
+    , name = name
+    , shape = shape
+    , result = result
+    , effect = Nothing
+    , handed = Nothing
+    , fold = Nothing
+    }
+
+
+does : Effect -> Row -> Row
+does effect r =
+    { r | effect = Just effect }
+
+
+hands : Handed -> Row -> Row
+hands handed r =
+    { r | handed = Just handed }
+
+
+folds : Fold -> Row -> Row
+folds fold r =
+    { r | fold = Just fold }
+
+
+{-| A callback at 0 handed an element of the container at 1. -}
+one : Handed
+one =
+    { callback = 0, elements = [ { binder = 0, from = 1, keys = False } ] }
+
+
+{-| A `Dict`'s callback at 0, handed a key and its value of the dictionary
+at 1. -}
+keyAndValue : Handed
+keyAndValue =
+    { callback = 0, elements = [ { binder = 0, from = 1, keys = True }, { binder = 1, from = 1, keys = False } ] }
+
+
+made : Array Int -> Array Int -> Effect
+made values from =
+    Made { values = values, from = from }
+
+
+keyed : Array Int -> Array Int -> Array Int -> Array Int -> Effect
+keyed values from keys keysFrom =
+    MadeKeyed { values = values, from = from, keys = keys, keysFrom = keysFrom }
+
+
+{-| Every row. -}
+rows : Array Row
+rows =
+    [ -- Array
+      row "Array" "getProven" [ Value, Container ] Value |> does (Gives 1)
+    , row "Array" "get" [ Value, Container ] Container |> does (MaybeGives 1)
+    , row "Array" "first" [ Container ] Container |> does (MaybeGives 0)
+    , row "Array" "last" [ Container ] Container |> does (MaybeGives 0)
+    , row "Array" "findFirst" [ Callback, Container ] Container |> does (Finds 1) |> hands one
+    , row "Array" "findLast" [ Callback, Container ] Container |> does (Finds 1) |> hands one
+    , row "Array" "singleton" [ Value ] Container |> does (made [ 0 ] [])
+    , row "Array" "map" [ Callback, Container ] Container |> does (ByCallback { callback = 0, from = 1 }) |> hands one
+    , row "Array" "indexedMap" [ Callback, Container ] Container |> does (IndexedByCallback { callback = 0, from = 1 }) |> hands { callback = 0, elements = [ { binder = 1, from = 1, keys = False } ] }
+    , row "Array" "initialize" [ Value, Value, Callback ] Container |> does (Initialized { count = 0, offset = 1, callback = 2 })
+    , row "Array" "repeat" [ Value, Value ] Container |> does (made [ 1 ] [])
+    , row "Array" "pushFirst" [ Value, Container ] Container |> does (made [ 0 ] [ 1 ])
+    , row "Array" "pushLast" [ Value, Container ] Container |> does (made [ 0 ] [ 1 ])
+    , row "Array" "intersperse" [ Value, Container ] Container |> does (made [ 0 ] [ 1 ])
+    , row "Array" "set" [ Value, Value, Container ] Container |> does (made [ 1 ] [ 2 ])
+    , row "Array" "insert" [ Value, Value, Container ] Container |> does (made [ 1 ] [ 2 ])
+    , row "Array" "range" [ Value, Value ] Container |> does (Ranged { from = 0, to = 1 })
+    , row "Array" "mapAndKeepJust" [ Callback, Container ] Container |> does (Flattened { callback = 0, from = 1 }) |> hands one
+    , row "Array" "mapAndFlatten" [ Callback, Container ] Container |> does (Flattened { callback = 0, from = 1 }) |> hands one
+    , row "Array" "update" [ Value, Callback, Container ] Container |> does (Updated { callback = 1, from = 2 }) |> hands { callback = 1, elements = [ { binder = 0, from = 2, keys = False } ] }
+    , row "Array" "append" [ Container, Container ] Container |> does (made [] [ 0, 1 ])
+    , row "Array" "prepend" [ Container, Container ] Container |> does (made [] [ 0, 1 ])
+    , row "Array" "setMany" [ Value, Container, Container ] Container |> does (made [] [ 1, 2 ])
+    , row "Array" "insertMany" [ Value, Container, Container ] Container |> does (made [] [ 1, 2 ])
+    , row "Array" "splice" [ Value, Value, Container, Container ] Container |> does (made [] [ 2, 3 ])
+    , row "Array" "slice" [ Value, Value, Container ] Container |> does (Kept 2)
+    , row "Array" "takeFirst" [ Value, Container ] Container |> does (Kept 1)
+    , row "Array" "takeLast" [ Value, Container ] Container |> does (Kept 1)
+    , row "Array" "dropFirst" [ Value, Container ] Container |> does (Kept 1)
+    , row "Array" "dropLast" [ Value, Container ] Container |> does (Kept 1)
+    , row "Array" "reverse" [ Container ] Container |> does (Kept 0)
+    , row "Array" "sort" [ Container ] Container |> does (Kept 0)
+    , row "Array" "sortBy" [ Callback, Container ] Container |> does (Kept 1) |> hands one
+    , row "Array" "sortWith" [ Callback, Container ] Container |> does (Kept 1) |> hands { callback = 0, elements = [ { binder = 0, from = 1, keys = False }, { binder = 1, from = 1, keys = False } ] }
+    , row "Array" "keepIf" [ Callback, Container ] Container |> does (Kept 1) |> hands one
+    , row "Array" "indexedKeepIf" [ Callback, Container ] Container |> does (Kept 1)
+    , row "Array" "remove" [ Value, Container ] Container |> does (Kept 1)
+    , row "Array" "removeMany" [ Value, Value, Container ] Container |> does (Kept 2)
+    , row "Array" "any" [ Callback, Container ] Value |> hands one
+    , row "Array" "all" [ Callback, Container ] Value |> hands one
+    , row "Array" "partition" [ Callback, Container ] Value |> hands one
+    , row "Array" "foldl" [ Callback, Value, Container ] Value |> folds { elements = [ "an element" ], indexed = False }
+    , row "Array" "foldr" [ Callback, Value, Container ] Value |> folds { elements = [ "an element" ], indexed = False }
+    , row "Array" "indexedFoldl" [ Callback, Value, Container ] Value |> folds { elements = [ "an element" ], indexed = True }
+    , row "Array" "indexedFoldr" [ Callback, Value, Container ] Value |> folds { elements = [ "an element" ], indexed = True }
+    -- Array.Builder
+    , row "Array.Builder" "getProven" [ Value, Container ] Value |> does (Gives 1)
+    , row "Array.Builder" "get" [ Value, Container ] Container |> does (MaybeGives 1)
+    , row "Array.Builder" "repeat" [ Value, Value ] Container |> does (made [ 1 ] [])
+    , row "Array.Builder" "empty" [ Value ] Container |> does (made [] [])
+    , row "Array.Builder" "pushLast" [ Value, Container ] Container |> does (made [ 0 ] [ 1 ])
+    , row "Array.Builder" "set" [ Value, Value, Container ] Container |> does (made [ 1 ] [ 2 ])
+    , row "Array.Builder" "fill" [ Value, Value, Value, Container ] Container |> does (made [ 2 ] [ 3 ])
+    , row "Array.Builder" "update" [ Value, Callback, Container ] Container |> does (Updated { callback = 1, from = 2 }) |> hands { callback = 1, elements = [ { binder = 0, from = 2, keys = False } ] }
+    , row "Array.Builder" "append" [ Container, Container ] Container |> does (made [] [ 0, 1 ])
+    , row "Array.Builder" "setMany" [ Value, Container, Container ] Container |> does (made [] [ 1, 2 ])
+    , row "Array.Builder" "fromArray" [ Container ] Container |> does (Kept 0)
+    , row "Array.Builder" "toArray" [ Container ] Container |> does (Kept 0)
+    , row "Array.Builder" "copy" [ Container ] Container |> does (Kept 0)
+    , row "Array.Builder" "slice" [ Value, Value, Container ] Container |> does (Kept 2)
+    , row "Array.Builder" "copyWithin" [ Value, Value, Value, Container ] Container |> does (Kept 3)
+    , row "Array.Builder" "rotate" [ Value, Value, Value, Container ] Container |> does (Kept 3)
+    -- Maybe and Result
+    , row "Maybe" "map" [ Callback, Container ] Container |> does (PayloadByCallback { callback = 0, from = 1, flatten = False }) |> hands one
+    , row "Maybe" "andThen" [ Callback, Container ] Container |> does (PayloadByCallback { callback = 0, from = 1, flatten = True }) |> hands one
+    , row "Maybe" "keepIf" [ Callback, Container ] Container |> does (made [] [ 1 ]) |> hands one
+    , row "Maybe" "withDefault" [ Value, Container ] Value |> does Defaulted
+    , row "Result" "map" [ Callback, Container ] Container |> does (PayloadByCallback { callback = 0, from = 1, flatten = False }) |> hands one
+    , row "Result" "andThen" [ Callback, Container ] Container |> does (PayloadByCallback { callback = 0, from = 1, flatten = True }) |> hands one
+    , row "Result" "mapError" [ Callback, Container ] Container |> does (made [] [ 1 ])
+    , row "Result" "toMaybe" [ Container ] Container |> does (made [] [ 0 ])
+    , row "Result" "fromMaybe" [ Value, Container ] Container |> does (made [] [ 1 ])
+    , row "Result" "withDefault" [ Value, Container ] Value |> does Defaulted
+    -- BigInt
+    , row "BigInt" "modBy" [ Value, Value ] Container |> does Divides
+    , row "BigInt" "divBy" [ Value, Value ] Container |> does Divides
+    , row "BigInt" "remainderBy" [ Value, Value ] Container |> does Divides
+    , row "BigInt" "quotBy" [ Value, Value ] Container |> does Divides
+    , row "BigInt" "quotRemBy" [ Value, Value ] Container |> does Divides
+    , row "BigInt" "divModBy" [ Value, Value ] Container |> does Divides
+    -- Set
+    , row "Set" "singleton" [ Value ] Container |> does (made [ 0 ] [])
+    , row "Set" "set" [ Value, Container ] Container |> does (made [ 0 ] [ 1 ])
+    , row "Set" "toggle" [ Value, Container ] Container |> does (made [ 0 ] [ 1 ])
+    , row "Set" "union" [ Container, Container ] Container |> does (made [] [ 0, 1 ])
+    , row "Set" "first" [ Container ] Container |> does (MaybeGives 0)
+    , row "Set" "last" [ Container ] Container |> does (MaybeGives 0)
+    , row "Set" "findFirst" [ Callback, Container ] Container |> does (MaybeGives 1) |> hands one
+    , row "Set" "findLast" [ Callback, Container ] Container |> does (MaybeGives 1) |> hands one
+    , row "Set" "map" [ Callback, Container ] Container |> does (ByCallback { callback = 0, from = 1 }) |> hands one
+    , row "Set" "mapAndKeepJust" [ Callback, Container ] Container |> does (Flattened { callback = 0, from = 1 }) |> hands one
+    , row "Set" "intersect" [ Container, Container ] Container |> does (Kept 0)
+    , row "Set" "diff" [ Container, Container ] Container |> does (Kept 0)
+    , row "Set" "remove" [ Value, Container ] Container |> does (Kept 1)
+    , row "Set" "keepIf" [ Callback, Container ] Container |> does (Kept 1) |> hands one
+    , row "Set" "fromArray" [ Container ] Container |> does (Kept 0)
+    , row "Set" "toArray" [ Container ] Container |> does (Kept 0)
+    , row "Set" "any" [ Callback, Container ] Value |> hands one
+    , row "Set" "all" [ Callback, Container ] Value |> hands one
+    , row "Set" "partition" [ Callback, Container ] Value |> hands one
+    , row "Set" "foldl" [ Callback, Value, Container ] Value |> folds { elements = [ "an element" ], indexed = False }
+    , row "Set" "foldr" [ Callback, Value, Container ] Value |> folds { elements = [ "an element" ], indexed = False }
+    -- Dict
+    , row "Dict" "get" [ Value, Container ] Container |> does (MaybeGives 1)
+    , row "Dict" "singleton" [ Value, Value ] Container |> does (keyed [ 1 ] [] [ 0 ] [])
+    , row "Dict" "set" [ Value, Value, Container ] Container |> does (keyed [ 1 ] [ 2 ] [ 0 ] [ 2 ])
+    , row "Dict" "union" [ Container, Container ] Container |> does (keyed [] [ 0, 1 ] [] [ 0, 1 ])
+    , row "Dict" "intersect" [ Container, Container ] Container |> does (keyed [] [ 0 ] [] [ 0 ])
+    , row "Dict" "diff" [ Container, Container ] Container |> does (keyed [] [ 0 ] [] [ 0 ])
+    , row "Dict" "remove" [ Value, Container ] Container |> does (keyed [] [ 1 ] [] [ 1 ])
+    , row "Dict" "keepIf" [ Callback, Container ] Container |> does (keyed [] [ 1 ] [] [ 1 ]) |> hands keyAndValue
+    , row "Dict" "values" [ Container ] Container |> does (made [] [ 0 ])
+    , row "Dict" "keys" [ Container ] Container |> does (KeysOf 0)
+    , row "Dict" "map" [ Callback, Container ] Container |> does (DictByCallback { callback = 0, from = 1, flatten = False }) |> hands keyAndValue
+    , row "Dict" "mapAndKeepJust" [ Callback, Container ] Container |> does (DictByCallback { callback = 0, from = 1, flatten = True }) |> hands keyAndValue
+    , row "Dict" "update" [ Value, Callback, Container ] Container |> does (DictUpdated { key = 0, callback = 1, from = 2 })
+    , row "Dict" "updateWithDefault" [ Value, Value, Callback, Container ] Container |> does (KeysMade { keys = [ 0 ], keysFrom = [ 3 ] })
+    , row "Dict" "findFirst" [ Callback, Container ] Container |> hands keyAndValue
+    , row "Dict" "findLast" [ Callback, Container ] Container |> hands keyAndValue
+    , row "Dict" "any" [ Callback, Container ] Value |> hands keyAndValue
+    , row "Dict" "all" [ Callback, Container ] Value |> hands keyAndValue
+    , row "Dict" "partition" [ Callback, Container ] Value |> hands keyAndValue
+    , row "Dict" "foldl" [ Callback, Value, Container ] Value |> folds { elements = [ "a key", "a value" ], indexed = False }
+    , row "Dict" "foldr" [ Callback, Value, Container ] Value |> folds { elements = [ "a key", "a value" ], indexed = False }
+    -- String
+    , row "String" "foldl" [ Callback, Value, Container ] Value |> folds { elements = [ "a character" ], indexed = False }
+    , row "String" "foldr" [ Callback, Value, Container ] Value |> folds { elements = [ "a character" ], indexed = False }
+    ]
+
+
+keyOf : String -> String -> Int -> String
+keyOf module_ name arity =
+    module_ ++ "." ++ name ++ "/" ++ String.fromInt arity
+
+
+byKey : Dict String Row
+byKey =
+    Array.foldl (\r acc -> Dict.set (keyOf r.module_ r.name (Array.length r.shape)) r acc) Dict.empty rows
+
+
+{-| The row of a call of a `core` function with `arity` arguments; a call
+with fewer or more has none. -}
+find : { package : String, module_ : String, name : String, arity : Int } -> Maybe Row
+find q =
+    if q.package == "core" then
+        Dict.get (keyOf q.module_ q.name q.arity) byKey
+
+    else
+        Nothing
+
+
+{-| Each position a row's effect, callback or fold names, and the role it
+names it in. -}
+uses : Row -> Array { at : Int, role : Role, what : String }
+uses r =
+    let
+        at role what i =
+            { at = i, role = role, what = what }
+
+        effectUses =
+            when r.effect is
+                Nothing ->
+                    []
+
+                Just (Gives i) ->
+                    [ at Container "Gives" i ]
+
+                Just (MaybeGives i) ->
+                    [ at Container "MaybeGives" i ]
+
+                Just (Finds i) ->
+                    [ at Container "Finds" i ]
+
+                Just (PayloadByCallback p) ->
+                    [ at Callback "PayloadByCallback's callback" p.callback, at Container "PayloadByCallback's from" p.from ]
+
+                Just (Made m) ->
+                    Array.map (at Value "Made's values") m.values ++ Array.map (at Container "Made's from") m.from
+
+                Just Divides ->
+                    [ at Value "Divides' divisor" 0, at Value "Divides' dividend" 1 ]
+
+                Just Defaulted ->
+                    [ at Value "Defaulted's default" 0, at Container "Defaulted's container" 1 ]
+
+                Just (ByCallback b) ->
+                    [ at Callback "ByCallback's callback" b.callback, at Container "ByCallback's from" b.from ]
+
+                Just (IndexedByCallback b) ->
+                    [ at Callback "IndexedByCallback's callback" b.callback, at Container "IndexedByCallback's from" b.from ]
+
+                Just (Initialized i) ->
+                    [ at Value "Initialized's count" i.count, at Value "Initialized's offset" i.offset, at Callback "Initialized's callback" i.callback ]
+
+                Just (Ranged g) ->
+                    [ at Value "Ranged's from" g.from, at Value "Ranged's to" g.to ]
+
+                Just (Flattened f) ->
+                    [ at Callback "Flattened's callback" f.callback, at Container "Flattened's from" f.from ]
+
+                Just (Updated u) ->
+                    [ at Callback "Updated's callback" u.callback, at Container "Updated's from" u.from ]
+
+                Just (Kept i) ->
+                    [ at Container "Kept" i ]
+
+                Just (MadeKeyed m) ->
+                    Array.map (at Value "MadeKeyed's values") m.values
+                        ++ Array.map (at Container "MadeKeyed's from") m.from
+                        ++ Array.map (at Value "MadeKeyed's keys") m.keys
+                        ++ Array.map (at Container "MadeKeyed's keysFrom") m.keysFrom
+
+                Just (KeysMade m) ->
+                    Array.map (at Value "KeysMade's keys") m.keys ++ Array.map (at Container "KeysMade's keysFrom") m.keysFrom
+
+                Just (KeysOf i) ->
+                    [ at Container "KeysOf" i ]
+
+                Just (DictByCallback d) ->
+                    [ at Callback "DictByCallback's callback" d.callback, at Container "DictByCallback's from" d.from ]
+
+                Just (DictUpdated d) ->
+                    [ at Value "DictUpdated's key" d.key, at Callback "DictUpdated's callback" d.callback, at Container "DictUpdated's from" d.from ]
+
+        handedUses =
+            when r.handed is
+                Just h ->
+                    Array.pushFirst (at Callback "the handed callback" h.callback) (Array.map (\el -> at Container "a handed element's from" el.from) h.elements)
+
+                Nothing ->
+                    []
+
+        foldUses =
+            when r.fold is
+                Just _ ->
+                    [ at Callback "the fold's step" 0, at Value "the fold's start" 1, at Container "the fold's container" 2 ]
+
+                Nothing ->
+                    []
+    in
+    effectUses ++ handedUses ++ foldUses
+
+
+{-| Where the table disagrees with itself, one line each: a position an
+effect, callback or fold names that is not the row's, or not in the role the
+row gives it, and a function with two rows. Empty when it agrees. -}
+misused : Array String
+misused =
+    let
+        roleName role =
+            when role is
+                Container ->
+                    "a container"
+
+                Callback ->
+                    "a function"
+
+                Value ->
+                    "a value"
+
+        rowProblems r =
+            uses r
+                |> Array.mapAndKeepJust
+                    (\u ->
+                        when Array.get u.at r.shape is
+                            Just role ->
+                                if role == u.role then
+                                    Nothing
+
+                                else
+                                    Just (r.module_ ++ "." ++ r.name ++ ": " ++ u.what ++ " is argument " ++ String.fromInt u.at ++ ", " ++ roleName role ++ ", not " ++ roleName u.role)
+
+                            Nothing ->
+                                Just (r.module_ ++ "." ++ r.name ++ ": " ++ u.what ++ " is argument " ++ String.fromInt u.at ++ ", past its " ++ String.fromInt (Array.length r.shape))
+                    )
+
+        twice =
+            if Dict.count byKey == Array.length rows then
+                []
+
+            else
+                [ String.fromInt (Array.length rows - Dict.count byKey) ++ " function(s) with two rows" ]
+    in
+    Array.mapAndFlatten rowProblems rows ++ twice

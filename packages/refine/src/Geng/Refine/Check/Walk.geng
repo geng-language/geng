@@ -19,6 +19,7 @@ import Geng.Refine.Check.Elements exposing (asLambda, etaExpand, functionType, h
 import Geng.Refine.Check.Goals exposing (askFallback, caseOrigin, catchAll, decide, decideQuietly, defaultValueSpan, emptyPartIndex, fallbackKind, markTaken, meantReason, require)
 import Geng.Refine.Check.Loops exposing (infer, refs)
 import Geng.Refine.Check.Results exposing (requires)
+import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Terms exposing (aliasKey, applyOperation, assumeInvariant, binderKey, callArgShown, containerKey, customPart, define, displayOf, elementAtom, elementsAs, elementsFromNamed, enter, factOf, fieldOf, fieldValue, freshFor, freshIntKey, freshKey, headOf, isCore, isJust, keysOf, know, knowElements, knowHere, lazyValue, memberFormula, memberIdentity, moduleKey, nameTag, newGoal, notChecked, operation, payloadOfCtor, predicate, primWrapper, qualKey, recordPart, remainder, retypeLin, spanText, stripTypes, truncatedQuotient, unfoldMeasures, visible, wideLiteral)
 import Geng.Refine.Check.Types exposing (Callable, Constant(..), Context, CtorContract, Env, Fact, Inline, Integral(..), Loop, Made, MeasureDef, OneOf, Operation(..), Record, State, Tail, TopLoop, Value(..), Walked)
 import Geng.Refine.Formula as F
@@ -2432,9 +2433,10 @@ evalHanded ctx env e args state =
 {-| What `core`'s array functions do with elements, which no signature can
 say (`m4-refine-wrap.md` §WR30, Dgmk25): the value a call gives out is one of
 the array's elements, and the array a call answers has its elements from the
-values and arrays it was given, or within `range`'s ends. A function not in
-the table says nothing of elements, and its result's elements are known only
-by its own element refinement.
+values and arrays it was given, or within `range`'s ends. Each function's
+effect is its row in `Table` (§WR78); a function with no row says nothing of
+elements, and its result's elements are known only by its own element
+refinement.
 -}
 elementTable : Context -> Env -> Expr -> Array Expr -> Array Value -> Value -> State -> State
 elementTable ctx env e exprs args result state =
@@ -2442,16 +2444,12 @@ elementTable ctx env e exprs args result state =
         arg i =
             Array.get i args |> Maybe.withDefault VOther
 
-        callee =
+        row =
             when e.node is
                 EApp app ->
                     when (headOf app.fn).fn.node is
                         EGlobal q ->
-                            if q.home.package == "core" && Array.member q.home.module_ [ "Array", "Array.Builder", "Maybe", "Result", "Set", "Dict", "BigInt" ] then
-                                Just q
-
-                            else
-                                Nothing
+                            Table.find { package = q.home.package, module_ = q.home.module_, name = q.name, arity = Array.length args }
 
                         _ ->
                             Nothing
@@ -2459,12 +2457,15 @@ elementTable ctx env e exprs args result state =
                 _ ->
                     Nothing
 
+        calleeName =
+            row |> Maybe.map .name |> Maybe.withDefault ""
+
         -- the result made of the arguments at `values` and the arrays at
         -- `from`
         made values from =
             when containerKey result is
                 Just key ->
-                    madeOf key ("from what `" ++ (callee |> Maybe.map .name |> Maybe.withDefault "") ++ "` is given") (Array.map arg values) (Array.map arg from) state
+                    madeOf key ("from what `" ++ calleeName ++ "` is given") (Array.map arg values) (Array.map arg from) state
 
                 _ ->
                     state
@@ -2474,7 +2475,7 @@ elementTable ctx env e exprs args result state =
         madeKeys st values from =
             when containerKey (keysOf result) is
                 Just key ->
-                    madeOf key ("from what `" ++ (callee |> Maybe.map .name |> Maybe.withDefault "") ++ "` is given") (Array.map arg values) (Array.map (\i -> keysOf (arg i)) from) st
+                    madeOf key ("from what `" ++ calleeName ++ "` is given") (Array.map arg values) (Array.map (\i -> keysOf (arg i)) from) st
 
                 _ ->
                     st
@@ -2488,7 +2489,7 @@ elementTable ctx env e exprs args result state =
         keysAt i =
             when containerKey result is
                 Just key ->
-                    madeOf key ("from the keys of what `" ++ (callee |> Maybe.map .name |> Maybe.withDefault "") ++ "` is given") [] [ keysOf (arg i) ] state
+                    madeOf key ("from the keys of what `" ++ calleeName ++ "` is given") [] [ keysOf (arg i) ] state
 
                 _ ->
                     state
@@ -2553,7 +2554,7 @@ elementTable ctx env e exprs args result state =
                     knowElements key
                         { atom = placeholder.atom
                         , formula = F.all []
-                        , origin = "from what `" ++ (callee |> Maybe.map .name |> Maybe.withDefault "") ++ "`'s callback makes"
+                        , origin = "from what `" ++ calleeName ++ "`'s callback makes"
                         , made =
                             [ { ctx = ctx
                               , env = env
@@ -2563,7 +2564,7 @@ elementTable ctx env e exprs args result state =
                               , index = index
                               , flatten = how.flatten
                               , orElement = how.orElement
-                              , origin = "from what `" ++ (callee |> Maybe.map .name |> Maybe.withDefault "") ++ "`'s callback makes"
+                              , origin = "from what `" ++ calleeName ++ "`'s callback makes"
                               }
                             ]
                         , oneOf = []
@@ -2727,419 +2728,197 @@ elementTable ctx env e exprs args result state =
                 _ ->
                     Nothing
     in
-    when callee is
+    when row |> Maybe.andThen .effect is
         Nothing ->
             state
 
-        Just q ->
-            when { module_ = q.home.module_, name = q.name, arity = Array.length args } is
-                { module_ = "Array", name = "getProven", arity = 2 } ->
-                    gives 1
+        Just (Table.Gives i) ->
+            gives i
 
-                { module_ = "Array.Builder", name = "getProven", arity = 2 } ->
-                    gives 1
+        Just (Table.MaybeGives i) ->
+            maybeGives i
 
-                { module_ = "Array", name = "get", arity = 2 } ->
-                    maybeGives 1
+        Just (Table.Finds i) ->
+            finds i
 
-                { module_ = "Array.Builder", name = "get", arity = 2 } ->
-                    maybeGives 1
+        Just (Table.PayloadByCallback p) ->
+            when maybeAt p.from is
+                Just m ->
+                    byCallbackAs p.flatten p.callback (Just { binder = 0, from = m.key }) Nothing Nothing m.state
 
-                { module_ = "Array", name = "first", arity = 1 } ->
-                    maybeGives 0
+                Nothing ->
+                    state
 
-                { module_ = "Array", name = "last", arity = 1 } ->
-                    maybeGives 0
+        Just (Table.Made m) ->
+            made m.values m.from
 
-                { module_ = "Array", name = "findFirst", arity = 2 } ->
-                    finds 1
+        -- `BigInt`'s divisions, `Just` exactly where the divisor is not 0
+        -- and its payload the remainder or quotient code's own `modBy` and
+        -- `//` are (§WR55)
+        Just Table.Divides ->
+            when { d = arg 0, n = arg 1, r = result } is
+                { d = VInt d, n = VInt n, r = VCustom c } ->
+                    let
+                        origin =
+                            "from `BigInt." ++ calleeName ++ "`"
 
-                { module_ = "Array", name = "findLast", arity = 2 } ->
-                    finds 1
+                        payload =
+                            when calleeName is
+                                "modBy" ->
+                                    Just (remainder Width.bigInt IModBy d n)
 
-                { module_ = "Maybe", name = "map", arity = 2 } ->
-                    when maybeAt 1 is
-                        Just m ->
-                            byCallbackAs False 0 (Just { binder = 0, from = m.key }) Nothing Nothing m.state
+                                "divBy" ->
+                                    Just (remainder Width.bigInt IDivFloor d n)
 
-                        Nothing ->
-                            state
+                                "remainderBy" ->
+                                    Just (remainder Width.bigInt IRemainderBy d n)
 
-                { module_ = "Maybe", name = "andThen", arity = 2 } ->
-                    when maybeAt 1 is
-                        Just m ->
-                            byCallbackAs True 0 (Just { binder = 0, from = m.key }) Nothing Nothing m.state
+                                "quotBy" ->
+                                    truncatedQuotient n d |> Maybe.map (retypeLin Width.bigInt)
 
-                        Nothing ->
-                            state
+                                _ ->
+                                    Nothing
 
-                { module_ = "Maybe", name = "keepIf", arity = 2 } ->
-                    made [] [ 1 ]
-
-                -- `BigInt`'s divisions, `Just` exactly where the divisor is
-                -- not 0 and its payload the remainder or quotient code's
-                -- own `modBy` and `//` are (§WR55)
-                { module_ = "BigInt", name = name, arity = 2 } ->
-                    when { d = arg 0, n = arg 1, r = result } is
-                        { d = VInt d, n = VInt n, r = VCustom c } ->
-                            let
-                                origin =
-                                    "from `BigInt." ++ name ++ "`"
-
-                                payload =
-                                    when name is
-                                        "modBy" ->
-                                            Just (remainder Width.bigInt IModBy d n)
-
-                                        "divBy" ->
-                                            Just (remainder Width.bigInt IDivFloor d n)
-
-                                        "remainderBy" ->
-                                            Just (remainder Width.bigInt IRemainderBy d n)
-
-                                        "quotBy" ->
-                                            truncatedQuotient n d |> Maybe.map (retypeLin Width.bigInt)
-
-                                        _ ->
-                                            Nothing
-
-                                divides =
-                                    Array.member name [ "modBy", "divBy", "remainderBy", "quotBy", "quotRemBy", "divModBy" ]
-
-                                tagged =
-                                    if divides then
-                                        knowHere env
-                                            (F.any
-                                                [ F.all [ F.eq c.tag (Lin.fromInt justTag), F.NonZero d ]
-                                                , F.all [ F.eq c.tag (Lin.fromInt (justTag + 1)), F.Zero d ]
-                                                ]
-                                            )
-                                            origin
-                                            state
-
-                                    else
-                                        state
-                            in
-                            when payload is
-                                Just answer ->
-                                    madeOf c.key origin [ VInt answer ] [] tagged
-
-                                Nothing ->
-                                    tagged
-
-                        _ ->
-                            state
-
-                -- a `Result`'s `Ok` as a `Maybe`'s `Just` (§WR54)
-                { module_ = "Result", name = "map", arity = 2 } ->
-                    when maybeAt 1 is
-                        Just m ->
-                            byCallbackAs False 0 (Just { binder = 0, from = m.key }) Nothing Nothing m.state
+                        tagged =
+                            knowHere env
+                                (F.any
+                                    [ F.all [ F.eq c.tag (Lin.fromInt justTag), F.NonZero d ]
+                                    , F.all [ F.eq c.tag (Lin.fromInt (justTag + 1)), F.Zero d ]
+                                    ]
+                                )
+                                origin
+                                state
+                    in
+                    when payload is
+                        Just answer ->
+                            madeOf c.key origin [ VInt answer ] [] tagged
 
                         Nothing ->
-                            state
-
-                { module_ = "Result", name = "andThen", arity = 2 } ->
-                    when maybeAt 1 is
-                        Just m ->
-                            byCallbackAs True 0 (Just { binder = 0, from = m.key }) Nothing Nothing m.state
-
-                        Nothing ->
-                            state
-
-                { module_ = "Result", name = "mapError", arity = 2 } ->
-                    made [] [ 1 ]
-
-                { module_ = "Result", name = "toMaybe", arity = 1 } ->
-                    made [] [ 0 ]
-
-                { module_ = "Result", name = "fromMaybe", arity = 2 } ->
-                    made [] [ 1 ]
-
-                { module_ = "Result", name = "withDefault", arity = 2 } ->
-                    defaulted {}
-
-                { module_ = "Maybe", name = "withDefault", arity = 2 } ->
-                    defaulted {}
-
-                { module_ = "Array", name = "singleton", arity = 1 } ->
-                    made [ 0 ] []
-
-                { module_ = "Array", name = "map", arity = 2 } ->
-                    when arg 1 is
-                        VContainer from ->
-                            byCallback 0 (Just { binder = 0, from = from }) Nothing
-
-                        _ ->
-                            state
-
-                { module_ = "Array", name = "indexedMap", arity = 2 } ->
-                    when arg 1 is
-                        VContainer from ->
-                            byCallback 0
-                                (Just { binder = 1, from = from })
-                                (Dict.get from state.measures |> Maybe.map (\m -> { binder = 0, low = Lin.fromInt 0, high = Lin.variable (measureKey m from) }))
-
-                        _ ->
-                            state
-
-                { module_ = "Array", name = "initialize", arity = 3 } ->
-                    when { n = arg 0, offset = arg 1 } is
-                        { n = VInt n, offset = VInt offset } ->
-                            byCallback 2 Nothing (Just { binder = 0, low = offset, high = Lin.add offset n })
-
-                        _ ->
-                            state
-
-                { module_ = "Array", name = "repeat", arity = 2 } ->
-                    made [ 1 ] []
-
-                { module_ = "Array.Builder", name = "repeat", arity = 2 } ->
-                    made [ 1 ] []
-
-                { module_ = "Array.Builder", name = "empty", arity = 1 } ->
-                    made [] []
-
-                { module_ = "Array", name = "pushFirst", arity = 2 } ->
-                    made [ 0 ] [ 1 ]
-
-                { module_ = "Array", name = "pushLast", arity = 2 } ->
-                    made [ 0 ] [ 1 ]
-
-                { module_ = "Array.Builder", name = "pushLast", arity = 2 } ->
-                    made [ 0 ] [ 1 ]
-
-                { module_ = "Array", name = "intersperse", arity = 2 } ->
-                    made [ 0 ] [ 1 ]
-
-                { module_ = "Array", name = "set", arity = 3 } ->
-                    made [ 1 ] [ 2 ]
-
-                { module_ = "Array.Builder", name = "set", arity = 3 } ->
-                    made [ 1 ] [ 2 ]
-
-                { module_ = "Array", name = "insert", arity = 3 } ->
-                    made [ 1 ] [ 2 ]
-
-                { module_ = "Array.Builder", name = "fill", arity = 4 } ->
-                    made [ 2 ] [ 3 ]
-
-                { module_ = "Array", name = "range", arity = 2 } ->
-                    when { from = arg 0, to = arg 1, result = result } is
-                        { from = VInt from, to = VInt to, result = VContainer key } ->
-                            let
-                                placeholder =
-                                    elementAtom state
-
-                                el =
-                                    Lin.variable placeholder.atom
-                            in
-                            knowElements key { atom = placeholder.atom, formula = F.all [ F.le from el, F.le el to ], origin = "from `range`'s ends", made = [], oneOf = [] } placeholder.state
-
-                        _ ->
-                            state
-
-                { module_ = "Array", name = "mapAndKeepJust", arity = 2 } ->
-                    flattened 0 1
-
-                { module_ = "Array", name = "mapAndFlatten", arity = 2 } ->
-                    flattened 0 1
-
-                { module_ = "Array", name = "update", arity = 3 } ->
-                    updated 1 2
-
-                { module_ = "Array.Builder", name = "update", arity = 3 } ->
-                    updated 1 2
-
-                { module_ = "Array", name = "append", arity = 2 } ->
-                    made [] [ 0, 1 ]
-
-                { module_ = "Array", name = "prepend", arity = 2 } ->
-                    made [] [ 0, 1 ]
-
-                { module_ = "Array.Builder", name = "append", arity = 2 } ->
-                    made [] [ 0, 1 ]
-
-                { module_ = "Array", name = "setMany", arity = 3 } ->
-                    made [] [ 1, 2 ]
-
-                { module_ = "Array.Builder", name = "setMany", arity = 3 } ->
-                    made [] [ 1, 2 ]
-
-                { module_ = "Array", name = "insertMany", arity = 3 } ->
-                    made [] [ 1, 2 ]
-
-                { module_ = "Array", name = "splice", arity = 4 } ->
-                    made [] [ 2, 3 ]
-
-                { module_ = "Array", name = name, arity = arity } ->
-                    -- each keeps some of its last argument's elements
-                    if Array.member name [ "slice", "takeFirst", "takeLast", "dropFirst", "dropLast", "reverse", "sort", "sortBy", "sortWith", "keepIf", "indexedKeepIf", "remove", "removeMany" ] && arity >= 1 then
-                        within (arity - 1) (made [] [ arity - 1 ])
-
-                    else
-                        state
-
-                { module_ = "Array.Builder", name = name, arity = arity } ->
-                    if Array.member name [ "fromArray", "toArray", "copy", "slice", "copyWithin", "rotate" ] && arity >= 1 then
-                        within (arity - 1) (made [] [ arity - 1 ])
-
-                    else
-                        state
-
-                -- `Set`'s and `Dict`'s (§WR46): a `Set`'s elements as an
-                -- array's, a `Dict`'s values as its elements and its keys
-                -- beside them
-                { module_ = "Set", name = "singleton", arity = 1 } ->
-                    made [ 0 ] []
-
-                { module_ = "Set", name = "set", arity = 2 } ->
-                    made [ 0 ] [ 1 ]
-
-                { module_ = "Set", name = "toggle", arity = 2 } ->
-                    made [ 0 ] [ 1 ]
-
-                { module_ = "Set", name = "union", arity = 2 } ->
-                    made [] [ 0, 1 ]
-
-                { module_ = "Set", name = "first", arity = 1 } ->
-                    maybeGives 0
-
-                { module_ = "Set", name = "last", arity = 1 } ->
-                    maybeGives 0
-
-                { module_ = "Set", name = "findFirst", arity = 2 } ->
-                    maybeGives 1
-
-                { module_ = "Set", name = "findLast", arity = 2 } ->
-                    maybeGives 1
-
-                { module_ = "Set", name = "map", arity = 2 } ->
-                    when arg 1 is
-                        VContainer from ->
-                            byCallback 0 (Just { binder = 0, from = from }) Nothing
-
-                        _ ->
-                            state
-
-                { module_ = "Set", name = "mapAndKeepJust", arity = 2 } ->
-                    flattened 0 1
-
-                { module_ = "Set", name = name, arity = arity } ->
-                    -- each keeps some of its first argument's elements, or
-                    -- its last's
-                    if Array.member name [ "intersect", "diff" ] && arity == 2 then
-                        within 0 (made [] [ 0 ])
-
-                    else if Array.member name [ "remove", "keepIf" ] && arity == 2 then
-                        within 1 (made [] [ 1 ])
-
-                    else if Array.member name [ "fromArray", "toArray" ] && arity == 1 then
-                        within 0 (made [] [ 0 ])
-
-                    else
-                        state
-
-                { module_ = "Dict", name = "get", arity = 2 } ->
-                    maybeGives 1
-
-                { module_ = "Dict", name = "singleton", arity = 2 } ->
-                    madeKeys (made [ 1 ] []) [ 0 ] []
-
-                { module_ = "Dict", name = "set", arity = 3 } ->
-                    madeKeys (made [ 1 ] [ 2 ]) [ 0 ] [ 2 ]
-
-                { module_ = "Dict", name = "union", arity = 2 } ->
-                    dictOf [] [] [ 0, 1 ]
-
-                { module_ = "Dict", name = "values", arity = 1 } ->
-                    made [] [ 0 ]
-
-                { module_ = "Dict", name = "keys", arity = 1 } ->
-                    keysAt 0
-
-                { module_ = "Dict", name = "map", arity = 2 } ->
-                    -- its values are the callback's, for a key and a value
-                    -- of the dictionary; its keys are the dictionary's
-                    when arg 1 is
-                        VContainer from ->
-                            madeKeys (byCallbackAs False 0 (Just { binder = 1, from = from }) (containerKey (keysOf (arg 1)) |> Maybe.map (\k -> { binder = 0, from = k })) Nothing state) [] [ 1 ]
-
-                        _ ->
-                            state
-
-                { module_ = "Dict", name = name, arity = arity } ->
-                    -- each keeps some of its first argument's pairs, or its
-                    -- last's; `update`'s keys are its key's and its last's
-                    if Array.member name [ "intersect", "diff" ] && arity == 2 then
-                        dictOf [] [] [ 0 ]
-
-                    else if Array.member name [ "remove", "keepIf" ] && arity == 2 then
-                        dictOf [] [] [ 1 ]
-
-                    else if name == "mapAndKeepJust" && arity == 2 then
-                        -- its values each a `Just`'s payload its callback
-                        -- makes of a key and a value (§WR51)
-                        when arg 1 is
-                            VContainer from ->
-                                madeKeys (byCallbackAs True 0 (Just { binder = 1, from = from }) (containerKey (keysOf (arg 1)) |> Maybe.map (\k -> { binder = 0, from = k })) Nothing state) [] [ 1 ]
-
-                            _ ->
-                                madeKeys state [] [ 1 ]
-
-                    else if name == "update" && arity == 3 then
-                        -- its values the dictionary's, or the payload of
-                        -- what its callback answers for a `Maybe` of one of
-                        -- them (§WR56)
-                        when { from = arg 2, into = containerKey result, callback = Array.get 1 exprs |> Maybe.andThen asLambda } is
-                            { from = VContainer from, into = Just into, callback = Just callback } ->
-                                let
-                                    origin =
-                                        "from what `update`'s callback answers"
-
-                                    placeholder =
-                                        elementAtom state
-
-                                    answers =
-                                        into ++ "#answers"
-
-                                    withAnswers =
-                                        knowElements answers
-                                            { atom = placeholder.atom
-                                            , formula = F.all []
-                                            , origin = origin
-                                            , made =
-                                                [ { ctx = ctx
-                                                  , env = env
-                                                  , callback = callback
-                                                  , element = Just { binder = 0, from = from }
-                                                  , key = Nothing
-                                                  , index = Nothing
-                                                  , flatten = True
-                                                  , orElement = False
-                                                  , origin = origin
-                                                  }
-                                                ]
-                                            , oneOf = []
-                                            }
-                                            placeholder.state
-
-                                    other =
-                                        elementAtom withAnswers
-                                in
-                                madeKeys (knowElements into { atom = other.atom, formula = F.all [], origin = origin, made = [], oneOf = [ { keys = [ from, answers ], values = [] } ] } other.state) [ 0 ] [ 2 ]
-
-                            _ ->
-                                madeKeys state [ 0 ] [ 2 ]
-
-                    else if name == "updateWithDefault" && arity == 4 then
-                        madeKeys state [ 0 ] [ 3 ]
-
-                    else
-                        state
+                            tagged
 
                 _ ->
                     state
+
+        Just Table.Defaulted ->
+            defaulted {}
+
+        Just (Table.ByCallback b) ->
+            when arg b.from is
+                VContainer from ->
+                    byCallback b.callback (Just { binder = 0, from = from }) Nothing
+
+                _ ->
+                    state
+
+        Just (Table.IndexedByCallback b) ->
+            when arg b.from is
+                VContainer from ->
+                    byCallback b.callback
+                        (Just { binder = 1, from = from })
+                        (Dict.get from state.measures |> Maybe.map (\m -> { binder = 0, low = Lin.fromInt 0, high = Lin.variable (measureKey m from) }))
+
+                _ ->
+                    state
+
+        Just (Table.Initialized i) ->
+            when { n = arg i.count, offset = arg i.offset } is
+                { n = VInt n, offset = VInt offset } ->
+                    byCallback i.callback Nothing (Just { binder = 0, low = offset, high = Lin.add offset n })
+
+                _ ->
+                    state
+
+        Just (Table.Ranged g) ->
+            when { from = arg g.from, to = arg g.to, result = result } is
+                { from = VInt from, to = VInt to, result = VContainer key } ->
+                    let
+                        placeholder =
+                            elementAtom state
+
+                        el =
+                            Lin.variable placeholder.atom
+                    in
+                    knowElements key { atom = placeholder.atom, formula = F.all [ F.le from el, F.le el to ], origin = "from `range`'s ends", made = [], oneOf = [] } placeholder.state
+
+                _ ->
+                    state
+
+        Just (Table.Flattened f) ->
+            flattened f.callback f.from
+
+        Just (Table.Updated u) ->
+            updated u.callback u.from
+
+        Just (Table.Kept i) ->
+            within i (made [] [ i ])
+
+        Just (Table.MadeKeyed m) ->
+            madeKeys (made m.values m.from) m.keys m.keysFrom
+
+        Just (Table.KeysMade m) ->
+            madeKeys state m.keys m.keysFrom
+
+        Just (Table.KeysOf i) ->
+            keysAt i
+
+        -- a `Dict`'s values the callback's, for a key and a value of the
+        -- dictionary; its keys the dictionary's (§WR46); `mapAndKeepJust`'s
+        -- each a `Just`'s payload of it (§WR51)
+        Just (Table.DictByCallback d) ->
+            when arg d.from is
+                VContainer from ->
+                    madeKeys (byCallbackAs d.flatten d.callback (Just { binder = 1, from = from }) (containerKey (keysOf (arg d.from)) |> Maybe.map (\k -> { binder = 0, from = k })) Nothing state) [] [ d.from ]
+
+                _ ->
+                    if d.flatten then
+                        madeKeys state [] [ d.from ]
+
+                    else
+                        state
+
+        -- its values the dictionary's, or the payload of what its callback
+        -- answers for a `Maybe` of one of them (§WR56)
+        Just (Table.DictUpdated d) ->
+            when { from = arg d.from, into = containerKey result, callback = Array.get d.callback exprs |> Maybe.andThen asLambda } is
+                { from = VContainer from, into = Just into, callback = Just callback } ->
+                    let
+                        origin =
+                            "from what `update`'s callback answers"
+
+                        placeholder =
+                            elementAtom state
+
+                        answers =
+                            into ++ "#answers"
+
+                        withAnswers =
+                            knowElements answers
+                                { atom = placeholder.atom
+                                , formula = F.all []
+                                , origin = origin
+                                , made =
+                                    [ { ctx = ctx
+                                      , env = env
+                                      , callback = callback
+                                      , element = Just { binder = 0, from = from }
+                                      , key = Nothing
+                                      , index = Nothing
+                                      , flatten = True
+                                      , orElement = False
+                                      , origin = origin
+                                      }
+                                    ]
+                                , oneOf = []
+                                }
+                                placeholder.state
+
+                        other =
+                            elementAtom withAnswers
+                    in
+                    madeKeys (knowElements into { atom = other.atom, formula = F.all [], origin = origin, made = [], oneOf = [ { keys = [ from, answers ], values = [] } ] } other.state) [ d.key ] [ d.from ]
+
+                _ ->
+                    madeKeys state [ d.key ] [ d.from ]
 
 
 {-| A lambda passed for a refined callback: its arguments known to meet the

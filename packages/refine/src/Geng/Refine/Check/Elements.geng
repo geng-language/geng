@@ -27,6 +27,7 @@ owed of them, by the table of `core`'s functions. Part of
 
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Terms exposing (containerKey, elementAtom, elementsAs, fieldValue, headOf, isCore, isJust, keysOf, knowElements, knowHere, memberCall, predicate, qualKey, stripTypes, unfoldMeasures)
 import Geng.Refine.Check.Types exposing (Context, Custom, Env, Handed, State, Tail, Value(..))
 import Geng.Refine.Formula as F
@@ -396,76 +397,16 @@ madeOfInts key origin values from state =
                 state
 
 
+{-| What the callback of a call of `core`'s is handed, by its row in
+`Table` (Dgmk33, §WR78). -}
 handedOf : Expr -> Array Expr -> Maybe Handed
 handedOf e args =
-    let
-        one =
-            Just { callback = 0, elements = [ { binder = 0, from = 1, keys = False } ] }
-
-        -- a `Dict`'s callback, handed a key and its value
-        keyAndValue =
-            Just { callback = 0, elements = [ { binder = 0, from = 1, keys = True }, { binder = 1, from = 1, keys = False } ] }
-    in
     when e.node is
         EApp app ->
             when (headOf app.fn).fn.node is
                 EGlobal q ->
-                    if q.home.package /= "core" then
-                        Nothing
-
-                    else
-                        when { module_ = q.home.module_, name = q.name, arity = Array.length args } is
-                            { module_ = "Array", name = "indexedMap", arity = 2 } ->
-                                Just { callback = 0, elements = [ { binder = 1, from = 1, keys = False } ] }
-
-                            { module_ = "Array", name = "update", arity = 3 } ->
-                                Just { callback = 1, elements = [ { binder = 0, from = 2, keys = False } ] }
-
-                            { module_ = "Array.Builder", name = "update", arity = 3 } ->
-                                Just { callback = 1, elements = [ { binder = 0, from = 2, keys = False } ] }
-
-                            { module_ = "Array", name = "sortWith", arity = 2 } ->
-                                Just { callback = 0, elements = [ { binder = 0, from = 1, keys = False }, { binder = 1, from = 1, keys = False } ] }
-
-                            { module_ = "Array", name = name, arity = 2 } ->
-                                if Array.member name [ "map", "keepIf", "mapAndKeepJust", "mapAndFlatten", "findFirst", "findLast", "any", "all", "partition", "sortBy" ] then
-                                    one
-
-                                else
-                                    Nothing
-
-                            { module_ = "Maybe", name = name, arity = 2 } ->
-                                if Array.member name [ "map", "andThen", "keepIf" ] then
-                                    one
-
-                                else
-                                    Nothing
-
-                            -- §WR54
-                            { module_ = "Result", name = name, arity = 2 } ->
-                                if Array.member name [ "map", "andThen" ] then
-                                    one
-
-                                else
-                                    Nothing
-
-                            -- §WR46
-                            { module_ = "Set", name = name, arity = 2 } ->
-                                if Array.member name [ "map", "keepIf", "mapAndKeepJust", "findFirst", "findLast", "any", "all", "partition" ] then
-                                    one
-
-                                else
-                                    Nothing
-
-                            { module_ = "Dict", name = name, arity = 2 } ->
-                                if Array.member name [ "map", "keepIf", "mapAndKeepJust", "findFirst", "findLast", "any", "all", "partition" ] then
-                                    keyAndValue
-
-                                else
-                                    Nothing
-
-                            _ ->
-                                Nothing
+                    Table.find { package = q.home.package, module_ = q.home.module_, name = q.name, arity = Array.length args }
+                        |> Maybe.andThen .handed
 
                 _ ->
                     Nothing
