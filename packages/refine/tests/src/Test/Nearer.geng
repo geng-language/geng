@@ -1,0 +1,122 @@
+module Test.Nearer exposing (tests)
+
+{-| A goal past the search's budget asked again of the facts nearest it
+(`Check.Goals.nearer`, geng-lang `m4-refine-wrap.md` §WR65), held at its
+negative cases (review-2026-11-21 §8.7): fewer facts that refute a goal do
+not refute it under all of them, so `nearer` answers undecided, with the
+cause the whole question had, and never proves a goal its facts do not.
+
+The three `or`s: `x >= 1 || y >= 1` and `w <= 0 || x >= 1` reach the goal
+`x >= 1` at once, `y <= 0 || w >= 3` a ring out. The nearest one and the
+nearest two each refute the goal; all three prove it.
+-}
+
+import Expect exposing (Expectation)
+import Geng.Refine.Check as Check
+import Geng.Refine.Formula as F exposing (Formula, Verdict(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Omega as Omega
+import Test exposing (Test, describe, test)
+
+
+tests : Test
+tests =
+    describe "nearer"
+        [ test "a goal the nearest facts refute and all of them prove is proved" <| \_ ->
+            Check.nearer Omega.Splits [ xOrY, wOrX, yOrW ] goal
+                |> .verdict
+                |> expectVerdict "proved"
+        , test "a goal the nearest facts refute and all of them do not prove stays undecided, with the question's cause" <| \_ ->
+            Check.nearer Omega.Splinters [ xOrY, wOrX ] goal
+                |> .verdict
+                |> expectVerdict "undecided Splinters"
+        , test "a goal that facts without an or refute stays undecided" <| \_ ->
+            Check.nearer Omega.Steps [ F.le x (n 0) ] goal
+                |> .verdict
+                |> expectVerdict "undecided Steps"
+        , test "a goal refuted under every fact, the far one too, stays undecided" <| \_ ->
+            Check.nearer Omega.Conflicts [ xOrY, yOrW, F.eq x (n 0) ] goal
+                |> .verdict
+                |> expectVerdict "undecided Conflicts"
+        , test "the far fact taken does not prove a goal it does not imply" <| \_ ->
+            Check.nearer Omega.Splits [ xOrY, wOrX, yOrW ] (F.ge x (n 2))
+                |> .verdict
+                |> expectVerdict "undecided Splits"
+        ]
+
+
+goal : Formula
+goal =
+    F.ge x (n 1)
+
+
+xOrY : Formula
+xOrY =
+    F.any [ F.ge x (n 1), F.ge y (n 1) ]
+
+
+wOrX : Formula
+wOrX =
+    F.any [ F.le w (n 0), F.ge x (n 1) ]
+
+
+yOrW : Formula
+yOrW =
+    F.any [ F.le y (n 0), F.ge w (n 3) ]
+
+
+expectVerdict : String -> Verdict -> Expectation
+expectVerdict want verdict =
+    Expect.equal want (verdictText verdict)
+
+
+verdictText : Verdict -> String
+verdictText verdict =
+    when verdict is
+        Proved ->
+            "proved"
+
+        Refuted _ ->
+            "refuted"
+
+        Undecided cause ->
+            "undecided " ++ causeText cause
+
+
+causeText : Omega.Cause -> String
+causeText cause =
+    when cause is
+        Omega.Splits ->
+            "Splits"
+
+        Omega.Splinters ->
+            "Splinters"
+
+        Omega.Steps ->
+            "Steps"
+
+        Omega.Conflicts ->
+            "Conflicts"
+
+        Omega.Unbounded ->
+            "Unbounded"
+
+
+n : Int -> Lin
+n =
+    Lin.fromInt
+
+
+x : Lin
+x =
+    Lin.variable "x"
+
+
+y : Lin
+y =
+    Lin.variable "y"
+
+
+w : Lin
+w =
+    Lin.variable "w"

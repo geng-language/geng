@@ -1,0 +1,46 @@
+module Main exposing (main)
+
+{-| Dnene35's lean question, and its negative case (review-2026-11-21 §8.7,
+`m4-refine-wrap.md` §WR86). A goal is asked first without the facts that
+bring in a sum it does not reach, and the sum owes its range only when the
+goal does not hold without them.
+
+`lean`'s `0 <= r` holds of `a` without `a + b < 10`, so the sum owes
+nothing. `needs`' `r < 10` does not: it needs the test, the sum is in its
+problem, and the sum owes that it stays within `Int`, which it may not, at
+two values with no bound above. `bounded`'s sum owes the same and holds.
+-}
+
+import Task exposing (Task)
+
+
+lean : (a : Int where 0 <= a) -> (b : Int where 0 <= b) -> (r : Int where 0 <= r)
+lean a b =
+    if a + b < 10 then
+        a
+
+    else
+        0
+
+
+needs : (a : Int where 0 <= a) -> (b : Int where 0 <= b) -> (r : Int where r < 10)
+needs a b =
+    if a + b < 10 then
+        a
+
+    else
+        0
+
+
+bounded : (a : Int where 0 <= a && a < 1000) -> (b : Int where 0 <= b && b < 1000) -> (r : Int where r < 10)
+bounded a b =
+    if a + b < 10 then
+        a
+
+    else
+        0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

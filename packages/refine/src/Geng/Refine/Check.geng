@@ -5,6 +5,7 @@ module Geng.Refine.Check exposing
     , foldNames
     , memberParts
     , namedLikeTheCheckers
+    , nearer
     , productLemmas
     , refused
     , render
@@ -65,7 +66,7 @@ proved. A loop used as a value has nothing inferred.
 @docs check, refused, render
 @docs checkWith, renderQueries, renderProfile, renderSummary
 @docs memberParts, productLemmas, elementTableMisused, requirementAskedAt
-@docs foldNames, namedLikeTheCheckers
+@docs foldNames, namedLikeTheCheckers, nearer
 
 -}
 
@@ -87,6 +88,7 @@ import Geng.Refine.Check.Values exposing (measureNames)
 import Geng.Refine.Check.Walk exposing (definition, emptyEnv, emptyState, eval)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Goal, Outcome(..), Query, TypeInvariant, aboutText)
+import Geng.Refine.Omega as Omega
 import UInt32
 
 
@@ -876,6 +878,15 @@ foldNames =
     , Geng.Refine.Check.Table.stepOf "foldl"
     ]
         |> Array.keepIf Geng.Refine.Check.Table.isCheckers
+
+
+{-| A goal past the search's budget asked again of the facts nearest it
+(`Check.Goals`', `m4-refine-wrap.md` §WR65), for a test to hold its
+negative cases (review-2026-11-21 §8.7): a goal that fewer facts refute
+stays undecided, with `cause`, and one no facts prove is never proved. -}
+nearer : Omega.Cause -> Array F.Formula -> F.Formula -> { verdict : F.Verdict, tests : Int }
+nearer =
+    Geng.Refine.Check.Goals.nearer
 
 
 {-| The names in `e`, its variables' and its binders', that the walk would

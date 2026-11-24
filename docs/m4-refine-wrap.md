@@ -5734,6 +5734,35 @@ unchanged.
 
 §8.8 is done.
 
+## WR86 · `nearer` and the lean question, at their negative cases (review §8.7, 2026-11-24)
+
+review-2026-11-21 §8.7: §WR65's `nearer` and Dnene35's lean question each
+had cases where they prove a goal, and none where they must not.
+
+- **`nearer`**, which asks a goal past the budget again of the facts nearest
+  it, is now a test, `Test.Nearer` (exported through `Check.nearer`), on
+  three `or`s: two reach the goal `x >= 1` at once, the third a ring out.
+  The nearest one and the nearest two each refute the goal and all three
+  prove it, which `nearer` answers. Without the third, with facts that
+  have no `or`, under a fact that pins `x` to 0, and for `x >= 2`, which no
+  subset proves, it answers undecided with the cause it was given, never
+  refuted and never proved. Answering the last subset's verdict instead
+  fails four of the five.
+- **The lean question**, a goal asked first without the facts that bring
+  in a sum it does not reach, is `corpus/refine/lean-question`. `lean`'s
+  `0 <= r` holds of `a` without `a + b < 10`, and the sum owes nothing.
+  `needs`' `r < 10` does not hold without the test: the full problem is
+  asked, the sum owes its range, and it is refuted at `a = 2147483647,
+  b = 1`; `bounded`'s holds. Making only the goal's own sums owe in the
+  full problem builds the compiler, which checks its own front end, and
+  fails this case. Keeping the lean problem when it does not prove the goal
+  does not build the compiler at all.
+
+The refine suite is 285 tests (280); the refine gate 110 cases. The
+reports, the oracle and puritty's refine report are unchanged. Left of
+§8.7: unit tests of `Check.Goals` and `Check.Calls` beyond these, and of
+the Core passes.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
