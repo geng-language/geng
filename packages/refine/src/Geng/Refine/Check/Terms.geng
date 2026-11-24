@@ -523,7 +523,8 @@ intMethod name =
 many operands as it takes. -}
 bitsMethod : Width -> String -> Int -> Maybe Operation
 bitsMethod width name arity =
-    if (Array.member name [ "complement", "popCount" ] && arity == 1) || (Array.member name [ "and", "or", "xor", "shiftLeftBy", "shiftRightBy", "shiftRightZfBy" ] && arity == 2) then
+    -- `Bits`' methods, at whichever type the instance is for
+    if Width.bitsArity Width.int name == Just arity then
         Just (OBits { name = name, width = width })
 
     else
@@ -587,18 +588,6 @@ operation prims head args =
 
         pick table q =
             Array.findFirst (\entry -> q.name == entry.name) table |> Maybe.map (\found -> OCompare { symbol = found.value.symbol, f = found.value.f })
-
-        measures =
-            [ { module_ = "Array", name = "length" }
-            , { module_ = "Bytes", name = "length" }
-            , { module_ = "String", name = "count" }
-            , { module_ = "Dict", name = "count" }
-            , { module_ = "Set", name = "count" }
-            , { module_ = "Array.Transient", name = "length" }
-            , { module_ = "Bytes.Transient", name = "length" }
-            , { module_ = "Bytes.Owned", name = "length" }
-            , { module_ = "Array.Builder", name = "length" }
-            ]
     in
     when head.fn.node is
         EGlobal q ->
@@ -709,12 +698,9 @@ operation prims head args =
                 else
                     Nothing
 
-            else if arity == 1 && Basics.not (isJust head.witness) && isCore "Array.Builder" "length" q then
-                -- A builder is the transient (`m4-refine-t1.md` TO10): one atom.
-                Just (OMeasure "Array.Transient.length")
-
-            else if arity == 1 && Basics.not (isJust head.witness) && Array.any (\m -> isCore m.module_ m.name q) measures then
-                Just (OMeasure (q.home.module_ ++ "." ++ q.name))
+            else if arity == 1 && Basics.not (isJust head.witness) && Array.any (\m -> isCore m.module_ m.function q) measureTable then
+                Array.findFirst (\m -> isCore m.module_ m.function q) measureTable
+                    |> Maybe.map (\found -> OMeasure found.value.measure)
 
             else if arity == 1 && Basics.not (isJust head.witness) && (isCore "Maybe" "isJust" q || isCore "Result" "isOk" q) then
                 -- A `Bool` measure (`m4-refine-t1.md` Dnene17): `Just` and
@@ -772,7 +758,7 @@ bigIntOperation name arity =
             else if Array.member name [ "fitsSigned", "fitsUnsigned" ] && arity == 2 then
                 Just (OBigTest name)
 
-            else if (name == "complement" && arity == 1) || (Array.member name [ "and", "or", "xor", "shiftLeftBy", "shiftRightBy", "maskTo", "toSigned" ] && arity == 2) then
+            else if Width.bitsArity Width.bigInt name == Just arity then
                 Just (OBits { name = name, width = Width.bigInt })
 
             else
@@ -957,6 +943,16 @@ is `Integral`'s, which guards it. A string's offsets are not its count.
 -}
 primOperation : String -> Maybe Operation
 primOperation op =
+    when Array.findFirst (\m -> m.prim == Just op) measureTable is
+        Just found ->
+            Just (OMeasure found.value.measure)
+
+        Nothing ->
+            primOperationOther op
+
+
+primOperationOther : String -> Maybe Operation
+primOperationOther op =
     when op is
         "i32_lt" ->
             Just (OCompare { symbol = "<", f = F.lt })
@@ -1013,23 +1009,8 @@ primOperation op =
         "i64_to_big" ->
             Just OSame
 
-        "arr_length" ->
-            Just (OMeasure "Array.length")
-
         "str_eq" ->
             Just (OEqCustom { same = True, range = Nothing })
-
-        "bytes_length" ->
-            Just (OMeasure "Bytes.length")
-
-        "tr_length" ->
-            Just (OMeasure "Array.Transient.length")
-
-        "bt_length" ->
-            Just (OMeasure "Bytes.Transient.length")
-
-        "bo_length" ->
-            Just (OMeasure "Bytes.Owned.length")
 
         _ ->
             Nothing
@@ -2038,16 +2019,6 @@ intMembership atom =
 atomSet : Formula -> Dict String {}
 atomSet f =
     Array.foldl (\a acc -> Dict.set a {} acc) Dict.empty (F.atoms f)
-
-
-intMax : Int
-intMax =
-    2147483647
-
-
-intMin : Int
-intMin =
-    -2147483648
 
 
 mapLin : (Lin -> Lin) -> Formula -> Formula
@@ -3123,7 +3094,7 @@ atomBounds atoms =
                 []
 
             else if isMeasure a then
-                [ F.ge atom (Lin.fromInt 0), F.le atom (Lin.fromInt intMax) ]
+                [ F.ge atom (Lin.fromInt 0), F.le atom (Lin.fromInt Width.intHi) ]
 
             else if Basics.not (heldToType a) then
                 -- a remainder of exact arithmetic: its lemmas bound it
@@ -3772,35 +3743,31 @@ measureOf : Core.Type -> Maybe String
 measureOf type_ =
     when type_ is
         Core.TCon { name } ->
-            if isCore "Array" "Array" name then
-                Just "Array.length"
-
-            else if isCore "Bytes" "Bytes" name then
-                Just "Bytes.length"
-
-            else if isCore "String" "String" name then
-                Just "String.count"
-
-            else if isCore "Dict" "Dict" name then
-                Just "Dict.count"
-
-            else if isCore "Set" "Set" name then
-                Just "Set.count"
-
-            else if isCore "Array.Transient" "Transient" name then
-                Just "Array.Transient.length"
-
-            else if isCore "Bytes.Transient" "Transient" name then
-                Just "Bytes.Transient.length"
-
-            else if isCore "Bytes.Owned" "Owned" name then
-                Just "Bytes.Owned.length"
-
-            else
-                Nothing
+            Array.findFirst (\m -> Maybe.map (\t -> isCore m.module_ t name) m.type_ == Just True) measureTable
+                |> Maybe.map (\found -> found.value.measure)
 
         _ ->
             Nothing
+
+
+{-| The measures, one row each (review-2026-11-21 §8.8, where three lists
+said them): the function of `core` that is one, the type it measures, the
+primitive that computes it, and the measure it is read as, its module and
+name but for `Array.Builder.length`, which is its transient's
+(`m4-refine-t1.md` TO10).
+-}
+measureTable : Array { module_ : String, function : String, type_ : Maybe String, prim : Maybe String, measure : String }
+measureTable =
+    [ { module_ = "Array", function = "length", type_ = Just "Array", prim = Just "arr_length", measure = "Array.length" }
+    , { module_ = "Bytes", function = "length", type_ = Just "Bytes", prim = Just "bytes_length", measure = "Bytes.length" }
+    , { module_ = "String", function = "count", type_ = Just "String", prim = Nothing, measure = "String.count" }
+    , { module_ = "Dict", function = "count", type_ = Just "Dict", prim = Nothing, measure = "Dict.count" }
+    , { module_ = "Set", function = "count", type_ = Just "Set", prim = Nothing, measure = "Set.count" }
+    , { module_ = "Array.Transient", function = "length", type_ = Just "Transient", prim = Just "tr_length", measure = "Array.Transient.length" }
+    , { module_ = "Bytes.Transient", function = "length", type_ = Just "Transient", prim = Just "bt_length", measure = "Bytes.Transient.length" }
+    , { module_ = "Bytes.Owned", function = "length", type_ = Just "Owned", prim = Just "bo_length", measure = "Bytes.Owned.length" }
+    , { module_ = "Array.Builder", function = "length", type_ = Nothing, prim = Nothing, measure = "Array.Transient.length" }
+    ]
 
 
 freshKey : String -> State -> { key : String, state : State }

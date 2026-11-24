@@ -840,7 +840,7 @@ callBounds function =
     -- `popCount` at each integer type is from 0 to its width (§WR15), and a
     -- `BigInt`'s `bitLength` and `popCount` are counts (§WR36)
     if Array.any (\name -> String.endsWith (":BigInt." ++ name) function) [ "bitLength", "popCount" ] then
-        Just { lo = 0, hi = 2147483647 }
+        Just { lo = 0, hi = Width.intHi }
 
     else
         Array.findFirst (\w -> String.endsWith (":Bitwise.$i$Bits$" ++ w.name ++ "$popCount") function) Width.all

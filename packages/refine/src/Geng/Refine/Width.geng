@@ -4,7 +4,11 @@ module Geng.Refine.Width exposing
     , all
     , bigInt
     , bits
+    , bitsArity
     , int
+    , intFixed
+    , intHi
+    , intLo
     , named
     , ofAtom
     , strip
@@ -26,7 +30,7 @@ A `BigInt` atom is `n@…^BigInt`, and what a problem knows of it from its
 name is nothing: its arithmetic is exact and owes no range, and a bit
 operation on it reads it as two's complement of unbounded width.
 
-@docs Width, Fixed, all, int, bigInt, named, ofAtom, strip, typed, within, bits
+@docs Width, Fixed, all, int, intLo, intHi, intFixed, bigInt, named, ofAtom, strip, typed, within, bits, bitsArity
 
 -}
 
@@ -54,7 +58,28 @@ type alias Fixed =
 {-| `Int`, 32 bits of two's complement. -}
 int : Width
 int =
-    signed "Int" 32
+    { name = "Int", fixed = Just intFixed }
+
+
+{-| `Int`'s least and greatest values, written once here: every other part
+of the checker that needs them reads these (review-2026-11-21 §8.8), and
+the refine suite's `Test.Width` holds them to their decimal values and to
+where `Int` itself wraps. -}
+intLo : Int
+intLo =
+    -2147483648
+
+
+{-| -}
+intHi : Int
+intHi =
+    2147483647
+
+
+{-| `Int`'s range and width as a `Fixed`. -}
+intFixed : Fixed
+intFixed =
+    { lo = BigInt.fromInt intLo, hi = BigInt.fromInt intHi, bits = 32 }
 
 
 {-| `BigInt`, an integer of any size. -}
@@ -153,3 +178,33 @@ within width l =
 bits : Width -> Maybe Int
 bits width =
     width.fixed |> Maybe.map .bits
+
+
+{-| How many operands a bit operation the checker reads at a type takes, by
+its name, or `Nothing` when it reads no such operation: at a fixed-width
+type `Bits`' methods, at `BigInt` `BigInt`'s own. The one list of them
+(review-2026-11-21 §8.8): `Terms.bitsMethod` reads a call by it, and
+`Blast.arity` an atom.
+-}
+bitsArity : Width -> String -> Maybe Int
+bitsArity width name =
+    when width.fixed is
+        Just _ ->
+            if name == "complement" || name == "popCount" then
+                Just 1
+
+            else if Array.member name [ "and", "or", "xor", "shiftLeftBy", "shiftRightBy", "shiftRightZfBy" ] then
+                Just 2
+
+            else
+                Nothing
+
+        Nothing ->
+            if name == "complement" then
+                Just 1
+
+            else if Array.member name [ "and", "or", "xor", "shiftLeftBy", "shiftRightBy", "maskTo", "toSigned" ] then
+                Just 2
+
+            else
+                Nothing

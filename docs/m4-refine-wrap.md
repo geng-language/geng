@@ -5520,6 +5520,35 @@ where the smaller question fails and the whole is asked, which no case
 shows yet. Unit tests for `Check.Goals` and `Check.Calls`, and for the
 Core passes, are still to write.
 
+## WR81 · Tables with one copy: `Int`'s range, the bit operations, the measures (review §8.8, 2026-11-24)
+
+review-2026-11-21 §8.8 lists the checker's tables written more than once,
+each a place one copy can change and another not. Three are one copy now;
+the decisions read from them are as they were (the refine gate's reports,
+the oracle's 14,385 questions and puritty's refine report are unchanged).
+
+- **`Int`'s range** was a literal in `Terms` (`intMax`, and `intMin`, which
+  nothing read), `Blast.fixedOf`, `Atom.callBounds` and `Walk`'s index
+  test, beside `Width.int`. `Width.intLo` and `intHi` are the one place;
+  `Width.int` and `Width.intFixed` are built from them and every other
+  reads them. `Test.Width` holds them to where `Int` wraps, `intHi + 1`
+  being `intLo` (refine suite 273).
+- **The bit operations' names and arities** were in `Terms.bitsMethod`
+  (twice: `Bits`' methods and `BigInt`'s) and `Blast.arity`.
+  `Width.bitsArity` is the list, by type: `Bits`' methods at a fixed-width
+  type, `BigInt`'s own at `BigInt`. `harness/oracle_bits.py`'s
+  `BIT_METHODS` is still its own copy, in Python.
+- **The measures** were three lists in `Terms`: the functions that are one,
+  the primitives that compute one, and the types that have one.
+  `Terms.measureTable` is one row a function: its type, its primitive and
+  the measure it is read as. `Array.Builder.length` is read as its
+  transient's (TO10), as the arm before the list had it, and its row has no
+  type, as `measureOf` had none.
+
+**Left from §8.8:** splitting `Check/Terms.geng` and `Check/Walk.geng`, the
+predicate grammar's two parsers and canonicalizer, `oracle_bits.py`'s list,
+and an assertion for each of the walk's unwritten conventions.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

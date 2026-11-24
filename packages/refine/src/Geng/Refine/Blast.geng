@@ -559,7 +559,7 @@ fixedOf w =
             fixed
 
         Nothing ->
-            { lo = BigInt.fromInt -2147483648, hi = BigInt.fromInt 2147483647, bits = 32 }
+            Width.intFixed
 
 
 {-| The ranges the problem's conjuncts give its atoms (`m4-refine-wrap.md`
@@ -1012,14 +1012,7 @@ isBitCall atom =
 
 arity : String -> Maybe Int
 arity name =
-    if name == "complement" || name == "popCount" then
-        Just 1
-
-    else if Array.member name [ "and", "or", "xor", "shiftLeftBy", "shiftRightBy", "shiftRightZfBy" ] then
-        Just 2
-
-    else
-        Nothing
+    Width.bitsArity Width.int name
 
 
 {-| A product's two factors (`Atom.productFactors`). -}
