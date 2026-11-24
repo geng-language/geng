@@ -5636,6 +5636,62 @@ refine report are unchanged.
 **Left from §8.8:** splitting `Check/Terms.geng` and `Check/Walk.geng`, and
 the predicate grammar's two parsers and canonicalizer.
 
+## WR84 · `Check/Terms.geng` and `Check/Walk.geng` split (review §8.8, 2026-11-24)
+
+review-2026-11-21 §8.8 asked for the checker's two largest files to be
+split: `Check/Terms.geng` (4,055 lines, 147 definitions) and
+`Check/Walk.geng` (3,689 lines, 56). Both are split now, every definition
+moved whole: a script compared each one's text, with its doc comment, in
+the new modules against the old file, and all 147 of `Terms`'s are
+byte for byte what they were, and all 56 of `Walk`'s apart from 22 calls
+renamed as below. The refine gate's reports, the oracle's questions and
+puritty's refine report are unchanged.
+
+**`Terms`** had no cycle wider than five definitions, so its modules are a
+layering of its call graph, each importing only those before it:
+
+| module | lines | what |
+|---|---|---|
+| `Check.Facts` | 358 | goals, facts and their parts, a fact known where it is, keys |
+| `Check.Show` | 368 | a `Lin`, an atom, a call, a tag and a goal written for a person |
+| `Check.Values` | 539 | the atoms of values, `measureTable`, elements, tags, payloads, fields |
+| `Check.Arith` | 429 | `Basics`'s arithmetic on `Lin`: sums, products, division, remainders |
+| `Check.Ops` | 702 | what a call is as an `Operation`, at each type and of `BigInt` |
+| `Check.Predicate` | 827 | a predicate read into a formula, and a type's bounds on an atom |
+| `Check.Invariants` | 564 | an alias's invariant assumed, measures unfolded, elements by `Named` |
+| `Check.Apply` | 418 | a value made where the walk meets it, an operation applied |
+
+The review's names were nine; `Product` is in `Arith` (a product is two
+functions there), `Measures` is split between `Values` (the table, which
+`freshFor` reads) and `Invariants` (the unfolding, which is in one cycle
+with `assumeInvariant`), and `Apply` is what sat above the invariants:
+`freshFor` assumes a type's invariant, and `applyOperation` and
+`arithmetic` make fresh values.
+
+**`Walk`** was one cycle of 38 definitions and 2,980 lines through `eval`,
+as the review said. `eval` and `definition` are reached through the
+`Context` instead (`Types.Walker`, a custom type since a record alias cannot
+hold a function of itself, read by `evalWith` and `definitionWith`), and
+the 22 calls of them outside `Walk` now go that way. What is left are
+cycles of four, seven and two definitions, each inside one module:
+
+| module | lines | what |
+|---|---|---|
+| `Check.Walk.Read` | 923 | an element, payload or pattern read, and what is owed of a result's elements |
+| `Check.Walk.Effects` | 746 | a `core` function's effect on elements, its callbacks |
+| `Check.Walk.Let` | 496 | a `let`'s bindings, walking at each call, loops inferred together |
+| `Check.Walk.Call` | 995 | a name's value and a call by its head, `callRefined` |
+| `Check.Walk.Case` | 188 | a `when` and its alternatives |
+| `Check.Walk` | 518 | `eval`, `definition` and `refined` |
+
+The review's "bind binders against a `Named` list" was not extracted
+first: the cut through `eval` alone left no cycle across modules, so its
+three copies stay where they were, now in three modules (`Walk.refined`,
+`Walk.Effects.callbackLambda`, `Walk.Call.callRefined`), for the change
+that factors them out.
+
+**Left from §8.8:** the predicate grammar's two parsers and canonicalizer.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

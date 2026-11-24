@@ -36,8 +36,8 @@ import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Step(..))
 import Geng.Refine.Atom as Atom
+import Geng.Refine.Check.Predicate as Predicate
 import Geng.Refine.Check.Results as Results
-import Geng.Refine.Check.Terms as Terms
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Goal as Goal
 import Geng.Refine.Lin as Lin
@@ -198,7 +198,7 @@ comparePlace context named old new =
         read keys maybeNamed =
             when maybeNamed |> Maybe.andThen .predicate is
                 Just p ->
-                    Terms.predicateOver keys p
+                    Predicate.predicateOver keys p
 
                 Nothing ->
                     Just (F.Truth True)
@@ -334,7 +334,7 @@ implies context kind given a b =
             F.any [ F.not a, b ]
 
         hypotheses =
-            Terms.atomBounds (F.atoms (F.all [ given, goal ]))
+            Predicate.atomBounds (F.atoms (F.all [ given, goal ]))
                 |> (\bounds ->
                         if isTruth given then
                             bounds
@@ -400,7 +400,7 @@ callbackArguments context path =
         read keys named =
             named
                 |> Array.keepIf isArgument
-                |> Array.mapAndKeepJust (\n -> n.predicate |> Maybe.andThen (Terms.predicateOver keys))
+                |> Array.mapAndKeepJust (\n -> n.predicate |> Maybe.andThen (Predicate.predicateOver keys))
     in
     when Array.last path is
         Just StepResult ->
@@ -434,7 +434,7 @@ callsMeet : Dict String { key : String, type_ : Core.Type } -> Array Core.Named 
 callsMeet keys named =
     named
         |> Array.keepIf (\n -> Array.length n.path == 1 && Results.requires n.path)
-        |> Array.mapAndKeepJust (\n -> n.predicate |> Maybe.andThen (Terms.predicateOver keys))
+        |> Array.mapAndKeepJust (\n -> n.predicate |> Maybe.andThen (Predicate.predicateOver keys))
         |> (\fs ->
                 if Array.isEmpty fs then
                     F.Truth True

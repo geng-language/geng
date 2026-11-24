@@ -1,0 +1,923 @@
+module Geng.Refine.Check.Walk.Read exposing
+    ( askInvariant
+    , bindFresh
+    , bindPattern
+    , escape
+    , genericLiteral
+    , isFunctionType
+    , knowMembers
+    , knowResult
+    , nameMade
+    , owe
+    , owesElements
+    , readElement
+    , unnamedType
+    , updateAlias
+    , usedAsValue
+    , walkMade
+    )
+
+{-| What the walk knows where it reads an element, a payload or a pattern's
+binders: an element read out of its container and what made it (`readElement`,
+`madeElement`), what a signature's `Named` owes of a result's elements, a
+constructor's and a pattern's binders bound, and an invariant asked of a
+value.
+
+Split from `Check.Walk` (review-2026-11-21 §8.8, `m4-refine-wrap.md` §WR84),
+and layered as `Read`, `Effects`, `Let`, `Call`, `Case`, then `Walk` itself,
+each importing only those before it; `Walk.eval` and `Walk.definition` are
+reached through the `Context` (`Types.evalWith`, `definitionWith`).
+-}
+
+import BigInt
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Atom exposing (measureKey)
+import Geng.Refine.Check.Apply exposing (freshFor)
+import Geng.Refine.Check.Calls exposing (knowCtorContract)
+import Geng.Refine.Check.Cases exposing (notePart, patternRecordFields)
+import Geng.Refine.Check.Elements exposing (Asked(..), hasPredicate, isResult, justTag, knowPayload, madeOf, membersSaid, payloadKnown, slotThrough, withinOf)
+import Geng.Refine.Check.Facts exposing (enter, factOf, isCore, knowHere, notChecked, qualKey, visible)
+import Geng.Refine.Check.Goals exposing (require)
+import Geng.Refine.Check.Invariants exposing (aliasKey, assumeInvariant, unfoldMeasures)
+import Geng.Refine.Check.Predicate exposing (predicate)
+import Geng.Refine.Check.Results exposing (requires)
+import Geng.Refine.Check.Types exposing (Callable, Constant(..), CtorContract, Env, Fact, Integral(..), Made, OneOf, Operation(..), Record, State, Tail, Value(..), evalWith)
+import Geng.Refine.Check.Values exposing (customPart, elementsAs, fieldValue, lazyValue, memberFormula, memberIdentity, recordPart)
+import Geng.Refine.Formula as F
+import Geng.Refine.Goal exposing (About(..), Outcome(..), TypeInvariant)
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Width as Width exposing (Width)
+
+
+{-| A value a `let` binds is shown by the binding's name, as an argument is,
+when it is an atom its right-hand side made: `temps` and not `map's result at
+10:13`. One the right-hand side did not make (`b = a`) keeps the name it has,
+and a name the compiler made (it has a `$`) is not shown.
+-}
+nameMade : String -> Value -> State -> State -> State
+nameMade name value before after =
+    let
+        rename key =
+            if String.contains "$" name || Dict.member key before.display then
+                after
+
+            else
+                { after | display = Dict.set key name after.display }
+    in
+    when value is
+        VContainer key ->
+            rename key
+
+        VRecord r ->
+            rename r.key
+
+        VCustom c ->
+            rename c.key
+
+        VInt l ->
+            when Lin.variables l is
+                [ key ] ->
+                    if Lin.coefficient key l == BigInt.one && BigInt.isZero l.const then
+                        rename key
+
+                    else
+                        after
+
+                _ ->
+                    after
+
+        _ ->
+            after
+
+
+{-| Whether a value of this type is a function, through any `forall`. -}
+isFunctionType : Core.Type -> Bool
+isFunctionType t =
+    when t is
+        Core.TFun _ ->
+            True
+
+        Core.TForall { body } ->
+            isFunctionType body
+
+        _ ->
+            False
+
+
+{-| A loop used as a value has calls the checker does not see, so nothing is
+inferred for it. -}
+escape : String -> State -> State
+escape key state =
+    if key /= "" && state.probing then
+        { state | escaped = Dict.set key {} state.escaped }
+
+    else
+        state
+
+
+{-| D829: a refined function anywhere but a call the checker sees. Only a
+requirement is lost when the calls are not seen (D853); a function whose
+predicates are all facts its caller is given, a result's or a callback's
+argument's, is an ordinary value. -}
+usedAsValue : Env -> Core.Span -> Callable -> State -> State
+usedAsValue env span callable state =
+    if Array.any (\named -> hasPredicate named && requires named.path) callable.named then
+        notChecked env span (Refinements callable.name) "" (callable.name ++ " is used as a value, so its calls are not seen (D829)") state
+
+    else
+        state
+
+
+bindFresh : Array Core.Binder -> Env -> State -> { env : Env, state : State }
+bindFresh binders env state =
+    Array.foldl
+        (\b acc ->
+            let
+                made =
+                    freshFor b.name b.type_ acc.state
+
+                inner =
+                    acc.env
+            in
+            { env = { inner | locals = Dict.set b.name made.value inner.locals }, state = made.state }
+        )
+        { env = env, state = state }
+        binders
+
+
+{-| What a result refinement says about the value a call gave. -}
+knowResult : Env -> String -> Array Core.Named -> Dict String Value -> Value -> State -> State
+knowResult env name named names value state =
+    when Array.findFirst (\n -> isResult n.path) named is
+        Just { value = result } ->
+            when result.predicate is
+                Just p ->
+                    let
+                        unfolded =
+                            unfoldMeasures state (Dict.set result.binder.name value names) p
+                    in
+                    when predicate unfolded.names unfolded.expr is
+                        Just f ->
+                            knowHere env f ("from the result refinement of `" ++ name ++ "`") unfolded.state
+                                |> knowMembers env unfolded.names unfolded.expr
+
+                        Nothing ->
+                            state
+
+                Nothing ->
+                    state
+
+        Nothing ->
+            state
+
+
+{-| An element read out of the array `key` names, where it is read: what its
+elements are known to be is known of it. -}
+readElement : Env -> String -> Value -> State -> State
+readElement env key value state0 =
+    let
+        -- one of `key`'s, and of every container `key`'s elements are all
+        -- members of (§WR47)
+        state =
+            when memberIdentity value is
+                Just id ->
+                    Array.foldl
+                        (\container acc -> knowHere env (memberFormula id container) "from where it was read" acc)
+                        state0
+                        (Array.pushFirst key (withinOf key state0))
+
+                Nothing ->
+                    state0
+    in
+    when value is
+        VInt l ->
+            when elementsAs state key l is
+                Just known ->
+                    walkMade env l known (knowHere env known.formula known.origin state)
+
+                Nothing ->
+                    state
+
+        _ ->
+            state
+
+
+{-| What `p`'s top-level `member` calls say, read as elements read out of
+their containers (§WR47). -}
+knowMembers : Env -> Dict String Value -> Expr -> State -> State
+knowMembers env names p state =
+    Array.foldl (\m st -> readElement env m.container m.value (knowPayload env m.container m.value st)) state (membersSaid names p)
+
+
+{-| `e`, an element of an array a callback made, read where `env` is: the
+callback walked once more for one element of its array or one index, nothing
+else known of it, and `e` its result (§WR31). Its goals were asked where the
+array was made, and are not asked again.
+-}
+walkMade : Env -> Lin -> { k | made : Array Made, oneOf : Array OneOf } -> State -> State
+walkMade env e fact state =
+    Array.foldl (madeElement env e) state fact.made
+        |> knowOneOf env e fact.oneOf
+
+
+{-| `e`, an element of each `OneOf`'s containers or values (§WR56): each
+container's element read in a scope of its own, and the element what one of
+those reads learned, or one of the values. -}
+knowOneOf : Env -> Lin -> Array OneOf -> State -> State
+knowOneOf env e sets state =
+    Array.foldl
+        (\set st ->
+            let
+                walked =
+                    Array.foldl
+                        (\k acc ->
+                            let
+                                entered =
+                                    enter env acc.state
+
+                                before =
+                                    Array.length entered.state.known
+
+                                after =
+                                    readElement entered.env k (VInt e) entered.state
+
+                                learned =
+                                    Array.dropFirst before after.known
+                                        |> Array.keepIf (\x -> x.scope == entered.env.scope)
+                                        |> Array.map .formula
+                            in
+                            { state = after, disjuncts = Array.pushLast (F.all learned) acc.disjuncts }
+                        )
+                        { state = st, disjuncts = Array.map (\v -> F.eq e v) set.values }
+                        set.keys
+            in
+            knowHere env (F.any walked.disjuncts) "from one of the arrays joined" walked.state
+        )
+        state
+        sets
+
+
+madeElement : Env -> Lin -> Made -> State -> State
+madeElement env e made state =
+    when made.callback.node is
+        ELam { binders, body } ->
+            let
+                closure =
+                    made.env
+
+                inner =
+                    { closure | scope = env.scope, facts = closure.facts ++ visible closure.scope state.known }
+
+                bound =
+                    bindFresh binders inner state
+
+                valueAt j =
+                    Array.get j binders |> Maybe.andThen (\b -> Dict.get b.name bound.env.locals)
+
+                withElement =
+                    when made.element is
+                        Just el ->
+                            when valueAt el.binder is
+                                Just (VCustom c) ->
+                                    -- a `Maybe` whose payload is one of
+                                    -- `from`'s, `Dict.update`'s (§WR56)
+                                    madeOf c.key made.origin [] [ VContainer el.from ] bound.state
+
+                                Just v ->
+                                    readElement bound.env el.from v (knowPayload bound.env el.from v bound.state)
+
+                                Nothing ->
+                                    bound.state
+
+                        Nothing ->
+                            bound.state
+
+                -- `Dict.map`'s key, one of its dictionary's (§WR46)
+                withKey =
+                    when made.key is
+                        Just k ->
+                            when valueAt k.binder is
+                                Just v ->
+                                    readElement bound.env k.from v withElement
+
+                                Nothing ->
+                                    withElement
+
+                        Nothing ->
+                            withElement
+
+                withIndex =
+                    when { index = made.index, value = made.index |> Maybe.andThen (\ix -> valueAt ix.binder) } is
+                        { index = Just ix, value = Just (VInt i) } ->
+                            let
+                                within =
+                                    F.all [ F.le ix.low i, F.lt i ix.high ]
+
+                                -- the last, `high - 1`, is at most the count
+                                -- from a low end of at most 1, and a count is
+                                -- an `Int`
+                                fromLow =
+                                    Lin.isConstant ix.low && BigInt.compare ix.low.const (BigInt.fromInt 1) /= GT
+                            in
+                            -- within the ends only when the last is an `Int`:
+                            -- the kernel's `offset + index` wraps
+                            -- (`Array.initialize`, review-2026-11-21 R12)
+                            knowHere bound.env
+                                (if fromLow then
+                                    within
+
+                                 else
+                                    F.any [ F.lt (Lin.fromInt Width.intHi) (Lin.sub ix.high (Lin.fromInt 1)), within ]
+                                )
+                                made.origin
+                                withKey
+
+                        _ ->
+                            withKey
+
+                walked =
+                    evalWith made.ctx bound.env Nothing body withIndex
+
+                st =
+                    walked.state
+
+                after =
+                    { st | goals = state.goals, queries = state.queries }
+            in
+            when { flatten = made.flatten, value = walked.value } is
+                { flatten = False, value = VInt r } ->
+                    if made.orElement then
+                        -- the element handed, kept, or the result made of it
+                        when made.element |> Maybe.andThen (\el -> valueAt el.binder) is
+                            Just (VInt x) ->
+                                knowHere env (F.any [ F.eq e x, F.eq e r ]) made.origin after
+
+                            _ ->
+                                after
+
+                    else
+                        knowHere env (F.eq e r) made.origin after
+
+                { flatten = True, value = VCustom c } ->
+                    -- a payload, so the callback's `Maybe` was a `Just`
+                    -- (§WR51)
+                    readElement env c.key (VInt e) (knowHere env (F.eq c.tag (Lin.fromInt justTag)) made.origin (payloadKnown c after))
+
+                { flatten = True, value = VContainer key } ->
+                    readElement env key (VInt e) after
+
+                _ ->
+                    after
+
+        _ ->
+            state
+
+
+{-| An array given where its elements are asked to meet an element
+refinement: for one element nothing else is known of, that the array has one
+and what its elements are known to be imply the predicate. An array that has
+none meets any. -}
+owesElements : Env -> Core.Span -> About -> Dict String Value -> Core.Named -> Value -> State -> State
+owesElements env span about names named container state =
+    when named.predicate is
+        Nothing ->
+            state
+
+        Just p ->
+            when container is
+                VContainer key ->
+                    let
+                        fresh =
+                            freshFor named.binder.name named.binder.type_ state
+
+                        -- what the callbacks that made the elements say of
+                        -- this one, known only for this goal (§WR31)
+                        entered =
+                            enter env fresh.state
+
+                        made =
+                            when fresh.value is
+                                VInt l ->
+                                    { fresh
+                                        | state =
+                                            when Dict.get key entered.state.elements is
+                                                Just fact ->
+                                                    walkMade entered.env l fact entered.state
+
+                                                Nothing ->
+                                                    entered.state
+                                    }
+
+                                _ ->
+                                    { fresh | state = entered.state }
+
+                        known =
+                            when made.value is
+                                VInt l ->
+                                    elementsAs made.state key l
+                                        |> Maybe.map (\k -> [ factOf k.formula k.origin ])
+                                        |> Maybe.withDefault []
+
+                                VContainer element ->
+                                    containerElementFacts entered.env key element made.state
+
+                                _ ->
+                                    []
+
+                        one =
+                            when Dict.get key made.state.measures is
+                                Just m ->
+                                    [ factOf (F.le (Lin.fromInt 1) (Lin.variable (measureKey m key))) "an array with an element" ]
+
+                                Nothing ->
+                                    []
+
+                        inner =
+                            entered.env
+                    in
+                    require { inner | facts = env.facts ++ one ++ known } span about named.source (Dict.set named.binder.name made.value names) p made.state
+
+                VCustom c ->
+                    -- a `Maybe`'s payload, where it is `Just` (§WR33): what
+                    -- was written in place, or the value its key names, with
+                    -- what its key is known to be
+                    let
+                        payload =
+                            when Dict.get (c.payload ++ ".0") c.known is
+                                Just v ->
+                                    v
+
+                                Nothing ->
+                                    lazyValue (c.key ++ "." ++ c.payload ++ ".0") named.binder.type_
+
+                        entered =
+                            enter env state
+
+                        isJustHere =
+                            knowHere entered.env (F.eq c.tag (Lin.fromInt justTag)) "where it is `Just`" entered.state
+
+                        read =
+                            readElement entered.env c.key payload (knowPayload entered.env c.key payload (payloadKnown c isJustHere))
+                    in
+                    require entered.env span about named.source (Dict.set named.binder.name payload names) p read
+
+                _ ->
+                    notChecked env span about named.source "the array is not a value the checker follows here" state
+
+
+{-| What an element of `key`, itself the container `element`, is known to
+be (Dnene65): one of the containers given as `key`'s elements, its measure
+theirs, or one of the elements of a container they came from, what that
+container's refinements say of its elements; and what `key`'s own
+refinements say of them. Nothing where the elements were made otherwise (by
+a callback), which the checker does not follow for containers. -}
+containerElementFacts : Env -> String -> String -> State -> Array Fact
+containerElementFacts env key element state =
+    let
+        lengthOf k =
+            Dict.get k state.measures |> Maybe.map (\m -> Lin.variable (measureKey m k))
+
+        ownMeasure =
+            lengthOf element
+
+        -- what the refinements kept of a container's elements say of this
+        -- one, learned in a scope of their own
+        learnedOf k =
+            let
+                entered =
+                    enter env state
+
+                before =
+                    Array.length entered.state.known
+
+                after =
+                    knowPayload entered.env k (VContainer element) entered.state
+            in
+            Array.dropFirst before after.known
+                |> Array.keepIf (\x -> x.scope == entered.env.scope)
+                |> Array.map .formula
+
+        ownFacts =
+            learnedOf key
+
+        hasOne k =
+            when lengthOf k is
+                Just n ->
+                    F.le (Lin.fromInt 1) n
+
+                Nothing ->
+                    F.Truth True
+
+        -- what a source's own making says of its element, `depth` sources deep
+        sourceMade depth k =
+            if depth <= 0 then
+                []
+
+            else
+                when Dict.get k state.madeContainers is
+                    Just m ->
+                        let
+                            given =
+                                Array.mapAndKeepJust
+                                    (\g ->
+                                        when { mine = ownMeasure, theirs = lengthOf g } is
+                                            { mine = Just a, theirs = Just b } ->
+                                                Just (F.eq a b)
+
+                                            _ ->
+                                                Nothing
+                                    )
+                                    m.values
+                        in
+                        if Array.length given == Array.length m.values then
+                            [ F.any (given ++ Array.map (\src -> F.all ([ hasOne src ] ++ learnedOf src ++ sourceMade (depth - 1) src)) m.from) ]
+
+                        else
+                            []
+
+                    Nothing ->
+                        []
+
+        made =
+            when Dict.get key state.madeContainers is
+                Just m ->
+                    let
+                        given =
+                            Array.mapAndKeepJust
+                                (\k ->
+                                    when { mine = ownMeasure, theirs = lengthOf k } is
+                                        { mine = Just a, theirs = Just b } ->
+                                            Just (F.eq a b)
+
+                                        _ ->
+                                            Nothing
+                                )
+                                m.values
+
+                        -- an element of a source: the source has one, and it
+                        -- is what the source's refinements and making say
+                        fromSources =
+                            Array.map (\k -> F.all ([ hasOne k ] ++ learnedOf k ++ sourceMade 2 k)) m.from
+                    in
+                    if Array.length given == Array.length m.values then
+                        -- none given and none came from elsewhere: there is
+                        -- no element, so anything holds of it
+                        [ factOf (F.any (given ++ fromSources)) "from what its container was made of" ]
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+    in
+    Array.map (\f -> factOf f "from its container's refinement") ownFacts ++ made
+
+
+{-| A constructor's pattern bound (`bindPattern`): each argument out of a
+value the checker knows, or what its contract says of one it does not. -}
+bindCtor : Dict String CtorContract -> Value -> Core.QualName -> Array Pattern -> Env -> State -> { env : Env, state : State }
+bindCtor contracts subject name args env state =
+    let
+        inner p acc =
+            bindPattern contracts VOther p acc.env acc.state
+    in
+    when { subject = subject, contract = Dict.get (qualKey name) contracts, arg = Array.first args } is
+        { subject = VCustom v, contract = contract, arg = arg } ->
+            let
+                bound =
+                    Array.foldl
+                        (\item acc -> bindPattern contracts (customPart v name.name item.i item.arg) item.arg acc.env (notePart (v.key ++ "." ++ name.name ++ "." ++ String.fromInt item.i) item.arg acc.state))
+                        { env = env, state = state }
+                        (Array.indexedMap (\i a -> { i = i, arg = a }) args)
+
+                -- a `Just`'s payload is what the `Maybe`'s key says of it: one
+                -- of an array's elements (`elementTable`, §WR30), or what its
+                -- refinement says (§WR33); and `findFirst`'s is an index in
+                -- the array it searched and one of its elements
+                read =
+                    when arg is
+                        Just a ->
+                            if isCore "Maybe" "Just" name || isCore "Result" "Ok" name then
+                                let
+                                    payload =
+                                        customPart v name.name 0 a
+                                in
+                                { bound | state = foundPayload bound.env (Dict.get v.key state.found) payload a (readElement bound.env v.key payload (knowPayload bound.env v.key payload bound.state)) }
+
+                            else
+                                bound
+
+                        Nothing ->
+                            bound
+            in
+            when { contract = contract, arg = arg } is
+                { contract = Just c, arg = Just a } ->
+                    { read | state = knowCtorContract read.env name.name c (customPart v name.name 0 a) read.state }
+
+                _ ->
+                    read
+
+        -- A refined constructor matched in a value the checker knows
+        -- nothing of: its argument is a fresh value of the argument's
+        -- type, known to meet the contract (`m4-refine-t1.md` TO13).
+        { contract = Just c, arg = Just a } ->
+            let
+                made =
+                    freshFor (name.name ++ "'s argument") c.argType state
+
+                bound =
+                    bindPattern contracts made.value a env made.state
+            in
+            { bound | state = knowCtorContract bound.env name.name c made.value bound.state }
+
+        _ ->
+            Array.foldl inner { env = env, state = state } args
+
+
+{-| The payload of a `Just` `findFirst` or `findLast` answered, out of the
+array `from` names (§WR33): its `index` is one of the array's, and its `value`
+one of its elements. -}
+foundPayload : Env -> Maybe String -> Value -> Pattern -> State -> State
+foundPayload env from payload pattern state =
+    when { from = from, payload = payload, fields = patternRecordFields pattern } is
+        { from = Just key, payload = VRecord r, fields = Just fields } ->
+            let
+                field name =
+                    Array.findFirst (\f -> f.field == name) fields |> Maybe.map (\f -> fieldValue r name f.value.type_)
+
+                withIndex =
+                    when { index = field "index", measure = Dict.get key state.measures } is
+                        { index = Just (VInt i), measure = Just m } ->
+                            knowHere env (F.all [ F.le (Lin.fromInt 0) i, F.lt i (Lin.variable (measureKey m key)) ]) "from where `findFirst` or `findLast` found it" state
+
+                        _ ->
+                            state
+            in
+            when field "value" is
+                Just value ->
+                    readElement env key value withIndex
+
+                Nothing ->
+                    withIndex
+
+        _ ->
+            state
+
+
+{-| A pattern's binders in scope: the subject itself for a variable or an
+`as`; a constructor's arguments and a record's fields as `patternCondition`
+reads them, so what it said of them is said of the binders; an array's
+items as fresh values, and its tail as a fresh array whose length is the
+array's less the items'.
+-}
+bindPattern : Dict String CtorContract -> Value -> Pattern -> Env -> State -> { env : Env, state : State }
+bindPattern contracts subject pattern env state =
+    let
+        bindAs b value =
+            { env = { env | locals = Dict.set b.name value env.locals }, state = assumeInvariant b.type_ value state }
+
+        inner p acc =
+            bindPattern contracts VOther p acc.env acc.state
+
+        fresh b acc =
+            let
+                made =
+                    freshFor b.name b.type_ acc.state
+
+                e =
+                    acc.env
+            in
+            { env = { e | locals = Dict.set b.name made.value e.locals }, state = made.state }
+    in
+    when pattern is
+        PVar b ->
+            when subject is
+                VOther ->
+                    fresh b { env = env, state = state }
+
+                _ ->
+                    bindAs b subject
+
+        PAs { binder, pattern = p } ->
+            let
+                named =
+                    when subject is
+                        VOther ->
+                            fresh binder { env = env, state = state }
+
+                        _ ->
+                            bindAs binder subject
+            in
+            bindPattern contracts subject p named.env named.state
+
+        PWild ->
+            { env = env, state = state }
+
+        PLit _ ->
+            { env = env, state = state }
+
+        PCtor { name, args } ->
+            bindCtor contracts subject name args env state
+
+        PRecord { fields } ->
+            when subject is
+                VRecord r ->
+                    Array.foldl
+                        (\field acc -> bindPattern contracts (recordPart r field.field field.pattern) field.pattern acc.env (notePart (r.from ++ "." ++ field.field) field.pattern acc.state))
+                        { env = env, state = state }
+                        fields
+
+                _ ->
+                    Array.foldl (\field acc -> inner field.pattern acc) { env = env, state = state } fields
+
+        PArray { items, tail } ->
+            let
+                walked =
+                    Array.foldl inner { env = env, state = state } items
+            in
+            when tail is
+                Just b ->
+                    let
+                        bound =
+                            fresh b walked
+
+                        e =
+                            bound.env
+                    in
+                    when { subject = subject, tail = Dict.get b.name e.locals } is
+                        { subject = VContainer k, tail = Just (VContainer t) } ->
+                            { bound
+                                | env =
+                                    { e
+                                        | facts =
+                                            Array.pushLast
+                                                (factOf
+                                                    (F.eq (Lin.variable (measureKey "Array.length" t))
+                                                        (Lin.sub (Lin.variable (measureKey "Array.length" k)) (Lin.fromInt (Array.length items)))
+                                                    )
+                                                    "an array pattern's rest"
+                                                )
+                                                e.facts
+                                    }
+                            }
+
+                        _ ->
+                            bound
+
+                Nothing ->
+                    walked
+
+
+-- GOALS
+
+
+{-| A tail's value against the result refinement it owes. -}
+owe : Env -> Core.Span -> Tail -> Value -> State -> State
+owe env span tail value state =
+    let
+        names =
+            when tail.named is
+                Just named ->
+                    Dict.set named.binder.name value tail.names
+
+                Nothing ->
+                    tail.names
+
+        own =
+            when tail.named is
+                Just { source, predicate = Just p } ->
+                    require env span tail.about source names p state
+
+                _ ->
+                    state
+    in
+    Array.foldl (\named acc -> owesElements env span tail.about names named (slotThrough tail.type_ named value) acc) own tail.elements
+
+
+{-| A record that becomes a refined record alias's value, where it is built
+or updated as one or where it enters a place of the alias (`m4-refine-t1.md`
+TO30.1, Dnene67): the invariant asked of it, as a constructor's contract is of
+its argument, and the record known to be the alias's from here on. -}
+askInvariant : Env -> Core.Span -> String -> Value -> State -> State
+askInvariant env span key value state =
+    when Dict.get key state.invariants is
+        Just inv ->
+            let
+                own =
+                    when inv.named.predicate is
+                        Just p ->
+                            require env span (TypeInvariant inv.alias.name) inv.named.source (Dict.singleton inv.named.binder.name value) p state
+
+                        Nothing ->
+                            state
+            in
+            -- each element a field names, owed of the field's array (§WR32)
+            when value is
+                VRecord r ->
+                    Array.foldl
+                        (\fe acc ->
+                            owesElements env span (TypeInvariant inv.alias.name) (Dict.singleton fe.record value) fe.named (fieldValue r fe.field fe.fieldType) acc
+                        )
+                        own
+                        inv.elements
+                        |> (\st -> { st | assumed = Dict.set r.key key st.assumed })
+
+                _ ->
+                    own
+
+        Nothing ->
+            state
+
+
+{-| A literal that is a refined alias's only where a call of the generic
+definition building it is used as one (`m4-refine-t1.md` Dnene68): a field
+the invariant reads is of a type variable here, so the invariant cannot be
+read of it, and the fix is the definition's type. -}
+genericLiteral : Env -> Expr -> String -> State -> Maybe State
+genericLiteral env e key state =
+    let
+        generic =
+            when e.type_ is
+                Core.TRecord { fields } ->
+                    Array.mapAndKeepJust
+                        (\f ->
+                            when f.type_ is
+                                Core.TVar _ ->
+                                    Just f.field
+
+                                _ ->
+                                    Nothing
+                        )
+                        fields
+
+                _ ->
+                    []
+    in
+    when Dict.get key state.invariants is
+        Just inv ->
+            when Array.keepIf (\f -> Dict.member f inv.reads) generic is
+                [] ->
+                    Nothing
+
+                read ->
+                    let
+                        builder =
+                            if env.definition == "" then
+                                "this definition"
+
+                            else
+                                "`" ++ env.definition ++ "`"
+
+                        named =
+                            String.join " and " (Array.map (\f -> "`" ++ f ++ "`") read)
+                    in
+                    Just
+                        (notChecked env
+                            e.span
+                            (TypeInvariant inv.alias.name)
+                            inv.named.source
+                            (builder
+                                ++ " builds this record with "
+                                ++ named
+                                ++ " of any type, and it is a `"
+                                ++ inv.alias.name
+                                ++ "` only where a call of it is used as one, so the invariant cannot be read here. Give "
+                                ++ builder
+                                ++ " a type that answers a `"
+                                ++ inv.alias.name
+                                ++ "`, and this record is checked against it"
+                            )
+                            state
+                        )
+
+        Nothing ->
+            Nothing
+
+
+{-| A record type with its alias's name taken off. -}
+unnamedType : Core.Type -> Core.Type
+unnamedType t =
+    when t is
+        Core.TRecord r ->
+            Core.TRecord { r | alias = Nothing }
+
+        _ ->
+            t
+
+
+{-| The alias an update is of: its type's, else its base's, the alias its
+base record is known to be or its base's type names (TO30.1 rule 2). -}
+updateAlias : Expr -> Expr -> Record -> State -> Maybe String
+updateAlias e base r state =
+    when aliasKey e.type_ is
+        Just key ->
+            Just key
+
+        Nothing ->
+            when Dict.get r.key state.assumed is
+                Just key ->
+                    Just key
+
+                Nothing ->
+                    aliasKey base.type_

@@ -1,0 +1,709 @@
+module Geng.Refine.Check.Ops exposing
+    ( bigTest
+    , choose
+    , equivalent
+    , intValue
+    , nameCall
+    , numMethod
+    , operation
+    , powAtom
+    , primWrapper
+    , pureCallAtom
+    , sameCtor
+    )
+
+{-| What a call is, as an `Operation`: `Basics`'s and `Bitwise`'s methods at
+each type, `BigInt`'s, a primitive's wrapper and its operation, a pure call's
+atom by its arguments' values, and `Basics.pow`'s.
+
+Split from `Check.Terms` (review-2026-11-21 §8.8, `m4-refine-wrap.md` §WR84),
+whose modules are layered in this order, each importing only those before it:
+`Facts`, `Show`, `Values`, `Arith`, `Ops`, `Predicate`, `Invariants`, `Apply`.
+-}
+
+import BigInt
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Core.Prim as Prim
+import Geng.Refine.Atom as Atom exposing (callKey, encodeLin, escapeAtom)
+import Geng.Refine.Check.Arith exposing (remainder)
+import Geng.Refine.Check.Facts exposing (isCore, isJust, qualKey, stripTypes)
+import Geng.Refine.Check.Show exposing (callArgShown)
+import Geng.Refine.Check.Types exposing (Custom, Identity(..), Integral(..), Kind(..), Operation(..), PrimWrapper, State, SumUse(..), Value(..))
+import Geng.Refine.Check.Values exposing (boolAtom, containerOrInt, intKeyFor, measureTable)
+import Geng.Refine.Formula as F exposing (Formula)
+import Geng.Refine.Goal exposing (About(..), Outcome(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Width as Width exposing (Width)
+
+
+{-| A pure call's atom, by its function and its arguments' values: what
+`pureCall` makes in code, and what a predicate's call of `Bitwise` between
+values reads as (§WR27), so that the two are one atom. `Nothing` where
+`pureCall` keeps a fresh value.
+-}
+pureCallAtom : { fn : Expr, witness : Maybe Expr } -> Array Value -> Core.Type -> Maybe { key : String, value : Value, q : Core.QualName, values : Array Value }
+pureCallAtom head values type_ =
+    let
+        argument v =
+            when v is
+                VInt l ->
+                    Just ("i" ++ encodeLin l)
+
+                VContainer key ->
+                    Just ("k" ++ escapeAtom key)
+
+                VRecord r ->
+                    if Dict.isEmpty r.known then
+                        Just ("r" ++ escapeAtom r.key)
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        encoded =
+            Array.mapAndKeepJust argument values
+    in
+    when { fn = head.fn.node, witness = Maybe.map (\w -> (stripTypes w).node) head.witness } is
+        { fn = EGlobal q0, witness = witness } ->
+            let
+                -- a class method is one function per instance: `Bitwise.and`
+                -- at `Int` is named with its witness; and `pow` by its
+                -- instance's method whichever form the lowering wrote, so
+                -- that a shift of a `BigInt` by a value is one atom with
+                -- code's `2 ^ k` (§WR38)
+                q =
+                    when { witness = witness, num = numMethod head } is
+                        { num = Just { method = "pow", width } } ->
+                            powQual width
+
+                        { witness = Just (EGlobal wq) } ->
+                            { q0 | name = q0.name ++ "@" ++ qualKey wq }
+
+                        _ ->
+                            q0
+            in
+            if (isJust witness && q == q0 && numMethod head == Nothing) || Array.length encoded /= Array.length values || Array.isEmpty values then
+                Nothing
+
+            else
+                when containerOrInt type_ is
+                    IsInt ->
+                        let
+                            key =
+                                intKeyFor type_ (callKey "u" (qualKey q) encoded)
+                        in
+                        Just { key = key, value = VInt (Lin.variable key), q = q0, values = values }
+
+                    IsBool ->
+                        let
+                            key =
+                                callKey "b" (qualKey q) encoded
+                        in
+                        Just { key = key, value = boolAtom key, q = q0, values = values }
+
+                    _ ->
+                        Nothing
+
+        _ ->
+            Nothing
+
+
+{-| `Basics`' `pow` at an integer type, as its instance's method. -}
+powQual : Width -> Core.QualName
+powQual width =
+    { home = { package = "core", module_ = "Basics" }, name = "$i$Num$" ++ width.name ++ "$pow" }
+
+
+{-| `b ^ x` at `width`: the atom `pureCallAtom` makes of `pow`'s call. -}
+powAtom : Width -> Lin -> Lin -> { key : String, value : Value, q : Core.QualName, values : Array Value }
+powAtom width b x =
+    let
+        key =
+            Width.typed width (callKey "u" (qualKey (powQual width)) [ "i" ++ encodeLin b, "i" ++ encodeLin x ])
+    in
+    { key = key, value = VInt (Lin.variable key), q = powQual width, values = [ VInt b, VInt x ] }
+
+
+{-| A pure call's atom shown as code writes the call: an instance's method by
+the method's name, qualified as code writes it outside `Basics`,
+`Bitwise.and` for `$i$Bits$Int$and`, never a bare `and`, which is `Basics`'
+on `Bool`s.
+-}
+nameCall : { a | key : String, q : Core.QualName, values : Array Value } -> State -> State
+nameCall made state =
+    let
+        q =
+            made.q
+
+        shown =
+            (if String.startsWith "$i$" q.name then
+                (if q.home.module_ == "Basics" then
+                    ""
+
+                 else
+                    q.home.module_ ++ "."
+                )
+                    ++ (String.split "$" q.name |> Array.last |> Maybe.withDefault q.name)
+
+             else
+                q.name
+            )
+                ++ " "
+                ++ String.join " " (Array.map (callArgShown state) made.values)
+    in
+    { state | display = Dict.set made.key shown state.display }
+
+
+{-| An instance's method at one of the integer types, by its name in Core:
+`$i$Num$UInt8$add` is `Num`'s `add` at `UInt8` (§WR15, Dgmk15). -}
+intMethod : String -> Maybe { class : String, width : Width, method : String }
+intMethod name =
+    when String.split "$" name is
+        [ "", "i", class, type_, method ] ->
+            Width.named type_ |> Maybe.map (\width -> { class = class, width = width, method = method })
+
+        _ ->
+            Nothing
+
+
+{-| A method of `Bits` at one of the integer types by its name, given as
+many operands as it takes. -}
+bitsMethod : Width -> String -> Int -> Maybe Operation
+bitsMethod width name arity =
+    -- `Bits`' methods, at whichever type the instance is for
+    if Width.bitsArity Width.int name == Just arity then
+        Just (OBits { name = name, width = width })
+
+    else
+        Nothing
+
+
+{-| The arithmetic, comparisons and measures at `Int` that §RF2's table lists,
+in either of the two forms the lowering writes an instance method in: a
+class method applied to `Int`'s instance, or the instance's method itself.
+-}
+operation : Dict String PrimWrapper -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> Maybe Operation
+operation prims head args =
+    let
+        arity =
+            Array.length args
+
+        witnessIs instance =
+            when head.witness is
+                Just w ->
+                    when w.node is
+                        EGlobal q ->
+                            isCore "Basics" instance q
+
+                        _ ->
+                            False
+
+                Nothing ->
+                    False
+
+        -- the witness is a class's instance at one of the integer types
+        -- (`$i$Ord$UInt8`; §WR15)
+        witnessInt class =
+            when head.witness is
+                Just w ->
+                    when w.node is
+                        EGlobal q ->
+                            q.home.package == "core" && q.home.module_ == "Basics" && Array.any (\width -> q.name == "$i$" ++ class ++ "$" ++ width.name) Width.all
+
+                        _ ->
+                            False
+
+                Nothing ->
+                    False
+
+        compares =
+            [ { name = "lt", symbol = "<", f = F.lt }
+            , { name = "le", symbol = "<=", f = F.le }
+            , { name = "gt", symbol = ">", f = F.gt }
+            , { name = "ge", symbol = ">=", f = F.ge }
+            ]
+
+        equates =
+            [ { name = "eq", symbol = "==", f = F.eq }
+            , { name = "notEqual", symbol = "/=", f = F.ne }
+            ]
+
+        pick table q =
+            Array.findFirst (\entry -> q.name == entry.name) table |> Maybe.map (\found -> OCompare { symbol = found.value.symbol, f = found.value.f })
+    in
+    when head.fn.node is
+        EGlobal q ->
+            if q.home.package /= "core" then
+                Nothing
+
+            else if Dict.member (qualKey q) prims then
+                Dict.get (qualKey q) prims
+                    |> Maybe.andThen
+                        (\p ->
+                            if p.arity == arity && Basics.not (isJust head.witness) then
+                                primOperation p.op
+
+                            else
+                                Nothing
+                        )
+
+            else if arity == 2 && q.home.module_ /= "Basics" && String.startsWith "$i$Eq$" q.name && (String.endsWith "$eq" q.name || String.endsWith "$notEqual" q.name) then
+                -- `==` at a custom type of `core`'s is its instance's own
+                -- method (`Maybe.$i$Eq$Maybe$eq`), structural as `Basics`'
+                -- (TO26); an instance outside `core` may compare otherwise
+                Just (OEqCustom { same = String.endsWith "$eq" q.name, range = Nothing })
+
+            else if q.home.module_ == "Bitwise" && Basics.not (isJust head.witness) && String.startsWith "$i$Bits$" q.name then
+                -- `Bitwise`'s methods at each integer type (§WR12, §WR20):
+                -- by a constant each is a linear form over remainders
+                when intMethod q.name is
+                    Just m ->
+                        bitsMethod m.width m.method arity
+
+                    Nothing ->
+                        Nothing
+
+            else if q.home.module_ == "BigInt" && Basics.not (isJust head.witness) then
+                bigIntOperation q.name arity
+
+            else if q.home.module_ == "Basics" then
+                if witnessInt "Ord" && ((arity == 2 && (q.name == "min" || q.name == "max")) || (arity == 3 && q.name == "clamp")) then
+                    Just (OChoose q.name)
+
+                else if arity == 2 && witnessInt "Ord" then
+                    pick compares q
+
+                else if arity == 2 && witnessInt "Eq" then
+                    pick equates q
+
+                else if arity == 2 && witnessIs "$i$Eq$Bool" then
+                    equivalence q.name
+
+                else if arity == 2 && isJust head.witness && (q.name == "eq" || q.name == "notEqual") then
+                    -- `==` or `/=` at another type: a custom type's value
+                    -- against a constructor with no fields is a test of its
+                    -- tag (`m.menu /= Nothing`; `m4-refine-t1.md` TO26)
+                    Just (OEqCustom { same = q.name == "eq", range = Nothing })
+
+                else if isJust head.witness then
+                    Nothing
+
+                else if arity == 2 then
+                    when q.name is
+                        "$i$Eq$Bool$eq" ->
+                            Just (OEquiv True)
+
+                        "$i$Eq$Bool$notEqual" ->
+                            Just (OEquiv False)
+
+                        _ ->
+                            -- an instance's method at any of the integer
+                            -- types (§WR15): the arithmetic owes its own
+                            -- type's range, which the sum it makes is typed by
+                            when intMethod q.name |> Maybe.map (\m -> { class = m.class, method = m.method }) is
+                                Just { class = "Num", method = "add" } ->
+                                    Just OAdd
+
+                                Just { class = "Num", method = "sub" } ->
+                                    Just OSub
+
+                                Just { class = "Num", method = "mul" } ->
+                                    Just OMul
+
+                                Just { class = "Integral", method = "idiv" } ->
+                                    Just ODivide
+
+                                Just { class = "Integral", method = "modBy" } ->
+                                    Just (OIntegral IModBy)
+
+                                Just { class = "Integral", method = "divFloor" } ->
+                                    Just (OIntegral IDivFloor)
+
+                                Just { class = "Integral", method = "remainderBy" } ->
+                                    Just (OIntegral IRemainderBy)
+
+                                Just { class = "Ord" } ->
+                                    pick compares { q | name = intMethod q.name |> Maybe.map .method |> Maybe.withDefault q.name }
+
+                                Just { class = "Eq" } ->
+                                    pick equates { q | name = intMethod q.name |> Maybe.map .method |> Maybe.withDefault q.name }
+
+                                _ ->
+                                    Nothing
+
+                else if arity == 1 && (intMethod q.name |> Maybe.map (\m -> m.class == "Num" && m.method == "negate") |> Maybe.withDefault False) then
+                    Just ONegate
+
+                else if arity == 1 && q.name == "not" then
+                    Just ONot
+
+                else
+                    Nothing
+
+            else if arity == 1 && Basics.not (isJust head.witness) && Array.any (\m -> isCore m.module_ m.function q) measureTable then
+                Array.findFirst (\m -> isCore m.module_ m.function q) measureTable
+                    |> Maybe.map (\found -> OMeasure found.value.measure)
+
+            else if arity == 1 && Basics.not (isJust head.witness) && (isCore "Maybe" "isJust" q || isCore "Result" "isOk" q) then
+                -- A `Bool` measure (`m4-refine-t1.md` Dnene17): `Just` and
+                -- `Ok` are each their type's first constructor, tag 0.
+                Just (OIsCtor 0)
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A function of `core`'s `BigInt` module (`m4-refine-wrap.md` §WR36,
+Dgmk30), each exact and none owing a range: its arithmetic as `Basics`'
+at the type, `subBy` the other way round; `fromInt` and `fromInt64` the
+same value; its bits as `Bits.read` reads them, by a constant; and its
+tests as the conditions they compute. Its divisions give a `Maybe` and its
+counts an `Int` of no linear meaning, and are calls like any other.
+-}
+bigIntOperation : String -> Int -> Maybe Operation
+bigIntOperation name arity =
+    when { name = name, arity = arity } is
+        { name = "add", arity = 2 } ->
+            Just OAdd
+
+        { name = "mul", arity = 2 } ->
+            Just OMul
+
+        { name = "subBy", arity = 2 } ->
+            Just OSubBy
+
+        { name = "negate", arity = 1 } ->
+            Just ONegate
+
+        { name = "abs", arity = 1 } ->
+            Just OAbs
+
+        { name = "min", arity = 2 } ->
+            Just (OChoose "min")
+
+        { name = "max", arity = 2 } ->
+            Just (OChoose "max")
+
+        { name = "fromInt", arity = 1 } ->
+            Just OSame
+
+        { name = "fromInt64", arity = 1 } ->
+            Just OSame
+
+        _ ->
+            if Array.member name [ "isZero", "isNegative", "isEven", "isOdd" ] && arity == 1 then
+                Just (OBigTest name)
+
+            else if Array.member name [ "fitsSigned", "fitsUnsigned" ] && arity == 2 then
+                Just (OBigTest name)
+
+            else if Width.bitsArity Width.bigInt name == Just arity then
+                Just (OBits { name = name, width = Width.bigInt })
+
+            else
+                Nothing
+
+
+intValue : Value -> Maybe Lin
+intValue v =
+    when v is
+        VInt l ->
+            Just l
+
+        _ ->
+            Nothing
+
+
+{-| A `BigInt` test (§WR36) as the condition it computes: `isEven` is a
+remainder by 2 of 0, and `fitsSigned w x` is `-2^(w-1) <= x < 2^(w-1)` by
+a constant width, as is `fitsUnsigned`'s `0 <= x < 2^w`; a width below 1
+fits only 0. By a width a value names, `2^w` is the atom code's `2 ^ w` is
+(§WR38). -}
+bigTest : String -> Array Lin -> Maybe Formula
+bigTest name operands =
+    let
+        zero =
+            Lin.fromInt 0
+
+        twoTo h =
+            Lin.constant (BigInt.shiftLeftBy h BigInt.one)
+
+        fits w x within byValue =
+            if Lin.isConstant w then
+                BigInt.toInt w.const
+                    |> Maybe.map
+                        (\n ->
+                            if n < 1 then
+                                F.eq x zero
+
+                            else
+                                within n
+                        )
+
+            else
+                -- a width a value names, through `2 ^ k` (§WR38)
+                Just
+                    (F.any
+                        [ F.all [ F.lt w (Lin.fromInt 1), F.eq x zero ]
+                        , F.all [ F.ge w (Lin.fromInt 1), byValue ]
+                        ]
+                    )
+
+        twoToThe k =
+            Lin.variable (powAtom Width.bigInt (Lin.fromInt 2) k).key
+
+        even x =
+            F.eq (remainder Width.bigInt IModBy (Lin.fromInt 2) x) zero
+    in
+    when { name = name, operands = operands } is
+        { name = "isZero", operands = [ x ] } ->
+            Just (F.eq x zero)
+
+        { name = "isNegative", operands = [ x ] } ->
+            Just (F.lt x zero)
+
+        { name = "isEven", operands = [ x ] } ->
+            Just (even x)
+
+        { name = "isOdd", operands = [ x ] } ->
+            Just (F.not (even x))
+
+        { name = "fitsSigned", operands = [ w, x ] } ->
+            fits w
+                x
+                (\n -> F.all [ F.ge x (Lin.negate (twoTo (n - 1))), F.lt x (twoTo (n - 1)) ])
+                (F.all [ F.ge x (Lin.negate (twoToThe (Lin.sub w (Lin.fromInt 1)))), F.lt x (twoToThe (Lin.sub w (Lin.fromInt 1))) ])
+
+        { name = "fitsUnsigned", operands = [ w, x ] } ->
+            fits w
+                x
+                (\n -> F.all [ F.ge x zero, F.lt x (twoTo n) ])
+                (F.all [ F.ge x zero, F.lt x (twoToThe w) ])
+
+        _ ->
+            Nothing
+
+
+{-| Two values of a custom type equal, when one of them is a constructor
+with no fields written in place (`Nothing`, `Closed`): then they are equal
+exactly when their tags are, whatever the other's fields hold
+(`m4-refine-t1.md` TO26). Of two values that both may have fields, nothing
+is said. -}
+sameCtor : Maybe { lo : Int, hi : Int } -> Custom -> Custom -> Maybe Formula
+sameCtor range a b =
+    let
+        bare c =
+            c.ctor /= Nothing && Dict.isEmpty c.known
+    in
+    if bare a || bare b then
+        let
+            within =
+                when range is
+                    Just r ->
+                        [ F.le (Lin.fromInt r.lo) a.tag, F.le a.tag (Lin.fromInt r.hi), F.le (Lin.fromInt r.lo) b.tag, F.le b.tag (Lin.fromInt r.hi) ]
+
+                    Nothing ->
+                        []
+        in
+        -- equal when out of the type's tags (which cannot be) or the same
+        -- tag; so its negation, `/=`, is in range and another tag, and
+        -- "not `Nothing`" is "`Just`", as a match's bounds make it
+        Just (F.any [ F.not (F.all within), F.eq a.tag b.tag ])
+
+    else
+        Nothing
+
+
+{-| `==` (`True`) or `/=` (`False`) at `Bool`, as `Basics` names them. -}
+equivalence : String -> Maybe Operation
+equivalence name =
+    when name is
+        "eq" ->
+            Just (OEquiv True)
+
+        "notEqual" ->
+            Just (OEquiv False)
+
+        _ ->
+            Nothing
+
+
+{-| Two conditions the same (`same`), or different. -}
+equivalent : Bool -> Formula -> Formula -> Formula
+equivalent same a b =
+    if same then
+        F.any [ F.all [ a, b ], F.all [ F.not a, F.not b ] ]
+
+    else
+        F.any [ F.all [ a, F.not b ], F.all [ F.not a, b ] ]
+
+
+primWrapper : Expr -> Maybe PrimWrapper
+primWrapper e =
+    let
+        argName arg =
+            when arg.node is
+                EVar name ->
+                    Just name
+
+                _ ->
+                    Nothing
+    in
+    when e.node is
+        ETyLam { body } ->
+            primWrapper body
+
+        ELam { binders, body } ->
+            when body.node is
+                EPrim { op, args } ->
+                    let
+                        names =
+                            Array.map .name binders
+
+                        passed =
+                            Array.length args == Array.length binders && Array.mapAndKeepJust argName args == names
+                    in
+                    if passed then
+                        Prim.name op |> Maybe.map (\n -> { op = n, arity = Array.length binders })
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| The primitives `core`'s own arithmetic, comparisons and sizes are, read as
+the operators and measures they are (D847). `i32_div` is not among them: `//`
+is `Integral`'s, which guards it. A string's offsets are not its count.
+-}
+primOperation : String -> Maybe Operation
+primOperation op =
+    when Array.findFirst (\m -> m.prim == Just op) measureTable is
+        Just found ->
+            Just (OMeasure found.value.measure)
+
+        Nothing ->
+            primOperationOther op
+
+
+primOperationOther : String -> Maybe Operation
+primOperationOther op =
+    when op is
+        "i32_lt" ->
+            Just (OCompare { symbol = "<", f = F.lt })
+
+        "i32_eq" ->
+            Just (OCompare { symbol = "==", f = F.eq })
+
+        "i32_add" ->
+            Just OAdd
+
+        "i32_sub" ->
+            Just OSub
+
+        "i32_mul" ->
+            Just OMul
+
+        "i32_neg" ->
+            Just ONegate
+
+        -- a conversion to a wider type is the same value (§WR15); one that
+        -- may wrap is a value of its type the checker knows only the range
+        -- of, as any other primitive's is, but for the two narrowings below
+        "i8_to_i32" ->
+            Just OSame
+
+        "u8_to_i32" ->
+            Just OSame
+
+        "i16_to_i32" ->
+            Just OSame
+
+        "u16_to_i32" ->
+            Just OSame
+
+        "i32_to_i64" ->
+            Just OSame
+
+        "u32_to_i64" ->
+            Just OSame
+
+        "u32_to_u64" ->
+            Just OSame
+
+        "i32_to_big" ->
+            Just OSame
+
+        -- a narrowing, the low bits as two's complement (Dnene66)
+        "i64_to_i32" ->
+            Just (ONarrow 32)
+
+        "big_to_i64" ->
+            Just (ONarrow 64)
+
+        "i64_to_big" ->
+            Just OSame
+
+        "str_eq" ->
+            Just (OEqCustom { same = True, range = Nothing })
+
+        _ ->
+            Nothing
+
+
+{-| The test `min` and `max` make, as `Basics` writes them: `min x y` is `x`
+when `x < y`, and `max x y` is `x` when `x > y`, and otherwise `y`.
+-}
+choose : String -> Lin -> Lin -> Formula
+choose name x y =
+    if name == "min" then
+        F.lt x y
+
+    else
+        F.gt x y
+
+
+{-| A method of `Num` at one of the integer types, in either form the
+lowering writes it in: the instance's method, or the class's applied to the
+instance. -}
+numMethod : { fn : Expr, witness : Maybe Expr } -> Maybe { method : String, width : Width }
+numMethod head =
+    let
+        ofName name =
+            intMethod name
+                |> Maybe.andThen
+                    (\m ->
+                        if m.class == "Num" then
+                            Just { method = m.method, width = m.width }
+
+                        else
+                            Nothing
+                    )
+    in
+    when { fn = head.fn.node, witness = Maybe.map (\w -> (stripTypes w).node) head.witness } is
+        { fn = EGlobal q, witness = Nothing } ->
+            if q.home.module_ == "Basics" then
+                ofName q.name
+
+            else
+                Nothing
+
+        { fn = EGlobal q, witness = Just (EGlobal wq) } ->
+            if q.home.module_ == "Basics" then
+                ofName (wq.name ++ "$" ++ q.name)
+
+            else
+                Nothing
+
+        _ ->
+            Nothing

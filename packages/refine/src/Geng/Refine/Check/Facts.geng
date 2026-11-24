@@ -1,0 +1,367 @@
+module Geng.Refine.Check.Facts exposing
+    ( addReaders
+    , atomSet
+    , binderKey
+    , define
+    , enter
+    , factOf
+    , factorSet
+    , headOf
+    , intMembership
+    , isCore
+    , isJust
+    , isNothing
+    , isTruth
+    , know
+    , knowHere
+    , mapLin
+    , moduleKey
+    , newGoal
+    , notChecked
+    , packageOfRef
+    , qualKey
+    , spanText
+    , stripTypes
+    , tagNameKey
+    , visible
+    , withFactors
+    )
+
+{-| What the walk knows and owes, at the bottom of the checker's vocabulary: a
+goal raised, a fact and its parts, a fact known where it is (`know`,
+`knowHere`, `visible`, `enter`), a definition's atoms and their readers, and
+the keys every other part names things by (`qualKey`, `binderKey`,
+`spanText`).
+
+Split from `Check.Terms` (review-2026-11-21 §8.8, `m4-refine-wrap.md` §WR84),
+whose modules are layered in this order, each importing only those before it:
+`Facts`, `Show`, `Values`, `Arith`, `Ops`, `Predicate`, `Invariants`, `Apply`.
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Atom as Atom exposing (callOperands, memberParts, membersOf, productFactors, remainderOperands)
+import Geng.Refine.Check.Types exposing (Env, Fact, Identity(..), Integral(..), Kind(..), Known, Operation(..), Part, Readers, State, SumUse(..), Value(..))
+import Geng.Refine.Formula as F exposing (Formula)
+import Geng.Refine.Goal exposing (About(..), Goal, Outcome(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+import UInt32
+
+
+{-| A goal raised where it is, with nothing yet of what an error shows. -}
+newGoal : String -> Core.Span -> About -> String -> Outcome -> Goal
+newGoal definitionName span about requirement outcome =
+    { module_ = ""
+    , package = ""
+    , definition = definitionName
+    , span = span
+    , about = about
+    , requirement = requirement
+    , here = ""
+    , facts = []
+    , exact = Nothing
+    , rewrite = Nothing
+    , outcome = outcome
+    , notes = []
+    , candidate = False
+    }
+
+
+factOf : Formula -> String -> Fact
+factOf f origin =
+    { formula = f, origin = origin, parts = partsOf f }
+
+
+partsOf : Formula -> Array Part
+partsOf f =
+    F.conjuncts f |> Array.map (\c -> { formula = c, atoms = withFactors (atomSet c) })
+
+
+stripTypes : Expr -> Expr
+stripTypes e =
+    when e.node is
+        ETyApp { fn } ->
+            stripTypes fn
+
+        EWitApp { fn } ->
+            stripTypes fn
+
+        ETyLam { body } ->
+            stripTypes body
+
+        EWitLam { body } ->
+            stripTypes body
+
+        _ ->
+            e
+
+
+headOf : Expr -> { fn : Expr, witness : Maybe Expr }
+headOf fn =
+    when fn.node is
+        ETyApp inner ->
+            headOf inner.fn
+
+        EWitApp inner ->
+            let
+                found =
+                    headOf inner.fn
+            in
+            { found | witness = Array.first inner.args }
+
+        EAccess { base, field } ->
+            -- a method read off an instance, `Basics.$i$Eq$Int`'s `.eq`, as an
+            -- instance written in place for a record compares its fields
+            -- (`m4-refine-wrap.md` §WR6): the instance's method itself
+            when (stripTypes base).node is
+                EGlobal q ->
+                    if String.startsWith "$i$" q.name then
+                        { fn = { fn | node = EGlobal { q | name = q.name ++ "$" ++ field } }, witness = Nothing }
+
+                    else
+                        { fn = fn, witness = Nothing }
+
+                _ ->
+                    { fn = fn, witness = Nothing }
+
+        _ ->
+            { fn = fn, witness = Nothing }
+
+
+isCore : String -> String -> Core.QualName -> Bool
+isCore module_ name q =
+    q.home.package == "core" && q.home.module_ == module_ && q.name == name
+
+
+notChecked : Env -> Core.Span -> About -> String -> String -> State -> State
+notChecked env span about source reason state =
+    if state.probing then
+        state
+
+    else
+        { state | goals = Array.pushLast (newGoal env.definition span about source (NotChecked reason)) state.goals }
+
+
+withFactors : Dict String {} -> Dict String {}
+withFactors atoms =
+    Dict.foldl (\a _ acc -> Dict.union (factorSet a) acc) atoms atoms
+
+
+{-| A product's two factors, and a remainder's divisor and dividend, which
+the cone follows it to as it follows a sum to its operands.
+-}
+factorSet : String -> Dict String {}
+factorSet atom =
+    when productFactors atom is
+        Just f ->
+            Dict.empty |> Dict.set f.left {} |> Dict.set f.right {}
+
+        Nothing ->
+            when intMembership atom is
+                -- an `Int`'s membership is filed under its container, not
+                -- its value, so that a read element's cone does not take
+                -- every membership in, while one about membership takes
+                -- the container's others, which `callLemmas` relates
+                -- (§WR58)
+                Just container ->
+                    Dict.singleton (membersOf container) {}
+
+                Nothing ->
+                    Dict.union (remainderOperands atom) (callOperands atom)
+
+
+{-| The container an `Int`'s membership atom is of (§WR58). -}
+intMembership : String -> Maybe String
+intMembership atom =
+    if Atom.classify atom == Atom.IntMembership then
+        memberParts atom |> Maybe.map .container
+
+    else
+        Nothing
+
+
+atomSet : Formula -> Dict String {}
+atomSet f =
+    Array.foldl (\a acc -> Dict.set a {} acc) Dict.empty (F.atoms f)
+
+
+mapLin : (Lin -> Lin) -> Formula -> Formula
+mapLin g f =
+    when f is
+        F.Truth _ ->
+            f
+
+        F.AtLeastZero l ->
+            F.AtLeastZero (g l)
+
+        F.Zero l ->
+            F.Zero (g l)
+
+        F.NonZero l ->
+            F.NonZero (g l)
+
+        F.And fs ->
+            F.And (Array.map (mapLin g) fs)
+
+        F.Or fs ->
+            F.Or (Array.map (mapLin g) fs)
+
+        F.Not inner ->
+            F.Not (mapLin g inner)
+
+
+-- PREDICATES
+
+
+moduleKey : Core.ModuleName -> String
+moduleKey name =
+    name.package ++ ":" ++ name.module_
+
+
+{-| The package a reference (`g:` or `c:` and a `qualKey`) is to, or `""`
+for any other. -}
+packageOfRef : String -> String
+packageOfRef r =
+    if String.startsWith "g:" r || String.startsWith "c:" r then
+        let
+            key =
+                String.dropFirst 2 r
+        in
+        when String.firstIndexOf ":" key is
+            Just i ->
+                String.slice 0 i key
+
+            Nothing ->
+                ""
+
+    else
+        ""
+
+
+tagNameKey : String -> Int -> String
+tagNameKey atom k =
+    "tag:" ++ atom ++ "=" ++ String.fromInt k
+
+
+know : Formula -> String -> State -> State
+know f origin state =
+    { state | known = Array.pushLast { formula = f, origin = origin, parts = partsOf f, scope = [] } state.known }
+
+
+{-| A fact that holds only where it was learned: a result refinement's,
+which says something of the call's arguments only if the call was made.
+`if b then below n else need n` must not prove `need`'s `1 <= n` from
+`below`'s result `0 <= r && r < n` in the other branch.
+-}
+knowHere : Env -> Formula -> String -> State -> State
+knowHere env f origin state =
+    { state | known = Array.pushLast { formula = f, origin = origin, parts = partsOf f, scope = env.scope } state.known }
+
+
+{-| The known facts that hold in `scope`: those learned in it or in a scope
+around it. -}
+visible : Array Int -> Array Known -> Array Fact
+visible scope known =
+    Array.mapAndKeepJust
+        (\k ->
+            if Array.length k.scope <= Array.length scope && Array.takeFirst (Array.length k.scope) scope == k.scope then
+                Just { formula = k.formula, origin = k.origin, parts = k.parts }
+
+            else
+                Nothing
+        )
+        known
+
+
+{-| A scope of its own for code that runs only sometimes: a `case`'s
+alternative, a lambda's body, a definition's. -}
+enter : Env -> State -> { env : Env, state : State }
+enter env state =
+    { env = { env | scope = Array.pushLast state.fresh env.scope }, state = { state | fresh = state.fresh + 1 } }
+
+
+{-| What an atom is, followed only from it (D850), indexed by the key it is
+about and each of that key's prefixes at a `.`, as `leaveBranch`'s `about`
+reads it: `measure k.f` under `k`, `k.f`. -}
+define : String -> Formula -> String -> State -> State
+define key f origin state =
+    let
+        about =
+            when String.split " " key is
+                [ _, k ] ->
+                    k
+
+                _ ->
+                    key
+
+        prefixes =
+            String.split "." about
+                |> Array.foldl
+                    (\part acc ->
+                        when Array.last acc is
+                            Just prev ->
+                                Array.pushLast (prev ++ "." ++ part) acc
+
+                            Nothing ->
+                                [ part ]
+                    )
+                    []
+    in
+    { state
+        | defined = Dict.set key (factOf f origin) state.defined
+        , definedAbout = Array.foldl (\p acc -> Dict.update p (\had -> Just (Dict.set key {} (Maybe.withDefault Dict.empty had))) acc) state.definedAbout prefixes
+        , readers = addReaders key f state.readers
+    }
+
+
+{-| A definition of `key` filed under each atom it reads, which a cone that
+reaches one follows back to `key` when a fact tests it (§WR50). -}
+addReaders : String -> Formula -> Readers -> Readers
+addReaders key f readers =
+    let
+        atoms =
+            atomSet f
+    in
+    { byAtom = Dict.foldl (\a _ acc -> Dict.update a (\had -> Just (Dict.set key {} (Maybe.withDefault Dict.empty had))) acc) readers.byAtom atoms
+    , reads = Dict.set key atoms readers.reads
+    }
+
+
+qualKey : Core.QualName -> String
+qualKey q =
+    q.home.package ++ ":" ++ q.home.module_ ++ "." ++ q.name
+
+
+binderKey : Core.Binder -> String
+binderKey b =
+    b.name ++ "@" ++ String.fromInt (UInt32.toInt b.span.file) ++ ":" ++ spanText b.span
+
+
+spanText : Core.Span -> String
+spanText span =
+    String.fromInt (UInt32.toInt span.startRow) ++ ":" ++ String.fromInt (UInt32.toInt span.startCol)
+
+
+isTruth : Bool -> Formula -> Bool
+isTruth b f =
+    when f is
+        F.Truth c ->
+            b == c
+
+        _ ->
+            False
+
+
+isNothing : Maybe a -> Bool
+isNothing m =
+    Basics.not (isJust m)
+
+
+isJust : Maybe a -> Bool
+isJust m =
+    when m is
+        Just _ ->
+            True
+
+        Nothing ->
+            False

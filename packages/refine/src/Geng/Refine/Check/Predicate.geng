@@ -1,0 +1,834 @@
+module Geng.Refine.Check.Predicate exposing
+    ( atomBounds
+    , isPlainCtor
+    , memberCall
+    , nameBitCalls
+    , pathValue
+    , patternMatch
+    , predicate
+    , predicateOver
+    , simplify
+    , term
+    )
+
+{-| A predicate read into a formula: its comparisons, its arithmetic and bit
+calls as terms, its `when` over a custom type, its paths into the values it
+names, and the bounds a type puts on an atom.
+
+Split from `Check.Terms` (review-2026-11-21 §8.8, `m4-refine-wrap.md` §WR84),
+whose modules are layered in this order, each importing only those before it:
+`Facts`, `Show`, `Values`, `Arith`, `Ops`, `Predicate`, `Invariants`, `Apply`.
+-}
+
+import BigInt
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Atom as Atom exposing (isMeasure, isProduct, measureKey, remainderParts)
+import Geng.Refine.Bits as Bits
+import Geng.Refine.Check.Arith exposing (multiply, remainder, retypeLin, truncatedQuotient, wideLiteral)
+import Geng.Refine.Check.Facts exposing (headOf, isCore, isJust, isTruth)
+import Geng.Refine.Check.Ops exposing (bigTest, equivalent, nameCall, numMethod, operation, pureCallAtom)
+import Geng.Refine.Check.Types exposing (Identity(..), Integral(..), Kind(..), Operation(..), State, SumUse(..), TagName, Value(..))
+import Geng.Refine.Check.Values exposing (boolAtom, containerKey, containerOrInt, customAt, customPart, fieldValue, keysOf, lazyValue, memberFormula, memberIdentity, payloadOf, recordPart, widthOf)
+import Geng.Refine.Formula as F exposing (Formula)
+import Geng.Refine.Goal exposing (About(..), Outcome(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Width as Width exposing (Width)
+import UInt32
+
+
+{-| `Array.member x items`, `Set.member x s` or `Dict.member k d` in a
+predicate (§WR47): the value and the key its container's elements are known
+by, a `Dict`'s keys for `Dict.member`. -}
+memberCall : Dict String Value -> Expr -> Array Expr -> Maybe { value : Value, container : String }
+memberCall names fn args =
+    when (headOf fn).fn.node is
+        EGlobal q ->
+            if q.home.package == "core" && q.name == "member" && Array.member q.home.module_ [ "Array", "Set", "Dict" ] then
+                when Array.map (pathValue names) args is
+                    [ Just v, Just c ] ->
+                        (if q.home.module_ == "Dict" then
+                            keysOf c
+
+                         else
+                            c
+                        )
+                            |> containerKey
+                            |> Maybe.map (\key -> { value = v, container = key })
+
+                    _ ->
+                        Nothing
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Whether a value matches a measure's arm's pattern, and what it binds:
+a constructor by its tag, its payload and a record's fields by their own
+patterns. `Nothing` for a pattern this does not read. -}
+patternMatch : Value -> Pattern -> Maybe { condition : Formula, bindings : Dict String Value, tags : Array TagName }
+patternMatch v p =
+    let
+        joined parts start =
+            Array.foldl
+                (\m acc ->
+                    when { m = m, acc = acc } is
+                        { m = Just a, acc = Just b } ->
+                            Just { condition = F.all [ b.condition, a.condition ], bindings = Dict.union a.bindings b.bindings, tags = b.tags ++ a.tags }
+
+                        _ ->
+                            Nothing
+                )
+                (Just start)
+                parts
+    in
+    when p is
+        PWild ->
+            Just { condition = F.Truth True, bindings = Dict.empty, tags = [] }
+
+        PVar b ->
+            Just { condition = F.Truth True, bindings = Dict.singleton b.name v, tags = [] }
+
+        PAs { binder, pattern } ->
+            patternMatch v pattern |> Maybe.map (\m -> { m | bindings = Dict.set binder.name v m.bindings })
+
+        PLit (Core.LInt k) ->
+            when v is
+                VInt l ->
+                    Just { condition = F.eq l (Lin.fromInt k), bindings = Dict.empty, tags = [] }
+
+                _ ->
+                    Nothing
+
+        PCtor { name, tag, args } ->
+            when v is
+                VBool f ->
+                    if isCore "Basics" "True" name then
+                        Just { condition = f, bindings = Dict.empty, tags = [] }
+
+                    else if isCore "Basics" "False" name then
+                        Just { condition = F.not f, bindings = Dict.empty, tags = [] }
+
+                    else
+                        Nothing
+
+                VCustom c ->
+                    joined
+                        (Array.indexedMap (\i arg -> patternMatch (customPart c name.name i arg) arg) args)
+                        { condition = F.eq c.tag (Lin.fromInt (UInt32.toInt tag))
+                        , bindings = Dict.empty
+                        , tags =
+                            when Lin.variables c.tag is
+                                [ atom ] ->
+                                    [ { atom = atom, tag = UInt32.toInt tag, name = name.name } ]
+
+                                _ ->
+                                    []
+                        }
+
+                _ ->
+                    Nothing
+
+        PRecord { fields } ->
+            when v is
+                VRecord r ->
+                    joined
+                        (Array.map (\f -> patternMatch (recordPart r f.field f.pattern) f.pattern) fields)
+                        { condition = F.Truth True, bindings = Dict.empty, tags = [] }
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A constructor's pattern that binds or ignores its payload and tests
+nothing inside it. -}
+isPlainCtor : Pattern -> Bool
+isPlainCtor p =
+    when p is
+        PCtor { args } ->
+            Array.all
+                (\arg ->
+                    when arg is
+                        PVar _ ->
+                            True
+
+                        PWild ->
+                            True
+
+                        _ ->
+                            False
+                )
+                args
+
+        _ ->
+            False
+
+
+{-| A refinement's predicate as a formula, its names read from `names`: the
+content D808 allows, its arithmetic exact (D809). `Nothing` for a form it
+does not have, or a name with no value the checker follows.
+-}
+predicate : Dict String Value -> Expr -> Maybe Formula
+predicate names e =
+    when e.node is
+        ECtor { name, args = [] } ->
+            if isCore "Basics" "True" name then
+                Just (F.Truth True)
+
+            else if isCore "Basics" "False" name then
+                Just (F.Truth False)
+
+            else
+                Nothing
+
+        EVar name ->
+            when Dict.get name names is
+                Just (VBool f) ->
+                    Just f
+
+                _ ->
+                    Nothing
+
+        EAccess _ ->
+            when pathValue names e is
+                Just (VBool f) ->
+                    Just f
+
+                _ ->
+                    Nothing
+
+        ECase { scrutinee, alts, fallback = Nothing } ->
+            let
+                test =
+                    predicate names scrutinee
+
+                branchOf ctor =
+                    Array.findFirst
+                        (\alt ->
+                            when alt.pattern is
+                                PCtor { name } ->
+                                    isCore "Basics" ctor name
+
+                                _ ->
+                                    False
+                        )
+                        alts
+                        |> Maybe.andThen (\found -> predicate names found.value.body)
+            in
+            when { test = test, yes = branchOf "True", no = branchOf "False" } is
+                { test = Just t, yes = Just yes, no = Just no } ->
+                    Just (F.any [ F.all [ t, yes ], F.all [ F.not t, no ] ] |> simplify)
+
+                _ ->
+                    Nothing
+
+        EApp { fn, args } ->
+            when memberCall names fn args is
+                Just m ->
+                    memberIdentity m.value |> Maybe.map (\id -> memberFormula id m.container)
+
+                Nothing ->
+                    predicateApp names fn args
+
+        _ ->
+            Nothing
+
+
+predicateApp : Dict String Value -> Expr -> Array Expr -> Maybe Formula
+predicateApp names fn args =
+    when operation Dict.empty (headOf fn) args is
+        Just (OCompare { f }) ->
+            -- each side's cases, a choice split (§WR52)
+            when Array.map (termCases names) args |> allJust |> Maybe.map crossCases is
+                Just [ { guards = [], lins = [ a, b ] } ] ->
+                    Just (f a b)
+
+                Just cases ->
+                    casesFormula cases
+                        (\lins ->
+                            when lins is
+                                [ a, b ] ->
+                                    Just (f a b)
+
+                                _ ->
+                                    Nothing
+                        )
+
+                Nothing ->
+                    Nothing
+
+        Just ONot ->
+            Array.first args
+                |> Maybe.andThen (predicate names)
+                |> Maybe.map F.not
+
+        Just (OEquiv same) ->
+            when Array.map (predicate names) args is
+                [ Just a, Just b ] ->
+                    Just (equivalent same a b)
+
+                _ ->
+                    Nothing
+
+        Just (OIsCtor k) ->
+            when Array.map (pathValue names) args is
+                [ Just (VCustom c) ] ->
+                    Just (F.eq c.tag (Lin.fromInt k))
+
+                _ ->
+                    Nothing
+
+        Just (OBigTest name) ->
+            -- a `BigInt` test, the condition code's call is
+            -- (§WR36, §WR43), each operand's cases split (§WR52)
+            when Array.map (termCases names) args |> allJust |> Maybe.map crossCases is
+                Just [ { guards = [], lins = terms } ] ->
+                    bigTest name terms
+
+                Just cases ->
+                    casesFormula cases (bigTest name)
+
+                Nothing ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A predicate's term as the values it may be, each under the conditions
+it is that value in: one with none, but for `BigInt`'s `abs`, `min` and
+`max`, which a term cannot hold, so that the comparison reading it is split
+on them, `min a b < c` read as `(a <= b && a < c) || (b < a && b < c)`. The
+split is the comparison's meaning, so it holds of a goal and of a fact alike
+(§WR52). -}
+termCases : Dict String Value -> Expr -> Maybe (Array { guards : Array Formula, lin : Lin })
+termCases names e =
+    let
+        one =
+            term names e |> Maybe.map (\l -> [ { guards = [], lin = l } ])
+
+        -- the cases of each pair of the operands' cases
+        pairs args combine =
+            when Array.map (termCases names) args is
+                [ Just xs, Just ys ] ->
+                    Just (Array.mapAndFlatten (\x -> Array.mapAndKeepJust (\y -> combine x.lin y.lin |> Maybe.map (\l -> { guards = x.guards ++ y.guards, lin = l })) ys) xs)
+
+                _ ->
+                    Nothing
+
+        each args combine =
+            when Array.map (termCases names) args is
+                [ Just xs ] ->
+                    Just (Array.map (\x -> { x | lin = combine x.lin }) xs)
+
+                _ ->
+                    Nothing
+
+        splits args =
+            Array.any
+                (\a ->
+                    when termCases names a is
+                        Just [ { guards = [] } ] ->
+                            False
+
+                        _ ->
+                            True
+                )
+                args
+    in
+    when e.node is
+        EApp { fn, args } ->
+            when operation Dict.empty (headOf fn) args is
+                Just OAbs ->
+                    when Array.map (termCases names) args is
+                        [ Just xs ] ->
+                            Just
+                                (Array.mapAndFlatten
+                                    (\x ->
+                                        [ { guards = Array.pushLast (F.le (Lin.fromInt 0) x.lin) x.guards, lin = x.lin }
+                                        , { guards = Array.pushLast (F.lt x.lin (Lin.fromInt 0)) x.guards, lin = Lin.negate x.lin }
+                                        ]
+                                    )
+                                    xs
+                                )
+
+                        _ ->
+                            Nothing
+
+                Just (OChoose choice) ->
+                    when { choice = choice, cases = Array.map (termCases names) args } is
+                        { choice = "min", cases = [ Just xs, Just ys ] } ->
+                            Just (chooseCases F.le xs ys)
+
+                        { choice = "max", cases = [ Just xs, Just ys ] } ->
+                            Just (chooseCases F.ge xs ys)
+
+                        _ ->
+                            Nothing
+
+                Just OAdd ->
+                    if splits args then
+                        pairs args (\a b -> Just (Lin.add a b))
+
+                    else
+                        one
+
+                Just OSub ->
+                    if splits args then
+                        pairs args (\a b -> Just (Lin.sub a b))
+
+                    else
+                        one
+
+                Just OSubBy ->
+                    if splits args then
+                        pairs args (\b a -> Just (Lin.sub a b))
+
+                    else
+                        one
+
+                Just OMul ->
+                    if splits args then
+                        pairs args multiply
+
+                    else
+                        one
+
+                Just ONegate ->
+                    if splits args then
+                        each args Lin.negate
+
+                    else
+                        one
+
+                Just OSame ->
+                    if splits args then
+                        each args identity
+
+                    else
+                        one
+
+                _ ->
+                    one
+
+        _ ->
+            one
+
+
+{-| `min` (with `F.le`) or `max` (with `F.ge`) of two terms' cases: the
+first where it is chosen, the second where it is not. -}
+chooseCases : (Lin -> Lin -> Formula) -> Array { guards : Array Formula, lin : Lin } -> Array { guards : Array Formula, lin : Lin } -> Array { guards : Array Formula, lin : Lin }
+chooseCases first xs ys =
+    Array.mapAndFlatten
+        (\x ->
+            Array.mapAndFlatten
+                (\y ->
+                    [ { guards = x.guards ++ y.guards ++ [ first x.lin y.lin ], lin = x.lin }
+                    , { guards = x.guards ++ y.guards ++ [ F.not (first x.lin y.lin) ], lin = y.lin }
+                    ]
+                )
+                ys
+        )
+        xs
+
+
+{-| Each way of taking one case of each term, its guards together. -}
+crossCases : Array (Array { guards : Array Formula, lin : Lin }) -> Array { guards : Array Formula, lins : Array Lin }
+crossCases terms =
+    Array.foldl
+        (\cases acc ->
+            Array.mapAndFlatten (\soFar -> Array.map (\c -> { guards = soFar.guards ++ c.guards, lins = Array.pushLast c.lin soFar.lins }) cases) acc
+        )
+        [ { guards = [], lins = [] } ]
+        terms
+
+
+{-| A condition read of each way the terms may be, under its guards: true
+when one of them is. -}
+casesFormula : Array { guards : Array Formula, lins : Array Lin } -> (Array Lin -> Maybe Formula) -> Maybe Formula
+casesFormula cases read =
+    cases
+        |> Array.map (\c -> read c.lins |> Maybe.map (\f -> F.all (c.guards ++ [ f ])))
+        |> allJust
+        |> Maybe.map (\fs -> F.any fs |> simplify)
+
+
+allJust : Array (Maybe a) -> Maybe (Array a)
+allJust ms =
+    Array.foldl
+        (\m acc ->
+            when { m = m, acc = acc } is
+                { m = Just x, acc = Just xs } ->
+                    Just (Array.pushLast x xs)
+
+                _ ->
+                    Nothing
+        )
+        (Just [])
+        ms
+
+
+term : Dict String Value -> Expr -> Maybe Lin
+term names e =
+    when e.node is
+        ELit (Core.LInt n) ->
+            Just (Lin.fromInt n)
+
+        ELit (Core.LInt64 n) ->
+            Just (Lin.constant (BigInt.fromInt64 n))
+
+        ELit (Core.LUInt32 n) ->
+            wideLiteral (Core.LUInt32 n) |> Maybe.map Lin.constant
+
+        ELit (Core.LUInt64 n) ->
+            wideLiteral (Core.LUInt64 n) |> Maybe.map Lin.constant
+
+        ELit (Core.LBigInt digits) ->
+            wideLiteral (Core.LBigInt digits) |> Maybe.map Lin.constant
+
+        EVar name ->
+            when Dict.get name names is
+                Just (VInt l) ->
+                    Just l
+
+                _ ->
+                    Nothing
+
+        EAccess _ ->
+            when pathValue names e is
+                Just (VInt l) ->
+                    Just l
+
+                _ ->
+                    Nothing
+
+        EApp { fn, args } ->
+            let
+                terms =
+                    Array.map (term names) args
+            in
+            when { op = operation Dict.empty (headOf fn) args, terms = terms, num = numTerm (headOf fn) e terms } is
+                { num = Just read } ->
+                    read
+
+                { op = Just OAdd, terms = [ Just a, Just b ] } ->
+                    Just (Lin.add a b)
+
+                { op = Just OSub, terms = [ Just a, Just b ] } ->
+                    Just (Lin.sub a b)
+
+                { op = Just OMul, terms = [ Just a, Just b ] } ->
+                    multiply a b
+
+                { op = Just ONegate, terms = [ Just a ] } ->
+                    Just (Lin.negate a)
+
+                { op = Just OSubBy, terms = [ Just b, Just a ] } ->
+                    Just (Lin.sub a b)
+
+                { op = Just OSame, terms = [ Just a ] } ->
+                    -- `BigInt.fromInt n`, the same value (§WR43)
+                    Just a
+
+                { op = Just (OIntegral kind), terms = [ Just d, Just n ] } ->
+                    Just (remainder (widthOf e.type_ |> Maybe.withDefault Width.int) kind d n)
+
+                { op = Just (OBits { name, width }) } ->
+                    -- a predicate's `Bitwise` reads as the code's does, at
+                    -- its type: by a constant a sum of remainders (§WR12,
+                    -- §WR20), and otherwise the atom code's call is, which
+                    -- the bit-blaster reads (§WR27)
+                    bitsTerm fn e width name terms
+
+                { op = Just ODivide, terms = [ Just n, Just d ] } ->
+                    truncatedQuotient n d |> Maybe.map (retypeLin (widthOf e.type_ |> Maybe.withDefault Width.int))
+
+                { op = Just (OMeasure m) } ->
+                    when Array.map (pathValue names) args is
+                        [ Just (VContainer key) ] ->
+                            Just (Lin.variable (measureKey m key))
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A predicate's `b ^ k` (`m4-refine-wrap.md` §WR38, Dgmk32): the atom
+`pureCallAtom` makes of code's call, whose meaning `powLemmas` gives; and
+`fromInt k`, which the compiler writes its exponent as, the same value at
+`Int`, `Int64` and `BigInt`, which hold every `Int`. -}
+numTerm : { fn : Expr, witness : Maybe Expr } -> Expr -> Array (Maybe Lin) -> Maybe (Maybe Lin)
+numTerm head e terms =
+    when { num = numMethod head, terms = terms } is
+        { num = Just { method = "pow" }, terms = [ Just b, Just x ] } ->
+            Just
+                (when pureCallAtom head [ VInt b, VInt x ] e.type_ |> Maybe.map .value is
+                    Just (VInt l) ->
+                        Just l
+
+                    _ ->
+                        Nothing
+                )
+
+        { num = Just { method = "fromInt", width }, terms = [ Just a ] } ->
+            Just
+                (if Array.member width.name [ "Int", "Int64", "BigInt" ] then
+                    Just a
+
+                 else
+                    Nothing
+                )
+
+        _ ->
+            Nothing
+
+
+{-| A predicate's call of `Bitwise`: by a constant what `Bits.read` makes of
+it, and otherwise the atom `pureCallAtom` makes of the call in code (§WR27).
+-}
+bitsTerm : Expr -> Expr -> Width -> String -> Array (Maybe Lin) -> Maybe Lin
+bitsTerm fn e width name terms =
+    let
+        known =
+            Array.mapAndKeepJust (\t -> t) terms
+    in
+    if Array.length known == Array.length terms then
+        when Bits.read width name known is
+            Just l ->
+                Just l
+
+            Nothing ->
+                when pureCallAtom (headOf fn) (Array.map VInt known) e.type_ |> Maybe.map .value is
+                    Just (VInt l) ->
+                        Just l
+
+                    _ ->
+                        Nothing
+
+    else
+        Nothing
+
+
+{-| Each call of `Bitwise` between values a predicate reads, named for the
+report as code's are (`nameCall`), since `predicate` keeps no state. -}
+nameBitCalls : Dict String Value -> Expr -> State -> State
+nameBitCalls names e state =
+    when e.node is
+        EApp { fn, args } ->
+            let
+                inner =
+                    Array.foldl (nameBitCalls names) state args
+
+                head =
+                    headOf fn
+            in
+            when operation Dict.empty head args is
+                Just (OBits { name, width }) ->
+                    let
+                        terms =
+                            Array.map (term names) args
+
+                        known =
+                            Array.mapAndKeepJust (\t -> t) terms
+                    in
+                    if Array.length known == Array.length terms && not (isJust (Bits.read width name known)) then
+                        when pureCallAtom head (Array.map VInt known) e.type_ is
+                            Just made ->
+                                nameCall made inner
+
+                            Nothing ->
+                                inner
+
+                    else
+                        inner
+
+                _ ->
+                    -- and `b ^ k` (§WR38)
+                    when { num = numMethod head, terms = Array.map (term names) args } is
+                        { num = Just { method = "pow" }, terms = [ Just b, Just x ] } ->
+                            when pureCallAtom head [ VInt b, VInt x ] e.type_ is
+                                Just made ->
+                                    nameCall made inner
+
+                                Nothing ->
+                                    inner
+
+                        _ ->
+                            inner
+
+        ECase { scrutinee, alts, fallback } ->
+            let
+                bodies =
+                    Array.foldl (\alt acc -> nameBitCalls names alt.body acc) (nameBitCalls names scrutinee state) alts
+            in
+            when fallback is
+                Just f ->
+                    nameBitCalls names f bodies
+
+                Nothing ->
+                    bodies
+
+        _ ->
+            state
+
+
+{-| A name a predicate reads, or a name's field (`m4-refine-t1.md` TO5,
+Dnene13): its value, a field's as `fieldOf` makes it.
+-}
+pathValue : Dict String Value -> Expr -> Maybe Value
+pathValue names e =
+    when e.node is
+        EVar name ->
+            Dict.get name names
+
+        EAccess { base, field } ->
+            when pathValue names base is
+                Just (VRecord r) ->
+                    Just (fieldValue r field e.type_)
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A refinement's predicate as a formula, each name it reads given an atom by
+`keys`, with the name's type: an `Int` is that atom, and a container its
+measure over it, `Array.length` and the rest. What two versions of a signature
+are compared over (§RF29, D856): the same key for the same place in both.
+`Nothing` for a predicate the checker cannot read.
+-}
+predicateOver : Dict String { key : String, type_ : Core.Type } -> Expr -> Maybe Formula
+predicateOver keys e =
+    let
+        valueOf entry =
+            when containerOrInt entry.type_ is
+                IsInt ->
+                    VInt (Lin.variable entry.key)
+
+                IsContainer ->
+                    VContainer entry.key
+
+                IsRecord ->
+                    VRecord { key = entry.key, from = entry.key, known = Dict.empty }
+
+                IsBool ->
+                    boolAtom entry.key
+
+                IsCustom ->
+                    customAt (payloadOf entry.type_) entry.key
+
+                Neither ->
+                    -- a type variable's value, which a membership names
+                    -- (§WR47)
+                    lazyValue entry.key entry.type_
+    in
+    predicate (Dict.map (\_ entry -> valueOf entry) keys) e
+
+
+{-| What every problem knows of its atoms: each within its type's range,
+which its name says (`Width.ofAtom`, §WR15), `Int`'s 32 bits when it says
+none, and a measure at least 0.
+-}
+atomBounds : Array String -> Array Formula
+atomBounds atoms =
+    Array.mapAndFlatten
+        (\a ->
+            let
+                atom =
+                    Lin.variable a
+            in
+            if isProduct a then
+                -- exact, as a refinement's arithmetic is (D809): a product in
+                -- code owes its range as the sum that holds it
+                []
+
+            else if isMeasure a then
+                [ F.ge atom (Lin.fromInt 0), F.le atom (Lin.fromInt Width.intHi) ]
+
+            else if Basics.not (heldToType a) then
+                -- a remainder of exact arithmetic: its lemmas bound it
+                []
+
+            else
+                F.conjuncts (Width.within (Width.ofAtom a) atom)
+        )
+        atoms
+
+
+{-| Whether an atom is within its type's range: every atom but a product,
+and a remainder or quotient of what is not one value of the program. In a
+predicate arithmetic is exact (D809), so `(x * y) // 1` divides a product
+that may be past `Int`; held to `Int`, its quotient bounded its dividend
+through the remainder lemma, and `x * y` was proved to stay within `Int`
+(review-2026-11-21 R7). A remainder of a value the code holds, a sum's atom
+among them, is within its type as the value is; one of anything else is
+bounded by its lemmas from what its dividend is.
+-}
+heldToType : String -> Bool
+heldToType a =
+    if isProduct a then
+        False
+
+    else
+        when remainderParts a is
+            Just parts ->
+                if Lin.isConstant parts.dividend then
+                    True
+
+                else
+                    when Lin.variables parts.dividend is
+                        [ only ] ->
+                            BigInt.isZero parts.dividend.const && Dict.get only parts.dividend.coeffs == Just BigInt.one && heldToType only
+
+                        _ ->
+                            False
+
+            Nothing ->
+                True
+
+
+{-| `(t && y) || (not t && False)` as `t && y`, and the like: what `&&` and `||`
+lowered to (D344), read back.
+-}
+simplify : Formula -> Formula
+simplify f =
+    let
+        conj fs =
+            if Array.any (isTruth False) fs then
+                F.Truth False
+
+            else
+                F.all (Array.keepIf (\g -> Basics.not (isTruth True g)) fs)
+
+        disj fs =
+            if Array.any (isTruth True) fs then
+                F.Truth True
+
+            else
+                F.any (Array.keepIf (\g -> Basics.not (isTruth False g)) fs)
+    in
+    when f is
+        F.And fs ->
+            conj (Array.map simplify fs)
+
+        F.Or fs ->
+            disj (Array.map simplify fs)
+
+        _ ->
+            f
+
+
+-- ATOMS

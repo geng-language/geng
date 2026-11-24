@@ -1,0 +1,188 @@
+module Geng.Refine.Check.Walk.Case exposing
+    ( evalCase
+    )
+
+{-| A `when`: its scrutinee, each alternative's pattern bound against it, and
+what each branch learns of the scrutinee's tag and payloads.
+
+Split from `Check.Walk` (review-2026-11-21 §8.8, `m4-refine-wrap.md` §WR84),
+and layered as `Read`, `Effects`, `Let`, `Call`, `Case`, then `Walk` itself,
+each importing only those before it; `Walk.eval` and `Walk.definition` are
+reached through the `Context` (`Types.evalWith`, `definitionWith`).
+-}
+
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Check.Apply exposing (freshFor)
+import Geng.Refine.Check.Cases exposing (leaveBranch, mergeValue, noteDropped, patternFacts)
+import Geng.Refine.Check.Elements exposing (Asked(..))
+import Geng.Refine.Check.Facts exposing (define, enter, factOf, knowHere, spanText)
+import Geng.Refine.Check.Goals exposing (askFallback, caseOrigin, catchAll, fallbackKind, markTaken)
+import Geng.Refine.Check.Types exposing (Constant(..), Context, Env, Integral(..), Operation(..), State, Tail, Value(..), Walked, evalWith)
+import Geng.Refine.Check.Values exposing (freshIntKey)
+import Geng.Refine.Check.Walk.Read exposing (bindPattern)
+import Geng.Refine.Formula as F
+import Geng.Refine.Goal exposing (About(..), Outcome(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+import UInt32
+
+
+evalCase : Context -> Env -> Maybe Tail -> Expr -> Expr -> Array Core.Alt -> Maybe Expr -> State -> Walked
+evalCase ctx env tail e scrutinee alts fallback state =
+    let
+        scrutinized =
+            evalWith ctx env Nothing scrutinee state
+
+        subject =
+            scrutinized.value
+
+        branch alt acc =
+            let
+                facts =
+                    patternFacts ctx subject alt.pattern acc.prior acc.state
+
+                entered =
+                    enter env facts.state
+
+                bound =
+                    bindPattern ctx.ctorContracts subject alt.pattern entered.env entered.state
+
+                inner =
+                    bound.env
+
+                innerFacts =
+                    { inner | facts = env.facts ++ Array.map (\f -> factOf f (caseOrigin subject e)) facts.here }
+
+                -- the checks report's question (geng-lang
+                -- m4-proof-report.md): can a fallback alternative run?
+                probed =
+                    when fallbackKind scrutinee.type_ (Array.isEmpty acc.branches) alt.pattern is
+                        Just kind ->
+                            askFallback innerFacts alt.body.span kind (markTaken alt.body.span bound.state)
+
+                        Nothing ->
+                            bound.state
+
+                walked =
+                    evalWith ctx innerFacts tail alt.body probed
+
+                exact =
+                    acc.exact && facts.known
+
+                left =
+                    -- from before the pattern is bound, so what binding it
+                    -- learned, a payload's refinement, is kept with the
+                    -- rest when it reaches the value (§WR56)
+                    leaveBranch entered.env.scope exact (F.all facts.here) (Array.length entered.state.known) walked.value walked.state
+            in
+            { prior = facts.after
+            , exact = exact
+            , state = noteDropped exact e left.dropped walked.state
+            , leaving = acc.leaving ++ left.leaving
+            , branches = Array.pushLast { condition = F.all facts.here, known = facts.known, value = walked.value } acc.branches
+            }
+
+        walkedAlts =
+            Array.foldl branch { prior = [], exact = True, state = scrutinized.state, leaving = [], branches = [] } alts
+
+        walkedAll =
+            when fallback is
+                Nothing ->
+                    walkedAlts
+
+                Just body ->
+                    let
+                        entered =
+                            enter env walkedAlts.state
+
+                        inner =
+                            entered.env
+
+                        fallbackFacts =
+                            { inner | facts = env.facts ++ Array.map (\f -> factOf f (caseOrigin subject e)) walkedAlts.prior }
+
+                        probed =
+                            when catchAll scrutinee.type_ (Array.isEmpty walkedAlts.branches) "_" is
+                                Just kind ->
+                                    askFallback fallbackFacts body.span kind (markTaken body.span entered.state)
+
+                                Nothing ->
+                                    entered.state
+
+                        walked =
+                            evalWith ctx fallbackFacts tail body probed
+
+                        left =
+                            leaveBranch inner.scope walkedAlts.exact (F.all walkedAlts.prior) (Array.length entered.state.known) walked.value walked.state
+                    in
+                    { walkedAlts
+                        | state = noteDropped walkedAlts.exact e left.dropped walked.state
+                        , leaving = walkedAlts.leaving ++ left.leaving
+                        , branches = Array.pushLast { condition = F.all walkedAlts.prior, known = True, value = walked.value } walkedAlts.branches
+                    }
+
+        -- What the alternatives learned that holds after the `case`,
+        -- known once every alternative is walked, so that none sees
+        -- another's.
+        settled =
+            { walkedAll | state = Array.foldl (\f acc -> knowHere env f.formula f.origin acc) walkedAll.state walkedAll.leaving }
+
+        asFormula =
+            Array.foldl
+                (\b acc ->
+                    when { acc = acc, value = b.value, known = b.known } is
+                        { acc = Just fs, value = VBool f, known = True } ->
+                            Just (Array.pushLast (F.all [ b.condition, f ]) fs)
+
+                        _ ->
+                            Nothing
+                )
+                (Just [])
+                settled.branches
+
+        -- An `Int`-valued `if` is a value equal to each branch's under that
+        -- branch's condition, so `mid = if ... then lo + width else len`
+        -- is known to be one of the two (§RF27, D850).
+        asInts =
+            Array.foldl
+                (\b acc ->
+                    when { acc = acc, value = b.value, known = b.known } is
+                        { acc = Just ls, value = VInt l, known = True } ->
+                            Just (Array.pushLast { condition = b.condition, value = l } ls)
+
+                        _ ->
+                            Nothing
+                )
+                (Just [])
+                settled.branches
+    in
+    when { formula = asFormula, ints = asInts } is
+        { formula = Just fs, ints = _ } ->
+            { value = VBool (F.any fs), state = settled.state }
+
+        { formula = Nothing, ints = Just ls } ->
+            -- Only an `if`'s two branches: a `when` over many literals, as
+            -- `core`'s tables are, would be a disjunction of hundreds that
+            -- every question reaching it splits on. Not in the probe walk:
+            -- inference asks a question for each candidate at each call, and
+            -- over `core` the merged values made that 25 s from 4.
+            if (Array.length ls /= 2 && Array.isEmpty settled.state.unfolding) || settled.state.probing then
+                freshFor ("the case at " ++ spanText e.span) e.type_ settled.state
+
+            else
+                let
+                    made =
+                        freshIntKey e.type_ ("the case at " ++ spanText e.span) settled.state
+
+                    r =
+                        Lin.variable made.key
+                in
+                { value = VInt r
+                , state =
+                    define made.key
+                        (F.any (Array.map (\b -> F.all [ b.condition, F.eq r b.value ]) ls))
+                        ("from the case on line " ++ String.fromInt (UInt32.toInt e.span.startRow))
+                        made.state
+                }
+
+        _ ->
+            mergeValue ("the case at " ++ spanText e.span) (UInt32.toInt e.span.startRow) Nothing e.type_ settled.branches settled.state

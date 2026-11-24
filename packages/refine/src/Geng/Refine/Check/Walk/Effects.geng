@@ -1,0 +1,746 @@
+module Geng.Refine.Check.Walk.Effects exposing
+    ( callbackLambda
+    , elementTable
+    , evalAll
+    , evalHanded
+    )
+
+{-| What a call of one of `core`'s functions does with elements, by its row of
+`Check.Table`: what the elements of its answer are (`elementTable`), and what
+a callback it is handed is given and gives back (`callbackLambda`,
+`evalHanded`).
+
+Split from `Check.Walk` (review-2026-11-21 §8.8, `m4-refine-wrap.md` §WR84),
+and layered as `Read`, `Effects`, `Let`, `Call`, `Case`, then `Walk` itself,
+each importing only those before it; `Walk.eval` and `Walk.definition` are
+reached through the `Context` (`Types.evalWith`, `definitionWith`).
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Atom exposing (measureKey)
+import Geng.Refine.Check.Arith exposing (remainder, retypeLin, truncatedQuotient)
+import Geng.Refine.Check.Elements exposing (Asked(..), asLambda, handedCallback, handedKeys, handedOf, isCallbackPath, justTag, knowPayload, knowWithin, madeOf, payloadKnown, resultTail)
+import Geng.Refine.Check.Facts exposing (enter, factOf, headOf, knowHere)
+import Geng.Refine.Check.Invariants exposing (elementsFromNamed)
+import Geng.Refine.Check.Predicate exposing (predicate)
+import Geng.Refine.Check.Table as Table
+import Geng.Refine.Check.Types exposing (Constant(..), Context, Env, Integral(..), Operation(..), State, Value(..), evalWith)
+import Geng.Refine.Check.Values exposing (containerKey, elementAtom, elementsAs, keysOf, knowElements, nameTag)
+import Geng.Refine.Check.Walk.Read exposing (bindFresh, knowMembers, readElement, walkMade)
+import Geng.Refine.Formula as F
+import Geng.Refine.Goal exposing (About(..), Outcome(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Width as Width exposing (Width)
+
+
+evalAll : Context -> Env -> Array Expr -> State -> { values : Array Value, state : State }
+evalAll ctx env items state =
+    Array.foldl
+        (\item acc ->
+            let
+                walked =
+                    evalWith ctx env Nothing item acc.state
+            in
+            { values = Array.pushLast walked.value acc.values, state = walked.state }
+        )
+        { values = [], state = state }
+        items
+
+
+-- CALLS
+
+
+{-| A call's arguments walked in order, but a lambda passed for a callback
+`handedOf` names walked last, knowing its binders as elements of what the
+call was given (Dgmk33). -}
+evalHanded : Context -> Env -> Expr -> Array Expr -> State -> { values : Array Value, state : State }
+evalHanded ctx env e args state =
+    let
+        handed =
+            handedOf e args
+
+        lambdaAt =
+            handed
+                |> Maybe.andThen (\h -> Array.get h.callback args |> Maybe.map (\arg -> { i = h.callback, arg = arg }))
+                |> Maybe.andThen (\c -> handedCallback ctx env c.arg |> Maybe.map (\lambda -> { c | arg = lambda }))
+    in
+    when lambdaAt is
+        Nothing ->
+            evalAll ctx env args state
+
+        Just c ->
+            let
+                plain =
+                    Array.indexedMap (\i arg -> { i = i, arg = arg }) args
+                        |> Array.foldl
+                            (\{ i, arg } acc ->
+                                if i == c.i then
+                                    { acc | values = Array.pushLast VOther acc.values }
+
+                                else
+                                    let
+                                        walked =
+                                            evalWith ctx env Nothing arg acc.state
+                                    in
+                                    { values = Array.pushLast walked.value acc.values, state = walked.state }
+                            )
+                            { values = [], state = state }
+            in
+            { values = plain.values
+            , state = callbackLambda ctx env "" Dict.empty [] (handedKeys handed c.i plain.values) c.arg plain.state
+            }
+
+
+{-| What `core`'s array functions do with elements, which no signature can
+say (`m4-refine-wrap.md` §WR30, Dgmk25): the value a call gives out is one of
+the array's elements, and the array a call answers has its elements from the
+values and arrays it was given, or within `range`'s ends. Each function's
+effect is its row in `Table` (§WR78); a function with no row says nothing of
+elements, and its result's elements are known only by its own element
+refinement.
+-}
+elementTable : Context -> Env -> Expr -> Array Expr -> Array Value -> Value -> State -> State
+elementTable ctx env e exprs args result state =
+    let
+        arg i =
+            Array.get i args |> Maybe.withDefault VOther
+
+        row =
+            when e.node is
+                EApp app ->
+                    when (headOf app.fn).fn.node is
+                        EGlobal q ->
+                            Table.find { package = q.home.package, module_ = q.home.module_, name = q.name, arity = Array.length args }
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+
+        calleeName =
+            row |> Maybe.map .name |> Maybe.withDefault ""
+
+        -- the result made of the arguments at `values` and the arrays at
+        -- `from`
+        made values from =
+            when containerKey result is
+                Just key ->
+                    madeOf key ("from what `" ++ calleeName ++ "` is given") (Array.map arg values) (Array.map arg from) state
+
+                _ ->
+                    state
+
+        -- the result's keys made of the arguments at `values` and of the keys
+        -- of the dictionaries at `from` (§WR46), after `st`
+        madeKeys st values from =
+            when containerKey (keysOf result) is
+                Just key ->
+                    madeOf key ("from what `" ++ calleeName ++ "` is given") (Array.map arg values) (Array.map (\i -> keysOf (arg i)) from) st
+
+                _ ->
+                    st
+
+        -- a `Dict` made of its arguments: values from `values` and the
+        -- dictionaries at `from`, keys from `keys` and the same dictionaries'
+        dictOf keys values from =
+            madeKeys (made values from) keys from
+
+        -- an array of the keys of the dictionary at `i`
+        keysAt i =
+            when containerKey result is
+                Just key ->
+                    madeOf key ("from the keys of what `" ++ calleeName ++ "` is given") [] [ keysOf (arg i) ] state
+
+                _ ->
+                    state
+
+        -- the value given out, one of the elements of the array at `i`
+        gives i =
+            when arg i is
+                VContainer key ->
+                    readElement env key result state
+
+                _ ->
+                    state
+
+        -- the result's elements made by the callback at `at` (§WR31): for
+        -- each element of the array at `element`'s `from`, or each index
+        -- between `index`'s ends
+        byCallback at element index =
+            byCallbackAs False at element Nothing index state
+
+        -- with `flatten`, each element is one of the callback's result's
+        byCallbackAs flatten at element dictKey index st =
+            byCallbackHow { flatten = flatten, orElement = False } at element dictKey index st
+
+        -- each element of the array at `from` kept, or the callback at `at`'s
+        -- result for it (§WR51)
+        updated at from =
+            when arg from is
+                VContainer key ->
+                    byCallbackHow { flatten = False, orElement = True } at (Just { binder = 0, from = key }) Nothing Nothing state
+
+                _ ->
+                    state
+
+        -- each element one of the callback at `at`'s result's, for an
+        -- element of the container at `from` (§WR51): `mapAndKeepJust`'s a
+        -- `Just`'s payload, `mapAndFlatten`'s an array's element
+        flattened at from =
+            when arg from is
+                VContainer key ->
+                    byCallbackAs True at (Just { binder = 0, from = key }) Nothing Nothing state
+
+                _ ->
+                    state
+
+        -- the result's elements each one of the container's at `i`
+        -- (§WR47, §WR51), after `st`
+        within i st =
+            when { inner = containerKey result, outer = containerKey (arg i) } is
+                { inner = Just inner, outer = Just outer } ->
+                    knowWithin inner outer st
+
+                _ ->
+                    st
+
+        byCallbackHow how at element dictKey index st =
+            when { result = containerKey result, callback = Array.get at exprs |> Maybe.andThen asLambda } is
+                { result = Just key, callback = Just callback } ->
+                    let
+                        placeholder =
+                            elementAtom st
+                    in
+                    knowElements key
+                        { atom = placeholder.atom
+                        , formula = F.all []
+                        , origin = "from what `" ++ calleeName ++ "`'s callback makes"
+                        , made =
+                            [ { ctx = ctx
+                              , env = env
+                              , callback = callback
+                              , element = element
+                              , key = dictKey
+                              , index = index
+                              , flatten = how.flatten
+                              , orElement = how.orElement
+                              , origin = "from what `" ++ calleeName ++ "`'s callback makes"
+                              }
+                            ]
+                        , oneOf = []
+                        }
+                        placeholder.state
+
+                _ ->
+                    st
+
+        -- a `Maybe` whose `Just` holds one of the elements of the array at
+        -- `i`: its payload is one of them, known where a match finds `Just`
+        -- (`bindCtor`) or where it is given (§WR33)
+        maybeGives i =
+            when { from = arg i, result = result } is
+                { from = VContainer key, result = VCustom c } ->
+                    knowWithin c.key key state
+                        |> (\st ->
+                                when Dict.get key st.elements is
+                                    Just fact ->
+                                        knowElements c.key fact st
+
+                                    Nothing ->
+                                        st
+                           )
+
+                _ ->
+                    state
+
+        -- `findFirst`'s and `findLast`'s `Just`, whose `index` is one of the
+        -- array's at `i` and `value` one of its elements (`bindCtor`)
+        finds i =
+            when { from = arg i, result = result } is
+                { from = VContainer key, result = VCustom c } ->
+                    knowWithin c.key key { state | found = Dict.set c.key key state.found }
+
+                _ ->
+                    state
+
+        -- `withDefault`'s: the default or the payload, of a `Maybe` or a
+        -- `Result`
+        defaulted {} =
+            when { d = arg 0, m = maybeAt 1, r = result, tag = arg 1 } is
+                { d = VInt d, m = Just m, r = VInt r, tag = VCustom given } ->
+                    let
+                        -- the default where there is no payload, and the
+                        -- payload where there is one (§WR56)
+                        isJustTag =
+                            F.eq given.tag (Lin.fromInt justTag)
+
+                        -- its tag named, so the fact is shown as `m is
+                        -- Just` in an error, as a merged one's is
+                        named st =
+                            when Lin.variables given.tag is
+                                [ atom ] ->
+                                    st
+                                        |> nameTag atom justTag given.payload
+                                        |> nameTag
+                                            atom
+                                            (justTag + 1)
+                                            (if given.payload == "Ok" then
+                                                "Err"
+
+                                             else
+                                                "Nothing"
+                                            )
+
+                                _ ->
+                                    st
+                    in
+                    when elementsAs (named m.state) m.key r is
+                        Just known ->
+                            if Array.isEmpty known.made && Array.isEmpty known.oneOf then
+                                knowHere env (F.any [ F.all [ F.not isJustTag, F.eq r d ], F.all [ isJustTag, known.formula ] ]) ("the default or " ++ known.origin) (named m.state)
+
+                            else
+                                -- a payload a callback made (§WR53):
+                                -- the callback walked for a payload
+                                -- of its own, in a scope of its own,
+                                -- since what it learns holds only if
+                                -- there is one; then the default, or
+                                -- that payload and all it learned
+                                let
+                                    placeholder =
+                                        elementAtom (named m.state)
+
+                                    payload =
+                                        Lin.variable placeholder.atom
+
+                                    entered =
+                                        enter env placeholder.state
+
+                                    before =
+                                        Array.length entered.state.known
+
+                                    walked =
+                                        walkMade entered.env payload known entered.state
+
+                                    learned =
+                                        Array.dropFirst before walked.known
+                                            |> Array.keepIf (\k -> k.scope == entered.env.scope)
+                                            |> Array.map .formula
+
+                                    itself =
+                                        elementsAs walked m.key payload |> Maybe.map .formula |> Maybe.withDefault (F.Truth True)
+                                in
+                                knowHere env (F.any [ F.all [ F.not isJustTag, F.eq r d ], F.all ([ isJustTag, F.eq r payload, itself ] ++ learned) ]) ("the default or " ++ known.origin) walked
+
+                        Nothing ->
+                            m.state
+
+                -- a container's: the default, its measure the result's,
+                -- where there is no payload; the payload, what the
+                -- containers it is within say of their elements, where there
+                -- is one (Dnene65)
+                { d = VContainer d, m = Just m, r = VContainer r, tag = VCustom given } ->
+                    let
+                        isJustTag =
+                            F.eq given.tag (Lin.fromInt justTag)
+
+                        lengthOf k =
+                            Dict.get k m.state.measures |> Maybe.map (\measure -> Lin.variable (measureKey measure k))
+
+                        sameAsDefault =
+                            when { a = lengthOf r, b = lengthOf d } is
+                                { a = Just a, b = Just b } ->
+                                    F.eq a b
+
+                                _ ->
+                                    F.Truth True
+
+                        entered =
+                            enter env m.state
+
+                        before =
+                            Array.length entered.state.known
+
+                        read =
+                            knowPayload entered.env m.key (VContainer r) entered.state
+
+                        learned =
+                            Array.dropFirst before read.known
+                                |> Array.keepIf (\k -> k.scope == entered.env.scope)
+                                |> Array.map .formula
+                    in
+                    if Array.isEmpty learned then
+                        m.state
+
+                    else
+                        knowHere env (F.any [ F.all [ F.not isJustTag, sameAsDefault ], F.all (Array.pushFirst isJustTag learned) ]) "the default or the payload's refinement" read
+
+                _ ->
+                    state
+
+        -- the `Maybe` at `i`, its payload's fact under its key when it was
+        -- written in place
+        maybeAt i =
+            when arg i is
+                VCustom c ->
+                    Just { key = c.key, state = payloadKnown c state }
+
+                _ ->
+                    Nothing
+    in
+    when row |> Maybe.andThen .effect is
+        Nothing ->
+            state
+
+        Just (Table.Gives i) ->
+            gives i
+
+        Just (Table.MaybeGives i) ->
+            maybeGives i
+
+        Just (Table.Finds i) ->
+            finds i
+
+        Just (Table.PayloadByCallback p) ->
+            when maybeAt p.from is
+                Just m ->
+                    byCallbackAs p.flatten p.callback (Just { binder = 0, from = m.key }) Nothing Nothing m.state
+
+                Nothing ->
+                    state
+
+        Just (Table.Made m) ->
+            made m.values m.from
+
+        -- `BigInt`'s divisions, `Just` exactly where the divisor is not 0
+        -- and its payload the remainder or quotient code's own `modBy` and
+        -- `//` are (§WR55)
+        Just Table.Divides ->
+            when { d = arg 0, n = arg 1, r = result } is
+                { d = VInt d, n = VInt n, r = VCustom c } ->
+                    let
+                        origin =
+                            "from `BigInt." ++ calleeName ++ "`"
+
+                        payload =
+                            when calleeName is
+                                "modBy" ->
+                                    Just (remainder Width.bigInt IModBy d n)
+
+                                "divBy" ->
+                                    Just (remainder Width.bigInt IDivFloor d n)
+
+                                "remainderBy" ->
+                                    Just (remainder Width.bigInt IRemainderBy d n)
+
+                                "quotBy" ->
+                                    truncatedQuotient n d |> Maybe.map (retypeLin Width.bigInt)
+
+                                _ ->
+                                    Nothing
+
+                        tagged =
+                            knowHere env
+                                (F.any
+                                    [ F.all [ F.eq c.tag (Lin.fromInt justTag), F.NonZero d ]
+                                    , F.all [ F.eq c.tag (Lin.fromInt (justTag + 1)), F.Zero d ]
+                                    ]
+                                )
+                                origin
+                                state
+                    in
+                    when payload is
+                        Just answer ->
+                            madeOf c.key origin [ VInt answer ] [] tagged
+
+                        Nothing ->
+                            tagged
+
+                _ ->
+                    state
+
+        Just Table.Defaulted ->
+            defaulted {}
+
+        Just (Table.ByCallback b) ->
+            when arg b.from is
+                VContainer from ->
+                    byCallback b.callback (Just { binder = 0, from = from }) Nothing
+
+                _ ->
+                    state
+
+        Just (Table.IndexedByCallback b) ->
+            when arg b.from is
+                VContainer from ->
+                    byCallback b.callback
+                        (Just { binder = 1, from = from })
+                        (Dict.get from state.measures |> Maybe.map (\m -> { binder = 0, low = Lin.fromInt 0, high = Lin.variable (measureKey m from) }))
+
+                _ ->
+                    state
+
+        Just (Table.Initialized i) ->
+            when { n = arg i.count, offset = arg i.offset } is
+                { n = VInt n, offset = VInt offset } ->
+                    byCallback i.callback Nothing (Just { binder = 0, low = offset, high = Lin.add offset n })
+
+                _ ->
+                    state
+
+        Just (Table.Ranged g) ->
+            when { from = arg g.from, to = arg g.to, result = result } is
+                { from = VInt from, to = VInt to, result = VContainer key } ->
+                    let
+                        placeholder =
+                            elementAtom state
+
+                        el =
+                            Lin.variable placeholder.atom
+                    in
+                    knowElements key { atom = placeholder.atom, formula = F.all [ F.le from el, F.le el to ], origin = "from `range`'s ends", made = [], oneOf = [] } placeholder.state
+
+                _ ->
+                    state
+
+        Just (Table.Flattened f) ->
+            flattened f.callback f.from
+
+        Just (Table.Updated u) ->
+            updated u.callback u.from
+
+        Just (Table.Kept i) ->
+            within i (made [] [ i ])
+
+        Just (Table.MadeKeyed m) ->
+            madeKeys (made m.values m.from) m.keys m.keysFrom
+
+        Just (Table.KeysMade m) ->
+            madeKeys state m.keys m.keysFrom
+
+        Just (Table.KeysOf i) ->
+            keysAt i
+
+        -- a `Dict`'s values the callback's, for a key and a value of the
+        -- dictionary; its keys the dictionary's (§WR46); `mapAndKeepJust`'s
+        -- each a `Just`'s payload of it (§WR51)
+        Just (Table.DictByCallback d) ->
+            when arg d.from is
+                VContainer from ->
+                    madeKeys (byCallbackAs d.flatten d.callback (Just { binder = 1, from = from }) (containerKey (keysOf (arg d.from)) |> Maybe.map (\k -> { binder = 0, from = k })) Nothing state) [] [ d.from ]
+
+                _ ->
+                    if d.flatten then
+                        madeKeys state [] [ d.from ]
+
+                    else
+                        state
+
+        -- its values the dictionary's, or the payload of what its callback
+        -- answers for a `Maybe` of one of them (§WR56)
+        Just (Table.DictUpdated d) ->
+            when { from = arg d.from, into = containerKey result, callback = Array.get d.callback exprs |> Maybe.andThen asLambda } is
+                { from = VContainer from, into = Just into, callback = Just callback } ->
+                    let
+                        origin =
+                            "from what `update`'s callback answers"
+
+                        placeholder =
+                            elementAtom state
+
+                        answers =
+                            into ++ "#answers"
+
+                        withAnswers =
+                            knowElements answers
+                                { atom = placeholder.atom
+                                , formula = F.all []
+                                , origin = origin
+                                , made =
+                                    [ { ctx = ctx
+                                      , env = env
+                                      , callback = callback
+                                      , element = Just { binder = 0, from = from }
+                                      , key = Nothing
+                                      , index = Nothing
+                                      , flatten = True
+                                      , orElement = False
+                                      , origin = origin
+                                      }
+                                    ]
+                                , oneOf = []
+                                }
+                                placeholder.state
+
+                        other =
+                            elementAtom withAnswers
+                    in
+                    madeKeys (knowElements into { atom = other.atom, formula = F.all [], origin = origin, made = [], oneOf = [ { keys = [ from, answers ], values = [] } ] } other.state) [ d.key ] [ d.from ]
+
+                _ ->
+                    madeKeys state [ d.key ] [ d.from ]
+
+
+{-| A lambda passed for a refined callback: its arguments known to meet the
+callback's argument refinements, read with the call's names, and its tails
+owing the callback's result refinement.
+-}
+callbackLambda : Context -> Env -> String -> Dict String Value -> Array Core.Named -> Array { binder : Int, key : String } -> Expr -> State -> State
+callbackLambda ctx env callee names callbacks handed lambda state =
+    when lambda.node is
+        ELam { binders, body } ->
+            let
+                entered =
+                    enter env state
+
+                fresh =
+                    bindFresh binders entered.env entered.state
+
+                -- a binder the callback is handed a function for, whose own
+                -- arguments the callback's signature refines: a function
+                -- with those refinements, which a call of it in the body
+                -- asks, as `refined` binds a refined function's callback
+                -- (review-2026-11-21 R5)
+                deeperAt j =
+                    callbacks
+                        |> Array.keepIf
+                            (\named ->
+                                when Array.first named.path is
+                                    Just (StepArg i) ->
+                                        i == j && isCallbackPath named.path
+
+                                    _ ->
+                                        False
+                            )
+                        |> Array.map (\named -> { named | path = Array.dropFirst 1 named.path })
+
+                bound =
+                    let
+                        env0 =
+                            fresh.env
+
+                        locals =
+                            Array.indexedMap (\j b -> { j = j, b = b }) binders
+                                |> Array.foldl
+                                    (\{ j, b } acc ->
+                                        let
+                                            deeper =
+                                                deeperAt j
+                                        in
+                                        if Array.isEmpty deeper then
+                                            acc
+
+                                        else
+                                            let
+                                                -- a binder the compiler made, an eta
+                                                -- expansion's, is shown as what it is
+                                                shown =
+                                                    if String.startsWith "$" b.name then
+                                                        "the function " ++ callee ++ " hands its callback"
+
+                                                    else
+                                                        b.name
+                                            in
+                                            Dict.set b.name (VFunction { name = shown, named = deeper, scope = names, key = "", loop = Nothing }) acc
+                                    )
+                                    env0.locals
+                    in
+                    { fresh | env = { env0 | locals = locals } }
+
+                valueOf b =
+                    Dict.get b.name bound.env.locals |> Maybe.withDefault VOther
+
+                cbNames =
+                    Array.foldl
+                        (\named acc ->
+                            when named.path is
+                                [ StepArg j ] ->
+                                    Dict.set named.binder.name (Array.get j binders |> Maybe.map valueOf |> Maybe.withDefault VOther) acc
+
+                                _ ->
+                                    acc
+                        )
+                        names
+                        callbacks
+
+                facts =
+                    Array.foldl
+                        (\named acc ->
+                            when { path = named.path, predicate = named.predicate } is
+                                { path = [ StepArg _ ], predicate = Just p } ->
+                                    when predicate cbNames p is
+                                        Just f ->
+                                            Array.pushLast (factOf f ("from the refinement on `" ++ callee ++ "`'s callback's `" ++ named.binder.name ++ "`")) acc
+
+                                        Nothing ->
+                                            acc
+
+                                _ ->
+                                    acc
+                        )
+                        bound.env.facts
+                        callbacks
+
+                tail =
+                    resultTail (CallbackResult callee) cbNames callbacks Nothing
+
+                inner =
+                    bound.env
+
+                -- what the callback's arguments' element refinements say
+                -- of their elements (§WR30)
+                withElements =
+                    Array.foldl
+                        (\named acc ->
+                            when named.path is
+                                [ StepArg j, StepElement ] ->
+                                    elementsFromNamed ("from the refinement on `" ++ callee ++ "`'s callback's `" ++ named.binder.name ++ "`") cbNames named (Array.get j binders |> Maybe.map valueOf |> Maybe.withDefault VOther) acc
+
+                                [ StepArg j, StepKey ] ->
+                                    elementsFromNamed ("from the refinement on `" ++ callee ++ "`'s callback's `" ++ named.binder.name ++ "`") cbNames named (keysOf (Array.get j binders |> Maybe.map valueOf |> Maybe.withDefault VOther)) acc
+
+                                _ ->
+                                    acc
+                        )
+                        bound.state
+                        callbacks
+
+                -- an argument that is an element of an array, or the payload
+                -- of a `Maybe`, the call was given, read as one (Dgmk33)
+                withHanded =
+                    Array.foldl
+                        (\h acc ->
+                            when Array.get h.binder binders |> Maybe.map valueOf is
+                                Just v ->
+                                    readElement inner h.key v (knowPayload inner h.key v acc)
+
+                                Nothing ->
+                                    acc
+                        )
+                        withElements
+                        handed
+
+                -- an argument the callback's refinement says is one of a
+                -- container's, read as one (§WR47)
+                withMembers =
+                    Array.foldl
+                        (\named acc ->
+                            when { path = named.path, predicate = named.predicate } is
+                                { path = [ StepArg _ ], predicate = Just p } ->
+                                    knowMembers inner cbNames p acc
+
+                                _ ->
+                                    acc
+                        )
+                        withHanded
+                        callbacks
+            in
+            (evalWith ctx { inner | facts = facts } tail body withMembers).state
+
+        _ ->
+            state
+
+
+-- CASES

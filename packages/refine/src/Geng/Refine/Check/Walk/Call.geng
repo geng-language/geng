@@ -1,0 +1,995 @@
+module Geng.Refine.Check.Walk.Call exposing
+    ( leaf
+    )
+
+{-| A call and a name, walked: a variable's or a global's value (`leaf`), and
+a call by what its head is, an operation, a function walked at each call, a
+measure unfolded, a refined function whose requirements are asked and whose
+result is known (`callRefined`), or a function the checker does not follow.
+
+Split from `Check.Walk` (review-2026-11-21 §8.8, `m4-refine-wrap.md` §WR84),
+and layered as `Read`, `Effects`, `Let`, `Call`, `Case`, then `Walk` itself,
+each importing only those before it; `Walk.eval` and `Walk.definition` are
+reached through the `Context` (`Types.evalWith`, `definitionWith`).
+-}
+
+import BigInt
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Atom exposing (measureKey)
+import Geng.Refine.Bits as Bits
+import Geng.Refine.Check.Apply exposing (applyOperation, fieldOf, freshFor)
+import Geng.Refine.Check.Arith exposing (wideLiteral)
+import Geng.Refine.Check.Calls exposing (bigIntByValue, callableOf, constructorCall, foldAsLoop, helperOf, inlineOf, knowAnswer, measureCalled, owePower, piped, pureCall, recordEquality, renameShown, substitute, withTagRange)
+import Geng.Refine.Check.Elements exposing (Asked(..), askedAt, etaExpand, handedCallback, handedKeys, handedOf, hasPredicate, isCallbackPath, isResult, madeOf, maybeToArray, slotPath, slotThrough)
+import Geng.Refine.Check.Facts exposing (define, enter, headOf, isCore, isJust, know, notChecked, qualKey, spanText, stripTypes)
+import Geng.Refine.Check.Goals exposing (decide, decideQuietly, defaultValueSpan, markTaken, meantReason, require)
+import Geng.Refine.Check.Invariants exposing (aliasKey, elementsFromNamed)
+import Geng.Refine.Check.Ops exposing (operation)
+import Geng.Refine.Check.Results exposing (requires)
+import Geng.Refine.Check.Show exposing (callArgShown, displayOf)
+import Geng.Refine.Check.Table as Table
+import Geng.Refine.Check.Types exposing (Callable, Constant(..), Context, Env, Integral(..), MeasureDef, Operation(..), State, Value(..), Walked, evalWith)
+import Geng.Refine.Check.Values exposing (freshIntKey, freshKey, keysOf, payloadOfCtor)
+import Geng.Refine.Check.Walk.Effects exposing (callbackLambda, elementTable, evalAll, evalHanded)
+import Geng.Refine.Check.Walk.Let exposing (callInline)
+import Geng.Refine.Check.Walk.Read exposing (askInvariant, bindFresh, escape, genericLiteral, isFunctionType, knowResult, owesElements, readElement, unnamedType, updateAlias, usedAsValue)
+import Geng.Refine.Formula as F
+import Geng.Refine.Goal exposing (About(..), Outcome(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+import UInt32
+
+
+{-| An expression that is not a `let`, a `case` or a join: its value, with the
+goals inside it raised.
+-}
+leaf : Context -> Env -> Expr -> State -> Walked
+leaf ctx env e state =
+    when e.node is
+        EVar name ->
+            when Dict.get name env.locals is
+                Just (VFunction callable) ->
+                    if isFunctionType e.type_ then
+                        { value = VOther, state = usedAsValue env e.span callable (escape callable.key state) }
+
+                    else
+                        -- a `let`'s constant with a refined type, a call with
+                        -- no arguments as a top-level one is (TO15), so what
+                        -- its signature promises, its elements' among it, is
+                        -- known where it is read (Dgmk33)
+                        callRefined ctx env e callable [] (escape callable.key state)
+
+                Just (VInline _) ->
+                    -- never met: one is bound only where every use is a call
+                    { value = VOther, state = state }
+
+                Just v ->
+                    { value = v, state = state }
+
+                Nothing ->
+                    let
+                        made =
+                            freshFor name e.type_ state
+                    in
+                    -- a fold's element, one of what it folds (`foldLoop`,
+                    -- §WR30)
+                    when Dict.get Table.theFoldedValue env.locals is
+                        Just folded ->
+                            if name == Table.anElement || name == Table.aValue then
+                                -- an `Array` or `Set` fold's element, or a
+                                -- `Dict` fold's value (§WR46)
+                                when folded is
+                                    VContainer key ->
+                                        { made | state = readElement env key made.value made.state }
+
+                                    _ ->
+                                        made
+
+                            else if name == Table.aKey then
+                                when keysOf folded is
+                                    VContainer key ->
+                                        { made | state = readElement env key made.value made.state }
+
+                                    _ ->
+                                        made
+
+                            else
+                                made
+
+                        Nothing ->
+                            made
+
+        EGlobal q ->
+            globalValue ctx env e q state
+
+        ELit (Core.LInt n) ->
+            { value = VInt (Lin.fromInt n), state = state }
+
+        ELit (Core.LInt64 n) ->
+            -- a 64-bit or `UInt32` literal, its exact value (§WR15)
+            { value = VInt (Lin.constant (BigInt.fromInt64 n)), state = state }
+
+        ELit (Core.LUInt32 n) ->
+            when wideLiteral (Core.LUInt32 n) is
+                Just value ->
+                    { value = VInt (Lin.constant value), state = state }
+
+                Nothing ->
+                    freshFor ("the literal at " ++ spanText e.span) e.type_ state
+
+        ELit (Core.LUInt64 n) ->
+            when wideLiteral (Core.LUInt64 n) is
+                Just value ->
+                    { value = VInt (Lin.constant value), state = state }
+
+                Nothing ->
+                    freshFor ("the literal at " ++ spanText e.span) e.type_ state
+
+        ELit (Core.LBigInt digits) ->
+            -- a `BigInt` literal of any size, exactly (§WR36)
+            when wideLiteral (Core.LBigInt digits) is
+                Just value ->
+                    { value = VInt (Lin.constant value), state = state }
+
+                Nothing ->
+                    freshFor ("the literal at " ++ spanText e.span) e.type_ state
+
+        ELit (Core.LString text) ->
+            -- a string literal's count is known, so `split " " s` knows its
+            -- separator is not empty (`m4-refine-t1.md` TO28)
+            let
+                made =
+                    freshFor ("the string at " ++ spanText e.span) e.type_ state
+            in
+            when made.value is
+                VContainer key ->
+                    { made
+                        | state =
+                            know
+                                (F.eq (Lin.variable (measureKey "String.count" key)) (Lin.fromInt (String.count text)))
+                                "a string's own count"
+                                made.state
+                    }
+
+                _ ->
+                    made
+
+        ELit _ ->
+            { value = VOther, state = state }
+
+        ELam { binders, body } ->
+            let
+                entered =
+                    enter env state
+
+                bound =
+                    bindFresh binders entered.env entered.state
+            in
+            { value = VOther, state = (evalWith ctx bound.env Nothing body bound.state).state }
+
+        EApp { fn, args } ->
+            call ctx env e fn args state
+
+        ECtor { name, tag, args } ->
+            if name.home.module_ == "Basics" && Array.isEmpty args && (name.name == "True" || name.name == "False") then
+                { value = VBool (F.Truth (name.name == "True")), state = state }
+
+            else
+                let
+                    walked =
+                        evalAll ctx env args state
+
+                    made =
+                        freshKey ("the constructor at " ++ spanText e.span) walked.state
+
+                    known =
+                        Array.indexedMap (\i v -> { at = name.name ++ "." ++ String.fromInt i, value = v }) walked.values
+                            |> Array.foldl (\pair acc -> Dict.set pair.at pair.value acc) Dict.empty
+
+                    -- A constructor passed as a value is a lambda Core wrote,
+                    -- whose argument it names `$0`: that argument is shown
+                    -- by the contract's name for it, which the error names
+                    -- (`m4-refine-t1.md` TO13.3).
+                    shown =
+                        when { arg = Array.first args |> Maybe.map (\a -> (stripTypes a).node), contract = Dict.get (qualKey name) ctx.ctorContracts |> Maybe.andThen .refinement } is
+                            { arg = Just (EVar n), contract = Just named } ->
+                                if String.startsWith "$" n then
+                                    renameShown n named.binder.name made.state
+
+                                else
+                                    made.state
+
+                            _ ->
+                                made.state
+
+                    asValue =
+                        when Array.first args |> Maybe.map (\a -> (stripTypes a).node) is
+                            Just (EVar n) ->
+                                String.startsWith "$" n
+
+                            _ ->
+                                False
+
+                    noted =
+                        if asValue then
+                            { env | notes = Array.pushLast ("`" ++ name.name ++ "` is used here as a function, so nothing is known of the argument it will be given. Write a lambda that tests the argument and applies `" ++ name.name ++ "` to it.") env.notes }
+
+                        else
+                            env
+
+                    -- The constructor's contract asked of its argument
+                    -- (`m4-refine-t1.md` TO13), as a call's argument
+                    -- refinement is.
+                    asked =
+                        when { contract = Dict.get (qualKey name) ctx.ctorContracts, arg = Array.first walked.values } is
+                            { contract = Just contract, arg = Just v } ->
+                                let
+                                    whole =
+                                        when contract.refinement |> Maybe.andThen (\named -> named.predicate |> Maybe.map (\p -> { named = named, p = p })) is
+                                            Just { named, p } ->
+                                                require noted e.span (Argument { callee = name.name, name = named.binder.name }) named.source (Dict.singleton named.binder.name v) p shown
+
+                                            Nothing ->
+                                                shown
+                                in
+                                -- each element its record's fields name, owed
+                                -- of the field's container (§WR62)
+                                Array.foldl
+                                    (\named acc -> owesElements noted e.span (Argument { callee = name.name, name = named.binder.name }) Dict.empty named (slotThrough (Just contract.argType) named v) acc)
+                                    whole
+                                    contract.elements
+
+                            _ ->
+                                shown
+                in
+                { value = VCustom { key = made.key, tag = Lin.fromInt (UInt32.toInt tag), ctor = Just name.name, known = known, payload = payloadOfCtor name }, state = asked }
+
+        ERecord { fields } ->
+            let
+                walked =
+                    evalAll ctx env (Array.map .value fields) state
+
+                made =
+                    freshKey ("the record at " ++ spanText e.span) walked.state
+
+                known =
+                    Array.map2 (\f v -> { field = f.field, value = v }) fields walked.values
+                        |> Array.foldl (\pair acc -> Dict.set pair.field pair.value acc) Dict.empty
+
+                built =
+                    VRecord { key = made.key, from = made.key, known = known }
+            in
+            { value = built
+            , state =
+                -- a literal whose type is the alias is where a record becomes
+                -- the alias's, and is asked there (`m4-refine-t1.md` Dnene68)
+                when aliasKey e.type_ is
+                    Just key ->
+                        when genericLiteral env e key made.state is
+                            Just refused ->
+                                refused
+
+                            Nothing ->
+                                askInvariant env e.span key built made.state
+
+                    Nothing ->
+                        made.state
+            }
+
+        EUpdate { base, fields } ->
+            let
+                walked =
+                    evalAll ctx env (Array.pushFirst base (Array.map .value fields)) state
+
+                written =
+                    Array.map2 (\f v -> { field = f.field, value = v }) fields (Array.dropFirst 1 walked.values)
+
+                record =
+                    when Array.first walked.values is
+                        Just (VRecord r) ->
+                            { value = r, state = walked.state }
+
+                        _ ->
+                            let
+                                made =
+                                    freshKey ("the record at " ++ spanText base.span) walked.state
+                            in
+                            { value = { key = made.key, from = made.key, known = Dict.empty }, state = made.state }
+
+                r0 =
+                    record.value
+
+                -- An update is another value than its base: a key of its
+                -- own, and the fields it does not write read from where
+                -- the base's are (`Record`'s `from`, R11). It is shown as
+                -- it is written, `{ b | off = 5 }`, so that what is known of
+                -- it is not read as of its base.
+                shownAs =
+                    "{ "
+                        ++ displayOf record.state r0.key
+                        ++ " | "
+                        ++ String.join ", " (Array.map (\w -> w.field ++ " = " ++ callArgShown record.state w.value) written)
+                        ++ " }"
+
+                own =
+                    freshKey shownAs record.state
+
+                updated =
+                    VRecord { key = own.key, from = r0.from, known = Array.foldl (\pair acc -> Dict.set pair.field pair.value acc) r0.known written }
+            in
+            { value = updated
+            , state =
+                -- an update is of its base's alias, asked where it is
+                -- written; a record of no alias's is a record (TO30.1 rules
+                -- 2 and 4)
+                when updateAlias e base r0 own.state is
+                    Just key ->
+                        askInvariant env e.span key updated own.state
+
+                    Nothing ->
+                        own.state
+            }
+
+        EAccess { base, field } ->
+            let
+                walked =
+                    evalWith ctx env Nothing base state
+            in
+            when walked.value is
+                VRecord r ->
+                    fieldOf r field e.type_ walked.state
+
+                _ ->
+                    freshFor ("the field at " ++ spanText e.span) e.type_ walked.state
+
+        EArray { items } ->
+            let
+                walked =
+                    evalAll ctx env items state
+
+                made =
+                    freshFor ("the array at " ++ spanText e.span) e.type_ walked.state
+            in
+            when made.value is
+                VContainer key ->
+                    { made
+                        | state =
+                            know
+                                (F.eq (Lin.variable (measureKey "Array.length" key)) (Lin.fromInt (Array.length items)))
+                                "an array's own length"
+                                made.state
+                                |> madeOf key "an array's own elements" walked.values []
+                    }
+
+                _ ->
+                    made
+
+        EPrim { args } ->
+            let
+                walked =
+                    evalAll ctx env args state
+            in
+            freshFor ("the primitive at " ++ spanText e.span) e.type_ walked.state
+
+        EJump { args } ->
+            { value = VOther, state = evalAll ctx env args state |> .state }
+
+        ETyApp { fn } ->
+            evalWith ctx env Nothing fn state
+
+        EWitApp { fn } ->
+            evalWith ctx env Nothing fn state
+
+        _ ->
+            -- The forms `eval` takes itself never reach here.
+            { value = VOther, state = state }
+
+
+globalValue : Context -> Env -> Expr -> Core.QualName -> State -> Walked
+globalValue ctx env e q state =
+    globalValueOf ctx env e q state
+
+
+globalValueOf : Context -> Env -> Expr -> Core.QualName -> State -> Walked
+globalValueOf ctx env e q state =
+    let
+        escaped =
+            when Dict.get (qualKey q) ctx.tops is
+                Just top ->
+                    escape top.key state
+
+                Nothing ->
+                    state
+    in
+    when Dict.get (qualKey q) ctx.globals is
+        Just sig ->
+            if isFunctionType e.type_ then
+                { value = VOther
+                , state = usedAsValue env e.span { name = q.name, named = sig.named, scope = Dict.empty, key = "", loop = Nothing } escaped
+                }
+
+            else
+                -- A constant with a refined type, `noKeys : Keys`: a call with
+                -- no arguments, so what its signature promises of its value is
+                -- known where it is used (`m4-refine-t1.md` TO15).
+                when callableOf ctx env e is
+                    Just callable ->
+                        callRefined ctx env e callable [] escaped
+
+                    Nothing ->
+                        { value = VOther, state = escaped }
+
+        Nothing ->
+            when { constant = Dict.get (qualKey q) ctx.constants, seen = Dict.get (qualKey q) escaped.globalValues } is
+                { constant = Just (ConstInt n) } ->
+                    { value = VInt (Lin.fromInt n), state = escaped }
+
+                { seen = Just v } ->
+                    { value = v, state = escaped }
+
+                { constant = constant } ->
+                    let
+                        made =
+                            freshFor q.name e.type_ escaped
+
+                        st =
+                            made.state
+
+                        withLength =
+                            when { constant = constant, value = made.value } is
+                                { constant = Just (ConstSized { measure, size }), value = VContainer key } ->
+                                    know (F.eq (Lin.variable (measureKey measure key)) (Lin.fromInt size)) ("from the definition of `" ++ q.name ++ "`") st
+
+                                _ ->
+                                    st
+
+                        -- `core`'s empty containers: none of their measure,
+                        -- and made of nothing, so that anything holds of an
+                        -- element (Dnene65)
+                        withEmpty =
+                            when { empty = q.home.package == "core" && q.name == "empty" && Array.member q.home.module_ [ "Dict", "Set", "Array" ], value = made.value } is
+                                { empty = True, value = VContainer key } ->
+                                    let
+                                        counted =
+                                            when Dict.get key withLength.measures is
+                                                Just m ->
+                                                    know (F.eq (Lin.variable (measureKey m key)) (Lin.fromInt 0)) ("from the definition of `" ++ q.name ++ "`") withLength
+
+                                                Nothing ->
+                                                    withLength
+                                    in
+                                    { counted | madeContainers = Dict.set key { values = [], from = [] } counted.madeContainers }
+
+                                _ ->
+                                    withLength
+                    in
+                    { value = made.value, state = { withEmpty | globalValues = Dict.set (qualKey q) made.value withEmpty.globalValues } }
+
+
+call : Context -> Env -> Expr -> Expr -> Array Expr -> State -> Walked
+call ctx env e fn args state =
+    let
+        head =
+            headOf fn
+    in
+    when piped head.fn args e is
+        Just direct ->
+            leaf ctx env direct state
+
+        Nothing ->
+            when constructorCall head.fn args e is
+                Just built ->
+                    leaf ctx env built state
+
+                Nothing ->
+                    when foldAsLoop head args e is
+                        Just loop ->
+                            evalWith ctx env Nothing loop state
+
+                        Nothing ->
+                            callHead ctx env e head args state
+
+
+callHead : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
+callHead ctx env e head args state =
+    when { node = head.fn.node, alias = aliasKey e.type_ } is
+        { node = EGlobal q, alias = Just key } ->
+            if Dict.member (qualKey q) ctx.rowResults then
+                -- a function generic in a record's row answering a refined
+                -- alias's value: it may have updated a field the invariant
+                -- reads, so what it answers is asked, not assumed
+                -- (`m4-refine-t1.md` Dnene68 rule 3)
+                let
+                    walked =
+                        callNamed ctx env { e | type_ = unnamedType e.type_ } head args state
+                in
+                { walked | state = askInvariant env e.span key walked.value walked.state }
+
+            else
+                callNamed ctx env e head args state
+
+        _ ->
+            callNamed ctx env e head args state
+
+
+callNamed : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
+callNamed ctx env e head args state =
+    callDirect ctx env e head args (probeDefault ctx env e head args state)
+
+
+callDirect : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
+callDirect ctx env e head args state =
+    when measureCalled ctx head args state is
+        Just measure ->
+            unfold ctx env e measure state
+
+        Nothing ->
+            callOperation ctx env e head args state
+
+
+{-| A measure's call unfolded (`m4-refine-t1.md` TO14): its body walked with
+its parameter bound to the argument's value, so a `when` over the argument's
+constructors is a condition per constructor, and its value is what the arm
+under the constructor the argument is answers. Nothing in the body is a goal:
+its arithmetic is the measure's, and a measure is checked where it is
+declared. -}
+unfold : Context -> Env -> Expr -> { key : String, def : MeasureDef, arg : Expr } -> State -> Walked
+unfold ctx env e measure state =
+    let
+        walkedArg =
+            evalWith ctx env Nothing measure.arg state
+
+        before =
+            walkedArg.state
+
+        walked =
+            evalWith ctx { env | locals = Dict.set measure.def.param walkedArg.value env.locals } Nothing measure.def.body { before | unfolding = Array.pushLast measure.key before.unfolding }
+
+        after =
+            walked.state
+    in
+    { value = walked.value, state = { after | unfolding = state.unfolding } }
+
+
+callOperation : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
+callOperation ctx env e head args state =
+    when recordEquality env head args is
+        Just { inline, same } ->
+            let
+                walked =
+                    callInline ctx env inline args state
+            in
+            if same then
+                walked
+
+            else
+                when walked.value is
+                    VBool f ->
+                        { walked | value = VBool (F.not f) }
+
+                    _ ->
+                        walked
+
+        Nothing ->
+            callOperationOrCall ctx env e head args state
+
+
+callOperationOrCall : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
+callOperationOrCall ctx env e head args state =
+    when operation ctx.prims head args |> Maybe.map (withTagRange ctx args) is
+        Just (OBits { name, width }) ->
+            -- by a constant, what `Bits.read` makes of it; otherwise a call
+            -- like any other, one atom for equal operands (§WR7, §WR12)
+            let
+                walked =
+                    evalAll ctx env args state
+
+                ints =
+                    Array.mapAndKeepJust
+                        (\v ->
+                            when v is
+                                VInt l ->
+                                    Just l
+
+                                _ ->
+                                    Nothing
+                        )
+                        walked.values
+            in
+            when (if Array.length ints == Array.length args then
+                    Bits.read width name ints
+
+                  else
+                    Nothing
+                 ) is
+                Just l ->
+                    if Array.length (Lin.variables l) <= 1 then
+                        { value = VInt l, state = walked.state }
+
+                    else
+                        -- More than one atom is bound to a fresh one, defined
+                        -- as it: the next operation's atoms name it, and not
+                        -- the whole of it, whose names already hold this
+                        -- one's operands. Chained, the names grew by the
+                        -- runs of each mask: a bit reversal's third step
+                        -- took 7 s and 1.4 GB and its fourth ran out of
+                        -- memory (review-2026-11-21 RP1).
+                        let
+                            made =
+                                freshIntKey e.type_ ("the bits at " ++ spanText e.span) walked.state
+
+                            r =
+                                Lin.variable made.key
+                        in
+                        { value = VInt r
+                        , state =
+                            define made.key
+                                (F.eq r l)
+                                ("from the bits on line " ++ String.fromInt (UInt32.toInt e.span.startRow))
+                                made.state
+                        }
+
+                Nothing ->
+                    when { byValue = bigIntByValue e width name ints walked.state, call = pureCall head walked.values e.type_ walked.state } is
+                        { byValue = Just read } ->
+                            read
+
+                        { call = Just same } ->
+                            same
+
+                        _ ->
+                            freshFor ("the call at " ++ spanText e.span) e.type_ walked.state
+
+        Just op ->
+            let
+                walked =
+                    evalAll ctx env args state
+            in
+            applyOperation env e op args walked.values walked.state
+
+        Nothing ->
+            when inlineOf env head args is
+                Just inl ->
+                    callInline ctx env inl args state
+
+                Nothing ->
+                    callCallable ctx env e head args state
+
+
+callCallable : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
+callCallable ctx env e head args state =
+    when callableOf ctx env head.fn is
+        Just callable ->
+            callRefined ctx env e callable args state
+
+        Nothing ->
+            when helperOf ctx head args is
+                Just inl ->
+                    callInline ctx env inl args state
+
+                Nothing ->
+                    callUnknown ctx env e head args state
+
+
+callUnknown : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
+callUnknown ctx env e head args state =
+    let
+        walkedFn =
+            when head.fn.node is
+                EGlobal _ ->
+                    state
+
+                _ ->
+                    (evalWith ctx env Nothing head.fn state).state
+
+        walked =
+            evalHanded ctx env e args walkedFn
+
+        made =
+            when pureCall head walked.values e.type_ walked.state is
+                Just same ->
+                    { same | state = owePower env e head walked.values same.state }
+
+                Nothing ->
+                    freshFor ("the call at " ++ spanText e.span) e.type_ walked.state
+    in
+    { made | state = elementTable ctx env e args walked.values made.value made.state }
+
+
+{-| A call of a function with names: its plain arguments walked first, then
+each lambda passed for a refined callback, knowing the callback's argument
+refinements and owing its result's; each argument refinement a goal; and the
+call's value a fresh one, its result refinement known about it.
+-}
+callRefined : Context -> Env -> Expr -> Callable -> Array Expr -> State -> Walked
+callRefined ctx env e callable args state =
+    let
+        callbackAt i =
+            Array.keepIf
+                (\named ->
+                    when Array.first named.path is
+                        Just (StepArg j) ->
+                            j == i && isCallbackPath named.path
+
+                        _ ->
+                            False
+                )
+                callable.named
+                |> Array.map (\named -> { named | path = Array.dropFirst 1 named.path })
+
+        refinedCallback i =
+            Array.any (\named -> hasPredicate named) (callbackAt i)
+
+        isLambda arg =
+            when (stripTypes arg).node is
+                ELam _ ->
+                    True
+
+                _ ->
+                    False
+
+        -- D853: a function passed for a refined callback is read as the
+        -- lambda that calls it, so its own refinements are asked of the
+        -- callback's facts as a lambda's body is.
+        callbackArg i arg =
+            if not (refinedCallback i) then
+                if Array.any (\h -> h.callback == i) (maybeToArray handed) then
+                    handedCallback ctx env arg
+
+                else
+                    Nothing
+
+            else if isLambda arg then
+                Just (stripTypes arg)
+
+            else
+                etaExpand (callbackAt i) arg
+
+        -- a callback of `core`'s handed the elements of an array or a
+        -- `Maybe` it is given, walked knowing them (Dgmk33)
+        handed =
+            handedOf e args
+
+        plain =
+            Array.indexedMap (\i arg -> { i = i, arg = arg }) args
+                |> Array.foldl
+                    (\{ i, arg } acc ->
+                        if isJust (callbackArg i arg) then
+                            { acc | values = Array.pushLast VOther acc.values }
+
+                        else
+                            let
+                                walked =
+                                    evalWith ctx env Nothing arg acc.state
+
+                                afterCallback =
+                                    if refinedCallback i then
+                                        notChecked env arg.span (Callback callable.name) "" "a refined callback is checked only when a lambda is passed for it" walked.state
+
+                                    else
+                                        walked.state
+                            in
+                            { values = Array.pushLast walked.value acc.values, state = afterCallback }
+                    )
+                    { values = [], state = state }
+
+        names =
+            Array.foldl
+                (\named acc ->
+                    when named.path is
+                        [ StepArg i ] ->
+                            Dict.set named.binder.name (Array.get i plain.values |> Maybe.withDefault VOther) acc
+
+                        _ ->
+                            acc
+                )
+                callable.scope
+                callable.named
+
+        withCallbacks =
+            Array.indexedMap (\i arg -> { i = i, arg = arg }) args
+                |> Array.foldl
+                    (\{ i, arg } acc ->
+                        when callbackArg i arg is
+                            Just lambda ->
+                                callbackLambda ctx env callable.name names (callbackAt i) (handedKeys handed i plain.values) lambda acc
+
+                            Nothing ->
+                                acc
+                    )
+                    plain.state
+
+        needed =
+            Array.foldl
+                (\named acc ->
+                    when Array.first named.path is
+                        Just (StepArg i) ->
+                            max acc (i + 1)
+
+                        _ ->
+                            acc
+                )
+                0
+                callable.named
+
+        goals =
+            if Array.length args < needed && Array.any (\named -> hasPredicate named && requires named.path) callable.named then
+                notChecked env e.span (Refinements callable.name) "" ("the call gives " ++ String.fromInt (Array.length args) ++ " of its " ++ String.fromInt needed ++ " arguments") withCallbacks
+
+            else
+                Array.foldl
+                    (\named acc ->
+                        when askedAt named.path is
+                            AskedArgument ->
+                                when named.predicate is
+                                    Just p ->
+                                        require env e.span (Argument { callee = callable.name, name = named.binder.name }) named.source names p acc
+
+                                    Nothing ->
+                                        acc
+
+                            -- an argument's elements, or a `Dict`'s keys, each
+                            -- asked to meet the refinement on them
+                            AskedElements i ->
+                                owesElements env e.span (Argument { callee = callable.name, name = named.binder.name }) names named (slotThrough (Array.get i args |> Maybe.map .type_) named (Array.get i plain.values |> Maybe.withDefault VOther)) acc
+
+                            AskedByCallback ->
+                                acc
+
+                            Unasked ->
+                                if hasPredicate named && requires named.path then
+                                    notChecked env e.span (Argument { callee = callable.name, name = named.binder.name }) named.source "the checker does not ask a requirement at this place in the signature" acc
+
+                                else
+                                    acc
+                    )
+                    withCallbacks
+                    callable.named
+
+        recordedOrOwed =
+            if callable.key == "" then
+                goals
+
+            else if goals.probing then
+                { goals
+                    | recorded =
+                        Array.pushLast
+                            { key = callable.key
+                            , facts = Array.map .formula env.facts
+                            , scope = env.scope
+                            , args = plain.values
+                            , recursive = Dict.member callable.key env.inLoops
+                            }
+                            goals.recorded
+                }
+
+            else
+                when callable.loop is
+                    Just l ->
+                        Array.foldl
+                            (\c acc ->
+                                when substitute l.params plain.values c.formula is
+                                    Just f ->
+                                        decideQuietly env e.span (Invariant callable.name) c.text f acc
+
+                                    Nothing ->
+                                        notChecked env e.span (Invariant callable.name) c.text "an argument is not one the invariant can be about" acc
+                            )
+                            goals
+                            l.invariant
+
+                    Nothing ->
+                        goals
+
+        -- a global's call with no inferred loop is one value for its
+        -- arguments (§WR7), its result refinement known of that value
+        made =
+            when { node = e.node, loop = callable.loop } is
+                { node = EApp app, loop = Nothing } ->
+                    when pureCall (headOf app.fn) plain.values e.type_ recordedOrOwed is
+                        Just same ->
+                            same
+
+                        Nothing ->
+                            freshFor (callable.name ++ "'s result at " ++ spanText e.span) e.type_ recordedOrOwed
+
+                _ ->
+                    freshFor (callable.name ++ "'s result at " ++ spanText e.span) e.type_ recordedOrOwed
+
+        answered =
+            when { loop = callable.loop, probing = made.state.probing } is
+                { loop = Just l, probing = False } ->
+                    knowAnswer env callable.name l made.value made.state
+
+                _ ->
+                    made.state
+
+        known =
+            knowResult env callable.name callable.named names made.value answered
+
+        -- what the result's elements are (§WR30): its own element
+        -- refinement, and `core`'s table
+        withElements =
+            Array.foldl
+                (\named acc ->
+                    when slotPath named.path is
+                        [ StepResult, lastStep ] ->
+                            let
+                                resultName =
+                                    Array.findFirst (\n -> isResult n.path) callable.named
+                                        |> Maybe.map (\found -> Dict.set found.value.binder.name made.value names)
+                                        |> Maybe.withDefault names
+                            in
+                            if lastStep == StepElement || lastStep == StepKey then
+                                elementsFromNamed ("from the result refinement of `" ++ callable.name ++ "`") resultName named (slotThrough (Just e.type_) named made.value) acc
+
+                            else
+                                acc
+
+                        _ ->
+                            acc
+                )
+                known
+                callable.named
+    in
+    { made | state = elementTable ctx env e args plain.values made.value withElements }
+
+
+{-| The checks report's question at `Maybe.withDefault d m`,
+`Maybe.withDefaultLazy` and `Result.withDefault`: is `m` always `Just` (or
+`Ok`), so that the default is never used? `m` is walked once for the
+question and that walk's own goals are dropped, so the call's own walk
+raises them once. -}
+probeDefault : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> State
+probeDefault ctx env e head args state0 =
+    when { fn = head.fn.node, arg = Array.get 1 args } is
+        { fn = EGlobal q, arg = Just m } ->
+            if Array.length args == 2 && (isCore "Maybe" "withDefault" q || isCore "Result" "withDefault" q || isCore "Maybe" "withDefaultLazy" q) then
+                let
+                    -- where the default's value is: the argument, or for
+                    -- `withDefaultLazy` the body of the function it is
+                    valueSpan =
+                        Array.get 0 args |> Maybe.map defaultValueSpan
+
+                    -- its `meant`, if it has one, is where it belongs (TO23),
+                    -- whether or not the report asks
+                    state =
+                        when valueSpan is
+                            Just s ->
+                                markTaken s state0
+
+                            Nothing ->
+                                state0
+                in
+                if Basics.not state.fallbacks then
+                    state
+
+                else
+                    let
+                        reason =
+                            when valueSpan is
+                                Just s ->
+                                    meantReason s state
+
+                                Nothing ->
+                                    ""
+
+                        walked =
+                            evalWith ctx env Nothing m state
+                    in
+                    when walked.value is
+                        VCustom c ->
+                            let
+                                asked =
+                                    decide env e.span (Fallback { kind = "the default of " ++ q.home.module_ ++ "." ++ q.name, text = "on line " ++ String.fromInt (UInt32.toInt e.span.startRow), meantReason = reason, meantWords = Dict.get reason state.reasonWords |> Maybe.withDefault "" }) "" (F.eq c.tag (Lin.fromInt 0)) walked.state
+                            in
+                            { state | goals = state.goals ++ Array.dropFirst (Array.length walked.state.goals) asked.goals, queries = state.queries ++ Array.dropFirst (Array.length walked.state.queries) asked.queries }
+
+                        _ ->
+                            state
+
+            else
+                state0
+
+        _ ->
+            state0

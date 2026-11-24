@@ -37,6 +37,9 @@ module Geng.Refine.Check.Types exposing
     , Unfolding
     , Value(..)
     , Walked
+    , Walker(..)
+    , definitionWith
+    , evalWith
     )
 
 {-| The refinement checker's types: a goal and its outcome, what the walk
@@ -194,7 +197,37 @@ type alias Context =
     -- every top-level function whose result is a record with a row variable
     -- (`m4-refine-t1.md` Dnene68 rule 3)
     , rowResults : Dict String {}
+    -- the walk's own `eval` and `definition`, for the modules split from it
+    , walker : Walker
     }
+
+
+{-| `Check.Walk`'s `eval` and `definition`, which the modules split from it
+(`Check.Walk.Read`, `Effects`, `Let`, `Call`, `Case`; review-2026-11-21
+§8.8, `m4-refine-wrap.md` §WR84) call through the `Context` rather than
+import, since `Walk` imports them. A custom type, since a record alias
+cannot hold a function of itself. -}
+type Walker
+    = Walker
+        { eval : Context -> Env -> Maybe Tail -> Core.Expr -> State -> Walked
+        , definition : Context -> Env -> Core.Bind -> State -> State
+        }
+
+
+{-| `Check.Walk.eval`, through the `Context`. -}
+evalWith : Context -> Env -> Maybe Tail -> Core.Expr -> State -> Walked
+evalWith ctx =
+    when ctx.walker is
+        Walker w ->
+            w.eval ctx
+
+
+{-| `Check.Walk.definition`, through the `Context`. -}
+definitionWith : Context -> Env -> Core.Bind -> State -> State
+definitionWith ctx =
+    when ctx.walker is
+        Walker w ->
+            w.definition ctx
 
 
 {-| A `@measure`: its parameter's name and its body, which a call of it

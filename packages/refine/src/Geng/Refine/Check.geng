@@ -72,15 +72,19 @@ proved. A loop used as a value has nothing inferred.
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom
+import Geng.Refine.Check.Arith
 import Geng.Refine.Check.Calls exposing (stripLambda)
 import Geng.Refine.Check.Elements exposing (Asked(..), askedAt, hasPredicate)
+import Geng.Refine.Check.Facts exposing (binderKey, newGoal, qualKey, spanText)
 import Geng.Refine.Check.Goals exposing (spanKey)
+import Geng.Refine.Check.Invariants exposing (aliasKey, aliasesIn, fieldTypeOf, fieldsRead, resultOf)
 import Geng.Refine.Check.Loops exposing (infer, refs)
+import Geng.Refine.Check.Ops exposing (primWrapper)
 import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isTopLevel, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
 import Geng.Refine.Check.Table
-import Geng.Refine.Check.Terms exposing (aliasKey, aliasesIn, binderKey, fieldTypeOf, fieldsRead, measureNames, newGoal, primWrapper, qualKey, resultOf, spanText)
-import Geng.Refine.Check.Types exposing (Constant, CtorContract, MeasureDef, PrimWrapper)
-import Geng.Refine.Check.Walk exposing (definition, emptyEnv, emptyState)
+import Geng.Refine.Check.Types exposing (Constant, CtorContract, MeasureDef, PrimWrapper, Walker(..))
+import Geng.Refine.Check.Values exposing (measureNames)
+import Geng.Refine.Check.Walk exposing (definition, emptyEnv, emptyState, eval)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Goal, Outcome(..), Query, TypeInvariant, aboutText)
 import UInt32
@@ -718,6 +722,7 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
             , tops = tops
             , helpers = helpers
             , rowResults = rowResults
+            , walker = Walker { eval = eval, definition = definition }
             }
 
         initial =
@@ -906,4 +911,4 @@ reaches (`p[a*b]`), for a test to hold to the products themselves
 (review-2026-11-21 §8.4). -}
 productLemmas : Array String -> Array F.Formula
 productLemmas =
-    Geng.Refine.Check.Terms.productLemmas
+    Geng.Refine.Check.Arith.productLemmas

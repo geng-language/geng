@@ -1,0 +1,436 @@
+module Geng.Refine.Check.Arith exposing
+    ( constantQuotient
+    , divide
+    , inWidth
+    , integral
+    , multiply
+    , newSum
+    , noteParts
+    , noteUse
+    , productLemmas
+    , remainder
+    , retypeLin
+    , truncatedQuotient
+    , wideLiteral
+    )
+
+{-| The arithmetic of `Basics` on `Lin`: a sum's atom and its width, a product
+of two values and what every product keeps, division and remainder truncated
+and floored, and a literal at a wider type.
+
+Split from `Check.Terms` (review-2026-11-21 §8.8, `m4-refine-wrap.md` §WR84),
+whose modules are layered in this order, each importing only those before it:
+`Facts`, `Show`, `Values`, `Arith`, `Ops`, `Predicate`, `Invariants`, `Apply`.
+-}
+
+import BigInt
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Atom as Atom exposing (isProduct, isSum, productFactors, productKey, remainderKey)
+import Geng.Refine.Check.Facts exposing (addReaders, isNothing, know)
+import Geng.Refine.Check.Show exposing (isAtom, operand)
+import Geng.Refine.Check.Types exposing (Env, Identity(..), Integral(..), Kind(..), Operation(..), State, Sum, SumUse(..), Value(..), Walked)
+import Geng.Refine.Check.Values exposing (freshIntKey, widthOf)
+import Geng.Refine.Formula as F exposing (Formula)
+import Geng.Refine.Goal exposing (About(..), Outcome(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Width as Width exposing (Width)
+
+
+{-| The sum an operand is, when the operand is that sum's own expression: its
+value then goes only here.
+-}
+sumOperand : Array Expr -> Int -> Lin -> State -> Maybe { key : String, sum : Sum }
+sumOperand args i l state =
+    when { arg = Array.get i args, vars = Lin.variables l } is
+        { arg = Just arg, vars = [ key ] } ->
+            if isAtom l && isSum key then
+                Dict.get key state.sums
+                    |> Maybe.andThen
+                        (\sum ->
+                            if sum.span == arg.span then
+                                Just { key = key, sum = sum }
+
+                            else
+                                Nothing
+                        )
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A sum's first use, when it goes straight into one of D813's shapes. -}
+noteUse : Array Expr -> Int -> Lin -> SumUse -> State -> State
+noteUse args i l use state =
+    when sumOperand args i l state is
+        Just found ->
+            if isNothing found.sum.use then
+                { state | sums = Dict.set found.key { found.sum | use = Just use } state.sums }
+
+            else
+                state
+
+        Nothing ->
+            state
+
+
+{-| A new sum's two operands, which the rewrites move one of (D813). -}
+noteParts : Lin -> Lin -> Walked -> Walked
+noteParts a b walked =
+    when walked.value is
+        VInt l ->
+            when Lin.variables l is
+                [ key ] ->
+                    when Dict.get key walked.state.sums is
+                        Just sum ->
+                            let
+                                st =
+                                    walked.state
+                            in
+                            { walked | state = { st | sums = Dict.set key { sum | parts = Just { left = a, right = b } } st.sums } }
+
+                        Nothing ->
+                            walked
+
+                _ ->
+                    walked
+
+        _ ->
+            walked
+
+
+{-| `a * b` as a linear form over atoms and products of two atoms: a constant
+side scales the other, and two forms multiply out term by term, each product
+of two atoms an atom of its own, `productKey`. `Nothing` for a product with
+more than two values in it, which stays not linear.
+-}
+multiply : Lin -> Lin -> Maybe Lin
+multiply a b =
+    if Lin.isConstant a then
+        Just (Lin.scale a.const b)
+
+    else if Lin.isConstant b then
+        Just (Lin.scale b.const a)
+
+    else if Array.any isProduct (Lin.variables a ++ Lin.variables b) then
+        Nothing
+
+    else
+        let
+            -- (A + c)(B + d) = AB + dA + cB + cd
+            bare l =
+                { l | const = BigInt.zero }
+
+            cross =
+                Dict.foldl
+                    (\x cx acc ->
+                        Dict.foldl
+                            (\y cy inner -> Lin.add inner (Lin.scale (BigInt.mul cx cy) (Lin.variable (productKey x y))))
+                            acc
+                            b.coeffs
+                    )
+                    (Lin.constant BigInt.zero)
+                    a.coeffs
+        in
+        Just
+            (cross
+                |> Lin.add (Lin.scale b.const (bare a))
+                |> Lin.add (Lin.scale a.const (bare b))
+                |> Lin.add (Lin.constant (BigInt.mul a.const b.const))
+            )
+
+
+{-| What every product of two values keeps, for the products a problem
+reaches: two factors at least 0 make a product at least 0, and for two
+products with a factor in common, `a * s` and `n * s`, the layout lemma: if
+`a < n` and `s >= 0` then `a * s + s <= n * s`, which is what a flat array
+of rows rests on (a row's last cell is before the next row's first). Each is
+a fact of the integers, written as a disjunction; the problem stays linear.
+-}
+productLemmas : Array String -> Array Formula
+productLemmas atoms =
+    let
+        products =
+            Array.mapAndKeepJust (\a -> productFactors a |> Maybe.map (\f -> { key = a, left = f.left, right = f.right })) atoms
+
+        v =
+            Lin.variable
+
+        zero =
+            Lin.fromInt 0
+
+        -- a square is at least 0 whatever its factor's sign, at every
+        -- type (§WR55)
+        sign p =
+            if p.left == p.right then
+                F.ge (v p.key) zero
+
+            else
+                F.any [ F.lt (v p.left) zero, F.lt (v p.right) zero, F.ge (v p.key) zero ]
+
+        -- `a * s` and `n * s`: the factor in common and each one's other
+        shared p q =
+            [ { s = p.left, a = p.right, n = q.left, sq = q.right }
+            , { s = p.left, a = p.right, n = q.right, sq = q.left }
+            , { s = p.right, a = p.left, n = q.left, sq = q.right }
+            , { s = p.right, a = p.left, n = q.right, sq = q.left }
+            ]
+                |> Array.keepIf (\c -> c.s == c.sq && c.a /= c.n)
+
+        layout p q c =
+            F.any [ F.lt (v c.s) zero, F.ge (v c.a) (v c.n), F.le (Lin.add (v p.key) (v c.s)) (v q.key) ]
+
+        pairs =
+            Array.mapAndFlatten
+                (\p ->
+                    Array.mapAndFlatten
+                        (\q ->
+                            if p.key == q.key then
+                                []
+
+                            else
+                                Array.map (layout p q) (shared p q)
+                        )
+                        products
+                )
+                products
+
+        -- products of equal factors are equal, in either order (Dnene35):
+        -- `s.size * s.stride` and `s0.size * s0.stride` of a screen and the
+        -- one a helper gave back with the same size and stride
+        differ x y =
+            [ F.lt (v x) (v y), F.lt (v y) (v x) ]
+
+        congruent p q =
+            if p.key >= q.key then
+                []
+
+            else
+                [ F.any ([ F.eq (v p.key) (v q.key) ] ++ differ p.left q.left ++ differ p.right q.right) ]
+                    ++ (if p.left == p.right || q.left == q.right then
+                            []
+
+                        else
+                            [ F.any ([ F.eq (v p.key) (v q.key) ] ++ differ p.left q.right ++ differ p.right q.left) ]
+                       )
+
+        equalities =
+            Array.mapAndFlatten (\p -> Array.mapAndFlatten (congruent p) products) products
+    in
+    Array.map sign products ++ pairs ++ equalities
+
+
+newSum : Env -> Expr -> String -> String -> Maybe Lin -> State -> Walked
+newSum env e kind text exact state =
+    let
+        -- a sum of another integer type owes its own type's range, and is
+        -- an atom of that type (§WR15, Dgmk15)
+        width =
+            widthOf e.type_ |> Maybe.withDefault Width.int
+
+        key =
+            Atom.sumKey width state.fresh
+
+        sum =
+            { index = state.fresh
+            , width = width
+            , exact = exact
+            , kind = kind
+            , text = text
+            , facts = env.facts
+            , known = Array.length state.known
+            , scope = env.scope
+            , definition = env.definition
+            , span = e.span
+            , parts = Nothing
+            , use = Nothing
+            , power = Nothing
+            }
+    in
+    { value = VInt (Lin.variable key)
+    , state =
+        { state
+            | fresh = state.fresh + 1
+            , display = Dict.set key text state.display
+            , sums = Dict.set key sum state.sums
+            , readers =
+                when exact is
+                    Just l ->
+                        addReaders key (F.eq (Lin.variable key) l) state.readers
+
+                    Nothing ->
+                        state.readers
+        }
+    }
+
+
+{-| Whether `n` is within `width`'s range; every value is within `BigInt`'s. -}
+inWidth : Width -> BigInt -> Bool
+inWidth width n =
+    when width.fixed is
+        Just fixed ->
+            BigInt.compare n fixed.lo /= LT && BigInt.compare n fixed.hi /= GT
+
+        Nothing ->
+            True
+
+
+{-| `a // k` for a literal `k > 0`: a fresh quotient `q`, with what `//`'s
+truncation says of it, `k*q <= a <= k*q + k - 1` when `a >= 0` and `k*q - k
++ 1 <= a <= k*q` when it is not.
+-}
+divide : Core.Type -> Lin -> BigInt -> State -> Walked
+divide type_ a k state =
+    let
+        made =
+            freshIntKey type_ (operand state a ++ " // " ++ BigInt.toString k) state
+
+        kq =
+            Lin.scale k (Lin.variable made.key)
+
+        km1 =
+            Lin.constant (BigInt.subBy BigInt.one k)
+
+        zero =
+            Lin.fromInt 0
+
+        fact =
+            F.any
+                [ F.all [ F.ge a zero, F.le kq a, F.le a (Lin.add kq km1) ]
+                , F.all [ F.lt a zero, F.le (Lin.sub kq km1) a, F.le a kq ]
+                ]
+    in
+    { value = VInt (Lin.variable made.key), state = know fact "" made.state }
+
+
+{-| `modBy d n`, `divFloor d n` and `remainderBy d n` in code: the value
+`remainder` gives, which a predicate's reads as well (`m4-refine-wrap.md`
+§WR4, §WR5). None owes anything: each stays within `Int` whatever its
+operands.
+-}
+integral : Width -> Integral -> Lin -> Lin -> State -> Walked
+integral width kind d n state =
+    { value = VInt (remainder width kind d n), state = state }
+
+
+{-| A remainder or a quotient as `Basics`' `Integral Int` instance computes
+it (A3, A11), divisor first: by `0`, `modBy` and `remainderBy` are `n` and
+`divFloor` is `0`; otherwise an atom of its own, named by what it is of
+(`remainderKey`), so the same remainder of the same sum is one atom wherever
+it is written, in code or in a predicate, and what is known of it needs no
+state: `remainderLemmas` adds it to each problem that reaches it, as
+`productLemmas` does a product's. `remainderBy` by `-k` is the one by `k`.
+-}
+remainder : Width -> Integral -> Lin -> Lin -> Lin
+remainder width kind d n =
+    -- an atom of the operands' type (§WR15): a quotient of a `UInt64` may
+    -- be past `Int`, and its name says so
+    remainderAt kind d n |> retypeLin width
+
+
+{-| A literal of `Int64`, `UInt32`, `UInt64` or `BigInt`, exactly; the
+narrow types' literals are `LInt`s. -}
+wideLiteral : Core.Literal -> Maybe BigInt
+wideLiteral lit =
+    when lit is
+        Core.LInt64 n ->
+            Just (BigInt.fromInt64 n)
+
+        Core.LUInt32 n ->
+            BigInt.fromString (String.fromUInt32 n)
+
+        Core.LUInt64 n ->
+            BigInt.fromString (String.fromUInt64 n)
+
+        Core.LBigInt digits ->
+            BigInt.fromString digits
+
+        _ ->
+            Nothing
+
+
+retypeLin : Width -> Lin -> Lin
+retypeLin width l =
+    if isAtom l then
+        when Lin.variables l is
+            [ only ] ->
+                Lin.variable (Width.typed width only)
+
+            _ ->
+                l
+
+    else
+        l
+
+
+remainderAt : Integral -> Lin -> Lin -> Lin
+remainderAt kind d n =
+    if Lin.isConstant d && BigInt.isZero d.const then
+        when kind is
+            IDivFloor ->
+                Lin.fromInt 0
+
+            _ ->
+                n
+
+    else
+        when kind is
+            IModBy ->
+                Lin.variable (remainderKey "m" d n)
+
+            IDivFloor ->
+                Lin.variable (remainderKey "f" d n)
+
+            IRemainderBy ->
+                if Lin.isConstant d then
+                    Lin.variable (remainderKey "t" (Lin.constant (BigInt.abs d.const)) n)
+
+                else
+                    Lin.variable (remainderKey "t" d n)
+
+
+{-| `n // d` of two constants at `width`: truncating, 0 when `d` is 0, and
+past the type's range (only its minimum by -1) wrapped, as the program's
+is. -}
+constantQuotient : Width -> BigInt -> BigInt -> BigInt
+constantQuotient width n d =
+    let
+        q =
+            BigInt.quotBy d n |> Maybe.withDefault BigInt.zero
+    in
+    when width.fixed is
+        Just fixed ->
+            if BigInt.isNegative fixed.lo then
+                BigInt.toSigned fixed.bits q
+
+            else
+                BigInt.maskTo fixed.bits q
+
+        Nothing ->
+            q
+
+
+{-| `n // k` in a predicate, for a literal `k` other than 0: the truncating
+quotient's atom, `remainderBy`'s partner (`n // -k` is `-(n // k)`).
+`Nothing` by any other divisor.
+-}
+truncatedQuotient : Lin -> Lin -> Maybe Lin
+truncatedQuotient n d =
+    if Lin.isConstant d && Basics.not (BigInt.isZero d.const) then
+        let
+            q =
+                Lin.variable (remainderKey "q" (Lin.constant (BigInt.abs d.const)) n)
+        in
+        Just
+            (if BigInt.isNegative d.const then
+                Lin.negate q
+
+             else
+                q
+            )
+
+    else
+        Nothing

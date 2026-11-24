@@ -1,0 +1,547 @@
+module Geng.Refine.Check.Values exposing
+    ( boolAtom
+    , constantTag
+    , containerKey
+    , containerOrInt
+    , customAt
+    , customPart
+    , elementAtom
+    , elementsAs
+    , fieldValue
+    , freshIntKey
+    , freshKey
+    , freshKeyAs
+    , intKeyFor
+    , keysOf
+    , knowElements
+    , lazyValue
+    , measureNames
+    , measureOf
+    , measureTable
+    , memberFormula
+    , memberIdentity
+    , nameTag
+    , noteMeasure
+    , payloadOf
+    , payloadOfCtor
+    , recordPart
+    , retypeKey
+    , tagFact
+    , userMeasureKey
+    , valueKeys
+    , widthOf
+    )
+
+{-| The atoms of values: an `Int`'s, a container's, its measures
+(`measureTable`, one row a function that is a measure), its elements and keys,
+a custom type's tag and payloads, and a record's fields, each named fresh or
+read lazily as a field or payload.
+
+Split from `Check.Terms` (review-2026-11-21 §8.8, `m4-refine-wrap.md` §WR84),
+whose modules are layered in this order, each importing only those before it:
+`Facts`, `Show`, `Values`, `Arith`, `Ops`, `Predicate`, `Invariants`, `Apply`.
+-}
+
+import BigInt
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Node(..), Pattern(..), Step(..))
+import Geng.Refine.Atom as Atom exposing (isTag, tagKey)
+import Geng.Refine.Check.Facts exposing (isCore, isJust, mapLin, qualKey, tagNameKey)
+import Geng.Refine.Check.Show exposing (keyDisplay, measureDisplayKey)
+import Geng.Refine.Check.Types exposing (Custom, ElementFact, Identity(..), Integral(..), Kind(..), Made, OneOf, Operation(..), Record, State, SumUse(..), Value(..))
+import Geng.Refine.Formula as F exposing (Formula)
+import Geng.Refine.Goal exposing (About(..), Outcome(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Width as Width exposing (Width)
+
+
+{-| A placeholder for any one element, which every fact made with it has
+replaced before it is known or asked: its name has a space, so no program's
+value has it. -}
+elementAtom : State -> { atom : String, state : State }
+elementAtom state =
+    { atom = Atom.elementKey state.fresh, state = { state | fresh = state.fresh + 1 } }
+
+
+{-| What the elements of the array `key` names are known to be, said of `e`. -}
+elementsAs : State -> String -> Lin -> Maybe { formula : Formula, origin : String, made : Array Made, oneOf : Array OneOf }
+elementsAs state key e =
+    Dict.get key state.elements
+        |> Maybe.map (\fact -> { formula = mapLin (Lin.substitute fact.atom e) fact.formula, origin = fact.origin, made = fact.made, oneOf = fact.oneOf })
+
+
+{-| `fact` known of every element of the array `key` names, besides what was
+known. -}
+knowElements : String -> ElementFact -> State -> State
+knowElements key fact state =
+    let
+        joined =
+            when elementsAs state key (Lin.variable fact.atom) is
+                Just old ->
+                    { fact | formula = F.all [ old.formula, fact.formula ], origin = old.origin, made = old.made ++ fact.made, oneOf = old.oneOf ++ fact.oneOf }
+
+                Nothing ->
+                    fact
+    in
+    { state | elements = Dict.set key joined state.elements }
+
+
+{-| The key a value's elements are known by: an array's, or a `Maybe`'s, whose
+element is its payload (§WR33). -}
+containerKey : Value -> Maybe String
+containerKey value =
+    when value is
+        VContainer key ->
+            Just key
+
+        VCustom c ->
+            Just c.key
+
+        _ ->
+            Nothing
+
+
+{-| A `Dict`'s keys, as a container of their own whose elements are its keys
+(§WR46): their facts are kept under the dictionary's key with `#keys` after
+it, as an array's are under its own, while its values are its elements. -}
+keysOf : Value -> Value
+keysOf value =
+    when value is
+        VContainer key ->
+            VContainer (key ++ "#keys")
+
+        _ ->
+            VOther
+
+
+{-| Which value a value is, for the membership `Array.member x items` says
+(§WR47): an `Int`'s sum, and the key of a record, a custom type's value, a
+container or a value of a type variable. A `Bool` or a function is none. -}
+memberIdentity : Value -> Maybe Identity
+memberIdentity value =
+    when value is
+        VInt l ->
+            Just (IntMember l)
+
+        VRecord r ->
+            Just (KeyMember r.key)
+
+        VCustom c ->
+            Just (KeyMember c.key)
+
+        VContainer key ->
+            Just (KeyMember key)
+
+        VOpaque key ->
+            Just (KeyMember key)
+
+        _ ->
+            Nothing
+
+
+{-| That the value `id` names is one of the container `key`'s, as a `Bool`'s
+atom: its name has spaces, so no program's value has it. An `Int`'s is a
+call's atom, `member of key` of the sum (§WR58), so that two equal values
+are both members or neither, as two calls of one function are (§WR7's
+`callLemmas`), and the cone follows it to the value's atoms. -}
+memberFormula : Identity -> String -> Formula
+memberFormula id key =
+    when id is
+        IntMember l ->
+            F.eq (Lin.variable (Atom.intMemberKey key l)) (Lin.fromInt 1)
+
+        KeyMember k ->
+            F.eq (Lin.variable (Atom.memberKey k key)) (Lin.fromInt 1)
+
+
+{-| The keys a value is made of: an `Int`'s atoms, a container's key, a
+record's key and its known fields'. -}
+valueKeys : Value -> Array String
+valueKeys value =
+    when value is
+        VInt l ->
+            Lin.variables l
+
+        VBool f ->
+            F.atoms f
+
+        VContainer k ->
+            [ k ]
+
+        VRecord r ->
+            Array.pushFirst r.key (Array.mapAndFlatten valueKeys (Dict.values r.known))
+
+        VCustom c ->
+            Array.pushFirst c.key (Lin.variables c.tag ++ Array.mapAndFlatten valueKeys (Dict.values c.known))
+
+        _ ->
+            []
+
+
+{-| The value a constructor pattern's argument matches: what the
+constructor written in place gave, or the value the payload's key names. -}
+customPart : Custom -> String -> Int -> Pattern -> Value
+customPart v ctor i arg =
+    let
+        at =
+            ctor ++ "." ++ String.fromInt i
+    in
+    when Dict.get at v.known is
+        Just value ->
+            value
+
+        Nothing ->
+            lazyFor (v.key ++ "." ++ at) arg
+
+
+{-| The value a record pattern's field matches. -}
+recordPart : Record -> String -> Pattern -> Value
+recordPart r field p =
+    when Dict.get field r.known is
+        Just value ->
+            value
+
+        Nothing ->
+            lazyFor (r.from ++ "." ++ field) p
+
+
+{-| The value `key` names, of the type a pattern matches: its binder's, or
+what its shape says. -}
+lazyFor : String -> Pattern -> Value
+lazyFor key p =
+    when p is
+        PVar b ->
+            lazyValue key b.type_
+
+        PAs { binder } ->
+            lazyValue key binder.type_
+
+        PCtor { name } ->
+            if isCore "Basics" "True" name || isCore "Basics" "False" name then
+                boolAtom key
+
+            else
+                customAt (payloadOfCtor name) key
+
+        PRecord _ ->
+            VRecord { key = key, from = key, known = Dict.empty }
+
+        PArray _ ->
+            VContainer key
+
+        PLit (Core.LInt _) ->
+            VInt (Lin.variable key)
+
+        _ ->
+            VOther
+
+
+{-| A record's field as a value, with nothing remembered: what was written
+there, or the value `from.field` names. -}
+fieldValue : Record -> String -> Core.Type -> Value
+fieldValue r field type_ =
+    when Dict.get field r.known is
+        Just v ->
+            v
+
+        Nothing ->
+            lazyValue (r.from ++ "." ++ field) type_
+
+
+{-| The value `key` names, with nothing known of it. -}
+lazyValue : String -> Core.Type -> Value
+lazyValue key type_ =
+    when containerOrInt type_ is
+        IsInt ->
+            VInt (Lin.variable (intKeyFor type_ key))
+
+        IsContainer ->
+            VContainer key
+
+        IsRecord ->
+            VRecord { key = key, from = key, known = Dict.empty }
+
+        IsBool ->
+            boolAtom key
+
+        IsCustom ->
+            customAt (payloadOf type_) key
+
+        Neither ->
+            when type_ is
+                Core.TVar _ ->
+                    VOpaque key
+
+                _ ->
+                    VOther
+
+
+{-| A custom type's value nothing is known of: its tag the atom `key.tag`. -}
+customAt : String -> String -> Value
+customAt payload key =
+    VCustom { key = key, tag = Lin.variable (tagKey key), ctor = Nothing, known = Dict.empty, payload = payload }
+
+
+{-| The constructor whose argument a custom type's element is: a
+`Result`'s `Ok`, and `Just` for a `Maybe` and any other (§WR54). Both are
+their type's first constructor, tag 0 (`justTag`). -}
+payloadOf : Core.Type -> String
+payloadOf type_ =
+    when type_ is
+        Core.TCon { name } ->
+            if isCore "Result" "Result" name then
+                "Ok"
+
+            else
+                "Just"
+
+        _ ->
+            "Just"
+
+
+payloadOfCtor : Core.QualName -> String
+payloadOfCtor name =
+    if isCore "Result" "Ok" name || isCore "Result" "Err" name then
+        "Ok"
+
+    else
+        "Just"
+
+
+{-| A tag's value named by its constructor, so that `key.#tag == k` is shown
+as `m is Just`. -}
+nameTag : String -> Int -> String -> State -> State
+nameTag atom k name state =
+    { state | display = Dict.set (tagNameKey atom k) name state.display }
+
+
+{-| `atom == k` or `atom /= k` for a tag's atom whose constructor `k` is
+named, as `m is Just` or `m is not Just`. -}
+tagFact : State -> Bool -> Lin -> Maybe String
+tagFact state equal l =
+    when Lin.variables l is
+        [ atom ] ->
+            let
+                c =
+                    Lin.coefficient atom l
+
+                k =
+                    if c == BigInt.one then
+                        Just (BigInt.negate l.const)
+
+                    else if c == BigInt.negate BigInt.one then
+                        Just l.const
+
+                    else
+                        Nothing
+
+                verb =
+                    if equal then
+                        " is "
+
+                    else
+                        " is not "
+            in
+            if isTag atom then
+                k
+                    |> Maybe.andThen BigInt.toInt
+                    |> Maybe.andThen (\n -> Dict.get (tagNameKey atom n) state.display)
+                    |> Maybe.map
+                        (\name ->
+                            keyDisplay state (String.dropLast 5 atom)
+                                ++ verb
+                                ++ name
+                        )
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A tag known to be one constructor's: a constructor written in place. -}
+constantTag : Lin -> Maybe Int
+constantTag tag =
+    if Lin.isConstant tag then
+        BigInt.toInt tag.const
+
+    else
+        Nothing
+
+
+{-| A container's measure, noted for its key. -}
+noteMeasure : String -> Core.Type -> State -> State
+noteMeasure key type_ state =
+    when measureOf type_ is
+        Just m ->
+            { state | measures = Dict.set key m state.measures }
+
+        Nothing ->
+            state
+
+
+{-| The integer type `type_` is, if it is one of `Width.all`
+(`m4-refine-wrap.md` §WR15, Dgmk15). -}
+widthOf : Core.Type -> Maybe Width
+widthOf type_ =
+    when type_ is
+        Core.TCon { name, args = [] } ->
+            if name.home.package == "core" && name.home.module_ == "Basics" then
+                Width.named name.name
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| An atom's name for a value of `type_`: with its type after `^` when it
+is an integer type other than `Int` (`Width.typed`). -}
+intKeyFor : Core.Type -> String -> String
+intKeyFor type_ key =
+    Width.typed (widthOf type_ |> Maybe.withDefault Width.int) key
+
+
+{-| A `Bool` the checker knows nothing of, an argument's or an unrefined
+call's, as the formula `key == 1` over an atom of its own: a test of it is
+then a formula like any comparison, so `w && x < cols - 1` keeps
+`x < cols - 1`, a value chosen by `if w` is the branch's under `w` or
+`not w`, and two reads of one `Bool` field are one value.
+-}
+boolAtom : String -> Value
+boolAtom key =
+    VBool (F.eq (Lin.variable key) (Lin.fromInt 1))
+
+
+containerOrInt : Core.Type -> Kind
+containerOrInt type_ =
+    when type_ is
+        Core.TCon { name } ->
+            if isJust (widthOf type_) then
+                IsInt
+
+            else if isCore "Basics" "Bool" name then
+                IsBool
+
+            else if isJust (measureOf type_) then
+                IsContainer
+
+            else
+                IsCustom
+
+        -- An extensible record's fields are read as a closed one's: the
+        -- row is fields this code does not name, never read here.
+        Core.TRecord _ ->
+            IsRecord
+
+        _ ->
+            Neither
+
+
+{-| The measure of a container type: what its length is called. -}
+measureOf : Core.Type -> Maybe String
+measureOf type_ =
+    when type_ is
+        Core.TCon { name } ->
+            Array.findFirst (\m -> Maybe.map (\t -> isCore m.module_ t name) m.type_ == Just True) measureTable
+                |> Maybe.map (\found -> found.value.measure)
+
+        _ ->
+            Nothing
+
+
+{-| The measures, one row each (review-2026-11-21 §8.8, where three lists
+said them): the function of `core` that is one, the type it measures, the
+primitive that computes it, and the measure it is read as, its module and
+name but for `Array.Builder.length`, which is its transient's
+(`m4-refine-t1.md` TO10).
+-}
+measureTable : Array { module_ : String, function : String, type_ : Maybe String, prim : Maybe String, measure : String }
+measureTable =
+    [ { module_ = "Array", function = "length", type_ = Just "Array", prim = Just "arr_length", measure = "Array.length" }
+    , { module_ = "Bytes", function = "length", type_ = Just "Bytes", prim = Just "bytes_length", measure = "Bytes.length" }
+    , { module_ = "String", function = "count", type_ = Just "String", prim = Nothing, measure = "String.count" }
+    , { module_ = "Dict", function = "count", type_ = Just "Dict", prim = Nothing, measure = "Dict.count" }
+    , { module_ = "Set", function = "count", type_ = Just "Set", prim = Nothing, measure = "Set.count" }
+    , { module_ = "Array.Transient", function = "length", type_ = Just "Transient", prim = Just "tr_length", measure = "Array.Transient.length" }
+    , { module_ = "Bytes.Transient", function = "length", type_ = Just "Transient", prim = Just "bt_length", measure = "Bytes.Transient.length" }
+    , { module_ = "Bytes.Owned", function = "length", type_ = Just "Owned", prim = Just "bo_length", measure = "Bytes.Owned.length" }
+    , { module_ = "Array.Builder", function = "length", type_ = Nothing, prim = Nothing, measure = "Array.Transient.length" }
+    ]
+
+
+freshKey : String -> State -> { key : String, state : State }
+freshKey display state =
+    freshKeyAs Atom.valueKey display state
+
+
+{-| A fresh key for a value of `type_`, an integer: typed as `intKeyFor`
+types it, and shown as `display` (§WR15). -}
+freshIntKey : Core.Type -> String -> State -> { key : String, state : State }
+freshIntKey type_ display state =
+    freshKey display state |> retypeKey type_
+
+
+{-| A key made for an integer value, with its type after `^` when it is not
+`Int`, and shown as the key it was made as. -}
+retypeKey : Core.Type -> { key : String, state : State } -> { key : String, state : State }
+retypeKey type_ made =
+    let
+        key =
+            intKeyFor type_ made.key
+
+        st =
+            made.state
+    in
+    if key == made.key then
+        made
+
+    else
+        { key = key
+        , state =
+            when Dict.get made.key st.display is
+                Just shown ->
+                    { st | display = Dict.set key shown st.display }
+
+                Nothing ->
+                    st
+        }
+
+
+{-| A fresh key with its kind as its first letter: `v` a value's, `b` a
+`Bool`'s (`boolAtom`), shown as `True` or `False`, and `c` the branch a
+merged `case` took, never shown; `s` is a sum's (`newSum`).
+-}
+freshKeyAs : (Int -> String) -> String -> State -> { key : String, state : State }
+freshKeyAs named display state =
+    let
+        key =
+            named state.fresh
+    in
+    { key = key
+    , state = { state | fresh = state.fresh + 1, display = Dict.set key display state.display }
+    }
+
+
+{-| Outside `core`, a builder's length is shown by the name a program may
+write, `Array.Builder.length`, and not by the transient's, which only `core`
+may name (D846, `m4-refine-t1.md` TO10).
+-}
+measureNames : String -> State -> State
+measureNames package state =
+    if package == "core" then
+        state
+
+    else
+        { state | display = Dict.set (measureDisplayKey "Array.Transient.length") "Array.Builder.length" state.display }
+
+
+{-| A user `@measure`'s atom for an argument whose value is made of `keys`
+(`Atom.userMeasureName`), its own width, the measure's result type's,
+after it (`intKeyFor`).
+-}
+userMeasureKey : Core.QualName -> Core.Type -> Array String -> String
+userMeasureKey q type_ keys =
+    intKeyFor type_ (Atom.userMeasureName (qualKey q) keys)

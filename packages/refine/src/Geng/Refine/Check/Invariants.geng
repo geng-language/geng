@@ -1,0 +1,571 @@
+module Geng.Refine.Check.Invariants exposing
+    ( aliasKey
+    , aliasesIn
+    , assumeInvariant
+    , elementsFromNamed
+    , fieldTypeOf
+    , fieldsRead
+    , isTypeVar
+    , recordBuilt
+    , resultOf
+    , unfoldMeasures
+    )
+
+{-| What a value of a type with an invariant is known to be, and what a
+container's elements are by the `Named` that refines them: an alias's
+invariant assumed of a value, and a measure unfolded where it is read.
+
+Split from `Check.Terms` (review-2026-11-21 §8.8, `m4-refine-wrap.md` §WR84),
+whose modules are layered in this order, each importing only those before it:
+`Facts`, `Show`, `Values`, `Arith`, `Ops`, `Predicate`, `Invariants`, `Apply`.
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Check.Facts exposing (define, headOf, isCore, know, qualKey)
+import Geng.Refine.Check.Predicate exposing (isPlainCtor, nameBitCalls, pathValue, patternMatch, predicate, simplify, term)
+import Geng.Refine.Check.Show exposing (pathShown, tagShown)
+import Geng.Refine.Check.Types exposing (Identity(..), Integral(..), Kind(..), MeasureDef, MeasureDefined, Operation(..), State, SumUse(..), Unfolding, Value(..))
+import Geng.Refine.Check.Values exposing (containerKey, containerOrInt, elementAtom, fieldValue, knowElements, userMeasureKey, valueKeys)
+import Geng.Refine.Formula as F
+import Geng.Refine.Goal exposing (About(..), Outcome(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+
+
+{-| What an element refinement says of the elements of `container`: its
+predicate, read with `names` and the element's name for any one of them. -}
+elementsFromNamed : String -> Dict String Value -> Core.Named -> Value -> State -> State
+elementsFromNamed origin names named container state =
+    when { container = containerKey container, predicate = named.predicate, kind = containerOrInt named.binder.type_ } is
+        { container = Just key, predicate = Just _, kind = IsRecord } ->
+            payloadRefined key origin names named container state
+
+        { container = Just key, predicate = Just _, kind = IsContainer } ->
+            payloadRefined key origin names named container state
+
+        { container = Just key, predicate = Just _, kind = IsCustom } ->
+            payloadRefined key origin names named container state
+
+        { container = Just key, predicate = Just p, kind = IsInt } ->
+            let
+                placeholder =
+                    elementAtom state
+
+                unfolded =
+                    unfoldMeasures placeholder.state (Dict.set named.binder.name (VInt (Lin.variable placeholder.atom)) names) p
+            in
+            when predicate unfolded.names unfolded.expr is
+                Just f ->
+                    knowElements key { atom = placeholder.atom, formula = f, origin = origin, made = [], oneOf = [] } unfolded.state
+
+                Nothing ->
+                    state
+
+        _ ->
+            state
+
+
+payloadRefined : String -> String -> Dict String Value -> Core.Named -> Value -> State -> State
+payloadRefined key origin names named container state =
+    when container is
+        VCustom _ ->
+            { state | payloadFacts = Dict.update key (\old -> Just (Array.pushLast { named = named, names = names, origin = origin } (Maybe.withDefault [] old))) state.payloadFacts }
+
+        -- an array's, a `Set`'s or a `Dict`'s elements that are themselves
+        -- containers or records, refined by their own measures or fields
+        -- (`Array (q : Array Int where Array.length q == 64)`): known of each
+        -- element read, as a `Maybe`'s payload is (Dnene65)
+        VContainer _ ->
+            { state | payloadFacts = Dict.update key (\old -> Just (Array.pushLast { named = named, names = names, origin = origin } (Maybe.withDefault [] old))) state.payloadFacts }
+
+        _ ->
+            state
+
+
+{-| A predicate with each call of a `@measure` in it replaced by a name
+bound to the measure's value for that argument (`m4-refine-t1.md` TO14), so
+that `predicate` reads it as it reads any name. A `Bool` measure's value is a
+condition: for each arm, the argument is that arm's constructor and the arm
+holds. An `Int` measure's is an atom for the measure of that argument,
+defined, in the state answered, as the arm's value under each arm's
+condition. A call it cannot unfold is left as it is, which `predicate` does
+not read.
+-}
+unfoldMeasures : State -> Dict String Value -> Expr -> { names : Dict String Value, expr : Expr, state : State }
+unfoldMeasures state0 names e =
+    let
+        state =
+            assumeRead names e state0 |> nameBitCalls names e
+    in
+    if Dict.isEmpty state.measureDefs then
+        { names = names, expr = e, state = state }
+
+    else
+        let
+            done =
+                rewriteMeasures state.measureDefs [] { names = names, defined = [], count = 0 } e
+        in
+        { names = done.acc.names
+        , expr = done.expr
+        , state =
+            Array.foldl
+                (\d acc ->
+                    if d.origin == "" then
+                        -- a tag's name only
+                        { acc | display = Dict.set d.key d.shown acc.display }
+
+                    else
+                        define d.key d.formula d.origin { acc | display = Dict.set d.key d.shown acc.display }
+                )
+                state
+                done.acc.defined
+        }
+
+
+{-| Each record a predicate reads a field out of, `t.screen` in
+`t.screen.hist`, keeps its alias's invariant, as `fieldOf` has it kept where
+a body reads the field: a callee's predicate read with the caller's values
+reads fields the caller's body may never have (`m4-refine-t1.md` TO19.5).
+-}
+assumeRead : Dict String Value -> Expr -> State -> State
+assumeRead names e state =
+    when e.node is
+        EAccess { base } ->
+            let
+                inner =
+                    assumeRead names base state
+            in
+            when pathValue names e is
+                Just value ->
+                    assumeInvariant e.type_ value inner
+
+                Nothing ->
+                    inner
+
+        EApp { fn, args } ->
+            Array.foldl (assumeRead names) (assumeRead names fn state) args
+
+        ECase { scrutinee, alts, fallback } ->
+            let
+                bodies =
+                    Array.foldl (\alt acc -> assumeRead names alt.body acc) (assumeRead names scrutinee state) alts
+            in
+            when fallback is
+                Just f ->
+                    assumeRead names f bodies
+
+                Nothing ->
+                    bodies
+
+        _ ->
+            state
+
+
+rewriteMeasures : Dict String MeasureDef -> Array String -> Unfolding -> Expr -> { expr : Expr, acc : Unfolding }
+rewriteMeasures defs visiting acc e =
+    let
+        many exprs start =
+            Array.foldl
+                (\x st ->
+                    let
+                        r =
+                            rewriteMeasures defs visiting st.acc x
+                    in
+                    { exprs = Array.pushLast r.expr st.exprs, acc = r.acc }
+                )
+                { exprs = [], acc = start }
+                exprs
+    in
+    when e.node is
+        EApp { fn, args } ->
+            let
+                head =
+                    headOf fn
+
+                -- Not a measure's call: what is inside it, `not (isRed t)`.
+                inside =
+                    let
+                        walked =
+                            many args acc
+                    in
+                    { expr = { e | node = EApp { fn = fn, args = walked.exprs } }, acc = walked.acc }
+            in
+            when { fn = head.fn.node, args = args } is
+                { fn = EGlobal q, args = [ arg ] } ->
+                    when { def = Dict.get (qualKey q) defs, value = pathValue acc.names arg, visiting = Array.member (qualKey q) visiting } is
+                        { def = Just def, value = Just v, visiting = False } ->
+                            when measureValue defs (Array.pushLast (qualKey q) visiting) q def v e.type_ (q.name ++ " " ++ pathShown arg) acc.defined is
+                                Just measured ->
+                                    let
+                                        name =
+                                            "$measure" ++ String.fromInt acc.count
+                                    in
+                                    { expr = { e | node = EVar name }
+                                    , acc = { names = Dict.set name measured.value acc.names, defined = measured.defined, count = acc.count + 1 }
+                                    }
+
+                                Nothing ->
+                                    inside
+
+                        _ ->
+                            inside
+
+                _ ->
+                    inside
+
+        ECase { scrutinee, alts, fallback } ->
+            let
+                s =
+                    rewriteMeasures defs visiting acc scrutinee
+
+                bodies =
+                    many (Array.map .body alts) s.acc
+
+                fb =
+                    when fallback is
+                        Just f ->
+                            let
+                                r =
+                                    rewriteMeasures defs visiting bodies.acc f
+                            in
+                            { expr = Just r.expr, acc = r.acc }
+
+                        Nothing ->
+                            { expr = Nothing, acc = bodies.acc }
+            in
+            { expr = { e | node = ECase { scrutinee = s.expr, alts = Array.map2 (\alt body -> { alt | body = body }) alts bodies.exprs, fallback = fb.expr } }
+            , acc = fb.acc
+            }
+
+        _ ->
+            { expr = e, acc = acc }
+
+
+{-| A measure's value for one argument's value: its body read with its
+parameter bound to it, each arm under its pattern's condition and the
+negation of every earlier arm's. -}
+measureValue : Dict String MeasureDef -> Array String -> Core.QualName -> MeasureDef -> Value -> Core.Type -> String -> Array MeasureDefined -> Maybe { value : Value, defined : Array MeasureDefined }
+measureValue defs visiting q def v type_ shown defined =
+    let
+        names =
+            Dict.singleton def.param v
+
+        isBool =
+            when type_ is
+                Core.TCon { name } ->
+                    isCore "Basics" "Bool" name
+
+                _ ->
+                    False
+
+        armValue armNames body armDefined =
+            let
+                r =
+                    rewriteMeasures defs visiting { names = armNames, defined = armDefined, count = 1000 } body
+            in
+            if isBool then
+                predicate r.acc.names r.expr |> Maybe.map (\f -> { bool = Just f, int = Nothing, defined = r.acc.defined })
+
+            else
+                term r.acc.names r.expr |> Maybe.map (\l -> { bool = Nothing, int = Just l, defined = r.acc.defined })
+
+        arms =
+            when def.body.node is
+                ECase { scrutinee, alts, fallback } ->
+                    when scrutinee.node is
+                        EVar n ->
+                            if n == def.param then
+                                Just { alts = alts, fallback = fallback }
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+    in
+    when arms is
+        Nothing ->
+            -- A term over the argument itself: an accessor.
+            armValue names def.body defined
+                |> Maybe.andThen
+                    (\a ->
+                        when { bool = a.bool, int = a.int } is
+                            { bool = Just f } ->
+                                Just { value = VBool f, defined = a.defined }
+
+                            { int = Just l } ->
+                                Just { value = VInt l, defined = a.defined }
+
+                            _ ->
+                                Nothing
+                    )
+
+        Just { alts, fallback } ->
+            let
+                step alt st =
+                    when { st = st, matched = patternMatch v alt.pattern } is
+                        { st = Just s, matched = Just m } ->
+                            armValue (Dict.union m.bindings names) alt.body s.defined
+                                |> Maybe.map
+                                    (\a ->
+                                        let
+                                            -- Arms that each test one constructor
+                                            -- and nothing inside it exclude each
+                                            -- other by their tags alone.
+                                            plain =
+                                                s.plain && isPlainCtor alt.pattern
+                                        in
+                                        { prior = Array.pushLast m.condition s.prior
+                                        , arms =
+                                            Array.pushLast
+                                                { condition =
+                                                    if plain then
+                                                        m.condition
+
+                                                    else
+                                                        F.all [ m.condition, F.not (F.any s.prior) ]
+                                                , bool = a.bool
+                                                , int = a.int
+                                                }
+                                                s.arms
+                                        , defined = a.defined ++ Array.map tagShown m.tags
+                                        , plain = plain
+                                        }
+                                    )
+
+                        _ ->
+                            Nothing
+
+                walked =
+                    Array.foldl step (Just { prior = [], arms = [], defined = defined, plain = True }) alts
+                        |> Maybe.andThen
+                            (\w ->
+                                when fallback is
+                                    Just body ->
+                                        armValue names body w.defined
+                                            |> Maybe.map (\a -> { w | arms = Array.pushLast { condition = F.not (F.any w.prior), bool = a.bool, int = a.int } w.arms, defined = a.defined })
+
+                                    Nothing ->
+                                        Just w
+                            )
+            in
+            walked
+                |> Maybe.map
+                    (\w ->
+                        if isBool then
+                            { value = VBool (F.any (Array.map (\arm -> F.all [ arm.condition, Maybe.withDefault (F.Truth False) arm.bool ]) w.arms) |> simplify)
+                            , defined = w.defined
+                            }
+
+                        else
+                            let
+                                key =
+                                    userMeasureKey q type_ (valueKeys v)
+
+                                atom =
+                                    Lin.variable key
+                            in
+                            { value = VInt atom
+                            , defined =
+                                Array.pushLast
+                                    { key = key
+                                    , formula = F.any (Array.map (\arm -> F.all [ arm.condition, F.eq atom (Maybe.withDefault atom arm.int) ]) w.arms)
+                                    , origin = "from the measure `" ++ q.name ++ "`"
+                                    , shown = shown
+                                    }
+                                    w.defined
+                            }
+                    )
+
+
+{-| A record whose type names a refined record alias (`m4-refine-t1.md`
+TO30.1 rule 1, Dnene67), met with nothing known of it, a parameter, a call's
+result, a field or what a pattern binds: it keeps the invariant, as every
+value of the alias is asked to where it becomes one. Known once a record, for
+the whole definition, since it is a fact of that value wherever it is, and
+the record is then known to be the alias's (`assumed`).
+-}
+assumeInvariant : Core.Type -> Value -> State -> State
+assumeInvariant type_ value state =
+    when { key = aliasKey type_, value = value } is
+        { key = Just key, value = VRecord r } ->
+            if Dict.member r.key state.assumed then
+                state
+
+            else
+                when Dict.get key state.invariants is
+                    Just inv ->
+                        let
+                            own =
+                                when inv.named.predicate is
+                                    Just p ->
+                                        let
+                                            unfolded =
+                                                unfoldMeasures state (Dict.singleton inv.named.binder.name value) p
+
+                                            marked =
+                                                unfolded.state
+                                        in
+                                        when predicate unfolded.names unfolded.expr is
+                                            Just f ->
+                                                know f ("from the invariant of `" ++ inv.alias.name ++ "`") { marked | assumed = Dict.set r.key key marked.assumed }
+
+                                            Nothing ->
+                                                { marked | assumed = Dict.set r.key key marked.assumed }
+
+                                    Nothing ->
+                                        { state | assumed = Dict.set r.key key state.assumed }
+                        in
+                        -- what each element a field names is, known of the
+                        -- field's array (§WR32)
+                        Array.foldl
+                            (\fe acc ->
+                                elementsFromNamed ("from the invariant of `" ++ inv.alias.name ++ "`") (Dict.singleton fe.record value) fe.named (fieldValue r fe.field fe.fieldType) acc
+                            )
+                            own
+                            inv.elements
+
+                    Nothing ->
+                        state
+
+        _ ->
+            state
+
+
+isTypeVar : Core.Type -> Bool
+isTypeVar t =
+    when t is
+        Core.TVar _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| Every refined record alias a type names, by its key, outermost first. -}
+aliasesIn : Core.Type -> Array String -> Array String
+aliasesIn t acc =
+    when t is
+        Core.TVar _ ->
+            acc
+
+        Core.TCon { args } ->
+            Array.foldl aliasesIn acc args
+
+        Core.TFun { args, result } ->
+            aliasesIn result (Array.foldl aliasesIn acc args)
+
+        Core.TRecord { fields } ->
+            Array.foldl (\f inner -> aliasesIn f.type_ inner)
+                (when aliasKey t is
+                    Just k ->
+                        Array.pushLast k acc
+
+                    Nothing ->
+                        acc
+                )
+                fields
+
+        Core.TForall { body } ->
+            aliasesIn body acc
+
+
+{-| A function type's final result; any other type itself. -}
+resultOf : Core.Type -> Core.Type
+resultOf t =
+    when t is
+        Core.TFun { result } ->
+            resultOf result
+
+        Core.TForall { body } ->
+            resultOf body
+
+        _ ->
+            t
+
+
+{-| The type of a record type's field. -}
+fieldTypeOf : String -> Core.Type -> Maybe Core.Type
+fieldTypeOf field t =
+    when t is
+        Core.TRecord { fields } ->
+            Array.findFirst (\f -> f.field == field) fields |> Maybe.map (\found -> found.value.type_)
+
+        _ ->
+            Nothing
+
+
+{-| The key a record type's invariant is found by: the refined record alias
+its type names, a closed record's only (`m4-refine-t1.md` TO30.1, Dnene67).
+A record whose type names none is a record, and keeps no invariant.
+-}
+aliasKey : Core.Type -> Maybe String
+aliasKey t =
+    when t is
+        Core.TRecord { row = Nothing, alias = Just name } ->
+            Just (qualKey name)
+
+        _ ->
+            Nothing
+
+
+{-| A record literal's or update's alias, for `owingDefs`. -}
+recordBuilt : Core.Type -> Dict String {} -> Dict String {}
+recordBuilt t acc =
+    when aliasKey t is
+        Just key ->
+            Dict.set ("r:" ++ key) {} acc
+
+        Nothing ->
+            acc
+
+
+{-| The fields an invariant's predicate reads of its record. -}
+fieldsRead : Core.Named -> Dict String {}
+fieldsRead named =
+    let
+        go e acc =
+            when e.node is
+                EAccess { base, field } ->
+                    when base.node is
+                        EVar n ->
+                            if n == named.binder.name then
+                                Dict.set field {} acc
+
+                            else
+                                acc
+
+                        _ ->
+                            go base acc
+
+                EApp { fn, args } ->
+                    Array.foldl go (go fn acc) args
+
+                EWitApp { fn, args } ->
+                    Array.foldl go (go fn acc) args
+
+                ECase { scrutinee, alts, fallback } ->
+                    Array.foldl (\alt inner -> go alt.body inner) (go scrutinee acc) alts
+                        |> (\inner -> Maybe.withDefault inner (Maybe.map (\f -> go f inner) fallback))
+
+                ELam { body } ->
+                    go body acc
+
+                ELet { binds, body } ->
+                    go body (Array.foldl (\b inner -> go b.value inner) acc binds)
+
+                EPrim { args } ->
+                    Array.foldl go acc args
+
+                _ ->
+                    acc
+    in
+    when named.predicate is
+        Just p ->
+            go p Dict.empty
+
+        Nothing ->
+            Dict.empty

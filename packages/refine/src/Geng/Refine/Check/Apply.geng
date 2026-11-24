@@ -1,0 +1,425 @@
+module Geng.Refine.Check.Apply exposing
+    ( applyOperation
+    , fieldOf
+    , freshFor
+    )
+
+{-| A value made where the walk meets it, with what its type's invariant says
+assumed (`freshFor`, `fieldOf`), and an operation applied to the values it is
+given (`applyOperation`, `arithmetic`).
+
+Split from `Check.Terms` (review-2026-11-21 §8.8, `m4-refine-wrap.md` §WR84),
+whose modules are layered in this order, each importing only those before it:
+`Facts`, `Show`, `Values`, `Arith`, `Ops`, `Predicate`, `Invariants`, `Apply`.
+-}
+
+import BigInt
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Atom as Atom exposing (measureKey)
+import Geng.Refine.Bits as Bits
+import Geng.Refine.Check.Arith exposing (constantQuotient, divide, inWidth, integral, multiply, newSum, noteParts, noteUse)
+import Geng.Refine.Check.Facts exposing (define, know, spanText)
+import Geng.Refine.Check.Invariants exposing (assumeInvariant)
+import Geng.Refine.Check.Ops exposing (bigTest, choose, equivalent, intValue, nameCall, powAtom, sameCtor)
+import Geng.Refine.Check.Show exposing (callShown, operand)
+import Geng.Refine.Check.Types exposing (Env, Identity(..), Integral(..), Kind(..), Operation(..), Record, State, SumUse(..), Value(..), Walked)
+import Geng.Refine.Check.Values exposing (boolAtom, containerOrInt, customAt, fieldValue, freshIntKey, freshKey, freshKeyAs, intKeyFor, measureOf, payloadOf, widthOf)
+import Geng.Refine.Formula as F
+import Geng.Refine.Goal exposing (About(..), Outcome(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Width as Width exposing (Width)
+import UInt32
+
+
+applyOperation : Env -> Expr -> Operation -> Array Expr -> Array Value -> State -> Walked
+applyOperation env e op args values state =
+    let
+        fresh =
+            freshFor ("the value at " ++ spanText e.span) e.type_ state
+    in
+    when { op = op, values = values } is
+        { op = OCompare { symbol, f }, values = [ VInt a, VInt b ] } ->
+            let
+                noted =
+                    state
+                        |> noteUse args 0 a (Compared { symbol = symbol, other = b, sumOnLeft = True })
+                        |> noteUse args 1 b (Compared { symbol = symbol, other = a, sumOnLeft = False })
+            in
+            { value = VBool (f a b)
+            , state =
+                if noted.probing && Basics.not (Dict.isEmpty env.inLoops) then
+                    { state
+                        | compared =
+                            Array.pushLast
+                                { candidate = { formula = f a b, text = operand state a ++ " " ++ symbol ++ " " ++ operand state b }
+                                , inLoops = env.inLoops
+                                , asked = False
+                                }
+                                noted.compared
+                    }
+
+                else
+                    noted
+            }
+
+        { op = OAdd, values = [ VInt a, VInt b ] } ->
+            arithmetic env e "the sum" (operand state a ++ " + " ++ operand state b) (Just (Lin.add a b)) state
+                |> noteParts a b
+
+        { op = OSub, values = [ VInt a, VInt b ] } ->
+            arithmetic env e "the difference" (operand state a ++ " - " ++ operand state b) (Just (Lin.sub a b)) state
+
+        { op = OMul, values = [ VInt a, VInt b ] } ->
+            let
+                written =
+                    operand state a ++ " * " ++ operand state b
+            in
+            arithmetic env e "the product" written (multiply a b) state
+
+        { op = ONegate, values = [ VInt a ] } ->
+            arithmetic env e "the negation" ("-" ++ operand state a) (Just (Lin.negate a)) state
+
+        { op = OSubBy, values = [ VInt b, VInt a ] } ->
+            -- `BigInt.subBy b a` is `a - b` (§WR36)
+            arithmetic env e "the difference" (operand state a ++ " - " ++ operand state b) (Just (Lin.sub a b)) state
+
+        { op = OAbs, values = [ VInt a ] } ->
+            -- `BigInt.abs a` is the larger of `a` and `-a`
+            applyOperation env e (OChoose "max") args [ VInt a, VInt (Lin.negate a) ] state
+
+        { op = OBigTest name, values = ints } ->
+            when bigTest name (Array.mapAndKeepJust intValue ints) is
+                Just f ->
+                    if Array.length ints == Array.length (Array.mapAndKeepJust intValue ints) then
+                        { value = VBool f
+                        , state =
+                            -- a width a value names reads `2 ^ w` (§WR38),
+                            -- shown as code writes it
+                            when { name = name, ints = Array.mapAndKeepJust intValue ints } is
+                                { name = "fitsUnsigned", ints = [ w, _ ] } ->
+                                    if Lin.isConstant w then
+                                        state
+
+                                    else
+                                        nameCall (powAtom Width.bigInt (Lin.fromInt 2) w) state
+
+                                { name = "fitsSigned", ints = [ w, _ ] } ->
+                                    if Lin.isConstant w then
+                                        state
+
+                                    else
+                                        nameCall (powAtom Width.bigInt (Lin.fromInt 2) (Lin.sub w (Lin.fromInt 1))) state
+
+                                _ ->
+                                    state
+                        }
+
+                    else
+                        fresh
+
+                Nothing ->
+                    fresh
+
+        { op = OSame, values = [ VInt a ] } ->
+            { value = VInt a, state = state }
+
+        { op = ONarrow bits, values = [ VInt a ] } ->
+            -- a narrowing keeps the low bits as two's complement, `toSigned`
+            -- read exactly (Dnene66), so a value that fits is itself
+            when Bits.read Width.bigInt "toSigned" [ Lin.fromInt bits, a ] is
+                Just l ->
+                    { value = VInt l, state = state }
+
+                Nothing ->
+                    fresh
+
+        { op = ONot, values = [ VBool f ] } ->
+            { value = VBool (F.not f), state = state }
+
+        { op = OEquiv same, values = [ VBool a, VBool b ] } ->
+            { value = VBool (equivalent same a b), state = state }
+
+        { op = OIsCtor k, values = [ VCustom c ] } ->
+            { value = VBool (F.eq c.tag (Lin.fromInt k)), state = state }
+
+        { op = OEqCustom { same, range }, values = [ VCustom a, VCustom b ] } ->
+            when sameCtor range a b is
+                Just f ->
+                    { value =
+                        VBool
+                            (if same then
+                                f
+
+                             else
+                                F.not f
+                            )
+                    , state = state
+                    }
+
+                Nothing ->
+                    fresh
+
+        { op = OEqCustom { same }, values = [ VContainer a, VContainer b ] } ->
+            -- Two equal strings, arrays or dictionaries have one size, and
+            -- two empty ones are equal (`m4-refine-t1.md` TO28): so
+            -- `sep == ""` is `String.count sep == 0`. One value is equal to
+            -- itself, a record's string field on both sides (§WR6).
+            if a == b then
+                { value = VBool (F.Truth same), state = state }
+
+            else
+                when { ma = Dict.get a state.measures, mb = Dict.get b state.measures } is
+                    { ma = Just measure, mb = Just other } ->
+                        if measure /= other then
+                            fresh
+
+                        else
+                            let
+                                made =
+                                    freshKey ("the comparison at " ++ spanText e.span) state
+
+                                equal =
+                                    F.eq (Lin.variable made.key) (Lin.fromInt 1)
+
+                                sizeA =
+                                    Lin.variable (measureKey measure a)
+
+                                sizeB =
+                                    Lin.variable (measureKey measure b)
+
+                                known =
+                                    made.state
+                                        |> know (F.any [ F.not equal, F.eq sizeA sizeB ]) "equal values have one size"
+                                        |> know (F.any [ equal, F.ne sizeA (Lin.fromInt 0), F.ne sizeB (Lin.fromInt 0) ]) "two empty values are equal"
+                            in
+                            { value =
+                                VBool
+                                    (if same then
+                                        equal
+
+                                     else
+                                        F.not equal
+                                    )
+                            , state = known
+                            }
+
+                    _ ->
+                        fresh
+
+        { op = ODivide, values = [ VInt a, VInt b ] } ->
+            if Lin.isConstant a && Lin.isConstant b then
+                -- two constants: the quotient `Basics` computes at the
+                -- operands' type, truncating, 0 by 0, and wrapped as
+                -- `minValue // -1` is, as `divFloor`'s lemmas give its
+                -- (m4-refine-wrap.md §WR76)
+                { value = VInt (Lin.constant (constantQuotient (widthOf e.type_ |> Maybe.withDefault Width.int) a.const b.const)), state = state }
+
+            else if Lin.isConstant b && Basics.not (BigInt.isNegative b.const) && Basics.not (BigInt.isZero b.const) then
+                divide e.type_
+                    a
+                    b.const
+                    (if BigInt.compare b.const (BigInt.fromInt 2) == EQ then
+                        noteUse args 0 a Halved state
+
+                     else
+                        state
+                    )
+
+            else
+                fresh
+
+        { op = OIntegral kind, values = [ VInt d, VInt n ] } ->
+            integral (widthOf e.type_ |> Maybe.withDefault Width.int) kind d n state
+
+        { op = OChoose name, values = ints } ->
+            let
+                -- named by the call as written, `max 1 (p.maxHealth - 100)`
+                made =
+                    freshIntKey e.type_ (callShown state name ints) state
+
+                r =
+                    Lin.variable made.key
+
+                origin =
+                    "from `" ++ name ++ "` on line " ++ String.fromInt (UInt32.toInt e.span.startRow)
+            in
+            when { name = name, ints = ints } is
+                { name = "clamp", ints = [ VInt low, VInt high, VInt v ] } ->
+                    { value = VInt r
+                    , state =
+                        define made.key
+                            (F.any
+                                [ F.all [ F.lt v low, F.eq r low ]
+                                , F.all [ F.ge v low, F.gt v high, F.eq r high ]
+                                , F.all [ F.ge v low, F.le v high, F.eq r v ]
+                                ]
+                            )
+                            origin
+                            made.state
+                    }
+
+                { name = _, ints = [ VInt x, VInt y ] } ->
+                    { value = VInt r
+                    , state =
+                        define made.key
+                            (F.any
+                                [ F.all [ choose name x y, F.eq r x ]
+                                , F.all [ F.not (choose name x y), F.eq r y ]
+                                ]
+                            )
+                            origin
+                            made.state
+                    }
+
+                _ ->
+                    fresh
+
+        { op = OMeasure m, values = [ VContainer key ] } ->
+            { value = VInt (Lin.variable (measureKey m key)), state = state }
+
+        { op = OMeasure m, values = [ _ ] } ->
+            let
+                container =
+                    freshKey ("the value at " ++ spanText e.span) state
+            in
+            { value = VInt (Lin.variable (measureKey m container.key)), state = container.state }
+
+        _ ->
+            fresh
+
+
+{-| The value of an addition, subtraction, product or negation: a constant
+when it is one inside `Int`, and otherwise a sum's atom, which owes its
+obligation if a goal reaches it (D827, D830). `written` is the operation as
+the program writes it, its operands by name.
+
+At `BigInt` nothing wraps and nothing is owed (§WR36): the value is its
+exact form, and a product of two values one fresh atom of the type.
+-}
+arithmetic : Env -> Expr -> String -> String -> Maybe Lin -> State -> Walked
+arithmetic env e kind written exact state =
+    when { exact = exact, unbounded = (widthOf e.type_ |> Maybe.map .fixed) == Just Nothing } is
+        { exact = Just l, unbounded = True } ->
+            { value = VInt l, state = state }
+
+        { exact = Nothing, unbounded = True } ->
+            freshFor written e.type_ state
+
+        { exact = Just l } ->
+            -- within the operation's own type, not `Int`'s (review R9)
+            if Lin.isConstant l && inWidth (widthOf e.type_ |> Maybe.withDefault Width.int) l.const then
+                { value = VInt l, state = state }
+
+            else
+                newSum env e kind written exact state
+
+        { exact = Nothing } ->
+            newSum env e kind written exact state
+
+
+{-| A fresh value of `type_`: an atom for an `Int`, a container for the types
+a measure reads, nothing for any other.
+-}
+freshFor : String -> Core.Type -> State -> Walked
+freshFor display type_ state =
+    when containerOrInt type_ is
+        IsInt ->
+            let
+                made =
+                    freshKey display state
+
+                key =
+                    intKeyFor type_ made.key
+
+                st =
+                    made.state
+            in
+            { value = VInt (Lin.variable key), state = { st | display = Dict.set key display st.display } }
+
+        IsContainer ->
+            let
+                made =
+                    freshKey display state
+
+                st =
+                    made.state
+            in
+            { value = VContainer made.key
+            , state =
+                when measureOf type_ is
+                    Just m ->
+                        { st | measures = Dict.set made.key m st.measures }
+
+                    Nothing ->
+                        st
+            }
+
+        IsRecord ->
+            let
+                made =
+                    freshKey display state
+
+                value =
+                    VRecord { key = made.key, from = made.key, known = Dict.empty }
+            in
+            { value = value, state = assumeInvariant type_ value made.state }
+
+        IsBool ->
+            let
+                made =
+                    freshKeyAs Atom.boolKey display state
+            in
+            { value = boolAtom made.key, state = made.state }
+
+        IsCustom ->
+            let
+                made =
+                    freshKey display state
+            in
+            { value = customAt (payloadOf type_) made.key, state = made.state }
+
+        Neither ->
+            when type_ is
+                Core.TVar _ ->
+                    -- a value of a type variable, nothing known of it but
+                    -- which value it is, so that it can be one of a
+                    -- container's (§WR47)
+                    let
+                        made =
+                            freshKey display state
+                    in
+                    { value = VOpaque made.key, state = made.state }
+
+                _ ->
+                    { value = VOther, state = state }
+
+
+{-| A record's field: what was written there, or the value its key names
+(`Record`), shown as the record is with the field after it.
+-}
+fieldOf : Record -> String -> Core.Type -> State -> Walked
+fieldOf r field type_ state =
+    let
+        value =
+            fieldValue r field type_
+
+        key =
+            r.from ++ "." ++ field
+    in
+    if Dict.member field r.known then
+        { value = value, state = state }
+
+    else
+        { value = value
+        , state =
+            when { value = value, measure = measureOf type_ } is
+                { value = VContainer _, measure = Just m } ->
+                    { state | measures = Dict.set key m state.measures }
+
+                { value = VRecord _ } ->
+                    assumeInvariant type_ value state
+
+                _ ->
+                    state
+        }
