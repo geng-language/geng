@@ -382,6 +382,13 @@ fails it, where it would have been a false fact (`m4-refine-wrap.md`
 §WR78, review-2026-11-21 R21). The refine suite's `Test.Table` holds each
 row's effect to the row's roles.
 
+The `bits-table` step runs `harness/bits_table.py`, which holds the bit
+operations' list in three places to `core`: the checker's
+`Width.bitsArity` (a fixed-width type's methods and `BigInt`'s) and
+`Width.all`, and the oracle's `oracle_bits.BIT_METHODS` and `TYPES`, to
+`Bitwise`'s `class Bits`, its instances and `BigInt`'s signatures
+(`m4-refine-wrap.md` §WR82, review-2026-11-21 §8.8).
+
 `semver/leftover-handoffs` runs `semver/major`'s `package diff`, `bump` and
 `validate` again with `GENG_REFINE_VERDICTS`, `GENG_REFINE_CHECKED`,
 `GENG_REFINE_HOLD` and `GENG_OWN_FACTS` left in the environment, and holds

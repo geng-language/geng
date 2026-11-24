@@ -40,7 +40,19 @@ TYPES = {
     "UInt64": (64, False),
 }
 
-BIT_METHODS = {"and", "or", "xor", "complement", "popCount", "shiftLeftBy", "shiftRightBy", "shiftRightZfBy"}
+# `core`'s `Bitwise.Bits` methods and how many arguments each takes, as the
+# checker's `Width.bitsArity` has them at a fixed-width type
+# (`bits_table.py` holds the three to each other, review-2026-11-21 §8.8).
+BIT_METHODS = {
+    "and": 2,
+    "or": 2,
+    "xor": 2,
+    "complement": 1,
+    "popCount": 1,
+    "shiftLeftBy": 2,
+    "shiftRightBy": 2,
+    "shiftRightZfBy": 2,
+}
 
 
 def parse(text: str) -> list:
@@ -88,8 +100,24 @@ def number(e) -> int | None:
     return None
 
 
+def check_define(d: list) -> None:
+    """A `; define` this reads, or a `ValueError`: one it would not read is
+    not let through to be left out of the question."""
+    if d[0] == "product" and len(d) == 4:
+        return
+    if d[0] not in BIT_METHODS:
+        raise ValueError(f"a define of no method this knows: {show(d)}")
+    if len(d) < 3 or d[1] not in TYPES:
+        raise ValueError(f"a bit call at a type this does not know: {show(d)}")
+    if len(d) - 3 != BIT_METHODS[d[0]]:
+        raise ValueError(f"{d[0]} takes {BIT_METHODS[d[0]]} operand(s), not {len(d) - 3}: {show(d)}")
+
+
 def has_bits(defines: list[str]) -> bool:
-    return any(parse(d)[0][0] in BIT_METHODS for d in defines)
+    parsed = [parse(d)[0] for d in defines]
+    for d in parsed:
+        check_define(d)
+    return any(d[0] in BIT_METHODS for d in parsed)
 
 
 class Question:

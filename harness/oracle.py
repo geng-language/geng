@@ -271,7 +271,11 @@ class Result:
 def hold(z3: str, queries: list[Query], work: Path) -> Result:
     result = Result(asked=len(queries))
     smt = work / "oracle.smt2"
-    smt.write_text(script(queries))
+    try:
+        smt.write_text(script(queries))
+    except ValueError as e:
+        result.wrong.append(f"the questions could not be written for Z3: {e}")
+        return result
     started = time.monotonic()
     proc = subprocess.run(
         ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=6G", "-p", "MemorySwapMax=0", z3, str(smt)],

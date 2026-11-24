@@ -720,7 +720,21 @@ def main() -> int:
             failed.append(name)
         else:
             print(f"[  ok  ] {name}: {len(element_table.rows())} rows agree with core's signatures")
-    cases = cases + versions + leftovers + packages + reports + bootstraps + tables
+    # the bit operations' table, the checker's and the oracle's, held to
+    # core's (§8.8, §WR82)
+    bits = [] if args.filter and not any(f in "bits-table" for f in args.filter) else ["bits-table"]
+    for name in bits:
+        import bits_table
+
+        found = bits_table.problems()
+        if found:
+            print(f"[ FAIL ] {name}: {len(found)} disagreement(s) with core's bit operations")
+            for p in found:
+                print(f"  {p}")
+            failed.append(name)
+        else:
+            print(f"[  ok  ] {name}: the checker's and the oracle's bit operations agree with core's")
+    cases = cases + versions + leftovers + packages + reports + bootstraps + tables + bits
     print(f"\n{len(cases) - len(failed)}/{len(cases)} cases pass")
     if failed:
         print("failed: " + " ".join(failed))

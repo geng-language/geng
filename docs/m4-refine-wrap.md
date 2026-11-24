@@ -5549,6 +5549,36 @@ the oracle's 14,385 questions and puritty's refine report are unchanged).
 predicate grammar's two parsers and canonicalizer, `oracle_bits.py`'s list,
 and an assertion for each of the walk's unwritten conventions.
 
+## WR82 · The oracle's bit operations held to `core`'s (review §8.8, 2026-11-24)
+
+`harness/oracle_bits.py` writes a bit call as Z3's bit vectors from its own
+list of methods and types, apart from the checker's on purpose (§WR26):
+two writings of a method's meaning hold each other. The list of *which*
+methods there are, and their arities, is not a meaning, and it was a copy
+that could fall behind `Width.bitsArity` (§WR81) with nothing failing: a
+define whose method the list did not have was left out of `has_bits`, and
+its question went to Z3 over `Int` with the call an unread atom.
+
+- **`harness/bits_table.py`**, the refine gate's `bits-table` case, holds
+  three places to `core`. `Width.bitsArity`'s fixed-width branch must be
+  `Bitwise`'s `class Bits` methods with their arities; its `BigInt` branch
+  must name `BigInt` functions of that arity whose result is a `BigInt`,
+  and must have every `BigInt` function named as a `Bits` method unless its
+  result is not a `BigInt` (`BigInt.popCount`, an `Int`, the one left out).
+  `Width.all`'s fixed-width types must be `Bits`'s instances, and
+  `oracle_bits.BIT_METHODS` (now each method's arity) and `TYPES` must be
+  the checker's. All agree: 8 methods at 8 types, and `BigInt`'s 8.
+  Seven mutations of copies (a method dropped from either branch, an arity
+  changed, a type's sign flipped, `popCount` added at `BigInt` or dropped
+  from the oracle) each fail it.
+- **A define the oracle does not read fails its program** (`check_define`):
+  a method it does not know, a type it does not know, or another number of
+  operands is a `ValueError`, which `oracle.hold` records as a wrong answer
+  for that program rather than a question left over `Int`.
+
+The oracle's 97 programs and 14,385 questions are unchanged; the refine
+gate is 108 cases.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
