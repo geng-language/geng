@@ -229,10 +229,13 @@ def semver_env(work: Path) -> dict[str, str]:
     return e
 
 
-def semver(case: Path, queries: Path | None = None, root: Path = WORK) -> tuple[str | None, str]:
+def semver(
+    case: Path, queries: Path | None = None, root: Path = WORK, inherited: dict[str, str] | None = None
+) -> tuple[str | None, str]:
     """`geng package diff`'s output for the case and `bump`'s, or None and why.
     The case is built under `root`, which the oracle gives its own: run beside
-    this gate, it would otherwise share a directory with it."""
+    this gate, it would otherwise share a directory with it. `inherited` is
+    set in the environment every command inherits (`leftover_handoffs`)."""
     work = root / "semver" / case.name
     shutil.rmtree(work, ignore_errors=True)
     repo = work / "repo"
@@ -241,6 +244,7 @@ def semver(case: Path, queries: Path | None = None, root: Path = WORK) -> tuple[
     (repo / ".gitignore").write_text(".gren/\ngeng.lock\n")
     shutil.copy(case / "old.geng", repo / "src" / "Refined.geng")
     e = semver_env(work)
+    e.update(inherited or {})
     (work / "gitconfig").write_text(
         f'[url "file://{work / "published.git"}"]\n\tinsteadOf = https://example.com/refined.git\n'
         "[user]\n\tname = refine.py\n\temail = refine.py@example.com\n"
@@ -252,14 +256,17 @@ def semver(case: Path, queries: Path | None = None, root: Path = WORK) -> tuple[
     if queries is not None:
         e["GENG_REFINE_QUERIES"] = str(queries)
     def geng(*command: str, refusing: bool = False) -> str:
-        proc = subprocess.run(
-            ["node", str(FORK / "app"), *command],
-            cwd=repo,
-            env=e,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=600,
-        )
+        try:
+            proc = subprocess.run(
+                ["node", str(FORK / "app"), *command],
+                cwd=repo,
+                env=e,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=600,
+            )
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"geng {' '.join(command)} did not finish in 600 seconds")
         text = (proc.stdout + proc.stderr).decode("utf-8", "replace")
         if proc.returncode != 0 and not refusing:
             raise RuntimeError(f"geng {' '.join(command)} exited {proc.returncode}:\n{text}")
@@ -279,6 +286,32 @@ def semver(case: Path, queries: Path | None = None, root: Path = WORK) -> tuple[
     except RuntimeError as failed:
         return None, str(failed)
     return diff, bump + validate
+
+
+def leftover_handoffs(case: Path) -> str | None:
+    """Why `geng package diff` and `bump` answered otherwise with the variables
+    the CLI hands the binary between a check's two runs left in the
+    environment it inherits, or None (review-2026-11-21 §8.6). A leftover
+    `GENG_REFINE_VERDICTS` had the binary's first run skip staging the values
+    to compare and read the leftover file as the verdicts; the CLI now hands
+    each one it does not set to the binary empty (`Main.handOffVariables`)."""
+    work = WORK / "leftover"
+    work.mkdir(parents=True, exist_ok=True)
+    verdicts = work / "verdicts"
+    verdicts.write_text("")
+    facts = work / "facts"
+    facts.mkdir(exist_ok=True)
+    inherited = {
+        "GENG_REFINE_VERDICTS": str(verdicts),
+        "GENG_REFINE_CHECKED": "1",
+        "GENG_REFINE_HOLD": "1",
+        "GENG_OWN_FACTS": str(facts),
+    }
+    diff, bump = semver(case, root=work, inherited=inherited)
+    if diff is None:
+        return bump.splitlines()[0] if bump else "failed"
+    wrong = [f for f, got in (("expected.txt", diff), ("versions.txt", bump)) if got != (case / f).read_text()]
+    return ", ".join(f"{f} differs" for f in wrong) or None
 
 
 PACKAGES = CORPUS / "package"
@@ -619,6 +652,14 @@ def main() -> int:
             failed.append(name)
         else:
             print(f"[  ok  ] {name}: {diff.splitlines()[0]}")
+    leftovers = [CORPUS / "semver" / "major"] if not args.filter or any(f in "semver/leftover-handoffs" for f in args.filter) else []
+    for major in leftovers:
+        wrong = leftover_handoffs(major)
+        if wrong:
+            print(f"[ FAIL ] semver/leftover-handoffs: semver/major {wrong}")
+            failed.append("semver/leftover-handoffs")
+        else:
+            print("[  ok  ] semver/leftover-handoffs: semver/major's answers, with every hand-off variable left set")
     packages = package_cases()
     if args.filter:
         packages = [c for c in packages if any(f in f"package/{c.name}" for f in args.filter)]
@@ -679,7 +720,7 @@ def main() -> int:
             failed.append(name)
         else:
             print(f"[  ok  ] {name}: {len(element_table.rows())} rows agree with core's signatures")
-    cases = cases + versions + packages + reports + bootstraps + tables
+    cases = cases + versions + leftovers + packages + reports + bootstraps + tables
     print(f"\n{len(cases) - len(failed)}/{len(cases)} cases pass")
     if failed:
         print("failed: " + " ".join(failed))

@@ -273,8 +273,9 @@ SUITES = [
     # 224 since §WR63: `divFloor` by a value pinned within a divisor of 0.
     # 262 since §WR75: each kind of atom's name classifies as its kind and
     # reads back (review-2026-11-21 §8.1). 263 since §WR78: the element
-    # table names each position in its row's role (R21).
-    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 263, "failed": 0})], beam=True, native=True),
+    # table names each position in its row's role (R21). 272 since §WR79:
+    # where a call asks a requirement, nine paths, three of them unasked (R20).
+    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 272, "failed": 0})], beam=True, native=True),
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
     Suite("own", "packages/own/tests", [Run("Main", {"passed": 1, "failed": 0})]),

@@ -5431,6 +5431,61 @@ All 121 rows agree with `core`, and the checker reads them as it read the
 three: the refine gate's reports and puritty's refine report (4515 lines)
 are unchanged.
 
+## WR79 · Fail closed: hand-off variables scrubbed, an unasked requirement not checked, the unchecked switch said (review §8.6, 2026-11-23)
+
+review-2026-11-21 §8.6 asks that an unknown case answer "not safe". Four
+of its five parts were findings fixed before this (O3, O4, R5, R13); this
+is the rest.
+
+**The hand-off variables.** The CLI tells the binary which run of a check
+it is in, and where the other run's answer is, in seven variables:
+`GENG_REFINE_STAGE`, `_HOLD`, `_CHECKED`, `_VERDICTS`, `GENG_OWN_STAGE`,
+`_FACTS` and `_CHECKER`. The binary read them from the environment it
+inherited, so one left in a shell was read as an answer. Measured before the
+fix, with `GENG_REFINE_VERDICTS` (an empty file), `GENG_REFINE_CHECKED`,
+`GENG_REFINE_HOLD` and `GENG_OWN_FACTS` set: `geng package validate` on
+`semver/major` did not finish in 600 seconds, its first run holding for a
+verdict nothing would send. `Main.startBackend` now hands each of the seven
+the caller does not set to the binary empty (`handOffVariables`), which
+every read of them takes as unset. The refine gate's
+`semver/leftover-handoffs` runs `semver/major`'s `package diff`, `bump` and
+`validate` with those four set, and holds them to the case's own answers.
+
+**A requirement at a place the walk does not ask.** `callRefined` asked a
+call's requirements on the argument itself, on an argument's elements or
+keys, and (through `callbackLambda`) on a callback; a requiring predicate
+anywhere else fell to `_ -> acc` and was dropped (R20). `Elements.askedAt`
+now names where each path is asked (`AskedArgument`, `AskedElements i`,
+`AskedByCallback`, `Unasked`), the walk dispatches on it, and an `Unasked`
+requirement is `notChecked`, "the checker does not ask a requirement at this
+place in the signature". The front end refuses a refinement at those places
+today (a record argument's field is `MISPLACED REFINEMENT`, Dnene15), so no
+program reaches the arm; the refine suite's `Test.Asked` holds nine paths to
+their answers, three of them unasked, through `Check.requirementAskedAt`.
+The refine gate's reports and puritty's refine report are unchanged.
+
+R20's other sites are not requirements a call asks. The definition's
+own (`facts`, `measuredEntry`, `elementEntry`, `memberEntry`) and
+`callbackLambda`'s binders are refinements *assumed*, and one dropped there
+is a fact the body is not given, which can refuse a program and not pass
+one. What a lambda passed for a callback owes is its result, read by
+`resultTail` at a result path or a result's element or key; a nested
+callback's requirements are asked through the `VFunction` R5 binds. A
+requirement on a callback's result at any other path (a field of it, which
+the front end also refuses) is still dropped there: `resultTail` is the
+place to hold it to `askedAt`'s rule when the front end relaxes.
+
+**The unchecked switch says so.** `GENG_UNCHECKED_REFINEMENTS` let a build
+through without a word. The binary now writes a line on stderr wherever it
+does: `UNCHECKED REFINEMENTS: ...` after the CLI's check, when a goal it did
+not prove has not stopped the build, and `UNCHECKED BUILD: ...` when no
+checker ran at all, as `GENG_BOOTSTRAP`'s line does (R13).
+
+**`GENG_INPLACE_ROUNDS` is gone** (P9). It stopped `InPlace`'s fixed point
+after a given number of rounds and emitted code from the facts so far,
+which is unsound; it was written to diagnose D988 and no document named it
+since. A diagnosis that wants it again edits `fixFacts`.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

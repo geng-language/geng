@@ -9,6 +9,7 @@ module Geng.Refine.Check exposing
     , renderProfile
     , renderQueries
     , renderSummary
+    , requirementAskedAt
     )
 
 {-| The refinement checker's conditions (geng-lang `m4-refine.md` §RF19,
@@ -61,7 +62,7 @@ proved. A loop used as a value has nothing inferred.
 
 @docs check, refused, render
 @docs checkWith, renderQueries, renderProfile, renderSummary
-@docs memberParts, productLemmas, elementTableMisused
+@docs memberParts, productLemmas, elementTableMisused, requirementAskedAt
 
 -}
 
@@ -69,7 +70,7 @@ import Dict exposing (Dict)
 import Geng.Core as Core exposing (Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom
 import Geng.Refine.Check.Calls exposing (stripLambda)
-import Geng.Refine.Check.Elements exposing (hasPredicate)
+import Geng.Refine.Check.Elements exposing (Asked(..), askedAt, hasPredicate)
 import Geng.Refine.Check.Goals exposing (spanKey)
 import Geng.Refine.Check.Loops exposing (infer, refs)
 import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isTopLevel, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
@@ -849,6 +850,26 @@ gives it, or a function with two rows (review-2026-11-21 R21,
 elementTableMisused : Array String
 elementTableMisused =
     Geng.Refine.Check.Table.misused
+
+
+{-| Where a call's walk asks a requirement at `path` of its callee's
+signature, as a word for a test to hold (review-2026-11-21 R20):
+`argument`, `elements <i>`, `callback`, or `unasked`, which the walk reports
+as not checked. -}
+requirementAskedAt : Array Step -> String
+requirementAskedAt path =
+    when askedAt path is
+        AskedArgument ->
+            "argument"
+
+        AskedElements i ->
+            "elements " ++ String.fromInt i
+
+        AskedByCallback ->
+            "callback"
+
+        Unasked ->
+            "unasked"
 
 
 {-| What every product of two values keeps, for the products a problem

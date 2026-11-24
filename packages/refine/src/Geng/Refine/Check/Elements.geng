@@ -1,5 +1,7 @@
 module Geng.Refine.Check.Elements exposing
-    ( asLambda
+    ( Asked(..)
+    , asLambda
+    , askedAt
     , etaExpand
     , functionType
     , handedCallback
@@ -33,6 +35,42 @@ import Geng.Refine.Check.Types exposing (Context, Custom, Env, Handed, State, Ta
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About)
 import Geng.Refine.Lin as Lin exposing (Lin)
+
+
+{-| Where a call asks a requirement of its signature: of the argument itself;
+of argument `i`'s elements or a `Dict`'s keys, through its record's fields or
+not (§WR30, §WR46, §WR61); or of a callback, which `callbackLambda` asks.
+`Unasked` is any other place, which the walk reports as not checked rather
+than drop (review-2026-11-21 R20): the front end refuses a refinement there
+today, and this is what holds the next relaxation of it to a check.
+-}
+type Asked
+    = AskedArgument
+    | AskedElements Int
+    | AskedByCallback
+    | Unasked
+
+
+askedAt : Array Step -> Asked
+askedAt path =
+    when path is
+        [ StepArg _ ] ->
+            AskedArgument
+
+        _ ->
+            when slotPath path is
+                [ StepArg i, StepElement ] ->
+                    AskedElements i
+
+                [ StepArg i, StepKey ] ->
+                    AskedElements i
+
+                _ ->
+                    if isCallbackPath path then
+                        AskedByCallback
+
+                    else
+                        Unasked
 
 
 {-| Whether a path below an argument is a callback's, rather than that

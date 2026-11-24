@@ -382,6 +382,14 @@ fails it, where it would have been a false fact (`m4-refine-wrap.md`
 §WR78, review-2026-11-21 R21). The refine suite's `Test.Table` holds each
 row's effect to the row's roles.
 
+`semver/leftover-handoffs` runs `semver/major`'s `package diff`, `bump` and
+`validate` again with `GENG_REFINE_VERDICTS`, `GENG_REFINE_CHECKED`,
+`GENG_REFINE_HOLD` and `GENG_OWN_FACTS` left in the environment, and holds
+them to the case's own answers: the CLI hands the binary each variable it
+uses between a check's two runs empty unless it sets it, where a leftover one
+was read as the other run's answer and `validate` hung (`m4-refine-wrap.md`
+§WR79, review-2026-11-21 §8.6).
+
 Each case is built a second time with `GENG_REFINE_EVERY_MODULE=1`, which
 stages and walks every module, and its refusals outside `core` must be the
 default build's (review-2026-11-21 §8.2): the binary decides which modules
