@@ -487,7 +487,9 @@ atom a word wide enough that nothing in the question overflows, held to its
 type's range, and each call and product as the checker's `; define` lines
 name it, written from `core`'s `Bitwise` with Z3's own operators and answered
 by Z3's bit-blasting tactic, so that a refutation's values must be ones the
-program can have. Z3 is `devbox.json`'s, from nixpkgs, a development
+program can have. The questions the checker asks to find a product's bound
+before it puts an obligation again (`productBounds`, §WR65) are written too,
+of kind `bound` (`m4-refine-wrap.md` §WR80, review-2026-11-21 §8.7). Z3 is `devbox.json`'s, from nixpkgs, a development
 dependency only. `-f` picks programs, `-v` prints every disagreement and each kind's count, and
 `--keep` leaves `.harness-work/oracle/<program>/queries.smt2` and the Z3
 script.

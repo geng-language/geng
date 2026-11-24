@@ -5486,6 +5486,40 @@ after a given number of rounds and emitted code from the facts so far,
 which is unsound; it was written to diagnose D988 and no document named it
 since. A diagnosis that wants it again edits `fixFacts`.
 
+## WR80 · The oracle holds the product bounds' questions, and a product of products has a case (review §8.7, 2026-11-24)
+
+review-2026-11-21 §8.7 found that the oracle gate did not see the questions
+`boundsWith` asks to bound a product before an obligation is put again
+(§WR65's third item): about ten per product, each "is this value within
+`2^k`" for a `k` found by halving, answered by the Omega test and kept by
+no record. A wrong answer there is a wrong bound, and a wrong bound a wrong
+proof.
+
+`boundsWith` and `productBounds` now answer the questions they asked with
+the bounds (`Goals.Bounded`), and `solve`, when the state is recording,
+keeps each as a query of kind `bound` ahead of the obligation's own. The
+oracle puts them to Z3 as it puts every other: 14,307 questions over its 96
+programs, 14,175 before, the 132 new ones 50 proved and 82 refuted, Z3
+agreeing on each (14,385 over 97 with the case below). Recording every bound question as proved, whatever the
+Omega test said, fails six programs (`core`, `bigint-division`,
+`exact-quotient`, `idioms-probe`, `obligations`, `products`), 82
+disagreements. Nothing the checker decides changed: the refine gate's
+reports and puritty's refine report are as they were.
+
+`corpus/refine/products-nested` is §WR65's third item's case, positive and
+negative. `(a * b) * c` with each factor below 1,000 stays within `Int`
+only through the inner product's bound (`2^20`, then `2^30`): proved, and
+undecided with `productBounds`' inner passes taken out. Below 2,000 the
+whole can pass `2^31`, and the obligation stays undecided.
+
+**Left from §8.7:** a negative case for `nearer` (a question past the
+1,024-test budget, retried on its nearest facts) and for Dnene35's lean
+question (a goal tried without the facts that bring in another sum): each
+can only prove what the whole problem would, so a negative case is one
+where the smaller question fails and the whole is asked, which no case
+shows yet. Unit tests for `Check.Goals` and `Check.Calls`, and for the
+Core passes, are still to write.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

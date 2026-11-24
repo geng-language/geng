@@ -1,0 +1,25 @@
+module Main exposing (main)
+
+{-| A product of products (`m4-refine-wrap.md` §WR65's third item,
+review-2026-11-21 §8.7). `(a * b) * c` stays within `Int` only through the
+inner product's bound: below 1,000 each factor is within 2^10, `a * b`
+within 2^20 and the whole within 2^30. Below 2,000 the whole can pass
+2^31, and the obligation is not proved: it stays undecided.
+-}
+
+import Task exposing (Task)
+
+
+nested : (a : Int where 0 <= a && a < 1000) -> (b : Int where 0 <= b && b < 1000) -> (c : Int where 0 <= c && c < 1000) -> (r : Int where 0 <= r)
+nested a b c =
+    (a * b) * c
+
+
+wraps : (a : Int where 0 <= a && a < 2000) -> (b : Int where 0 <= b && b < 2000) -> (c : Int where 0 <= c && c < 2000) -> (r : Int where 0 <= r)
+wraps a b c =
+    (a * b) * c
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

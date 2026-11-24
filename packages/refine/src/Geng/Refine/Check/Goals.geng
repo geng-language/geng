@@ -1157,17 +1157,20 @@ solve kind definitionName problem goal state =
 
         -- a product's range, when its factors' bounds show one and the
         -- problem was not proved without it
-        hypotheses =
+        productBounded =
             when firstVerdict is
                 F.Proved ->
-                    first
+                    { bounds = [], asked = [] }
 
                 _ ->
                     if kind == "obligation" then
-                        first ++ productBounds first (Array.keepIf isProduct (F.atoms goal)) (Array.keepIf isProduct problem.atoms)
+                        productBounds first (Array.keepIf isProduct (F.atoms goal)) (Array.keepIf isProduct problem.atoms)
 
                     else
-                        first
+                        { bounds = [], asked = [] }
+
+        hypotheses =
+            first ++ productBounded.bounds
 
         secondTry =
             if Array.length hypotheses == Array.length first then
@@ -1354,7 +1357,7 @@ solve kind definitionName problem goal state =
                 Nothing
     , state =
         if state.recording then
-            { state | queries = Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = powPinned.hypotheses, goal = goal, verdict = settled, tests = firstTry.tests + secondTry.tests + powPinned.tests + nearest.tests, clauses = Maybe.withDefault 0 (Maybe.map .clauses blasted), conflicts = Maybe.withDefault 0 (Maybe.map .conflicts blasted) } state.queries }
+            { state | queries = (state.queries ++ Array.map (\q -> { module_ = "", definition = definitionName, kind = "bound", hypotheses = q.hypotheses, goal = q.goal, verdict = q.verdict, tests = q.tests, clauses = 0, conflicts = 0 }) productBounded.asked) |> Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = powPinned.hypotheses, goal = goal, verdict = settled, tests = firstTry.tests + secondTry.tests + powPinned.tests + nearest.tests, clauses = Maybe.withDefault 0 (Maybe.map .clauses blasted), conflicts = Maybe.withDefault 0 (Maybe.map .conflicts blasted) } }
 
         else
             state
@@ -1369,7 +1372,7 @@ fact of the integers, so the problem stays one. Only an obligation's own
 products are bounded (`solve`), and the problem's others its factors may
 be: a bound is what its range needs, and nothing else does.
 -}
-productBounds : Array Formula -> Array String -> Array String -> Array Formula
+productBounds : Array Formula -> Array String -> Array String -> Bounded
 productBounds given goalProducts problemProducts =
     let
         -- a factor that is a product's value, `bpl = f.mcusX * c.h` in
@@ -1380,33 +1383,51 @@ productBounds given goalProducts problemProducts =
         inner =
             Array.keepIf (\a -> Basics.not (Array.member a goalProducts)) problemProducts
 
-        passes n hs left =
+        passes n hs left asked =
             if n <= 0 || Array.isEmpty left then
-                hs
+                { hs = hs, asked = asked }
 
             else
                 let
                     found =
                         Array.map (\a -> { atom = a, bound = boundsWith hs [ a ] }) left
 
+                    askedNow =
+                        asked ++ Array.mapAndFlatten (\x -> x.bound.asked) found
+
                     bounded =
-                        Array.keepIf (\x -> Basics.not (Array.isEmpty x.bound)) found
+                        Array.keepIf (\x -> Basics.not (Array.isEmpty x.bound.bounds)) found
                 in
                 if Array.isEmpty bounded then
-                    hs
+                    { hs = hs, asked = askedNow }
 
                 else
-                    passes (n - 1) (hs ++ Array.mapAndFlatten .bound bounded) (Array.keepIf (\x -> Array.isEmpty x.bound) found |> Array.map .atom)
+                    passes (n - 1) (hs ++ Array.mapAndFlatten (\x -> x.bound.bounds) bounded) (Array.keepIf (\x -> Array.isEmpty x.bound.bounds) found |> Array.map .atom) askedNow
 
         withInner =
-            passes 3 given inner
+            passes 3 given inner []
+
+        outer =
+            boundsWith withInner.hs goalProducts
     in
-    Array.dropFirst (Array.length given) withInner ++ boundsWith withInner goalProducts
+    { bounds = Array.dropFirst (Array.length given) withInner.hs ++ outer.bounds
+    , asked = withInner.asked ++ outer.asked
+    }
+
+
+{-| The bounds `productBounds` found, and every question it asked the
+solver to find them, which a recording state keeps as `bound` queries for
+the oracle to hold (review-2026-11-21 §8.7).
+-}
+type alias Bounded =
+    { bounds : Array Formula
+    , asked : Array { hypotheses : Array Formula, goal : Formula, verdict : F.Verdict, tests : Int }
+    }
 
 
 {-| The bounds `productBounds` finds for `atoms`, each product's from its
 factors' under `hypotheses`. -}
-boundsWith : Array Formula -> Array String -> Array Formula
+boundsWith : Array Formula -> Array String -> Bounded
 boundsWith hypotheses atoms =
     let
         power k =
@@ -1415,55 +1436,90 @@ boundsWith hypotheses atoms =
         within x limit =
             [ F.ge (Lin.variable x) (Lin.constant (BigInt.negate limit)), F.le (Lin.variable x) (Lin.constant limit) ]
 
-        holds k x =
-            when F.valid hypotheses (F.all (within x (power k))) is
-                F.Proved ->
-                    True
+        holds k x asked =
+            let
+                goal =
+                    F.all (within x (power k))
 
-                _ ->
-                    False
+                tried =
+                    F.validCounted hypotheses goal
+            in
+            { holds =
+                when tried.verdict is
+                    F.Proved ->
+                        True
+
+                    _ ->
+                        False
+            , asked = Array.pushLast { hypotheses = hypotheses, goal = goal, verdict = tried.verdict, tests = tried.tests } asked
+            }
 
         -- the least k in [lo, hi] with `|x| <= 2^k`, if any
-        least x lo hi =
+        least x lo hi asked =
             if lo >= hi then
-                if holds lo x then
-                    Just lo
+                let
+                    at =
+                        holds lo x asked
+                in
+                { k =
+                    if at.holds then
+                        Just lo
 
-                else
-                    Nothing
+                    else
+                        Nothing
+                , asked = at.asked
+                }
 
             else
                 let
                     mid =
                         (lo + hi) // 2
+
+                    at =
+                        holds mid x asked
                 in
-                if holds mid x then
-                    least x lo mid
+                if at.holds then
+                    least x lo mid at.asked
 
                 else
-                    least x (mid + 1) hi
+                    least x (mid + 1) hi at.asked
 
-        boundOf key f =
-            when { kx = least f.left 0 31, ky = least f.right 0 31 } is
-                { kx = Just kx, ky = Just ky } ->
-                    if kx + ky <= 30 then
-                        within key (power (kx + ky))
+        boundOf key f asked =
+            let
+                lx =
+                    least f.left 0 31 asked
 
-                    else
+                ly =
+                    least f.right 0 31 lx.asked
+            in
+            { bounds =
+                when { kx = lx.k, ky = ly.k } is
+                    { kx = Just kx, ky = Just ky } ->
+                        if kx + ky <= 30 then
+                            within key (power (kx + ky))
+
+                        else
+                            []
+
+                    _ ->
                         []
-
-                _ ->
-                    []
+            , asked = ly.asked
+            }
     in
-    Array.mapAndFlatten
-        (\a ->
+    Array.foldl
+        (\a acc ->
             when productFactors a is
                 Just f ->
-                    boundOf a f
+                    let
+                        b =
+                            boundOf a f acc.asked
+                    in
+                    { bounds = acc.bounds ++ b.bounds, asked = b.asked }
 
                 Nothing ->
-                    []
+                    acc
         )
+        { bounds = [], asked = [] }
         atoms
 
 
