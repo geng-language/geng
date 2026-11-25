@@ -414,6 +414,13 @@ R3, an alias refined only on its elements that the binary never staged,
 would have failed it. The second builds run four at a time beside the
 cases'.
 
+The `core` case, which checks every goal `core` raises, runs first, and when
+it passes it writes the fork's `core-proved`: the fingerprint of the `core`
+it proved, which the `geng` binary beside it reads (`m4-refine-wrap.md`
+§WR94, Dnene73, review-2026-11-21 R16). A build whose `core` is not named
+there checks `core`'s goals itself. After an edit to `core` the gate says
+it recorded a new fingerprint, and the record is committed with the fork.
+
 ```
 ./harness/refine.py
 ./harness/refine.py -f callbacks -v

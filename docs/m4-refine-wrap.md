@@ -6012,6 +6012,60 @@ passes a semver case whose diff is MAJOR and wrote no queries with that
 said, as it passes `package/boundary`; it had called both "does not
 build".
 
+## WR94 · A build's `core` is the one the gate proved, or it is checked (review R16, 2026-11-25)
+
+review-2026-11-21 R16: a build does not check `core`'s goals (§RF27,
+D845), since `harness/refine.py`'s `core` case holds every one of them, but
+nothing tied the `core` a build has to the one that case checked. `core` is
+found by path (`GENG_CORE`, or beside the front end), so a copy of it, or
+an edit to the working tree between two gate runs, was trusted as proved.
+
+Measured first, with a copy of `core` whose `Array.findIndex` answers
+`unsafeLength array` under its unchanged contract (`-1 <= r && r <
+Array.length array`), and a program that reads
+`Array.getProven i a` behind `i >= 0` for `i = Array.findIndex …`: the
+build succeeded with one goal, the program's, "proved".
+
+### Dnene73 · A record of the proved `core` beside the binary, and a `core` not in it owes
+
+- **The fingerprint is the one the artifact cache already keys `core` on**
+  (`Gren.Details.packageFingerprints`, D101): its name, its version, the
+  parts of its manifest that reach its artifacts and every byte of every
+  source. `Details` keeps `core`'s own as `_coreFingerprint`.
+- **The record is `core-proved` beside the `geng` binary**, a line of
+  hexadecimal under three comment lines, committed in the fork and shipped
+  with the binary. The checker is the binary's too, so the record says what
+  this compiler's gate proved. `harness/refine.py` writes it when the `core`
+  case passes, every report and error matching and no goal of `core`'s
+  unproved, from the fingerprint the binary writes to the file
+  `GENG_CORE_FINGERPRINT` names, and says so; a changed record is committed
+  with the change to `core` that moved it. The `core` case now runs before
+  the others.
+- **A `core` not in the record owes, as any package does, rather than
+  being refused** (`Generate.Owing.coreProved`, `owesCheck`): its modules
+  are staged as `GENG_REFINE_CORE` stages them, and `core-unproved` in the
+  stage has the CLI's `goalErrors` check `core`'s goals too, so a goal it
+  does not prove refuses the build as a program's does. Refusing would have
+  stopped every build after any edit to `core` until the gate ran again; a
+  check is what the record stands in for, so doing it is never wrong, only
+  slower. No record at all is the same as one naming another `core`. A
+  build with no `core` among its dependencies, `core` itself, has none.
+- **What it costs.** A warm build of the reproduction against the real
+  `core`, the cache already built, three runs each: 0.47 to 0.49 s with
+  the record, 1.72 to 1.74 s without, the report 1 goal against 801.
+- **What it does not defend.** The fingerprint is D97's 64-bit FNV-1a, not
+  a cryptographic hash: an edit is caught, a pair built to collide is not.
+
+Run against the reproduction: with no record, the copy is refused at
+`findIndex`'s result ("With this value for its result, it can never
+hold", in `core`, a dependency); with the copy's own fingerprint written
+into the record, which is the old trust, it builds with the one goal; the
+real `core` with no record builds with its 800 goals checked, and with the
+record the gate wrote, with one. `refine.py` holds the first and the last as
+`core-unproved` (`corpus/refine/core-unproved/Main.geng`, the copy made from
+the working tree's `core` each run); with the copy's fingerprint added to the
+record it fails.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

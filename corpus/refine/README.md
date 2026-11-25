@@ -16,7 +16,15 @@ still writes both (D825), and compares them.
 goal `core` owes, which no build checks (§RF27, D845): 425 lines with
 §RF28's API, recorded from the checker and read through. Its `errors.txt` is
 empty, and `refine.py` refuses it any error, since every one of `core`'s goals
-is to be proved.
+is to be proved. When it passes, `refine.py` records the fingerprint of the
+`core` it proved in the fork's `core-proved`, and a build whose `core` is not
+that one checks `core`'s goals itself (`m4-refine-wrap.md` §WR94, Dnene73).
+
+`core-unproved/Main.geng` is not a case of its own (it has no `src/`): it
+trusts `Array.findIndex`'s result refinement, and `refine.py` builds it
+against a copy of `core` whose `findIndex` answers past the end, which must
+be refused at `findIndex`'s result, and against the proved `core`, which
+must build with its one goal and none of `core`'s (review-2026-11-21 R16).
 
 `semver/` holds the cases for comparing two versions' refinements (§RF29,
 D854–D856): each `semver/<case>/` is `old.geng` and `new.geng`, the one

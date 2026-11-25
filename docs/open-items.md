@@ -8947,7 +8947,10 @@ every milestone piece starts (a survey that is meant to find things):
       (`m4-refine.md` §RF27, D845–D852): `Core.Prim`'s preconditions on
       `Array`'s, the transient's and `Bytes`' index primitives as trusted
       refinements, and all 271 goals `core` then owes proved, held by
-      `corpus/refine/core`; no build checks `core` (D845). Three checker
+      `corpus/refine/core`; no build checks `core` (D845), *unless it is not
+      the `core` that case proved, by the fingerprint the case records
+      beside the binary (`m4-refine-wrap.md` §WR94, Dnene73, review R16,
+      2026-11-25)*. Three checker
       defects fixed (D848–D850), and four sums in the merge sort that wrapped
       past 2^30 elements (D851). Next: the API, §RF28.*
       *Step 7's second piece, the API, built 2026-10-21 (`m4-refine.md`

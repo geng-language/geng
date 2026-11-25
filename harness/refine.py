@@ -17,9 +17,18 @@ anyway, so that its report is there to compare (D825). The report must equal
 `expected.txt` byte for byte.
 
 A case with a `checks-core` file is built with `GENG_REFINE_CORE` as well, so
-its report holds every goal `core` raises (§RF27, D845), which no build
-checks; its `errors.txt` must be empty, since `core` is held to every goal
-proved.
+its report holds every goal `core` raises (§RF27, D845), which a build does
+not check when its `core` is the one proved; its `errors.txt` must be empty,
+since `core` is held to every goal proved. **When such a case passes, the
+fingerprint of the `core` it proved is written to the fork's `core-proved`**,
+beside the `geng` binary that reads it (review-2026-11-21 R16,
+`m4-refine-wrap.md` §WR94): a build whose `core` is not named there checks
+`core`'s goals itself. The binary writes the fingerprint to the file
+`GENG_CORE_FINGERPRINT` names. A changed `core-proved` is committed with the
+change to `core` that moved it. The `core` case runs before the rest, so that
+after an edit to `core` the others are built against a `core` it has just
+proved rather than checking `core` again, which would put its goals in their
+reports.
 
 A third, `GENG_REFINE_ERRORS`, has the CLI write the errors the goals that
 are not proved would refuse the program with, without colour (§RF26, D811),
@@ -91,6 +100,7 @@ def env(work: Path, with_core: bool = False, explain: bool = False) -> dict[str,
     e = dict(os.environ)
     if with_core:
         e["GENG_REFINE_CORE"] = "1"
+        e["GENG_CORE_FINGERPRINT"] = str(work / "core-fingerprint")
     # A case with an `explain` file has its errors say where a fact about each
     # goal was let go of (m4-investigate.md I5).
     if explain:
@@ -105,6 +115,27 @@ def env(work: Path, with_core: bool = False, explain: bool = False) -> dict[str,
     e["GENG_REFINE_ERRORS"] = str(work / "errors.txt")
     e["GENG_REFINE_JSON"] = str(work / "report.json")
     return e
+
+
+CORE_PROVED = FORK / "core-proved"
+
+
+def record_core(printed: Path) -> str:
+    """The fork's `core-proved` made to name the `core` the case just proved,
+    and what changed, or "" when it already did (R16)."""
+    if not printed.exists():
+        raise RuntimeError(f"the build wrote no {printed.name}: is the fork's binary older than R16?")
+    fingerprint = printed.read_text().strip()
+    text = (
+        "# The fingerprint of the core harness/refine.py's core case last proved\n"
+        "# (geng-lang review-2026-11-21 R16, m4-refine-wrap.md §WR94). A build\n"
+        "# whose core is not this one checks core's goals itself.\n"
+        f"{fingerprint}\n"
+    )
+    if CORE_PROVED.exists() and CORE_PROVED.read_text() == text:
+        return ""
+    CORE_PROVED.write_text(text)
+    return f"recorded core {fingerprint} in {CORE_PROVED.relative_to(REPO)}: commit it with the fork"
 
 
 def report(case: Path) -> tuple[str | None, str]:
@@ -286,6 +317,59 @@ def semver(
     except RuntimeError as failed:
         return None, str(failed)
     return diff, bump + validate
+
+
+UNPROVED = CORPUS / "core-unproved"
+BROKEN_FIND_INDEX = (
+    "findIndex fn array =\n    findIndexHelp fn array 0 (unsafeLength array)\n",
+    "findIndex fn array =\n    unsafeLength array\n",
+)
+
+
+def unproved_core() -> str | None:
+    """What is wrong with how a build treats a `core` the gate did not prove,
+    or None (review-2026-11-21 R16, `m4-refine-wrap.md` §WR94): a copy of
+    `core` whose `Array.findIndex` answers past the end under its unchanged
+    contract is not in the fork's `core-proved`, so `core-unproved/Main.geng`,
+    which trusts that contract, must be refused at `findIndex`'s result; and
+    the same program against the `core` the record names must build, with its
+    one goal and none of `core`'s."""
+    work = WORK / "core-unproved"
+    shutil.rmtree(work, ignore_errors=True)
+    copy = work / "core"
+    shutil.copytree(FORK.parent / "core", copy, ignore=shutil.ignore_patterns(".git", ".gren", ".devbox"))
+    array = copy / "src" / "Array.geng"
+    text = array.read_text()
+    if text.count(BROKEN_FIND_INDEX[0]) != 1:
+        return "Array.findIndex's body is not the one this check breaks; update BROKEN_FIND_INDEX"
+    array.write_text(text.replace(*BROKEN_FIND_INDEX))
+    results = {}
+    for label, core in (("copy", copy), ("proved", FORK.parent / "core")):
+        app = work / label
+        (app / "src").mkdir(parents=True)
+        shutil.copy(UNPROVED / "Main.geng", app / "src" / "Main.geng")
+        (app / "geng.toml").write_text(MANIFEST.format(src="src"))
+        e = env(app)
+        e.pop("GENG_UNCHECKED_REFINEMENTS")
+        e["GENG_CORE"] = str(core)
+        proc = subprocess.run(
+            ["node", str(FORK / "app"), "make", "Main", "--output=/dev/null"],
+            cwd=app,
+            env=e,
+            capture_output=True,
+            timeout=600,
+        )
+        report = app / "report.txt"
+        results[label] = (proc.returncode, (proc.stdout + proc.stderr).decode("utf-8", "replace"), report.read_text() if report.exists() else "")
+    code, out, _ = results["copy"]
+    if code == 0 or "`findIndex` promises this of its result" not in out:
+        return "the copy of core with findIndex broken was not refused at findIndex's result"
+    code, out, report = results["proved"]
+    if code != 0:
+        return "the program does not build against the proved core:\n" + out
+    if len(report.splitlines()) != 1:
+        return f"against the proved core the report has {len(report.splitlines())} goals, not the program's one: is core-proved current?"
+    return None
 
 
 def leftover_handoffs(case: Path) -> str | None:
@@ -537,6 +621,9 @@ def main() -> int:
     cases = sorted(p for p in CORPUS.iterdir() if (p / "src").is_dir())
     if args.filter:
         cases = [c for c in cases if any(f in c.name for f in args.filter)]
+    # the `core` case first: it records the `core` it proved, which the
+    # others' builds then do not check again (R16)
+    cases.sort(key=lambda c: not (c / "checks-core").exists())
     failed = []
     # each case built again walking every module (§8.2), four at once beside
     # the cases' own builds
@@ -626,6 +713,10 @@ def main() -> int:
         else:
             refused = errors.count("\n-- ") + (1 if errors.startswith("-- ") else 0)
             print(f"[  ok  ] {case.name}: {len(text.splitlines())} goals, {refused} errors")
+            if (case / "checks-core").exists():
+                recorded = record_core(WORK / case.name / "core-fingerprint")
+                if recorded:
+                    print(f"         {recorded}")
     versions = semver_cases()
     if args.filter:
         versions = [c for c in versions if any(f in f"semver/{c.name}" for f in args.filter)]
@@ -658,6 +749,14 @@ def main() -> int:
             failed.append(name)
         else:
             print(f"[  ok  ] {name}: {diff.splitlines()[0]}")
+    unproved = [UNPROVED] if not args.filter or any(f in "core-unproved" for f in args.filter) else []
+    for _ in unproved:
+        wrong = unproved_core()
+        if wrong:
+            print(f"[ FAIL ] core-unproved: {wrong}")
+            failed.append("core-unproved")
+        else:
+            print("[  ok  ] core-unproved: a core with findIndex broken is refused, the proved one is not checked")
     leftovers = [CORPUS / "semver" / "major"] if not args.filter or any(f in "semver/leftover-handoffs" for f in args.filter) else []
     for major in leftovers:
         wrong = leftover_handoffs(major)
@@ -754,7 +853,7 @@ def main() -> int:
             failed.append(name)
         else:
             print(f"[  ok  ] {name}: the parsers' and the canonicalizer's tables agree with each other and core")
-    cases = cases + versions + leftovers + packages + reports + bootstraps + tables + bits + grammars
+    cases = cases + unproved + versions + leftovers + packages + reports + bootstraps + tables + bits + grammars
     print(f"\n{len(cases) - len(failed)}/{len(cases)} cases pass")
     if failed:
         print("failed: " + " ".join(failed))
