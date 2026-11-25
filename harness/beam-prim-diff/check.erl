@@ -52,6 +52,14 @@ apply_prim(bt_build, [Size | Writes]) ->
     geng_prim:bt_to_bytes(
       lists:foldl(fun({At, Chunk}, T) -> geng_prim:bt_set_bytes(T, At, Chunk) end,
                   geng_prim:bt_new(Size), Writes));
+apply_prim(bt_build_u8, [Size | Writes]) ->
+    geng_prim:bt_to_bytes(
+      lists:foldl(fun({At, V}, T) -> geng_prim:bt_set_u8(T, At, V) end,
+                  geng_prim:bt_new(Size), Writes));
+apply_prim(bt_length_run, [Size | Writes]) ->
+    geng_prim:bt_length(
+      lists:foldl(fun({At, Chunk}, T) -> geng_prim:bt_set_bytes(T, At, Chunk) end,
+                  geng_prim:bt_new(Size), Writes));
 apply_prim(tr_build, [A]) ->
     geng_prim:tr_to_array(
       lists:foldl(fun(V, T) -> geng_prim:tr_push(T, V) end,
@@ -95,6 +103,30 @@ apply_prim(bo_append_to_run, [B, From, To]) ->
     geng_prim:bo_to_bytes(geng_prim:bo_from_builder(geng_prim:bo_append_to(Prefix, owned(B), From, To)));
 apply_prim(bo_from_builder_frozen, [B]) ->
     geng_prim:bo_to_bytes(geng_prim:bo_from_builder(geng_prim:tr_from_array(erlang:list_to_tuple(erlang:binary_to_list(B)))));
+apply_prim(tr_span_masked_run, [A, Mask, Want, From, Stop]) ->
+    geng_prim:tr_span_masked(pushed(A), Mask, Want, From, Stop);
+apply_prim(tr_push_utf8_run, [A, Cp]) -> run(A, fun(T) -> geng_prim:tr_push_utf8(T, Cp) end);
+apply_prim(tr_append_narrowed_run, [A, S, From, Stop]) ->
+    run(A, fun(T) -> geng_prim:tr_append_narrowed(T, pushed(S), From, Stop) end);
+apply_prim(tr_length_run, [A]) -> geng_prim:tr_length(pushed(A));
+apply_prim(tr_length_frozen, [A]) -> geng_prim:tr_length(geng_prim:tr_from_array(A));
+apply_prim(tr_get_run, [A, I]) -> geng_prim:tr_get(pushed(A), I);
+apply_prim(tr_get_frozen, [A, I]) -> geng_prim:tr_get(geng_prim:tr_from_array(A), I);
+apply_prim(tr_build_or_crash, [A]) ->
+    geng_prim:tr_to_array(
+      lists:foldl(fun(V, T) -> geng_prim:tr_push(T, V) end,
+                  geng_prim:tr_new_or_crash(erlang:tuple_size(A)),
+                  erlang:tuple_to_list(A)));
+apply_prim(tr_drop_run, [A, V]) -> geng_prim:tr_drop(pushed(A), V);
+apply_prim(bo_drop_run, [B, V]) -> geng_prim:bo_drop(owned(B), V);
+apply_prim(dict_node_fields, [C, K, V, L, R]) ->
+    fields(geng_prim:dict_node(geng_prim:dict_owner({}), C, K, V, L, R));
+apply_prim(dict_edit_fields, [C, K, V, L, R, C2, L2, R2]) ->
+    O = geng_prim:dict_owner({}),
+    fields(geng_prim:dict_edit(O, geng_prim:dict_node(O, C, K, V, L, R), C2, L2, R2));
+apply_prim(dict_edit_value_fields, [C, K, V, L, R, V2]) ->
+    O = geng_prim:dict_owner({}),
+    fields(geng_prim:dict_edit_value(O, geng_prim:dict_node(O, C, K, V, L, R), V2));
 apply_prim(str_foldl, [S]) -> geng_prim:str_foldl(S, 0, mix());
 apply_prim(str_foldr, [S]) -> geng_prim:str_foldr(S, 0, mix());
 apply_prim(Fun, Args) -> erlang:apply(geng_prim, Fun, Args).
@@ -104,6 +136,14 @@ apply_prim(Fun, Args) -> erlang:apply(geng_prim, Fun, Args).
 run(A, Op) ->
     T = lists:foldl(fun(V, Acc) -> geng_prim:tr_push(Acc, V) end, geng_prim:tr_new(0), erlang:tuple_to_list(A)),
     geng_prim:tr_to_array(Op(T)).
+
+%% A transient pushed from empty.
+pushed(A) ->
+    lists:foldl(fun(V, Acc) -> geng_prim:tr_push(Acc, V) end, geng_prim:tr_new(0), erlang:tuple_to_list(A)).
+
+%% A `Dict` node's color, key, value, left and right (D443's flat
+%% constructor, `{rBNode_gren_builtin, Color, Key, Left, Right, Value}`).
+fields({rBNode_gren_builtin, C, K, L, R, V}) -> {C, K, V, L, R}.
 
 %% D1031: owned bytes made from a builder the bytes are pushed onto from empty.
 owned(B) ->

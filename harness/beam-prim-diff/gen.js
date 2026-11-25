@@ -600,6 +600,11 @@ const PLANS = [
 ];
 for (const plan of PLANS) {
   row("bt_build", [i(plan.size), ...plan.writes.map((w) => A([i(w[0]), "s" + w[1]]))], "s" + btBuild(plan));
+  // The same plan a byte at a time through `bt_set_u8`, and the length
+  // `bt_new` was given, which `bt_length` answers whatever was written.
+  const bytes = plan.writes.flatMap(([at, hex]) => hexBytes(hex).map((x, j) => [at + j, parseInt(x, 16)]));
+  row("bt_build_u8", [i(plan.size), ...bytes.map(([at, v]) => A([i(at), i(v)]))], "s" + btBuild(plan));
+  row("bt_length_run", [i(plan.size), ...plan.writes.map((w) => A([i(w[0]), "s" + w[1]]))], i(plan.size));
 }
 
 // `_ArrayPrim_trNew` then a run of `_ArrayPrim_trPush` then
@@ -669,6 +674,108 @@ for (const a of ARRAYS) {
     for (let k = 0; k < n; k++) pushed.push(Math.imul((first + k) | 0, 3) + 1 | 0);
     row("tr_generate_run", [A(a.map(i)), i(first), i(n)], A(pushed.map(i)));
   }
+}
+
+// geng-lang review-2026-11-21 §8.4: the rest of the pure primitives that are
+// live, each stated from its specification. Those a transient takes are run
+// on one pushed from empty, as `tr_fill_run` is.
+
+// Dnene27's `bytes_span_within`: the first index from `from`, below `stop`
+// and the length, whose byte is outside `lo..hi`; `from` itself when there is
+// nothing to look at.
+function spanFrom(n, from, stop, outside) {
+  const end = Math.min(stop, n);
+  let j = Math.max(from, 0);
+  if (j >= end) return from;
+  while (j < end && !outside(j)) j++;
+  return j;
+}
+const SPAN_BYTES = ["", "41", "414243", "41425a61c3", "c3a9", "7f80ff00"];
+for (const h of SPAN_BYTES) {
+  const bs = hexBytes(h).map((x) => parseInt(x, 16));
+  for (const [lo, hi] of [[0x41, 0x5a], [0, 0x7f], [0x80, 0xff], [0x42, 0x41]]) {
+    for (let from = -1; from <= bs.length + 1; from++) {
+      for (const stop of [0, 1, 3, bs.length, bs.length + 2]) {
+        row("bytes_span_within", ["s" + h, i(lo), i(hi), i(from), i(stop)],
+          i(spanFrom(bs.length, from, stop, (j) => bs[j] < lo || bs[j] > hi)));
+      }
+    }
+  }
+}
+
+// Dnene32's `tr_span_masked`: the same over a transient's words, the first
+// whose word masked is not `want`.
+const WORDS = [0x41, 0x42, 0xc3, 0x80, 0x41, -1];
+for (const [mask, want] of [[0x80, 0], [0xc0, 0x80], [0xff, 0x41], [0, 0]]) {
+  for (let from = -1; from <= WORDS.length + 1; from++) {
+    for (const stop of [0, 2, 4, WORDS.length, WORDS.length + 3]) {
+      row("tr_span_masked_run", [A(WORDS.map(i)), i(mask), i(want), i(from), i(stop)],
+        i(spanFrom(WORDS.length, from, stop, (j) => (WORDS[j] & mask) !== want)));
+    }
+  }
+}
+
+// Dnene32's `tr_push_utf8`: a code point's UTF-8 pushed, U+FFFD's for a
+// value that is not a scalar value.
+function utf8Of(cp) {
+  if (cp < 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return [0xef, 0xbf, 0xbd];
+  return [...utf8.encode(String.fromCodePoint(cp))];
+}
+for (const cp of [0, 0x41, 0x7f, 0x80, 0x7ff, 0x800, 0xd7ff, 0xd800, 0xdfff, 0xe000, 0xfffd, 0xffff, 0x10000, 0x10ffff, 0x110000, -1, -2147483648, 2147483647]) {
+  for (const a of [[], [9, 8]]) row("tr_push_utf8_run", [A(a.map(i)), i(cp)], A(a.concat(utf8Of(cp)).map(i)));
+}
+
+// Dnene32's `tr_append_narrowed`: a source's words `from` up to `stop`,
+// clamped to it, pushed as their low bytes.
+const WIDE = [0x1ff, -1, 256, 65, 0x7fffffff, -2147483648];
+for (let from = -1; from <= WIDE.length + 1; from++) {
+  for (let stop = -1; stop <= WIDE.length + 1; stop++) {
+    const lo = Math.max(from, 0), hi = Math.min(stop, WIDE.length);
+    const run = hi <= lo ? [] : WIDE.slice(lo, hi).map((w) => w & 0xff);
+    row("tr_append_narrowed_run", [A([9, 8].map(i)), A(WIDE.map(i)), i(from), i(stop)], A([9, 8].concat(run).map(i)));
+  }
+}
+
+// A transient's reads, on one pushed from empty and on one made from the
+// array; `tr_new_or_crash` at a count it accepts, then pushes, as `tr_build`;
+// and the two drops, which answer their second argument (D1026).
+for (const a of ARRAYS) {
+  row("tr_length_run", [A(a.map(i))], i(a.length));
+  row("tr_length_frozen", [A(a.map(i))], i(a.length));
+  for (let j = 0; j < a.length; j++) {
+    row("tr_get_run", [A(a.map(i)), i(j)], i(a[j]));
+    row("tr_get_frozen", [A(a.map(i)), i(j)], i(a[j]));
+  }
+  row("tr_build_or_crash", [A(a.map(i))], A(a.map(i)));
+  row("tr_drop_run", [A(a.map(i)), i(7)], i(7));
+}
+for (const h of BYTES) row("bo_drop_run", ["s" + h, i(7)], i(7));
+
+// D1056's appends to an accumulator and D1059's copy of one: the plain
+// append's answer and the value itself, whatever a backend does in place.
+for (const a of STRINGS.slice(0, 12)) {
+  row("str_fresh", [s(a)], s(a));
+  for (const c of STRINGS.slice(0, 12)) {
+    row("str_append_u", [s(a), s(c)], s(a + c));
+    row("str_append_uu", [s(a), s(c)], s(a + c));
+  }
+}
+for (const a of ARRAYS) {
+  row("arr_fresh", [A(a.map(i))], A(a.map(i)));
+  for (const c of ARRAYS) {
+    row("arr_append_u", [A(a.map(i)), A(c.map(i))], A(a.concat(c).map(i)));
+    row("arr_append_uu", [A(a.map(i)), A(c.map(i))], A(a.concat(c).map(i)));
+  }
+}
+
+// D443's `Dict` node primitives, read back as color, key, value, left and
+// right: a node made, its color and children edited, its value edited. The
+// owner is opaque (no row can say what it is), so each row is made with the
+// owner `dict_owner` answers.
+for (const [c, k, v, l, r] of [[0, 1, 10, 0, 0], [1, 5, -3, 7, 8]]) {
+  row("dict_node_fields", [i(c), i(k), i(v), i(l), i(r)], A([c, k, v, l, r].map(i)));
+  row("dict_edit_fields", [i(c), i(k), i(v), i(l), i(r), i(1 - c), i(40), i(41)], A([1 - c, k, v, 40, 41].map(i)));
+  row("dict_edit_value_fields", [i(c), i(k), i(v), i(l), i(r), i(99)], A([c, k, 99, l, r].map(i)));
 }
 
 function btBuild(plan) {

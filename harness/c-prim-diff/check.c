@@ -240,10 +240,60 @@ static void call_bo_from_builder_frozen(val *a, val *o) {
     o->p = geng_prim_bo_to_bytes(geng_prim_bo_from_builder(geng_prim_tr_from_array(items)));
 }
 
+/* geng-lang review-2026-11-21 §8.4: the rest of the pure primitives
+ * (docs/m2-beam.md §BM35), as `check.erl`'s. A builder of bytes is read
+ * back widened to `Int`s, since the table's arrays are of `Int`. */
+static void *pushed_bytes(geng_array *in) {
+    void *t = geng_prim_tr_new_I1(0);
+    for (int32_t k = 0; k < in->length; k++) t = geng_prim_tr_push_I1(t, (int8_t) ((int32_t *) GENG_ITEMS(in))[k]);
+    return t;
+}
+static void *pushed_words(geng_array *in) {
+    void *t = geng_prim_tr_new_I8(0);
+    for (int32_t k = 0; k < in->length; k++) t = geng_prim_tr_push_I8(t, (int64_t) ((int32_t *) GENG_ITEMS(in))[k]);
+    return t;
+}
+static geng_array *widened(geng_array *bytes) {
+    geng_array *out = geng_array_alloc(bytes->length, sizeof(int32_t), 1);
+    for (int32_t k = 0; k < bytes->length; k++) ((int32_t *) GENG_ITEMS(out))[k] = ((uint8_t *) GENG_ITEMS(bytes))[k];
+    return out;
+}
+static void call_bytes_span_within(val *a, val *o) {
+    o->i32 = geng_prim_bytes_span_within(a[0].p, a[1].i32, a[2].i32, a[3].i32, a[4].i32);
+}
+static void call_tr_span_masked_run(val *a, val *o) {
+    o->i32 = geng_prim_tr_span_masked(pushed_words(a[0].p), a[1].i32, a[2].i32, a[3].i32, a[4].i32);
+}
+static void call_tr_push_utf8_run(val *a, val *o) {
+    o->p = widened(geng_prim_tr_to_array(geng_prim_tr_push_utf8(pushed_bytes(a[0].p), a[1].i32)));
+}
+static void call_tr_append_narrowed_run(val *a, val *o) {
+    void *t = geng_prim_tr_append_narrowed(pushed_bytes(a[0].p), pushed_words(a[1].p), a[2].i32, a[3].i32);
+    o->p = widened(geng_prim_tr_to_array(t));
+}
+static void call_tr_length_run(val *a, val *o) { o->i32 = geng_prim_tr_length(pushed(a[0].p)); }
+static void call_tr_length_frozen(val *a, val *o) { o->i32 = geng_prim_tr_length(geng_prim_tr_from_array(a[0].p)); }
+static void call_tr_get_run(val *a, val *o) { o->i32 = geng_prim_tr_get_I4(pushed(a[0].p), a[1].i32); }
+static void call_tr_get_frozen(val *a, val *o) { o->i32 = geng_prim_tr_get_I4(geng_prim_tr_from_array(a[0].p), a[1].i32); }
+static void call_tr_build_or_crash(val *a, val *o) {
+    geng_array *in = a[0].p;
+    void *t = geng_prim_tr_new_or_crash_I4(in->length);
+    for (int32_t k = 0; k < in->length; k++) t = geng_prim_tr_push_I4(t, ((int32_t *) GENG_ITEMS(in))[k]);
+    o->p = geng_prim_tr_to_array(t);
+}
+static void call_tr_drop_run(val *a, val *o) { o->i32 = geng_prim_tr_drop_I4(pushed(a[0].p), a[1].i32); }
+static void call_bo_drop_run(val *a, val *o) { o->i32 = geng_prim_bo_drop_I4(owned_of(a[0].p), a[1].i32); }
+static void call_str_fresh(val *a, val *o) { o->p = geng_prim_str_fresh(a[0].p); }
+static void call_str_append_u(val *a, val *o) { o->p = geng_prim_str_append_u(a[0].p, a[1].p); }
+static void call_str_append_uu(val *a, val *o) { o->p = geng_prim_str_append_uu(a[0].p, a[1].p); }
+static void call_arr_fresh(val *a, val *o) { o->p = geng_prim_arr_fresh(a[0].p); }
+static void call_arr_append_u(val *a, val *o) { o->p = geng_prim_arr_append_u(a[0].p, a[1].p); }
+static void call_arr_append_uu(val *a, val *o) { o->p = geng_prim_arr_append_uu(a[0].p, a[1].p); }
+
 typedef struct {
     const char *name;
     int arity;
-    ty args[3];
+    ty args[8];
     ty result;
     void (*call)(val *, val *);
 } entry;
@@ -274,6 +324,23 @@ static const entry table[] = {
     {"bo_take_first_run", 2, {T_S, T_I32, T_I32}, T_S, call_bo_take_first_run},
     {"bo_append_to_run", 3, {T_S, T_I32, T_I32}, T_S, call_bo_append_to_run},
     {"bo_from_builder_frozen", 1, {T_S, T_I32, T_I32}, T_S, call_bo_from_builder_frozen},
+    {"bytes_span_within", 5, {T_S, T_I32, T_I32, T_I32, T_I32}, T_I32, call_bytes_span_within},
+    {"tr_span_masked_run", 5, {T_A, T_I32, T_I32, T_I32, T_I32}, T_I32, call_tr_span_masked_run},
+    {"tr_push_utf8_run", 2, {T_A, T_I32}, T_A, call_tr_push_utf8_run},
+    {"tr_append_narrowed_run", 4, {T_A, T_A, T_I32, T_I32}, T_A, call_tr_append_narrowed_run},
+    {"tr_length_run", 1, {T_A}, T_I32, call_tr_length_run},
+    {"tr_length_frozen", 1, {T_A}, T_I32, call_tr_length_frozen},
+    {"tr_get_run", 2, {T_A, T_I32}, T_I32, call_tr_get_run},
+    {"tr_get_frozen", 2, {T_A, T_I32}, T_I32, call_tr_get_frozen},
+    {"tr_build_or_crash", 1, {T_A}, T_A, call_tr_build_or_crash},
+    {"tr_drop_run", 2, {T_A, T_I32}, T_I32, call_tr_drop_run},
+    {"bo_drop_run", 2, {T_S, T_I32}, T_I32, call_bo_drop_run},
+    {"str_fresh", 1, {T_S}, T_S, call_str_fresh},
+    {"str_append_u", 2, {T_S, T_S}, T_S, call_str_append_u},
+    {"str_append_uu", 2, {T_S, T_S}, T_S, call_str_append_uu},
+    {"arr_fresh", 1, {T_A}, T_A, call_arr_fresh},
+    {"arr_append_u", 2, {T_A, T_A}, T_A, call_arr_append_u},
+    {"arr_append_uu", 2, {T_A, T_A}, T_A, call_arr_append_uu},
 };
 #define TABLE_SIZE (sizeof table / sizeof table[0])
 
@@ -429,7 +496,7 @@ static void encode(val v, ty t, char *out, size_t size) {
 /* `Bytes.Encode.encode`'s shape: `bt_new(size)`, a run of `bt_set_bytes`
  * at `{offset, bytes}` pairs, `bt_to_bytes`. The row is text, since a write is
  * a pair: `i<size>|A<i<at>;s<hex>>|…`. */
-static int bt_build(const char *args, const char *want) {
+static int bt_build(const char *args, const char *want, int mode) {
     char copy[1 << 12];
     snprintf(copy, sizeof copy, "%s", args);
     char *part = strtok(copy, "|");
@@ -441,12 +508,22 @@ static int bt_build(const char *args, const char *want) {
         *semi = 0;
         val at, chunk;
         decode(part + 1, T_I32, &at);
-        decode(semi + 1, T_S, &chunk);
-        t = geng_prim_bt_set_bytes(t, at.i32, chunk.p);
+        if (mode == 1) {
+            decode(semi + 1, T_I32, &chunk);
+            t = geng_prim_bt_set_u8(t, at.i32, chunk.i32);
+        } else {
+            decode(semi + 1, T_S, &chunk);
+            t = geng_prim_bt_set_bytes(t, at.i32, chunk.p);
+        }
     }
-    val got = {.p = geng_prim_bt_to_bytes(t)};
     char text[1 << 12];
-    encode(got, T_S, text, sizeof text);
+    if (mode == 2) {
+        val got = {.i32 = geng_prim_bt_length(t)};
+        encode(got, T_I32, text, sizeof text);
+    } else {
+        val got = {.p = geng_prim_bt_to_bytes(t)};
+        encode(got, T_S, text, sizeof text);
+    }
     return strcmp(text, want) == 0;
 }
 
@@ -487,13 +564,16 @@ int main(int argc, char **argv) {
         char *want = strchr(args, '\t');
         if (want == NULL) continue;
         *want++ = 0;
-        if (strcmp(name, "bt_build") == 0) {
+        /* `bt_build`, the same a byte at a time through `bt_set_u8`, and
+         * `bt_length` after the same writes. */
+        int bt_mode = strcmp(name, "bt_build") == 0 ? 0 : strcmp(name, "bt_build_u8") == 0 ? 1 : strcmp(name, "bt_length_run") == 0 ? 2 : -1;
+        if (bt_mode >= 0) {
             checked++;
-            if (!bt_build(args, want)) {
-                if (bad < SHOWN) printf("  bt_build(%s): the JavaScript answers %s\n", args, want);
+            if (!bt_build(args, want, bt_mode)) {
+                if (bad < SHOWN) printf("  %s(%s): the JavaScript answers %s\n", name, args, want);
                 bad++;
             }
-            bt_seen = 1;
+            bt_seen |= 1 << bt_mode;
             continue;
         }
         const entry *e = find(name);
@@ -504,7 +584,7 @@ int main(int argc, char **argv) {
             continue;
         }
         seen[e - table] = 1;
-        val in_args[3];
+        val in_args[8];
         char copy[1 << 12];
         snprintf(copy, sizeof copy, "%s", args);
         char *part = strtok(copy, "|");
@@ -524,11 +604,11 @@ int main(int argc, char **argv) {
             bad++;
         }
     }
-    int covered = bt_seen;
+    int covered = (bt_seen & 1) + ((bt_seen >> 1) & 1) + ((bt_seen >> 2) & 1);
     for (size_t k = 0; k < TABLE_SIZE; k++) covered += seen[k];
     printf("%ld rows over %d primitives: %ld disagreed\n", checked, covered, bad);
-    if (covered != (int) TABLE_SIZE + 1) {
-        printf("  %d primitives in the kernel have no rows\n", (int) TABLE_SIZE + 1 - covered);
+    if (covered != (int) TABLE_SIZE + 3) {
+        printf("  %d primitives in the kernel have no rows\n", (int) TABLE_SIZE + 3 - covered);
         bad++;
     }
     printf("%ld rows of %d primitives not in the kernel yet:", rows - checked, nmissing);

@@ -39,6 +39,28 @@ the thing that catches *that* is `corpus/accept/prim-coverage` through
 `harness/run.py`, which compares observable output on values a Geng program
 actually produces.
 
+## What has no row, and why
+
+Of `Core.Prim`'s 240 codes, 207 are in a row: 171 by name, and the rest
+inside a composition (a `_run`, `_frozen`, `_build` or `_fields` row: a
+transient pushed from empty or made from an array, or a `Dict` node made,
+then read back) since a transient or a node cannot travel as a row. The
+other 33 have none on purpose (review-2026-11-21 §8.4):
+
+- **retired codes**: `str_to_codepoints`, `str_index_of`, `bytes_append`,
+  `bytes_cmp` and `bytes_to_array` keep their codes with no type, so nothing
+  can call them;
+- **the eight `str_` offsets** (`str_end`, `str_slice`, `str_find`,
+  `str_find_last`, `str_offset_to_index`, `str_next`, `str_prev`,
+  `str_char_at`): a UTF-16 unit on JavaScript, a UTF-8 byte here, by design
+  (§Z3); `geng_prim_rules` and the string corpus cases hold them;
+- **`task_`, `source_` and `debug_log`**: a scheduler's node, a channel and
+  a write to standard error, none a value a row can state; the corpus holds
+  them through `run.py`;
+
+`dict_owner` is in the `dict_` rows, but only what it is handed to is
+compared: an owner is opaque.
+
 ## The encoding
 
 A value is tagged by its first character, so that a row is a line of text and

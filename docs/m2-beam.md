@@ -4206,3 +4206,38 @@ array groups' rows were never transcriptions (each states the answer the
 specification gives) and are as they were; the 76 primitives with no row of
 their own are in those groups and the task, source and dictionary ones.
 
+
+## BM35 · Every live, pure primitive in the differential — **DONE, 2026-11-25**
+
+review-2026-11-21 §8.4 and §BM34 left 76 primitives with no row of their
+own. Read against `Core.Prim`'s 240 codes, many of them were already
+compared, inside the compositions a transient needs (`tr_fill_run`,
+`bo_append_to_run`, `bt_build`); what was in no row at all was
+`bytes_span_within`, `tr_span_masked`, `tr_push_utf8`,
+`tr_append_narrowed`, `tr_get`, `tr_length`, `tr_new_or_crash`, the two
+drops, D1056's and D1059's accumulator appends and copies, `bt_set_u8`,
+`bt_length`, and the three `Dict` node builders.
+
+Each has rows now, stated from its specification (Dnene27, Dnene32,
+D1026, D1056, D1059, D863, D443): a span over every `from` from below 0 to
+past the end and stops short of, at and past the length; every code point
+class `tr_push_utf8` encodes, the surrogates and those past U+10FFFF among
+them; low bytes of words at both ends of `Int`; a node read back as its
+color, key, value and children. The table is 54,006 rows over 203 names
+(52,589 over 181), and `geng_prim` agrees with every one. Changing three
+of the stated answers (a span with nothing to look at answering 0, the
+replacement character as `?`, nine bits kept for a byte) gives 87
+disagreements, in all four of those groups.
+
+The C differential (`m3-native.md` §NA22) reads the same rows, and
+`harness/c-prim-diff/check.c` now runs the new ones through `geng_prim.h`
+too, a builder of bytes read back widened and `tr_span_masked` over a
+builder of `Int64`, as the kernel types them: 54,000 rows over 200 names
+agree under clang, gcc and UBSan. The three `Dict` rows are not in the
+kernel, whose node primitives the printer writes for each node's layout
+(`Geng.C.Print.dictHelper`), so they stay counted as not there.
+
+The 33 codes with no row are listed in `harness/beam-prim-diff/README.md`
+with why: five retired, the eight `str_` offsets §Z3 makes differ by
+design, and the `task_`, `source_` and `debug_log` primitives, which are a
+scheduler's, a channel's and standard error's and are held by the corpus.
