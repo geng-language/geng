@@ -1312,8 +1312,22 @@ solve kind definitionName problem goal state =
                 _ ->
                     { verdict = decided, tests = 0 }
 
+        -- a counterexample is checked before it is shown: the final
+        -- question's hypotheses hold at its values and the goal does not
+        -- (review-2026-11-21 R22). Values that fail are a solver's fault,
+        -- and the goal is undecided, which refuses, rather than refuted
+        -- with values that do not break it
         settled =
-            nearest.verdict
+            when nearest.verdict is
+                F.Refuted model ->
+                    if Array.all (F.holdsAt model) powPinned.hypotheses && Basics.not (F.holdsAt model goal) then
+                        nearest.verdict
+
+                    else
+                        F.Undecided Omega.Unconfirmed
+
+                other ->
+                    other
 
         outcome =
             when settled is
@@ -2010,6 +2024,9 @@ undecidedReason cause =
 
         Omega.Unbounded ->
             "it is about the bits of a value of no fixed width" ++ settle
+
+        Omega.Unconfirmed ->
+            "the values I found to break it do not break it when I check them, which is a fault in the checker and not in this program. Please report it"
 
 
 {-| How many rings `nearer` asks before it gives up. -}

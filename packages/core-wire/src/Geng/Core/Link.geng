@@ -4,6 +4,7 @@ module Geng.Core.Link exposing
     , MissingKind(..)
     , Program
     , chooseExterns
+    , complete
     , homeKey
     , key
     , link
@@ -145,6 +146,28 @@ type MissingKind
     = MissingKernel
     | MissingDebug
     | MissingValue
+
+
+{-| The program, or a refusal naming each value it reaches that no module
+binds and what wanted it: a fault in the compiler's lowering, refused rather
+than emitted with a hole in it (geng-lang review-2026-11-21 B4). A kernel
+function or a `Debug` value is not one; the backend says what it does with
+those.
+-}
+complete : Program -> Result String Program
+complete program =
+    let
+        holes =
+            Array.keepIf (\m -> m.kind == MissingValue) program.missing
+    in
+    if Array.isEmpty holes then
+        Ok program
+
+    else
+        Err
+            ("the program reaches a value no module binds, which is a fault in the compiler: "
+                ++ String.join ", " (Array.map (\m -> key m.name ++ ", wanted by " ++ key m.usedBy) holes)
+            )
 
 
 -- WHAT AN EXPRESSION REFERS TO

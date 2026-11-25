@@ -74,11 +74,10 @@ link files =
                 Just found ->
                     Wire.readProgram found.value.data
                         |> Result.mapError (\e -> programFile ++ ": " ++ Wire.errorToString e)
-                        |> Result.map
+                        |> Result.andThen
                             (\p ->
-                                { program = linked ms (Array.map (\r -> { home = { package = r.package, module_ = r.module_ }, name = r.name }) p.roots)
-                                , library = p.runtime == Core.RuntimeHost
-                                }
+                                linked ms (Array.map (\r -> { home = { package = r.package, module_ = r.module_ }, name = r.name }) p.roots)
+                                    |> Result.map (\program -> { program = program, library = p.runtime == Core.RuntimeHost })
                             )
 
                 Nothing ->
@@ -97,7 +96,8 @@ linkFrom root files =
         (\ms ->
             when Array.findFirst (\m -> m.name.module_ == root.module_) ms is
                 Just found ->
-                    Ok { program = linked ms [ { home = found.value.name, name = root.name } ], library = False }
+                    linked ms [ { home = found.value.name, name = root.name } ]
+                        |> Result.map (\program -> { program = program, library = False })
 
                 Nothing ->
                     Err ("no module " ++ root.module_ ++ " in the stage")
@@ -105,9 +105,10 @@ linkFrom root files =
         (modules files)
 
 
-linked : Array Core.Module -> Array Core.QualName -> Link.Program
+linked : Array Core.Module -> Array Core.QualName -> Result String Link.Program
 linked ms roots =
     Link.link (Link.chooseExterns Core.ExternC False ms) roots
+        |> Link.complete
 
 
 modules : Array File -> Result String (Array Core.Module)

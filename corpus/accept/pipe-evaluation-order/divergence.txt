@@ -1,0 +1,21 @@
+# targets: stock-gren
+# why: stock Gren writes `x |> f a` as `A2(f, a, x)`, which runs `a` before
+# `x`, and `x |> f a |> g b` runs `b`, then `a`, then `x`. Geng runs a pipe's
+# operands in the order they are written, as a call's arguments are (review
+# 2026-11-21 P4, pre-m3-js.md §JS14). The values are the same; only `Debug`
+# can see the order, and stock Gren writes its lines on standard output, so
+# they are here.
+# resolved-by: never; the order is Geng's decision
+forward: a, written second: 2
+forward: x, written first: 1
+backward: a, written first: 3
+backward: x, written second: 1
+local: a, written second: 4
+local: x, written first: 3
+chained: b, written third: 6
+chained: a, written second: 5
+chained: x, written first: 0
+forward = 20
+backward = 30
+local = 10
+chained = 711

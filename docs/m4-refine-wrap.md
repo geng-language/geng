@@ -5890,6 +5890,29 @@ refused, and `package/proved` differed by the line; both answer the same
 now. A build (`geng make`) still honors the switch, which is what the
 corpus's cases written to be refused are built with.
 
+## WR91 · A counterexample checked before it is shown (review R22, 2026-11-25)
+
+review-2026-11-21 R22: neither solver checks its own answer, so a solver
+bug on the `Sat` side would show a user values that do not break the goal.
+The oracle gate puts every refuted question's model back to Z3, but only
+for the corpus. Now the checker does it on every build, once, where a
+verdict is settled (`Check.Goals`' `settled`): the final question's
+hypotheses must hold at the model's values and the goal must not
+(`Formula.holdsAt`), whichever solver answered, Omega, the product and
+`pow` rounds or the bit-blaster. Values that fail make the goal undecided
+with a new cause, `Omega.Unconfirmed`, whose reason says the fault is the
+checker's and asks for a report; the build refuses, as for any undecided
+goal, and shows no values. `geng package diff`'s comparison of two
+versions' refinements checks its models the same way (`Semver.implies`).
+
+No report moved (the refine and oracle gates and the refine suite pass
+unchanged), so every counterexample the corpus shows holds up. With the
+check run on each model shifted by one, every refuted goal of
+`corpus/refine/modulo` became undecided, so the check is reached. `Unsat`,
+the answer that proves, still has no certificate outside the oracle's
+questions; a RUP checker over `Geng.Sat`'s learnt clauses is the review's
+optional second half and is not built.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

@@ -1,0 +1,425 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Basics
+  2 String
+
+-- typed
+  down
+  up
+  forward
+  backward
+  local
+  chained
+  results
+
+rec down : (Basics.Int, Basics.Int -> Basics.Int)
+down =
+  \a, b ->
+    let
+      $m1 =
+        prim i32_lt
+          b
+          0i32
+    in
+      case
+        $m1
+      of
+        Basics.True#0 ->
+          a
+        Basics.False#1 ->
+          let
+            $m0 =
+              prim i32_lt
+                0i32
+                b
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                app
+                  Case.up
+                  prim i32_mul
+                    a
+                    10i32
+                  prim i32_sub
+                    b
+                    1i32
+              Basics.False#1 ->
+                a
+
+
+
+rec up : (Basics.Int, Basics.Int -> Basics.Int)
+up =
+  \a, b ->
+    let
+      $m1 =
+        prim i32_lt
+          b
+          0i32
+    in
+      case
+        $m1
+      of
+        Basics.True#0 ->
+          a
+        Basics.False#1 ->
+          let
+            $m0 =
+              prim i32_lt
+                0i32
+                b
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                app
+                  Case.down
+                  prim i32_add
+                    a
+                    1i32
+                  prim i32_sub
+                    b
+                    1i32
+              Basics.False#1 ->
+                a
+
+
+
+backward : ({  } -> Basics.Int)
+backward =
+  \$0 ->
+    let
+      $n2 =
+        app
+          Debug.log$sdc244bc4
+          "backward: a, written first"
+          3i32
+    in
+      let
+        $n1 =
+          app
+            Debug.log$sdc244bc4
+            "backward: x, written second"
+            1i32
+      in
+        app
+          Case.down
+          $n2
+          $n1
+
+chained : ({  } -> Basics.Int)
+chained =
+  \$0 ->
+    let
+      $n0 =
+        app
+          Debug.log$sdc244bc4
+          "chained: x, written first"
+          0i32
+      $n2 =
+        app
+          Debug.log$sdc244bc4
+          "chained: a, written second"
+          5i32
+      $n3 =
+        app
+          Case.down
+          $n2
+          $n0
+    in
+      let
+        $n5 =
+          app
+            Debug.log$sdc244bc4
+            "chained: b, written third"
+            6i32
+      in
+        app
+          Case.up
+          $n5
+          $n3
+
+forward : ({  } -> Basics.Int)
+forward =
+  \$0 ->
+    let
+      $n0 =
+        app
+          Debug.log$sdc244bc4
+          "forward: x, written first"
+          1i32
+    in
+      let
+        $n2 =
+          app
+            Debug.log$sdc244bc4
+            "forward: a, written second"
+            2i32
+      in
+        app
+          Case.down
+          $n2
+          $n0
+
+local : ({  } -> Basics.Int)
+local =
+  \$0 ->
+    letrec
+      go$s0 =
+        \a, b ->
+          join
+            $t0 =
+              \a, b ->
+                let
+                  $m1 =
+                    prim i32_lt
+                      b
+                      0i32
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      a
+                    Basics.False#1 ->
+                      let
+                        $m0 =
+                          prim i32_lt
+                            0i32
+                            b
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            jump $t0
+                              prim i32_add
+                                a
+                                b
+                              prim i32_sub
+                                b
+                                1i32
+                          Basics.False#1 ->
+                            a
+
+
+          in
+            jump $t0
+              a
+              b
+    in
+      let
+        $n0 =
+          app
+            Debug.log$sdc244bc4
+            "local: x, written first"
+            3i32
+      in
+        let
+          $n1 =
+            app
+              go$s0
+              app
+                Debug.log$sdc244bc4
+                "local: a, written second"
+                4i32
+        in
+          app
+            $n1
+            $n0
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "forward"
+      .value =
+        let
+          $n1 =
+            app
+              Debug.log$sdc244bc4
+              "forward: x, written first"
+              1i32
+          $n2 =
+            app
+              Debug.log$sdc244bc4
+              "forward: a, written second"
+              2i32
+          $n3 =
+            app
+              Case.down
+              $n2
+              $n1
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n3
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n4 =
+                    app
+                      String.intDigits
+                      $n3
+                in
+                  prim str_append_uu
+                    "-"
+                    $n4
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n3
+
+    record
+      .name =
+        "backward"
+      .value =
+        let
+          $n6 =
+            app
+              Debug.log$sdc244bc4
+              "backward: a, written first"
+              3i32
+          $n7 =
+            app
+              Debug.log$sdc244bc4
+              "backward: x, written second"
+              1i32
+          $n8 =
+            app
+              Case.down
+              $n6
+              $n7
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n8
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n9 =
+                    app
+                      String.intDigits
+                      $n8
+                in
+                  prim str_append_uu
+                    "-"
+                    $n9
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n8
+
+    record
+      .name =
+        "local"
+      .value =
+        let
+          $n10 =
+            app
+              Case.local
+              record
+        in
+          let
+            $m2 =
+              prim i32_lt
+                $n10
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n11 =
+                    app
+                      String.intDigits
+                      $n10
+                in
+                  prim str_append_uu
+                    "-"
+                    $n11
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n10
+
+    record
+      .name =
+        "chained"
+      .value =
+        let
+          $n13 =
+            app
+              Debug.log$sdc244bc4
+              "chained: x, written first"
+              0i32
+          $n14 =
+            app
+              Debug.log$sdc244bc4
+              "chained: a, written second"
+              5i32
+          $n15 =
+            app
+              Case.down
+              $n14
+              $n13
+          $n16 =
+            app
+              Debug.log$sdc244bc4
+              "chained: b, written third"
+              6i32
+          $n17 =
+            app
+              Case.up
+              $n16
+              $n15
+        in
+          let
+            $m3 =
+              prim i32_lt
+                $n17
+                0i32
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                let
+                  $n18 =
+                    app
+                      String.intDigits
+                      $n17
+                in
+                  prim str_append_uu
+                    "-"
+                    $n18
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n17
+
+

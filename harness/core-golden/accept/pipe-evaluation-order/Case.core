@@ -1,0 +1,260 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  down
+  up
+  forward
+  backward
+  local
+  chained
+  results
+
+rec down : (Basics.Int, Basics.Int -> Basics.Int)
+down =
+  \a, b ->
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        b
+        0i32
+    of
+      Basics.True#0 ->
+        a
+      Basics.False#1 ->
+        app
+          Case.up
+          app
+            Basics.$i$Num$Int$mul
+            a
+            10i32
+          app
+            Basics.$i$Num$Int$sub
+            b
+            1i32
+
+
+rec up : (Basics.Int, Basics.Int -> Basics.Int)
+up =
+  \a, b ->
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        b
+        0i32
+    of
+      Basics.True#0 ->
+        a
+      Basics.False#1 ->
+        app
+          Case.down
+          app
+            Basics.$i$Num$Int$add
+            a
+            1i32
+          app
+            Basics.$i$Num$Int$sub
+            b
+            1i32
+
+
+backward : ({  } -> Basics.Int)
+backward =
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
+        app
+          Basics.apL
+          app
+            Case.down
+            app
+              witapp
+                Debug.log
+                Inspect.$i$Inspect$Int
+              "backward: a, written first"
+              3i32
+          app
+            witapp
+              Debug.log
+              Inspect.$i$Inspect$Int
+            "backward: x, written second"
+            1i32
+
+
+chained : ({  } -> Basics.Int)
+chained =
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              witapp
+                Debug.log
+                Inspect.$i$Inspect$Int
+              "chained: x, written first"
+              0i32
+            app
+              Case.down
+              app
+                witapp
+                  Debug.log
+                  Inspect.$i$Inspect$Int
+                "chained: a, written second"
+                5i32
+          app
+            Case.up
+            app
+              witapp
+                Debug.log
+                Inspect.$i$Inspect$Int
+              "chained: b, written third"
+              6i32
+
+
+forward : ({  } -> Basics.Int)
+forward =
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
+        app
+          Basics.apR
+          app
+            witapp
+              Debug.log
+              Inspect.$i$Inspect$Int
+            "forward: x, written first"
+            1i32
+          app
+            Case.down
+            app
+              witapp
+                Debug.log
+                Inspect.$i$Inspect$Int
+              "forward: a, written second"
+              2i32
+
+
+local : ({  } -> Basics.Int)
+local =
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
+        letrec
+          go =
+            \wit $w0, $w1 ->
+              \a, b ->
+                case
+                  app
+                    witapp
+                      Basics.le
+                      $w1
+                    b
+                    app
+                      access .fromInt
+                        $w0
+                      0i32
+                of
+                  Basics.True#0 ->
+                    a
+                  Basics.False#1 ->
+                    app
+                      witapp
+                        go
+                        $w0
+                        $w1
+                      app
+                        access .add
+                          $w0
+                        a
+                        b
+                      app
+                        access .sub
+                          $w0
+                        b
+                        app
+                          access .fromInt
+                            $w0
+                          1i32
+
+        in
+          app
+            Basics.apR
+            app
+              witapp
+                Debug.log
+                Inspect.$i$Inspect$Int
+              "local: x, written first"
+              3i32
+            app
+              witapp
+                go
+                Basics.$i$Num$Int
+                Basics.$i$Ord$Int
+              app
+                witapp
+                  Debug.log
+                  Inspect.$i$Inspect$Int
+                "local: a, written second"
+                4i32
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "forward"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.forward
+            record
+    record
+      .name =
+        "backward"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.backward
+            record
+    record
+      .name =
+        "local"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.local
+            record
+    record
+      .name =
+        "chained"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.chained
+            record
+

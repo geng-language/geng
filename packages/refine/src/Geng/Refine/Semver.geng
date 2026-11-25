@@ -41,6 +41,7 @@ import Geng.Refine.Check.Results as Results
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Goal as Goal
 import Geng.Refine.Lin as Lin
+import Geng.Refine.Omega as Omega
 
 
 {-| -}
@@ -346,8 +347,19 @@ implies context kind given a b =
         tried =
             F.validCounted hypotheses goal
 
+        -- values that do not break the goal when put back are a solver's
+        -- fault, and not shown as a caller's (review-2026-11-21 R22)
         verdict =
-            tried.verdict
+            when tried.verdict is
+                F.Refuted model ->
+                    if Array.all (F.holdsAt model) hypotheses && Basics.not (F.holdsAt model goal) then
+                        tried.verdict
+
+                    else
+                        F.Undecided Omega.Unconfirmed
+
+                other ->
+                    other
     in
     { verdict = verdict
     , query =

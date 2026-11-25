@@ -1,0 +1,70 @@
+module Case exposing (results)
+
+{-| A pipe's operands run in the order they are written, as a call's
+arguments do (review-2026-11-21 P4): `x |> f a` runs `x` before `a`, and
+`f a <| x` runs `a` before `x`. JavaScript wrote `x |> f a` as the call
+`f(a, x)`, which runs `a` first; the passes made it the right order for a
+function they inline, so each function here is one they do not: a pair of
+global functions that call each other, and a `let`'s recursive function.
+The case's `stderr` is the lines in order.
+-}
+
+
+down : Int -> Int -> Int
+down a b =
+    if b <= 0 then
+        a
+
+    else
+        up (a * 10) (b - 1)
+
+
+up : Int -> Int -> Int
+up a b =
+    if b <= 0 then
+        a
+
+    else
+        down (a + 1) (b - 1)
+
+
+forward : {} -> Int
+forward {} =
+    Debug.log "forward: x, written first" 1
+        |> down (Debug.log "forward: a, written second" 2)
+
+
+backward : {} -> Int
+backward {} =
+    down (Debug.log "backward: a, written first" 3)
+        <| Debug.log "backward: x, written second" 1
+
+
+local : {} -> Int
+local {} =
+    let
+        go a b =
+            if b <= 0 then
+                a
+
+            else
+                go (a + b) (b - 1)
+    in
+    Debug.log "local: x, written first" 3
+        |> go (Debug.log "local: a, written second" 4)
+
+
+chained : {} -> Int
+chained {} =
+    Debug.log "chained: x, written first" 0
+        |> down (Debug.log "chained: a, written second" 5)
+        |> up (Debug.log "chained: b, written third" 6)
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "forward", value = String.fromInt (forward {}) }
+    , { name = "backward", value = String.fromInt (backward {}) }
+    , { name = "local", value = String.fromInt (local {}) }
+    , { name = "chained", value = String.fromInt (chained {}) }
+    ]

@@ -531,3 +531,39 @@ as before.
 
 `tests/Core/PassFloatSpec.hs` holds both, and the per-path count's doc
 comment says why.
+
+## JS14 · A pipe's operands in the order they are written (review-2026-11-21 P4, 2026-11-25)
+
+`x |> f a` runs `x`, then `f` and `a`, as `Basics.apR x (f a)` takes its
+arguments; `f a <| x` runs `f` and `a`, then `x`. The JavaScript backend
+wrote `x |> f a` as the call `f(a, x)` (`basicsCall`, through `apply`),
+which runs `x` last. `FoldSpec.flatten` and `Inline.pipe` make the same call
+in Core for a function they reach, and bind `x` first unless the move
+cannot be seen, so only a function they leave was wrong: a pair of
+globals that call each other, a `let`'s recursive function, an extern.
+There, which `Debug.log` line came first, and which of two crashes was
+reported, differed from the BEAM's and the C's.
+
+`basicsCall` now flattens the pipe only as `FoldSpec.flatten` would
+(`pipeFlat`): when `x` is a value, or the function's head and every
+argument before `x` are (a variable, a literal, a global, a lambda).
+Otherwise it calls `Basics.apR`, whose arguments JavaScript runs in their
+order. `corpus/accept/pipe-evaluation-order` logs each operand through
+those three kinds of function and a chain of two pipes: every JavaScript
+target but `geng-hs-mono` ran them out of order before, and every target
+runs them as written now. Stock Gren runs them out of order too
+(`A2(f, a, x)`), its `divergence.txt`: the order is Geng's decision.
+
+## JS15 · A link with a hole in it is refused (review-2026-11-21 B4, 2026-11-25)
+
+The link records each name reachable code refers to that no Core module
+binds (`_progMissing`), and a value among them, not a kernel's function or
+a `Debug` value, is a fault of lowering: every value a program names is a
+binding, a constructor, a datatype or an extern. It was recorded and the
+program emitted, holes and all. Now `Generate.linkCore` stops the build
+with an internal error naming each value and what wanted it
+(`Core.Program.holes`, held by `ProgramSpec`), and the Geng backends'
+link does the same (`Geng.Core.Link.complete`, called by the C and BEAM
+builds). All 490 of `harness/core-golden/link`'s summaries record none, so
+no case moves; what it turns into a refusal is the next lowering bug, and a
+stale artifact of the kind B1 and B3 were.
