@@ -371,6 +371,12 @@ def package(case: Path, queries: Path | None = None, root: Path = WORK) -> tuple
     try:
         made = geng(repo, "make", extra={"GENG_REFINE_QUERIES": str(queries)} if queries else None)
         validated = geng(repo, "package", "validate")
+        # The switch that lets a build through with a goal not proved does
+        # not let a version through validate (review-2026-11-21 R15): the
+        # answer is the same with it set.
+        unchecked = geng(repo, "package", "validate", extra={"GENG_UNCHECKED_REFINEMENTS": "1"})
+        if unchecked != validated:
+            return None, "package validate answered otherwise with GENG_UNCHECKED_REFINEMENTS set:\n" + unchecked
         # The application's own questions too: a case whose package has no
         # goals of its own asks everything here (corpus/refine/package/boundary).
         application = geng(

@@ -5872,6 +5872,24 @@ an atom costs what its name's length does, so a build whose names are
 longer (bit-heavy code past puritty's) would change this; the register
 holds it with these numbers.
 
+## WR90 · The unchecked switch does not reach a version's commands (review R15, 2026-11-25)
+
+review-2026-11-21 R15: `GENG_UNCHECKED_REFINEMENTS` was silent, and
+`package validate` honored it. §WR79 made it say so on stderr. The other
+half is done now: `geng package diff`, `bump` and `validate` speak for a
+version to be published, so `Main.versionsBackendIn` takes the switch out
+of the environment the checker reads and hands it to the binary empty. A
+version with a goal not proved is refused whatever the switch says, as one
+with an ownership violation always was (D977).
+
+The refine gate's package cases (`harness/refine.py`, `package`) run
+`validate` a second time with the switch set and fail if it answers
+otherwise. Run against the binary before the change, `package/unproved`
+validated (`exit 0`, "Everything looks good!", the stderr line) where it is
+refused, and `package/proved` differed by the line; both answer the same
+now. A build (`geng make`) still honors the switch, which is what the
+corpus's cases written to be refused are built with.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
