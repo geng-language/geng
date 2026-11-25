@@ -20,14 +20,12 @@ import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom exposing (measureKey)
 import Geng.Refine.Check.Arith exposing (remainder, retypeLin, truncatedQuotient)
-import Geng.Refine.Check.Elements exposing (Asked(..), asLambda, handedCallback, handedKeys, handedOf, isCallbackPath, justTag, knowPayload, knowWithin, madeOf, payloadKnown, resultTail)
+import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, asLambda, callbacksAt, handedCallback, handedKeys, handedOf, justTag, knowPayload, knowWithin, madeOf, payloadKnown, resultTail)
 import Geng.Refine.Check.Facts exposing (enter, factOf, headOf, knowHere)
-import Geng.Refine.Check.Invariants exposing (elementsFromNamed)
-import Geng.Refine.Check.Predicate exposing (predicate)
 import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Constant(..), Context, Env, Integral(..), Operation(..), State, Value(..), evalWith)
 import Geng.Refine.Check.Values exposing (containerKey, elementAtom, elementsAs, keysOf, knowElements, nameTag)
-import Geng.Refine.Check.Walk.Read exposing (bindFresh, knowMembers, readElement, walkMade)
+import Geng.Refine.Check.Walk.Read exposing (argumentElements, argumentFacts, argumentMembers, bindFresh, readElement, walkMade)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
 import Geng.Refine.Lin as Lin exposing (Lin)
@@ -604,17 +602,7 @@ callbackLambda ctx env callee names callbacks handed lambda state =
                 -- asks, as `refined` binds a refined function's callback
                 -- (review-2026-11-21 R5)
                 deeperAt j =
-                    callbacks
-                        |> Array.keepIf
-                            (\named ->
-                                when Array.first named.path is
-                                    Just (StepArg i) ->
-                                        i == j && isCallbackPath named.path
-
-                                    _ ->
-                                        False
-                            )
-                        |> Array.map (\named -> { named | path = Array.dropFirst 1 named.path })
+                    callbacksAt j callbacks
 
                 bound =
                     let
@@ -652,60 +640,34 @@ callbackLambda ctx env callee names callbacks handed lambda state =
                 valueOf b =
                     Dict.get b.name bound.env.locals |> Maybe.withDefault VOther
 
+                argAt j =
+                    Array.get j binders |> Maybe.map valueOf |> Maybe.withDefault VOther
+
                 cbNames =
-                    Array.foldl
-                        (\named acc ->
-                            when named.path is
-                                [ StepArg j ] ->
-                                    Dict.set named.binder.name (Array.get j binders |> Maybe.map valueOf |> Maybe.withDefault VOther) acc
+                    argumentNames argAt callbacks names
 
-                                _ ->
-                                    acc
-                        )
-                        names
-                        callbacks
+                origin named =
+                    "from the refinement on `" ++ callee ++ "`'s callback's `" ++ named.binder.name ++ "`"
 
-                facts =
-                    Array.foldl
-                        (\named acc ->
-                            when { path = named.path, predicate = named.predicate } is
-                                { path = [ StepArg _ ], predicate = Just p } ->
-                                    when predicate cbNames p is
-                                        Just f ->
-                                            Array.pushLast (factOf f ("from the refinement on `" ++ callee ++ "`'s callback's `" ++ named.binder.name ++ "`")) acc
-
-                                        Nothing ->
-                                            acc
-
-                                _ ->
-                                    acc
-                        )
-                        bound.env.facts
-                        callbacks
+                -- the callback's argument refinements as facts, read as a
+                -- refined function's own are (`Walk.refined`)
+                argued =
+                    argumentFacts origin cbNames callbacks bound.env.facts bound.state
 
                 tail =
                     resultTail (CallbackResult callee) cbNames callbacks Nothing
 
                 inner =
-                    bound.env
+                    let
+                        env0 =
+                            bound.env
+                    in
+                    { env0 | facts = argued.facts }
 
                 -- what the callback's arguments' element refinements say
                 -- of their elements (§WR30)
                 withElements =
-                    Array.foldl
-                        (\named acc ->
-                            when named.path is
-                                [ StepArg j, StepElement ] ->
-                                    elementsFromNamed ("from the refinement on `" ++ callee ++ "`'s callback's `" ++ named.binder.name ++ "`") cbNames named (Array.get j binders |> Maybe.map valueOf |> Maybe.withDefault VOther) acc
-
-                                [ StepArg j, StepKey ] ->
-                                    elementsFromNamed ("from the refinement on `" ++ callee ++ "`'s callback's `" ++ named.binder.name ++ "`") cbNames named (keysOf (Array.get j binders |> Maybe.map valueOf |> Maybe.withDefault VOther)) acc
-
-                                _ ->
-                                    acc
-                        )
-                        bound.state
-                        callbacks
+                    argumentElements origin cbNames (\j -> Array.get j binders |> Maybe.map .type_) argAt callbacks argued.state
 
                 -- an argument that is an element of an array, or the payload
                 -- of a `Maybe`, the call was given, read as one (Dgmk33)
@@ -725,19 +687,9 @@ callbackLambda ctx env callee names callbacks handed lambda state =
                 -- an argument the callback's refinement says is one of a
                 -- container's, read as one (§WR47)
                 withMembers =
-                    Array.foldl
-                        (\named acc ->
-                            when { path = named.path, predicate = named.predicate } is
-                                { path = [ StepArg _ ], predicate = Just p } ->
-                                    knowMembers inner cbNames p acc
-
-                                _ ->
-                                    acc
-                        )
-                        withHanded
-                        callbacks
+                    argumentMembers inner cbNames callbacks withHanded
             in
-            (evalWith ctx { inner | facts = facts } tail body withMembers).state
+            (evalWith ctx inner tail body withMembers).state
 
         _ ->
             state

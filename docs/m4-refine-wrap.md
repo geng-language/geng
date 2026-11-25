@@ -5790,6 +5790,43 @@ Taking out `boundsWith`'s `kx + ky <= 30` fails "no bound past Int", and
 `answersParam`'s check that every way out answers one name fails "two ways
 out answer different parameters". The refine suite is 309 tests (285).
 
+## WR88 · A signature's arguments bound in one place (review §8.8, 2026-11-25)
+
+review-2026-11-21 §8.8 asked for "bind binders against a `Named` list" to
+be factored out, which §WR84 left in its three copies: `Walk.refined` (a
+function's own signature), `Walk.Effects.callbackLambda` (a lambda passed
+for a refined callback) and `Walk.Call.callRefined` (a call's arguments).
+The copies were not the same. A callback's argument refinements were read
+without their measures unfolded (TO14), so a refinement reading a
+`@measure` was no fact in the lambda, and its element refinements only at
+the argument itself, so a field's elements (§WR61) were not known there.
+Each was a fact lost, never one assumed, so the lambda was refused where a
+function written with the callback's signature was not.
+
+Each piece is one function now, and the copies call them in their own
+order:
+
+| function | module | what |
+|---|---|---|
+| `callbacksAt` | `Check.Elements` | the names under argument `i` that are a callback's |
+| `argumentNames` | `Check.Elements` | each argument's name bound to its value |
+| `argumentFacts` | `Check.Walk.Read` | each argument predicate a fact, its measures unfolded and defined |
+| `argumentElements` | `Check.Walk.Read` | element and key refinements through fields, said of the argument's elements |
+| `argumentMembers` | `Check.Walk.Read` | a `member` an argument predicate says, read as one |
+
+`refined` reads what it read before, in the same order; its facts are now
+read with the state the measures' definitions are threaded through rather
+than the one before them, and the formulas are the same, since a measure's
+atom is named by its argument. A callback's argument facts are read as a
+refined function's are, its element refinements through its binders' types.
+
+`corpus/refine/callback-arguments` holds the two: `withShape s (\t -> side
+t)`, where the callback is given `not (isEmpty s)`, and a lambda reading
+the first of a record's `cells`, whose elements the callback's signature
+says are bytes. With the copies as they were, both were refuted; both are
+proved, beside a lambda for an unrefined callback and a cell past a byte,
+which stay refuted. No other case's report moved.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

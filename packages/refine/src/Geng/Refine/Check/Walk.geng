@@ -20,19 +20,18 @@ import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Check.Apply exposing (freshFor)
 import Geng.Refine.Check.Calls exposing (stripLambda)
-import Geng.Refine.Check.Elements exposing (Asked(..), functionType, isCallbackPath, resultTail, slotPath, slotThrough)
+import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, callbacksAt, functionType, resultTail)
 import Geng.Refine.Check.Facts exposing (binderKey, enter, factOf, isJust, newGoal, notChecked, qualKey)
 import Geng.Refine.Check.Goals exposing (emptyPartIndex)
-import Geng.Refine.Check.Invariants exposing (assumeInvariant, elementsFromNamed, unfoldMeasures)
+import Geng.Refine.Check.Invariants exposing (assumeInvariant)
 import Geng.Refine.Check.Loops exposing (refs)
 import Geng.Refine.Check.Ops exposing (primWrapper)
-import Geng.Refine.Check.Predicate exposing (predicate)
 import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Constant(..), Context, Env, Integral(..), Loop, Operation(..), State, Tail, TopLoop, Value(..), Walked)
 import Geng.Refine.Check.Walk.Call exposing (leaf)
 import Geng.Refine.Check.Walk.Case exposing (evalCase)
 import Geng.Refine.Check.Walk.Let exposing (letBind, letLoops, recursiveValue)
-import Geng.Refine.Check.Walk.Read exposing (knowMembers, owe)
+import Geng.Refine.Check.Walk.Read exposing (argumentElements, argumentFacts, argumentMembers, owe)
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
 
 
@@ -268,34 +267,11 @@ refined ctx env written loopInfo bind state =
                 )
                 sig.named
 
-        ownNames =
-            Array.foldl
-                (\named acc ->
-                    when named.path is
-                        [ StepArg i ] ->
-                            Dict.set named.binder.name (valueAt i) acc
-
-                        _ ->
-                            acc
-                )
-                Dict.empty
-                sig.named
-
         names =
-            Dict.union ownNames env.names
+            Dict.union (argumentNames valueAt sig.named Dict.empty) env.names
 
         callbackAt i =
-            Array.keepIf
-                (\named ->
-                    when Array.first named.path is
-                        Just (StepArg j) ->
-                            j == i && isCallbackPath named.path
-
-                        _ ->
-                            False
-                )
-                sig.named
-                |> Array.map (\named -> { named | path = Array.dropFirst 1 named.path })
+            callbacksAt i sig.named
 
         locals =
             Array.indexedMap (\i b -> { i = i, b = b }) binders
@@ -313,83 +289,21 @@ refined ctx env written loopInfo bind state =
                     )
                     env.locals
 
+        origin n =
+            "from the refinement on `" ++ n.binder.name ++ "`"
+
+        -- the argument refinements as facts, and the measures they read
+        -- defined (`m4-refine-t1.md` TO14)
+        argued =
+            argumentFacts origin names sig.named env.facts reported
+
         facts =
-            Array.foldl
-                (\n acc ->
-                    when { path = n.path, predicate = n.predicate } is
-                        { path = [ StepArg _ ], predicate = Just p } ->
-                            let
-                                unfolded =
-                                    unfoldMeasures bound.state names p
-                            in
-                            when predicate unfolded.names unfolded.expr is
-                                Just f ->
-                                    Array.pushLast (factOf f ("from the refinement on `" ++ n.binder.name ++ "`")) acc
-
-                                Nothing ->
-                                    acc
-
-                        _ ->
-                            acc
-                )
-                env.facts
-                sig.named
-                |> (\fs ->
-                        fs
-                            ++ (inferred
-                                    |> Maybe.map .invariant
-                                    |> Maybe.withDefault []
-                                    |> Array.map (\c -> factOf c.formula ("inferred for the loop `" ++ bind.binder.name ++ "`"))
-                               )
+            argued.facts
+                ++ (inferred
+                        |> Maybe.map .invariant
+                        |> Maybe.withDefault []
+                        |> Array.map (\c -> factOf c.formula ("inferred for the loop `" ++ bind.binder.name ++ "`"))
                    )
-
-        -- The definitions of the measures the argument refinements read,
-        -- which `facts` above unfolded (`m4-refine-t1.md` TO14).
-        measuredEntry st =
-            Array.foldl
-                (\n acc ->
-                    when { path = n.path, predicate = n.predicate } is
-                        { path = [ StepArg _ ], predicate = Just p } ->
-                            (unfoldMeasures acc names p).state
-
-                        _ ->
-                            acc
-                )
-                st
-                sig.named
-
-        -- What the arguments' element refinements say of their elements
-        -- (§WR30), read with the arguments' values.
-        elementEntry st =
-            Array.foldl
-                (\n acc ->
-                    when slotPath n.path is
-                        [ StepArg i, StepElement ] ->
-                            elementsFromNamed ("from the refinement on `" ++ n.binder.name ++ "`") names n (slotThrough (argTypeAt i) n (valueAt i)) acc
-
-                        [ StepArg i, StepKey ] ->
-                            elementsFromNamed ("from the refinement on `" ++ n.binder.name ++ "`") names n (slotThrough (argTypeAt i) n (valueAt i)) acc
-
-                        _ ->
-                            acc
-                )
-                st
-                sig.named
-
-        -- An argument its refinement says is one of a container's, read as
-        -- one (§WR47).
-        memberEntry st =
-            Array.foldl
-                (\n acc ->
-                    when { path = n.path, predicate = n.predicate } is
-                        { path = [ StepArg _ ], predicate = Just p } ->
-                            knowMembers inner names p acc
-
-                        _ ->
-                            acc
-                )
-                st
-                sig.named
 
         tail =
             resultTail (Result env.definition) names sig.named (functionType sig.binder.type_ |> Maybe.map .result)
@@ -419,7 +333,11 @@ refined ctx env written loopInfo bind state =
         notChecked env sig.binder.span (OwnRefinements env.definition) "" "its definition does not name every argument a refinement is on" reported
 
     else
-        (eval ctx inner tail lambda.body (memberEntry (elementEntry (measuredEntry reported)))).state
+        argued.state
+            |> argumentElements origin names argTypeAt valueAt sig.named
+            |> argumentMembers inner names sig.named
+            |> eval ctx inner tail lambda.body
+            |> .state
 
 
 {-| A loop's line in the report: the invariant inferred for it, as an author

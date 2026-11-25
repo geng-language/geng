@@ -21,7 +21,7 @@ import Geng.Refine.Bits as Bits
 import Geng.Refine.Check.Apply exposing (applyOperation, fieldOf, freshFor)
 import Geng.Refine.Check.Arith exposing (wideLiteral)
 import Geng.Refine.Check.Calls exposing (bigIntByValue, callableOf, constructorCall, foldAsLoop, helperOf, inlineOf, knowAnswer, measureCalled, owePower, piped, pureCall, recordEquality, renameShown, substitute, withTagRange)
-import Geng.Refine.Check.Elements exposing (Asked(..), askedAt, etaExpand, handedCallback, handedKeys, handedOf, hasPredicate, isCallbackPath, isResult, madeOf, maybeToArray, slotPath, slotThrough)
+import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, askedAt, callbacksAt, etaExpand, handedCallback, handedKeys, handedOf, hasPredicate, isResult, madeOf, maybeToArray, slotPath, slotThrough)
 import Geng.Refine.Check.Facts exposing (define, enter, headOf, isCore, isJust, know, notChecked, qualKey, spanText, stripTypes)
 import Geng.Refine.Check.Goals exposing (decide, decideQuietly, defaultValueSpan, markTaken, meantReason, require)
 import Geng.Refine.Check.Invariants exposing (aliasKey, elementsFromNamed)
@@ -705,17 +705,7 @@ callRefined : Context -> Env -> Expr -> Callable -> Array Expr -> State -> Walke
 callRefined ctx env e callable args state =
     let
         callbackAt i =
-            Array.keepIf
-                (\named ->
-                    when Array.first named.path is
-                        Just (StepArg j) ->
-                            j == i && isCallbackPath named.path
-
-                        _ ->
-                            False
-                )
-                callable.named
-                |> Array.map (\named -> { named | path = Array.dropFirst 1 named.path })
+            callbacksAt i callable.named
 
         refinedCallback i =
             Array.any (\named -> hasPredicate named) (callbackAt i)
@@ -774,17 +764,7 @@ callRefined ctx env e callable args state =
                     { values = [], state = state }
 
         names =
-            Array.foldl
-                (\named acc ->
-                    when named.path is
-                        [ StepArg i ] ->
-                            Dict.set named.binder.name (Array.get i plain.values |> Maybe.withDefault VOther) acc
-
-                        _ ->
-                            acc
-                )
-                callable.scope
-                callable.named
+            argumentNames (\i -> Array.get i plain.values |> Maybe.withDefault VOther) callable.named callable.scope
 
         withCallbacks =
             Array.indexedMap (\i arg -> { i = i, arg = arg }) args

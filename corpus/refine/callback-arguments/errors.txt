@@ -1,0 +1,52 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`side` requires this of its argument `s`:
+
+    not (isEmpty s)
+
+and I cannot show it here:
+
+69|     withAny s (\t -> side t)
+                         ^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    t is not Empty
+
+I know nothing here that bears on it.
+
+For values the facts allow, it is False.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `screen.width + 255` stays inside `Int` here:
+
+98|     withScreen (\screen -> byte (screen.width + 255))
+                                    ^^^^^^^^^^^^^^^^^^^^
+
+I know nothing here that bears on it.
+
+With `screen.width = 2147483393`, `screen.width + 255` is 2147483648, past the
+largest `Int`, 2147483647.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`byte` requires this of its argument `c`:
+
+    0 <= c && c < 256
+
+and I cannot show it here:
+
+98|     withScreen (\screen -> byte (screen.width + 255))
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= screen.width + 255 && screen.width + 255 <= 255
+
+I know nothing here that bears on it.
+
+With `screen.width = -256`, it is False.
+

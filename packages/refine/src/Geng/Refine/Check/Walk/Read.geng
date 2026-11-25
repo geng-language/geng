@@ -1,5 +1,8 @@
 module Geng.Refine.Check.Walk.Read exposing
-    ( askInvariant
+    ( argumentElements
+    , argumentFacts
+    , argumentMembers
+    , askInvariant
     , bindFresh
     , bindPattern
     , escape
@@ -36,10 +39,10 @@ import Geng.Refine.Atom exposing (measureKey)
 import Geng.Refine.Check.Apply exposing (freshFor)
 import Geng.Refine.Check.Calls exposing (knowCtorContract)
 import Geng.Refine.Check.Cases exposing (notePart, patternRecordFields)
-import Geng.Refine.Check.Elements exposing (Asked(..), hasPredicate, isResult, justTag, knowPayload, madeOf, membersSaid, payloadKnown, slotThrough, withinOf)
+import Geng.Refine.Check.Elements exposing (Asked(..), hasPredicate, isResult, justTag, knowPayload, madeOf, membersSaid, payloadKnown, slotPath, slotThrough, withinOf)
 import Geng.Refine.Check.Facts exposing (enter, factOf, isCore, knowHere, notChecked, qualKey, visible)
 import Geng.Refine.Check.Goals exposing (require)
-import Geng.Refine.Check.Invariants exposing (aliasKey, assumeInvariant, unfoldMeasures)
+import Geng.Refine.Check.Invariants exposing (aliasKey, assumeInvariant, elementsFromNamed, unfoldMeasures)
 import Geng.Refine.Check.Predicate exposing (predicate)
 import Geng.Refine.Check.Results exposing (requires)
 import Geng.Refine.Check.Types exposing (Callable, Constant(..), CtorContract, Env, Fact, Integral(..), Made, OneOf, Operation(..), Record, State, Tail, Value(..), evalWith)
@@ -201,6 +204,79 @@ readElement env key value state0 =
 
         _ ->
             state
+
+
+{-| Where a function's body is walked, what its argument refinements say
+(review-2026-11-21 §8.8): each predicate on an argument a fact after
+`facts`, read with `names` and its measures unfolded (`m4-refine-t1.md`
+TO14), the measures' definitions in the state answered. `origin` says where
+each fact is from. `Walk.refined` reads a function's own signature with it,
+and `Walk.Effects.callbackLambda` a callback's, so a lambda passed for a
+refined callback knows what a function written with that signature would.
+-}
+argumentFacts : (Core.Named -> String) -> Dict String Value -> Array Core.Named -> Array Fact -> State -> { facts : Array Fact, state : State }
+argumentFacts origin names named facts state =
+    Array.foldl
+        (\n acc ->
+            when { path = n.path, predicate = n.predicate } is
+                { path = [ StepArg _ ], predicate = Just p } ->
+                    let
+                        unfolded =
+                            unfoldMeasures acc.state names p
+                    in
+                    { facts =
+                        when predicate unfolded.names unfolded.expr is
+                            Just f ->
+                                Array.pushLast (factOf f (origin n)) acc.facts
+
+                            Nothing ->
+                                acc.facts
+                    , state = unfolded.state
+                    }
+
+                _ ->
+                    acc
+        )
+        { facts = facts, state = state }
+        named
+
+
+{-| What the element and key refinements on a function's arguments, through
+their fields, say of the arguments' elements (§WR30, §WR46, §WR61): argument
+`i` is `valueAt i`, of type `typeAt i`. -}
+argumentElements : (Core.Named -> String) -> Dict String Value -> (Int -> Maybe Core.Type) -> (Int -> Value) -> Array Core.Named -> State -> State
+argumentElements origin names typeAt valueAt named state =
+    Array.foldl
+        (\n acc ->
+            when slotPath n.path is
+                [ StepArg i, StepElement ] ->
+                    elementsFromNamed (origin n) names n (slotThrough (typeAt i) n (valueAt i)) acc
+
+                [ StepArg i, StepKey ] ->
+                    elementsFromNamed (origin n) names n (slotThrough (typeAt i) n (valueAt i)) acc
+
+                _ ->
+                    acc
+        )
+        state
+        named
+
+
+{-| An argument its refinement says is one of a container's, read as one
+(§WR47). -}
+argumentMembers : Env -> Dict String Value -> Array Core.Named -> State -> State
+argumentMembers env names named state =
+    Array.foldl
+        (\n acc ->
+            when { path = n.path, predicate = n.predicate } is
+                { path = [ StepArg _ ], predicate = Just p } ->
+                    knowMembers env names p acc
+
+                _ ->
+                    acc
+        )
+        state
+        named
 
 
 {-| What `p`'s top-level `member` calls say, read as elements read out of

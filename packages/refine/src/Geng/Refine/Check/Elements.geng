@@ -1,7 +1,9 @@
 module Geng.Refine.Check.Elements exposing
     ( Asked(..)
+    , argumentNames
     , asLambda
     , askedAt
+    , callbacksAt
     , etaExpand
     , functionType
     , handedCallback
@@ -81,6 +83,41 @@ argument's elements. -}
 isCallbackPath : Array Step -> Bool
 isCallbackPath path =
     Array.length path > 1 && Array.get 1 path /= Just StepElement && Array.get 1 path /= Just StepKey && Basics.not (isFieldStep (Array.get 1 path))
+
+
+{-| The names under argument `i` that are a callback's, each path from the
+callback's own arguments: what a function handed for argument `i` is known
+to be given, and owes. -}
+callbacksAt : Int -> Array Core.Named -> Array Core.Named
+callbacksAt i named =
+    Array.keepIf
+        (\n ->
+            when Array.first n.path is
+                Just (StepArg j) ->
+                    j == i && isCallbackPath n.path
+
+                _ ->
+                    False
+        )
+        named
+        |> Array.map (\n -> { n | path = Array.dropFirst 1 n.path })
+
+
+{-| `names` with each argument a signature names bound to its value,
+`valueAt` its place. -}
+argumentNames : (Int -> Value) -> Array Core.Named -> Dict String Value -> Dict String Value
+argumentNames valueAt named names =
+    Array.foldl
+        (\n acc ->
+            when n.path is
+                [ StepArg i ] ->
+                    Dict.set n.binder.name (valueAt i) acc
+
+                _ ->
+                    acc
+        )
+        names
+        named
 
 
 {-| What a result owes, read with `names`: its refinement, and those on its

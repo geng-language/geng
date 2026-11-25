@@ -1,0 +1,103 @@
+module Main exposing (main)
+
+{-| A lambda passed for a refined callback knows what a function written
+with the callback's signature would (review-2026-11-21 §8.8,
+`m4-refine-wrap.md` §WR88): a refinement that reads a `@measure`, and the
+elements of an argument's field. Each pair below is the same call, once in
+a named function with the signature and once in a lambda; before §WR88 the
+lambda's was refuted.
+-}
+
+import Array
+import Shape exposing (Shape(..), isEmpty)
+import Task exposing (Task)
+
+
+side : (s : Shape where not (isEmpty s)) -> Int
+side s =
+    when s is
+        Circle r ->
+            r
+
+        Square w ->
+            w
+
+        Empty ->
+            0
+
+
+byte : (c : Int where 0 <= c && c < 256) -> Int
+byte c =
+    c
+
+
+-- A MEASURE
+
+
+{-| Hands its callback a shape only when it is not empty. -}
+withShape : Shape -> ((s : Shape where not (isEmpty s)) -> Int) -> Int
+withShape s f =
+    when s is
+        Empty ->
+            0
+
+        _ ->
+            f s
+
+
+{-| Written with the callback's signature: proved. -}
+named : (s : Shape where not (isEmpty s)) -> Int
+named s =
+    side s
+
+
+{-| The same call in a lambda: proved. -}
+lambda : Shape -> Int
+lambda s =
+    withShape s (\t -> side t)
+
+
+{-| Hands its callback any shape. -}
+withAny : Shape -> (Shape -> Int) -> Int
+withAny s f =
+    f s
+
+
+{-| The same lambda for a callback whose refinement says nothing: refuted. -}
+lambdaAny : Shape -> Int
+lambdaAny s =
+    withAny s (\t -> side t)
+
+
+-- A FIELD'S ELEMENTS
+
+
+{-| Hands its callback a screen whose cells are bytes. -}
+withScreen : ({ width : Int, cells : Array (c : Int where 0 <= c && c < 256) } -> Int) -> Int
+withScreen f =
+    f { width = 1, cells = [ 7 ] }
+
+
+{-| The first cell, in a lambda: proved, from the field's elements. -}
+firstCell : Int
+firstCell =
+    withScreen
+        (\screen ->
+            when Array.first screen.cells is
+                Just c ->
+                    byte c
+
+                Nothing ->
+                    0
+        )
+
+
+{-| A cell that is not one of the field's: refuted. -}
+wideCell : Int
+wideCell =
+    withScreen (\screen -> byte (screen.width + 255))
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
