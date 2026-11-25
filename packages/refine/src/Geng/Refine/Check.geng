@@ -1,11 +1,15 @@
 module Geng.Refine.Check exposing
-    ( check
+    ( answersParam
+    , check
     , checkWith
+    , constructorCall
     , elementTableMisused
     , foldNames
     , memberParts
     , namedLikeTheCheckers
     , nearer
+    , piped
+    , productBounds
     , productLemmas
     , refused
     , render
@@ -67,6 +71,7 @@ proved. A loop used as a value has nothing inferred.
 @docs checkWith, renderQueries, renderProfile, renderSummary
 @docs memberParts, productLemmas, elementTableMisused, requirementAskedAt
 @docs foldNames, namedLikeTheCheckers, nearer
+@docs productBounds, answersParam, piped, constructorCall
 
 -}
 
@@ -887,6 +892,36 @@ stays undecided, with `cause`, and one no facts prove is never proved. -}
 nearer : Omega.Cause -> Array F.Formula -> F.Formula -> { verdict : F.Verdict, tests : Int }
 nearer =
     Geng.Refine.Check.Goals.nearer
+
+
+{-| The bounds `Check.Goals` gives the products a goal and its problem
+reach, from their factors' powers of two (`m4-refine-wrap.md` §WR65,
+§WR80), and every question it asked to find them, for a test to hold its
+negative cases (review-2026-11-21 §8.7). -}
+productBounds : Array F.Formula -> Array String -> Array String -> { bounds : Array F.Formula, asked : Array { hypotheses : Array F.Formula, goal : F.Formula, verdict : F.Verdict, tests : Int } }
+productBounds =
+    Geng.Refine.Check.Goals.productBounds
+
+
+{-| The parameter a loop answers unchanged at every way out of its body, by
+its place (`Check.Calls`, D805), for a test (review-2026-11-21 §8.7). -}
+answersParam : Core.Bind -> Maybe Int
+answersParam =
+    Geng.Refine.Check.Calls.answersParam
+
+
+{-| `f <| x` and `x |> f` as the call `f x` (`Check.Calls`, D829), for a
+test (review-2026-11-21 §8.7). -}
+piped : Core.Expr -> Array Core.Expr -> Core.Expr -> Maybe Core.Expr
+piped =
+    Geng.Refine.Check.Calls.piped
+
+
+{-| A constructor applied through the lambda Core wraps it in, written in
+place (`Check.Calls`), for a test (review-2026-11-21 §8.7). -}
+constructorCall : Core.Expr -> Array Core.Expr -> Core.Expr -> Maybe Core.Expr
+constructorCall =
+    Geng.Refine.Check.Calls.constructorCall
 
 
 {-| The names in `e`, its variables' and its binders', that the walk would

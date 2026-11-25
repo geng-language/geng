@@ -5763,6 +5763,33 @@ reports, the oracle and puritty's refine report are unchanged. Left of
 §8.7: unit tests of `Check.Goals` and `Check.Calls` beyond these, and of
 the Core passes.
 
+## WR87 · `Check.Goals` and `Check.Calls` under unit tests (review §8.7, 2026-11-24)
+
+review-2026-11-21 §8.7: neither module had tests of its own, and
+`productBounds` had no negative case. Each function tested is exported
+through `Check`, as `nearer` is (§WR86).
+
+- **`Test.Goals`**, eight tests of `productBounds`. `x` within 3 and `y`
+  within 5 bound `x * y` within 32, their least powers of two's product,
+  and not within 31; no factor bound, or factors whose product's power is
+  past `Int` (`2^20` each), give none. A goal's product whose factor is a
+  product of the problem's is bounded from that one's bound (128), and is
+  not when the problem does not have it; the problem's other products are
+  bounded too. Every question it asks is kept with the verdict the solver
+  gives it, which §WR80's `bound` queries rest on.
+- **`Test.Calls`**, sixteen: `answersParam` (D805) answers a loop's
+  parameter by place, through a `let`, and nothing when two ways out
+  answer different parameters, one answers a local or another function's
+  call, or every way out is the loop again; `piped` (D829) makes `x |> f`,
+  `f <| x` and `x |> f a` calls, and nothing of another `Basics` function
+  or a pipe given one argument; `constructorCall` writes a constructor in
+  place of the lambda around it, and nothing when the lambda reorders its
+  parameters, is given too few, or is not a constructor.
+
+Taking out `boundsWith`'s `kx + ky <= 30` fails "no bound past Int", and
+`answersParam`'s check that every way out answers one name fails "two ways
+out answer different parameters". The refine suite is 309 tests (285).
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

@@ -279,7 +279,9 @@ SUITES = [
     # wraps. 280 since §WR83: the fold's names are all the checker's, and a
     # program's name with a space is found wherever it is bound or read.
     # 285 since §WR86: `nearer` at its negative cases, five (review §8.7).
-    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 285, "failed": 0})], beam=True, native=True),
+    # 309 since §WR87: `Test.Goals`, `productBounds` eight, and `Test.Calls`,
+    # `answersParam`, `piped` and `constructorCall` sixteen (review §8.7).
+    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 309, "failed": 0})], beam=True, native=True),
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
     Suite("own", "packages/own/tests", [Run("Main", {"passed": 1, "failed": 0})]),

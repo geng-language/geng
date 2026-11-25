@@ -1,0 +1,129 @@
+module Test.Calls exposing (tests)
+
+{-| What `Check.Calls` reads off a call or a loop without walking it
+(review-2026-11-21 §8.7): the parameter a loop answers unchanged
+(`answersParam`, D805), a pipeline as the call it is (`piped`, D829), and a
+constructor applied through the lambda Core wraps it in (`constructorCall`),
+each with the cases where it must answer nothing.
+-}
+
+import Expect
+import Geng.Core as Core exposing (Node(..), Pattern(..))
+import Geng.Refine.Check as Check
+import Test exposing (Test, describe, test)
+import UInt32
+
+
+tests : Test
+tests =
+    describe "Check.Calls"
+        [ describe "answersParam"
+            [ test "the parameter every way out answers" <| \_ ->
+                loop [ var "acc", recur ] |> Check.answersParam |> Expect.equal (Just 0)
+            , test "the second parameter, by its place" <| \_ ->
+                loop [ var "n", recur ] |> Check.answersParam |> Expect.equal (Just 1)
+            , test "through a let" <| \_ ->
+                loop [ let_ "k" (var "n") (var "acc"), recur ] |> Check.answersParam |> Expect.equal (Just 0)
+            , test "nothing when two ways out answer different parameters" <| \_ ->
+                loop [ var "acc", var "n" ] |> Check.answersParam |> Expect.equal Nothing
+            , test "nothing when a way out answers a local" <| \_ ->
+                loop [ let_ "k" (var "n") (var "k"), recur ] |> Check.answersParam |> Expect.equal Nothing
+            , test "nothing when a way out calls another function" <| \_ ->
+                loop [ var "acc", at (EApp { fn = var "other", args = [ var "acc" ] }) ] |> Check.answersParam |> Expect.equal Nothing
+            , test "nothing when every way out is the loop again" <| \_ ->
+                loop [ recur, recur ] |> Check.answersParam |> Expect.equal Nothing
+            ]
+        , describe "piped"
+            [ test "x |> f is f x" <| \_ ->
+                Check.piped (basics "apR") [ var "x", var "f" ] hole |> Expect.equal (Just (at (EApp { fn = var "f", args = [ var "x" ] })))
+            , test "f <| x is f x" <| \_ ->
+                Check.piped (basics "apL") [ var "f", var "x" ] hole |> Expect.equal (Just (at (EApp { fn = var "f", args = [ var "x" ] })))
+            , test "x |> f a is f a x" <| \_ ->
+                Check.piped (basics "apR") [ var "x", at (EApp { fn = var "f", args = [ var "a" ] }) ] hole
+                    |> Expect.equal (Just (at (EApp { fn = var "f", args = [ var "a", var "x" ] })))
+            , test "nothing for another function of Basics" <| \_ ->
+                Check.piped (basics "add") [ var "x", var "f" ] hole |> Expect.equal Nothing
+            , test "nothing for a pipe given one argument" <| \_ ->
+                Check.piped (basics "apR") [ var "x" ] hole |> Expect.equal Nothing
+            ]
+        , describe "constructorCall"
+            [ test "the constructor given its arguments in place" <| \_ ->
+                Check.constructorCall (lam [ "v" ] (just [ var "v" ])) [ var "x" ] hole |> Expect.equal (Just (just [ var "x" ]))
+            , test "nothing when the lambda reorders its parameters" <| \_ ->
+                Check.constructorCall (lam [ "a", "b" ] (pair [ var "b", var "a" ])) [ var "x", var "y" ] hole |> Expect.equal Nothing
+            , test "nothing when it is given too few" <| \_ ->
+                Check.constructorCall (lam [ "a", "b" ] (pair [ var "a", var "b" ])) [ var "x" ] hole |> Expect.equal Nothing
+            , test "nothing when the lambda's body is not a constructor" <| \_ ->
+                Check.constructorCall (lam [ "v" ] (var "v")) [ var "x" ] hole |> Expect.equal Nothing
+            ]
+        ]
+
+
+-- BUILDING CORE
+
+
+{-| `go acc n = case n of _ -> first ; _ -> second` and so on, a way out
+for each body. -}
+loop : Array Core.Expr -> Core.Bind
+loop bodies =
+    { binder = binder "go"
+    , value =
+        lam [ "acc", "n" ]
+            (at (ECase { scrutinee = var "n", alts = Array.map (\b -> { pattern = PWild, body = b }) bodies, fallback = Nothing }))
+    }
+
+
+recur : Core.Expr
+recur =
+    at (EApp { fn = var "go", args = [ var "acc", var "n" ] })
+
+
+basics : String -> Core.Expr
+basics name =
+    at (EGlobal { home = { package = "core", module_ = "Basics" }, name = name })
+
+
+just : Array Core.Expr -> Core.Expr
+just args =
+    at (ECtor { name = { home = { package = "core", module_ = "Maybe" }, name = "Just" }, tag = UInt32.fromInt 1, args = args })
+
+
+pair : Array Core.Expr -> Core.Expr
+pair args =
+    at (ECtor { name = { home = { package = "app", module_ = "Main" }, name = "Pair" }, tag = UInt32.fromInt 0, args = args })
+
+
+{-| The expression a rewrite answers in place of: its type and span. -}
+hole : Core.Expr
+hole =
+    var "the call"
+
+
+span : Core.Span
+span =
+    { file = UInt32.fromInt 0, startRow = UInt32.fromInt 1, startCol = UInt32.fromInt 1, endRow = UInt32.fromInt 1, endCol = UInt32.fromInt 2 }
+
+
+at : Node -> Core.Expr
+at node =
+    { node = node, type_ = Core.TVar "a", span = span }
+
+
+binder : String -> Core.Binder
+binder name =
+    { name = name, type_ = Core.TVar "a", span = span }
+
+
+var : String -> Core.Expr
+var name =
+    at (EVar name)
+
+
+lam : Array String -> Core.Expr -> Core.Expr
+lam names body =
+    at (ELam { binders = Array.map binder names, body = body })
+
+
+let_ : String -> Core.Expr -> Core.Expr -> Core.Expr
+let_ name value body =
+    at (ELet { binds = [ { binder = binder name, value = value } ], body = body })

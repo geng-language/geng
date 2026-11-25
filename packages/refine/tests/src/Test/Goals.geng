@@ -1,0 +1,117 @@
+module Test.Goals exposing (tests)
+
+{-| A product's bound from its factors' (`Check.Goals.productBounds`,
+geng-lang `m4-refine-wrap.md` §WR65, §WR80), held at its negative cases
+(review-2026-11-21 §8.7): each factor's least power of two that bounds it,
+the product's their product's when that is inside `Int`, and no bound when a
+factor has none or the product's would be past `Int`.
+
+`x` is within 3 and `y` within 5, so their least powers of two are 4 and 8,
+and `x * y` is within 32: a bound, not the tightest one, 15.
+-}
+
+import Expect exposing (Expectation)
+import Geng.Refine.Atom as Atom
+import Geng.Refine.Check as Check
+import Geng.Refine.Formula as F exposing (Formula, Verdict(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Test exposing (Test, describe, test)
+
+
+tests : Test
+tests =
+    describe "productBounds"
+        [ test "bounds a product by its factors' powers of two" <| \_ ->
+            Check.productBounds [ within x 3, within y 5 ] [ xy ] []
+                |> .bounds
+                |> proves (within xy 32)
+                |> Expect.equal True
+        , test "a bound of powers of two, not the tightest" <| \_ ->
+            Check.productBounds [ within x 3, within y 5 ] [ xy ] []
+                |> .bounds
+                |> proves (F.le (Lin.variable xy) (n 31))
+                |> Expect.equal False
+        , test "no bound when a factor has none" <| \_ ->
+            Check.productBounds [ within x 3 ] [ xy ] []
+                |> .bounds
+                |> Expect.equal []
+        , test "no bound past Int" <| \_ ->
+            Check.productBounds [ within x 1048576, within y 1048576 ] [ xy ] []
+                |> .bounds
+                |> Expect.equal []
+        , test "a product whose factor is a product the problem has, from that one's bound" <| \_ ->
+            Check.productBounds [ within x 3, within y 5, within z 3 ] [ xyz ] [ xy, xyz ]
+                |> .bounds
+                |> proves (within xyz 128)
+                |> Expect.equal True
+        , test "no bound for that product when the problem does not have its factor" <| \_ ->
+            Check.productBounds [ within x 3, within y 5, within z 3 ] [ xyz ] [ xyz ]
+                |> .bounds
+                |> Expect.equal []
+        , test "the problem's other products are bounded too, first" <| \_ ->
+            Check.productBounds [ within x 3, within y 5, within z 3 ] [ xz ] [ xy, xz ]
+                |> .bounds
+                |> proves (within xy 32)
+                |> Expect.equal True
+        , test "every question asked is kept, with its verdict" <| \_ ->
+            let
+                asked =
+                    Check.productBounds [ within x 3, within y 5 ] [ xy ] [] |> .asked
+            in
+            Expect.equal
+                { some = True, eachAnswered = True }
+                { some = Basics.not (Array.isEmpty asked)
+                , eachAnswered = Array.all (\q -> q.verdict == (F.validCounted q.hypotheses q.goal).verdict) asked
+                }
+        ]
+
+
+{-| Whether the formulas prove the goal by themselves. -}
+proves : Formula -> Array Formula -> Bool
+proves goal facts =
+    when (F.validCounted facts goal).verdict is
+        Proved ->
+            True
+
+        _ ->
+            False
+
+
+within : String -> Int -> Formula
+within atom k =
+    F.all [ F.ge (Lin.variable atom) (n (Basics.negate k)), F.le (Lin.variable atom) (n k) ]
+
+
+n : Int -> Lin
+n =
+    Lin.fromInt
+
+
+x : String
+x =
+    "x"
+
+
+y : String
+y =
+    "y"
+
+
+z : String
+z =
+    "z"
+
+
+xy : String
+xy =
+    Atom.productKey x y
+
+
+xz : String
+xz =
+    Atom.productKey x z
+
+
+xyz : String
+xyz =
+    Atom.productKey xy z

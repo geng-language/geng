@@ -501,3 +501,33 @@ build names them too. Without that it failed on every case, because one side
 had inlined bindings and the other did not. `harness/wire/COVERAGE.txt`'s
 post-pass counts are what `js` reads now, with a tenth of the `prim` nodes and
 two fifths of the `let`s.
+
+## JS13 · The float pass's count of a name, per path (review-2026-11-21 §8.7, 2026-11-24)
+
+The float pass (D483, §JS2) floats a binder only if it is bound once in its
+definition, which is what keeps widening its scope from capturing a read of
+another binding of the name. `bound` counted with `Map`'s own monoid, which
+keeps the left map's value, so a node's children's counts were not added:
+the first child that bound a name set its count. A name bound once in an
+earlier sibling and twice under a later lambda, `\x -> let a = (let x = 2
+in x) in x`, counted 1, and the inner `x` floated over the lambda's read of
+its own: `\x -> let x = 2; a = x in x`, which answers 2. `PassFloatSpec`,
+written for review §8.7, found it; no corpus case reaches it, since a name
+bound twice on one path is one no source writes and the inliner's `$nK`
+names are unique per definition.
+
+Summing the children's counts, the rule as §JS2's argument states it, stops
+floats that capture nothing: D934's `$f` bindings of a record's fields,
+which repeat a name in sibling scopes, stayed in the right-hand side of the
+`let` around them in `String.Ryu`, `String.Parser.Advanced` and `Url`, and
+`core-golden` moved for all three. A capture needs the name bound twice on
+one path from the definition's root, an enclosing binder and a floated
+one; two bindings in sibling scopes cannot capture, since Core's `let` is
+sequential and the later floated one shadows the earlier only past where
+the earlier one's reads were. So `bound` is now the binders at a node plus
+the most any child binds, which is the count on the worst path: the capture
+case stays, the siblings float, and the Core the corpus emits is the same
+as before.
+
+`tests/Core/PassFloatSpec.hs` holds both, and the per-path count's doc
+comment says why.
