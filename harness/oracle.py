@@ -192,6 +192,12 @@ def build(program: Program) -> tuple[str | None, str, float]:
             # `package/boundary`): nothing is asked, so Z3 has nothing to
             # agree with. The refine gate holds the refusal itself.
             return "", "refused by the type checker", seconds
+        if not parts and program.semver and "This is a MAJOR change." in diff:
+            # The docs alone make it MAJOR: a constructor's contract or a
+            # measure's declaration changed (m4-refine-wrap.md §WR93,
+            # `semver/contract`, `semver/measure`), so no signature is
+            # compared and nothing is asked. The refine gate holds the verdict.
+            return "", "the docs alone make it MAJOR", seconds
         if not parts:
             return None, "the diff wrote no queries" if program.semver else "the package's make wrote no queries", seconds
         return "".join(f.read_text() for f in parts), "", seconds

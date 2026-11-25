@@ -5972,6 +5972,46 @@ old code to see it fail:
 
 The refine suite has 317 tests (309); no other report moved.
 
+## WR93 · `geng package diff` sees a type's contracts and a measure's body (review R17, 2026-11-25)
+
+review-2026-11-21 R17: `geng package diff` compared signatures only, so a
+constructor's contract that tightened, or a `@measure` whose body changed,
+was a PATCH. Both were registered (§WR62; `m4-refine-t1.md` TO14.1) and
+waited on a published package with either; the review asks for them before
+one is.
+
+The documentation (`Gren.Docs`) now carries both, and the diff compares them
+as it compares a refined alias (D872), by what is written:
+
+- **A constructor's contract.** `Docs.Union` holds each of an open type's
+  constructors' contracts: the refined alias or refined fields its argument
+  is, at `[Arg 0]`, and the elements its record's fields name, each a
+  `Named` at its path, as a signature's are (`contracts` in `docs.json`,
+  absent when there are none). Two unions whose contracts differ in any
+  path, name or predicate are a MAJOR change, and the diff prints each
+  version's contracts under the type, `-- Amount n where 1 <= n`. A closed
+  type's are not kept: no caller builds or matches one.
+- **A measure's body.** The parser keeps each `@measure` declaration's text,
+  as it keeps a predicate's (`Parse.Type.withSource`), through
+  `Src._measures` and `Can._measures`, now a map from name to text, to
+  `Docs.Module`'s `measures`, exposed ones only. A measure whose text
+  changed is MAJOR, with the reason "It is a measure whose declaration
+  changed, so each refinement that names it means something else"; one that
+  is no longer a measure is MAJOR, and one that has become one MINOR. The
+  text is held, not its meaning, so a measure only reformatted is MAJOR
+  too; a comparison of the two bodies by the checker is what would let
+  that through, and waits on a package that wants it.
+
+Two semver cases, `contract` (a private refined alias under an exposed
+constructor, its predicate tightened) and `measure` (`isEmpty`'s body
+changed, `corners`' requirement naming it written the same), are each
+MAJOR; run against the old fork, both said "No API changes detected, so
+this is a PATCH change." Neither asks the solver anything, since the
+docs alone decide them and no signature is compared, so `harness/oracle.py`
+passes a semver case whose diff is MAJOR and wrote no queries with that
+said, as it passes `package/boundary`; it had called both "does not
+build".
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

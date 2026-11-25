@@ -10864,13 +10864,15 @@ the way to build the first Geng-written compiler from source.
       (TO12) and refined payloads (TO13) are built: 31 of the 86 rows.
       A package's own measures, `@measure` (TO14), built 2026-11-08: 39
       of the 86. Recursive measures (piece 6) are next.*
-- [ ] **A measure's body changed is unseen by `geng package diff`**
+- [x] **A measure's body changed is unseen by `geng package diff`**
       (`m4-refine-t1.md` TO14.1): a refinement that calls a package's own
       `@measure` is compared by its text, so a version that changes the
       measure's body changes what every such refinement means, and the
       diff says nothing. The comparison would hold the measure's two bodies
       to each other, as it holds two predicates. Waits on a package that
       publishes a measure.
+      *Done 2026-11-25 (`m4-refine-wrap.md` §WR93, review-2026-11-21 R17),
+      by the text: a measure's declaration written otherwise is MAJOR.*
 - [ ] **A type's contracts are unseen by `geng package diff`**
       (`m4-refine-wrap.md` §WR62): it compares signatures only, so a
       constructor's contract (TO13), a record alias's invariant (TO17) and
@@ -10878,6 +10880,12 @@ the way to build the first Geng-written compiler from source.
       §WR62) may tighten between versions and the diff says nothing. Each
       is a `Named` keyed by its path, as a signature's is, so the comparison
       would be Semver's, run over each type's contracts by its name.
+      *Done 2026-11-25 for an open type's constructors' contracts (§WR93,
+      review R17), by the text, as a refined alias's (D872): any change is
+      MAJOR. An exposed record alias's invariant and its fields' elements
+      are compared with the alias. Left: a private alias's invariant or
+      elements under an exposed signature, which the documentation does not
+      show.*
 - [ ] **`Array.Builder.get` has no result refinement** (`m4-proof-report.md`
       PR13): `Array.get`'s, `Maybe.isJust r == (index < length && 0 <= index
       + length)`, is not provable of `Builder.get` as `actualIndex` is

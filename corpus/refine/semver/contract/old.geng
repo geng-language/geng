@@ -1,0 +1,24 @@
+module Refined exposing (Amount(..), value)
+
+{-| A constructor's contract is part of the type: `Amount`'s argument is a
+private refined alias, so its predicate shows nowhere but in the contract,
+and tightening it is MAJOR, since a caller's `Amount 0` no longer builds
+(review-2026-11-21 R17).
+
+@docs Amount, value
+-}
+
+
+type alias Positive =
+    (n : Int where 0 <= n)
+
+
+{-| `Amount`. -}
+type Amount
+    = Amount Positive
+
+
+{-| `value`. -}
+value : Amount -> Int
+value (Amount n) =
+    n

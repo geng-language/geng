@@ -1,0 +1,40 @@
+module Refined exposing (Shape(..), isEmpty, corners)
+
+{-| A measure's body is part of what every refinement naming it means:
+`corners` is written the same in both versions, but `isEmpty` answers
+`True` for a `Dot` in the new one, so `corners`' requirement asks less and
+its callers' proofs about `isEmpty` say otherwise. MAJOR (review-2026-11-21
+R17).
+
+@docs Shape, isEmpty, corners
+-}
+
+
+{-| `Shape`. -}
+type Shape
+    = Square Int
+    | Dot
+    | Empty
+
+
+{-| `isEmpty`. -}
+@measure
+isEmpty : Shape -> Bool
+isEmpty s =
+    when s is
+        Empty ->
+            True
+
+        _ ->
+            False
+
+
+{-| `corners`. -}
+corners : (s : Shape where not (isEmpty s)) -> Int
+corners s =
+    when s is
+        Square _ ->
+            4
+
+        _ ->
+            0
