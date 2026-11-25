@@ -1303,6 +1303,16 @@ Three things the shape rules out, each with its own error:
 | `instance Sizey Alias` where `type alias Alias = Int` | `BAD INSTANCE HEAD — Alias is a type alias` |
 | `instance Sizey` / `instance Sizey Int Bool` | `BAD INSTANCE HEAD — a class applied to one type` |
 
+*Amended 2026-11-25 (§G56, review-2026-11-21 T5):* the head's arguments were
+not checked, and the key ignores them, so `instance Eq (Box Int)` was chosen
+for a `Box String` and `instance Eq a => Eq (Pair a a)` for a `Pair Int
+String`. Two more rows are refused now:
+
+| written | reported |
+|---|---|
+| `instance Eq (Box Int)` | `BAD INSTANCE HEAD — Box applied to something other than a type variable` |
+| `instance Eq a => Eq (Pair a a)` | `BAD INSTANCE HEAD — names a twice among the arguments of Pair` |
+
 The alias is the one worth a sentence: an alias is another spelling of a type
 rather than a type of its own, so an instance for `Alias` and an instance for
 `Int` would be two instances for one type and no call could say which it meant.
@@ -6601,3 +6611,31 @@ Gates: 10 of 10 in 1,681 s on 2026-09-18: run 924 pass, 33 diverge, 117 skip
 `harness/wire`'s reports counting the new case's module. `cabal test`: 398
 examples, 0 failures.
 
+## G56 · An instance head's arguments are distinct type variables (review T5, 2026-11-25)
+
+review-2026-11-21 T5: an instance is keyed by its class and its head's type
+constructor (§G22.1), and resolution (`Type.Resolve`) picks it by that key
+alone, so the head's arguments were never read. `instance Eq (Box Int)` was
+taken for `Box String`, its `eq` handed two strings as integers, and
+`instance Eq a => Eq (Pair a a)` for `Pair Int String`. Instances are
+first-party only (§8.3), so no user program could write one, and none of the
+95 in `core`, the vendored packages, `packages/` and puritty does: each
+argument of each of them is a distinct variable.
+
+`Canonicalize.Instance.headVariables` now requires that, after the head's
+type resolves, with two errors: an argument that is not a variable, and a
+variable that appears twice. Measured on a first-party package
+(`github.com/geng-language/boxes`) declaring each: the compiler before
+built both without a word, and now refuses each with its error.
+
+The review also asked that an instance's context be bounded. It is already:
+a context constrains variables only (§G22.2), `Type.toAnnotation` refuses one
+the head does not mention (CONSTRAINT ON NOTHING, measured on
+`instance Eq b => Eq (Box a)`), and with the head's arguments distinct
+variables, each constraint an instance leaves to resolve is on a strict part
+of the type being resolved, so resolution ends. A check of its own would have
+been an `if` never taken, so there is none.
+
+`tests/Canonicalize/InstanceSpec.hs` holds the rule: distinct variables are
+accepted, a concrete argument and a repeated variable refused, no arguments
+nothing to check. `cabal test`: 545 examples, 0 failures.
