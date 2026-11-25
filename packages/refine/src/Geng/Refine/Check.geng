@@ -11,12 +11,14 @@ module Geng.Refine.Check exposing
     , piped
     , productBounds
     , productLemmas
+    , productsHold
     , refused
     , render
     , renderProfile
     , renderQueries
     , renderSummary
     , requirementAskedAt
+    , substituteInts
     )
 
 {-| The refinement checker's conditions (geng-lang `m4-refine.md` §RF19,
@@ -71,7 +73,7 @@ proved. A loop used as a value has nothing inferred.
 @docs checkWith, renderQueries, renderProfile, renderSummary
 @docs memberParts, productLemmas, elementTableMisused, requirementAskedAt
 @docs foldNames, namedLikeTheCheckers, nearer
-@docs productBounds, answersParam, piped, constructorCall
+@docs productBounds, productsHold, answersParam, piped, constructorCall, substituteInts
 
 -}
 
@@ -93,6 +95,7 @@ import Geng.Refine.Check.Values exposing (measureNames)
 import Geng.Refine.Check.Walk exposing (definition, emptyEnv, emptyState, eval)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Goal, Outcome(..), Query, TypeInvariant, aboutText)
+import Geng.Refine.Lin as Lin
 import Geng.Refine.Omega as Omega
 import UInt32
 
@@ -922,6 +925,20 @@ place (`Check.Calls`), for a test (review-2026-11-21 §8.7). -}
 constructorCall : Core.Expr -> Array Core.Expr -> Core.Expr -> Maybe Core.Expr
 constructorCall =
     Geng.Refine.Check.Calls.constructorCall
+
+
+{-| Whether a model's products are their factors' products
+(`Check.Goals.productsHold`), for a test (review-2026-11-21 R19d). -}
+productsHold : Lin.Model -> Array String -> Bool
+productsHold =
+    Geng.Refine.Check.Goals.productsHold
+
+
+{-| A loop's fact about its integer parameters, about one call's arguments
+(`Check.Calls.substitute`), for a test (review-2026-11-21 R19c). -}
+substituteInts : Array Lin.Lin -> Array Lin.Lin -> F.Formula -> Maybe F.Formula
+substituteInts params args =
+    Geng.Refine.Check.Calls.substitute (Array.map Geng.Refine.Check.Types.VInt params) (Array.map Geng.Refine.Check.Types.VInt args)
 
 
 {-| The names in `e`, its variables' and its binders', that the walk would

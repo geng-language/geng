@@ -4,12 +4,17 @@ module Test.Calls exposing (tests)
 (review-2026-11-21 §8.7): the parameter a loop answers unchanged
 (`answersParam`, D805), a pipeline as the call it is (`piped`, D829), and a
 constructor applied through the lambda Core wraps it in (`constructorCall`),
-each with the cases where it must answer nothing.
+each with the cases where it must answer nothing; and a loop's fact about
+its parameters at one call (`substitute`), refused where a compound atom
+names a parameter inside it (R19c).
 -}
 
 import Expect
 import Geng.Core as Core exposing (Node(..), Pattern(..))
+import Geng.Refine.Atom as Atom
 import Geng.Refine.Check as Check
+import Geng.Refine.Formula as F
+import Geng.Refine.Lin as Lin
 import Test exposing (Test, describe, test)
 import UInt32
 
@@ -55,6 +60,20 @@ tests =
                 Check.constructorCall (lam [ "a", "b" ] (pair [ var "a", var "b" ])) [ var "x" ] hole |> Expect.equal Nothing
             , test "nothing when the lambda's body is not a constructor" <| \_ ->
                 Check.constructorCall (lam [ "v" ] (var "v")) [ var "x" ] hole |> Expect.equal Nothing
+            ]
+        , describe "substitute"
+            [ test "a parameter alone is the argument" <| \_ ->
+                Check.substituteInts [ Lin.variable "n" ] [ Lin.variable "m" ] (F.ge (Lin.variable "n") (Lin.fromInt 0))
+                    |> Expect.equal (Just (F.ge (Lin.variable "m") (Lin.fromInt 0)))
+            , test "nothing when a product names a parameter" <| \_ ->
+                Check.substituteInts [ Lin.variable "n" ] [ Lin.variable "m" ] (F.ge (Lin.variable (Atom.productKey "n" "k")) (Lin.fromInt 0))
+                    |> Expect.equal Nothing
+            , test "nothing when a remainder names a parameter" <| \_ ->
+                Check.substituteInts [ Lin.variable "n" ] [ Lin.variable "m" ] (F.ge (Lin.variable (Atom.remainderKey "modBy" (Lin.fromInt 3) (Lin.variable "n"))) (Lin.fromInt 0))
+                    |> Expect.equal Nothing
+            , test "a product of another name is left alone" <| \_ ->
+                Check.substituteInts [ Lin.variable "n" ] [ Lin.variable "m" ] (F.ge (Lin.variable (Atom.productKey "n2" "k")) (Lin.variable "n"))
+                    |> Expect.equal (Just (F.ge (Lin.variable (Atom.productKey "n2" "k")) (Lin.variable "m")))
             ]
         ]
 

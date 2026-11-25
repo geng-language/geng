@@ -18,7 +18,7 @@ import Geng.Refine.Atom as Atom
 import Geng.Refine.Blast as Blast
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin)
-import Geng.Refine.Omega exposing (Answer(..))
+import Geng.Refine.Omega exposing (Answer(..), Cause(..))
 import Geng.Refine.Width as Width
 import Int8
 import Test exposing (Test, describe, test)
@@ -39,8 +39,9 @@ tests =
                     , Blast.isBitCall (call "UInt8" "popCount" [ x ])
                     , Blast.isBitCall (Atom.callKey "u" "core:Basics.max" [ "i" ++ Atom.encodeLin x ])
                     , Blast.isBitCall "x"
+                    , Blast.isBitCall (Atom.callKey "u" "mine:Bitwise.$i$Bits$Int$and" [ "i" ++ Atom.encodeLin x, "i" ++ Atom.encodeLin y ])
                     ]
-                    [ True, True, False, False ]
+                    [ True, True, False, False, False ]
             ]
         , describe "the probe's goals, at Int"
             [ test "undo: xor by a key twice is the value" <| \_ ->
@@ -119,6 +120,25 @@ tests =
                 proves [ F.ge x zero, F.ge y zero ] (F.ge (product "x" "y") zero)
             , test "a product is exact past Int" <| \_ ->
                 proves [ F.eq x (Lin.fromInt 50000), F.eq y (Lin.fromInt 50000) ] (F.eq (product "x" "y") (Lin.constant (BigInt.mul (BigInt.fromInt 50000) (BigInt.fromInt 50000))))
+            , test "an atom of no fixed width, inside a call or a product, or a product that does not read, has no word" <| \_ ->
+                let
+                    n =
+                        atom "n^BigInt"
+
+                    asked f =
+                        when (Blast.satisfiable budget [ f ]).answer is
+                            Unknown Unbounded ->
+                                "unknown"
+
+                            other ->
+                                "not unbounded, " ++ answerText other
+                in
+                Expect.equal
+                    [ asked (F.lt (atom (call "Int" "and" [ n, x ])) zero)
+                    , asked (F.lt (product "n^BigInt" "x") zero)
+                    , asked (F.lt (atom "p[a*b*c]") zero)
+                    ]
+                    [ "unknown", "unknown", "unknown" ]
             , test "a form past 64 bits does not wrap" <| \_ ->
                 let
                     big =

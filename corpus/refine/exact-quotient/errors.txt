@@ -2,7 +2,7 @@
 
 I cannot show that `x * y` stays inside `Int` here:
 
-15|     x * y
+21|     x * y
         ^^^^^
 
 What I know here:
@@ -16,9 +16,27 @@ With `x = 46341` and `y = 46341`, `x * y` is 2147488281, past the largest `Int`,
 
 -- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
 
+I cannot show that `x * y` stays inside `Int` here:
+
+37|     x * y
+        ^^^^^
+
+What I know here:
+
+    0 <= x    from the refinement on `x`
+    0 <= y && 0 <= (x * y) // 1 && 0 <= Bitwise.and x y
+        from the refinement on `y`
+
+With `(x * y) // 1 = 3203448209334540288`, `Bitwise.and x y = 1452320768`, `x =
+1610201088` and `y = 1989470901`, `x * y` is 3203448209334540288, past the
+largest `Int`, 2147483647.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
 I cannot show that `x + y` stays inside `Int` here:
 
-20|     x + y
+26|     x + y
         ^^^^^
 
 What I know here:

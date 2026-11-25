@@ -5,8 +5,14 @@ A predicate's arithmetic is exact, so `(x * y) // 1` divides a product that
 may be past `Int`; its quotient was held to `Int`, which bounded the
 product through the remainder lemma, and `x * y` in the body was proved to
 stay within `Int`: `bad 46341 46341` answered -2147479015. A remainder of
-what is not one of the program's values is bounded by its lemmas alone. -}
+what is not one of the program's values is bounded by its lemmas alone.
 
+`productBits` asks the same where a `Bitwise` call between values sends the
+question to the bit-blaster, which gave the quotient a word of `Int`'s 32
+bits and proved the product within `Int` again (R19b); its word now holds
+every value it can take, and the blaster refutes it. -}
+
+import Bitwise
 import Task exposing (Task)
 
 
@@ -24,6 +30,11 @@ total x y =
 halved : (x : Int where 0 <= x) -> (r : Int where 0 <= r && r <= 1073741823)
 halved x =
     x // 2
+
+
+productBits : (x : Int where 0 <= x) -> (y : Int where 0 <= y && (x * y) // 1 >= 0 && Bitwise.and x y >= 0) -> (r : Int where r >= 0)
+productBits x y =
+    x * y
 
 
 main : Task Never {}

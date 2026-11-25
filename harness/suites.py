@@ -281,7 +281,9 @@ SUITES = [
     # 285 since §WR86: `nearer` at its negative cases, five (review §8.7).
     # 309 since §WR87: `Test.Goals`, `productBounds` eight, and `Test.Calls`,
     # `answersParam`, `piped` and `constructorCall` sixteen (review §8.7).
-    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 309, "failed": 0})], beam=True, native=True),
+    # 317 since §WR92: an atom with no word, `substitute` at a compound atom,
+    # and `productsHold`, eight (R19b-d).
+    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 317, "failed": 0})], beam=True, native=True),
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
     Suite("own", "packages/own/tests", [Run("Main", {"passed": 1, "failed": 0})]),

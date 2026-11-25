@@ -675,7 +675,8 @@ choose name x y =
 
 {-| A method of `Num` at one of the integer types, in either form the
 lowering writes it in: the instance's method, or the class's applied to the
-instance. -}
+instance; `core`'s, and not another package's `Basics` (review-2026-11-21
+R19f). -}
 numMethod : { fn : Expr, witness : Maybe Expr } -> Maybe { method : String, width : Width }
 numMethod head =
     let
@@ -692,14 +693,14 @@ numMethod head =
     in
     when { fn = head.fn.node, witness = Maybe.map (\w -> (stripTypes w).node) head.witness } is
         { fn = EGlobal q, witness = Nothing } ->
-            if q.home.module_ == "Basics" then
+            if q.home.package == "core" && q.home.module_ == "Basics" then
                 ofName q.name
 
             else
                 Nothing
 
         { fn = EGlobal q, witness = Just (EGlobal wq) } ->
-            if q.home.module_ == "Basics" then
+            if q.home.package == "core" && q.home.module_ == "Basics" && wq.home.package == "core" then
                 ofName (wq.name ++ "$" ++ q.name)
 
             else

@@ -5913,6 +5913,65 @@ the answer that proves, still has no certificate outside the oracle's
 questions; a RUP checker over `Geng.Sat`'s learnt clauses is the review's
 optional second half and is not built.
 
+## WR92 · Latent holes closed where they are, and one that was not latent (review R19, 2026-11-25)
+
+review-2026-11-21 R19 lists holes each closed by something in another
+module. Each is now closed where it is, with a test run once against the
+old code to see it fail:
+
+- **b.** `Blast` gave an atom whose type it could not read `Int`'s 32
+  bits (`fixedOf`), and a product whose name did not read as two factors a
+  free word. `fixedOf` is gone: an atom of no fixed width, a call at one, or
+  an unreadable product marks the state `wordless`, and the answer is
+  `Unknown Unbounded`, the same as for a `BigInt` atom at the top
+  (§WR36). `Test.Blast` asks three such questions; before, each answered
+  `Sat` with made-up values.
+- **R7's other half.** The same place gave a remainder or quotient of
+  exact arithmetic, `(x * y) // 1` in a predicate, a word of `Int`'s bits.
+  §WR67 stopped the Omega side bounding it, but a `Bitwise` call between
+  values sends the question to the blaster, and there the word bounded the
+  dividend again: `exact-quotient`'s new `productBits`, R7's example with
+  `Bitwise.and x y >= 0` added, was "proved" to keep `x * y` within `Int`,
+  and `productBits 46341 46341` wraps. `heldToType` moved to `Atom`, and
+  a remainder or quotient it does not hold to its type gets a word that
+  holds every value it can take (`remainderWord`): a remainder's as wide as
+  its divisor, a constant or a value's word, and a quotient's as wide as its
+  dividend's word, built for it, since a quotient by a whole number is no
+  further from 0. A first try gave such atoms no word at all, and lost
+  `bits-between`'s, `bits-predicates`' and `equal-calls`' proofs and
+  refutations about shifts, whose low bits `Bits` reads as `divFloor` of a
+  sum; with the wide word they are back, and `productBits` is refuted with
+  the blaster's own values, whose product is past `Int` (R22's check
+  holds them up).
+
+  The oracle gate had not caught the false proof because it had the same
+  hole: `harness/oracle_bits.py` held every atom of a bit-vector question
+  to its type's range, the quotient too, and so agreed with "proved". It
+  now holds such an atom to its divisor's or dividend's range, as the
+  blaster does (`held_to_type`, written apart from the checker's code); run
+  against the old blaster it reports `productBits`' "proved" as a
+  counterexample Z3 finds, and against the new one agrees.
+- **c.** `Calls.substitute` rewrote a parameter only where it stands
+  alone; a product, remainder or call over it kept the loop's name. It
+  answers `Nothing` now when an atom it does not replace names a parameter
+  among its operands, read piece by piece and through escapes, so `n2` is
+  not `n` (`operandNamed`). `Loops.candidates` holds no such atom, so
+  nothing moved.
+- **d.** `productsHold` answered `True` for a product it could not read; it
+  answers `False`, and the refutation becomes undecided. `productKey`
+  already escaped `*` (`escapeAtom`, §8.1).
+- **e.** `Geng.Sat` dropped a literal past `vars`, which strengthened its
+  clause; `vars` now widens to the clauses' largest variable. The sat
+  suite's test that pinned the drop (`[[5, 0], [1]]` "unsat") is turned
+  round.
+- **f.** `callBounds` and `Blast.bitCall` take `core`'s `BigInt` and
+  `Bitwise` by the whole name, `core:` first, and `numMethod` and the walk's
+  `True`/`False` ask for `core`'s `Basics`; `operation` already did.
+- **a, g** are registered in `open-items.md` against interning and
+  user-defined classes, the days they would open.
+
+The refine suite has 317 tests (309); no other report moved.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

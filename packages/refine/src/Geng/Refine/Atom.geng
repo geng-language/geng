@@ -12,6 +12,7 @@ module Geng.Refine.Atom exposing
     , elementKey
     , encodeLin
     , escapeAtom
+    , heldToType
     , intArgument
     , intMemberKey
     , isBool
@@ -53,7 +54,7 @@ follows each to, as a product's are its factors (`m4-refine-t1.md` TO19).
 @docs callKey, callParts, callOperands, callLemmas, powLemmas, bigIntBitLemmas, largestWithin
 @docs encodeLin, decodeLin, escapeAtom, unescapeAtom, intArgument
 @docs Kind, classify, isBool, sumKey, isSum, valueKey, boolKey, branchKey
-@docs productKey, isProduct, productFactors, tagKey, isTag, measureKey, isMeasure, userMeasureName
+@docs productKey, isProduct, productFactors, heldToType, tagKey, isTag, measureKey, isMeasure, userMeasureName
 @docs elementKey, membersOf, isMembersOf, intMemberKey, memberKey, memberParts
 
 -}
@@ -843,16 +844,17 @@ largestWithinMaybe b limit =
 
 
 {-| The bounds `core` gives a function's `Int` result whatever its arguments,
-by the function as `callKey` names it. -}
+by the function as `callKey` names it, `core`'s own and not another
+package's of the same module name (review-2026-11-21 R19f). -}
 callBounds : String -> Maybe { lo : Int, hi : Int }
 callBounds function =
     -- `popCount` at each integer type is from 0 to its width (§WR15), and a
     -- `BigInt`'s `bitLength` and `popCount` are counts (§WR36)
-    if Array.any (\name -> String.endsWith (":BigInt." ++ name) function) [ "bitLength", "popCount" ] then
+    if Array.any (\name -> function == "core:BigInt." ++ name) [ "bitLength", "popCount" ] then
         Just { lo = 0, hi = Width.intHi }
 
     else
-        Array.findFirst (\w -> String.endsWith (":Bitwise.$i$Bits$" ++ w.name ++ "$popCount") function) Width.all
+        Array.findFirst (\w -> function == "core:Bitwise.$i$Bits$" ++ w.name ++ "$popCount") Width.all
             |> Maybe.andThen (\found -> Width.bits found.value)
             |> Maybe.map (\n -> { lo = 0, hi = n })
 
@@ -1067,6 +1069,39 @@ productFactors atom =
 
     else
         Nothing
+
+
+{-| Whether an atom is within its type's range: every atom but a product,
+and a remainder or quotient of what is not one value of the program. In a
+predicate arithmetic is exact (D809), so `(x * y) // 1` divides a product
+that may be past `Int`; held to `Int`, its quotient bounded its dividend
+through the remainder lemma, and `x * y` was proved to stay within `Int`
+(review-2026-11-21 R7). A remainder of a value the code holds, a sum's atom
+among them, is within its type as the value is; one of anything else is
+bounded by its lemmas from what its dividend is: the bit-blaster gives it
+no word (review-2026-11-21 R19b).
+-}
+heldToType : String -> Bool
+heldToType a =
+    if isProduct a then
+        False
+
+    else
+        when remainderParts a is
+            Just parts ->
+                if Lin.isConstant parts.dividend then
+                    True
+
+                else
+                    when Lin.variables parts.dividend is
+                        [ only ] ->
+                            BigInt.isZero parts.dividend.const && Dict.get only parts.dividend.coeffs == Just BigInt.one && heldToType only
+
+                        _ ->
+                            False
+
+            Nothing ->
+                True
 
 
 {-| The atom a custom type's tag is, `key.#tag`: never a field's name. -}

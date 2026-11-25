@@ -8,8 +8,13 @@ factor has none or the product's would be past `Int`.
 
 `x` is within 3 and `y` within 5, so their least powers of two are 4 and 8,
 and `x * y` is within 32: a bound, not the tightest one, 15.
+
+And whether a model's products are their factors' (`productsHold`): a
+product whose name does not read as two factors is not (R19d).
 -}
 
+import BigInt
+import Dict
 import Expect exposing (Expectation)
 import Geng.Refine.Atom as Atom
 import Geng.Refine.Check as Check
@@ -20,6 +25,14 @@ import Test exposing (Test, describe, test)
 
 tests : Test
 tests =
+    describe "Check.Goals"
+        [ productBoundsTests
+        , productsHoldTests
+        ]
+
+
+productBoundsTests : Test
+productBoundsTests =
     describe "productBounds"
         [ test "bounds a product by its factors' powers of two" <| \_ ->
             Check.productBounds [ within x 3, within y 5 ] [ xy ] []
@@ -115,3 +128,22 @@ xz =
 xyz : String
 xyz =
     Atom.productKey xy z
+
+
+productsHoldTests : Test
+productsHoldTests =
+    let
+        model pairs =
+            Dict.fromStringPairs (Array.map (\p -> { key = p.name, value = BigInt.fromInt p.value }) pairs)
+    in
+    describe "productsHold"
+        [ test "a product that is its factors' holds" <| \_ ->
+            Check.productsHold (model [ { name = x, value = 2 }, { name = y, value = 3 }, { name = xy, value = 6 } ]) [ x, y, xy ]
+                |> Expect.equal True
+        , test "a product that is not its factors' does not" <| \_ ->
+            Check.productsHold (model [ { name = x, value = 2 }, { name = y, value = 3 }, { name = xy, value = 7 } ]) [ x, y, xy ]
+                |> Expect.equal False
+        , test "a product whose name does not read as two factors does not" <| \_ ->
+            Check.productsHold (model [ { name = "p[a*b*c]", value = 0 } ]) [ "p[a*b*c]" ]
+                |> Expect.equal False
+        ]

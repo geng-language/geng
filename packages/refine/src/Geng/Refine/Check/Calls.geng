@@ -25,7 +25,7 @@ to be. Part of `Geng.Refine.Check`, split from it whole. -}
 import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
-import Geng.Refine.Atom exposing (largestWithin, measureKey)
+import Geng.Refine.Atom as Atom exposing (largestWithin, measureKey)
 import Geng.Refine.Check.Arith exposing (multiply, remainder)
 import Geng.Refine.Check.Elements exposing (slotThrough)
 import Geng.Refine.Check.Facts exposing (define, headOf, isCore, isJust, knowHere, mapLin, qualKey, spanText, stripTypes)
@@ -836,7 +836,11 @@ knowCtorContract env ctor contract value state =
 {-| `f`, a fact about a loop's parameters, about the arguments of one call:
 each parameter's atom, and each measure of a container parameter, replaced
 by the argument's, all at once. `Nothing` when an argument is not a value of
-the parameter's kind.
+the parameter's kind, or when an atom the rewrite does not replace names a
+parameter inside it: a product, a remainder or a call over one, which a
+rewrite of the parameter where it stands alone would leave speaking of the
+loop's own value (review-2026-11-21 R19c). Loop inference's candidates hold
+no such atom today (`Loops.candidates`); this does not rely on it.
 -}
 substitute : Array Value -> Array Value -> Formula -> Maybe Formula
 substitute params args f =
@@ -887,12 +891,82 @@ substitute params args f =
             Array.foldl step (Just []) pairs
     in
     planned
+        |> Maybe.andThen
+            (\plan ->
+                if Array.any (namesInside params plan) atoms then
+                    Nothing
+
+                else
+                    Just plan
+            )
         |> Maybe.map
             (\plan ->
                 f
                     |> mapLin (\l -> Array.foldl (\r acc -> Lin.substitute r.from (Lin.variable r.temp) acc) l plan)
                     |> mapLin (\l -> Array.foldl (\r acc -> Lin.substitute r.temp r.to acc) l plan)
             )
+
+
+{-| Whether `atom`, one `plan` does not replace and not a plain value or a
+measure, names one of `params`' integer atoms or container keys among its
+operands, at any depth (`operandNamed`).
+-}
+namesInside : Array Value -> Array { from : String, temp : String, to : Lin } -> String -> Bool
+namesInside params plan atom =
+    let
+        names =
+            params
+                |> Array.mapAndFlatten
+                    (\p ->
+                        when p is
+                            VInt l ->
+                                Lin.variables l
+
+                            VContainer k ->
+                                [ k ]
+
+                            _ ->
+                                []
+                    )
+
+        inside name =
+            operandNamed name atom
+    in
+    when Atom.classify atom is
+        Atom.Value ->
+            False
+
+        Atom.Measure ->
+            False
+
+        Atom.BoolValue ->
+            False
+
+        _ ->
+            Basics.not (Array.any (\r -> r.from == atom) plan) && Array.any inside names
+
+
+{-| Whether a compound atom's name has `name` as one of its operands: its
+name split where an operand's ends (`[`, `]`, `/`, `;`, `:`, `*`, a space),
+each piece compared whole, and a piece that is an escaped atom read again
+inside. A piece that is a coefficient or a function's name is no atom's, and
+compares unequal; an operand `n` is not found in `n2`.
+-}
+operandNamed : String -> String -> Bool
+operandNamed name atom =
+    let
+        pieces =
+            [ "]", "/", ";", ":", "*", " " ]
+                |> Array.foldl (\sep acc -> Array.mapAndFlatten (String.split sep) acc) (String.split "[" atom)
+
+        named piece =
+            let
+                plain =
+                    Atom.unescapeAtom piece
+            in
+            piece == name || plain == name || (plain /= piece && operandNamed name plain)
+    in
+    Array.any named pieces
 
 
 mentionsValue : Value -> String -> Bool

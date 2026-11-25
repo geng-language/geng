@@ -36,8 +36,14 @@ tests =
                 answerOf 2 [ [ 1, 2 ], [ 1, -2 ], [ -1, 2 ], [ -1, -2 ] ] |> Expect.equal "unsat"
             , test "three of them: the one model left" <| \_ ->
                 modelOf 2 [ [ 1, 2 ], [ 1, -2 ], [ -1, 2 ] ] |> Expect.equal (Just [ True, True ])
-            , test "a literal past the variables, or a 0, is ignored" <| \_ ->
-                answerOf 1 [ [ 5, 0 ], [ 1 ] ] |> Expect.equal "unsat"
+            , test "a 0 is ignored, and a variable past the variables is one of them" <| \_ ->
+                -- dropping 5 would leave the first clause empty: unsatisfiable
+                -- (review-2026-11-21 R19e)
+                { answer = answerOf 1 [ [ 5, 0 ], [ 1 ] ]
+                , ends = modelOf 1 [ [ 1 ], [ -1, -5 ], [ 5, 0, 1 ] ] |> Maybe.map (\m -> [ Array.get 0 m, Array.get 4 m ])
+                , contradicted = answerOf 1 [ [ 1 ], [ -1, -5 ], [ 5 ] ]
+                }
+                    |> Expect.equal { answer = "sat", ends = Just [ Just True, Just False ], contradicted = "unsat" }
             ]
         , describe "random problems against brute force"
             [ test "500 problems of 1 to 10 variables, every answer brute force's" <| \_ ->

@@ -38,7 +38,12 @@ checker asks it what the Omega test does not prove of a call between values
 (§WR26, Dgmk23).
 
 A `BigInt` has no word (§WR36): a problem with one of its atoms is answered
-`Unknown` without being built.
+`Unknown` without being built, and one that reaches one only inside a call
+or a product, or a product that does not read as two factors, is answered
+`Unknown` once built, with no word guessed for it (review-2026-11-21 R19b).
+A remainder or quotient of exact arithmetic, `(x * y) // 1` in a predicate,
+may be past its type, and a word of the type's bits would bound its
+dividend (R7): its word holds every value it can take (`remainderWord`).
 
 @docs Outcome, satisfiable, bitCall, isBitCall
 
@@ -71,6 +76,11 @@ type alias St =
     -- each atom's range where the problem bounds it by a conjunct of its
     -- own, which its word need hold no more than
     , ranges : Dict String Range
+    -- an atom met that has no word: one of a type of no fixed width, or a
+    -- product that does not read as two factors; the answer is then
+    -- `Unknown`, since a word guessed for it would answer of another
+    -- question (review-2026-11-21 R19b)
+    , wordless : Bool
     }
 
 
@@ -92,8 +102,18 @@ blasted : Int -> Array Formula -> Outcome
 blasted budget formulas =
     let
         built =
-            litsOf formulas 0 [] { g = Aig.empty {}, words = Dict.empty, ranges = rangesOf formulas }
+            litsOf formulas 0 [] { g = Aig.empty {}, words = Dict.empty, ranges = rangesOf formulas, wordless = False }
+    in
+    if built.st.wordless then
+        { answer = Unknown Unbounded, nodes = Aig.size built.st.g, clauses = 0, conflicts = 0 }
 
+    else
+        solved budget built
+
+
+solved : Int -> (taken built : { st : St, lits : Array Int }) -> Outcome
+solved budget built =
+    let
         st =
             built.st
 
@@ -537,29 +557,13 @@ wordOf atom st =
 
 {-| How many bits a type's word has: its own, and a sign of 0 for an
 unsigned type. -}
-wordWidth : Width -> Int
-wordWidth w =
-    let
-        fixed =
-            fixedOf w
-    in
+wordWidth : Fixed -> Int
+wordWidth fixed =
     if BigInt.isNegative fixed.lo then
         fixed.bits
 
     else
         fixed.bits + 1
-
-
-{-| A type's range and bits: `satisfiable` builds no problem with a
-`BigInt` atom, so every type here has them; `Int`'s stands in otherwise. -}
-fixedOf : Width -> Fixed
-fixedOf w =
-    when w.fixed is
-        Just fixed ->
-            fixed
-
-        Nothing ->
-            Width.intFixed
 
 
 {-| The ranges the problem's conjuncts give its atoms (`m4-refine-wrap.md`
@@ -815,17 +819,32 @@ narrowed w range =
             Nothing
 
 
+{-| The atom's word: a call's, what its method computes; a product's, its
+factors' product; any other's, inputs of its type's bits. An atom of a type
+of no fixed width, or a call at one, or a product that does not read as two
+factors, has none: the state says so, and the word is a placeholder no
+answer is read from (`blasted`). A remainder or quotient of what is not one
+of the program's values (`Atom.heldToType`) has one as wide as its values
+(`remainderWord`). -}
 makeWord : String -> (taken st : St) -> { st : St, word : Array Int }
 makeWord atom st =
-    when bitCall atom is
-        Just call ->
-            let
-                operands =
-                    linWords call.operands 0 [] st
-            in
-            method atom call.width call.method operands.words operands.st
+    when { own = (Width.ofAtom atom).fixed, call = bitCall atom } is
+        { own = Nothing, call = _ } ->
+            wordless st
 
-        Nothing ->
+        { own = Just own, call = Just call } ->
+            when call.width.fixed is
+                Just fixed ->
+                    let
+                        operands =
+                            linWords call.operands 0 [] st
+                    in
+                    method own fixed call.method operands.words operands.st
+
+                Nothing ->
+                    wordless st
+
+        { own = Just own, call = Nothing } ->
             when productOf atom is
                 Just factors ->
                     let
@@ -841,28 +860,109 @@ makeWord atom st =
                     onGraphWord (Aig.mul (Aig.resize width x.word) (Aig.resize width y.word)) y.st
 
                 Nothing ->
+                    if Atom.isProduct atom then
+                        -- a product that does not read (R19b)
+                        wordless st
+
+                    else if Atom.heldToType atom then
+                        plainWord atom own st
+
+                    else
+                        remainderWord atom own st
+
+
+{-| A remainder's or quotient's word where it is of exact arithmetic,
+`(x * y) // 1` in a predicate, which may be past its type: a word of its
+type's bits would bound its dividend (review-2026-11-21 R7, R19b). A word
+that holds every value it can take is exact: a remainder is nearer 0 than
+its divisor, a constant or a value with a word of its own, and a quotient
+by a whole number no further from 0 than its dividend, whose word is built
+for it (a quotient by 0 is 0). Its own type's word where that holds the
+range, as for any atom.
+-}
+remainderWord : String -> Fixed -> (taken st : St) -> { st : St, word : Array Int }
+remainderWord atom own st =
+    when Atom.remainderParts atom is
+        Just parts ->
+            if parts.kind == "m" || parts.kind == "t" then
+                if Lin.isConstant parts.divisor then
+                    plainWord atom (holdingBelow (BigInt.abs parts.divisor.const) own) st
+
+                else
                     let
-                        w =
-                            fixedOf (Width.ofAtom atom)
-
-                        shape =
-                            narrowed w (Dict.get atom st.ranges)
-                                |> Maybe.withDefault { bits = w.bits, signed = BigInt.isNegative w.lo }
-
-                        signed =
-                            shape.signed
-
-                        made =
-                            onGraphWord (Aig.inputs shape.bits) st
+                        divisor =
+                            linWord parts.divisor st
                     in
-                    { st = made.st
-                    , word =
-                        if signed then
-                            made.word
+                    plainWord atom (holdingBits (Array.length divisor.word) own) divisor.st
 
-                        else
-                            Array.pushLast Aig.false made.word
-                    }
+            else
+                let
+                    dividend =
+                        linWord parts.dividend st
+                in
+                plainWord atom (holdingBits (Array.length dividend.word) own) dividend.st
+
+        Nothing ->
+            wordless st
+
+
+{-| `own` where it holds every value from `-(k - 1)` to `k - 1`, a
+remainder by `k`'s; otherwise a signed word of enough bits for them. -}
+holdingBelow : BigInt -> Fixed -> Fixed
+holdingBelow k own =
+    holdingBits (BigInt.bitLength (BigInt.subBy BigInt.one k) + 1) own
+
+
+{-| `own` where it holds every value of a signed word of `bits` bits;
+otherwise that word. -}
+holdingBits : Int -> Fixed -> Fixed
+holdingBits bits own =
+    let
+        half =
+            BigInt.shiftLeftBy (bits - 1) BigInt.one
+
+        lo =
+            BigInt.negate half
+
+        hi =
+            BigInt.subBy BigInt.one half
+    in
+    if BigInt.compare own.lo lo /= GT && BigInt.compare own.hi hi /= LT then
+        own
+
+    else
+        { lo = lo, hi = hi, bits = bits }
+
+
+{-| No word for an atom: the state marks the problem as one not answered. -}
+wordless : (taken st : St) -> { st : St, word : Array Int }
+wordless st =
+    { st = { st | wordless = True }, word = [ Aig.false ] }
+
+
+{-| A plain atom's word: inputs of its type's bits, or fewer where the
+problem's ranges hold it to them. -}
+plainWord : String -> Fixed -> (taken st : St) -> { st : St, word : Array Int }
+plainWord atom w st =
+    let
+        shape =
+            narrowed w (Dict.get atom st.ranges)
+                |> Maybe.withDefault { bits = w.bits, signed = BigInt.isNegative w.lo }
+
+        signed =
+            shape.signed
+
+        made =
+            onGraphWord (Aig.inputs shape.bits) st
+    in
+    { st = made.st
+    , word =
+        if signed then
+            made.word
+
+        else
+            Array.pushLast Aig.false made.word
+    }
 
 
 linWords : Array Lin -> Int -> Array (Array Int) -> (taken st : St) -> { st : St, words : Array (Array Int) }
@@ -879,16 +979,17 @@ linWords ls i acc st =
             { st = st, words = acc }
 
 
-{-| The method at `width` of its operands' words, as the atom's word: each
-operand taken to the type's bits, the result read as the type is. -}
-method : String -> Width -> String -> Array (Array Int) -> (taken st : St) -> { st : St, word : Array Int }
-method atom width name operands st =
+{-| The method at the type `fixed` of its operands' words, as the word of
+an atom of the type `own`: each operand taken to the type's bits, the
+result read as the type is. -}
+method : Fixed -> Fixed -> String -> Array (Array Int) -> (taken st : St) -> { st : St, word : Array Int }
+method own fixed name operands st =
     let
         n =
-            (fixedOf width).bits
+            fixed.bits
 
         signed =
-            BigInt.isNegative (fixedOf width).lo
+            BigInt.isNegative fixed.lo
 
         operand i =
             Array.get i operands |> Maybe.withDefault [] |> Aig.resize n
@@ -903,7 +1004,7 @@ method atom width name operands st =
                     else
                         Array.pushLast Aig.false made.word
             in
-            { st = made.st, word = Aig.resize (wordWidth (Width.ofAtom atom)) word }
+            { st = made.st, word = Aig.resize (wordWidth own) word }
 
         -- a count is an `Int`, wrapped there as the machine has it
         count =
@@ -944,7 +1045,7 @@ method atom width name operands st =
                 made =
                     onGraphWord (Aig.popCount (operand 0)) st
             in
-            { st = made.st, word = Aig.resize (wordWidth (Width.ofAtom atom)) made.word }
+            { st = made.st, word = Aig.resize (wordWidth own) made.word }
 
 
 bitwise : (Int -> Int -> Aig -> { g : Aig, lit : Int }) -> Array Int -> Array Int -> (taken st : St) -> { st : St, word : Array Int }
@@ -968,7 +1069,8 @@ bitwiseFrom gate a b i acc st =
 
 {-| A call of one of `Bitwise`'s methods with every operand a linear form:
 the method, its type and its operands, a shift's count first, as
-`Bitwise` takes them. -}
+`Bitwise` takes them. `core`'s `Bitwise`, and not another package's module
+of that name (review-2026-11-21 R19f). -}
 bitCall : String -> Maybe { method : String, width : Width, operands : Array Lin }
 bitCall atom =
     when Atom.callParts atom is
@@ -980,8 +1082,8 @@ bitCall atom =
                 operands =
                     Array.mapAndKeepJust Atom.intArgument parts.args
             in
-            when String.split ":Bitwise.$i$Bits$" function is
-                [ _, rest ] ->
+            when String.split "core:Bitwise.$i$Bits$" function is
+                [ "", rest ] ->
                     when String.split "$" rest is
                         [ typeName, name ] ->
                             when Width.named typeName is

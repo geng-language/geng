@@ -15,6 +15,7 @@ module Geng.Refine.Check.Goals exposing
     , meantReason
     , nearer
     , productBounds
+    , productsHold
     , require
     , solve
     , spanKey
@@ -1866,7 +1867,9 @@ linearProducts model atoms =
 
 
 {-| Whether a model's product atoms are their factors' products, so that it
-is a counterexample of the integers and not only of the linear problem.
+is a counterexample of the integers and not only of the linear problem. A
+product whose name does not read as two factors cannot be shown to be one,
+so it does not hold (review-2026-11-21 R19d).
 -}
 productsHold : Lin.Model -> Array String -> Bool
 productsHold model atoms =
@@ -1881,7 +1884,7 @@ productsHold model atoms =
                     BigInt.compare (at a) (BigInt.mul (at f.left) (at f.right)) == EQ
 
                 Nothing ->
-                    True
+                    Basics.not (isProduct a)
         )
         atoms
 

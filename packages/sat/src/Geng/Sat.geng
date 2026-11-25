@@ -162,8 +162,9 @@ type alias S =
 
 
 {-| Solve the clauses over variables 1 to `vars`. A literal is a variable or
-its negation, as DIMACS writes them; a 0, or a variable past `vars`, in a
-clause is ignored.
+its negation, as DIMACS writes them; a 0 in a clause is ignored, and a
+variable past `vars` widens them to it, since dropping its literal would
+strengthen the clause (geng-lang review-2026-11-21 R19e).
 -}
 solve : Options -> Int -> Array (Array Int) -> Result
 solve options vars clauses =
@@ -234,8 +235,9 @@ solveUnder budget assumptions solver =
 loaded : Options -> Int -> Array (Array Int) -> Maybe S
 loaded options vars clauses =
     let
+        -- a clause's variable past `vars` is one of the problem's too
         nv =
-            max 0 vars
+            Array.foldl (\clause acc -> Array.foldl (\l inner -> max inner (var l)) acc clause) (max 0 vars) clauses
 
         n =
             nv + 1
@@ -326,7 +328,9 @@ load nv clauses i s =
                 load nv clauses (i + 1) added.s
 
 
-{-| A clause's literals each once, and none naming a variable out of range.
+{-| Literals each once, with no 0 and none past `nv`: a clause has none
+past it (`loaded` widens to them), and an assumption on a variable no clause
+names constrains nothing.
 -}
 tidy : Int -> Array Int -> Array Int
 tidy nv clause =

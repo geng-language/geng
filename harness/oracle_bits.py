@@ -13,7 +13,8 @@ each bit call and product means as a `; define` line:
 
 and this writes the whole question as `QF_BV` at one width `W` that no value
 in it overflows, so that bit-vector arithmetic there is the integers': every
-atom a word of `W` bits held to its type's range, each linear form's bound
+atom a word of `W` bits held to its type's range (a remainder or quotient of
+exact arithmetic to its divisor's or dividend's, R7), each linear form's bound
 `Σ|c|·2^bits + |k|` and each product's below `2^(W-2)`. A bit call is its
 operands wrapped to its type's `n` bits (the low `n`), the method as `core`'s
 `Bitwise` has it, and the result widened back, by its sign at a signed type;
@@ -25,6 +26,7 @@ operators, apart from the blaster's code, so the two hold each other.
 from __future__ import annotations
 
 import re
+from urllib.parse import unquote
 
 TOKEN = re.compile(r"\|[^|]*\||\(|\)|[^()\s|]+")
 
@@ -92,6 +94,48 @@ def type_of(symbol: str) -> tuple[int, bool]:
     return TYPES[m.group(1)]
 
 
+REMAINDER = re.compile(r"^r\[([a-z])/([^/]*)/([^/]*)\]$")
+
+
+def decode_lin(text: str) -> tuple[int, list[tuple[int, str]]]:
+    """A linear form as an atom's name holds it (`Atom.encodeLin`): the
+    constant, then each coefficient and its atom's name, unescaped."""
+    parts = text.split(";")
+    terms = []
+    for p in parts[1:]:
+        c, a = p.split(":", 1)
+        terms.append((int(c), unquote(a)))
+    return int(parts[0]), terms
+
+
+def remainder_parts(name: str):
+    """A remainder's or quotient's kind, divisor and dividend (`Atom.remainderParts`),
+    or None."""
+    m = REMAINDER.match(re.sub(r"\^[A-Za-z][A-Za-z0-9]*$", "", name))
+    if m is None:
+        return None
+    return m.group(1), decode_lin(m.group(2)), decode_lin(m.group(3))
+
+
+def held_to_type(name: str) -> bool:
+    """Whether an atom is within its type's range (`Atom.heldToType`): not a
+    product, nor a remainder or quotient of what is not one value of the
+    program. In a predicate arithmetic is exact, so `(x * y) // 1` may be past
+    `Int`, and holding it there bounded its dividend (review-2026-11-21 R7,
+    `m4-refine-wrap.md` §WR92)."""
+    if name.startswith("p["):
+        return False
+    parts = remainder_parts(name)
+    if parts is None:
+        return True
+    _, _, (const, terms) = parts
+    if not terms:
+        return True
+    if len(terms) == 1 and const == 0 and terms[0][0] == 1:
+        return held_to_type(terms[0][1])
+    return False
+
+
 def number(e) -> int | None:
     if isinstance(e, str) and re.fullmatch(r"\d+", e):
         return int(e)
@@ -157,10 +201,24 @@ class Question:
         if symbol in self.products:
             x, y = self.products[symbol]
             return self.bound(x) * self.bound(y)
+        name = symbol.strip("|")
+        if not held_to_type(name) and remainder_parts(name) is not None:
+            return self.remainder_bound(name)
         bits, _ = type_of(symbol)
         if symbol in self.calls and self.calls[symbol][1] in TYPES:
             bits = max(bits, TYPES[self.calls[symbol][1]][0])
         return 2**bits
+
+    def lin_bound(self, lin: tuple[int, list[tuple[int, str]]]) -> int:
+        const, terms = lin
+        return abs(const) + sum(abs(c) * self.bound(f"|{a}|") for c, a in terms)
+
+    def remainder_bound(self, name: str) -> int:
+        """A remainder or quotient of exact arithmetic: a remainder is nearer 0
+        than its divisor, a quotient by a whole number no further from 0 than
+        its dividend (by 0, 0)."""
+        kind, divisor, dividend = remainder_parts(name)
+        return self.lin_bound(divisor if kind in ("m", "t") else dividend)
 
     def _term_bound(self, e) -> int:
         n = number(e)
@@ -260,6 +318,9 @@ class Question:
                 out.append(f"(assert (= {s} (bvmul {x} {y})))")
             elif s in self.calls:
                 out.append(f"(assert (= {s} {self.call(self.calls[s])}))")
+            elif not held_to_type(s.strip("|")) and remainder_parts(s.strip("|")) is not None:
+                b = self.remainder_bound(s.strip("|"))
+                out.append(f"(assert (and (bvsge {s} {self.const(-b)}) (bvsle {s} {self.const(b)})))")
             else:
                 bits, signed = type_of(s)
                 lo, hi = (-(2 ** (bits - 1)), 2 ** (bits - 1) - 1) if signed else (0, 2**bits - 1)

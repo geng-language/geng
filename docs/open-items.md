@@ -11445,6 +11445,20 @@ the way to build the first Geng-written compiler from source.
       walks code units and looks for a surrogate only where the strings
       first differ gives the same order (D8's code point order). Not
       changed; measure it on the gates' programs before changing it.
+- [ ] **The refinement checker reads a class method by its first witness,
+      and `a == a` by `Eq` being reflexive** (review-2026-11-21 R19g,
+      `m4-refine-wrap.md` §WR92): `operation` (`Check/Ops.geng`) identifies
+      a method by its first witness only, and an instance's name carries
+      only short names (`Core/Lower/Module.hs` `lowerInstance`). Sound while
+      only the toolchain's packages may declare instances. Fix with
+      user-defined classes: key a method by every witness and the
+      instance's package, and ask `a == a` of an instance only where the
+      instance is `core`'s.
+- [ ] **A lemma's partner atom takes the type of the atom it is derived
+      from** (review-2026-11-21 R19a, `Atom.geng`, `Bits.geng`): harmless
+      while two spellings of one value are two atoms; interning
+      (§WR89, Dnene72, not built) would make it R7's hole at each wide type.
+      Fix with interning: type a partner by its own operands.
 
 ### M7 — before the public release (D439)
 
