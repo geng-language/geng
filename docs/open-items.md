@@ -11428,6 +11428,13 @@ the way to build the first Geng-written compiler from source.
       the bit-blaster's 13.3 s. Not built. The design is a dictionary in
       `State` from a question's text to its verdict and tests, with a blasted
       question keyed apart. Revisit when a build's repeats cost more.
+- [ ] **Interning the refinement checker's atoms** (`m4-refine-wrap.md`
+      §WR89, Dnene72, review-2026-11-21 §8.1): a structural key to an id,
+      the parts in a side table. Its correctness reasons are met (§WR69,
+      §WR72, §WR75); what is left is speed. On puritty, comparing atoms as
+      `Dict` keys is about 4 s and reading their parts 0.75 s of a 68 s
+      build; names are 12 characters at the median and 5,109 at most. Not
+      built. Revisit when a build's names are longer or that share grows.
 - [ ] **The JavaScript backend's string comparison tests for surrogates at
       each call**
       (`m4-refine-wrap.md` §WR74, review-2026-11-21 RP6): the fork's

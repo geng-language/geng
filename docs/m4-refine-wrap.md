@@ -5827,6 +5827,51 @@ says are bytes. With the copies as they were, both were refuted; both are
 proved, beside a lambda for an unrefined callback and a cell past a byte,
 which stay refuted. No other case's report moved.
 
+## WR89 · Interning atoms measured, and not built (review §8.1, 2026-11-25)
+
+review-2026-11-21 §8.1 asked for atoms to be interned: a structural key to
+an id, the name `r#<id>`, the parts in a side table. It gave three reasons.
+RP1's names, which grew with each chained bit operation; R10's new kind
+matching an old kind's shape; and the typing of R7's and R19a's atoms.
+§WR69 bound a chained operand to a fresh atom (RP1, four steps 0.84 s from
+out of memory), §WR72 put a budget on Omega (RP4), and §WR75's
+`Atom.classify`, one escaping scheme and `Test.Atom` hold each kind's name
+to its kind. What is left is speed, so it was measured.
+
+**Names.** Over the oracle's 99 programs (`GENG_REFINE_QUERIES`, 14,405
+questions), 9,024 distinct atoms: half 12 characters or fewer, 99% 302,
+the longest 723 (`bits-chained`). On puritty's `app` build, 8,682: half
+12, 99% 221, 69 over 300, the longest 5,109, a run of `xor`s and `or`s;
+names are 41% of the 100 MB the questions are written as.
+
+**Time**, `node --cpu-prof` on puritty's `app` build, the refinement
+worker's self time:
+
+| where | before | after the three below |
+|---|---|---|
+| the worker | 50.6 s | 48.1 s |
+| `_Str_cmp` and its surrogate test, `Dict`s keyed by atoms (`Omega`, `Lin`, `Goals`, `Cases`, `Formula`) | 4.8 s | about 4 s |
+| `String.split`/`join` reading names (`Width.ofAtom`, `Atom.twoWords`, `unescapeAtom`) | 2.3 s | 0.75 s |
+
+Three readers split every name before the test that makes the split
+needless for most: `Width.ofAtom` split on `^` and then asked whether
+there was one, `twoWords` split on a space most names lack, and
+`unescapeAtom` ran fourteen replacements over names with no `%`. Each now
+tests first; the answers are the same for every name, and puritty's
+refine report is byte for byte as it was. The build is 70.4 s to 68.0 s.
+
+### Dnene72 · Atoms are not interned yet
+
+What interning would still save is the comparisons, about 4 s of a 68 s
+build (6%), and the 0.75 s of parsing, against a change to every function
+that reads an atom's parts, `Check.Show`, `harness/oracle_bits.py`'s
+reading of names and the questions' text, which the oracle compares with
+Z3 by name. The reasons other than speed are met (§WR69, §WR72, §WR75), so
+by the rule that a small saving does not buy a rewrite it waits. Comparing
+an atom costs what its name's length does, so a build whose names are
+longer (bit-heavy code past puritty's) would change this; the register
+holds it with these numbers.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

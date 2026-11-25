@@ -137,16 +137,19 @@ typed width key =
 {-| The type an atom's name says, `Int` when it says none. -}
 ofAtom : String -> Width
 ofAtom atom =
-    when String.split "^" atom |> Array.last is
-        Just last ->
-            if String.contains "^" atom then
+    -- most atoms are `Int`'s and have no `^`: the test first, the split
+    -- only for those with one (review-2026-11-21 §8.1, `m4-refine-wrap.md`
+    -- §WR89)
+    if String.contains "^" atom then
+        when String.split "^" atom |> Array.last is
+            Just last ->
                 named last |> Maybe.withDefault int
 
-            else
+            Nothing ->
                 int
 
-        Nothing ->
-            int
+    else
+        int
 
 
 {-| An atom's name without its type, as a program names the value. -}

@@ -128,6 +128,15 @@ escapeAtom name =
 
 unescapeAtom : String -> String
 unescapeAtom name =
+    if String.contains "%" name then
+        unescapeAll name
+
+    else
+        name
+
+
+unescapeAll : String -> String
+unescapeAll name =
     name
         |> String.replace "%40" "@"
         |> String.replace "%2C" ","
@@ -947,6 +956,11 @@ classify atom =
 
 twoWords : String -> Bool
 twoWords name =
+    String.contains " " name && twoParts name
+
+
+twoParts : String -> Bool
+twoParts name =
     when String.split " " name is
         [ measure, key ] ->
             Basics.not (String.isEmpty measure) && Basics.not (String.isEmpty key)
