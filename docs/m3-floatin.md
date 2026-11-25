@@ -573,4 +573,88 @@ each of `inline`, `inlinematch`, `float`, `case`, `mutual`, `floatin` and
 `tailcall` added alone, so none of the others moves those reads today. That
 is four programs, not a rule; the choice between running the writing passes
 after every pass that moves an expression and one `writesInPlace` the
-movers consult is still open.
+movers consult was open here; §FI16 settles it (Dnene71).
+
+## FI16 · A read after a write in place, held after every pass (2026-11-24)
+
+Review-2026-11-21 §8.3, the rest of it: `Transient` and `arraypop` run
+before `inline`, `float`, `floatin`, `mutual` and `case`, and what they make
+looks pure, so a pass that moves a read past an in-place write makes the
+read answer what was written (P1, §FI14). §FI15 left two ways open: run the
+writing passes after every pass that moves an expression, or one
+`writesInPlace` that the movers consult.
+
+**Running them last loses natively every `Dict` loop.** Measured over the
+accept corpus with `GENG_TRANSIENT_CENSUS` and `GENG_ARRAYTR_CENSUS`,
+`transient` and `arraypop` moved to after `case`, before `tailcall` (which
+makes a loop's self call a jump, which neither recognizes):
+
+| | loops `transient` takes | loops `arraypop` takes |
+|---|---:|---:|
+| `geng-hs`, today | 2,248 | 509 |
+| `geng-hs`, after `case` | 2,246 (`fill`, `fillS` lost) | 503 (`glued*`, `pop*` lost) |
+| `geng-c`, today | 2,311 | 523 |
+| `geng-c`, after `case` | **0** | 517 |
+
+On `dict-transient` and `dict-transient-floatin` natively, leaving `inline`
+out of that order gives back 12 loops and leaving `mono` out 4: the twins are
+named by the specializer's copies, which `mono` renames, and the calls
+`Transient` matches are what `inline` opens.
+
+**Which passes can move a read past a write.** Read pass by pass, only
+this one evaluates anything later than the source does. `float` moves a
+`let` out of a `let`'s right-hand side or a scrutinee, which Core's strict,
+sequential `let` evaluates in the same order. `inline` binds each argument
+that is not a variable, a literal or a field of a local by a `let` where
+the call was, in order, and drops only a binding that nothing names and
+that has no effect. `case` evaluates a scrutinee once, first, and a join
+shares a branch's body. `mutual` merges bodies without reordering them, and
+`tailcall` evaluates a jump's arguments where the call's were. So a
+`writesInPlace` for the movers would be asked by one pass, which asks it
+already (§FI14), and would hold nothing a new pass does.
+
+**What holds it instead is the lint** (review §8.5), which runs after every
+pass under `GENG_CORE_LINT`, as `core-golden` builds every case natively and
+on JavaScript. `Core.Writes` (in the fork) says where the writes are:
+
+- `writtenParams`: each global's parameters it writes, by position, to a
+  fixed point from `dict_edit`'s and `dict_edit_value`'s node, through `let`
+  aliases and a pattern's binder (writing a `Set`'s `Dict` writes the
+  `Set`). A global that makes an owner of its own, a loop's entry, writes
+  none.
+- `readsAfterWrite`: each read of a local, in evaluation order, after it was
+  handed to such a parameter. A call's arguments are evaluated left to right
+  before it; a `case`'s alternatives each from what the scrutinee left, and a
+  local handed in one is handed after the `case`; a join from what was handed
+  at the jumps to it, to a fixed point; a name bound again, by a `let` or a
+  pattern in a loop's body, holds a new value, and a lambda's parameters too;
+  and a call handed an owner made there, an entry the inliner opened, writes
+  nothing it is handed.
+
+`Core.Lint` reports each as "the local d is read after it was handed to a
+write in place", except in `core`'s `Dict` and `Set`, whose twins read a node
+they handed to an edit where the edit wrote nothing (`updateT`'s `member`
+after its help answers the empty dictionary), which `Dict.geng` argues.
+`FloatIn`'s `writing` and `writtenIn` moved to the same module, unchanged.
+
+**Measured.** The first walk reported in every native program, for three
+reasons, each a rule above: a join walked from the end of its `EJoin`'s body
+rather than from its jumps (the inlined `blackenT`), a loop's `let` binding
+its names again each time round, and an inlined entry. With those, the
+accept corpus has no report on `geng-hs` or `geng-c`, nor puritty's native
+build. With `FloatIn`'s guard taken out, `dict-transient-floatin` prints the
+wrong answer on both targets, as P1 did; with the lint on, the build stops
+"after floatin, 2 violation(s)", `fill$tr`'s `d` and `fillS$tr`'s `s`. The
+lint's spec has ten cases for the rule (483 examples).
+
+§8.3 is done.
+
+### Dnene71 · In-place writes held by the lint after every pass, not by running the writers last
+
+Gilbert, 2026-11-24, took running `transient` and `arraypop` after every pass
+that moves an expression, if measuring showed it cost nothing, and a check
+the movers consult if not. It costs natively every `Dict` loop, so not; and
+of the movers only `floatin` changes when anything is evaluated, and it
+consults one already. The guarantee is `Core.Lint`'s instead: no local is
+read after it was handed to a write in place, after every pass, which the
+`core-golden` gate holds and which stops P1 at the pass that makes it.

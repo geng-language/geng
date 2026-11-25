@@ -48,8 +48,9 @@ the Core each pass makes is held to `Core.Lint` (review-2026-11-21 §8.5), and
 a violation stops the build naming the pass: every variable and jump in
 scope, every global and constructor bound somewhere in the program, no
 shadowing, a module's top-level names unique, constructors and primitives
-given their arity, and no call given more arguments than its function's type
-takes. Two conventions are let be, each where it is made: lowering names an
+given their arity, no call given more arguments than its function's type
+takes, and no local read after it was handed to a write in place, which
+`Transient`'s twins make look pure (§8.3, `docs/m3-floatin.md` §FI16). Two conventions are let be, each where it is made: lowering names an
 argument pattern's binder by its position (`$0`), so a lambda taking a
 pattern inside another reuses the name, and a loop `TailCall` makes takes its
 parameters by the function's own names. The switch works on any build.
