@@ -1137,6 +1137,83 @@ def refused_keeps_last(ws, case, otp: Path, escript: Path) -> int:
 INTEROP = REPO / "corpus" / "interop"
 
 
+# Each hand-written Erlang module that reads a Geng record by position in
+# D443's flat tuple, the type it reads, and the comment its patterns follow. A
+# field added or removed changes the tuple's size, and every pattern stops
+# matching; one added and another removed keeps the size, and the patterns
+# would read the wrong fields. So the comment is held to the Geng type's
+# fields, alphabetical (the review of 2026-11-21, its BEAM lows).
+SPEC_LAYOUTS = [
+    ("packages/beam/src/Beam/Server.geng", "packages/beam/src/Ext/geng_server.erl"),
+    ("packages/beam/src/Beam/StateMachine.geng", "packages/beam/src/Ext/geng_statem.erl"),
+]
+
+
+def spec_fields(geng: str) -> list[str]:
+    """The fields of `type Spec ... = Spec { ... }`, as written."""
+    body = re.search(r"^type Spec\b.*?=\s*Spec\s*(\{.*?)^\s*\}", geng, re.S | re.M)
+    if body is None:
+        return []
+    return re.findall(r"^\s*[{,]\s*(\w+)\s*:", body.group(1), re.M)
+
+
+def erl_layout(erl: str) -> list[str]:
+    """The fields the module's comment spells `{spec, Call, Cast, ...}`."""
+    found = re.search(r"`\{spec, ([A-Z][\w, ]*)\}`", erl)
+    if found is None:
+        return []
+    return [name[0].lower() + name[1:] for name in found.group(1).split(", ")]
+
+
+def spec_arity(erl: str) -> set[int]:
+    """The sizes of the `{spec, ...}` patterns that are a Spec's fields: every
+    one but the `{spec, Id, Spec}` wrapper."""
+    sizes = set()
+    for found in re.finditer(r"\{spec, ([^{}]*)\}", erl):
+        parts = [p.strip() for p in found.group(1).split(",")]
+        if len(parts) > 2:
+            sizes.add(len(parts))
+    return sizes
+
+
+def misplaced(erl: str, layout: list[str]) -> list[str]:
+    """Each pattern part named after a field (`Cast`, `_Release`) that is not
+    at that field's place in the layout."""
+    wrong = []
+    for found in re.finditer(r"\{spec, ([^{}]*)\}", erl):
+        parts = [p.strip() for p in found.group(1).split(",")]
+        if len(parts) != len(layout):
+            continue
+        for at, part in enumerate(parts):
+            name = part.lstrip("_")
+            field = name[:1].lower() + name[1:]
+            if field in layout and layout.index(field) != at:
+                wrong.append(f"{part} at {at + 1} in {{spec, {found.group(1)}}}")
+    return wrong
+
+
+def run_spec_layouts(verbose: bool) -> int:
+    code = 0
+    for geng_path, erl_path in SPEC_LAYOUTS:
+        geng = (REPO / geng_path).read_text()
+        erl = (REPO / erl_path).read_text()
+        fields = sorted(spec_fields(geng))
+        layout = erl_layout(erl)
+        sizes = spec_arity(erl)
+        name = Path(erl_path).name
+        wrong = misplaced(erl, fields)
+        if not fields or layout != fields or sizes != {len(fields)} or wrong:
+            code = 1
+            print(f"FAIL {name}: Spec's fields are {fields}; the comment says {layout}; its patterns have {sorted(sizes)} fields")
+            for w in wrong:
+                print(f"     {w}")
+        elif verbose:
+            print(f"ok   {name}: {', '.join(fields)}")
+    if code == 0:
+        print(f"ok   {len(SPEC_LAYOUTS)} Erlang modules read a Spec in its fields' order, as the Geng types have them")
+    return code
+
+
 def run_interop(verbose: bool) -> int:
     """Every `corpus/interop/` case: `geng make <modules> --output=lib`, then
     `driver:main/0` over `lib.otp/ebin`, held to `expected.txt`.
@@ -1611,6 +1688,7 @@ def main() -> int:
     code |= run_console(args.verbose)
     code |= run_prim_diff(args.verbose)
     code |= run_unspecialized(args.verbose)
+    code |= run_spec_layouts(args.verbose)
     code |= run_interop(args.verbose)
     code |= run_release(args.verbose)
     if not args.no_link:

@@ -326,6 +326,14 @@ primitive name args =
 
 {-| A `let`'s bindings, walked without emitting: each kept under a key of its
 own, so that it shadows the name it binds.
+
+The key is the Core name, which a `Compares` fact names its operands by, so it
+is sound only while no binder shadows another in scope: an inner `x` would
+take the outer `x`'s key, and a comparison made of the outer one would refine
+the inner (the review of 2026-11-21's BEAM lows). Gren has no shadowing, the
+inliner renames every binder it copies, and `Core.Lint` checks the rule after
+each pass under `GENG_CORE_LINT`, which `core-golden` sets for every case. So
+the Core this reads has none, and a pass that made one would fail that gate.
 -}
 within : Dict String String -> Facts -> Array Core.Bind -> { vars : Dict String String, facts : Facts }
 within vars facts binds =

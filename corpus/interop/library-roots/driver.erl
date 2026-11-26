@@ -21,6 +21,8 @@ main() ->
     show("pair", L:pair(<<"a">>, 1)),
     show("step ok", geng_rt:run(L:step({add, 3}, S0))),
     show("step err", geng_rt:run(L:step({add, 500}, S0))),
+    show("geng$module_info", L:'geng$module_info'(4)),
+    show("erlc's module_info", L:module_info(module)),
     show("exported update/2", exported(L, update, 2)),
     show("exported total/1", exported(L, total, 1)),
     show("exported sumAll/1", exported(L, sumAll, 1)),

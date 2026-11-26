@@ -1436,7 +1436,18 @@ outBody types type_ state =
                 outMany types c.args state
                     |> Result.map
                         (\got ->
-                            { body = "erlang:list_to_tuple([" ++ applyOut (Maybe.withDefault Kept (Array.first got.outs)) "X" ++ " || X <- geng_prim:arr_to_list(V)])"
+                            { body =
+                                when Array.first got.outs is
+                                    -- Elements that go out as they are: a tuple
+                                    -- is already what Erlang gets, and only a
+                                    -- tree is made one (`geng_in:array_out/1`).
+                                    -- It was copied three times, a list, a list
+                                    -- and a tuple, 110 us at 10,000 elements.
+                                    Just (Converted fn) ->
+                                        "erlang:list_to_tuple([" ++ applyOut (Converted fn) "X" ++ " || X <- geng_prim:arr_to_list(V)])"
+
+                                    _ ->
+                                        "geng_in:array_out(V)"
                             , state = got.state
                             }
                         )

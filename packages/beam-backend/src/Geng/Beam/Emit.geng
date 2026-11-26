@@ -1202,7 +1202,7 @@ rootEntry ctx home at name type_ arity state =
                                 (\out ->
                                     let
                                         atom =
-                                            Erl.atom name
+                                            Erl.atom (Erl.functionName name)
 
                                         -- A result that went out as a map is not
                                         -- the Geng type the spec would name (D420).
@@ -1582,7 +1582,7 @@ definition : Ctx -> Core.ModuleName -> (Int -> String) -> Core.Bind -> Result St
 definition ctx home at bind =
     let
         name =
-            Erl.atom bind.binder.name
+            Erl.atom (Erl.functionName bind.binder.name)
 
         valueSpec =
             "-spec " ++ name ++ Spec.value ctx.specs bind.binder.type_ ++ ".\n"
@@ -1640,7 +1640,7 @@ definition ctx home at bind =
                                     "{" ++ Erl.moduleAtom home ++ ", " ++ name ++ "}"
 
                                 compute =
-                                    Erl.atom (bind.binder.name ++ "$value")
+                                    Erl.atom (Erl.functionName bind.binder.name ++ "$value")
                             in
                             [ form at
                                 { export = name ++ "/0"
@@ -2380,7 +2380,7 @@ globalCall ctx q args =
                 else
                     q.name
         in
-        Ok (Erl.moduleAtom q.home ++ ":" ++ Erl.atom name ++ "(" ++ String.join ", " args ++ ")")
+        Ok (Erl.moduleAtom q.home ++ ":" ++ Erl.atom (Erl.functionName name) ++ "(" ++ String.join ", " args ++ ")")
 
 
 globalValue : Ctx -> Core.QualName -> Result String String

@@ -1,0 +1,21 @@
+module Case exposing (results)
+
+{-| A top-level value named `module_info`, and a function named
+`module_info` in another module, as any target takes them. Erlang's compiler
+writes `module_info/0` and `module_info/1` into every module, so on BEAM
+these did not build (the review of 2026-11-21, section 7, its lows).
+-}
+
+import Info
+
+
+module_info : String
+module_info =
+    String.repeat 2 "info "
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "module_info", value = module_info }
+    , { name = "Info.module_info 20", value = String.fromInt (Info.module_info 20) }
+    ]

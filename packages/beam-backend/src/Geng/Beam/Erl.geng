@@ -4,6 +4,7 @@ module Geng.Beam.Erl exposing
     , charLiteral
     , ctorAtom
     , floatLiteral
+    , functionName
     , isKeyword
     , moduleAtom
     , sourceName
@@ -22,13 +23,16 @@ caller all say what Geng says, and it is what makes `String.$i$Appendable$String
 — which specialization writes and no identifier syntax can spell — an ordinary
 function.
 
-The one place a name is *changed* is a constructor, whose first letter is
-lowercased because an atom may not start uppercase. That map is injective:
+A name is *changed* in two places. A constructor's first letter is
+lowercased, because an atom may not start uppercase. That map is injective:
 Geng constructors must start with an uppercase letter, so no two of them differ
 only in the case of the first, and a module may not declare two constructors
 with one name.
 
-@docs atom, ctorAtom, moduleAtom, sourceName, var, isKeyword
+A top-level definition named `module_info` is written `geng$module_info`
+(`functionName`), since `erlc` defines `module_info` in every module.
+
+@docs atom, functionName, ctorAtom, moduleAtom, sourceName, var, isKeyword
 @docs binary, charLiteral, floatLiteral
 
 -}
@@ -77,6 +81,21 @@ keywords =
 isKeyword : String -> Bool
 isKeyword name =
     Array.member name keywords
+
+
+{-| The Erlang name of a top-level Geng function or value, before `atom`
+quotes it. It is the Core name, except `module_info`: `erlc` writes
+`module_info/0` and `module_info/1` into every module, so a Geng definition of
+that name did not build (the review of 2026-11-21, its BEAM lows). It is
+`geng$module_info`, which no Geng name can be, since `$` is the compiler's.
+-}
+functionName : String -> String
+functionName name =
+    if name == "module_info" then
+        "geng$module_info"
+
+    else
+        name
 
 
 {-| An atom, bare where Erlang's own syntax allows it and single-quoted where

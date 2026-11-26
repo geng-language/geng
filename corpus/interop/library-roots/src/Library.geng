@@ -5,6 +5,7 @@ module Library exposing
     , classify
     , describe
     , init
+    , module_info
     , pair
     , step
     , sumInts
@@ -17,7 +18,9 @@ are the link's roots and are exported under their Geng names (D400), so an
 Erlang program calls them as `'app@Library':update/2` and so on, handing in
 and getting back D367's shapes. `sumAll` is constrained and stays unexposed,
 behind the one-type wrapper D400's report asks for; `unreached` is exposed by
-nothing and reached by nothing, so it is not emitted at all.
+nothing and reached by nothing, so it is not emitted at all. `module_info`
+is the one name that changes: `erlc` defines `module_info` in every module,
+so it is exported as `'geng$module_info'/1`.
 -}
 
 import Task exposing (Task)
@@ -120,3 +123,8 @@ step msg state =
 unreached : Int -> Int
 unreached n =
     n + 1
+
+
+module_info : Int -> Int
+module_info n =
+    n * 10

@@ -4241,3 +4241,52 @@ The 33 codes with no row are listed in `harness/beam-prim-diff/README.md`
 with why: five retired, the eight `str_` offsets §Z3 makes differ by
 design, and the `task_`, `source_` and `debug_log` primitives, which are a
 scheduler's, a channel's and standard error's and are held by the corpus.
+
+## BM36 · The review's BEAM lows — **DONE, 2026-11-26**
+
+review-2026-11-21 §7 listed five low items for the BEAM backend.
+
+**A top-level named `module_info`.** `erlc` defines `module_info/0` and
+`module_info/1` in every module, so a Geng value or function of that name did
+not build: "function module_info/0 already defined". `Erl.functionName` writes
+it as `geng$module_info`, which no Geng name can be, at its definition (and its
+`$value` form), at its checked entry, and in `Emit.globalCall`, the one place a
+top-level is referred to. An Erlang caller of an exposed `module_info` calls
+`'geng$module_info'`. It is the one top-level name the backend changes.
+`accept/module-info-name` (a value, and a function in another module) passes
+on every target, and failed on geng-beam before. `interop/library-roots`
+exports a `module_info` and calls it from Erlang, beside `erlc`'s own.
+
+**An `Array` going out was copied three times**: `arr_to_list`, the
+comprehension's list, and `list_to_tuple`, even when no element is converted.
+Now `geng_in:array_out/1` answers a tuple as it is and makes a tree a tuple.
+Measured at 10,000 `Int`s: 110 µs before, 0 after. With converted elements
+the comprehension stays. A hand loop over `element/2` that skipped
+`tuple_to_list` was measured at 196 µs against its 117, so it was not taken.
+
+**`Range` keys a walked binding by its Core name.** A `Compares` fact names
+its operands by those keys, so a binder shadowing another in scope would have
+the outer's comparison refine the inner. Core has no such binder: Gren has no
+shadowing, the inliner renames what it copies, and `Core.Lint` refuses one
+after each pass under `GENG_CORE_LINT`. `core-golden` lints with the native
+pass list, which runs every BEAM pass but in another sequence. So the accept
+corpus was built on geng-beam with `GENG_CORE_LINT=1`, and no build failed
+the lint: 221 pass, the 4 known divergences, 67 skipped. `within`'s comment
+now says what the key relies on, and the key is unchanged.
+
+**`geng_server` and `geng_statem` read a `Spec` by position** in D443's flat
+tuple. A field added and another removed would keep the tuple's size, and the
+patterns would read wrong fields. The `beam` gate now holds each module's
+layout comment to the Geng type's fields in alphabetical order. It also holds
+each pattern's `{spec, …}` size to that count, and each part named after a
+field (`Cast`, `_Release`) to that field's place. A swapped comment and a
+swapped pattern were both refused when tried.
+
+**`geng_in:tuple/2` and `array/3` took any term shaped like a tree**, a list
+of one five-tuple. `tuple/2` passed it in unread, so a malformed one went
+wrong wherever Geng first read it. Both now read it with the walk Geng's code
+uses (`tree_list`). They refuse it at the boundary ("Array, a tuple or a
+well-formed tree") unless the walk gives its count of elements, and hand Geng
+an `Array` rebuilt from them. A tree comes in only as Geng's own state across
+an upgrade (D458), so the O(n) rebuild is paid there. `geng_prim_rules`'s
+boundary rows hold all three of these changes.

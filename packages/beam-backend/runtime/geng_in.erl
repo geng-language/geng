@@ -33,7 +33,7 @@
 -export([int/2, uint32/2, int8/2, uint8/2, int16/2, uint16/2, int64/2,
          uint64/2, bigint/2, float/2, float32/2, bool/2, char/2, string/2, bytes/2,
          unit/2, never/2, array/3, tuple/2, fn/4, fn_out/4, crash/3]).
--export([dict_out/3, set_out/2]).
+-export([dict_out/3, set_out/2, array_out/1]).
 -export([dict_in/5, set_in/4, cmp_plain/2, cmp_float/2, cmp_array/3, no_value/1]).
 -export([dict_kept/5, set_kept/4, fun_kept/2, task_kept/2, string_kept/2, touches/2]).
 
@@ -147,16 +147,37 @@ array(W, V, Element) when erlang:is_tuple(V) ->
 %% A tree (m3-pushlast.md §PL20), which only Geng's own state can hold: what an
 %% upgrade migrates (D458). It may be past the largest tuple (D717).
 array(W, [{N, _, _, _, _}] = V, Element) when erlang:is_integer(N) ->
-    geng_prim:arr_from_list([Element(W, X) || X <- geng_prim:arr_to_list(V)]);
+    geng_prim:arr_from_list([Element(W, X) || X <- tree_list(W, V)]);
 array(W, V, _) ->
     crash(W, V, <<"Array, which is a tuple">>).
+
+%% An `Array` on its way out whose elements go out as they are: a tuple is what
+%% Erlang gets already, and a tree (m3-pushlast.md §PL20) is made one.
+-spec array_out(geng_prim:arr()) -> tuple().
+array_out(V) when erlang:is_tuple(V) -> V;
+array_out(V) -> erlang:list_to_tuple(geng_prim:arr_to_list(V)).
 
 %% An `Array` whose element type is a type variable: its elements are believed
 %% (D200), and only the tuple is checked.
 -spec tuple(binary(), term()) -> geng_prim:arr().
 tuple(_, V) when erlang:is_tuple(V) -> V;
-tuple(_, [{N, _, _, _, _}] = V) when erlang:is_integer(N) -> V;
+tuple(W, [{N, _, _, _, _}] = V) when erlang:is_integer(N) -> geng_prim:arr_from_list(tree_list(W, V));
 tuple(W, V) -> crash(W, V, <<"Array, which is a tuple">>).
+
+%% A tree's elements. Anything shaped like one came in before as it was, and
+%% a malformed one went wrong inside Geng later, wherever it was first read
+%% (the review of 2026-11-21, its BEAM lows). Now it is read here, by the walk
+%% Geng's own code reads with, and must give its count of elements; what fails
+%% is refused at the boundary. What Geng gets is rebuilt from the elements, so
+%% it is well formed whatever the tree's unused slots held.
+-spec tree_list(binary(), term()) -> [term()].
+tree_list(W, [{N, _, _, _, _}] = V) ->
+    try geng_prim:arr_to_list(V) of
+        L when N >= 0, erlang:length(L) =:= N -> L;
+        _ -> crash(W, V, <<"Array, a tuple or a well-formed tree">>)
+    catch
+        _:_ -> crash(W, V, <<"Array, a tuple or a well-formed tree">>)
+    end.
 
 %% A function Erlang hands in where the type says one of `Arity` arguments.
 %% A Geng function value is a curried chain of `fun/1`s (C3), so that is what

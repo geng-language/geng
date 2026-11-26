@@ -57,6 +57,41 @@ row(Name, Expected, Fun) ->
 %% the same gate. What is written out here is what a reader has to be able to
 %% see without running anything.
 
+%% ---- The boundary's Array ------------------------------------------------------
+%%
+%% `geng_in` on an `Array` from Erlang and on one going out (the review of
+%% 2026-11-21, its BEAM lows): a tree (m3-pushlast.md §PL20) comes in as its
+%% elements and a malformed one is refused there, and a tuple whose elements go
+%% out as they are is not copied.
+
+refused(F) ->
+    try F() of
+        _ -> accepted
+    catch
+        error:{geng_boundary, _, _, Says} -> Says
+    end.
+
+boundary_rows() ->
+    N = geng_limits:arr_tree_from() + 40,
+    %% A short append past `arr_tree_from()` is what makes a tree (two halves of
+    %% comparable size are joined as a tuple).
+    Tree = geng_prim:arr_append(erlang:list_to_tuple(lists:seq(1, N - 1)), {N}),
+    row("boundary: the test's tree is a tree", false, fun() -> erlang:is_tuple(Tree) end),
+    row("boundary: a tree whose elements are believed comes in as them", lists:seq(1, N),
+        fun() -> geng_prim:arr_to_list(geng_in:tuple(<<"x">>, Tree)) end),
+    row("boundary: a tree whose elements are checked comes in as them", lists:seq(1, N),
+        fun() -> geng_prim:arr_to_list(geng_in:array(<<"x">>, Tree, fun geng_in:int/2)) end),
+    row("boundary: a tree whose count is past its slots is refused", <<"Array, a tuple or a well-formed tree">>,
+        fun() -> refused(fun() -> geng_in:tuple(<<"x">>, [{N + 1000, 0, 5, {}, {}}]) end) end),
+    row("boundary: a tree of the wrong pieces is refused", <<"Array, a tuple or a well-formed tree">>,
+        fun() -> refused(fun() -> geng_in:tuple(<<"x">>, [{N, 0, 5, nope, nope}]) end) end),
+    row("boundary: a tree with a negative count is refused", <<"Array, a tuple or a well-formed tree">>,
+        fun() -> refused(fun() -> geng_in:array(<<"x">>, [{-1, 0, 5, {}, {}}], fun geng_in:int/2) end) end),
+    row("boundary: a tuple goes out as the term it is", true,
+        fun() -> T = {1, 2, 3}, geng_in:array_out(T) =:= T end),
+    row("boundary: a tree goes out as a tuple of its elements", erlang:list_to_tuple(lists:seq(1, N)),
+        fun() -> geng_in:array_out(Tree) end).
+
 i32_rows() ->
     row("i32_add: ordinary", 7, fun() -> geng_prim:i32_add(3, 4) end),
     %% `(2147483647 + 1) | 0` is -2147483648 in JavaScript. An Erlang integer
@@ -1411,6 +1446,7 @@ main() ->
     str_rows(),
     str_parts_rows(),
     arr_rows(),
+    boundary_rows(),
     bytes_rows(),
     tr_rows(),
     task_rows(),
