@@ -359,6 +359,7 @@ leaf ctx env e state =
                                 "an array's own length"
                                 made.state
                                 |> madeOf key "an array's own elements" walked.values []
+                                |> literalElements key walked.values
                     }
 
                 _ ->
@@ -846,6 +847,11 @@ callRefined ctx env e callable args state =
             else
                 when callable.loop is
                     Just l ->
+                        -- Each invariant inference kept, asked again here
+                        -- under the facts at this call. Inference may have
+                        -- read facts learned after the call
+                        -- (`Loops.infer`'s `holds`), and this question is
+                        -- what keeps that sound (review-2026-11-21 R27).
                         Array.foldl
                             (\c acc ->
                                 when substitute l.params plain.values c.formula is
@@ -973,3 +979,32 @@ probeDefault ctx env e head args state0 =
 
         _ ->
             state0
+
+
+{-| An array literal's elements kept by its key, when there are some and none
+is an `Int` or a container, whose facts `madeOf` keeps: a record's fields,
+say, which no element fact holds, so a requirement on the elements is asked
+of each as written (review-2026-11-21 R29).
+-}
+literalElements : String -> Array Value -> State -> State
+literalElements key values state =
+    if
+        Array.isEmpty values
+            || Array.any
+                (\v ->
+                    when v is
+                        VInt _ ->
+                            True
+
+                        VContainer _ ->
+                            True
+
+                        _ ->
+                            False
+                )
+                values
+    then
+        state
+
+    else
+        { state | literalElements = Dict.set key values state.literalElements }

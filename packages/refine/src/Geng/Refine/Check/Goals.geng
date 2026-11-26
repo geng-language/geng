@@ -17,6 +17,7 @@ module Geng.Refine.Check.Goals exposing
     , productBounds
     , productsHold
     , require
+    , requireEach
     , solve
     , spanKey
     )
@@ -59,6 +60,32 @@ require env span about source names p state =
 
         Nothing ->
             notChecked env span about source "the refinement reads a value the checker does not follow here" state
+
+
+{-| One requirement asked of several values at once, one goal: each of
+`namesEach` binds the requirement's name to one of them (an array literal's
+elements, review-2026-11-21 R29).
+-}
+requireEach : Env -> Core.Span -> About -> String -> Array (Dict String Value) -> Expr -> State -> State
+requireEach env span about source namesEach p state =
+    let
+        each =
+            Array.foldl
+                (\names acc ->
+                    let
+                        unfolded =
+                            unfoldMeasures acc.state names p
+                    in
+                    { state = unfolded.state, goals = Array.pushLast (predicate unfolded.names unfolded.expr) acc.goals }
+                )
+                { state = state, goals = [] }
+                namesEach
+    in
+    if Array.all isJust each.goals then
+        decide env span about source (F.all (Array.mapAndKeepJust identity each.goals)) each.state
+
+    else
+        notChecked env span about source "the refinement reads a value the checker does not follow here" state
 
 
 {-| The goal's problem: the facts in its cone (D827), each atom held to `Int`'s

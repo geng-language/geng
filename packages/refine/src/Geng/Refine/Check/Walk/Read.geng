@@ -41,12 +41,12 @@ import Geng.Refine.Check.Calls exposing (knowCtorContract)
 import Geng.Refine.Check.Cases exposing (notePart, patternRecordFields)
 import Geng.Refine.Check.Elements exposing (Asked(..), hasPredicate, isResult, justTag, knowPayload, madeOf, membersSaid, payloadKnown, slotPath, slotThrough, withinOf)
 import Geng.Refine.Check.Facts exposing (enter, factOf, isCore, knowHere, notChecked, qualKey, visible)
-import Geng.Refine.Check.Goals exposing (require)
+import Geng.Refine.Check.Goals exposing (require, requireEach)
 import Geng.Refine.Check.Invariants exposing (aliasKey, assumeInvariant, elementsFromNamed, unfoldMeasures)
 import Geng.Refine.Check.Predicate exposing (predicate)
 import Geng.Refine.Check.Results exposing (requires)
 import Geng.Refine.Check.Types exposing (Callable, Constant(..), CtorContract, Env, Fact, Integral(..), Made, OneOf, Operation(..), Record, State, Tail, Value(..), evalWith)
-import Geng.Refine.Check.Values exposing (customPart, elementsAs, fieldValue, lazyValue, memberFormula, memberIdentity, recordPart)
+import Geng.Refine.Check.Values exposing (containerKey, customPart, elementsAs, fieldValue, lazyValue, memberFormula, memberIdentity, recordPart)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Outcome(..), TypeInvariant)
 import Geng.Refine.Lin as Lin exposing (Lin)
@@ -461,85 +461,92 @@ owesElements env span about names named container state =
             state
 
         Just p ->
-            when container is
-                VContainer key ->
-                    let
-                        fresh =
-                            freshFor named.binder.name named.binder.type_ state
+            when containerKey container |> Maybe.andThen (\k -> Dict.get k state.literalElements) is
+                Just values ->
+                    -- an array literal's own elements, each asked as written
+                    -- (review-2026-11-21 R29)
+                    requireEach env span about named.source (Array.map (\v -> Dict.set named.binder.name v names) values) p state
 
-                        -- what the callbacks that made the elements say of
-                        -- this one, known only for this goal (§WR31)
-                        entered =
-                            enter env fresh.state
+                Nothing ->
+                    when container is
+                        VContainer key ->
+                            let
+                                fresh =
+                                    freshFor named.binder.name named.binder.type_ state
 
-                        made =
-                            when fresh.value is
-                                VInt l ->
-                                    { fresh
-                                        | state =
-                                            when Dict.get key entered.state.elements is
-                                                Just fact ->
-                                                    walkMade entered.env l fact entered.state
+                                -- what the callbacks that made the elements say of
+                                -- this one, known only for this goal (§WR31)
+                                entered =
+                                    enter env fresh.state
 
-                                                Nothing ->
-                                                    entered.state
-                                    }
+                                made =
+                                    when fresh.value is
+                                        VInt l ->
+                                            { fresh
+                                                | state =
+                                                    when Dict.get key entered.state.elements is
+                                                        Just fact ->
+                                                            walkMade entered.env l fact entered.state
 
-                                _ ->
-                                    { fresh | state = entered.state }
+                                                        Nothing ->
+                                                            entered.state
+                                            }
 
-                        known =
-                            when made.value is
-                                VInt l ->
-                                    elementsAs made.state key l
-                                        |> Maybe.map (\k -> [ factOf k.formula k.origin ])
-                                        |> Maybe.withDefault []
+                                        _ ->
+                                            { fresh | state = entered.state }
 
-                                VContainer element ->
-                                    containerElementFacts entered.env key element made.state
+                                known =
+                                    when made.value is
+                                        VInt l ->
+                                            elementsAs made.state key l
+                                                |> Maybe.map (\k -> [ factOf k.formula k.origin ])
+                                                |> Maybe.withDefault []
 
-                                _ ->
-                                    []
+                                        VContainer element ->
+                                            containerElementFacts entered.env key element made.state
 
-                        one =
-                            when Dict.get key made.state.measures is
-                                Just m ->
-                                    [ factOf (F.le (Lin.fromInt 1) (Lin.variable (measureKey m key))) "an array with an element" ]
+                                        _ ->
+                                            []
 
-                                Nothing ->
-                                    []
+                                one =
+                                    when Dict.get key made.state.measures is
+                                        Just m ->
+                                            [ factOf (F.le (Lin.fromInt 1) (Lin.variable (measureKey m key))) "an array with an element" ]
 
-                        inner =
-                            entered.env
-                    in
-                    require { inner | facts = env.facts ++ one ++ known } span about named.source (Dict.set named.binder.name made.value names) p made.state
+                                        Nothing ->
+                                            []
 
-                VCustom c ->
-                    -- a `Maybe`'s payload, where it is `Just` (§WR33): what
-                    -- was written in place, or the value its key names, with
-                    -- what its key is known to be
-                    let
-                        payload =
-                            when Dict.get (c.payload ++ ".0") c.known is
-                                Just v ->
-                                    v
+                                inner =
+                                    entered.env
+                            in
+                            require { inner | facts = env.facts ++ one ++ known } span about named.source (Dict.set named.binder.name made.value names) p made.state
 
-                                Nothing ->
-                                    lazyValue (c.key ++ "." ++ c.payload ++ ".0") named.binder.type_
+                        VCustom c ->
+                            -- a `Maybe`'s payload, where it is `Just` (§WR33): what
+                            -- was written in place, or the value its key names, with
+                            -- what its key is known to be
+                            let
+                                payload =
+                                    when Dict.get (c.payload ++ ".0") c.known is
+                                        Just v ->
+                                            v
 
-                        entered =
-                            enter env state
+                                        Nothing ->
+                                            lazyValue (c.key ++ "." ++ c.payload ++ ".0") named.binder.type_
 
-                        isJustHere =
-                            knowHere entered.env (F.eq c.tag (Lin.fromInt justTag)) "where it is `Just`" entered.state
+                                entered =
+                                    enter env state
 
-                        read =
-                            readElement entered.env c.key payload (knowPayload entered.env c.key payload (payloadKnown c isJustHere))
-                    in
-                    require entered.env span about named.source (Dict.set named.binder.name payload names) p read
+                                isJustHere =
+                                    knowHere entered.env (F.eq c.tag (Lin.fromInt justTag)) "where it is `Just`" entered.state
 
-                _ ->
-                    notChecked env span about named.source "the array is not a value the checker follows here" state
+                                read =
+                                    readElement entered.env c.key payload (knowPayload entered.env c.key payload (payloadKnown c isJustHere))
+                            in
+                            require entered.env span about named.source (Dict.set named.binder.name payload names) p read
+
+                        _ ->
+                            notChecked env span about named.source "the array is not a value the checker follows here" state
 
 
 {-| What an element of `key`, itself the container `element`, is known to

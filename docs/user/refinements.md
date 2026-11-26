@@ -1162,6 +1162,25 @@ bits shifted and masked again can be that. The bits of the values can take
 more work than it does for one question. Each says what can settle it, as
 above.
 
+A definition that does not name every argument its refinements are on, a
+partial application such as `addOne = plus 1`, is not checked, and the
+error says so with the names to write (review-2026-11-21 R28):
+
+```
+-- REFINEMENT NOT CHECKED ---------------------------------------- src/Main.geng
+
+I cannot check the refinements of `addOne` here:
+
+22| addOne =
+    ^^^^^^
+
+The reason: its definition does not name every argument a refinement is on; name
+them where it is defined, as in `addOne x = …`.
+```
+
+A lambda that names them, `inc = \x -> x + 1`, is checked as `inc x = x + 1`
+is.
+
 ### Asking without requiring: `@candidate`
 
 `@candidate` before an annotated value turns its refinements into

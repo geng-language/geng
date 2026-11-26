@@ -6082,6 +6082,36 @@ record the gate wrote, with one. `refine.py` holds the first and the last as
 the working tree's `core` each run); with the copy's fingerprint added to the
 record it fails.
 
+## WR95 · An array literal's record elements, asked as written (review R29, 2026-11-26)
+
+review-2026-11-21 R29: `use [ { n = 3, tag = 1 } ]` against `Array (r : R
+where r.n > 0)` was refuted with `r.n = 0`, a false refusal. An element fact
+(§WR30) is a formula over one `Int` atom, and an array literal's elements
+were kept only when they were `Int`s (`madeOfInts`) or containers
+(`madeOfContainers`, Dnene65). A record's fields went nowhere, so the
+element the requirement was asked of was one nothing was known of.
+
+An array literal whose elements are neither `Int`s nor containers now keeps
+them by its key (`State.literalElements`, `Walk.Call.literalElements`). A
+requirement on that array's elements is asked of each one as written, all of
+them in one goal (`Goals.requireEach`, from `Walk.Read.owesElements`), as
+the signature's name bound to each in turn. An array of no elements, and one
+of `Int`s or containers, is asked as before.
+
+**`corpus/refine/record-literal-elements`** holds it: two good elements
+proved; one bad element refuted ("it can never hold"); a field from an
+argument refuted with `k = 0`; and the same under `if k > 0` proved. On the
+old checker `fine` was refuted with `r.n = 0`. The other 116 refine cases
+and puritty's refine report are unchanged.
+
+### WR95.1 · Left
+
+An element of such a literal read back (`Array.get`, a fold's step) is still
+one nothing is known of, as a record element of any array is. Keeping a
+record's fields as element facts would need element facts over more than one
+atom.
+
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

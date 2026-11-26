@@ -1,0 +1,48 @@
+module Main exposing (main)
+
+{-| An array literal's elements are known as they are written, a record's
+fields among them, so a requirement on the elements is asked of each
+(review-2026-11-21 R29): `[ { n = 3, tag = 1 } ]` was refuted with
+`r.n = 0`, since no element fact holds a record's field. One element that
+breaks it is refuted with its value; a record whose field is not known is
+refuted as any value nothing is known of. -}
+
+import Task exposing (Task)
+
+
+type alias R =
+    { n : Int, tag : Int }
+
+
+use : Array (r : R where r.n > 0) -> Int
+use rs =
+    Array.length rs
+
+
+fine : Int
+fine =
+    use [ { n = 3, tag = 1 }, { n = 1, tag = 2 } ]
+
+
+oneBad : Int
+oneBad =
+    use [ { n = 3, tag = 1 }, { n = 0, tag = 2 } ]
+
+
+given : Int -> Int
+given k =
+    use [ { n = k, tag = 0 } ]
+
+
+guarded : Int -> Int
+guarded k =
+    if k > 0 then
+        use [ { n = k, tag = 0 } ]
+
+    else
+        0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -79,6 +79,7 @@ emptyState recording explaining =
     , found = Dict.empty
     , payloadFacts = Dict.empty
     , madeContainers = Dict.empty
+    , literalElements = Dict.empty
     }
 
 
@@ -270,6 +271,27 @@ refined ctx env written loopInfo bind state =
         names =
             Dict.union (argumentNames valueAt sig.named Dict.empty) env.names
 
+        -- each argument as the signature names it, `_` where it does not,
+        -- for the fix a definition that does not name them all is told
+        -- (review-2026-11-21 R28)
+        argumentsWritten =
+            (functionType sig.binder.type_ |> Maybe.map .args |> Maybe.withDefault [])
+                |> Array.indexedMap
+                    (\i _ ->
+                        Array.findFirst
+                            (\named ->
+                                when named.path is
+                                    [ StepArg j ] ->
+                                        j == i
+
+                                    _ ->
+                                        False
+                            )
+                            sig.named
+                            |> Maybe.map (\found -> found.value.binder.name)
+                            |> Maybe.withDefault "_"
+                    )
+
         callbackAt i =
             callbacksAt i sig.named
 
@@ -330,7 +352,7 @@ refined ctx env written loopInfo bind state =
             }
     in
     if tooFew then
-        notChecked env sig.binder.span (OwnRefinements env.definition) "" "its definition does not name every argument a refinement is on" reported
+        notChecked env sig.binder.span (OwnRefinements env.definition) "" ("its definition does not name every argument a refinement is on; name them where it is defined, as in `" ++ String.join " " ([ bind.binder.name ] ++ argumentsWritten) ++ " = …`") reported
 
     else
         argued.state

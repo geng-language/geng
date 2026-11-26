@@ -1,0 +1,28 @@
+module Main exposing (main)
+
+{-| A definition whose refinements are on arguments it does not name, a
+partial application, is not checked, and the reason says how to name them
+(review-2026-11-21 R28). A lambda that names them is walked as a
+definition's own arguments are, so `inc`'s sum is owed. -}
+
+import Task exposing (Task)
+
+
+plus : Int -> Int -> Int
+plus a b =
+    a + b
+
+
+inc : (x : Int where x >= 0) -> (r : Int where r > 0)
+inc =
+    \x -> x + 1
+
+
+addOne : (x : Int where x >= 0) -> (r : Int where r > 0)
+addOne =
+    plus 1
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
