@@ -1,0 +1,203 @@
+module Geng.Sat.Rup exposing
+    ( implied
+    , refutes
+    )
+
+{-| A checker of `Geng.Sat`'s refutations, written apart from the search and
+sharing none of its code (review-2026-11-21 R22, geng-lang `m4-refine-wrap.md`
+§WR97).
+
+`Unsatisfiable` is the answer that proves a refinement, and the search that
+gives it is a few thousand lines of watched literals, learnt clauses,
+minimisation and deletion. This reads only the problem and the clauses the
+search says it learnt (`Geng.Sat.solveWithLemmas`), and asks of each the
+one thing every clause conflict analysis learns has: that it is RUP, a
+*reverse unit propagation* consequence. Assume each of its literals false,
+propagate units through the problem and the clauses accepted before it, and
+a clause must come out false. Then the empty clause must too. A search that
+learnt a clause that does not follow, or that answered `Unsatisfiable` to a
+problem it had not refuted, fails here.
+
+It is slow on purpose: an assignment in a `Dict`, and each pass of
+propagation over every clause. It is for tests, not for builds.
+
+@docs refutes, implied
+
+-}
+
+import Dict exposing (Dict)
+
+
+{-| Whether `lemmas`, taken in order, refute `clauses`: each is implied by
+the clauses and the lemmas before it, and then the empty clause is. A 0 in
+a clause is ignored, as `Geng.Sat` ignores it.
+-}
+refutes : Array (Array Int) -> Array (Array Int) -> Bool
+refutes clauses lemmas =
+    let
+        step lemma acc =
+            when acc is
+                Just db ->
+                    if implied db lemma then
+                        Just (Array.pushLast lemma db)
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+    in
+    when Array.foldl step (Just clauses) lemmas is
+        Just db ->
+            implied db []
+
+        Nothing ->
+            False
+
+
+{-| Whether `clause` follows from `db` by unit propagation: with each of its
+literals false, propagating units reaches a clause with every literal false.
+-}
+implied : Array (Array Int) -> Array Int -> Bool
+implied db clause =
+    let
+        assumed =
+            Array.foldl
+                (\l acc ->
+                    when acc is
+                        Just a ->
+                            if l == 0 then
+                                Just a
+
+                            else
+                                assign (negate l) a
+
+                        Nothing ->
+                            Nothing
+                )
+                (Just Dict.empty)
+                clause
+    in
+    when assumed is
+        -- a literal and its negation: the clause cannot be false
+        Nothing ->
+            True
+
+        Just a ->
+            propagate db a
+
+
+{-| `l` true, or `Nothing` if it is already false. -}
+assign : Int -> Dict Int Bool -> Maybe (Dict Int Bool)
+assign l a =
+    let
+        want =
+            l > 0
+    in
+    when Dict.get (variable l) a is
+        Just held ->
+            if held == want then
+                Just a
+
+            else
+                Nothing
+
+        Nothing ->
+            Just (Dict.set (variable l) want a)
+
+
+type Status
+    = Satisfied
+    | Falsified
+    | Unit Int
+    | Open
+
+
+type Pass
+    = Conflict
+    | Going { a : Dict Int Bool, changed : Bool }
+
+
+{-| Passes over every clause until one is false (`True`) or a pass assigns
+nothing (`False`). -}
+propagate : Array (Array Int) -> Dict Int Bool -> Bool
+propagate db a =
+    let
+        visit c acc =
+            when acc is
+                Conflict ->
+                    Conflict
+
+                Going going ->
+                    when status c going.a is
+                        Satisfied ->
+                            acc
+
+                        Open ->
+                            acc
+
+                        Falsified ->
+                            Conflict
+
+                        Unit l ->
+                            Going { a = Dict.set (variable l) (l > 0) going.a, changed = True }
+    in
+    when Array.foldl visit (Going { a = a, changed = False }) db is
+        Conflict ->
+            True
+
+        Going going ->
+            if going.changed then
+                propagate db going.a
+
+            else
+                False
+
+
+{-| A literal's variable. -}
+variable : Int -> Int
+variable l =
+    if l < 0 then
+        negate l
+
+    else
+        l
+
+
+status : Array Int -> Dict Int Bool -> Status
+status clause a =
+    let
+        look l acc =
+            when acc is
+                Satisfied ->
+                    Satisfied
+
+                _ ->
+                    if l == 0 then
+                        acc
+
+                    else
+                        when Dict.get (variable l) a is
+                            Just held ->
+                                if held == (l > 0) then
+                                    Satisfied
+
+                                else
+                                    acc
+
+                            Nothing ->
+                                when acc is
+                                    Falsified ->
+                                        Unit l
+
+                                    Unit u ->
+                                        if u == l then
+                                            acc
+
+                                        else
+                                            Open
+
+                                    _ ->
+                                        Open
+    in
+    Array.foldl look Falsified clause

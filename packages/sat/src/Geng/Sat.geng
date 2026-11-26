@@ -6,6 +6,7 @@ module Geng.Sat exposing
     , defaults
     , solve
     , solveUnder
+    , solveWithLemmas
     , start
     )
 
@@ -33,7 +34,7 @@ one, since a record is copied when it is updated on JavaScript and the
 search updates its state at every step (§WR23).
 
 @docs Answer, Result, Options, defaults
-@docs solve
+@docs solve, solveWithLemmas
 
 A `Solver` reads the clauses once and is asked again and again, each time
 under assumptions: literals held true for that question alone, as MiniSat
@@ -158,6 +159,9 @@ type alias S =
     , deleted : Int
     , reductions : Int
     , nextReduce : Int
+    -- every clause learnt, in the order learnt, units included: what
+    -- `solveWithLemmas` hands a checker (`Geng.Sat.Rup`)
+    , lemmas : Builder (Array Int)
     }
 
 
@@ -178,6 +182,32 @@ solve options vars clauses =
                     search options [] (100 * luby 0) 0 0 s
             in
             { answer = ran.answer, conflicts = ran.s.conflicts, decisions = ran.s.decisions, deleted = ran.s.deleted }
+
+
+{-| `solve`, and every clause it learnt, in the order it learnt them, units
+included. An `Unsatisfiable` answer is then a claim a checker can confirm
+without trusting the search: each clause follows from the problem and the
+ones before it by unit propagation alone, and so does the empty clause
+(`Geng.Sat.Rup.refutes`, review-2026-11-21 R22). A problem refuted while it
+was read has no lemmas: unit propagation over its clauses refutes it.
+-}
+solveWithLemmas : Options -> Int -> Array (Array Int) -> { result : Result, lemmas : Array (Array Int) }
+solveWithLemmas options vars clauses =
+    when loaded options vars clauses is
+        Nothing ->
+            { result = { answer = Unsatisfiable, conflicts = 0, decisions = 0, deleted = 0 }, lemmas = [] }
+
+        Just s ->
+            let
+                ran =
+                    search options [] (100 * luby 0) 0 0 s
+
+                lemmas =
+                    ran.s.lemmas
+            in
+            { result = { answer = ran.answer, conflicts = ran.s.conflicts, decisions = ran.s.decisions, deleted = ran.s.deleted }
+            , lemmas = Builder.toArray lemmas
+            }
 
 
 {-| A solver with the clauses read, as `solve` reads them, and nothing yet
@@ -280,6 +310,7 @@ loaded options vars clauses =
             , deleted = 0
             , reductions = 0
             , nextReduce = options.firstReduce
+            , lemmas = Builder.empty 64
             }
     in
     load nv clauses 0 empty
@@ -1025,10 +1056,13 @@ back i s =
 
 
 learn : Array Int -> Int -> (taken s : S) -> S
-learn learnt distinct s =
+learn learnt distinct unlogged =
     let
         first =
             Array.get 0 learnt |> Maybe.withDefault 0
+
+        s =
+            { unlogged | lemmas = Builder.pushLast learnt unlogged.lemmas }
     in
     if Array.length learnt == 1 then
         enqueue first -1 s

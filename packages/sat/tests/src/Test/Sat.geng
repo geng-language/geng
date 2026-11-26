@@ -7,12 +7,16 @@ refutes the pigeonhole and parity formulas, it answers
 `Unknown` past its budget, and it deletes learnt clauses when the schedule
 says, the answers no different for it. A `Solver` asked again and again
 under assumptions answers each question as brute force does with the
-assumptions as clauses of one literal (review-2026-11-21 RP2).
+assumptions as clauses of one literal (review-2026-11-21 RP2). Every
+`Unsatisfiable` the search gives is checked apart from it: its learnt
+clauses must refute the problem by unit propagation alone
+(`Geng.Sat.Rup`, review-2026-11-21 R22).
 -}
 
 import Bitwise
 import Expect exposing (Expectation)
 import Geng.Sat as Sat
+import Geng.Sat.Rup as Rup
 import Test exposing (Test, describe, test)
 
 
@@ -121,6 +125,39 @@ tests =
                 answer (Sat.solveUnder 1000 [] (Sat.start bounded 2 [ [ 1 ], [] ])).result.answer
                     |> Expect.equal "unsat"
             ]
+        , describe "every refutation checked by Geng.Sat.Rup"
+            [ test "each unsatisfiable answer of 500 small problems: its lemmas refute it" <| \_ ->
+                problems 500 12
+                    |> Array.keepIf (\p -> Basics.not (refutationHolds bounded p.vars p.clauses))
+                    |> Array.length
+                    |> Expect.equal 0
+            , test "... and with learnt clauses reduced every few conflicts" <| \_ ->
+                problems 500 13
+                    |> Array.keepIf (\p -> Basics.not (refutationHolds often p.vars p.clauses))
+                    |> Array.length
+                    |> Expect.equal 0
+            , test "pigeonhole, 2 to 5 holes, and parity at 8: refuted, and the refutation checks" <| \_ ->
+                (Array.map (\h -> { vars = h * (h + 1), clauses = pigeonhole h }) (Array.range 2 5) ++ [ { vars = 15, clauses = parity 8 } ])
+                    |> Array.map (\p -> checked often p.vars p.clauses)
+                    |> Expect.equal [ "refuted", "refuted", "refuted", "refuted", "refuted" ]
+            , test "the checker is not a yes: pigeonhole 4 without its lemmas is not refuted by propagation alone" <| \_ ->
+                Rup.refutes (pigeonhole 4) []
+                    |> Expect.equal False
+            , test "... nor with a lemma that does not follow, put first" <| \_ ->
+                let
+                    lemmas =
+                        (Sat.solveWithLemmas bounded 20 (pigeonhole 4)).lemmas
+                in
+                Rup.refutes (pigeonhole 4) (Array.pushFirst [ 1 ] lemmas)
+                    |> Expect.equal False
+            , test "... nor a satisfiable problem with the lemmas its search learnt" <| \_ ->
+                let
+                    clauses =
+                        Array.dropLast 1 (parity 8)
+                in
+                Rup.refutes clauses (Sat.solveWithLemmas bounded 15 clauses).lemmas
+                    |> Expect.equal False
+            ]
         , describe "budget and reduction"
             [ test "past its budget the answer is Unknown" <| \_ ->
                 (Sat.solve { budget = 3, firstReduce = 2000, reduceStep = 300 } 42 (pigeonhole 6)).answer
@@ -148,6 +185,42 @@ tests =
                     |> Expect.equal [ True, True ]
             ]
         ]
+
+
+{-| Whether `solveWithLemmas`' answer, when it is `Unsatisfiable`, is
+refuted by the lemmas it gives (`Geng.Sat.Rup`); any other answer passes. -}
+refutationHolds : Sat.Options -> Int -> Array (Array Int) -> Bool
+refutationHolds options vars clauses =
+    let
+        solved =
+            Sat.solveWithLemmas options vars clauses
+    in
+    when solved.result.answer is
+        Sat.Unsatisfiable ->
+            Rup.refutes clauses solved.lemmas
+
+        _ ->
+            True
+
+
+{-| "refuted" when the answer is `Unsatisfiable` and its lemmas refute the
+problem, and what went wrong otherwise. -}
+checked : Sat.Options -> Int -> Array (Array Int) -> String
+checked options vars clauses =
+    let
+        solved =
+            Sat.solveWithLemmas options vars clauses
+    in
+    when solved.result.answer is
+        Sat.Unsatisfiable ->
+            if Rup.refutes clauses solved.lemmas then
+                "refuted"
+
+            else
+                "lemmas that do not check"
+
+        other ->
+            answer other
 
 
 {-| The default schedule with a budget no test here comes near, so that a

@@ -6149,6 +6149,45 @@ d` is `-(n // |d|)`, but for `minValue // -1`, which wraps to `minValue`, so
   unchanged.
 
 
+## WR97 · A refutation checked apart from the search (review R22, 2026-11-26)
+
+review-2026-11-21 R22's second half: `Unsatisfiable`, the answer that
+proves, had no certificate outside the oracle gate's questions, which Z3
+answers too. `Geng.Sat` now keeps every clause it learns, in order, units
+included (`S.lemmas`, one push of an array it already holds), and
+`solveWithLemmas` answers them beside the result.
+`Geng.Sat.Rup.refutes` checks them apart from the search and shares none
+of its code. Each lemma must follow from the problem and the lemmas before
+it by unit propagation alone (RUP), and then the empty clause must. It is
+slow on purpose, a `Dict` and a pass over every clause per round, and is
+for tests.
+
+**What holds it.** The SAT suite (34 tests, from 28) checks every
+`Unsatisfiable` it gets:
+- 1,000 small random problems, half with learnt clauses reduced every few
+  conflicts;
+- pigeonhole at 2 to 5 holes, and parity at 8.
+
+And three refusals show the checker is not a yes:
+- pigeonhole 4 with no lemmas;
+- the same with a lemma that does not follow, put first;
+- a satisfiable problem with the lemmas its search learnt.
+
+With the log made to drop the last literal of each lemma of three or more,
+as a wrong minimisation would, a refutation failed the check. The suite
+passes on node, the BEAM and natively, in 3 s on node. The refine suite,
+the refine gate and puritty's refine report are unchanged, and puritty
+builds in 69 s.
+
+### WR97.1 · Left
+
+`Solver`'s questions under assumptions, which the bit-blaster asks, are
+not checked: their lemmas mix the problem's consequences with the
+assumptions' and would need the assumptions as units in the check. Nor is
+a refutation checked in a build. The oracle gate's questions stay Z3's to
+cross-check.
+
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

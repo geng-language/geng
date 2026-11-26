@@ -294,7 +294,7 @@ SUITES = [
     # (m4-refine-wrap.md §WR23, Dgmk21): small random problems against brute
     # force, every model checked, pigeonhole and parity, the budget and the
     # learnt clauses' reduction.
-    Suite("sat", "packages/sat/tests", [Run("Main", {"passed": 28, "failed": 0})], beam=True, native=True),
+    Suite("sat", "packages/sat/tests", [Run("Main", {"passed": 34, "failed": 0})], beam=True, native=True),
     Suite("node", "vendor/gren-lang/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",
