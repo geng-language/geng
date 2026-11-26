@@ -15,7 +15,7 @@ import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom as Atom exposing (measureKey, tagKey)
 import Geng.Refine.Check.Apply exposing (fieldOf, freshFor)
-import Geng.Refine.Check.Elements exposing (madeOf, payloadKnown)
+import Geng.Refine.Check.Elements exposing (madeOf, madeOfBranches, payloadKnown)
 import Geng.Refine.Check.Facts exposing (define, factOf, isCore, qualKey)
 import Geng.Refine.Check.Types exposing (Branch, Condition, Context, Custom, Fact, Known, Record, State, Value(..), Walked)
 import Geng.Refine.Check.Values exposing (constantTag, customPart, elementAtom, freshKey, freshKeyAs, knowElements, lazyValue, measureOf, nameTag, noteMeasure, recordPart, retypeKey, valueKeys)
@@ -257,6 +257,9 @@ mergeValue display line at type_ branches state =
                                     -- and each element one of a branch's
                                     -- (Dnene66: an `if` as a record's field)
                                     |> madeOf made.key origin [] (Array.map (\b -> VContainer b.x) ks)
+                                    -- and, when that knows nothing, each
+                                    -- branch's under its condition (R26)
+                                    |> madeOfBranches made.key origin (Array.map (\b -> { condition = b.condition, key = b.x }) ks)
                             }
 
                         else

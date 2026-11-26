@@ -1,0 +1,35 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`need` requires this of its argument `c`:
+
+    0 <= c && c < 4
+
+and I cannot show it here:
+
+53|             need v
+                ^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= get's result at 51:10.Just.0 && get's result at 51:10.Just.0 <= 3
+
+What I know here:
+
+    get's result at 51:10 is Just    from the patterns on line 51
+    get's result at 51:10 is Just == (0 < Array.length made && 0 <= Array.length
+ made)
+        from the result refinement of `get`
+    (isEmpty other == 1 && 0 <= get's result at 51:10.Just.0 && get's result at 
+51:10.Just.0 <= 3)
+        || isEmpty other /= 1
+        from the case on line 45
+    (isEmpty other == 1 && Array.length cells == Array.length made)
+        || (isEmpty other /= 1 && Array.length other == Array.length made)
+        from the case on line 45
+
+With `Array.length cells = 0`, `Array.length made = 1`, `Array.length other = 1`,
+`get's result at 51:10.Just.0 = -1` and `isEmpty other = False`, it is False.
+
+These values give `isEmpty other` a result I do not check the call can answer, so
+they may be values the program cannot have.
+

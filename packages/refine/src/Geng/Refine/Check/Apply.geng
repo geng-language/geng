@@ -226,6 +226,50 @@ applyOperation env e op args values state =
                         state
                     )
 
+            else if Lin.isConstant b && BigInt.isNegative b.const then
+                -- a negative divisor: truncating, `n // d` is
+                -- `-(n // |d|)`, but for `minValue // -1`, which wraps to
+                -- `minValue`. It was an atom nothing was known of, and a
+                -- refusal showed a quotient the program cannot have
+                -- (review-2026-11-21 R26).
+                let
+                    width =
+                        widthOf e.type_ |> Maybe.withDefault Width.int
+
+                    byPositive =
+                        divide e.type_ a (BigInt.abs b.const) state
+                in
+                when byPositive.value is
+                    VInt q ->
+                        let
+                            made =
+                                freshIntKey e.type_ (operand byPositive.state a ++ " // " ++ BigInt.toString b.const) byPositive.state
+
+                            r =
+                                Lin.variable made.key
+
+                            fact =
+                                when width.fixed is
+                                    Just fixed ->
+                                        if BigInt.compare b.const (BigInt.fromInt -1) == EQ then
+                                            F.any
+                                                [ F.all [ F.eq a (Lin.constant fixed.lo), F.eq r (Lin.constant fixed.lo) ]
+                                                , F.all [ F.ne a (Lin.constant fixed.lo), F.eq r (Lin.negate q) ]
+                                                ]
+
+                                        else
+                                            F.eq r (Lin.negate q)
+
+                                    Nothing ->
+                                        F.eq r (Lin.negate q)
+                        in
+                        { value = VInt r
+                        , state = define made.key fact ("from `//` on line " ++ String.fromInt (UInt32.toInt e.span.startRow)) made.state
+                        }
+
+                    _ ->
+                        fresh
+
             else
                 fresh
 

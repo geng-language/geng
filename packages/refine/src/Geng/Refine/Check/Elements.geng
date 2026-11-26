@@ -16,6 +16,7 @@ module Geng.Refine.Check.Elements exposing
     , knowPayload
     , knowWithin
     , madeOf
+    , madeOfBranches
     , maybeToArray
     , membersSaid
     , payloadKnown
@@ -373,6 +374,60 @@ known. -}
 madeOf : String -> String -> Array Value -> Array Value -> State -> State
 madeOf key origin values from state =
     madeOfInts key origin values from (madeOfContainers key values from state)
+
+
+{-| The array `key` names, an `if`'s value, which is each branch's array
+under that branch's condition: each element is one of that branch's, under
+its condition. `madeOf` asks every branch's elements to be known, and keeps
+nothing otherwise, so `made = if Array.isEmpty other then cells else other`
+lost what `cells`' signature says of its elements, and a refusal at
+`Array.get 0 made` showed an element `cells` cannot hold (the review of
+2026-11-21, R26). A branch whose elements are not known adds its condition
+alone. Kept only when `madeOf` knew nothing and some branch says something.
+-}
+madeOfBranches : String -> String -> Array { condition : F.Formula, key : String } -> State -> State
+madeOfBranches key origin branches state =
+    when Dict.get key state.elements is
+        Just _ ->
+            state
+
+        Nothing ->
+            let
+                placeholder =
+                    elementAtom state
+
+                e =
+                    Lin.variable placeholder.atom
+
+                guarded =
+                    Array.map
+                        (\b ->
+                            { condition = b.condition
+                            , said = elementsAs placeholder.state b.key e |> Maybe.map .formula
+                            }
+                        )
+                        branches
+
+                says g =
+                    when g.said is
+                        Just _ ->
+                            True
+
+                        Nothing ->
+                            False
+            in
+            if Array.any says guarded then
+                knowElements key
+                    { atom = placeholder.atom
+                    , formula = F.any (Array.map (\g -> F.all [ g.condition, Maybe.withDefault (F.Truth True) g.said ]) guarded)
+                    , origin = origin
+                    , made = []
+                    , oneOf = []
+                    }
+                    placeholder.state
+
+            else
+                state
 
 
 {-| The containers given as `key`'s elements and those its elements came

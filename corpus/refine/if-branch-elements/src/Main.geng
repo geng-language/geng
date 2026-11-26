@@ -1,0 +1,61 @@
+module Main exposing (main)
+
+{-| An `if` whose value is one of two arrays has each branch's elements
+under that branch's condition (review-2026-11-21 R26). `inside` reads
+`made` where `Array.isEmpty other` holds, so `made` is `cells` and its
+element is in range: proved, where the checker had lost `cells`' elements
+at the `if` and refuted it with an element `cells` cannot hold. `either`
+reads it anywhere, and is refuted with `other` non-empty, which can happen.
+-}
+
+import Task exposing (Task)
+
+
+need : (c : Int where 0 <= c && c < 4) -> Int
+need c =
+    c
+
+
+inside : Array (c : Int where 0 <= c && c < 4) -> Array Int -> Int
+inside cells other =
+    let
+        made =
+            if Array.isEmpty other then
+                cells
+
+            else
+                other
+    in
+    if Array.isEmpty other then
+        when Array.get 0 made is
+            Just v ->
+                need v
+
+            Nothing ->
+                0
+
+    else
+        0
+
+
+either : Array (c : Int where 0 <= c && c < 4) -> Array Int -> Int
+either cells other =
+    let
+        made =
+            if Array.isEmpty other then
+                cells
+
+            else
+                other
+    in
+    when Array.get 0 made is
+        Just v ->
+            need v
+
+        Nothing ->
+            0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

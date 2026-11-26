@@ -1,0 +1,30 @@
+module Main exposing (main)
+
+{-| `n // d` in code by a negative literal is `-(n // |d|)`, but for
+`minValue // -1`, which wraps to `minValue` (review-2026-11-21 R26). The
+quotient was an atom nothing was known of: `flip` was refuted with a
+quotient of 0, which no `n` in its range gives. `flip` and `third` are
+proved; `wrapped` is refuted with the one `n` that wraps.
+-}
+
+import Task exposing (Task)
+
+
+flip : (n : Int where 0 < n && n < 5) -> (r : Int where r < 0)
+flip n =
+    n // -1
+
+
+third : (n : Int where 0 <= n && n < 30) -> (r : Int where -9 <= r && r <= 0)
+third n =
+    n // -3
+
+
+wrapped : (n : Int where n < 0) -> (r : Int where r > 0)
+wrapped n =
+    n // -1
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

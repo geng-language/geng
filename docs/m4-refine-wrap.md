@@ -6112,6 +6112,43 @@ record's fields as element facts would need element facts over more than one
 atom.
 
 
+## WR96 · Two counterexamples the program cannot have (review R26, 2026-11-26)
+
+review-2026-11-21 R26 found two refusals whose counterexample is not a value
+the program can have. Both were facts the walk did not keep, and both are
+kept now.
+
+**An `if` of two arrays.** In `made = if Array.isEmpty other then cells else
+other`, Dnene66's merge (`Cases.mergeValue`) keeps the length of each branch
+under its condition. It also kept `made`'s elements as each one of a
+branch's (`madeOf`), but only when every branch's elements are known. `other`'s
+are not, so nothing was kept, and `Array.get 0 made` was refuted with
+`isEmpty other = True` and an element of -1, which `cells` cannot hold.
+`Elements.madeOfBranches` now adds, when `madeOf` kept nothing and some branch
+says something, each branch's element fact under that branch's condition: a
+branch whose elements are not known adds its condition alone. It is sound
+because an `if`'s value is exactly the branch that ran. The same read is
+still refuted, now with `other` non-empty and its element -1, which can
+happen. Under `if Array.isEmpty other` it is proved.
+
+**`n // d` by a negative literal.** Code's `//` by a positive literal is
+`divide`'s atom with its bounds, and by a negative one it was an atom nothing
+was known of. `flip : (n : Int where 0 < n && n < 5) -> (r : Int where r <
+0)`, `flip n = n // -1`, was refuted with a quotient of 0. Truncating, `n //
+d` is `-(n // |d|)`, but for `minValue // -1`, which wraps to `minValue`, so
+`Apply`'s `ODivide` now says exactly that, at the operands' width.
+
+**What holds it.**
+- `corpus/refine/if-branch-elements`: `inside` is proved, and `either` is
+  refuted with `isEmpty other = False`. On the old checker both were refuted
+  with `isEmpty other = True`.
+- `corpus/refine/divide-by-negative`: `flip` and `third` are proved, and
+  `wrapped` is refuted with `n = -2147483648`, the one value that wraps. On
+  the old checker `flip` was refuted with the quotient 0.
+- The other refine cases, the oracle, and puritty's refine report are
+  unchanged.
+
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
