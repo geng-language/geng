@@ -344,6 +344,8 @@ geng_status geng_embed_enter(geng_embed_job job, void *arg) {
  * runs its code runs here only inside a host function, with Geng suspended
  * behind it. A read there touches the handle table, which is malloc's, and
  * the heap, which nothing is moving. */
+/* So a read job must not crash: there is no boundary on the host's stack,
+ * and a crash there ends the host's process. It reports in its arguments. */
 geng_status geng_embed_read(geng_embed_job job, void *arg) {
     if (holding && !inside) {
         job(arg);
@@ -490,7 +492,8 @@ typedef struct {
 static void from_utf8_job(void *arg) {
     from_utf8_args *a = arg;
     geng_bytes *s = geng_bytes_new((int32_t) a->length);
-    memcpy(s->data, a->bytes, a->length);
+    /* (NULL, 0) is an empty string, and memcpy may not be given NULL. */
+    if (a->length) memcpy(s->data, a->bytes, a->length);
     if (geng_prim_str_utf8_valid(s) != GENG_TRUE) {
         a->status = GENG_BAD_UTF8;
         return;
@@ -519,7 +522,7 @@ typedef struct {
 static void bytes_from_job(void *arg) {
     bytes_from_args *a = arg;
     geng_bytes *b = geng_bytes_new((int32_t) a->length);
-    memcpy(b->data, a->bytes, a->length);
+    if (a->length) memcpy(b->data, a->bytes, a->length);
     a->out = geng_embed_handle_new(b, GENG_HANDLE_BYTES);
 }
 
@@ -559,7 +562,16 @@ static void to_utf8_job(void *arg) {
         a->bytes = e->lent;
     } else if (geng_young(b) || geng_young(b->data)) {
         e->lent = malloc(a->length ? a->length : 1);
-        if (e->lent == NULL) geng_crash("out of memory: a String's bytes lent");
+        if (e->lent == NULL) {
+            /* A status, not geng_crash: from inside a host function this runs
+             * on the host's stack, with no boundary to go back to, and
+             * geng_crash would end the host's process. Nothing is half done:
+             * the handle still has no bytes lent. */
+            static const char why[] = "out of memory: a String's bytes lent";
+            set_error("", "", why, (int) sizeof why - 1);
+            a->status = GENG_CRASH;
+            return;
+        }
         memcpy(e->lent, b->data, a->length);
         a->bytes = e->lent;
     } else {

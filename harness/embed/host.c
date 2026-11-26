@@ -142,6 +142,16 @@ int main(int argc, char **argv) {
         fprintf(stderr, "init answered %s\n", status_name(status));
         return 1;
     }
+    /* The review's N6: (NULL, 0) is the empty String and the empty Bytes. The
+     * library is built with UBSan, which stops on a NULL handed to memcpy. */
+    geng_handle empty;
+    const uint8_t *bytes;
+    size_t length;
+    if ((status = corpus_string_from_utf8(NULL, 0, &empty)) != GENG_OK || (status = corpus_string_to_utf8(empty, &bytes, &length)) != GENG_OK || length != 0 ||
+        (status = corpus_release(empty)) != GENG_OK || (status = corpus_bytes_from(NULL, 0, &empty)) != GENG_OK || (status = corpus_release(empty)) != GENG_OK) {
+        fprintf(stderr, "the empty String or Bytes from (NULL, 0): %s\n", status_name(status));
+        return 1;
+    }
     if ((first = call(&first_length)) == NULL) return 1;
     fwrite(first, 1, first_length, stdout);
     fflush(stdout);

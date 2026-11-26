@@ -775,7 +775,9 @@ exposing (output)`, `output : {} -> String`, built by `geng make Library
 (`embed/host.c`: once, from 4 threads, and in a forked child) and a Go host
 (`embed/gohost/`: 8 goroutines under `GOGC=1`), then built again with
 `GENG_GC_STRESS=1000` and called from 4 threads; every answer is held to
-`expected.txt`. Every case's header is the same, so the hosts are built once,
+`expected.txt`. Before each case's call the C host makes a String and Bytes
+from `(NULL, 0)`, which UBSan holds to copying nothing (§EM23). Every case's
+header is the same, so the hosts are built once,
 against a probe library's, and each case's is held to it. Then two cases are
 loaded as two libraries in one process (`embed/host2.c`), and `bench/embed
 generated` is built and its C and Go hosts run. Its work directory is

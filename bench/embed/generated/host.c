@@ -8,6 +8,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -63,6 +64,34 @@ static geng_status count_bytes(void *ctx, geng_handle s, int32_t *out) {
     size_t length;
     if (gen_string_to_utf8(s, &bytes, &length) != GENG_OK) return GENG_CRASH;
     if (gen_Point_new(1, 2.0, &point) != GENG_REENTRANT) return GENG_CRASH;
+    if (gen_release(s) != GENG_OK) return GENG_CRASH;
+    *(int *) ctx += 1;
+    *out = (int32_t) length;
+    return GENG_OK;
+}
+
+/* malloc, the process's, failing when asked: glibc's own is
+ * __libc_malloc, and the library's malloc is this one, since the executable's
+ * symbol comes first. */
+extern void *__libc_malloc(size_t);
+static int starve;
+
+void *malloc(size_t n) { return starve ? NULL : __libc_malloc(n); }
+
+/* N5: a young String's bytes, lent from inside a host function, need
+ * malloc's memory. Without it the read is GENG_CRASH and says why, and the
+ * host's process goes on; with it the same read answers. */
+static geng_status starved(void *ctx, geng_handle s, int32_t *out) {
+    const uint8_t *bytes;
+    size_t length;
+    const char *m;
+    size_t n;
+    starve = 1;
+    geng_status refused = gen_string_to_utf8(s, &bytes, &length);
+    starve = 0;
+    gen_last_error(&m, &n);
+    if (refused != GENG_CRASH || memmem(m, n, "out of memory", 13) == NULL) return GENG_CRASH;
+    if (gen_string_to_utf8(s, &bytes, &length) != GENG_OK) return GENG_CRASH;
     if (gen_release(s) != GENG_OK) return GENG_CRASH;
     *(int *) ctx += 1;
     *out = (int32_t) length;
@@ -162,6 +191,10 @@ int main(void) {
     CHECK(gen_bytes_from(raw, sizeof raw, &blob) == GENG_OK, "bytes_from");
     CHECK(gen_byteSum(blob, &i) == GENG_OK && i == 5000 + 0x80 + 0xFF + 'a' + 0xC3, "byteSum");
     CHECK(gen_bytes_from(raw, 0, &none) == GENG_OK && gen_byteSum(none, &i) == GENG_OK && i == 0, "bytes_from, empty");
+    /* N6: (NULL, 0) is empty, and is not memcpy's NULL. */
+    geng_handle nothing = 0, empty = 0;
+    CHECK(gen_bytes_from(NULL, 0, &nothing) == GENG_OK && gen_byteSum(nothing, &i) == GENG_OK && i == 0 && gen_release(nothing) == GENG_OK, "bytes_from(NULL, 0)");
+    CHECK(gen_string_from_utf8(NULL, 0, &empty) == GENG_OK && is_string(empty, ""), "string_from_utf8(NULL, 0)");
     CHECK(gen_byteSum(name, &i) == GENG_TYPE_ERROR, "a String where Bytes are asked for");
     CHECK(gen_greet(blob, &wrong) == GENG_TYPE_ERROR, "Bytes where a String is asked for");
     CHECK(gen_release(blob) == GENG_OK && gen_release(none) == GENG_OK, "release Bytes");
@@ -270,6 +303,10 @@ int main(void) {
     geng_handle counter = 0, inside = 0;
     CHECK(gen_fn1_String_Int_new(count_bytes, &counted, &counter) == GENG_OK, "fn1_String_Int_new");
     CHECK(gen_measure(counter, string("four"), &i) == GENG_OK && i == 9 && counted == 2, "measure: a host function reads its String");
+    int starvings = 0;
+    geng_handle starving = 0;
+    CHECK(gen_fn1_String_Int_new(starved, &starvings, &starving) == GENG_OK, "a host function that starves malloc");
+    CHECK(gen_measure(starving, string("four"), &i) == GENG_OK && i == 9 && starvings == 2, "out of memory lending a young String's bytes inside a host function is a status");
     CHECK(gen_item(6, &item) == GENG_OK && gen_fn1_Int_Int_new(reads_inside, &item, &inside) == GENG_OK, "reads_inside");
     CHECK(gen_applyTwice(inside, 1, &i) == GENG_OK && i == 13, "a host function reads a Named's tag and fields");
 

@@ -1580,3 +1580,32 @@ lead byte with nothing after it, and no bytes at all, and hands a `String`
 where `Bytes` are asked for and `Bytes` where a `String` is: every check
 passes (`embed.py generated`). puritty's fuzzer calls it for every input,
 millions a run (puritty `vt-core.md` §VC11).
+
+## EM23 · A read on the host's stack does not crash; `(NULL, 0)` is empty (2026-11-26)
+
+The review of 2026-11-21 found two (its N5 and N6, `review-2026-11-21.md`).
+
+**A read that fails returns a status.** D633's reads run on the host's stack
+from inside a host function, where there is no boundary to go back to, so a
+`geng_crash` there ended the host's process. `string_to_utf8`'s copy of a
+young String's bytes (D639) was the one read that could crash, when `malloc`
+answered `NULL`. It now answers `GENG_CRASH`, with `last_error` saying "out of
+memory: a String's bytes lent", wherever it runs. Nothing is half done: the
+handle still has no copy, and the next read tries again. `geng_embed_read`'s
+comment now says a read job reports in its arguments and must not crash.
+`release` and the tag and field readers are its other jobs, and none of them
+crashes.
+
+**`(NULL, 0)` is the empty String and the empty Bytes.** `string_from_utf8` and
+`bytes_from` handed `memcpy` the host's pointer even for no bytes, and
+`memcpy`'s arguments may not be `NULL`. They copy nothing now when the length
+is 0.
+
+**What holds it.** `bench/embed/generated/host.c` replaces `malloc` with one
+that fails on demand, and a host function that `measure` calls starves it
+while it reads the young String it was handed: `GENG_CRASH` with the message,
+then the same read answers. On the old runtime the host process printed the
+message and exited 1. The gate's probe host (`harness/embed/host.c`, §EM19)
+makes a String and Bytes from `(NULL, 0)` before every case's call, against a
+library built with UBSan, which stopped the old runtime with "null pointer
+passed as argument 2" at `geng_embed.c:493`.
