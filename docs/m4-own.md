@@ -3965,3 +3965,47 @@ once while their value is made.
   before.
 - puritty builds with no ownership error, and its refine report is
   unchanged.
+
+## OW45 · `g << f` is the lambda it answers (§OW32.3, 2026-11-26)
+
+§OW32.3 registered it: `Array.all fn` is `findFirst (not << fn)`, and the
+closure `composeL` answers holds `fn`, so `all`'s callback escaped where
+`any`'s, `findFirst fn`, stayed. A lambda that reads a builder was refused
+by `all` and accepted by `any`, though the two call it the same way.
+
+**The checker reads a complete call of `composeL` or `composeR` as the
+lambda it answers**, `\x -> g (f x)` (`Uses.composed`), in the walk, in
+the escape facts (`escWalk`) and where an argument is followed as a lambda
+(D928).
+- An argument that is a name or a lambda goes in place. A lambda given as
+  `f` or `g` is applied there, its parameter replaced: `f`'s by `x`, and
+  `g`'s only where it is used once outside a lambda, so nothing is
+  evaluated twice. Any other argument is bound by a `let` first, so it is
+  evaluated once, where the call was.
+- A copy specialization made of either (`composeL$kI4I4I4`) is read the
+  same way.
+
+**The passes make one more shape.** Inlining `Array.all` binds `not << fn`
+to a local and hands the local to `findFirst`'s loop. A local closure handed
+to a function that calls it many times is refused. So a `let` binding of
+`g << f` used exactly once, outside any lambda, is read where it is used
+(`inlinedOnce`), which Core's lack of shadowing makes exact.
+
+The first version read every function a `let` binds and uses once in
+place. That lost the checks a local function has of its own: its `taken`
+marks (`own/marks`), its facts (`own/locals`), and the refusal of a partial
+application kept in a top-level value (`own/closures-in-top-level-values`).
+So it is narrowed to the composition.
+
+**What holds it.**
+- `corpus/own/composed-callback` accepts a builder-reading lambda handed
+  to `Array.all` and `Array.any`, and to a function of its own written with
+  `>>`. Each write is proved, where the old checker refused the first and
+  third.
+- `keep fn = not << fn` still has its callback escape.
+- The passed Core is held too.
+- The own gate holds 33 cases. The geng-hs corpus and the suites build as
+  before, and puritty builds with no ownership error and its refine report
+  unchanged.
+- `Array.all`'s published fact moves from `escapes` to `stays`, which
+  §OW32.3 already called a MINOR change.

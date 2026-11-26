@@ -11,7 +11,7 @@ import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Type(..))
 import Geng.Own.Check.Affine exposing (holds, isAffine)
 import Geng.Own.Check.Module exposing (handOf, heldToMarks, isFunType, loose, summarize)
 import Geng.Own.Check.Types exposing (Defined, Env, Local, Violation, Walked, andOut, badAt, noOut, nothing, qkey, qual, readAt, rootOf, seqMany, seqW, spanKey, usesOnly, zeroU)
-import Geng.Own.Check.Uses exposing (altEnv, bind, bindBorrow, bindPlain, borrowSrc, borrowUse, built, callee, close, dataVars, etaExpand, handMark, handedLent, handedOn, holdsTaken, instantiate, isPrimWrite, isWriter, keptTwiceArgs, lamOf, leafForm, localCallee, manyHeld, mayHoldFn, mergeArms, occur, oncePrims, paramMode, params, pathCase, patternBinders, patternBindsAffine, patternPaths, pipe, placeOf, primModes, primName, resolve, scoped, unforall, varOnlyCtorLeaf)
+import Geng.Own.Check.Uses exposing (altEnv, bind, bindBorrow, bindPlain, borrowSrc, borrowUse, built, callee, close, composed, dataVars, etaExpand, handMark, handedLent, handedOn, holdsTaken, inlinedOnce, instantiate, isPrimWrite, isWriter, keptTwiceArgs, lamOf, leafForm, localCallee, manyHeld, mayHoldFn, mergeArms, occur, oncePrims, paramMode, params, pathCase, patternBinders, patternBindsAffine, patternPaths, pipe, placeOf, primModes, primName, resolve, scoped, unforall, varOnlyCtorLeaf)
 import Geng.Own.Record exposing (Lend, Mode(..), Param(..))
 import Set exposing (Set)
 
@@ -113,31 +113,13 @@ ex0 env mode e =
             lambdaWith False [] "" env mode sp binders body
 
         EApp { fn, args } ->
-            -- a pipe applies its function on the spot: `f a` in `x |> f a`
-            -- is saturated, not a closure that outlives anything, and is
-            -- walked where it is, after `x` (review-2026-11-21 O1)
-            when pipe e is
-                Just call ->
-                    app { env | piped = Set.set (spanKey call.applied.span) env.piped } sp e fn args
+            when composed e is
+                -- `g << f` is the lambda it answers (§OW45)
+                Just lambda ->
+                    ex env mode lambda
 
                 Nothing ->
-                    -- a call short of its arguments, handed where it is only
-                    -- borrowed (a callback that is called and not kept),
-                    -- lives for that call and borrows what it is given, as a
-                    -- pipe's function does; anywhere it may outlive the call
-                    -- (bound, stored, answered, or kept by the callee) it is
-                    -- the lambda it makes, held to a lambda's rules
-                    -- (review-2026-11-21 O1)
-                    if Set.member (spanKey sp) env.piped || onlyBorrows mode then
-                        app { env | piped = Set.set (spanKey sp) env.piped } sp e fn args
-
-                    else
-                        when arityOf env fn |> Maybe.andThen (\n -> etaExpand n e) is
-                            Just lambda ->
-                                ex env mode lambda
-
-                            Nothing ->
-                                app env sp e fn args
+                    application env mode sp e fn args
 
         ELet { binds, body } ->
             letIn env mode binds body
@@ -292,7 +274,64 @@ alt env mode src a =
 
 
 letIn : Env -> Mode -> Array Core.Bind -> Expr -> Walked
-letIn env mode binds body =
+letIn env mode given body =
+    when inlineOne given body is
+        -- `g << f` bound once and used once, outside any lambda, read
+        -- where it is used (`inlinedOnce`, §OW45)
+        Just smaller ->
+            if Array.isEmpty smaller.binds then
+                ex env mode smaller.body
+
+            else
+                letIn env mode smaller.binds smaller.body
+
+        Nothing ->
+            letWalk env mode given body
+
+
+{-| The first binding that is `g << f`, used exactly once, outside any
+lambda, in the bindings after it or the body: put where it is used, where
+it is the lambda it answers. The passes bind one so when they inline
+`Array.all`. -}
+inlineOne : Array Core.Bind -> Expr -> Maybe { binds : Array Core.Bind, body : Expr }
+inlineOne binds body =
+    let
+        candidate i b =
+            -- only `g << f`: a function a `let` binds is checked as a
+            -- local, with its own facts and marks, and is not read in place
+            if composed b.value /= Nothing then
+                let
+                    after =
+                        Array.dropFirst (i + 1) binds
+
+                    -- the later bindings and the body as one expression, to
+                    -- count the uses in all of them at once
+                    rest =
+                        { node = ELet { binds = after, body = body }, type_ = body.type_, span = body.span }
+                in
+                -- the bindings before it cannot read it: a `let` is in order
+                inlinedOnce b.binder.name b.value rest
+                    |> Maybe.andThen
+                        (\replacedRest ->
+                            when replacedRest.node is
+                                ELet inner ->
+                                    Just { binds = Array.takeFirst i binds ++ inner.binds, body = inner.body }
+
+                                _ ->
+                                    Nothing
+                        )
+
+            else
+                Nothing
+    in
+    binds
+        |> Array.indexedMap (\i b -> { i = i, b = b })
+        |> Array.mapAndKeepJust (\x -> candidate x.i x.b)
+        |> Array.first
+
+
+letWalk : Env -> Mode -> Array Core.Bind -> Expr -> Walked
+letWalk env mode binds body =
     let
         step b acc =
             when borrowSrc acc.env b.value is
@@ -847,10 +886,19 @@ app env sp whole f args =
             else
                 label
 
-        argEx i m a =
+        argEx i m given =
             let
                 lentArgs =
                     lentAt i
+
+                -- `g << f` handed on is the lambda it answers (§OW45)
+                a =
+                    when composed given |> Maybe.andThen lamOf is
+                        Just _ ->
+                            composed given |> Maybe.withDefault given
+
+                        Nothing ->
+                            given
             in
             when lamOf a is
                 Just lam ->
@@ -1278,3 +1326,33 @@ isLambda e =
 
         _ ->
             False
+
+
+{-| A call that is not `g << f`. -}
+application : Env -> Mode -> Core.Span -> Expr -> Expr -> Array Expr -> Walked
+application env mode sp e fn args =
+    -- a pipe applies its function on the spot: `f a` in `x |> f a`
+    -- is saturated, not a closure that outlives anything, and is
+    -- walked where it is, after `x` (review-2026-11-21 O1)
+    when pipe e is
+        Just call ->
+            app { env | piped = Set.set (spanKey call.applied.span) env.piped } sp e fn args
+
+        Nothing ->
+            -- a call short of its arguments, handed where it is only
+            -- borrowed (a callback that is called and not kept),
+            -- lives for that call and borrows what it is given, as a
+            -- pipe's function does; anywhere it may outlive the call
+            -- (bound, stored, answered, or kept by the callee) it is
+            -- the lambda it makes, held to a lambda's rules
+            -- (review-2026-11-21 O1)
+            if Set.member (spanKey sp) env.piped || onlyBorrows mode then
+                app { env | piped = Set.set (spanKey sp) env.piped } sp e fn args
+
+            else
+                when arityOf env fn |> Maybe.andThen (\n -> etaExpand n e) is
+                    Just lambda ->
+                        ex env mode lambda
+
+                    Nothing ->
+                        app env sp e fn args

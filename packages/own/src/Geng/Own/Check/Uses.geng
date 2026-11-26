@@ -8,6 +8,7 @@ module Geng.Own.Check.Uses exposing
     , built
     , callee
     , close
+    , composed
     , dataVars
     , describe
     , escWalk
@@ -19,6 +20,7 @@ module Geng.Own.Check.Uses exposing
     , handedOn
     , holdsFnAsWritten
     , holdsTaken
+    , inlinedOnce
     , instantiate
     , isPrimWrite
     , isWriter
@@ -231,6 +233,332 @@ etaExpand arity e =
 
         _ ->
             Nothing
+
+
+{-| `g << f` and `f >> g`, given both functions, as the lambda `core`'s
+`composeL` and `composeR` answer, `\x -> g (f x)` (m4-own.md §OW32.3,
+§OW45). As a call, the closure they answer holds both functions, so each
+escaped wherever the closure was handed, and `Array.all fn` (`findFirst (not
+<< fn)`) kept `fn` where `Array.any fn` did not. As the lambda, the checker
+follows it into a parameter that does not keep it (D928), as it follows one
+written out. An argument that is not a name is bound by a `let` first, so
+it is evaluated once, where the call was.
+-}
+composed : Expr -> Maybe Expr
+composed e =
+    when e.node is
+        EApp { fn, args } ->
+            let
+                order =
+                    when callee fn is
+                        Just q ->
+                            if q.home.package == "core" && q.home.module_ == "Basics" then
+                                -- or a copy specialization made of one,
+                                -- `composeL$kI4I4I4`
+                                if q.name == "composeL" || String.startsWith "composeL$" q.name then
+                                    Just { outer = 0, inner = 1 }
+
+                                else if q.name == "composeR" || String.startsWith "composeR$" q.name then
+                                    Just { outer = 1, inner = 0 }
+
+                                else
+                                    Nothing
+
+                            else
+                                Nothing
+
+                        Nothing ->
+                            Nothing
+            in
+            when { order = order, outer = order |> Maybe.andThen (\o -> Array.get o.outer args), inner = order |> Maybe.andThen (\o -> Array.get o.inner args), count = Array.length args, type_ = e.type_ } is
+                { outer = Just g, inner = Just f, count = 2, type_ = Core.TFun { args = [ a ], result = c } } ->
+                    let
+                        tag =
+                            String.join "_" (Array.map (\k -> String.fromInt (UInt32.toInt k)) [ e.span.startRow, e.span.startCol, e.span.endRow, e.span.endCol ])
+
+                        named which arg =
+                            when arg.node is
+                                EVar _ ->
+                                    { arg = arg, bind = Nothing }
+
+                                EGlobal _ ->
+                                    { arg = arg, bind = Nothing }
+
+                                -- making a lambda does nothing but make it,
+                                -- and it is written once in the result, so it
+                                -- goes where it is used, and is followed as
+                                -- a lambda written there is
+                                ELam _ ->
+                                    { arg = arg, bind = Nothing }
+
+                                _ ->
+                                    let
+                                        binder =
+                                            { name = "$compose" ++ tag ++ "_" ++ which, type_ = arg.type_, span = arg.span }
+                                    in
+                                    { arg = { node = EVar binder.name, type_ = arg.type_, span = arg.span }, bind = Just { binder = binder, value = arg } }
+
+                        gN =
+                            named "g" g
+
+                        fN =
+                            named "f" f
+
+                        b =
+                            when fN.arg.type_ is
+                                Core.TFun ft ->
+                                    ft.result
+
+                                _ ->
+                                    c
+
+                        x =
+                            { name = "$composed" ++ tag, type_ = a, span = e.span }
+
+                        xVar =
+                            { node = EVar x.name, type_ = a, span = e.span }
+
+                        -- a lambda given as `f` or `g` is applied in place,
+                        -- its parameter replaced: `f`'s by `x`, a name, and
+                        -- `g`'s by `f x` only where it is used once outside a
+                        -- lambda, so nothing is evaluated twice or moved
+                        inside =
+                            when fN.arg.node is
+                                ELam { binders = [ p ], body } ->
+                                    replaced p.name xVar body
+
+                                _ ->
+                                    { node = EApp { fn = fN.arg, args = [ xVar ] }, type_ = b, span = e.span }
+
+                        outside =
+                            when gN.arg.node is
+                                ELam { binders = [ p ], body } ->
+                                    when inlinedOnce p.name inside body is
+                                        Just done ->
+                                            done
+
+                                        Nothing ->
+                                            { node = EApp { fn = gN.arg, args = [ inside ] }, type_ = c, span = e.span }
+
+                                _ ->
+                                    { node = EApp { fn = gN.arg, args = [ inside ] }, type_ = c, span = e.span }
+
+                        lambda =
+                            { node = ELam { binders = [ x ], body = outside }, type_ = e.type_, span = e.span }
+
+                        binds =
+                            Array.mapAndKeepJust .bind [ gN, fN ]
+                    in
+                    if Array.isEmpty binds then
+                        Just lambda
+
+                    else
+                        Just { node = ELet { binds = binds, body = lambda }, type_ = e.type_, span = e.span }
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| `body` with the one use of `name` replaced by `value`, when `name` is
+used exactly once and not inside a lambda (§OW45). Core has no shadowing
+(`Core.Lint`), so this is exact. The walk uses it for one shape the passes
+make: inlining `Array.all` binds `not << fn` to a local and hands the local
+to `findFirst`'s loop, where a lambda written there was followed into a
+parameter that does not keep it, and the local was a closure kept.
+-}
+inlinedOnce : String -> Expr -> Expr -> Maybe Expr
+inlinedOnce name value body =
+    let
+        counted =
+            usesOf name False body
+    in
+    if counted.count == 1 && Basics.not counted.underLambda then
+        Just (replaced name value body)
+
+    else
+        Nothing
+
+
+usesOf : String -> Bool -> Expr -> { count : Int, underLambda : Bool }
+usesOf name inLambda e =
+    when e.node is
+        EVar n ->
+            if n == name then
+                { count = 1, underLambda = inLambda }
+
+            else
+                { count = 0, underLambda = False }
+
+        ELam { body } ->
+            usesOf name True body
+
+        _ ->
+            Array.foldl
+                (\child acc ->
+                    let
+                        u =
+                            usesOf name inLambda child
+                    in
+                    { count = acc.count + u.count, underLambda = acc.underLambda || u.underLambda }
+                )
+                { count = 0, underLambda = False }
+                (children e)
+
+
+replaced : String -> Expr -> Expr -> Expr
+replaced name value e =
+    when e.node is
+        EVar n ->
+            if n == name then
+                value
+
+            else
+                e
+
+        _ ->
+            mapChildren (replaced name value) e
+
+
+{-| An expression's sub-expressions, one level down. -}
+children : Expr -> Array Expr
+children e =
+    when e.node is
+        EVar _ ->
+            []
+
+        EGlobal _ ->
+            []
+
+        ELit _ ->
+            []
+
+        ELam { body } ->
+            [ body ]
+
+        EApp { fn, args } ->
+            Array.pushFirst fn args
+
+        ELet { binds, body } ->
+            Array.pushLast body (Array.map .value binds)
+
+        ELetRec { binds, body } ->
+            Array.pushLast body (Array.map .value binds)
+
+        ECase { scrutinee, alts, fallback } ->
+            Array.pushFirst scrutinee (Array.map .body alts) ++ maybeToArray fallback
+
+        ECtor { args } ->
+            args
+
+        ERecord { fields } ->
+            Array.map .value fields
+
+        EUpdate { base, fields } ->
+            Array.pushFirst base (Array.map .value fields)
+
+        EAccess { base } ->
+            [ base ]
+
+        EArray { items } ->
+            items
+
+        EPrim { args } ->
+            args
+
+        EJoin { binds, body } ->
+            Array.pushLast body (Array.map .value binds)
+
+        EJump { args } ->
+            args
+
+        ETyLam { body } ->
+            [ body ]
+
+        ETyApp { fn } ->
+            [ fn ]
+
+        EWitLam { body } ->
+            [ body ]
+
+        EWitApp { fn, args } ->
+            Array.pushFirst fn args
+
+        ECrash crash ->
+            when crash is
+                Core.Todo { message } ->
+                    [ message ]
+
+                _ ->
+                    []
+
+
+{-| An expression with `f` applied to each sub-expression, one level down. -}
+mapChildren : (Expr -> Expr) -> Expr -> Expr
+mapChildren f e =
+    let
+        node =
+            when e.node is
+                ELam l ->
+                    ELam { l | body = f l.body }
+
+                EApp a ->
+                    EApp { fn = f a.fn, args = Array.map f a.args }
+
+                ELet l ->
+                    ELet { binds = Array.map (\b -> { b | value = f b.value }) l.binds, body = f l.body }
+
+                ELetRec l ->
+                    ELetRec { binds = Array.map (\b -> { b | value = f b.value }) l.binds, body = f l.body }
+
+                ECase c ->
+                    ECase { scrutinee = f c.scrutinee, alts = Array.map (\a -> { a | body = f a.body }) c.alts, fallback = Maybe.map f c.fallback }
+
+                ECtor c ->
+                    ECtor { c | args = Array.map f c.args }
+
+                ERecord r ->
+                    ERecord { fields = Array.map (\fe -> { fe | value = f fe.value }) r.fields }
+
+                EUpdate u ->
+                    EUpdate { u | base = f u.base, fields = Array.map (\fe -> { fe | value = f fe.value }) u.fields }
+
+                EAccess a ->
+                    EAccess { a | base = f a.base }
+
+                EArray a ->
+                    EArray { items = Array.map f a.items }
+
+                EPrim p ->
+                    EPrim { p | args = Array.map f p.args }
+
+                EJoin j ->
+                    EJoin { binds = Array.map (\b -> { b | value = f b.value }) j.binds, body = f j.body }
+
+                EJump j ->
+                    EJump { j | args = Array.map f j.args }
+
+                ETyLam l ->
+                    ETyLam { l | body = f l.body }
+
+                ETyApp a ->
+                    ETyApp { a | fn = f a.fn }
+
+                EWitLam l ->
+                    EWitLam { l | body = f l.body }
+
+                EWitApp a ->
+                    EWitApp { fn = f a.fn, args = Array.map f a.args }
+
+                ECrash (Core.Todo todo) ->
+                    ECrash (Core.Todo { todo | message = f todo.message })
+
+                other ->
+                    other
+    in
+    { e | node = node }
 
 
 {-| The global a call is to, under type and witness applications. -}
@@ -1582,12 +1910,16 @@ escWalk names esc ctx e =
                 (Set.fromArray (Array.map .name binders))
 
         EApp { fn, args } ->
-            when pipe e is
+            when { pipe = pipe e, composed = composed e } is
+                -- `g << f` is the lambda it answers (§OW45)
+                { composed = Just lambda } ->
+                    escWalk names esc ctx lambda
+
                 -- a pipe is the call it makes (`x |> f a`)
-                Just call ->
+                { pipe = Just call } ->
                     escWalk names esc ctx { e | node = EApp { fn = call.fn, args = call.args } }
 
-                Nothing ->
+                _ ->
                     -- a call short of its arguments that escapes is the
                     -- lambda it makes (review-2026-11-21 O1)
                     when

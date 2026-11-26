@@ -9782,7 +9782,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       (`m4-own.md` §OW44): `madeOnce`, with a lambda applied where it is
       written and a local function only called exempt;
       `corpus/own/closures-in-top-level-values`.
-- [ ] **A function composed with `<<` or `>>` escapes where a lambda would
+- [x] **A function composed with `<<` or `>>` escapes where a lambda would
       not** (`m4-own.md` §OW32.3): `Array.all` is `findFirst (not << fn)`,
       and the closure `<<` makes holds `fn`, so `all`'s callback escapes
       where `any`'s stays, and a lambda that reads a builder is refused by
@@ -9790,6 +9790,8 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       that does not escape; the checker follows a lambda there (D928) and
       not a closure a call made. Once the facts are published (§OW32),
       rewriting such a function is a MINOR change.
+      *Done 2026-11-26* (`m4-own.md` §OW45): a complete `g << f` is read
+      as its lambda; `corpus/own/composed-callback`.
 - [ ] **The Haskell build writes and reads Core more than it needs to**
       (review-2026-11-21 B9, found by reading the code, not measured): a
       module is encoded up to three times per build, `readDepArtifacts`

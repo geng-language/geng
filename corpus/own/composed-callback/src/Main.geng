@@ -1,0 +1,67 @@
+module Main exposing (main)
+
+{-| A function composed with `<<` or `>>` is the lambda it answers
+(m4-own.md §OW32.3, §OW45). `Array.all` is `findFirst (not << fn)`, and the
+closure `<<` made held `fn`, so `all`'s callback escaped where `any`'s
+stayed, and a lambda that reads a builder was refused by `all` and accepted
+by `any`. Each is accepted now, and so is the same through a function of
+this module written with `>>`. A composition a function answers still
+keeps what it holds: `keep`'s callback escapes.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+allBelow : (taken b : Builder Int) -> Array Int
+allBelow b =
+    let
+        small =
+            Array.all (\x -> x < Builder.length b) [ 1, 2 ]
+    in
+    Builder.toArray (Builder.pushLast (if small then 1 else 0) b)
+
+
+anyBelow : (taken b : Builder Int) -> Array Int
+anyBelow b =
+    let
+        small =
+            Array.any (\x -> x < Builder.length b) [ 1, 2 ]
+    in
+    Builder.toArray (Builder.pushLast (if small then 1 else 0) b)
+
+
+none : (a -> Bool) -> Array a -> Bool
+none fn array =
+    when Array.findFirst (fn >> identity) array is
+        Just _ ->
+            False
+
+        Nothing ->
+            True
+
+
+noneBelow : (taken b : Builder Int) -> Array Int
+noneBelow b =
+    let
+        small =
+            none (\x -> x > Builder.length b) [ 1, 2 ]
+    in
+    Builder.toArray (Builder.pushLast (if small then 1 else 0) b)
+
+
+keep : (Int -> Bool) -> (Int -> Bool)
+keep fn =
+    not << fn
+
+
+main : Task Never {}
+main =
+    Console.write
+        (inspect (allBelow (Builder.repeat 3 0))
+            ++ inspect (anyBelow (Builder.repeat 3 0))
+            ++ inspect (noneBelow (Builder.repeat 3 0))
+            ++ inspect (keep (\x -> x > 1) 2)
+            ++ "\n"
+        )
