@@ -639,6 +639,17 @@ reason the instance bodies are written `add a b = addInt a b` rather than
 point-free: a point-free body is not an `ELam`, so it has no arity, and the call
 site goes through `A2` instead of a direct call.
 
+*Amended 2026-11-25 — review-2026-11-21 P11.* The rule follows one more step:
+a binding whose whole body hands its own parameters, in order, to a binding
+the rule recognizes is that primitive too (`Generate.CoreJS.forwardBody`).
+`String`'s `Appendable` method is `append a b = primAppend a b`, and with no
+passes nothing inlined it, so a chain of 4,000 `++` was 4,000 nested calls,
+which node's parser ran out of stack on. A chain of string appends, reached
+either way, is then emitted with its operands in order as one `+` that groups
+to the left (`Expression.appendChain`), and the printer leaves out the
+parentheses JavaScript's own grouping gives a `+` on the left of a `+`:
+`'0' + '1' + '2'`, not `'0' + ('1' + '2')`. `accept/append-chain-4000`.
+
 ### I11.4 · The C spike gained arithmetic and lost a derivation
 
 `Core.Low` answered `EPrim` with `XCrash "EPrim is not in the spike"`, which was
