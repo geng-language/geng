@@ -1,0 +1,86 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+  1 Basics
+  2 String
+
+-- typed
+  pick
+  choose
+  main
+
+main task
+
+
+pick : (Basics.Int, Basics.Int -> Basics.Int)
+pick =
+  \a ->
+    let
+      $n0 =
+        app
+          Debug.log$sdc244bc4
+          "picked"
+          a
+    in
+      let
+        $m0 =
+          prim i32_eq
+            $n0
+            1i32
+      in
+        case
+          $m0
+        of
+          Basics.True#0 ->
+            \b ->
+              b
+          Basics.False#1 ->
+            \b ->
+              prim i32_add
+                a
+                b
+
+
+choose : (Basics.Int, Basics.Bool -> Basics.Int)
+choose =
+  \n, wanted ->
+    let
+      g =
+        app
+          Main.pick
+          n
+    in
+      case
+        wanted
+      of
+        Basics.True#0 ->
+          app
+            g
+            2i32
+        Basics.False#1 ->
+          0i32
+
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Console.write
+    let
+      $n0 =
+        app
+          Main.pick
+          1i32
+      $n3 =
+        app
+          String.intDigits
+          0i32
+    in
+      prim str_append_uu
+        $n3
+        "
+"
+

@@ -1,0 +1,42 @@
+module Main exposing (main)
+
+{-| A function whose type takes two arguments and whose definition takes one
+runs its body when it is given one: `pick 1` here logs where it is bound,
+before the `if` chooses a branch, and no pass may remove a `debug_log`
+(`core.md` C2) (review-2026-11-21 P5).
+
+`Inline` read "a partial application runs nothing" off the type, which has
+two parameters, so it moved `pick n` into the one branch that applies it, and
+with `wanted` false the log was gone. It reads the definition's lambda now,
+which takes one. A crash moved the same way is D884's to allow; a log is not.
+-}
+
+import Console
+import Task exposing (Task)
+
+
+pick : Int -> Int -> Int
+pick a =
+    if Debug.log "picked" a == 1 then
+        \b -> b
+
+    else
+        \b -> a + b
+
+
+choose : Int -> Bool -> Int
+choose n wanted =
+    let
+        g =
+            pick n
+    in
+    if wanted then
+        g 2
+
+    else
+        0
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (choose 1 False) ++ "\n")

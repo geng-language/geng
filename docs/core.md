@@ -307,6 +307,21 @@ that finishes answers the same either way. The rule that a program answers
 the same with and without the passes (C4, C12, `Core.Pass`) is about
 programs that finish.
 
+*Amended 2026-11-25 — review-2026-11-21 P5.* A lambda runs none of its body,
+and neither does a global given fewer arguments than **its definition's
+lambda** takes; its type's count of parameters is not that. `pick a = if
+Debug.log "picked" a == 1 then \b -> b else \b -> a + b` has two parameters
+in its type and one in its lambda, so `pick 1` runs the body and logs.
+`Core.Pass.Inline` read the type, and moved `let g = pick n` into the branch
+that applies `g`, and dropped such an application from a record it took one
+field of; on the other branch the log was gone, on 18 of the corpus's 21
+targets (`accept/partial-application-log`). It reads each global's lambda
+arity now (`runsNothing`), an extern's from its type, a definition that
+names a global or applies one to values from that global's less the
+arguments given (`andMap = map2 (|>)` takes two), and an unknown global's
+as none. `Core.Pass.FloatIn` already kept such a binding where it was, by
+the globals that reach a `debug_log`.
+
 ## C3 · Arity is explicit; lambdas and applications are n-ary — **DECIDED**
 
 GHC Core is unary and recovers arity by analysis. Core is **n-ary**, because
