@@ -4290,3 +4290,38 @@ well-formed tree") unless the walk gives its count of elements, and hand Geng
 an `Array` rebuilt from them. A tree comes in only as Geng's own state across
 an upgrade (D458), so the O(n) rebuild is paid there. `geng_prim_rules`'s
 boundary rows hold all three of these changes.
+
+## BM37 · The review's E6: the shapes the BEAM's tests did not reach — **DONE, 2026-11-26**
+
+review-2026-11-21 E6 found three gaps, each now closed:
+- `beam-prim-diff`'s arrays had at most five elements and its strings were
+  short, so no row met a tree, a view of one or a two-part string;
+- `Range` had no test;
+- the review's `beam/fz.erl` model test was not in the repository.
+
+**The differential grows its long values.** `gen.js` gains two arrays of 70
+and 130 elements and two strings of 90 and 120 bytes. Each is past the
+gate's thresholds of 64. `check.erl` runs every row that takes one a second
+time with it grown: the array made a tree by a short append, the string made
+two parts by appending all but its first character to it. Both answers are
+held to the JavaScript's: 54,602 rows, 592 of them run again grown, none
+disagreeing. With a tree's last element dropped in `arr_to_list` (a mutation
+tried once), 129 of the grown rows disagreed.
+
+**`fz.erl` is `geng_prim_model_rules`**, beside the other rules modules
+and run by the gate with them. It runs 8,000 random sequences of operations
+from a fixed seed, checks each value against a list or a flat binary after
+every step, and checks that the value it came from is unchanged. Its
+thresholds are now `geng_limits`' and no longer a written 64. It takes
+about 30 s. With the same mutation it failed four operations into its
+first sequence.
+
+**`Range` has a suite**, `packages/beam-backend/tests` (`Test.Range`, 15
+tests), run by `suites`. `Geng.Beam.Range` is exposed for it.
+- What a literal, a `let`, a comparison in each branch (in place or bound
+  by a `let` first) and a literal pattern let `unwrapped` leave out.
+- The seven places where leaving the wrap out would be wrong: a parameter,
+  a bound sum that may wrap, `n - 1` under `n < 100`, `n + 1` above it, two
+  literal edges, and a product past `Int`.
+- With `fits` answering `True`, those seven failed.
+

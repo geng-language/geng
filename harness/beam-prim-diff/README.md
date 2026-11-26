@@ -39,6 +39,20 @@ the thing that catches *that* is `corpus/accept/prim-coverage` through
 `harness/run.py`, which compares observable output on values a Geng program
 actually produces.
 
+## The shapes a value grows into
+
+An array past `geng_limits:arr_tree_from()` may be a tree on the BEAM
+(`m3-pushlast.md` §PL20), and a string past `str_parts_from()` two parts
+(D609); the JavaScript has one shape for each. So `gen.js` has two long
+arrays (70 and 130 elements, their indices sampled at the ends and at the
+tree's 32-wide boundaries) and two long strings (90 and 120 bytes), and
+`check.erl` runs every `arr_` row with a long array, and every `str_` row
+that takes a string with a long one, a second time with the argument grown:
+the array made a tree by a short append, the string made two parts. Both
+answers are held to the JavaScript's, and an answer that is a tree or two
+parts is read flat. The summary line counts the rows run again, and a run
+that grew none fails (review-2026-11-21 E6).
+
 ## What has no row, and why
 
 Of `Core.Prim`'s 240 codes, 207 are in a row: 171 by name, and the rest

@@ -108,7 +108,7 @@ WORK = REPO / ".harness-work" / "beam"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 
 # Each module whose `main/0` runs a set of rows and halts with the verdict.
-RULES = ("geng_rt_rules", "geng_prim_rules", "geng_core_ext_rules")
+RULES = ("geng_rt_rules", "geng_prim_rules", "geng_prim_model_rules", "geng_core_ext_rules")
 
 # The other half of the primitive table's claim (§BM19.5): every primitive of
 # a group at every combination of a list of edge values, against the

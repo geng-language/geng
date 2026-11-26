@@ -16,8 +16,12 @@ main([File]) ->
     {ok, Bin} = file:read_file(File),
     Lines = binary:split(Bin, <<"\n">>, [global, trim_all]),
     {Bad, Names} = lists:foldl(fun check/2, {[], #{}}, Lines),
-    io:format("~p rows over ~p primitives: ~p disagreed~n",
-              [length(Lines), maps:size(Names), length(Bad)]),
+    Grown = get_or_zero(shaped_rows),
+    io:format("~p rows over ~p primitives: ~p disagreed; ~p run again grown~n",
+              [length(Lines), maps:size(Names), length(Bad), Grown]),
+    %% Holding the grown shapes is the point of the long values; a run that
+    %% grew none has stopped testing them.
+    Grown > 0 orelse begin io:format("  no row was run again grown~n"), halt(1) end,
     lists:foreach(
       fun({Name, Args, Want, Got}) ->
               io:format("  ~s(~s): the JavaScript answers ~s, geng_prim ~s~n",
@@ -32,10 +36,47 @@ check(Line, {Bad, Names}) ->
     Decoded = [decode(A) || A <- binary:split(Args, <<"|">>, [global])],
     Got = encode(apply_prim(Fun, Decoded)),
     Seen = Names#{Name => true},
-    case Got =:= Want of
+    %% A long argument again in the shape the BEAM gives it once it has grown:
+    %% an array as a tree and a string as two parts (review-2026-11-21 E6).
+    %% The JavaScript has one shape, so both answers are held to its one.
+    Shaped = [shaped(Fun, A) || A <- Decoded],
+    GotShaped =
+        case Shaped =:= Decoded of
+            true -> Got;
+            false ->
+                put(shaped_rows, get_or_zero(shaped_rows) + 1),
+                encode(apply_prim(Fun, Shaped))
+        end,
+    case Got =:= Want andalso GotShaped =:= Want of
         true -> {Bad, Seen};
-        false -> {[{Name, Args, Want, Got} | Bad], Seen}
+        false when Got =/= Want -> {[{Name, Args, Want, Got} | Bad], Seen};
+        false -> {[{Name, Args, Want, <<"(grown) ", GotShaped/binary>>} | Bad], Seen}
     end.
+
+get_or_zero(K) -> case get(K) of undefined -> 0; V -> V end.
+
+%% An array argument past `arr_tree_from()` made a tree by a short append, and
+%% a string argument past `str_parts_from()` made two parts by appending all
+%% but its first character to it; only for the primitives that take one, since
+%% bytes travel as binaries too.
+shaped(Fun, A) when erlang:is_tuple(A) ->
+    N = erlang:tuple_size(A),
+    case is_prefix(<<"arr_">>, Fun) andalso N >= geng_limits:arr_tree_from() of
+        true ->
+            [_ | _] = geng_prim:arr_append(erlang:list_to_tuple(lists:droplast(erlang:tuple_to_list(A))), {erlang:element(N, A)});
+        false -> A
+    end;
+shaped(Fun, A) when erlang:is_binary(A) ->
+    Takes = lists:member(Fun, [str_length, str_to_utf8, str_append, str_eq, str_cmp, str_foldl, str_foldr]),
+    case Takes andalso erlang:byte_size(A) >= geng_limits:str_parts_from() of
+        true ->
+            <<C/utf8, Rest/binary>> = A,
+            {gs, _, _} = geng_prim:str_append(<<C/utf8>>, Rest);
+        false -> A
+    end;
+shaped(_, A) -> A.
+
+is_prefix(P, Fun) -> binary:longest_common_prefix([P, atom_to_binary(Fun)]) =:= byte_size(P).
 
 %% The two folds take a Geng function, which a table of text cannot carry, so
 %% the differential fixes one: `acc * 1000003 + codepoint` in `Int`
@@ -168,6 +209,8 @@ encode(N) when is_integer(N) -> <<"i", (integer_to_binary(N))/binary>>;
 encode(true) -> <<"b1">>;
 encode(false) -> <<"b0">>;
 encode(B) when is_binary(B) -> <<"s", (hex(B))/binary>>;
+encode({gs, _, _} = S) -> encode(geng_prim:str_flat(S));
+encode([{_, _, _, _, _}] = G) -> encode(erlang:list_to_tuple(geng_prim:arr_to_list(G)));
 encode(T) when is_tuple(T) ->
     <<"A", (iolist_to_binary(lists:join(<<";">>, [encode(E) || E <- tuple_to_list(T)])))/binary>>;
 encode(F) -> <<"f", (bits16(to_bits(F)))/binary>>.

@@ -287,6 +287,9 @@ SUITES = [
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
     Suite("own", "packages/own/tests", [Run("Main", {"passed": 1, "failed": 0})]),
+    # The BEAM backend's own (review-2026-11-21 E6): `Geng.Beam.Range`, which
+    # the corpus reaches only through whole programs.
+    Suite("beam-backend", "packages/beam-backend/tests", [Run("Main", {"passed": 15, "failed": 0})]),
     # The SAT solver the checker gives questions encoded as clauses
     # (m4-refine-wrap.md §WR23, Dgmk21): small random problems against brute
     # force, every model checked, pigeonhole and parity, the budget and the

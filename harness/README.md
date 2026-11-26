@@ -641,6 +641,13 @@ is the *edge*: where a 32-bit add wraps, which way a truncating divide rounds
 a negative, what a zero-fill right shift does to one, that `arr_get` is
 0-based. A corpus program reaches those by accident if at all.
 
+`geng_prim_model_rules` is the third rules module (review-2026-11-21 E6):
+thousands of random sequences of array, string and transient operations from
+a fixed seed, each value checked after each step against a model (a list, a
+flat binary) and its predecessor checked unchanged. It meets the shapes the
+rows are too small to reach: an array as a tree and a slice of one, a string
+in two parts, a transient grown, filled, rotated and sliced. It is about 30 s.
+
 **`harness/beam-prim-diff` is the other half of that claim**, and it is the
 half no one can read (`m2-beam.md` §BM19.5). `gen.js` runs the JavaScript
 `Generate/CoreJS/Prim.hs` emits for each numeric primitive, as the compiler
@@ -650,8 +657,12 @@ is committed between them, so a change to `CoreJS/Prim.hs` is a
 disagreement rather than a golden nobody re-blessed. What it cannot catch is a primitive both
 backends get wrong, which is `accept/prim-coverage`'s job through `run.py`.
 `harness/wire-codec` is the same shape of claim.
+Its arrays of 70 and 130 elements and strings of 90 and 120 bytes are past
+the gate's thresholds, and `check.erl` runs each row that takes one again
+with it grown, an array as a tree and a string as two parts, holding both
+answers to the JavaScript's (E6).
 
-The rules alone are 9 s and have no compiler in them. `run.py`'s `geng-beam`
+The rules alone are 36 s and have no compiler in them. `run.py`'s `geng-beam`
 target runs the corpus; these keep the half of the runtime no corpus program
 reaches — a `gen_server` whose callback is Geng, a foreign process crashing
 inside a scope — and the arithmetic edges no corpus program happens to land on.

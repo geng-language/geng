@@ -443,6 +443,12 @@ const STRINGS = [
   "z", "\u00ff", "\u0100",
 ];
 
+// Past `geng_limits:str_parts_from()` (64 bytes under the gate's limits), a
+// string may be two parts on the BEAM (D609). `check.erl` runs each `str_`
+// row whose argument is this long twice, once as the binary and once as two
+// parts (review-2026-11-21 E6).
+STRINGS.push("abc".repeat(30), "\u00e9\u65e5\ud83d\ude42z".repeat(12));
+
 // Two strings differing only past a surrogate boundary: `<` on JavaScript is
 // code unit order and disagrees with codepoint order here, which is what
 // §T13's guarded scan exists for and what UTF-8 gets for nothing.
@@ -546,6 +552,35 @@ for (const a of ARRAYS) {
     for (let k = j; k <= a.length; k++) row("arr_slice", [ia, i(j), i(k)], A(a.slice(j, k).map(i)));
   }
   for (const c of ARRAYS) row("arr_append", [ia, A(c.map(i))], A(a.concat(c).map(i)));
+}
+
+// Past `geng_limits:arr_tree_from()` (64 under the gate's limits), an array
+// may be a tree on the BEAM (m3-pushlast.md §PL20), and a slice of one a view
+// of it. `check.erl` runs each `arr_` row whose argument is this long twice,
+// once as a tuple and once as a tree (review-2026-11-21 E6). Its indices are
+// sampled at the ends and at the tree's 32-wide boundaries, since every pair
+// of 130 would be 8,500 slices.
+const LONG = [Array.from({ length: 70 }, (_, k) => k * 3), Array.from({ length: 130 }, (_, k) => 1000 - k)];
+for (const a of LONG) {
+  const ia = A(a.map(i));
+  const n = a.length;
+  const at = [...new Set([0, 1, 31, 32, 33, 63, 64, 65, n - 2, n - 1].filter((k) => k >= 0 && k < n))];
+  row("arr_length", [ia], i(n));
+  for (const j of at) {
+    row("arr_get", [ia, i(j)], i(a[j]));
+    row("arr_set", [ia, i(j), i(99)], A(a.with(j, 99).map(i)));
+    row("arr_insert", [ia, i(j), i(99)], A(a.toSpliced(j, 0, 99).map(i)));
+    row("arr_remove", [ia, i(j)], A(a.toSpliced(j, 1).map(i)));
+  }
+  row("arr_insert", [ia, i(n), i(99)], A(a.toSpliced(n, 0, 99).map(i)));
+  const ends = [...at, n];
+  for (const j of ends) {
+    for (const k of ends) if (j <= k) row("arr_slice", [ia, i(j), i(k)], A(a.slice(j, k).map(i)));
+  }
+  for (const c of [...ARRAYS, ...LONG]) {
+    row("arr_append", [ia, A(c.map(i))], A(a.concat(c).map(i)));
+    row("arr_append", [A(c.map(i)), ia], A(c.concat(a).map(i)));
+  }
 }
 
 const BYTES = ["", "00", "0102030405", "ff00ff", "deadbeef", "00000000000000ff"];
