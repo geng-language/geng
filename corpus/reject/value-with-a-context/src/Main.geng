@@ -1,0 +1,22 @@
+module Main exposing (main)
+
+-- The review's T7 (2026-11-21): `same` is a value, defined without
+-- arguments, so its `Eq a` is not inferred (D137). It was reported as
+-- AMBIGUOUS TYPE, "Nothing in the program says what type `a` is", though its
+-- uses say Int and String.
+
+import Task exposing (Task)
+
+
+both : Int -> Bool
+both n =
+    let
+        same =
+            \a b -> a == b
+    in
+    same n 1 && same "a" "a"
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

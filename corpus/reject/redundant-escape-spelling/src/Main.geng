@@ -1,0 +1,39 @@
+module Main exposing (main)
+
+import Task exposing (Task)
+
+-- The review's T9 (2026-11-21): a string or character pattern is the text it
+-- spells, not its spelling, so `"\u{0041}"` after `"A"` is REDUNDANT, as `'\''`
+-- after `'\u{0027}'` is. Before the fix both were accepted, since the check
+-- compared the source's escapes. `word` and `quote` need no caller.
+
+
+word : String -> String
+word s =
+    when s is
+        "A" ->
+            "the letter"
+
+        "\u{0041}" ->
+            "the letter again"
+
+        _ ->
+            "other"
+
+
+quote : Char -> String
+quote c =
+    when c is
+        '\u{0027}' ->
+            "a quote"
+
+        '\'' ->
+            "a quote again"
+
+        _ ->
+            "other"
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

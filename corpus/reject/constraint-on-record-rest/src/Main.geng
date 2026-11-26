@@ -1,0 +1,27 @@
+module Main exposing (main)
+
+-- The review's T6 (2026-11-21): `r` here stands for the record's other fields,
+-- not a type, so no instance is about it. It was accepted, and since a use
+-- site's type never binds it, the witness passed was the caller's of the same
+-- name. `q` reaches the same place through an alias.
+
+import Task exposing (Task)
+
+
+type alias Named r =
+    { r | name : String }
+
+
+plain : Eq r => { r | x : Int } -> Bool
+plain record =
+    record.x == 1
+
+
+aliased : Eq q => Named q -> String
+aliased record =
+    record.name
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

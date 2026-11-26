@@ -6639,3 +6639,58 @@ been an `if` never taken, so there is none.
 `tests/Canonicalize/InstanceSpec.hs` holds the rule: distinct variables are
 accepted, a concrete argument and a repeated variable refused, no arguments
 nothing to check. `cabal test`: 545 examples, 0 failures.
+
+## G57 · The review's T6 to T9: a row constraint refused, three reports made true (2026-11-26)
+
+review-2026-11-21 listed these four as low. Each was measured on the compiler
+before the fix, and each now has a reject case.
+
+**T6 · A constraint on a record's rest is refused.** `Eq r => { r | x : Int }
+-> Bool` was accepted. `r` stands for fields, not a type, so no instance is
+about it. `Type.Resolve.match` reads an annotation's variables off a use
+site's type and does not look at a record's extension, so a use never bound
+`r`, and the witness passed was whatever the caller had of the same name.
+`Canonicalize.Type.addContext` now refuses a variable the type uses only as an
+extension, looking through aliases (`Named q` where `type alias Named r = { r
+| name : String }`), as CONSTRAINT ON A RECORD'S REST.
+`reject/constraint-on-record-rest` has both, and the compiler before built it.
+
+**T7 · A value's open-class constraint is reported as the value's.**
+`same = \a b -> a == b` used at `Int` and `String` was AMBIGUOUS TYPE, which
+said "Nothing in the program says what type `a` is". The uses do say. The
+true reason is D137: a definition without arguments gets no inferred context,
+so `Eq a` has no witness to come from, whatever its uses. When the variable is
+a value's own (`Type.Resolve.refuse`, a quantifier that is not a function),
+the error is now VALUE WITH A CONTEXT. It names the value and gives the two
+ways out, its arguments on the left or a signature with `Eq a =>`. Both were
+measured to build. AMBIGUOUS TYPE stays for a variable no definition
+quantifies. `reject/value-with-a-context`, and `ambiguous-type` and
+`ambiguous-beside-a-signature` re-recorded, since both of theirs are values.
+
+**T8 · The hints name the classes written.** `Type.Error.Super` was one
+constructor, `Number`, for every class set (`Type.Type.classesToSuper`). So
+`twice : Integral a => a -> a` with `n + n` was told "The `Num` constraint in
+your type annotation", and that "(+) only works with Int and Float". It
+carries the classes now:
+- the annotation's constraint is named as written;
+- "only Int and Float values work as numbers" is now "`Int64` is not a type
+  in `Fractional`", or "only a type in `Num` and `Integral` works here";
+- (+) "only works with a type in `Num`, such as Int, Float or UInt64";
+- at a rigid variable, when the classes wanted are not among those written,
+  D146's hint: one class does not bring another at a type variable, so write
+  `(Num a, Integral a) =>`.
+
+`isSuper` asks `Class.admitsAtom` of every class in place of "Int or Float".
+`reject/integral-without-num`, with `expression-annotation-mismatch`,
+`destructured-value-at-two-types` and `refinement-remainder-type`
+re-recorded. Each of the three old texts was false.
+
+**T9 · A string or character pattern is its text.**
+`Nitpick.PatternMatches` compared literals by their source spelling, so `"A"`
+then `"\u{0041}"`, or `'\u{0027}'` then `'\''`, was not REDUNDANT. `Literal`'s
+`Eq` and `Ord` now compare `Core.Lower.Literal.decode`'s text, which is what
+Core compares at run time. The spelling stays for the report.
+`reject/redundant-escape-spelling`; the compiler before built it.
+
+`cabal test`: 557 examples, 0 failures. Reject cases on geng-hs: all pass,
+with the five re-recorded above.
