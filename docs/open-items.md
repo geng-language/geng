@@ -11460,7 +11460,7 @@ the way to build the first Geng-written compiler from source.
       `Dict` keys is about 4 s and reading their parts 0.75 s of a 68 s
       build; names are 12 characters at the median and 5,109 at most. Not
       built. Revisit when a build's names are longer or that share grows.
-- [ ] **The JavaScript backend's string comparison tests for surrogates at
+- [x] **The JavaScript backend's string comparison tests for surrogates at
       each call**
       (`m4-refine-wrap.md` §WR74, review-2026-11-21 RP6): the fork's
       `_Str_cmp` (`Generate/CoreJS/Prim.hs`) runs a regular expression
@@ -11470,6 +11470,19 @@ the way to build the first Geng-written compiler from source.
       walks code units and looks for a surrogate only where the strings
       first differ gives the same order (D8's code point order). Not
       changed; measure it on the gates' programs before changing it.
+      *Measured and kept 2026-11-26*: one candidate per node process, 900
+      keys compared all against all, best of seven. In ns per comparison,
+      for long shared prefixes, `word_count` keys and atom-like keys:
+      - the regex guard that ships: 21.4, 18.3, 18.5;
+      - the register's suggestion, a scan to the first difference: 85.2,
+        9.5, 16.5;
+      - a hybrid scanning 16 units and guarding past them: 63.5, 9.5, 13.5,
+        its order right on 400,000 fuzzed pairs.
+      On the checker's atom-like keys the hybrid would save about a quarter
+      of the 2.3 s, some 0.6 s of 48.8 s, and it costs three times the
+      guard on long prefixes, so the guard stays. `bench/js_string_cmp.js`
+      measured the same in one process in September, and
+      `bench/js_string_cmp_isolated.js` is this run.
 - [ ] **The refinement checker reads a class method by its first witness,
       and `a == a` by `Eq` being reflexive** (review-2026-11-21 R19g,
       `m4-refine-wrap.md` §WR92): `operation` (`Check/Ops.geng`) identifies
