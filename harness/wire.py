@@ -413,12 +413,12 @@ def decode_message(
             raise Invalid(f"byte {at}: {name} has no field {tag}")
         if tag < previous:
             raise Invalid(f"byte {at}: {name} field {tag} is out of ascending order")
-        if tag == previous and f.label != "repeated":
-            raise Invalid(f"byte {at}: {name} field {tag} appears twice")
-        previous = tag
-
         want = schema.wire_of(f)
         packed = f.label == "repeated" and f.is_scalar and want != "bytes"
+        if tag == previous and (f.label != "repeated" or packed):
+            # A packed field is one run, so a second is a repetition too.
+            raise Invalid(f"byte {at}: {name} field {tag} appears twice")
+        previous = tag
         if packed:
             # Rule 3. Version 1 had no repeated numeric scalar and so no
             # instance of this rule; version 2 has three, because a list of
@@ -443,7 +443,9 @@ def decode_message(
                 raise Invalid(f"byte {at}: {name} field {tag} is present holding its default")
             value = []
             while i < end:
+                item_at = i
                 item, i = read_varint(data, i)
+                check_width(f, item, base + item_at, name)
                 value.append(item)
             if i != end:
                 raise Invalid(f"byte {at}: {name} field {tag} runs past its length")
@@ -630,6 +632,14 @@ def check_string_table(strings: list[bytes], base: int) -> None:
 WIRE_CODES = {"varint": 0, "fixed64": 1, "bytes": 2, "fixed32": 5}
 
 
+def check_width(f: Field, n: int, at: int, owner: str) -> None:
+    """A 32-bit field's varint past 32 bits is refused, not narrowed: protobuf
+    would read the low 32 bits, and a narrowed value is some other value (the
+    review's B5)."""
+    if f.type_name in ("uint32", "sint32") and n > 0xFFFFFFFF:
+        raise Invalid(f"byte {at}: {owner}.{f.name} is {n}, past 32 bits")
+
+
 def read_value(
     schema: Schema,
     owner: str,
@@ -643,7 +653,9 @@ def read_value(
 ):
     want = schema.wire_of(f)
     if want == "varint":
+        n_at = i
         n, i = read_varint(data, i)
+        check_width(f, n, base + n_at, owner)
         if f.type_name in ("sint32", "sint64"):
             return unzigzag(n), i, None
         if f.type_name == "bool":
@@ -1521,6 +1533,63 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         "a BigInt literal is decimal digits",
         HASKELL_ONLY,
     ),
+    (
+        # A `uint32` field holding 2^32 + 1: `EPrim.op`, which the reader
+        # narrowed to 32 bits like every `uint32`, so this read as primitive 1
+        # and was accepted (the review's B5).
+        "prim-op-past-32-bits",
+        HEADER
+        + strings(b"a")
+        + qual_entry(1)
+        + type_var(1)
+        + MODULE_NAME_EMPTY
+        + method_body(bytes([0x08, 0x01, 0xA2, 0x01, 0x06, 0x08, 0x81, 0x80, 0x80, 0x80, 0x10])),
+        "field 1 is 4294967297, past 32 bits",
+        BOTH,
+    ),
+    (
+        # A `uint32` literal (Literal tag 3) holding 2^32, which the narrowing
+        # read as 0. A literal's 32-bit forms are oneof members, not `u32`
+        # fields, so they are refused by their own path.
+        "literal-past-32-bits",
+        HEADER
+        + strings(b"a")
+        + qual_entry(1)
+        + type_var(1)
+        + MODULE_NAME_EMPTY
+        + method_body(bytes([0x08, 0x01, 0x4A, 0x06, 0x18, 0x80, 0x80, 0x80, 0x80, 0x10])),
+        "is 4294967296, past 32 bits",
+        BOTH,
+    ),
+    (
+        # `Module.measures` (tag 20) written twice. The reader took 18 for
+        # `Module`'s highest tag, so a field past 18 met after the module was
+        # read was called unknown rather than repeated (the review's B8).
+        "module-field-past-18-repeated",
+        HEADER
+        + strings(b"now")
+        + QUAL_NOW
+        + type_var(1)
+        + MODULE_NAME_EMPTY
+        + BIND_NOW_ALONE
+        + bytes([0xA2, 0x01, 0x01, 0x01]) * 2,
+        "field 20 is out of order or repeated",
+        BOTH,
+    ),
+    (
+        # A literal with two members, `i32` and then `big` (tag 10). `Literal`
+        # was read with 9 for its highest tag, from before Dgmk30 added `big`,
+        # so the second member was called an unknown field.
+        "literal-two-members-big-second",
+        HEADER
+        + strings(b"a")
+        + qual_entry(1)
+        + type_var(1)
+        + MODULE_NAME_EMPTY
+        + method_body(bytes([0x08, 0x01, 0x4A, 0x04, 0x08, 0x02, 0x50, 0x01])),
+        "field 10 is out of order or repeated",
+        BOTH,
+    ),
 ]
 
 
@@ -1593,6 +1662,10 @@ GENG_SAYS = {
     "type-index-zero": f"{CANONICAL} | instances[0].methods[0].body.type: NoIndex Types",
     "no-such-prim": f"{CANONICAL} | instances[0].methods[0].body.node.prim.op: NoSuchPrim (240 : UInt32)",
     "big-literal-leading-zero": f"{CANONICAL} | instances[0].methods[0].body.node.lit.literal.big: NotABigInt \"007\"",
+    "prim-op-past-32-bits": "re-encoding differs | { offset = 43, rule = NotCanonical (VarintOutOfRange 1) } | byte 43: NotCanonical (VarintOutOfRange 1)",
+    "module-field-past-18-repeated": "re-encoding differs | { offset = 47, rule = NotCanonical (FieldRepeated 20) } | byte 47: NotCanonical (FieldRepeated 20)",
+    "literal-two-members-big-second": "re-encoding differs | { offset = 43, rule = NotCanonical (TwoOneofMembers { first = 1, second = 10 }) } | byte 43: NotCanonical (TwoOneofMembers { first = 1, second = 10 })",
+    "literal-past-32-bits": "re-encoding differs | { offset = 42, rule = NotCanonical (VarintOutOfRange 3) } | byte 42: NotCanonical (VarintOutOfRange 3)",
     "valid": ACCEPTED,
     "valid-extern": ACCEPTED,
     "extern-no-implementation": f"{CANONICAL} | externs[0]: NoImplementation",

@@ -1731,3 +1731,40 @@ the Haskell side, and §DS6.6 gave it its first caller: a stage directory whose
 `program.corepb` is a module is refused with `this Core file holds a module and
 this reader wants a program`. `Geng.Core.Wire`'s `WantedModule` and
 `WantedProgram` are still reached by nothing the harness drives.
+
+## B27 · A 32-bit field is refused past 32 bits, and two highest tags — **2026-11-26**
+
+The review of 2026-11-21 (B5) found that the Haskell reader narrowed every
+32-bit varint to its low 32 bits: `u32`, `s32` and `enum_` through
+`fromIntegral`, and a literal's `i32`, `u32` and `char` members through
+`unzigzag32` and `narrow32`. A file holding 2^32 + 1 in `EPrim.op` read as
+primitive 1, and 2^32 in a `u32` literal read as 0. Both were accepted, so one
+value had two spellings, against §B7. `Geng.Core.Wire` already refused them:
+`canonical` says `VarintOutOfRange`, since `Protobuf.Decode.uint32` and
+`sint32` take only a varint whose high word is 0.
+
+**The reader now refuses.** `within32` fails with `field N is V, past 32 bits`,
+and `u32`, `s32`, `enum_`, each step of a packed `Named.path`
+and the literal's three 32-bit members (`varint32`) all go through it. The
+string, name and type indices were never narrowed. They are looked up as 64-bit
+values, so one past 32 bits was already "past the end of the table".
+
+**Two messages had the wrong highest tag** (the review's B8, and one the review
+did not name). `message` takes the highest tag a message has, so that a key
+left over after the body has been read is reported as out of order or repeated
+when it is at or below that tag and as unknown above it. `Module` said 18,
+four fields behind version 7's 22. `Literal` said 9, from before Dgmk30 gave
+tag 10 to `big`. A script that compared every `message "X" N` in `Decode.hs`
+with the schema's highest tag found no others.
+The two shapes now say `field 20 is out of order or repeated` (`Module.measures`
+twice) and `field 10 is out of order or repeated` (a literal with `i32` and
+then `big`), not `unknown field`.
+
+**The schema codec had both gaps.** `harness/wire.py`'s reader returned a
+`uint32` or `sint32` varint unchecked, and it let a packed field come in two
+runs. It now refuses both. So all four new malformed files are `BOTH`:
+`prim-op-past-32-bits`, `literal-past-32-bits`,
+`module-field-past-18-repeated` and `literal-two-members-big-second`. Each of
+the four was accepted, or refused with the wrong message, by the reader before
+the fix. The gate refuses 63 malformed files, 38 of them in the schema codec
+as well.
