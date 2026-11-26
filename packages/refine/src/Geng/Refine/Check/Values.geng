@@ -6,6 +6,7 @@ module Geng.Refine.Check.Values exposing
     , customAt
     , customPart
     , elementAtom
+    , elementTypeOf
     , elementsAs
     , fieldValue
     , freshIntKey
@@ -24,7 +25,11 @@ module Geng.Refine.Check.Values exposing
     , noteMeasure
     , payloadOf
     , payloadOfCtor
+    , recordElementsAs
+    , recordFormula
     , recordPart
+    , recordsEqual
+    , renamePlaceholder
     , retypeKey
     , tagFact
     , userMeasureKey
@@ -63,11 +68,190 @@ elementAtom state =
     { atom = Atom.elementKey state.fresh, state = { state | fresh = state.fresh + 1 } }
 
 
-{-| What the elements of the array `key` names are known to be, said of `e`. -}
+{-| What the elements of the array `key` names are known to be, said of `e`.
+An element fact of an array of records is over its placeholder's fields,
+`P.n` (§WR98), so where `e` is an atom those are renamed with it, as when
+two facts of one array are joined. -}
 elementsAs : State -> String -> Lin -> Maybe { formula : Formula, origin : String, made : Array Made, oneOf : Array OneOf }
 elementsAs state key e =
     Dict.get key state.elements
-        |> Maybe.map (\fact -> { formula = mapLin (Lin.substitute fact.atom e) fact.formula, origin = fact.origin, made = fact.made, oneOf = fact.oneOf })
+        |> Maybe.map
+            (\fact ->
+                { formula =
+                    when Lin.variables e is
+                        [ atom ] ->
+                            if e == Lin.variable atom then
+                                renamePlaceholder fact.atom atom fact.formula
+
+                            else
+                                mapLin (Lin.substitute fact.atom e) fact.formula
+
+                        _ ->
+                            mapLin (Lin.substitute fact.atom e) fact.formula
+                , origin = fact.origin
+                , made = fact.made
+                , oneOf = fact.oneOf
+                }
+            )
+
+
+{-| `formula` with the placeholder atom `from` renamed `to`: the atom itself,
+and each atom of one of its fields, `from.n` to `to.n` (§WR98). -}
+renamePlaceholder : String -> String -> Formula -> Formula
+renamePlaceholder from to formula =
+    let
+        prefix =
+            from ++ "."
+    in
+    mapLin
+        (\lin ->
+            Array.foldl
+                (\name acc ->
+                    if name == from then
+                        Lin.substitute name (Lin.variable to) acc
+
+                    else if String.startsWith prefix name then
+                        Lin.substitute name (Lin.variable (to ++ String.dropFirst (String.count from) name)) acc
+
+                    else
+                        acc
+                )
+                lin
+                (Lin.variables lin)
+        )
+        formula
+
+
+{-| What the record elements of the array `key` names are known to be, said
+of the record `r` read out of it (§WR98): each atom of a field of the
+placeholder, `P.n` or `P.n^UInt8`, is `r`'s field, the value it was written
+with or the atom a read of it names. -}
+recordElementsAs : State -> String -> Record -> Maybe { formula : Formula, origin : String, made : Array Made, oneOf : Array OneOf }
+recordElementsAs state key r =
+    Dict.get key state.elements
+        |> Maybe.map
+            (\fact ->
+                let
+                    prefix =
+                        fact.atom ++ "."
+
+                    fieldOf rest =
+                        when Dict.get (Width.strip rest) r.known is
+                            Just (VInt l) ->
+                                l
+
+                            _ ->
+                                Lin.variable (r.from ++ "." ++ rest)
+                in
+                { formula =
+                    mapLin
+                        (\lin ->
+                            Array.foldl
+                                (\name acc ->
+                                    if String.startsWith prefix name then
+                                        Lin.substitute name (fieldOf (String.dropFirst (String.count prefix) name)) acc
+
+                                    else
+                                        acc
+                                )
+                                lin
+                                (Lin.variables lin)
+                        )
+                        fact.formula
+                , origin = fact.origin
+                , made = fact.made
+                , oneOf = fact.oneOf
+                }
+            )
+
+
+{-| The record `r`, of the record type `type_`, said of the placeholder
+`atom`: each `Int`-like field the atom of that field of the placeholder,
+`atom.n`, equal to `r`'s (§WR98). A field that is not a number, or is not
+known as one, says nothing. -}
+recordFormula : String -> Core.Type -> Record -> Formula
+recordFormula atom type_ r =
+    let
+        fields =
+            when type_ is
+                Core.TRecord record ->
+                    record.fields
+
+                Core.TForall forall ->
+                    when forall.body is
+                        Core.TRecord record ->
+                            record.fields
+
+                        _ ->
+                            []
+
+                _ ->
+                    []
+    in
+    fields
+        |> Array.mapAndKeepJust
+            (\f ->
+                when fieldValue r f.field f.type_ is
+                    VInt l ->
+                        Just (F.eq (Lin.variable (intKeyFor f.type_ (atom ++ "." ++ f.field))) l)
+
+                    _ ->
+                        Nothing
+            )
+        |> F.all
+
+
+{-| Two records of the record type `type_` equal field by field, over the
+fields that are numbers (§WR98). -}
+recordsEqual : Core.Type -> Record -> Record -> Formula
+recordsEqual type_ a b =
+    let
+        fields =
+            when type_ is
+                Core.TRecord record ->
+                    record.fields
+
+                Core.TForall forall ->
+                    when forall.body is
+                        Core.TRecord record ->
+                            record.fields
+
+                        _ ->
+                            []
+
+                _ ->
+                    []
+    in
+    fields
+        |> Array.mapAndKeepJust
+            (\f ->
+                when { x = fieldValue a f.field f.type_, y = fieldValue b f.field f.type_ } is
+                    { x = VInt x, y = VInt y } ->
+                        Just (F.eq x y)
+
+                    _ ->
+                        Nothing
+            )
+        |> F.all
+
+
+{-| An `Array`'s or a `Maybe`'s element type. -}
+elementTypeOf : Core.Type -> Maybe Core.Type
+elementTypeOf type_ =
+    when type_ is
+        Core.TCon { args } ->
+            when args is
+                [ element ] ->
+                    Just element
+
+                _ ->
+                    Nothing
+
+        Core.TForall { body } ->
+            elementTypeOf body
+
+        _ ->
+            Nothing
 
 
 {-| `fact` known of every element of the array `key` names, besides what was

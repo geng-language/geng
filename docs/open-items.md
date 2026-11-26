@@ -11483,6 +11483,16 @@ the way to build the first Geng-written compiler from source.
       guard on long prefixes, so the guard stays. `bench/js_string_cmp.js`
       measured the same in one process in September, and
       `bench/js_string_cmp_isolated.js` is this run.
+- [ ] **Loop inference drops a candidate for a sum it does not need**
+      (`m4-refine-wrap.md` §WR98): a candidate is kept only when every sum
+      in its proof's cone stays within `Int` (D848), and the cone holds
+      every fact connected to it, needed or not. Since §WR98 a record read
+      out of an array a callback made brings the callback's arithmetic in,
+      and puritty's `Vt.Jpeg.frameOf` infers `True` where it inferred
+      `0 < acc`. Asking again without the sum kept the candidate, but the
+      final walk re-asks a kept invariant under its whole cone (`Walk.Call`'s
+      `decideQuietly`), and 13 of puritty's sums became refuted goals. Both
+      sides have to leave out the same facts.
 - [ ] **The refinement checker reads a class method by its first witness,
       and `a == a` by `Eq` being reflexive** (review-2026-11-21 R19g,
       `m4-refine-wrap.md` §WR92): `operation` (`Check/Ops.geng`) identifies

@@ -20,11 +20,11 @@ import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom exposing (measureKey)
 import Geng.Refine.Check.Arith exposing (remainder, retypeLin, truncatedQuotient)
-import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, asLambda, callbacksAt, handedCallback, handedKeys, handedOf, justTag, knowPayload, knowWithin, madeOf, payloadKnown, resultTail)
+import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, asLambda, callbacksAt, handedCallback, handedKeys, handedOf, justTag, knowPayload, knowWithin, madeOf, madeOfRecords, payloadKnown, resultTail)
 import Geng.Refine.Check.Facts exposing (enter, factOf, headOf, knowHere)
 import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Constant(..), Context, Env, Integral(..), Operation(..), State, Value(..), evalWith)
-import Geng.Refine.Check.Values exposing (containerKey, elementAtom, elementsAs, keysOf, knowElements, nameTag)
+import Geng.Refine.Check.Values exposing (containerKey, elementAtom, elementTypeOf, elementsAs, keysOf, knowElements, nameTag, recordFormula)
 import Geng.Refine.Check.Walk.Read exposing (argumentElements, argumentFacts, argumentMembers, bindFresh, readElement, walkMade)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
@@ -249,9 +249,52 @@ elementTable ctx env e exprs args result state =
                                     Nothing ->
                                         st
                            )
+                        |> atEnd key c.key
 
                 _ ->
                     state
+
+        -- `first` and `last` of an array `pushFirst` or `pushLast` made: the
+        -- payload is the value it was given, an `Int` or a record field by
+        -- field (§WR98)
+        atEnd from maybeKey st =
+            let
+                given =
+                    Dict.get from st.ends
+                        |> Maybe.andThen
+                            (\ends ->
+                                when calleeName is
+                                    "first" ->
+                                        ends.first
+
+                                    "last" ->
+                                        ends.last
+
+                                    _ ->
+                                        Nothing
+                            )
+
+                placeholder =
+                    elementAtom st
+
+                -- the value, where it holds
+                formula =
+                    when { given = given, payloadType = elementTypeOf e.type_ } is
+                        { given = Just { value = VInt x, holds = cond } } ->
+                            Just (F.any [ F.not cond, F.eq (Lin.variable placeholder.atom) x ])
+
+                        { given = Just { value = VRecord r, holds = cond }, payloadType = Just t } ->
+                            Just (F.any [ F.not cond, recordFormula placeholder.atom t r ])
+
+                        _ ->
+                            Nothing
+            in
+            when formula is
+                Just f ->
+                    knowElements maybeKey { atom = placeholder.atom, formula = f, origin = "from what `" ++ calleeName ++ "`'s array was given at that end", made = [], oneOf = [] } placeholder.state
+
+                Nothing ->
+                    st
 
         -- `findFirst`'s and `findLast`'s `Just`, whose `index` is one of the
         -- array's at `i` and `value` one of its elements (`bindCtor`)
@@ -411,6 +454,40 @@ elementTable ctx env e exprs args result state =
 
         Just (Table.Made m) ->
             made m.values m.from
+                |> (\st ->
+                        when { key = containerKey result, element = elementTypeOf e.type_ } is
+                            { key = Just key, element = Just element } ->
+                                -- records, field by field (§WR98), and the
+                                -- end `pushFirst` or `pushLast` wrote
+                                madeOfRecords key ("from what `" ++ calleeName ++ "` is given") element (Array.map arg m.values) (Array.map arg m.from) st
+                                    |> (\withRecords ->
+                                            when { module_ = row |> Maybe.map .module_, value = arg 0, onto = containerKey (arg 1) } is
+                                                { module_ = Just "Array", value = value, onto = Just onto } ->
+                                                    let
+                                                        always =
+                                                            { value = value, holds = F.Truth True }
+
+                                                        -- the other end too, where it was the only one
+                                                        alone =
+                                                            { value = value, holds = F.eq (Lin.variable (measureKey "Array.length" onto)) (Lin.fromInt 0) }
+                                                    in
+                                                    when calleeName is
+                                                        "pushLast" ->
+                                                            { withRecords | ends = Dict.set key { first = Just alone, last = Just always } withRecords.ends }
+
+                                                        "pushFirst" ->
+                                                            { withRecords | ends = Dict.set key { first = Just always, last = Just alone } withRecords.ends }
+
+                                                        _ ->
+                                                            withRecords
+
+                                                _ ->
+                                                    withRecords
+                                       )
+
+                            _ ->
+                                st
+                   )
 
         -- `BigInt`'s divisions, `Just` exactly where the divisor is not 0
         -- and its payload the remainder or quotient code's own `modBy` and

@@ -21,7 +21,7 @@ import Geng.Refine.Bits as Bits
 import Geng.Refine.Check.Apply exposing (applyOperation, fieldOf, freshFor)
 import Geng.Refine.Check.Arith exposing (wideLiteral)
 import Geng.Refine.Check.Calls exposing (bigIntByValue, callableOf, constructorCall, foldAsLoop, helperOf, inlineOf, knowAnswer, measureCalled, owePower, piped, pureCall, recordEquality, renameShown, substitute, withTagRange)
-import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, askedAt, callbacksAt, etaExpand, handedCallback, handedKeys, handedOf, hasPredicate, isResult, madeOf, maybeToArray, slotPath, slotThrough)
+import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, askedAt, callbacksAt, etaExpand, handedCallback, handedKeys, handedOf, hasPredicate, isResult, madeOf, madeOfRecords, maybeToArray, slotPath, slotThrough)
 import Geng.Refine.Check.Facts exposing (define, enter, headOf, isCore, isJust, know, notChecked, qualKey, spanText, stripTypes)
 import Geng.Refine.Check.Goals exposing (decide, decideQuietly, defaultValueSpan, markTaken, meantReason, require)
 import Geng.Refine.Check.Invariants exposing (aliasKey, elementsFromNamed)
@@ -30,7 +30,7 @@ import Geng.Refine.Check.Results exposing (requires)
 import Geng.Refine.Check.Show exposing (callArgShown, displayOf)
 import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Callable, Constant(..), Context, Env, Integral(..), MeasureDef, Operation(..), State, Value(..), Walked, evalWith)
-import Geng.Refine.Check.Values exposing (freshIntKey, freshKey, keysOf, payloadOfCtor)
+import Geng.Refine.Check.Values exposing (elementTypeOf, freshIntKey, freshKey, keysOf, payloadOfCtor)
 import Geng.Refine.Check.Walk.Effects exposing (callbackLambda, elementTable, evalAll, evalHanded)
 import Geng.Refine.Check.Walk.Let exposing (callInline)
 import Geng.Refine.Check.Walk.Read exposing (askInvariant, bindFresh, escape, genericLiteral, isFunctionType, knowResult, owesElements, readElement, unnamedType, updateAlias, usedAsValue)
@@ -359,6 +359,15 @@ leaf ctx env e state =
                                 "an array's own length"
                                 made.state
                                 |> madeOf key "an array's own elements" walked.values []
+                                |> (\st ->
+                                        -- records, field by field (§WR98)
+                                        when elementTypeOf e.type_ is
+                                            Just element ->
+                                                madeOfRecords key "an array's own elements" element walked.values [] st
+
+                                            Nothing ->
+                                                st
+                                   )
                                 |> literalElements key walked.values
                     }
 

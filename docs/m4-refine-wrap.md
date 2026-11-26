@@ -6109,7 +6109,7 @@ and puritty's refine report are unchanged.
 An element of such a literal read back (`Array.get`, a fold's step) is still
 one nothing is known of, as a record element of any array is. Keeping a
 record's fields as element facts would need element facts over more than one
-atom.
+atom. *Done 2026-11-26* (§WR98).
 
 
 ## WR96 · Two counterexamples the program cannot have (review R26, 2026-11-26)
@@ -6203,6 +6203,79 @@ The SAT suite gains three tests (37 in all):
 A refutation is still not checked in a build, and the oracle gate's
 questions stay Z3's to cross-check. puritty's refine report is unchanged,
 and it builds in 68.9 s.
+
+
+## WR98 · A record read back out of an array knows its fields (§WR95.1, 2026-11-26)
+
+§WR95.1 was left: an element fact is a formula over one placeholder atom, so
+an array of records kept nothing of its elements' fields. A record read out
+of one, `Array.get 0 [ { n = 3, tag = 1 } ]`, was one nothing was known of,
+and `need r.n` was refuted with `n = 0`, a value no record the program wrote
+has. The same was true of the records `Array.map`'s callback writes, and of
+the record `pushLast` put at the end that `last` reads. That last shape
+failed for an `Int` too: an element `pushLast` made was one of the array's or
+the value, and an array with no facts made that nothing.
+
+Gilbert chose the general way (option A of the three put to him), and it
+is built in three parts:
+- **an element fact over fields**;
+- **the fields of a callback's record**;
+- **the ends `pushFirst` and `pushLast` wrote**.
+
+**An element fact over fields.** An array of records' element fact is a
+formula over its placeholder's fields, atoms named as a record's unwritten
+field is, `P.n` and `P.b^UInt8` (`Values.recordFormula`).
+- A read renames each to the read record's field (`Values.recordElementsAs`,
+  `Read.readElement`'s record branch): the value it was written with, or the
+  atom a read of it names.
+- Two facts joined, or a fact carried to another key, rename the fields with
+  the placeholder (`Values.renamePlaceholder`, which `elementsAs` uses
+  whenever its target is an atom). So §WR96's `if` of two arrays carries
+  records too.
+- `Elements.madeOfRecords` makes one for an array literal of records, and
+  for each `Made` row of the table (`pushLast`, `append`, `set`, …): each
+  element is one of the records given, field by field, or one of the given
+  arrays' elements. It is kept only when every value is a record and every
+  array has a fact, as `madeOfInts` keeps an array of `Int`s'.
+
+**The fields of a callback's record.** A record read out of an array a
+callback made walks the callback again (§WR31), as an `Int` element does, and
+where the callback answers a record, the element's fields are its, field by
+field (`Read.madeElement`'s `ForRecord` target, `Values.recordsEqual`).
+
+**The ends `pushFirst` and `pushLast` wrote.**
+- `State.ends` keeps, by the array a push made, the value at the end it
+  pushed onto, which always holds.
+- It keeps the same value at the other end, which holds only where the array
+  it was given was empty.
+- `first` and `last` of that array then know their payload (`Effects.atEnd`),
+  an `Int` or a record.
+
+**What holds it.** `corpus/refine/record-elements-read` proves `literal`,
+`mapped`, `pushed`, `pushedFirst`, `narrow` (a `UInt8` field, whose atom is
+typed) and `pushedInt`. Each of them was refuted on the old checker with a
+field of 0. The case keeps five refusals, each with values the program can
+have:
+- a literal with one bad record;
+- a callback writing what it was given;
+- the first of what `pushLast` made onto an array that may hold one already;
+- a second push of a bad record;
+- a bad record `set` over a good one.
+
+The other refine cases, the oracle and the refine suite are unchanged.
+
+**What it cost, measured on puritty.** Its refine report moved in two lines.
+`Vt.Jpeg.frameOf`'s folds over `comps`, an `Array.map` over `read`, itself
+an `Array.map` building records, now read each element's fields through both
+callbacks. That brings `6 + 3 * i` into the loop candidate `0 < acc`'s cone,
+and loop inference drops a candidate whose cone holds a sum that may wrap
+(D848), so the invariant inferred is `True` where it was `0 < acc`. No
+goal's outcome moved: `hmax` is `clamp 1 4` of the fold either way.
+
+Asking the candidate again without the sum kept it. But the final walk asks
+each kept invariant under its whole cone, and 13 of puritty's sums became
+refuted goals. Making the two agree is a change to how kept invariants are
+re-asked, and it is not made. puritty builds in 69 s as before.
 
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions

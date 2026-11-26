@@ -1,0 +1,147 @@
+module Main exposing (main)
+
+{-| A record read back out of an array knows what was written into it
+(m4-refine-wrap.md §WR98, §WR95.1): an array literal's records, the records
+`Array.map`'s callback writes, and what `pushLast` and `pushFirst` put at an
+end, which `last` and `first` answer. Each of `literal`, `mapped`, `pushed`,
+`pushedFirst` and `narrow` was refuted with a field of 0, which no record
+the program writes has; `pushedInt`, the same end for an `Int`, with 0. Beside them, the refusals that stay: a literal
+with one bad record, a callback writing what it was given, the other end
+of what `pushLast` made, a second push, and a record `set` over one.
+-}
+
+import Task exposing (Task)
+import UInt8
+
+
+type alias Item =
+    { n : Int, tag : Int }
+
+
+type alias Small =
+    { b : UInt8 }
+
+
+need : (k : Int where k > 0) -> Int
+need k =
+    k
+
+
+literal : Int -> Int
+literal _ =
+    when Array.get 1 [ { n = 3, tag = 1 }, { n = 4, tag = 2 } ] is
+        Just r ->
+            need r.n
+
+        Nothing ->
+            0
+
+
+mapped : Array Int -> Int
+mapped xs =
+    when Array.get 0 (Array.map (\x -> { n = 5, tag = x }) xs) is
+        Just r ->
+            need r.n
+
+        Nothing ->
+            0
+
+
+pushed : Array Item -> Int
+pushed items =
+    when Array.last (Array.pushLast { n = 3, tag = 1 } items) is
+        Just r ->
+            need r.n
+
+        Nothing ->
+            0
+
+
+pushedFirst : Array Item -> Int
+pushedFirst items =
+    when Array.first (Array.pushFirst { n = 7, tag = 1 } items) is
+        Just r ->
+            need r.n
+
+        Nothing ->
+            0
+
+
+narrow : Int -> Int
+narrow _ =
+    let
+        smalls : Array Small
+        smalls =
+            [ { b = 9 } ]
+    in
+    when Array.get 0 smalls is
+        Just r ->
+            need (UInt8.toInt r.b)
+
+        Nothing ->
+            0
+
+
+pushedInt : Array Int -> Int
+pushedInt xs =
+    when Array.last (Array.pushLast 3 xs) is
+        Just k ->
+            need k
+
+        Nothing ->
+            0
+
+
+oneBad : Int -> Int
+oneBad _ =
+    when Array.get 1 [ { n = 3, tag = 1 }, { n = 0, tag = 2 } ] is
+        Just r ->
+            need r.n
+
+        Nothing ->
+            0
+
+
+mappedGiven : Array Int -> Int
+mappedGiven xs =
+    when Array.get 0 (Array.map (\x -> { n = x, tag = 0 }) xs) is
+        Just r ->
+            need r.n
+
+        Nothing ->
+            0
+
+
+otherEnd : Array Item -> Int
+otherEnd items =
+    when Array.first (Array.pushLast { n = 3, tag = 1 } items) is
+        Just r ->
+            need r.n
+
+        Nothing ->
+            0
+
+
+twice : Array Item -> Int
+twice items =
+    when Array.last (Array.pushLast { n = 0, tag = 2 } (Array.pushLast { n = 3, tag = 1 } items)) is
+        Just r ->
+            need r.n
+
+        Nothing ->
+            0
+
+
+setOver : Int -> Int
+setOver _ =
+    when Array.get 0 (Array.set 0 { n = 0, tag = 2 } [ { n = 3, tag = 1 } ]) is
+        Just r ->
+            need r.n
+
+        Nothing ->
+            0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -17,6 +17,7 @@ module Geng.Refine.Check.Elements exposing
     , knowWithin
     , madeOf
     , madeOfBranches
+    , madeOfRecords
     , maybeToArray
     , membersSaid
     , payloadKnown
@@ -37,7 +38,7 @@ import Geng.Refine.Check.Invariants exposing (unfoldMeasures)
 import Geng.Refine.Check.Predicate exposing (memberCall, predicate)
 import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Context, Custom, Env, Handed, State, Tail, Value(..))
-import Geng.Refine.Check.Values exposing (containerKey, elementAtom, elementsAs, fieldValue, keysOf, knowElements)
+import Geng.Refine.Check.Values exposing (containerKey, elementAtom, elementsAs, fieldValue, keysOf, knowElements, recordFormula, renamePlaceholder)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About)
 import Geng.Refine.Lin as Lin exposing (Lin)
@@ -428,6 +429,64 @@ madeOfBranches key origin branches state =
 
             else
                 state
+
+
+{-| The array `key` names, its elements records of the type `element`, made
+of the records `values` and of the elements of the arrays `from`: each
+element is one of them, field by field (§WR98). An element fact is a formula
+over one placeholder atom, and an array of records' is over the
+placeholder's fields, `P.n`, which a read renames to the record it reads
+(`Values.recordElementsAs`). Kept only when every value is a record and every
+array of `from` has a fact, as `madeOfInts` keeps an array of `Int`s'.
+-}
+madeOfRecords : String -> String -> Core.Type -> Array Value -> Array Value -> State -> State
+madeOfRecords key origin element values from state =
+    let
+        placeholder =
+            elementAtom state
+
+        records =
+            Array.mapAndKeepJust
+                (\v ->
+                    when v is
+                        VRecord r ->
+                            Just (recordFormula placeholder.atom element r)
+
+                        _ ->
+                            Nothing
+                )
+                values
+
+        others =
+            Array.mapAndKeepJust
+                (\v ->
+                    containerKey v
+                        |> Maybe.andThen (\k -> Dict.get k state.elements)
+                        |> Maybe.map (\fact -> renamePlaceholder fact.atom placeholder.atom fact.formula)
+                )
+                from
+
+        isRecordType =
+            when element is
+                Core.TRecord _ ->
+                    True
+
+                Core.TForall { body } ->
+                    when body is
+                        Core.TRecord _ ->
+                            True
+
+                        _ ->
+                            False
+
+                _ ->
+                    False
+    in
+    if isRecordType && Basics.not (Array.isEmpty values && Array.isEmpty from) && Array.length records == Array.length values && Array.length others == Array.length from then
+        knowElements key { atom = placeholder.atom, formula = F.any (records ++ others), origin = origin, made = [], oneOf = [] } placeholder.state
+
+    else
+        state
 
 
 {-| The containers given as `key`'s elements and those its elements came

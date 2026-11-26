@@ -46,7 +46,7 @@ import Geng.Refine.Check.Invariants exposing (aliasKey, assumeInvariant, element
 import Geng.Refine.Check.Predicate exposing (predicate)
 import Geng.Refine.Check.Results exposing (requires)
 import Geng.Refine.Check.Types exposing (Callable, Constant(..), CtorContract, Env, Fact, Integral(..), Made, OneOf, Operation(..), Record, State, Tail, Value(..), evalWith)
-import Geng.Refine.Check.Values exposing (containerKey, customPart, elementsAs, fieldValue, lazyValue, memberFormula, memberIdentity, recordPart)
+import Geng.Refine.Check.Values exposing (containerKey, customPart, elementsAs, fieldValue, lazyValue, memberFormula, memberIdentity, recordElementsAs, recordPart, recordsEqual)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Outcome(..), TypeInvariant)
 import Geng.Refine.Lin as Lin exposing (Lin)
@@ -202,8 +202,25 @@ readElement env key value state0 =
                 Nothing ->
                     state
 
+        -- a record: its fields what the fact says of the placeholder's, and
+        -- what each callback that made it wrote (§WR98)
+        VRecord r ->
+            when recordElementsAs state key r is
+                Just known ->
+                    Array.foldl (madeElement env (ForRecord r)) (knowHere env known.formula known.origin state) known.made
+
+                Nothing ->
+                    state
+
         _ ->
             state
+
+
+{-| What a callback's result is said of: an element that is an `Int`, or one
+that is a record (§WR98). -}
+type Target
+    = ForInt Lin
+    | ForRecord Record
 
 
 {-| Where a function's body is walked, what its argument refinements say
@@ -293,7 +310,7 @@ array was made, and are not asked again.
 -}
 walkMade : Env -> Lin -> { k | made : Array Made, oneOf : Array OneOf } -> State -> State
 walkMade env e fact state =
-    Array.foldl (madeElement env e) state fact.made
+    Array.foldl (madeElement env (ForInt e)) state fact.made
         |> knowOneOf env e fact.oneOf
 
 
@@ -334,8 +351,8 @@ knowOneOf env e sets state =
         sets
 
 
-madeElement : Env -> Lin -> Made -> State -> State
-madeElement env e made state =
+madeElement : Env -> Target -> Made -> State -> State
+madeElement env target made state =
     when made.callback.node is
         ELam { binders, body } ->
             let
@@ -421,8 +438,19 @@ madeElement env e made state =
                 after =
                     { st | goals = state.goals, queries = state.queries }
             in
-            when { flatten = made.flatten, value = walked.value } is
-                { flatten = False, value = VInt r } ->
+            when { target = target, flatten = made.flatten, value = walked.value } is
+                -- a record the callback wrote: the element's fields are its
+                { target = ForRecord element, flatten = False, value = VRecord result } ->
+                    if made.orElement then
+                        after
+
+                    else
+                        knowHere env (recordsEqual body.type_ element result) made.origin after
+
+                { target = ForRecord _ } ->
+                    after
+
+                { target = ForInt e, flatten = False, value = VInt r } ->
                     if made.orElement then
                         -- the element handed, kept, or the result made of it
                         when made.element |> Maybe.andThen (\el -> valueAt el.binder) is
@@ -435,12 +463,12 @@ madeElement env e made state =
                     else
                         knowHere env (F.eq e r) made.origin after
 
-                { flatten = True, value = VCustom c } ->
+                { target = ForInt e, flatten = True, value = VCustom c } ->
                     -- a payload, so the callback's `Maybe` was a `Just`
                     -- (§WR51)
                     readElement env c.key (VInt e) (knowHere env (F.eq c.tag (Lin.fromInt justTag)) made.origin (payloadKnown c after))
 
-                { flatten = True, value = VContainer key } ->
+                { target = ForInt e, flatten = True, value = VContainer key } ->
                     readElement env key (VInt e) after
 
                 _ ->
