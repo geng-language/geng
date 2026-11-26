@@ -801,11 +801,31 @@ commit, by cloning beside its place and renaming into it, so a checkout that
 exists is whole (D313). The per-project `gren_packages/` bundles are not written
 any more.
 
+*Amended 2026-11-26* (the review of 2026-11-21, B6 and B7). Whole when it was
+placed is not the same as unchanged since, so a checkout is no longer trusted
+because its directory exists. It is used only if `git rev-parse HEAD` is its
+commit and `git status --porcelain --untracked-files=all` lists nothing. One
+that fails either check is a `ChangedCheckout`, which names the directory and
+says to remove it. The build does not remove it, because it does not know what
+changed it (`changed-checkout`, a file written into the checkout between two
+builds). The check is two local git processes per checkout, about 1 ms each.
+`git status` compares the files' stat data with the index, so an edit that keeps
+a file's size and modification time gets past it. Every URL git is handed now
+comes after `--`, so a `[sources]` URL that begins with `-` is a repository
+git refuses ("strange pathname … blocked"), not one of git's options. Before
+this, a project that was itself a git checkout, with a remote on a local path,
+and a URL of `--upload-pack=touch RAN; git-upload-pack` ran `touch`: measured
+with plain `git ls-remote --tags` and those arguments, and blocked with the `--`.
+`source-url-like-an-option` holds the fix with a URL of `--version`. Its git
+shim now logs the repository the way git parses the arguments, and before the
+fix it logged `(none)`.
+
 **The lock file.** `compiler-node`'s `Compiler.Lock` reads and writes
 `geng.lock` (D311). A build writes it only when its text changes. A hosted
 entry keeps the repository and commit, a path entry the path as the manifest
-wrote it. A build with a lock and a warm cache runs no git at all
-(`lock-file-roundtrip`, step 6). A tag that names a different commit from the
+wrote it. A build with a lock and a warm cache asks no git server anything
+(`lock-file-roundtrip`, step 6). Since 2026-11-26 it runs git locally, to
+check each checkout it reads (above). A tag that names a different commit from the
 lock's is refused, whether the clone or a tag listing finds it (`moved-tag`).
 
 **The package commands.** `geng package install <id>` adds a range from the
@@ -942,7 +962,8 @@ against 2,078,177 before. The extra bytes were not measured by package.
   renamed into place. A hosted package is read from its checkout, as a path
   package is read from its directory. `gren_packages/*.pkg.gz` existed to keep
   what a version-keyed cache could not promise was the same thing twice, which a
-  commit-keyed one does.
+  commit-keyed one does. (2026-11-26: and a checkout found there is checked
+  before it is used, §MF8's amendment.)
 - **D314** — 2026-09-17. **The backend keeps its JSON outline.** Only the front
   end reads `geng.toml`; it hands the backend the outline in `gren.json`'s
   shape, with an application's chosen versions as `direct` and `indirect`. The

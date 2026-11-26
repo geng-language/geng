@@ -543,8 +543,10 @@ author and fixed dates, so a commit hash, and with it a lock file, is the same
 on every machine. A `git daemon` on a free local port serves them under the host
 `git.test`, which nothing resolves, so a case reaches them only through a
 `[sources]` rewrite to `{GIT}`, the daemon's URL. `git` runs through a shim that
-records each `ls-remote` and `clone`, which is how a case says a package was
-found by probing, found without it, or needed no network at all. Each case has
+records each `ls-remote` and `clone` with the repository git parsed from its
+arguments, `(none)` when a URL was taken for an option. That is how a case says
+a package was found by probing, found without it, or needed no network at all.
+A `cache-write` step writes a file into every checkout in the package cache. Each case has
 its own package cache (`XDG_CACHE_HOME`) and configuration (`XDG_CONFIG_HOME`),
 so the machine's are never read. `--record` writes an expectation file that is
 missing, to be read before it is committed. It takes about 12 s.

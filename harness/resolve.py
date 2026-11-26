@@ -40,11 +40,14 @@ A step is one of:
     {"edit": {"file": "geng.toml", "from": "…", "to": "…"}}
     {"retag": {"repo": "acme/widget", "tag": "v1.0.0", "snapshot": "2"}}
     {"clear-cache": true}                           empty the package cache
+    {"cache-write": {"file": "…", "text": "…"}}     write a file into every checkout
+                                                    in the package cache
 
 What is compared has the case's work directory written `{WORK}` and the daemon's
 URL `{GIT}`. `git` is run through a shim on `PATH` that records each `ls-remote`
-and `clone`, which is how a case says a package was found without probing, or a
-build needed no network at all.
+and `clone` and the repository git parsed from its arguments, which is how a
+case says a package was found without probing, or a build needed no network at
+all.
 
 Each case gets its own package cache and configuration directory, so nothing on
 the machine and no other case can answer for it.
@@ -80,19 +83,25 @@ COMMIT_ENV = {
 }
 
 GIT_SHIM = """#!/bin/sh
+# The repository is logged as git parses it: the first argument that is not an
+# option, or the one after `--`. A URL that begins with `-` and has no `--`
+# before it is an option to git, and is logged as `(none)`.
 case "$1" in
-  ls-remote) [ -n "$GENG_GIT_LOG" ] && printf 'ls-remote %s\\n' "$3" >> "$GENG_GIT_LOG" ;;
-  clone)
+  ls-remote|clone)
     if [ -n "$GENG_GIT_LOG" ]; then
-      url=""; prev=""
+      repo="(none)"; after=""; skip=""; first=1
       for arg in "$@"; do
-        case "$prev" in
-          --branch|--depth) ;;
-          *) case "$arg" in git://*|https://*|ssh://*|file://*) url="$arg" ;; esac ;;
+        if [ -n "$first" ]; then first=""; continue; fi
+        if [ -n "$skip" ]; then skip=""; continue; fi
+        if [ -n "$after" ]; then repo="$arg"; break; fi
+        case "$arg" in
+          --) after=1 ;;
+          --branch|--depth) skip=1 ;;
+          -*) ;;
+          *) repo="$arg"; break ;;
         esac
-        prev="$arg"
       done
-      printf 'clone %s\\n' "$url" >> "$GENG_GIT_LOG"
+      printf '%s %s\\n' "$1" "$repo" >> "$GENG_GIT_LOG"
     fi ;;
 esac
 exec REAL_GIT "$@"
@@ -276,6 +285,16 @@ def run_case(harness, case_dir: Path, verbose: bool, record: bool) -> list[str]:
                 git(["tag", "--force", retag["tag"], commits[retag["repo"]][retag["snapshot"]]], served / retag["repo"])
             elif "clear-cache" in step:
                 shutil.rmtree(work / "cache", ignore_errors=True)
+            elif "cache-write" in step:
+                checkouts = [
+                    d
+                    for d in sorted((work / "cache").rglob("*"))
+                    if d.is_dir() and len(d.name) == 40 and (d / ".git").is_dir()
+                ]
+                if not checkouts:
+                    problems.append(f"step {n}: the package cache holds no checkout")
+                for d in checkouts:
+                    (d / step["cache-write"]["file"]).write_text(step["cache-write"]["text"])
             else:
                 problems.append(f"step {n}: not a step: {step}")
             if problems:

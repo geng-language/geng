@@ -9787,6 +9787,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       that does not escape; the checker follows a lambda there (D928) and
       not a closure a call made. Once the facts are published (§OW32),
       rewriting such a function is a MINOR change.
+- [ ] **The Haskell build writes and reads Core more than it needs to**
+      (review-2026-11-21 B9, found by reading the code, not measured): a
+      module is encoded up to three times per build, `readDepArtifacts`
+      decodes every module of every dependency on every build, and each
+      `.greni` carries the transitive instance closure (37 KB for a
+      20-line module). Not acted on: it is compile time in the Haskell
+      compiler, which the Geng compiler is to replace, and runtime comes
+      first. Measure it before any change.
 - [x] **`geng package validate` is not checked for ownership**
       (`m4-own.md` §OW27.7): it runs the binary through D855's comparison,
       which had no ownership stage; `geng make` in the package is checked.

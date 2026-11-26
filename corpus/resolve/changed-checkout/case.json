@@ -1,0 +1,14 @@
+{
+    "title": "A checkout in the package cache with a file git does not know is refused, named, and left for the user to remove",
+    "backs": "packaging.md K9; review-2026-11-21.md B7",
+    "repos": {
+        "acme/widget": { "1": ["v1.0.0"] }
+    },
+    "steps": [
+        { "geng": ["make", "Main", "--output=/dev/null"], "exit": 0 },
+        { "git": "git-1.txt" },
+        { "cache-write": { "file": "src/Stray.geng", "text": "module Stray exposing (x)\n\nx : Int\nx = 1\n" } },
+        { "geng": ["make", "Main", "--output=/dev/null"], "exit": 1, "report": "report.txt" },
+        { "git": "git-2.txt" }
+    ]
+}
