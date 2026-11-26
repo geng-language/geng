@@ -1,0 +1,17 @@
+module Main exposing (main)
+
+-- A refined alias nothing uses still has a predicate that has to be a Bool
+-- over its one name: `Array.length` of `Bytes` is not one (review-2026-11-21
+-- R23, which found it compiled while nothing named the alias).
+
+import Bytes exposing (Bytes)
+import Task exposing (Task)
+
+
+type alias NonEmpty =
+    (b : Bytes where Array.length b > 0)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

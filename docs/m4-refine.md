@@ -3625,6 +3625,17 @@ Each is registered in `open-items.md`, "What refined aliases leave".
   name is refused as a signature's is, "This signature names `n`", where
   it is a type alias.
 
+*Amended 2026-11-26 (review-2026-11-21 R23):* a refined alias's predicate
+is typed where the alias is declared, as a record invariant's is (TO17), and
+not only where a signature expands it. `type alias NonEmpty = (b : Bytes
+where Array.length b > 0)` compiled while nothing named it; it is now a
+`TYPE MISMATCH` at its declaration (`reject/refinement-alias-unused-mistyped`).
+The predicate is numbered after everything else in the module, so no other
+node's number moves. A module that also uses a mistyped alias gets a second
+error at the signature, as it got the one before. A predicate's name is typed
+under `$refined$` and the name (an element's under `$element$`), and an error
+shows the name written, where contracts and invariants printed `$refined`.
+
 ## RF36 · Survey: what a refined build costs, and who pays it
 
 Surveyed 2026-10-22, the fourth of Gilbert's items before the native
