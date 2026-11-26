@@ -214,8 +214,12 @@ def plt_path() -> Path:
 # (m4-owned-pages.md §OP13): the case's `Bytes.Owned` row prints
 # `Owned.length` with `String.fromInt` inlined, whose test for a negative
 # (Case.geng:332, its clause at 333) is on a `byte_size`, which dialyzer knows
-# is never below 0.
-DEAD_CLAUSES = 14
+# is never below 0. 13 since 2026-11-26 (m1b-classes.md §G58): `gt`, `le`
+# and `ge` are `lt` flipped, one test where `compare`'s were two, and the
+# clause of the second test dialyzer found dead in `String.isDecimal`
+# (String.geng:1317) is gone with it. D449's two clauses in the case moved
+# lines and stayed two.
+DEAD_CLAUSES = 13
 
 
 def on_a_deep_stack(app: Path) -> list[str]:

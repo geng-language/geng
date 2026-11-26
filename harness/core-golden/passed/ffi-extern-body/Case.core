@@ -72,47 +72,34 @@ sumTo : (Basics.Int -> Basics.Int)
 sumTo =
   \n ->
     let
-      $m1 =
+      $m0 =
         prim i32_lt
-          n
           0i32
+          n
     in
       case
-        $m1
+        $m0
       of
         Basics.True#0 ->
-          0i32
-        Basics.False#1 ->
           let
-            $m0 =
-              prim i32_lt
-                0i32
+            $n2 =
+              app
+                Case.triple
                 n
           in
-            case
-              $m0
-            of
-              Basics.True#0 ->
-                let
-                  $n2 =
-                    app
-                      Case.triple
-                      n
-                in
-                  let
-                    $n3 =
-                      app
-                        Case.sumTo
-                        prim i32_sub
-                          n
-                          1i32
-                  in
-                    prim i32_add
-                      $n2
-                      $n3
-              Basics.False#1 ->
-                0i32
-
+            let
+              $n3 =
+                app
+                  Case.sumTo
+                  prim i32_sub
+                    n
+                    1i32
+            in
+              prim i32_add
+                $n2
+                $n3
+        Basics.False#1 ->
+          0i32
 
 
 twice : (Basics.Int -> Basics.Int)

@@ -24,80 +24,65 @@ neverBackwards : (Basics.Int, Basics.Int64 -> Task.Internal.Task x Basics.Bool)
 neverBackwards =
   \remaining, before ->
     let
-      $m3 =
+      $m2 =
         prim i32_lt
-          remaining
           0i32
+          remaining
     in
       case
-        $m3
+        $m2
       of
         Basics.True#0 ->
           app
-            Task.succeed
-            Basics.True#0
-        Basics.False#1 ->
-          let
-            $m2 =
-              prim i32_lt
-                0i32
-                remaining
-          in
-            case
-              $m2
-            of
-              Basics.True#0 ->
-                app
-                  Task.andThen
-                  \$n1 ->
-                    let
-                      $m1 =
+            Task.andThen
+            \$n1 ->
+              let
+                $m1 =
+                  let
+                    $m0 =
+                      prim i32_lt
+                        remaining
+                        1000i32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
                         let
-                          $m0 =
-                            prim i32_lt
-                              remaining
-                              1000i32
-                        in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              let
-                                $n2 =
-                                  app
-                                    Case.millis
-                                    $n1
-                              in
-                                prim i64_lt
-                                  $n2
-                                  before
-                            Basics.False#1 ->
-                              Basics.False#1
-
-                    in
-                      case
-                        $m1
-                      of
-                        Basics.True#0 ->
-                          app
-                            Task.succeed
-                            Basics.False#1
-                        Basics.False#1 ->
-                          app
-                            Case.neverBackwards
-                            prim i32_sub
-                              remaining
-                              1i32
+                          $n2 =
                             app
                               Case.millis
                               $n1
+                        in
+                          prim i64_lt
+                            $n2
+                            before
+                      Basics.False#1 ->
+                        Basics.False#1
 
-                  Time.monotonic
-              Basics.False#1 ->
-                app
-                  Task.succeed
-                  Basics.True#0
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    app
+                      Task.succeed
+                      Basics.False#1
+                  Basics.False#1 ->
+                    app
+                      Case.neverBackwards
+                      prim i32_sub
+                        remaining
+                        1i32
+                      app
+                        Case.millis
+                        $n1
 
+            Time.monotonic
+        Basics.False#1 ->
+          app
+            Task.succeed
+            Basics.True#0
 
 
 sleepFor : (Basics.Float -> Task.Internal.Task x Basics.Int64)

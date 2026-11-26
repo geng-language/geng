@@ -52,74 +52,61 @@ built =
       $t0 =
         \n, v ->
           let
-            $m1 =
+            $m0 =
               prim i32_lt
-                n
                 0i32
+                n
           in
             case
-              $m1
+              $m0
             of
               Basics.True#0 ->
-                v
-              Basics.False#1 ->
-                let
-                  $m0 =
-                    prim i32_lt
-                      0i32
-                      n
-                in
-                  case
-                    $m0
-                  of
-                    Basics.True#0 ->
-                      jump $t0
-                        prim i32_sub
-                          n
-                          1i32
-                        let
-                          $n9 =
-                            array
-                              record
-                                .key =
-                                  "k"
-                                .value =
+                jump $t0
+                  prim i32_sub
+                    n
+                    1i32
+                  let
+                    $n9 =
+                      array
+                        record
+                          .key =
+                            "k"
+                          .value =
+                            let
+                              $n5 =
+                                Basics.identity
+                            in
+                              let
+                                $n6 =
+                                  array
+                                    v
+                              in
+                                Json.Value.Arr#4
                                   let
-                                    $n5 =
-                                      Basics.identity
+                                    $n7 =
+                                      prim arr_length
+                                        $n6
                                   in
                                     let
-                                      $n6 =
-                                        array
-                                          v
+                                      $n8 =
+                                        app
+                                          Array.mapHelp
+                                          $n5
+                                          $n6
+                                          0i32
+                                          $n7
+                                          prim tr_new
+                                            $n7
                                     in
-                                      Json.Value.Arr#4
-                                        let
-                                          $n7 =
-                                            prim arr_length
-                                              $n6
-                                        in
-                                          let
-                                            $n8 =
-                                              app
-                                                Array.mapHelp
-                                                $n5
-                                                $n6
-                                                0i32
-                                                $n7
-                                                prim tr_new
-                                                  $n7
-                                          in
-                                            prim tr_to_array
-                                              $n8
-                        in
-                          Json.Value.Obj#5
-                            app
-                              Json.Value.members
-                              $n9
-                    Basics.False#1 ->
-                      v
-
+                                      prim tr_to_array
+                                        $n8
+                  in
+                    Json.Value.Obj#5
+                      app
+                        Json.Value.members
+                        $n9
+              Basics.False#1 ->
+                v
 
     in
       jump $t0

@@ -59,38 +59,25 @@ digitsInt64 =
             $n0
         $n2 =
           let
-            $m2 =
-              let
-                $m0 =
-                  prim i64_lt
-                    $n1
-                    2147483647i64
-              in
-                case
-                  $m0
-                of
-                  Basics.True#0 ->
-                    Basics.False#1
-                  Basics.False#1 ->
-                    prim i64_lt
-                      2147483647i64
-                      $n1
-
+            $m1 =
+              prim i64_lt
+                2147483647i64
+                $n1
           in
             case
-              $m2
+              $m1
             of
               Basics.True#0 ->
                 2147483647i32
               Basics.False#1 ->
                 let
-                  $m1 =
+                  $m0 =
                     prim i64_lt
                       $n1
                       -2147483648i64
                 in
                   case
-                    $m1
+                    $m0
                   of
                     Basics.True#0 ->
                       -2147483648i32
@@ -101,13 +88,13 @@ digitsInt64 =
 
         digit =
           let
-            $m3 =
+            $m2 =
               prim i32_lt
                 $n2
                 0i32
           in
             case
-              $m3
+              $m2
             of
               Basics.True#0 ->
                 let
@@ -127,13 +114,13 @@ digitsInt64 =
 
       in
         let
-          $m4 =
+          $m3 =
             prim i64_eq
               quotient
               0i64
         in
           case
-            $m4
+            $m3
           of
             Basics.True#0 ->
               digit
@@ -891,26 +878,13 @@ showUInt32 =
             10u32
         $n1 =
           let
-            $m1 =
-              let
-                $m0 =
-                  prim u32_lt
-                    $n0
-                    2147483647u32
-              in
-                case
-                  $m0
-                of
-                  Basics.True#0 ->
-                    Basics.False#1
-                  Basics.False#1 ->
-                    prim u32_lt
-                      2147483647u32
-                      $n0
-
+            $m0 =
+              prim u32_lt
+                2147483647u32
+                $n0
           in
             case
-              $m1
+              $m0
             of
               Basics.True#0 ->
                 2147483647i32
@@ -920,13 +894,13 @@ showUInt32 =
 
         digit =
           let
-            $m2 =
+            $m1 =
               prim i32_lt
                 $n1
                 0i32
           in
             case
-              $m2
+              $m1
             of
               Basics.True#0 ->
                 let
@@ -946,13 +920,13 @@ showUInt32 =
 
       in
         let
-          $m3 =
+          $m2 =
             prim u32_eq
               quotient
               0u32
         in
           case
-            $m3
+            $m2
           of
             Basics.True#0 ->
               digit
@@ -984,26 +958,13 @@ showUInt64 =
             10u64
         $n2 =
           let
-            $m1 =
-              let
-                $m0 =
-                  prim u64_lt
-                    $n0
-                    2147483647u64
-              in
-                case
-                  $m0
-                of
-                  Basics.True#0 ->
-                    Basics.False#1
-                  Basics.False#1 ->
-                    prim u64_lt
-                      2147483647u64
-                      $n0
-
+            $m0 =
+              prim u64_lt
+                2147483647u64
+                $n0
           in
             case
-              $m1
+              $m0
             of
               Basics.True#0 ->
                 2147483647i32
@@ -1018,13 +979,13 @@ showUInt64 =
 
         digit =
           let
-            $m2 =
+            $m1 =
               prim i32_lt
                 $n2
                 0i32
           in
             case
-              $m2
+              $m1
             of
               Basics.True#0 ->
                 let
@@ -1044,13 +1005,13 @@ showUInt64 =
 
       in
         let
-          $m3 =
+          $m2 =
             prim u64_eq
               quotient
               0u64
         in
           case
-            $m3
+            $m2
           of
             Basics.True#0 ->
               digit
@@ -1149,9 +1110,47 @@ halfwayRows =
       .value =
         app
           Case.showUInt32
-          app
-            UInt32.round
-            0.49999999999999994f64
+          let
+            $n4 =
+              app
+                Int64.fromIntegralFloat
+                app
+                  Int64.roundFloat
+                  0.49999999999999994f64
+          in
+            let
+              $m3 =
+                prim i64_lt
+                  $n4
+                  0i64
+            in
+              case
+                $m3
+              of
+                Basics.True#0 ->
+                  0u32
+                Basics.False#1 ->
+                  let
+                    $m2 =
+                      prim i64_lt
+                        4294967295i64
+                        $n4
+                  in
+                    case
+                      $m2
+                    of
+                      Basics.True#0 ->
+                        4294967295u32
+                      Basics.False#1 ->
+                        let
+                          $n5 =
+                            prim i64_to_i32
+                              $n4
+                        in
+                          prim i32_as_u32
+                            $n5
+
+
     record
       .name =
         "UInt64.round 0.49999999999999994"
@@ -1167,7 +1166,7 @@ halfwayRows =
         "Math.round 0.5"
       .value =
         let
-          $n4 =
+          $n6 =
             app
               Math.fromIntegralFloat
               app
@@ -1175,29 +1174,29 @@ halfwayRows =
                 0.5f64
         in
           let
-            $m2 =
+            $m4 =
               prim i32_lt
-                $n4
+                $n6
                 0i32
           in
             case
-              $m2
+              $m4
             of
               Basics.True#0 ->
                 let
-                  $n5 =
+                  $n7 =
                     app
                       String.intDigits
-                      $n4
+                      $n6
                 in
                   prim str_append
                     "-"
-                    $n5
+                    $n7
               Basics.False#1 ->
                 app
                   String.intDigits
                   prim i32_neg
-                    $n4
+                    $n6
 
 
 nonFiniteRows : Array.Array { name : String.String, value : String.String }
@@ -1439,27 +1438,151 @@ nonFiniteRows =
       .value =
         app
           Case.showUInt32
-          app
-            UInt32.round
-            Case.notANumber
+          let
+            $n18 =
+              Case.notANumber
+          in
+            let
+              $n19 =
+                app
+                  Int64.fromIntegralFloat
+                  app
+                    Int64.roundFloat
+                    $n18
+            in
+              let
+                $m7 =
+                  prim i64_lt
+                    $n19
+                    0i64
+              in
+                case
+                  $m7
+                of
+                  Basics.True#0 ->
+                    0u32
+                  Basics.False#1 ->
+                    let
+                      $m6 =
+                        prim i64_lt
+                          4294967295i64
+                          $n19
+                    in
+                      case
+                        $m6
+                      of
+                        Basics.True#0 ->
+                          4294967295u32
+                        Basics.False#1 ->
+                          let
+                            $n20 =
+                              prim i64_to_i32
+                                $n19
+                          in
+                            prim i32_as_u32
+                              $n20
+
+
     record
       .name =
         "UInt32.floor Infinity"
       .value =
         app
           Case.showUInt32
-          app
-            UInt32.floor
-            Case.positiveInfinity
+          let
+            $n21 =
+              Case.positiveInfinity
+          in
+            let
+              $n22 =
+                app
+                  Int64.fromIntegralFloat
+                  prim f64_floor
+                    $n21
+            in
+              let
+                $m9 =
+                  prim i64_lt
+                    $n22
+                    0i64
+              in
+                case
+                  $m9
+                of
+                  Basics.True#0 ->
+                    0u32
+                  Basics.False#1 ->
+                    let
+                      $m8 =
+                        prim i64_lt
+                          4294967295i64
+                          $n22
+                    in
+                      case
+                        $m8
+                      of
+                        Basics.True#0 ->
+                          4294967295u32
+                        Basics.False#1 ->
+                          let
+                            $n23 =
+                              prim i64_to_i32
+                                $n22
+                          in
+                            prim i32_as_u32
+                              $n23
+
+
     record
       .name =
         "UInt32.ceiling -Infinity"
       .value =
         app
           Case.showUInt32
-          app
-            UInt32.ceiling
-            Case.negativeInfinity
+          let
+            $n24 =
+              Case.negativeInfinity
+          in
+            let
+              $n25 =
+                app
+                  Int64.fromIntegralFloat
+                  prim f64_ceil
+                    $n24
+            in
+              let
+                $m11 =
+                  prim i64_lt
+                    $n25
+                    0i64
+              in
+                case
+                  $m11
+                of
+                  Basics.True#0 ->
+                    0u32
+                  Basics.False#1 ->
+                    let
+                      $m10 =
+                        prim i64_lt
+                          4294967295i64
+                          $n25
+                    in
+                      case
+                        $m10
+                      of
+                        Basics.True#0 ->
+                          4294967295u32
+                        Basics.False#1 ->
+                          let
+                            $n26 =
+                              prim i64_to_i32
+                                $n25
+                          in
+                            prim i32_as_u32
+                              $n26
+
+
     record
       .name =
         "UInt64.round NaN"
@@ -1467,13 +1590,13 @@ nonFiniteRows =
         app
           Case.showUInt64
           let
-            $n18 =
+            $n27 =
               Case.notANumber
           in
             app
               UInt64.fromFloatBelow
               Int64.round
-              $n18
+              $n27
     record
       .name =
         "UInt64.floor Infinity"
@@ -1481,13 +1604,13 @@ nonFiniteRows =
         app
           Case.showUInt64
           let
-            $n19 =
+            $n28 =
               Case.positiveInfinity
           in
             app
               UInt64.fromFloatBelow
               Int64.floor
-              $n19
+              $n28
     record
       .name =
         "UInt64.ceiling -Infinity"
@@ -1495,13 +1618,13 @@ nonFiniteRows =
         app
           Case.showUInt64
           let
-            $n20 =
+            $n29 =
               Case.negativeInfinity
           in
             app
               UInt64.fromFloatBelow
               Int64.ceiling
-              $n20
+              $n29
 
 signRows : Array.Array { name : String.String, value : String.String }
 signRows =
@@ -1907,57 +2030,292 @@ uint32Rows =
       .value =
         app
           Case.showUInt32
-          app
-            UInt32.truncate
-            4.294967295e9f64
+          let
+            $n0 =
+              app
+                Int64.fromIntegralFloat
+                prim f64_trunc
+                  4.294967295e9f64
+          in
+            let
+              $m1 =
+                prim i64_lt
+                  $n0
+                  0i64
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  0u32
+                Basics.False#1 ->
+                  let
+                    $m0 =
+                      prim i64_lt
+                        4294967295i64
+                        $n0
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        4294967295u32
+                      Basics.False#1 ->
+                        let
+                          $n1 =
+                            prim i64_to_i32
+                              $n0
+                        in
+                          prim i32_as_u32
+                            $n1
+
+
     record
       .name =
         "UInt32.truncate 4294967296.0"
       .value =
         app
           Case.showUInt32
-          app
-            UInt32.truncate
-            4.294967296e9f64
+          let
+            $n2 =
+              app
+                Int64.fromIntegralFloat
+                prim f64_trunc
+                  4.294967296e9f64
+          in
+            let
+              $m3 =
+                prim i64_lt
+                  $n2
+                  0i64
+            in
+              case
+                $m3
+              of
+                Basics.True#0 ->
+                  0u32
+                Basics.False#1 ->
+                  let
+                    $m2 =
+                      prim i64_lt
+                        4294967295i64
+                        $n2
+                  in
+                    case
+                      $m2
+                    of
+                      Basics.True#0 ->
+                        4294967295u32
+                      Basics.False#1 ->
+                        let
+                          $n3 =
+                            prim i64_to_i32
+                              $n2
+                        in
+                          prim i32_as_u32
+                            $n3
+
+
     record
       .name =
         "UInt32.round 2147483648.5"
       .value =
         app
           Case.showUInt32
-          app
-            UInt32.round
-            2.1474836485e9f64
+          let
+            $n4 =
+              app
+                Int64.fromIntegralFloat
+                app
+                  Int64.roundFloat
+                  2.1474836485e9f64
+          in
+            let
+              $m5 =
+                prim i64_lt
+                  $n4
+                  0i64
+            in
+              case
+                $m5
+              of
+                Basics.True#0 ->
+                  0u32
+                Basics.False#1 ->
+                  let
+                    $m4 =
+                      prim i64_lt
+                        4294967295i64
+                        $n4
+                  in
+                    case
+                      $m4
+                    of
+                      Basics.True#0 ->
+                        4294967295u32
+                      Basics.False#1 ->
+                        let
+                          $n5 =
+                            prim i64_to_i32
+                              $n4
+                        in
+                          prim i32_as_u32
+                            $n5
+
+
     record
       .name =
         "UInt32.floor -0.5"
       .value =
         app
           Case.showUInt32
-          app
-            UInt32.floor
-            prim f64_neg
-              0.5f64
+          let
+            $n6 =
+              prim f64_neg
+                0.5f64
+          in
+            let
+              $n7 =
+                app
+                  Int64.fromIntegralFloat
+                  prim f64_floor
+                    $n6
+            in
+              let
+                $m7 =
+                  prim i64_lt
+                    $n7
+                    0i64
+              in
+                case
+                  $m7
+                of
+                  Basics.True#0 ->
+                    0u32
+                  Basics.False#1 ->
+                    let
+                      $m6 =
+                        prim i64_lt
+                          4294967295i64
+                          $n7
+                    in
+                      case
+                        $m6
+                      of
+                        Basics.True#0 ->
+                          4294967295u32
+                        Basics.False#1 ->
+                          let
+                            $n8 =
+                              prim i64_to_i32
+                                $n7
+                          in
+                            prim i32_as_u32
+                              $n8
+
+
     record
       .name =
         "UInt32.ceiling -0.5"
       .value =
         app
           Case.showUInt32
-          app
-            UInt32.ceiling
-            prim f64_neg
-              0.5f64
+          let
+            $n9 =
+              prim f64_neg
+                0.5f64
+          in
+            let
+              $n10 =
+                app
+                  Int64.fromIntegralFloat
+                  prim f64_ceil
+                    $n9
+            in
+              let
+                $m9 =
+                  prim i64_lt
+                    $n10
+                    0i64
+              in
+                case
+                  $m9
+                of
+                  Basics.True#0 ->
+                    0u32
+                  Basics.False#1 ->
+                    let
+                      $m8 =
+                        prim i64_lt
+                          4294967295i64
+                          $n10
+                    in
+                      case
+                        $m8
+                      of
+                        Basics.True#0 ->
+                          4294967295u32
+                        Basics.False#1 ->
+                          let
+                            $n11 =
+                              prim i64_to_i32
+                                $n10
+                          in
+                            prim i32_as_u32
+                              $n11
+
+
     record
       .name =
         "UInt32.truncate -1.0e30"
       .value =
         app
           Case.showUInt32
-          app
-            UInt32.truncate
-            prim f64_neg
-              1.0e30f64
+          let
+            $n12 =
+              prim f64_neg
+                1.0e30f64
+          in
+            let
+              $n13 =
+                app
+                  Int64.fromIntegralFloat
+                  prim f64_trunc
+                    $n12
+            in
+              let
+                $m11 =
+                  prim i64_lt
+                    $n13
+                    0i64
+              in
+                case
+                  $m11
+                of
+                  Basics.True#0 ->
+                    0u32
+                  Basics.False#1 ->
+                    let
+                      $m10 =
+                        prim i64_lt
+                          4294967295i64
+                          $n13
+                    in
+                      case
+                        $m10
+                      of
+                        Basics.True#0 ->
+                          4294967295u32
+                        Basics.False#1 ->
+                          let
+                            $n14 =
+                              prim i64_to_i32
+                                $n13
+                          in
+                            prim i32_as_u32
+                              $n14
+
+
 
 uint64Rows : Array.Array { name : String.String, value : String.String }
 uint64Rows =

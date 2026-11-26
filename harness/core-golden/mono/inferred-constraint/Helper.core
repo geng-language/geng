@@ -110,53 +110,53 @@ atLeastOne$s4c9f1efb =
                   \item ->
                     let
                       $m3 =
-                        prim f64_isnan
-                          item
+                        let
+                          $m2 =
+                            prim f64_isnan
+                              item
+                        in
+                          case
+                            $m2
+                          of
+                            Basics.True#0 ->
+                              let
+                                $m0 =
+                                  prim f64_isnan
+                                    limit
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    Basics.False#1
+                                  Basics.False#1 ->
+                                    Basics.False#1
+
+                            Basics.False#1 ->
+                              let
+                                $m1 =
+                                  prim f64_isnan
+                                    limit
+                              in
+                                case
+                                  $m1
+                                of
+                                  Basics.True#0 ->
+                                    Basics.True#0
+                                  Basics.False#1 ->
+                                    prim f64_lt
+                                      item
+                                      limit
+
+
                     in
                       case
                         $m3
                       of
                         Basics.True#0 ->
-                          let
-                            $m0 =
-                              prim f64_isnan
-                                limit
-                          in
-                            case
-                              $m0
-                            of
-                              Basics.True#0 ->
-                                Basics.True#0
-                              Basics.False#1 ->
-                                Basics.True#0
-
+                          Basics.False#1
                         Basics.False#1 ->
-                          let
-                            $m2 =
-                              prim f64_isnan
-                                limit
-                          in
-                            case
-                              $m2
-                            of
-                              Basics.True#0 ->
-                                Basics.False#1
-                              Basics.False#1 ->
-                                let
-                                  $m1 =
-                                    prim f64_lt
-                                      item
-                                      limit
-                                in
-                                  case
-                                    $m1
-                                  of
-                                    Basics.True#0 ->
-                                      Basics.False#1
-                                    Basics.False#1 ->
-                                      Basics.True#0
-
-
+                          Basics.True#0
 
                   items
                   0i32
@@ -223,68 +223,53 @@ countDown$s26e8b11b : (Basics.Float -> Array.Array Basics.Float)
 countDown$s26e8b11b =
   \n ->
     let
-      $m4 =
+      $m3 =
         let
-          $m3 =
+          $m2 =
             prim f64_isnan
-              n
+              0.0f64
         in
           case
-            $m3
+            $m2
           of
             Basics.True#0 ->
-              prim f64_isnan
-                0.0f64
-            Basics.False#1 ->
               let
-                $m2 =
+                $m0 =
                   prim f64_isnan
-                    0.0f64
+                    n
               in
                 case
-                  $m2
+                  $m0
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
+                    Basics.False#1
+
+            Basics.False#1 ->
+              let
+                $m1 =
+                  prim f64_isnan
+                    n
+              in
+                case
+                  $m1
                 of
                   Basics.True#0 ->
                     Basics.True#0
                   Basics.False#1 ->
-                    let
-                      $m1 =
-                        prim f64_lt
-                          n
-                          0.0f64
-                    in
-                      case
-                        $m1
-                      of
-                        Basics.True#0 ->
-                          Basics.True#0
-                        Basics.False#1 ->
-                          let
-                            $m0 =
-                              prim f64_lt
-                                0.0f64
-                                n
-                          in
-                            case
-                              $m0
-                            of
-                              Basics.True#0 ->
-                                Basics.False#1
-                              Basics.False#1 ->
-                                Basics.True#0
-
-
+                    prim f64_lt
+                      0.0f64
+                      n
 
 
     in
       case
-        $m4
+        $m3
       of
         Basics.True#0 ->
-          array
-        Basics.False#1 ->
           let
-            $n0 =
+            $n2 =
               app
                 Helper.countDown$s26e8b11b
                 prim f64_sub
@@ -292,59 +277,48 @@ countDown$s26e8b11b =
                   1.0f64
           in
             let
-              $n1 =
+              $n3 =
                 array
                   n
             in
               prim arr_append_uu
-                $n0
-                $n1
+                $n2
+                $n3
+        Basics.False#1 ->
+          array
 
 
 countDown$se8d75cb3 : (Basics.Int -> Array.Array Basics.Int)
 countDown$se8d75cb3 =
   \n ->
     let
-      $m1 =
+      $m0 =
         prim i32_lt
-          n
           0i32
+          n
     in
       case
-        $m1
+        $m0
       of
         Basics.True#0 ->
-          array
-        Basics.False#1 ->
           let
-            $m0 =
-              prim i32_lt
-                0i32
-                n
+            $n2 =
+              app
+                Helper.countDown$se8d75cb3
+                prim i32_sub
+                  n
+                  1i32
           in
-            case
-              $m0
-            of
-              Basics.True#0 ->
-                let
-                  $n2 =
-                    app
-                      Helper.countDown$se8d75cb3
-                      prim i32_sub
-                        n
-                        1i32
-                in
-                  let
-                    $n3 =
-                      array
-                        n
-                  in
-                    prim arr_append_uu
-                      $n2
-                      $n3
-              Basics.False#1 ->
+            let
+              $n3 =
                 array
-
+                  n
+            in
+              prim arr_append_uu
+                $n2
+                $n3
+        Basics.False#1 ->
+          array
 
 
 zero : Basics.Int

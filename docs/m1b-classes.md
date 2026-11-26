@@ -6694,3 +6694,30 @@ Core compares at run time. The spelling stays for the report.
 
 `cabal test`: 557 examples, 0 failures. Reject cases on geng-hs: all pass,
 with the five re-recorded above.
+
+## G58 · `>`, `<=` and `>=` are `<` flipped (review §6, 2026-11-26)
+
+review-2026-11-21 §6: `gt`, `le` and `ge` were written through `compare`, so at
+`Int` each was a call doing two tests, `a < b` and then `b < a`, since
+`compare`'s `GT` is its second branch (§G51). Every `Ord` instance's `compare`
+is antisymmetric: `compare a b` is `GT` exactly when `compare b a` is `LT`.
+That holds at `Float` and `Float32` too, whose NaNs are one class after every
+other value (A2), and for every derived instance, which compares field by
+field. So in `core`'s `Basics`, `gt a b` is `lt b a`, `le a b` is `not (lt b
+a)` and `ge a b` is `not (lt a b)`, the same answers.
+
+Measured on node, a loop of 2×10⁹ comparisons, half `>` and half `<=`,
+three runs each: 1.33 s before, 1.08 to 1.12 s after. `i > limit` is now
+`limit < i` written in place with no call, and `<=` is a call to `!(b < a)`.
+
+The review's other half, `n // 3` and `modBy 7 n` by a literal still
+calling the guarded instance method, was measured and left. 3×10⁸ rounds of
+`//` and two `modBy`s took 0.90 to 0.91 s. The same `out.js` with the three
+calls inlined by hand took 0.90 to 0.93 s: V8 inlines the small methods
+itself.
+
+The Core of 141 of `core-golden`'s 253 items changed, about 5,400 lines
+shorter in all. `dialyzer`'s dead clauses in `accept/prim-coverage` went
+from 14 to 13 (`harness/beam.py`'s `DEAD_CLAUSES`): the one it found under
+the second of a comparison's two tests in `String.isDecimal` is gone. The fork's `core-proved` names the new `core`, which
+`refine.py` proved.

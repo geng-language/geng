@@ -6,8 +6,7 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Bytes
-  3 Bytes.Encode
+  2 Bytes.Encode
 
 -- typed
   input
@@ -344,19 +343,9 @@ results =
       .name =
         "the sample"
       .value =
-        let
-          $n8 =
-            Case.sample
-        in
-          app
-            Inspect.ctor
-            "Bytes"
-            array
-              app
-                Inspect.$i$Inspect$Array$inspect$s481937b7
-                app
-                  Bytes.toArray
-                  $n8
+        app
+          Bytes.$i$Inspect$Bytes$inspect
+          Case.sample
     record
       .name =
         "read and written back, BE"
@@ -381,87 +370,81 @@ results =
       .name =
         "every bound, encoded"
       .value =
-        let
-          $n9 =
-            array
-              Bytes.Encode.I8#0
-                prim i8_to_i32
-                  -128i32
-              Bytes.Encode.I8#0
-                prim i8_to_i32
-                  127i32
-              Bytes.Encode.U8#3
-                prim u8_to_i32
-                  255i32
-              Bytes.Encode.I16#1
-                record
-                  .endian =
-                    Bytes.BE#1
-                  .number =
-                    prim i16_to_i32
-                      -32768i32
-              Bytes.Encode.U16#4
-                record
-                  .endian =
-                    Bytes.LE#0
-                  .number =
-                    prim u16_to_i32
-                      65535i32
-          $n12 =
-            Bytes.Encode.Seq#8
-              let
-                $n10 =
-                  app
-                    Bytes.Encode.foldlHelp$q73
-                    0i32
-                    $n9
-                    0i32
-                    prim arr_length
-                      $n9
-              in
-                let
-                  $n11 =
-                    $n9
-                in
+        app
+          Bytes.$i$Inspect$Bytes$inspect
+          let
+            $n8 =
+              array
+                Bytes.Encode.I8#0
+                  prim i8_to_i32
+                    -128i32
+                Bytes.Encode.I8#0
+                  prim i8_to_i32
+                    127i32
+                Bytes.Encode.U8#3
+                  prim u8_to_i32
+                    255i32
+                Bytes.Encode.I16#1
                   record
-                    .items =
-                      $n11
-                    .width =
-                      $n10
-          $n16 =
-            app
-              Bytes.Encode.write
-              $n12
-              let
-                $n15 =
-                  case
-                    $n12
-                  of
-                    (Bytes.Encode.Seq#8 _) ->
-                      case
-                        $n12
-                      of
-                        (Bytes.Encode.Seq#8 { width = $n13 }) ->
-                          $n13
-
-
-              in
-                prim bt_new
-                  $n15
-              0i32
-          $n17 =
-            prim bt_to_bytes
-              $n16
-        in
-          app
-            Inspect.ctor
-            "Bytes"
-            array
-              app
-                Inspect.$i$Inspect$Array$inspect$s481937b7
+                    .endian =
+                      Bytes.BE#1
+                    .number =
+                      prim i16_to_i32
+                        -32768i32
+                Bytes.Encode.U16#4
+                  record
+                    .endian =
+                      Bytes.LE#0
+                    .number =
+                      prim u16_to_i32
+                        65535i32
+            $n11 =
+              Bytes.Encode.Seq#8
+                let
+                  $n9 =
+                    app
+                      Bytes.Encode.foldlHelp$q73
+                      0i32
+                      $n8
+                      0i32
+                      prim arr_length
+                        $n8
+                in
+                  let
+                    $n10 =
+                      $n8
+                  in
+                    record
+                      .items =
+                        $n10
+                      .width =
+                        $n9
+          in
+            let
+              $n15 =
                 app
-                  Bytes.toArray
-                  $n17
+                  Bytes.Encode.write
+                  $n11
+                  let
+                    $n14 =
+                      case
+                        $n11
+                      of
+                        (Bytes.Encode.Seq#8 _) ->
+                          case
+                            $n11
+                          of
+                            (Bytes.Encode.Seq#8 { width = $n12 }) ->
+                              $n12
+
+
+                  in
+                    prim bt_new
+                      $n14
+                  0i32
+            in
+              prim bt_to_bytes
+                $n15
     record
       .name =
         "a length byte, then that many"

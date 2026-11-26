@@ -50,13 +50,13 @@ pushFrom =
       $t0 =
         \i, n, seed, b ->
           let
-            $m4 =
+            $m3 =
               prim i32_lt
                 i
                 n
           in
             case
-              $m4
+              $m3
             of
               Basics.True#0 ->
                 jump $t0
@@ -98,38 +98,25 @@ pushFrom =
 
                     $n10 =
                       let
-                        $m3 =
+                        $m2 =
                           prim i32_lt
                             $n9
                             0i32
                       in
                         case
-                          $m3
+                          $m2
                         of
                           Basics.True#0 ->
                             0i32
                           Basics.False#1 ->
                             let
-                              $m2 =
-                                let
-                                  $m1 =
-                                    prim i32_lt
-                                      $n9
-                                      255i32
-                                in
-                                  case
-                                    $m1
-                                  of
-                                    Basics.True#0 ->
-                                      Basics.False#1
-                                    Basics.False#1 ->
-                                      prim i32_lt
-                                        255i32
-                                        $n9
-
+                              $m1 =
+                                prim i32_lt
+                                  255i32
+                                  $n9
                             in
                               case
-                                $m2
+                                $m1
                               of
                                 Basics.True#0 ->
                                   255i32
@@ -165,38 +152,25 @@ bytesFrom =
           let
             $n0 =
               let
-                $m2 =
+                $m1 =
                   prim i32_lt
                     n
                     0i32
               in
                 case
-                  $m2
+                  $m1
                 of
                   Basics.True#0 ->
                     0i32
                   Basics.False#1 ->
                     let
-                      $m1 =
-                        let
-                          $m0 =
-                            prim i32_lt
-                              n
-                              65536i32
-                        in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              Basics.False#1
-                            Basics.False#1 ->
-                              prim i32_lt
-                                65536i32
-                                n
-
+                      $m0 =
+                        prim i32_lt
+                          65536i32
+                          n
                     in
                       case
-                        $m1
+                        $m0
                       of
                         Basics.True#0 ->
                           65536i32
@@ -215,20 +189,64 @@ page : (Basics.Int, Basics.Int -> { cols : Basics.Int, heads : Bytes.Owned.Owned
 page =
   \n, seed ->
     let
-      $ftext =
+      $n1 =
         app
-          Case.bytesFrom
+          Case.pushFrom
+          0i32
           n
           seed
+          let
+            $n0 =
+              let
+                $m1 =
+                  prim i32_lt
+                    n
+                    0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    0i32
+                  Basics.False#1 ->
+                    let
+                      $m0 =
+                        prim i32_lt
+                          65536i32
+                          n
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          65536i32
+                        Basics.False#1 ->
+                          n
+
+
+          in
+            prim tr_new
+              $n0
+      $ftext =
+        prim bo_from_builder
+          $n1
     in
       let
-        $fheads =
+        $n2 =
+          prim i32_add
+            seed
+            1i32
+        $n4 =
           app
-            Case.bytesFrom
+            Case.pushFrom
+            0i32
             16i32
-            prim i32_add
-              seed
-              1i32
+            $n2
+            prim tr_new
+              16i32
+        $fheads =
+          prim bo_from_builder
+            $n4
       in
         let
           $fcols =
@@ -266,36 +284,17 @@ pagesInto =
                   n
                   seed
                   let
-                    $n5 =
-                      prim i32_add
-                        seed
-                        i
-                    $n6 =
+                    $n1 =
                       app
-                        Case.bytesFrom
+                        Case.page
                         n
-                        $n5
-                    $n7 =
-                      app
-                        Case.bytesFrom
-                        16i32
                         prim i32_add
-                          $n5
-                          1i32
-                    $n8 =
-                      n
-                    $n9 =
-                      record
-                        .cols =
-                          $n8
-                        .heads =
-                          $n7
-                        .text =
-                          $n6
+                          seed
+                          i
                   in
                     prim tr_push
                       b
-                      $n9
+                      $n1
               Basics.False#1 ->
                 b
 
@@ -321,38 +320,25 @@ backOf =
           let
             $n0 =
               let
-                $m2 =
+                $m1 =
                   prim i32_lt
                     k
                     0i32
               in
                 case
-                  $m2
+                  $m1
                 of
                   Basics.True#0 ->
                     0i32
                   Basics.False#1 ->
                     let
-                      $m1 =
-                        let
-                          $m0 =
-                            prim i32_lt
-                              k
-                              65536i32
-                        in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              Basics.False#1
-                            Basics.False#1 ->
-                              prim i32_lt
-                                65536i32
-                                k
-
+                      $m0 =
+                        prim i32_lt
+                          65536i32
+                          k
                     in
                       case
-                        $m1
+                        $m0
                       of
                         Basics.True#0 ->
                           65536i32
@@ -436,38 +422,25 @@ backsOf =
       let
         $n0 =
           let
-            $m2 =
+            $m1 =
               prim i32_lt
                 k
                 0i32
           in
             case
-              $m2
+              $m1
             of
               Basics.True#0 ->
                 0i32
               Basics.False#1 ->
                 let
-                  $m1 =
-                    let
-                      $m0 =
-                        prim i32_lt
-                          k
-                          65536i32
-                    in
-                      case
-                        $m0
-                      of
-                        Basics.True#0 ->
-                          Basics.False#1
-                        Basics.False#1 ->
-                          prim i32_lt
-                            65536i32
-                            k
-
+                  $m0 =
+                    prim i32_lt
+                      65536i32
+                      k
                 in
                   case
-                    $m1
+                    $m0
                   of
                     Basics.True#0 ->
                       65536i32

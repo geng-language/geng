@@ -21,39 +21,69 @@ count : (String.String, Basics.Bool -> { name : String.String, value : String.St
 count =
   \prefix, accepting ->
     let
-      $n0 =
+      $n3 =
         Suite.cases
-      $n1 =
+      $n4 =
         prim arr_length
-          $n0
-      $n2 =
+          $n3
+      $n5 =
         app
           Array.keepIfHelp
           \c ->
-            app
-              String.startsWith
-              prefix
-              access .name
-                c
-          $n0
+            let
+              $n0 =
+                prim str_end
+                  prefix
+            in
+              let
+                $n1 =
+                  prim str_end
+                    access .name
+                      c
+              in
+                let
+                  $m0 =
+                    prim i32_lt
+                      $n1
+                      $n0
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      Basics.False#1
+                    Basics.False#1 ->
+                      let
+                        $n2 =
+                          prim str_slice
+                            access .name
+                              c
+                            0i32
+                            $n0
+                      in
+                        prim str_eq
+                          $n2
+                          prefix
+
+          $n3
           0i32
-          $n1
+          $n4
           prim tr_new
-            $n1
+            $n4
       files =
         prim tr_to_array
-          $n2
+          $n5
     in
       let
-        $n3 =
+        $n6 =
           prim arr_length
             files
-        $n4 =
+        $n7 =
           app
             Array.keepIfHelp
             \c ->
               let
-                $m0 =
+                $m1 =
                   app
                     Json.Decode.decodeString
                     Json.Decode.value
@@ -61,7 +91,7 @@ count =
                       c
               in
                 case
-                  $m0
+                  $m1
                 of
                   (Result.Ok#0 _) ->
                     Basics.True#0
@@ -70,15 +100,15 @@ count =
 
             files
             0i32
-            $n3
+            $n6
             prim tr_new
-              $n3
-        $n5 =
+              $n6
+        $n8 =
           prim tr_to_array
-            $n4
+            $n7
         accepted =
           prim arr_length
-            $n5
+            $n8
       in
         let
           n =
@@ -96,37 +126,11 @@ count =
               of
                 Basics.True#0 ->
                   let
-                    $n9 =
-                      let
-                        $m1 =
-                          prim i32_lt
-                            accepted
-                            0i32
-                      in
-                        case
-                          $m1
-                        of
-                          Basics.True#0 ->
-                            let
-                              $n6 =
-                                app
-                                  String.intDigits
-                                  accepted
-                            in
-                              prim str_append
-                                "-"
-                                $n6
-                          Basics.False#1 ->
-                            app
-                              String.intDigits
-                              prim i32_neg
-                                accepted
-
-                    $n8 =
+                    $n12 =
                       let
                         $m2 =
                           prim i32_lt
-                            n
+                            accepted
                             0i32
                       in
                         case
@@ -134,43 +138,25 @@ count =
                         of
                           Basics.True#0 ->
                             let
-                              $n7 =
+                              $n9 =
                                 app
                                   String.intDigits
-                                  n
+                                  accepted
                             in
                               prim str_append
                                 "-"
-                                $n7
+                                $n9
                           Basics.False#1 ->
                             app
                               String.intDigits
                               prim i32_neg
-                                n
+                                accepted
 
-                    $n10 =
-                      prim str_append
-                        " of "
-                        $n8
                     $n11 =
-                      prim str_append
-                        $n9
-                        $n10
-                  in
-                    prim str_append
-                      "accepts "
-                      $n11
-                Basics.False#1 ->
-                  let
-                    $n12 =
-                      prim i32_sub
-                        n
-                        accepted
-                    $n16 =
                       let
                         $m3 =
                           prim i32_lt
-                            $n12
+                            n
                             0i32
                       in
                         case
@@ -178,25 +164,43 @@ count =
                         of
                           Basics.True#0 ->
                             let
-                              $n13 =
+                              $n10 =
                                 app
                                   String.intDigits
-                                  $n12
+                                  n
                             in
                               prim str_append
                                 "-"
-                                $n13
+                                $n10
                           Basics.False#1 ->
                             app
                               String.intDigits
                               prim i32_neg
-                                $n12
+                                n
 
+                    $n13 =
+                      prim str_append
+                        " of "
+                        $n11
+                    $n14 =
+                      prim str_append
+                        $n12
+                        $n13
+                  in
+                    prim str_append
+                      "accepts "
+                      $n14
+                Basics.False#1 ->
+                  let
                     $n15 =
+                      prim i32_sub
+                        n
+                        accepted
+                    $n19 =
                       let
                         $m4 =
                           prim i32_lt
-                            n
+                            $n15
                             0i32
                       in
                         case
@@ -204,32 +208,58 @@ count =
                         of
                           Basics.True#0 ->
                             let
-                              $n14 =
+                              $n16 =
+                                app
+                                  String.intDigits
+                                  $n15
+                            in
+                              prim str_append
+                                "-"
+                                $n16
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n15
+
+                    $n18 =
+                      let
+                        $m5 =
+                          prim i32_lt
+                            n
+                            0i32
+                      in
+                        case
+                          $m5
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n17 =
                                 app
                                   String.intDigits
                                   n
                             in
                               prim str_append
                                 "-"
-                                $n14
+                                $n17
                           Basics.False#1 ->
                             app
                               String.intDigits
                               prim i32_neg
                                 n
 
-                    $n17 =
+                    $n20 =
                       prim str_append
                         " of "
-                        $n15
-                    $n18 =
+                        $n18
+                    $n21 =
                       prim str_append
-                        $n16
-                        $n17
+                        $n19
+                        $n20
                   in
                     prim str_append
                       "refuses "
-                      $n18
+                      $n21
 
 
 hex : (Basics.Int -> String.String)

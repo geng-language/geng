@@ -652,7 +652,7 @@ untilBoth : (Basics.Bool, Basics.Bool, Basics.Int, Source.Source Case.Event -> T
 untilBoth =
   \sawTop, sawDeep, remaining, events ->
     let
-      $m7 =
+      $m6 =
         case
           sawTop
         of
@@ -663,7 +663,7 @@ untilBoth =
 
     in
       case
-        $m7
+        $m6
       of
         Basics.True#0 ->
           app
@@ -671,307 +671,202 @@ untilBoth =
             "top.txt from one, deep.txt from the other"
         Basics.False#1 ->
           let
-            $m6 =
-              prim i32_lt
-                remaining
-                0i32
-          in
-            case
-              $m6
-            of
-              Basics.True#0 ->
-                app
-                  Task.succeed
-                  "gave up"
-              Basics.False#1 ->
-                let
-                  $m5 =
-                    prim i32_lt
-                      0i32
-                      remaining
-                in
-                  case
-                    $m5
-                  of
-                    Basics.True#0 ->
-                      app
-                        Task.andThen
-                        \$n12 ->
-                          case
-                            $n12
-                          of
-                            (Maybe.Just#0 $m4) ->
-                              case
-                                $m4
-                              of
-                                (Case.Top#0 _) ->
-                                  case
-                                    $n12
-                                  of
-                                    (Maybe.Just#0 (Case.Top#0 $n13)) ->
-                                      app
-                                        Case.untilBoth
-                                        case
-                                          sawTop
-                                        of
-                                          Basics.True#0 ->
-                                            Basics.True#0
-                                          Basics.False#1 ->
-                                            let
-                                              $n19 =
-                                                let
-                                                  $m1 =
-                                                    case
-                                                      $n13
-                                                    of
-                                                      (FileSystem.Changed#0 _) ->
-                                                        case
-                                                          $n13
-                                                        of
-                                                          (FileSystem.Changed#0 $n14) ->
-                                                            $n14
-
-                                                      (FileSystem.Moved#1 _) ->
-                                                        case
-                                                          $n13
-                                                        of
-                                                          (FileSystem.Moved#1 $n15) ->
-                                                            $n15
-
-
-                                                in
-                                                  case
-                                                    $m1
-                                                  of
-                                                    (Maybe.Just#0 _) ->
-                                                      case
-                                                        $m1
-                                                      of
-                                                        (Maybe.Just#0 $n16) ->
-                                                          let
-                                                            $n18 =
-                                                              let
-                                                                $m0 =
-                                                                  prim str_eq
-                                                                    access .extension
-                                                                      $n16
-                                                                    ""
-                                                              in
-                                                                case
-                                                                  $m0
-                                                                of
-                                                                  Basics.True#0 ->
-                                                                    access .filename
-                                                                      $n16
-                                                                  Basics.False#1 ->
-                                                                    let
-                                                                      $n17 =
-                                                                        prim str_append
-                                                                          "."
-                                                                          access .extension
-                                                                            $n16
-                                                                    in
-                                                                      prim str_append
-                                                                        access .filename
-                                                                          $n16
-                                                                        $n17
-
-                                                          in
-                                                            $n18
-
-                                                    Maybe.Nothing#1 ->
-                                                      ""
-
-                                            in
-                                              prim str_eq
-                                                $n19
-                                                "top.txt"
-
-                                        sawDeep
-                                        prim i32_sub
-                                          remaining
-                                          1i32
-                                        events
-
-                                (Case.Deep#1 _) ->
-                                  case
-                                    $n12
-                                  of
-                                    (Maybe.Just#0 (Case.Deep#1 $n20)) ->
-                                      app
-                                        Case.untilBoth
-                                        sawTop
-                                        case
-                                          sawDeep
-                                        of
-                                          Basics.True#0 ->
-                                            Basics.True#0
-                                          Basics.False#1 ->
-                                            let
-                                              $n26 =
-                                                let
-                                                  $m3 =
-                                                    case
-                                                      $n20
-                                                    of
-                                                      (FileSystem.Changed#0 _) ->
-                                                        case
-                                                          $n20
-                                                        of
-                                                          (FileSystem.Changed#0 $n21) ->
-                                                            $n21
-
-                                                      (FileSystem.Moved#1 _) ->
-                                                        case
-                                                          $n20
-                                                        of
-                                                          (FileSystem.Moved#1 $n22) ->
-                                                            $n22
-
-
-                                                in
-                                                  case
-                                                    $m3
-                                                  of
-                                                    (Maybe.Just#0 _) ->
-                                                      case
-                                                        $m3
-                                                      of
-                                                        (Maybe.Just#0 $n23) ->
-                                                          let
-                                                            $n25 =
-                                                              let
-                                                                $m2 =
-                                                                  prim str_eq
-                                                                    access .extension
-                                                                      $n23
-                                                                    ""
-                                                              in
-                                                                case
-                                                                  $m2
-                                                                of
-                                                                  Basics.True#0 ->
-                                                                    access .filename
-                                                                      $n23
-                                                                  Basics.False#1 ->
-                                                                    let
-                                                                      $n24 =
-                                                                        prim str_append
-                                                                          "."
-                                                                          access .extension
-                                                                            $n23
-                                                                    in
-                                                                      prim str_append
-                                                                        access .filename
-                                                                          $n23
-                                                                        $n24
-
-                                                          in
-                                                            $n25
-
-                                                    Maybe.Nothing#1 ->
-                                                      ""
-
-                                            in
-                                              prim str_eq
-                                                $n26
-                                                "deep.txt"
-
-                                        prim i32_sub
-                                          remaining
-                                          1i32
-                                        events
-
-
-                            Maybe.Nothing#1 ->
-                              app
-                                Task.succeed
-                                "closed"
-
-                        app
-                          Task.map
-                          Array.first
-                          app
-                            Source.nextPrim
-                            events
-                    Basics.False#1 ->
-                      app
-                        Task.succeed
-                        "gave up"
-
-
-
-
-untilNamed : (String.String, (a -> String.String), Basics.Int, Source.Source a -> Task.Internal.Task x String.String)
-untilNamed =
-  \wanted, nameOf, remaining, events ->
-    let
-      $m2 =
-        prim i32_lt
-          remaining
-          0i32
-    in
-      case
-        $m2
-      of
-        Basics.True#0 ->
-          app
-            Task.succeed
-            prim str_append
-              "no event named "
-              wanted
-        Basics.False#1 ->
-          let
-            $m1 =
+            $m5 =
               prim i32_lt
                 0i32
                 remaining
           in
             case
-              $m1
+              $m5
             of
               Basics.True#0 ->
                 app
                   Task.andThen
-                  \$n1 ->
+                  \$n12 ->
                     case
-                      $n1
+                      $n12
                     of
-                      (Maybe.Just#0 _) ->
+                      (Maybe.Just#0 $m4) ->
                         case
-                          $n1
+                          $m4
                         of
-                          (Maybe.Just#0 $n2) ->
-                            let
-                              $n3 =
+                          (Case.Top#0 _) ->
+                            case
+                              $n12
+                            of
+                              (Maybe.Just#0 (Case.Top#0 $n13)) ->
                                 app
-                                  nameOf
-                                  $n2
-                            in
-                              let
-                                $m0 =
-                                  prim str_eq
-                                    $n3
-                                    wanted
-                              in
-                                case
-                                  $m0
-                                of
-                                  Basics.True#0 ->
-                                    app
-                                      Task.succeed
-                                      prim str_append
-                                        "an event named "
-                                        wanted
-                                  Basics.False#1 ->
-                                    app
-                                      Case.untilNamed
-                                      wanted
-                                      nameOf
-                                      prim i32_sub
-                                        remaining
-                                        1i32
-                                      events
+                                  Case.untilBoth
+                                  case
+                                    sawTop
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.True#0
+                                    Basics.False#1 ->
+                                      let
+                                        $n19 =
+                                          let
+                                            $m1 =
+                                              case
+                                                $n13
+                                              of
+                                                (FileSystem.Changed#0 _) ->
+                                                  case
+                                                    $n13
+                                                  of
+                                                    (FileSystem.Changed#0 $n14) ->
+                                                      $n14
+
+                                                (FileSystem.Moved#1 _) ->
+                                                  case
+                                                    $n13
+                                                  of
+                                                    (FileSystem.Moved#1 $n15) ->
+                                                      $n15
+
+
+                                          in
+                                            case
+                                              $m1
+                                            of
+                                              (Maybe.Just#0 _) ->
+                                                case
+                                                  $m1
+                                                of
+                                                  (Maybe.Just#0 $n16) ->
+                                                    let
+                                                      $n18 =
+                                                        let
+                                                          $m0 =
+                                                            prim str_eq
+                                                              access .extension
+                                                                $n16
+                                                              ""
+                                                        in
+                                                          case
+                                                            $m0
+                                                          of
+                                                            Basics.True#0 ->
+                                                              access .filename
+                                                                $n16
+                                                            Basics.False#1 ->
+                                                              let
+                                                                $n17 =
+                                                                  prim str_append
+                                                                    "."
+                                                                    access .extension
+                                                                      $n16
+                                                              in
+                                                                prim str_append
+                                                                  access .filename
+                                                                    $n16
+                                                                  $n17
+
+                                                    in
+                                                      $n18
+
+                                              Maybe.Nothing#1 ->
+                                                ""
+
+                                      in
+                                        prim str_eq
+                                          $n19
+                                          "top.txt"
+
+                                  sawDeep
+                                  prim i32_sub
+                                    remaining
+                                    1i32
+                                  events
+
+                          (Case.Deep#1 _) ->
+                            case
+                              $n12
+                            of
+                              (Maybe.Just#0 (Case.Deep#1 $n20)) ->
+                                app
+                                  Case.untilBoth
+                                  sawTop
+                                  case
+                                    sawDeep
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.True#0
+                                    Basics.False#1 ->
+                                      let
+                                        $n26 =
+                                          let
+                                            $m3 =
+                                              case
+                                                $n20
+                                              of
+                                                (FileSystem.Changed#0 _) ->
+                                                  case
+                                                    $n20
+                                                  of
+                                                    (FileSystem.Changed#0 $n21) ->
+                                                      $n21
+
+                                                (FileSystem.Moved#1 _) ->
+                                                  case
+                                                    $n20
+                                                  of
+                                                    (FileSystem.Moved#1 $n22) ->
+                                                      $n22
+
+
+                                          in
+                                            case
+                                              $m3
+                                            of
+                                              (Maybe.Just#0 _) ->
+                                                case
+                                                  $m3
+                                                of
+                                                  (Maybe.Just#0 $n23) ->
+                                                    let
+                                                      $n25 =
+                                                        let
+                                                          $m2 =
+                                                            prim str_eq
+                                                              access .extension
+                                                                $n23
+                                                              ""
+                                                        in
+                                                          case
+                                                            $m2
+                                                          of
+                                                            Basics.True#0 ->
+                                                              access .filename
+                                                                $n23
+                                                            Basics.False#1 ->
+                                                              let
+                                                                $n24 =
+                                                                  prim str_append
+                                                                    "."
+                                                                    access .extension
+                                                                      $n23
+                                                              in
+                                                                prim str_append
+                                                                  access .filename
+                                                                    $n23
+                                                                  $n24
+
+                                                    in
+                                                      $n25
+
+                                              Maybe.Nothing#1 ->
+                                                ""
+
+                                      in
+                                        prim str_eq
+                                          $n26
+                                          "deep.txt"
+
+                                  prim i32_sub
+                                    remaining
+                                    1i32
+                                  events
 
 
                       Maybe.Nothing#1 ->
@@ -988,10 +883,83 @@ untilNamed =
               Basics.False#1 ->
                 app
                   Task.succeed
-                  prim str_append
-                    "no event named "
-                    wanted
+                  "gave up"
 
+
+
+untilNamed : (String.String, (a -> String.String), Basics.Int, Source.Source a -> Task.Internal.Task x String.String)
+untilNamed =
+  \wanted, nameOf, remaining, events ->
+    let
+      $m1 =
+        prim i32_lt
+          0i32
+          remaining
+    in
+      case
+        $m1
+      of
+        Basics.True#0 ->
+          app
+            Task.andThen
+            \$n1 ->
+              case
+                $n1
+              of
+                (Maybe.Just#0 _) ->
+                  case
+                    $n1
+                  of
+                    (Maybe.Just#0 $n2) ->
+                      let
+                        $n3 =
+                          app
+                            nameOf
+                            $n2
+                      in
+                        let
+                          $m0 =
+                            prim str_eq
+                              $n3
+                              wanted
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              app
+                                Task.succeed
+                                prim str_append
+                                  "an event named "
+                                  wanted
+                            Basics.False#1 ->
+                              app
+                                Case.untilNamed
+                                wanted
+                                nameOf
+                                prim i32_sub
+                                  remaining
+                                  1i32
+                                events
+
+
+                Maybe.Nothing#1 ->
+                  app
+                    Task.succeed
+                    "closed"
+
+            app
+              Task.map
+              Array.first
+              app
+                Source.nextPrim
+                events
+        Basics.False#1 ->
+          app
+            Task.succeed
+            prim str_append
+              "no event named "
+              wanted
 
 
 withSource : ((Source.Source a -> Task.Internal.Task x String.String) -> Task.Internal.Task x String.String)

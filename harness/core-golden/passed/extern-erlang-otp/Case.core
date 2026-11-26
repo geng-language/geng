@@ -46,26 +46,13 @@ larger : (Basics.Int, Basics.Int -> Basics.Int)
 larger =
   \a, b ->
     let
-      $m1 =
-        let
-          $m0 =
-            prim i32_lt
-              a
-              b
-        in
-          case
-            $m0
-          of
-            Basics.True#0 ->
-              Basics.False#1
-            Basics.False#1 ->
-              prim i32_lt
-                b
-                a
-
+      $m0 =
+        prim i32_lt
+          b
+          a
     in
       case
-        $m1
+        $m0
       of
         Basics.True#0 ->
           a
@@ -77,35 +64,20 @@ magnitude : (Basics.Int -> Basics.Int)
 magnitude =
   \n ->
     let
-      $m1 =
+      $m0 =
         prim i32_lt
-          n
           0i32
+          n
     in
       case
-        $m1
+        $m0
       of
         Basics.True#0 ->
+          n
+        Basics.False#1 ->
           prim i32_sub
             0i32
             n
-        Basics.False#1 ->
-          let
-            $m0 =
-              prim i32_lt
-                0i32
-                n
-          in
-            case
-              $m0
-            of
-              Basics.True#0 ->
-                n
-              Basics.False#1 ->
-                prim i32_sub
-                  0i32
-                  n
-
 
 
 root : (Basics.Float -> Basics.Float)

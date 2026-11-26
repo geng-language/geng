@@ -6,10 +6,8 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Basics
-  3 Bytes
-  4 Bytes.Encode
-  5 UInt8
+  2 Bytes.Encode
+  3 UInt8
 
 -- typed
   every
@@ -34,38 +32,25 @@ every =
           let
             $n0 =
               let
-                $m2 =
+                $m1 =
                   prim i32_lt
                     i
                     0i32
               in
                 case
-                  $m2
+                  $m1
                 of
                   Basics.True#0 ->
                     0i32
                   Basics.False#1 ->
                     let
-                      $m1 =
-                        let
-                          $m0 =
-                            prim i32_lt
-                              i
-                              255i32
-                        in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              Basics.False#1
-                            Basics.False#1 ->
-                              prim i32_lt
-                                255i32
-                                i
-
+                      $m0 =
+                        prim i32_lt
+                          255i32
+                          i
                     in
                       case
-                        $m1
+                        $m0
                       of
                         Basics.True#0 ->
                           255i32
@@ -238,44 +223,9 @@ results =
           record
             .padding =
               Basics.True#0
-          let
-            $n0 =
-              Case.every
-          in
-            let
-              $n1 =
-                prim bytes_length
-                  $n0
-            in
-              let
-                $n2 =
-                  app
-                    Bytes.sliceBound
-                    250i32
-                    $n1
-              in
-                let
-                  $n3 =
-                    app
-                      Bytes.sliceBound
-                      253i32
-                      $n1
-                in
-                  let
-                    $m0 =
-                      prim i32_lt
-                        $n2
-                        $n3
-                  in
-                    case
-                      $m0
-                    of
-                      Basics.True#0 ->
-                        prim bytes_slice
-                          $n0
-                          $n2
-                          $n3
-                      Basics.False#1 ->
-                        Bytes.empty
-
+          app
+            Bytes.slice
+            250i32
+            253i32
+            Case.every
 

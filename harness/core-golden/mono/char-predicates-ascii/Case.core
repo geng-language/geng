@@ -5,7 +5,8 @@ module Case
 
 -- files
   0 Case
-  1 Char
+  1 Basics
+  2 Char
 
 -- typed
   results
@@ -16,22 +17,9 @@ results =
   array
     let
       $n0 =
-        let
-          $m0 =
-            app
-              Char.isLower
-              char#97
-        in
-          case
-            $m0
-          of
-            Basics.True#0 ->
-              Basics.True#0
-            Basics.False#1 ->
-              app
-                Char.isUpper
-                char#97
-
+        app
+          Char.isAlpha
+          char#97
     in
       record
         .name =
@@ -47,22 +35,9 @@ results =
 
     let
       $n1 =
-        let
-          $m1 =
-            app
-              Char.isLower
-              char#90
-        in
-          case
-            $m1
-          of
-            Basics.True#0 ->
-              Basics.True#0
-            Basics.False#1 ->
-              app
-                Char.isUpper
-                char#90
-
+        app
+          Char.isAlpha
+          char#90
     in
       record
         .name =
@@ -78,22 +53,9 @@ results =
 
     let
       $n2 =
-        let
-          $m2 =
-            app
-              Char.isLower
-              char#233
-        in
-          case
-            $m2
-          of
-            Basics.True#0 ->
-              Basics.True#0
-            Basics.False#1 ->
-              app
-                Char.isUpper
-                char#233
-
+        app
+          Char.isAlpha
+          char#233
     in
       record
         .name =
@@ -109,22 +71,9 @@ results =
 
     let
       $n3 =
-        let
-          $m3 =
-            app
-              Char.isLower
-              char#65345
-        in
-          case
-            $m3
-          of
-            Basics.True#0 ->
-              Basics.True#0
-            Basics.False#1 ->
-              app
-                Char.isUpper
-                char#65345
-
+        app
+          Char.isAlpha
+          char#65345
     in
       record
         .name =
@@ -140,31 +89,40 @@ results =
 
     let
       $n4 =
-        app
-          Char.isUpper
+        prim char_to_i32
           char#931
+      $n5 =
+        let
+          $m1 =
+            prim i32_lt
+              90i32
+              $n4
+        in
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              Basics.False#1
+            Basics.False#1 ->
+              let
+                $m0 =
+                  prim i32_lt
+                    $n4
+                    65i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
+                    Basics.True#0
+
+
     in
       record
         .name =
           "isUpper 'Σ'"
-        .value =
-          case
-            $n4
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
-
-    let
-      $n5 =
-        app
-          Char.isLower
-          char#960
-    in
-      record
-        .name =
-          "isLower 'π'"
         .value =
           case
             $n5
@@ -176,57 +134,40 @@ results =
 
     let
       $n6 =
+        prim char_to_i32
+          char#960
+      $n7 =
         let
-          $m5 =
-            app
-              Char.isLower
-              char#233
+          $m3 =
+            prim i32_lt
+              $n6
+              97i32
         in
           case
-            $m5
+            $m3
           of
             Basics.True#0 ->
-              Basics.True#0
+              Basics.False#1
             Basics.False#1 ->
               let
-                $m4 =
-                  app
-                    Char.isUpper
-                    char#233
+                $m2 =
+                  prim i32_lt
+                    122i32
+                    $n6
               in
                 case
-                  $m4
+                  $m2
                 of
                   Basics.True#0 ->
-                    Basics.True#0
+                    Basics.False#1
                   Basics.False#1 ->
-                    app
-                      Char.isDigit
-                      char#233
+                    Basics.True#0
 
 
     in
       record
         .name =
-          "isAlphaNum 'é'"
-        .value =
-          case
-            $n6
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
-
-    let
-      $n7 =
-        app
-          Char.isDigit
-          char#51
-    in
-      record
-        .name =
-          "isDigit '3'"
+          "isLower 'π'"
         .value =
           case
             $n7
@@ -239,12 +180,12 @@ results =
     let
       $n8 =
         app
-          Char.isDigit
-          char#1635
+          Char.isAlphaNum
+          char#233
     in
       record
         .name =
-          "isDigit '٣' (arabic-indic)"
+          "isAlphaNum 'é'"
         .value =
           case
             $n8
@@ -256,31 +197,40 @@ results =
 
     let
       $n9 =
-        app
-          Char.isDigit
-          char#65299
-    in
-      record
-        .name =
-          "isDigit '３' (fullwidth)"
-        .value =
+        prim char_to_i32
+          char#51
+      $n10 =
+        let
+          $m5 =
+            prim i32_lt
+              57i32
+              $n9
+        in
           case
-            $n9
+            $m5
           of
             Basics.True#0 ->
-              "True"
+              Basics.False#1
             Basics.False#1 ->
-              "False"
+              let
+                $m4 =
+                  prim i32_lt
+                    $n9
+                    48i32
+              in
+                case
+                  $m4
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
+                    Basics.True#0
 
-    let
-      $n10 =
-        app
-          Char.isHexDigit
-          char#102
+
     in
       record
         .name =
-          "isHexDigit 'f'"
+          "isDigit '3'"
         .value =
           case
             $n10
@@ -292,6 +242,114 @@ results =
 
     let
       $n11 =
+        prim char_to_i32
+          char#1635
+      $n12 =
+        let
+          $m7 =
+            prim i32_lt
+              57i32
+              $n11
+        in
+          case
+            $m7
+          of
+            Basics.True#0 ->
+              Basics.False#1
+            Basics.False#1 ->
+              let
+                $m6 =
+                  prim i32_lt
+                    $n11
+                    48i32
+              in
+                case
+                  $m6
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
+                    Basics.True#0
+
+
+    in
+      record
+        .name =
+          "isDigit '٣' (arabic-indic)"
+        .value =
+          case
+            $n12
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n13 =
+        prim char_to_i32
+          char#65299
+      $n14 =
+        let
+          $m9 =
+            prim i32_lt
+              57i32
+              $n13
+        in
+          case
+            $m9
+          of
+            Basics.True#0 ->
+              Basics.False#1
+            Basics.False#1 ->
+              let
+                $m8 =
+                  prim i32_lt
+                    $n13
+                    48i32
+              in
+                case
+                  $m8
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
+                    Basics.True#0
+
+
+    in
+      record
+        .name =
+          "isDigit '３' (fullwidth)"
+        .value =
+          case
+            $n14
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n15 =
+        app
+          Char.isHexDigit
+          char#102
+    in
+      record
+        .name =
+          "isHexDigit 'f'"
+        .value =
+          case
+            $n15
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n16 =
         app
           Char.isHexDigit
           char#103
@@ -301,7 +359,7 @@ results =
           "isHexDigit 'g'"
         .value =
           case
-            $n11
+            $n16
           of
             Basics.True#0 ->
               "True"

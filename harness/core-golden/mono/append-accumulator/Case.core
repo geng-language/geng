@@ -229,13 +229,13 @@ foldlHelp$q142 =
       $t0 =
         \$q143, acc, array, index, len ->
           let
-            $m5 =
+            $m3 =
               prim i32_lt
                 index
                 len
           in
             case
-              $m5
+              $m3
             of
               Basics.True#0 ->
                 let
@@ -249,28 +249,14 @@ foldlHelp$q142 =
                     app
                       String.slice
                       let
-                        $m1 =
-                          let
-                            $m0 =
-                              prim i32_lt
-                                0i32
-                                access .from
-                                  $q148
-                          in
-                            case
-                              $m0
-                            of
-                              Basics.True#0 ->
-                                Basics.False#1
-                              Basics.False#1 ->
-                                prim i32_lt
-                                  access .from
-                                    $q148
-                                  0i32
-
+                        $m0 =
+                          prim i32_lt
+                            access .from
+                              $q148
+                            0i32
                       in
                         case
-                          $m1
+                          $m0
                         of
                           Basics.True#0 ->
                             0i32
@@ -279,28 +265,14 @@ foldlHelp$q142 =
                               $q148
 
                       let
-                        $m3 =
-                          let
-                            $m2 =
-                              prim i32_lt
-                                0i32
-                                access .to
-                                  $q148
-                          in
-                            case
-                              $m2
-                            of
-                              Basics.True#0 ->
-                                Basics.False#1
-                              Basics.False#1 ->
-                                prim i32_lt
-                                  access .to
-                                    $q148
-                                  0i32
-
+                        $m1 =
+                          prim i32_lt
+                            access .to
+                              $q148
+                            0i32
                       in
                         case
-                          $m3
+                          $m1
                         of
                           Basics.True#0 ->
                             0i32
@@ -334,14 +306,14 @@ foldlHelp$q142 =
                                 1000003i32
                           in
                             let
-                              $m4 =
+                              $m2 =
                                 app
                                   Basics.signsDisagree
                                   $n4
                                   1000003i32
                             in
                               case
-                                $m4
+                                $m2
                               of
                                 Basics.True#0 ->
                                   prim i32_add
@@ -1686,13 +1658,13 @@ foldlHelp$q338 =
       $t0 =
         \$q339, acc, array, index, len ->
           let
-            $m4 =
+            $m2 =
               prim i32_lt
                 index
                 len
           in
             case
-              $m4
+              $m2
             of
               Basics.True#0 ->
                 let
@@ -1706,28 +1678,14 @@ foldlHelp$q338 =
                     app
                       Array.slice$kI4
                       let
-                        $m1 =
-                          let
-                            $m0 =
-                              prim i32_lt
-                                0i32
-                                access .from
-                                  $q343
-                          in
-                            case
-                              $m0
-                            of
-                              Basics.True#0 ->
-                                Basics.False#1
-                              Basics.False#1 ->
-                                prim i32_lt
-                                  access .from
-                                    $q343
-                                  0i32
-
+                        $m0 =
+                          prim i32_lt
+                            access .from
+                              $q343
+                            0i32
                       in
                         case
-                          $m1
+                          $m0
                         of
                           Basics.True#0 ->
                             0i32
@@ -1736,28 +1694,14 @@ foldlHelp$q338 =
                               $q343
 
                       let
-                        $m3 =
-                          let
-                            $m2 =
-                              prim i32_lt
-                                0i32
-                                access .to
-                                  $q343
-                          in
-                            case
-                              $m2
-                            of
-                              Basics.True#0 ->
-                                Basics.False#1
-                              Basics.False#1 ->
-                                prim i32_lt
-                                  access .to
-                                    $q343
-                                  0i32
-
+                        $m1 =
+                          prim i32_lt
+                            access .to
+                              $q343
+                            0i32
                       in
                         case
-                          $m3
+                          $m1
                         of
                           Basics.True#0 ->
                             0i32
@@ -1803,26 +1747,13 @@ grow =
       $t0 =
         \i, n, r ->
           let
-            $m2 =
-              let
-                $m0 =
-                  prim i32_lt
-                    i
-                    n
-              in
-                case
-                  $m0
-                of
-                  Basics.True#0 ->
-                    Basics.False#1
-                  Basics.False#1 ->
-                    prim i32_lt
-                      n
-                      i
-
+            $m1 =
+              prim i32_lt
+                n
+                i
           in
             case
-              $m2
+              $m1
             of
               Basics.True#0 ->
                 r
@@ -1846,14 +1777,14 @@ grow =
                               1009i32
                         in
                           let
-                            $m1 =
+                            $m0 =
                               app
                                 Basics.signsDisagree
                                 $n0
                                 1009i32
                           in
                             case
-                              $m1
+                              $m0
                             of
                               Basics.True#0 ->
                                 prim i32_add
@@ -1896,52 +1827,39 @@ growWork =
       $t0 =
         \n, w ->
           let
-            $m1 =
+            $m0 =
               prim i32_lt
-                n
                 0i32
+                n
           in
             case
-              $m1
+              $m0
             of
               Basics.True#0 ->
-                w
+                jump $t0
+                  prim i32_sub
+                    n
+                    1i32
+                  record
+                    .cells =
+                      prim tr_push
+                        access .cells
+                          w
+                        n
+                    .work =
+                      let
+                        $n1 =
+                          app
+                            Array.range
+                            1i32
+                            9000i32
+                      in
+                        prim arr_append_uu
+                          access .work
+                            w
+                          $n1
               Basics.False#1 ->
-                let
-                  $m0 =
-                    prim i32_lt
-                      0i32
-                      n
-                in
-                  case
-                    $m0
-                  of
-                    Basics.True#0 ->
-                      jump $t0
-                        prim i32_sub
-                          n
-                          1i32
-                        record
-                          .cells =
-                            prim tr_push
-                              access .cells
-                                w
-                              n
-                          .work =
-                            let
-                              $n1 =
-                                app
-                                  Array.range
-                                  1i32
-                                  9000i32
-                            in
-                              prim arr_append_uu
-                                access .work
-                                  w
-                                $n1
-                    Basics.False#1 ->
-                      w
-
+                w
 
     in
       jump $t0

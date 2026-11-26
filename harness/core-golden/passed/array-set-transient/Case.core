@@ -1581,55 +1581,42 @@ inverted =
       $t0 =
         \times, g ->
           let
-            $m1 =
+            $m0 =
               prim i32_lt
-                times
                 0i32
+                times
           in
             case
-              $m1
+              $m0
             of
               Basics.True#0 ->
-                g
-              Basics.False#1 ->
-                let
-                  $m0 =
-                    prim i32_lt
-                      0i32
-                      times
-                in
-                  case
-                    $m0
-                  of
-                    Basics.True#0 ->
-                      jump $t0
-                        prim i32_sub
-                          times
-                          1i32
+                jump $t0
+                  prim i32_sub
+                    times
+                    1i32
+                  let
+                    $n2 =
+                      app
+                        Array.range
+                        0i32
                         let
-                          $n2 =
-                            app
-                              Array.range
-                              0i32
-                              let
-                                $n1 =
-                                  prim arr_length
-                                    g
-                              in
-                                prim i32_sub
-                                  $n1
-                                  1i32
-                        in
-                          app
-                            Case.foldlHelp$q124
-                            g
-                            $n2
-                            0i32
+                          $n1 =
                             prim arr_length
-                              $n2
-                    Basics.False#1 ->
+                              g
+                        in
+                          prim i32_sub
+                            $n1
+                            1i32
+                  in
+                    app
+                      Case.foldlHelp$q124
                       g
-
+                      $n2
+                      0i32
+                      prim arr_length
+                        $n2
+              Basics.False#1 ->
+                g
 
     in
       jump $t0
@@ -1643,97 +1630,84 @@ invertedKept =
       $t0 =
         \times, g ->
           let
-            $m1 =
+            $m0 =
               prim i32_lt
-                times
                 0i32
+                times
           in
             case
-              $m1
+              $m0
             of
               Basics.True#0 ->
-                g
+                jump $t0
+                  prim i32_sub
+                    times
+                    1i32
+                  let
+                    $n9 =
+                      prim arr_length
+                        g
+                  in
+                    let
+                      $n20 =
+                        app
+                          Array.indexedMapHelp
+                          \$n10, $n11 ->
+                            let
+                              $n12 =
+                                prim arr_length
+                                  $n11
+                            in
+                              let
+                                $n19 =
+                                  app
+                                    Array.mapHelp
+                                    \$n13 ->
+                                      let
+                                        $n14 =
+                                          prim i32_mul
+                                            $n13
+                                            7i32
+                                        $n15 =
+                                          prim i32_add
+                                            $n14
+                                            $n10
+                                        $n16 =
+                                          prim i32_add
+                                            $n15
+                                            1i32
+                                      in
+                                        let
+                                          $n17 =
+                                            prim i32_div
+                                              $n16
+                                              10007i32
+                                          $n18 =
+                                            prim i32_mul
+                                              $n17
+                                              10007i32
+                                        in
+                                          prim i32_sub
+                                            $n16
+                                            $n18
+                                    $n11
+                                    0i32
+                                    $n12
+                                    prim tr_new
+                                      $n12
+                              in
+                                prim tr_to_array
+                                  $n19
+                          g
+                          0i32
+                          $n9
+                          prim tr_new
+                            $n9
+                    in
+                      prim tr_to_array
+                        $n20
               Basics.False#1 ->
-                let
-                  $m0 =
-                    prim i32_lt
-                      0i32
-                      times
-                in
-                  case
-                    $m0
-                  of
-                    Basics.True#0 ->
-                      jump $t0
-                        prim i32_sub
-                          times
-                          1i32
-                        let
-                          $n9 =
-                            prim arr_length
-                              g
-                        in
-                          let
-                            $n20 =
-                              app
-                                Array.indexedMapHelp
-                                \$n10, $n11 ->
-                                  let
-                                    $n12 =
-                                      prim arr_length
-                                        $n11
-                                  in
-                                    let
-                                      $n19 =
-                                        app
-                                          Array.mapHelp
-                                          \$n13 ->
-                                            let
-                                              $n14 =
-                                                prim i32_mul
-                                                  $n13
-                                                  7i32
-                                              $n15 =
-                                                prim i32_add
-                                                  $n14
-                                                  $n10
-                                              $n16 =
-                                                prim i32_add
-                                                  $n15
-                                                  1i32
-                                            in
-                                              let
-                                                $n17 =
-                                                  prim i32_div
-                                                    $n16
-                                                    10007i32
-                                                $n18 =
-                                                  prim i32_mul
-                                                    $n17
-                                                    10007i32
-                                              in
-                                                prim i32_sub
-                                                  $n16
-                                                  $n18
-                                          $n11
-                                          0i32
-                                          $n12
-                                          prim tr_new
-                                            $n12
-                                    in
-                                      prim tr_to_array
-                                        $n19
-                                g
-                                0i32
-                                $n9
-                                prim tr_new
-                                  $n9
-                          in
-                            prim tr_to_array
-                              $n20
-                    Basics.False#1 ->
-                      g
-
+                g
 
     in
       jump $t0
@@ -3152,28 +3126,15 @@ setsFolded =
       $t0 =
         \x, n, acc ->
           let
-            $m2 =
+            $m1 =
               let
-                $m1 =
-                  let
-                    $m0 =
-                      prim i32_lt
-                        x
-                        n
-                  in
-                    case
-                      $m0
-                    of
-                      Basics.True#0 ->
-                        Basics.False#1
-                      Basics.False#1 ->
-                        prim i32_lt
-                          n
-                          x
-
+                $m0 =
+                  prim i32_lt
+                    n
+                    x
               in
                 case
-                  $m1
+                  $m0
                 of
                   Basics.True#0 ->
                     Basics.True#0
@@ -3194,7 +3155,7 @@ setsFolded =
 
           in
             case
-              $m2
+              $m1
             of
               Basics.True#0 ->
                 acc

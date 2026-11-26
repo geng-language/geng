@@ -170,13 +170,13 @@ pushFrom =
       $t0 =
         \i, n, seed, b ->
           let
-            $m4 =
+            $m3 =
               prim i32_lt
                 i
                 n
           in
             case
-              $m4
+              $m3
             of
               Basics.True#0 ->
                 jump $t0
@@ -218,38 +218,25 @@ pushFrom =
 
                     $n10 =
                       let
-                        $m3 =
+                        $m2 =
                           prim i32_lt
                             $n9
                             0i32
                       in
                         case
-                          $m3
+                          $m2
                         of
                           Basics.True#0 ->
                             0i32
                           Basics.False#1 ->
                             let
-                              $m2 =
-                                let
-                                  $m1 =
-                                    prim i32_lt
-                                      $n9
-                                      255i32
-                                in
-                                  case
-                                    $m1
-                                  of
-                                    Basics.True#0 ->
-                                      Basics.False#1
-                                    Basics.False#1 ->
-                                      prim i32_lt
-                                        255i32
-                                        $n9
-
+                              $m1 =
+                                prim i32_lt
+                                  255i32
+                                  $n9
                             in
                               case
-                                $m2
+                                $m1
                               of
                                 Basics.True#0 ->
                                   255i32
@@ -285,38 +272,25 @@ bytesFrom =
           let
             $n0 =
               let
-                $m2 =
+                $m1 =
                   prim i32_lt
                     n
                     0i32
               in
                 case
-                  $m2
+                  $m1
                 of
                   Basics.True#0 ->
                     0i32
                   Basics.False#1 ->
                     let
-                      $m1 =
-                        let
-                          $m0 =
-                            prim i32_lt
-                              n
-                              65536i32
-                        in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              Basics.False#1
-                            Basics.False#1 ->
-                              prim i32_lt
-                                65536i32
-                                n
-
+                      $m0 =
+                        prim i32_lt
+                          65536i32
+                          n
                     in
                       case
-                        $m1
+                        $m0
                       of
                         Basics.True#0 ->
                           65536i32
@@ -335,20 +309,64 @@ page : (Basics.Int, Basics.Int -> { cols : Basics.Int, heads : Bytes.Owned.Owned
 page =
   \n, seed ->
     let
-      $ftext =
+      $n1 =
         app
-          Case.bytesFrom
+          Case.pushFrom
+          0i32
           n
           seed
+          let
+            $n0 =
+              let
+                $m1 =
+                  prim i32_lt
+                    n
+                    0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    0i32
+                  Basics.False#1 ->
+                    let
+                      $m0 =
+                        prim i32_lt
+                          65536i32
+                          n
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          65536i32
+                        Basics.False#1 ->
+                          n
+
+
+          in
+            prim tr_new
+              $n0
+      $ftext =
+        prim bo_from_builder
+          $n1
     in
       let
-        $fheads =
+        $n2 =
+          prim i32_add
+            seed
+            1i32
+        $n4 =
           app
-            Case.bytesFrom
+            Case.pushFrom
+            0i32
             16i32
-            prim i32_add
-              seed
-              1i32
+            $n2
+            prim tr_new
+              16i32
+        $fheads =
+          prim bo_from_builder
+            $n4
       in
         let
           $fcols =
@@ -386,36 +404,17 @@ pagesInto =
                   n
                   seed
                   let
-                    $n5 =
-                      prim i32_add
-                        seed
-                        i
-                    $n6 =
+                    $n1 =
                       app
-                        Case.bytesFrom
+                        Case.page
                         n
-                        $n5
-                    $n7 =
-                      app
-                        Case.bytesFrom
-                        16i32
                         prim i32_add
-                          $n5
-                          1i32
-                    $n8 =
-                      n
-                    $n9 =
-                      record
-                        .cols =
-                          $n8
-                        .heads =
-                          $n7
-                        .text =
-                          $n6
+                          seed
+                          i
                   in
                     prim tr_push
                       b
-                      $n9
+                      $n1
               Basics.False#1 ->
                 b
 
@@ -441,38 +440,25 @@ backOf =
           let
             $n0 =
               let
-                $m2 =
+                $m1 =
                   prim i32_lt
                     k
                     0i32
               in
                 case
-                  $m2
+                  $m1
                 of
                   Basics.True#0 ->
                     0i32
                   Basics.False#1 ->
                     let
-                      $m1 =
-                        let
-                          $m0 =
-                            prim i32_lt
-                              k
-                              65536i32
-                        in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              Basics.False#1
-                            Basics.False#1 ->
-                              prim i32_lt
-                                65536i32
-                                k
-
+                      $m0 =
+                        prim i32_lt
+                          65536i32
+                          k
                     in
                       case
-                        $m1
+                        $m0
                       of
                         Basics.True#0 ->
                           65536i32
@@ -508,38 +494,25 @@ pagesOf =
           let
             $n0 =
               let
-                $m2 =
+                $m1 =
                   prim i32_lt
                     k
                     0i32
               in
                 case
-                  $m2
+                  $m1
                 of
                   Basics.True#0 ->
                     0i32
                   Basics.False#1 ->
                     let
-                      $m1 =
-                        let
-                          $m0 =
-                            prim i32_lt
-                              k
-                              65536i32
-                        in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              Basics.False#1
-                            Basics.False#1 ->
-                              prim i32_lt
-                                65536i32
-                                k
-
+                      $m0 =
+                        prim i32_lt
+                          65536i32
+                          k
                     in
                       case
-                        $m1
+                        $m0
                       of
                         Basics.True#0 ->
                           65536i32
@@ -1221,11 +1194,17 @@ results =
         "owned bytes looked at and dropped, then more made over them"
       .value =
         let
-          o =
+          $n1 =
             app
-              Case.bytesFrom
+              Case.pushFrom
+              0i32
               2000i32
               1i32
+              prim tr_new
+                2000i32
+          o =
+            prim bo_from_builder
+              $n1
         in
           let
             t =
@@ -1238,14 +1217,20 @@ results =
                   o
           in
             let
-              h =
+              $n3 =
                 app
-                  Case.bytesFrom
+                  Case.pushFrom
+                  0i32
                   2000i32
                   2i32
+                  prim tr_new
+                    2000i32
+              h =
+                prim bo_from_builder
+                  $n3
             in
               let
-                $n4 =
+                $n8 =
                   let
                     $m0 =
                       prim i32_lt
@@ -1257,14 +1242,14 @@ results =
                     of
                       Basics.True#0 ->
                         let
-                          $n0 =
+                          $n4 =
                             app
                               String.intDigits
                               t
                         in
                           prim str_append_uu
                             "-"
-                            $n0
+                            $n4
                       Basics.False#1 ->
                         app
                           String.intDigits
@@ -1273,7 +1258,7 @@ results =
 
               in
                 let
-                  $n1 =
+                  $n5 =
                     prim bo_drop
                       h
                       app
@@ -1281,11 +1266,11 @@ results =
                         0i32
                         0i32
                         h
-                  $n3 =
+                  $n7 =
                     let
                       $m1 =
                         prim i32_lt
-                          $n1
+                          $n5
                           0i32
                     in
                       case
@@ -1293,71 +1278,58 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n2 =
+                            $n6 =
                               app
                                 String.intDigits
-                                $n1
+                                $n5
                           in
                             prim str_append_uu
                               "-"
-                              $n2
+                              $n6
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
-                              $n1
+                              $n5
 
-                  $n5 =
+                  $n9 =
                     prim str_append_uu
                       " "
-                      $n3
+                      $n7
                 in
                   prim str_append_uu
-                    $n4
-                    $n5
+                    $n8
+                    $n9
     record
       .name =
         "a record of owned bytes dropped where it is read last"
       .value =
         let
-          $n6 =
+          p =
             app
-              Case.bytesFrom
+              Case.page
               2000i32
               3i32
-          $n7 =
-            app
-              Case.bytesFrom
-              16i32
-              4i32
-          p =
-            record
-              .cols =
-                2000i32
-              .heads =
-                $n7
-              .text =
-                $n6
         in
           let
-            $n9 =
+            $n10 =
               app
                 Case.sumFrom
                 0i32
                 0i32
                 access .text
                   p
-            $n10 =
+            $n11 =
               app
                 Case.sumFrom
                 0i32
                 0i32
                 access .heads
                   p
-            $n11 =
+            $n12 =
               prim i32_add
-                $n9
                 $n10
+                $n11
             t =
               prim bo_drop
                 access .text
@@ -1366,32 +1338,19 @@ results =
                   access .heads
                     p
                   prim i32_add
-                    $n11
+                    $n12
                     access .cols
                       p
           in
             let
-              $n12 =
+              q =
                 app
-                  Case.bytesFrom
+                  Case.page
                   2000i32
                   4i32
-              $n13 =
-                app
-                  Case.bytesFrom
-                  16i32
-                  5i32
-              q =
-                record
-                  .cols =
-                    2000i32
-                  .heads =
-                    $n13
-                  .text =
-                    $n12
             in
               let
-                $n22 =
+                $n20 =
                   let
                     $m2 =
                       prim i32_lt
@@ -1403,14 +1362,14 @@ results =
                     of
                       Basics.True#0 ->
                         let
-                          $n15 =
+                          $n13 =
                             app
                               String.intDigits
                               t
                         in
                           prim str_append_uu
                             "-"
-                            $n15
+                            $n13
                       Basics.False#1 ->
                         app
                           String.intDigits
@@ -1419,25 +1378,25 @@ results =
 
               in
                 let
-                  $n16 =
+                  $n14 =
                     app
                       Case.sumFrom
                       0i32
                       0i32
                       access .text
                         q
-                  $n17 =
+                  $n15 =
                     app
                       Case.sumFrom
                       0i32
                       0i32
                       access .heads
                         q
-                  $n18 =
+                  $n16 =
                     prim i32_add
-                      $n16
-                      $n17
-                  $n19 =
+                      $n14
+                      $n15
+                  $n17 =
                     prim bo_drop
                       access .text
                         q
@@ -1445,14 +1404,14 @@ results =
                         access .heads
                           q
                         prim i32_add
-                          $n18
+                          $n16
                           access .cols
                             q
-                  $n21 =
+                  $n19 =
                     let
                       $m3 =
                         prim i32_lt
-                          $n19
+                          $n17
                           0i32
                     in
                       case
@@ -1460,44 +1419,50 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n20 =
+                            $n18 =
                               app
                                 String.intDigits
-                                $n19
+                                $n17
                           in
                             prim str_append_uu
                               "-"
-                              $n20
+                              $n18
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
-                              $n19
+                              $n17
 
-                  $n23 =
+                  $n21 =
                     prim str_append_uu
                       " "
-                      $n21
+                      $n19
                 in
                   prim str_append_uu
-                    $n22
-                    $n23
+                    $n20
+                    $n21
     record
       .name =
         "an array of records dropped whole, then another made over it"
       .value =
         let
-          ps =
+          $n23 =
             app
-              Case.pagesOf
+              Case.pagesInto
+              0i32
               4i32
               1000i32
               5i32
+              prim tr_new
+                4i32
+          ps =
+            prim tr_to_array
+              $n23
         in
           let
             t =
               let
-                $drop36r =
+                $drop35r =
                   app
                     Case.pagesFrom
                     0i32
@@ -1505,50 +1470,56 @@ results =
                     ps
               in
                 join
-                  $drop36loop =
-                    \$drop36i ->
+                  $drop35loop =
+                    \$drop35i ->
                       case
-                        $drop36i
+                        $drop35i
                       of
                         0i32 ->
-                          $drop36r
+                          $drop35r
                         _ ->
                           let
-                            $drop36j =
+                            $drop35j =
                               prim i32_sub
-                                $drop36i
+                                $drop35i
                                 1i32
-                            $drop36e =
+                            $drop35e =
                               prim arr_get
                                 ps
-                                $drop36j
-                            $drop36u =
+                                $drop35j
+                            $drop35u =
                               prim bo_drop
                                 access .text
-                                  $drop36e
+                                  $drop35e
                                 prim bo_drop
                                   access .heads
-                                    $drop36e
+                                    $drop35e
                                   0i32
                           in
-                            jump $drop36loop
-                              $drop36j
+                            jump $drop35loop
+                              $drop35j
 
                 in
-                  jump $drop36loop
+                  jump $drop35loop
                     prim arr_length
                       ps
           in
             let
-              qs =
+              $n25 =
                 app
-                  Case.pagesOf
+                  Case.pagesInto
+                  0i32
                   4i32
                   1000i32
                   6i32
+                  prim tr_new
+                    4i32
+              qs =
+                prim tr_to_array
+                  $n25
             in
               let
-                $n28 =
+                $n30 =
                   let
                     $m4 =
                       prim i32_lt
@@ -1560,14 +1531,14 @@ results =
                     of
                       Basics.True#0 ->
                         let
-                          $n24 =
+                          $n26 =
                             app
                               String.intDigits
                               t
                         in
                           prim str_append_uu
                             "-"
-                            $n24
+                            $n26
                       Basics.False#1 ->
                         app
                           String.intDigits
@@ -1576,7 +1547,7 @@ results =
 
               in
                 let
-                  $n25 =
+                  $n27 =
                     let
                       $drop38r =
                         app
@@ -1619,11 +1590,11 @@ results =
                         jump $drop38loop
                           prim arr_length
                             qs
-                  $n27 =
+                  $n29 =
                     let
                       $m5 =
                         prim i32_lt
-                          $n25
+                          $n27
                           0i32
                     in
                       case
@@ -1631,39 +1602,45 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n26 =
+                            $n28 =
                               app
                                 String.intDigits
-                                $n25
+                                $n27
                           in
                             prim str_append_uu
                               "-"
-                              $n26
+                              $n28
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
-                              $n25
+                              $n27
 
-                  $n29 =
+                  $n31 =
                     prim str_append_uu
                       " "
-                      $n27
+                      $n29
                 in
                   prim str_append_uu
-                    $n28
-                    $n29
+                    $n30
+                    $n31
     record
       .name =
         "an array kept by takeFirst and dropped, its tail left to the collector"
       .value =
         let
-          ps =
+          $n33 =
             app
-              Case.pagesOf
+              Case.pagesInto
+              0i32
               4i32
               1000i32
               7i32
+              prim tr_new
+                4i32
+          ps =
+            prim tr_to_array
+              $n33
         in
           let
             kept =
@@ -1676,7 +1653,7 @@ results =
             let
               t =
                 let
-                  $drop50r =
+                  $drop51r =
                     app
                       Case.pagesFrom
                       0i32
@@ -1684,50 +1661,56 @@ results =
                       kept
                 in
                   join
-                    $drop50loop =
-                      \$drop50i ->
+                    $drop51loop =
+                      \$drop51i ->
                         case
-                          $drop50i
+                          $drop51i
                         of
                           0i32 ->
-                            $drop50r
+                            $drop51r
                           _ ->
                             let
-                              $drop50j =
+                              $drop51j =
                                 prim i32_sub
-                                  $drop50i
+                                  $drop51i
                                   1i32
-                              $drop50e =
+                              $drop51e =
                                 prim arr_get
                                   kept
-                                  $drop50j
-                              $drop50u =
+                                  $drop51j
+                              $drop51u =
                                 prim bo_drop
                                   access .text
-                                    $drop50e
+                                    $drop51e
                                   prim bo_drop
                                     access .heads
-                                      $drop50e
+                                      $drop51e
                                     0i32
                             in
-                              jump $drop50loop
-                                $drop50j
+                              jump $drop51loop
+                                $drop51j
 
                   in
-                    jump $drop50loop
+                    jump $drop51loop
                       prim arr_length
                         kept
             in
               let
-                qs =
+                $n35 =
                   app
-                    Case.pagesOf
+                    Case.pagesInto
+                    0i32
                     2i32
                     1000i32
                     8i32
+                    prim tr_new
+                      2i32
+                qs =
+                  prim tr_to_array
+                    $n35
               in
                 let
-                  $n34 =
+                  $n40 =
                     let
                       $m6 =
                         prim i32_lt
@@ -1739,14 +1722,14 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n30 =
+                            $n36 =
                               app
                                 String.intDigits
                                 t
                           in
                             prim str_append_uu
                               "-"
-                              $n30
+                              $n36
                         Basics.False#1 ->
                           app
                             String.intDigits
@@ -1755,9 +1738,9 @@ results =
 
                 in
                   let
-                    $n31 =
+                    $n37 =
                       let
-                        $drop52r =
+                        $drop54r =
                           app
                             Case.pagesFrom
                             0i32
@@ -1765,44 +1748,44 @@ results =
                             qs
                       in
                         join
-                          $drop52loop =
-                            \$drop52i ->
+                          $drop54loop =
+                            \$drop54i ->
                               case
-                                $drop52i
+                                $drop54i
                               of
                                 0i32 ->
-                                  $drop52r
+                                  $drop54r
                                 _ ->
                                   let
-                                    $drop52j =
+                                    $drop54j =
                                       prim i32_sub
-                                        $drop52i
+                                        $drop54i
                                         1i32
-                                    $drop52e =
+                                    $drop54e =
                                       prim arr_get
                                         qs
-                                        $drop52j
-                                    $drop52u =
+                                        $drop54j
+                                    $drop54u =
                                       prim bo_drop
                                         access .text
-                                          $drop52e
+                                          $drop54e
                                         prim bo_drop
                                           access .heads
-                                            $drop52e
+                                            $drop54e
                                           0i32
                                   in
-                                    jump $drop52loop
-                                      $drop52j
+                                    jump $drop54loop
+                                      $drop54j
 
                         in
-                          jump $drop52loop
+                          jump $drop54loop
                             prim arr_length
                               qs
-                    $n33 =
+                    $n39 =
                       let
                         $m7 =
                           prim i32_lt
-                            $n31
+                            $n37
                             0i32
                       in
                         case
@@ -1810,42 +1793,48 @@ results =
                         of
                           Basics.True#0 ->
                             let
-                              $n32 =
+                              $n38 =
                                 app
                                   String.intDigits
-                                  $n31
+                                  $n37
                             in
                               prim str_append_uu
                                 "-"
-                                $n32
+                                $n38
                           Basics.False#1 ->
                             app
                               String.intDigits
                               prim i32_neg
-                                $n31
+                                $n37
 
-                    $n35 =
+                    $n41 =
                       prim str_append_uu
                         " "
-                        $n33
+                        $n39
                   in
                     prim str_append_uu
-                      $n34
-                      $n35
+                      $n40
+                      $n41
     record
       .name =
         "a borrow of an element's bytes read after the array's last mention"
       .value =
         let
-          ps =
+          $n43 =
             app
-              Case.pagesOf
+              Case.pagesInto
+              0i32
               3i32
               1000i32
               9i32
+              prim tr_new
+                3i32
+          ps =
+            prim tr_to_array
+              $n43
         in
           let
-            $n36 =
+            $n44 =
               prim arr_length
                 ps
             first =
@@ -1853,28 +1842,28 @@ results =
                 $m8 =
                   prim i32_lt
                     0i32
-                    $n36
+                    $n44
               in
                 case
                   $m8
                 of
                   Basics.True#0 ->
                     let
-                      $n37 =
+                      $n45 =
                         prim arr_get
                           ps
                           0i32
                     in
                       access .text
-                        $n37
+                        $n45
                   Basics.False#1 ->
                     let
-                      $n38 =
+                      $n46 =
                         prim tr_new
                           0i32
                     in
                       prim bo_from_builder
-                        $n38
+                        $n46
 
           in
             let
@@ -1886,15 +1875,21 @@ results =
                   ps
             in
               let
-                qs =
+                $n48 =
                   app
-                    Case.pagesOf
+                    Case.pagesInto
+                    0i32
                     3i32
                     1000i32
                     10i32
+                    prim tr_new
+                      3i32
+                qs =
+                  prim tr_to_array
+                    $n48
               in
                 let
-                  $n39 =
+                  $n49 =
                     prim bo_drop
                       first
                       app
@@ -1902,11 +1897,11 @@ results =
                         0i32
                         0i32
                         first
-                  $n48 =
+                  $n58 =
                     let
                       $m9 =
                         prim i32_lt
-                          $n39
+                          $n49
                           0i32
                     in
                       case
@@ -1914,23 +1909,23 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n40 =
+                            $n50 =
                               app
                                 String.intDigits
-                                $n39
+                                $n49
                           in
                             prim str_append_uu
                               "-"
-                              $n40
+                              $n50
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
-                              $n39
+                              $n49
 
                 in
                   let
-                    $n45 =
+                    $n55 =
                       let
                         $m10 =
                           prim i32_lt
@@ -1942,23 +1937,23 @@ results =
                         of
                           Basics.True#0 ->
                             let
-                              $n41 =
+                              $n51 =
                                 app
                                   String.intDigits
                                   t
                             in
                               prim str_append_uu
                                 "-"
-                                $n41
+                                $n51
                           Basics.False#1 ->
                             app
                               String.intDigits
                               prim i32_neg
                                 t
 
-                    $n42 =
+                    $n52 =
                       let
-                        $drop71r =
+                        $drop75r =
                           app
                             Case.pagesFrom
                             0i32
@@ -1966,44 +1961,44 @@ results =
                             qs
                       in
                         join
-                          $drop71loop =
-                            \$drop71i ->
+                          $drop75loop =
+                            \$drop75i ->
                               case
-                                $drop71i
+                                $drop75i
                               of
                                 0i32 ->
-                                  $drop71r
+                                  $drop75r
                                 _ ->
                                   let
-                                    $drop71j =
+                                    $drop75j =
                                       prim i32_sub
-                                        $drop71i
+                                        $drop75i
                                         1i32
-                                    $drop71e =
+                                    $drop75e =
                                       prim arr_get
                                         qs
-                                        $drop71j
-                                    $drop71u =
+                                        $drop75j
+                                    $drop75u =
                                       prim bo_drop
                                         access .text
-                                          $drop71e
+                                          $drop75e
                                         prim bo_drop
                                           access .heads
-                                            $drop71e
+                                            $drop75e
                                           0i32
                                   in
-                                    jump $drop71loop
-                                      $drop71j
+                                    jump $drop75loop
+                                      $drop75j
 
                         in
-                          jump $drop71loop
+                          jump $drop75loop
                             prim arr_length
                               qs
-                    $n44 =
+                    $n54 =
                       let
                         $m11 =
                           prim i32_lt
-                            $n42
+                            $n52
                             0i32
                       in
                         case
@@ -2011,36 +2006,36 @@ results =
                         of
                           Basics.True#0 ->
                             let
-                              $n43 =
+                              $n53 =
                                 app
                                   String.intDigits
-                                  $n42
+                                  $n52
                             in
                               prim str_append_uu
                                 "-"
-                                $n43
+                                $n53
                           Basics.False#1 ->
                             app
                               String.intDigits
                               prim i32_neg
-                                $n42
+                                $n52
 
-                    $n46 =
+                    $n56 =
                       prim str_append_uu
                         " "
-                        $n44
-                    $n47 =
+                        $n54
+                    $n57 =
                       prim str_append_uu
-                        $n45
-                        $n46
-                    $n49 =
+                        $n55
+                        $n56
+                    $n59 =
                       prim str_append_uu
                         " "
-                        $n47
+                        $n57
                   in
                     prim str_append_uu
-                      $n48
-                      $n49
+                      $n58
+                      $n59
     record
       .name =
         "a builder of records a record holds, dropped whole"
@@ -2059,7 +2054,7 @@ results =
                 access .pages
                   b
                 let
-                  $drop89_pagesr =
+                  $drop93_pagesr =
                     app
                       Case.backFrom
                       0i32
@@ -2068,38 +2063,38 @@ results =
                         b
                 in
                   join
-                    $drop89_pagesloop =
-                      \$drop89_pagesi ->
+                    $drop93_pagesloop =
+                      \$drop93_pagesi ->
                         case
-                          $drop89_pagesi
+                          $drop93_pagesi
                         of
                           0i32 ->
-                            $drop89_pagesr
+                            $drop93_pagesr
                           _ ->
                             let
-                              $drop89_pagesj =
+                              $drop93_pagesj =
                                 prim i32_sub
-                                  $drop89_pagesi
+                                  $drop93_pagesi
                                   1i32
-                              $drop89_pagese =
+                              $drop93_pagese =
                                 prim tr_get
                                   access .pages
                                     b
-                                  $drop89_pagesj
-                              $drop89_pagesu =
+                                  $drop93_pagesj
+                              $drop93_pagesu =
                                 prim bo_drop
                                   access .text
-                                    $drop89_pagese
+                                    $drop93_pagese
                                   prim bo_drop
                                     access .heads
-                                      $drop89_pagese
+                                      $drop93_pagese
                                     0i32
                             in
-                              jump $drop89_pagesloop
-                                $drop89_pagesj
+                              jump $drop93_pagesloop
+                                $drop93_pagesj
 
                   in
-                    jump $drop89_pagesloop
+                    jump $drop93_pagesloop
                       prim tr_length
                         access .pages
                           b
@@ -2113,7 +2108,7 @@ results =
                   12i32
             in
               let
-                $n58 =
+                $n68 =
                   let
                     $m12 =
                       prim i32_lt
@@ -2125,14 +2120,14 @@ results =
                     of
                       Basics.True#0 ->
                         let
-                          $n50 =
+                          $n60 =
                             app
                               String.intDigits
                               t
                         in
                           prim str_append_uu
                             "-"
-                            $n50
+                            $n60
                       Basics.False#1 ->
                         app
                           String.intDigits
@@ -2141,18 +2136,18 @@ results =
 
               in
                 let
-                  $n51 =
+                  $n61 =
                     app
                       Case.backFrom
                       0i32
                       0i32
                       access .pages
                         c
-                  $n55 =
+                  $n65 =
                     let
                       $m13 =
                         prim i32_lt
-                          $n51
+                          $n61
                           0i32
                     in
                       case
@@ -2160,21 +2155,21 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n52 =
+                            $n62 =
                               app
                                 String.intDigits
-                                $n51
+                                $n61
                           in
                             prim str_append_uu
                               "-"
-                              $n52
+                              $n62
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
-                              $n51
+                              $n61
 
-                  $n54 =
+                  $n64 =
                     let
                       $m14 =
                         prim i32_lt
@@ -2187,57 +2182,57 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n53 =
+                            $n63 =
                               prim tr_drop
                                 access .pages
                                   c
                                 let
-                                  $drop91_pagesr =
+                                  $drop95_pagesr =
                                     app
                                       String.intDigits
                                       access .count
                                         c
                                 in
                                   join
-                                    $drop91_pagesloop =
-                                      \$drop91_pagesi ->
+                                    $drop95_pagesloop =
+                                      \$drop95_pagesi ->
                                         case
-                                          $drop91_pagesi
+                                          $drop95_pagesi
                                         of
                                           0i32 ->
-                                            $drop91_pagesr
+                                            $drop95_pagesr
                                           _ ->
                                             let
-                                              $drop91_pagesj =
+                                              $drop95_pagesj =
                                                 prim i32_sub
-                                                  $drop91_pagesi
+                                                  $drop95_pagesi
                                                   1i32
-                                              $drop91_pagese =
+                                              $drop95_pagese =
                                                 prim tr_get
                                                   access .pages
                                                     c
-                                                  $drop91_pagesj
-                                              $drop91_pagesu =
+                                                  $drop95_pagesj
+                                              $drop95_pagesu =
                                                 prim bo_drop
                                                   access .text
-                                                    $drop91_pagese
+                                                    $drop95_pagese
                                                   prim bo_drop
                                                     access .heads
-                                                      $drop91_pagese
+                                                      $drop95_pagese
                                                     0i32
                                             in
-                                              jump $drop91_pagesloop
-                                                $drop91_pagesj
+                                              jump $drop95_pagesloop
+                                                $drop95_pagesj
 
                                   in
-                                    jump $drop91_pagesloop
+                                    jump $drop95_pagesloop
                                       prim tr_length
                                         access .pages
                                           c
                           in
                             prim str_append
                               "-"
-                              $n53
+                              $n63
                         Basics.False#1 ->
                           app
                             String.intDigits
@@ -2245,32 +2240,38 @@ results =
                               access .count
                                 c
 
-                  $n56 =
+                  $n66 =
                     prim str_append
                       " "
-                      $n54
-                  $n57 =
+                      $n64
+                  $n67 =
                     prim str_append
-                      $n55
-                      $n56
-                  $n59 =
+                      $n65
+                      $n66
+                  $n69 =
                     prim str_append
                       " "
-                      $n57
+                      $n67
                 in
                   prim str_append
-                    $n58
-                    $n59
+                    $n68
+                    $n69
     record
       .name =
         "owned bytes copied out as Bytes, the Bytes read after the drop"
       .value =
         let
-          o =
+          $n71 =
             app
-              Case.bytesFrom
+              Case.pushFrom
+              0i32
               2000i32
               13i32
+              prim tr_new
+                2000i32
+          o =
+            prim bo_from_builder
+              $n71
         in
           let
             bs =
@@ -2285,24 +2286,30 @@ results =
                     o
             in
               let
-                h =
+                $n73 =
                   app
-                    Case.bytesFrom
+                    Case.pushFrom
+                    0i32
                     2000i32
                     14i32
+                    prim tr_new
+                      2000i32
+                h =
+                  prim bo_from_builder
+                    $n73
               in
                 let
-                  $n60 =
+                  $n74 =
                     app
                       Case.bytesFrom_
                       0i32
                       0i32
                       bs
-                  $n69 =
+                  $n83 =
                     let
                       $m15 =
                         prim i32_lt
-                          $n60
+                          $n74
                           0i32
                     in
                       case
@@ -2310,23 +2317,23 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n61 =
+                            $n75 =
                               app
                                 String.intDigits
-                                $n60
+                                $n74
                           in
                             prim str_append_uu
                               "-"
-                              $n61
+                              $n75
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
-                              $n60
+                              $n74
 
                 in
                   let
-                    $n66 =
+                    $n80 =
                       let
                         $m16 =
                           prim i32_lt
@@ -2338,21 +2345,21 @@ results =
                         of
                           Basics.True#0 ->
                             let
-                              $n62 =
+                              $n76 =
                                 app
                                   String.intDigits
                                   n
                             in
                               prim str_append_uu
                                 "-"
-                                $n62
+                                $n76
                           Basics.False#1 ->
                             app
                               String.intDigits
                               prim i32_neg
                                 n
 
-                    $n63 =
+                    $n77 =
                       prim bo_drop
                         h
                         app
@@ -2360,11 +2367,11 @@ results =
                           0i32
                           0i32
                           h
-                    $n65 =
+                    $n79 =
                       let
                         $m17 =
                           prim i32_lt
-                            $n63
+                            $n77
                             0i32
                       in
                         case
@@ -2372,49 +2379,55 @@ results =
                         of
                           Basics.True#0 ->
                             let
-                              $n64 =
+                              $n78 =
                                 app
                                   String.intDigits
-                                  $n63
+                                  $n77
                             in
                               prim str_append_uu
                                 "-"
-                                $n64
+                                $n78
                           Basics.False#1 ->
                             app
                               String.intDigits
                               prim i32_neg
-                                $n63
+                                $n77
 
-                    $n67 =
+                    $n81 =
                       prim str_append_uu
                         " "
-                        $n65
-                    $n68 =
+                        $n79
+                    $n82 =
                       prim str_append_uu
-                        $n66
-                        $n67
-                    $n70 =
+                        $n80
+                        $n81
+                    $n84 =
                       prim str_append_uu
                         " "
-                        $n68
+                        $n82
                   in
                     prim str_append_uu
-                      $n69
-                      $n70
+                      $n83
+                      $n84
     record
       .name =
         "two ranges of owned bytes copied onto a builder, then dropped"
       .value =
         let
-          o =
+          $n86 =
             app
-              Case.bytesFrom
+              Case.pushFrom
+              0i32
               2000i32
               15i32
+              prim tr_new
+                2000i32
+          o =
+            prim bo_from_builder
+              $n86
         in
           let
-            $n72 =
+            $n88 =
               prim bo_drop
                 o
                 app
@@ -2431,24 +2444,30 @@ results =
                       1500i32
             o2 =
               prim bo_from_builder
-                $n72
+                $n88
           in
             let
-              h =
+              $n90 =
                 app
-                  Case.bytesFrom
+                  Case.pushFrom
+                  0i32
                   2000i32
                   16i32
+                  prim tr_new
+                    2000i32
+              h =
+                prim bo_from_builder
+                  $n90
             in
               let
-                $n73 =
+                $n91 =
                   prim bo_length
                     o2
-                $n83 =
+                $n101 =
                   let
                     $m18 =
                       prim i32_lt
-                        $n73
+                        $n91
                         0i32
                   in
                     case
@@ -2456,23 +2475,23 @@ results =
                     of
                       Basics.True#0 ->
                         let
-                          $n74 =
+                          $n92 =
                             app
                               String.intDigits
-                              $n73
+                              $n91
                         in
                           prim str_append_uu
                             "-"
-                            $n74
+                            $n92
                       Basics.False#1 ->
                         app
                           String.intDigits
                           prim i32_neg
-                            $n73
+                            $n91
 
               in
                 let
-                  $n75 =
+                  $n93 =
                     prim bo_drop
                       o2
                       app
@@ -2480,11 +2499,11 @@ results =
                         0i32
                         0i32
                         o2
-                  $n80 =
+                  $n98 =
                     let
                       $m19 =
                         prim i32_lt
-                          $n75
+                          $n93
                           0i32
                     in
                       case
@@ -2492,21 +2511,21 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n76 =
+                            $n94 =
                               app
                                 String.intDigits
-                                $n75
+                                $n93
                           in
                             prim str_append_uu
                               "-"
-                              $n76
+                              $n94
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
-                              $n75
+                              $n93
 
-                  $n77 =
+                  $n95 =
                     prim bo_drop
                       h
                       app
@@ -2514,11 +2533,11 @@ results =
                         0i32
                         0i32
                         h
-                  $n79 =
+                  $n97 =
                     let
                       $m20 =
                         prim i32_lt
-                          $n77
+                          $n95
                           0i32
                     in
                       case
@@ -2526,36 +2545,36 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n78 =
+                            $n96 =
                               app
                                 String.intDigits
-                                $n77
+                                $n95
                           in
                             prim str_append_uu
                               "-"
-                              $n78
+                              $n96
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
-                              $n77
+                              $n95
 
-                  $n81 =
+                  $n99 =
                     prim str_append_uu
                       " "
-                      $n79
-                  $n82 =
+                      $n97
+                  $n100 =
                     prim str_append_uu
-                      $n80
-                      $n81
-                  $n84 =
+                      $n98
+                      $n99
+                  $n102 =
                     prim str_append_uu
                       " "
-                      $n82
+                      $n100
                 in
                   prim str_append_uu
-                    $n83
-                    $n84
+                    $n101
+                    $n102
     record
       .name =
         "owned bytes shortened in place, then dropped"
@@ -2565,10 +2584,18 @@ results =
             app
               Bytes.Owned.takeFirst
               300i32
-              app
-                Case.bytesFrom
-                2000i32
-                17i32
+              let
+                $n104 =
+                  app
+                    Case.pushFrom
+                    0i32
+                    2000i32
+                    17i32
+                    prim tr_new
+                      2000i32
+              in
+                prim bo_from_builder
+                  $n104
         in
           let
             t =
@@ -2583,22 +2610,30 @@ results =
                 app
                   Bytes.Owned.takeFirst
                   -5i32
-                  app
-                    Case.bytesFrom
-                    2000i32
-                    18i32
+                  let
+                    $n106 =
+                      app
+                        Case.pushFrom
+                        0i32
+                        2000i32
+                        18i32
+                        prim tr_new
+                          2000i32
+                  in
+                    prim bo_from_builder
+                      $n106
             in
               let
-                $n85 =
+                $n107 =
                   prim bo_drop
                     o
                     prim bo_length
                       o
-                $n94 =
+                $n116 =
                   let
                     $m21 =
                       prim i32_lt
-                        $n85
+                        $n107
                         0i32
                   in
                     case
@@ -2606,23 +2641,23 @@ results =
                     of
                       Basics.True#0 ->
                         let
-                          $n86 =
+                          $n108 =
                             app
                               String.intDigits
-                              $n85
+                              $n107
                         in
                           prim str_append_uu
                             "-"
-                            $n86
+                            $n108
                       Basics.False#1 ->
                         app
                           String.intDigits
                           prim i32_neg
-                            $n85
+                            $n107
 
               in
                 let
-                  $n91 =
+                  $n113 =
                     let
                       $m22 =
                         prim i32_lt
@@ -2634,30 +2669,30 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n87 =
+                            $n109 =
                               app
                                 String.intDigits
                                 t
                           in
                             prim str_append_uu
                               "-"
-                              $n87
+                              $n109
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
                               t
 
-                  $n88 =
+                  $n110 =
                     prim bo_drop
                       h
                       prim bo_length
                         h
-                  $n90 =
+                  $n112 =
                     let
                       $m23 =
                         prim i32_lt
-                          $n88
+                          $n110
                           0i32
                     in
                       case
@@ -2665,36 +2700,36 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n89 =
+                            $n111 =
                               app
                                 String.intDigits
-                                $n88
+                                $n110
                           in
                             prim str_append_uu
                               "-"
-                              $n89
+                              $n111
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
-                              $n88
+                              $n110
 
-                  $n92 =
+                  $n114 =
                     prim str_append_uu
                       " "
-                      $n90
-                  $n93 =
+                      $n112
+                  $n115 =
                     prim str_append_uu
-                      $n91
-                      $n92
-                  $n95 =
+                      $n113
+                      $n114
+                  $n117 =
                     prim str_append_uu
                       " "
-                      $n93
+                      $n115
                 in
                   prim str_append_uu
-                    $n94
-                    $n95
+                    $n116
+                    $n117
     record
       .name =
         "a record's pages taken out after a field of it is read, then read in one branch"
@@ -2728,7 +2763,7 @@ results =
                 20i32
           in
             let
-              $n104 =
+              $n126 =
                 let
                   $m24 =
                     prim i32_lt
@@ -2741,7 +2776,7 @@ results =
                   of
                     Basics.True#0 ->
                       let
-                        $n96 =
+                        $n118 =
                           app
                             String.intDigits
                             access .total
@@ -2749,7 +2784,7 @@ results =
                       in
                         prim str_append_uu
                           "-"
-                          $n96
+                          $n118
                     Basics.False#1 ->
                       app
                         String.intDigits
@@ -2759,7 +2794,7 @@ results =
 
             in
               let
-                $n101 =
+                $n123 =
                   let
                     $m25 =
                       prim i32_lt
@@ -2772,7 +2807,7 @@ results =
                     of
                       Basics.True#0 ->
                         let
-                          $n97 =
+                          $n119 =
                             app
                               String.intDigits
                               access .rows
@@ -2780,7 +2815,7 @@ results =
                         in
                           prim str_append_uu
                             "-"
-                            $n97
+                            $n119
                       Basics.False#1 ->
                         app
                           String.intDigits
@@ -2788,12 +2823,12 @@ results =
                             access .rows
                               r
 
-                $n98 =
+                $n120 =
                   prim tr_drop
                     access .pages
                       c
                     let
-                      $drop172_pagesr =
+                      $drop182_pagesr =
                         app
                           Case.backFrom
                           0i32
@@ -2802,46 +2837,46 @@ results =
                             c
                     in
                       join
-                        $drop172_pagesloop =
-                          \$drop172_pagesi ->
+                        $drop182_pagesloop =
+                          \$drop182_pagesi ->
                             case
-                              $drop172_pagesi
+                              $drop182_pagesi
                             of
                               0i32 ->
-                                $drop172_pagesr
+                                $drop182_pagesr
                               _ ->
                                 let
-                                  $drop172_pagesj =
+                                  $drop182_pagesj =
                                     prim i32_sub
-                                      $drop172_pagesi
+                                      $drop182_pagesi
                                       1i32
-                                  $drop172_pagese =
+                                  $drop182_pagese =
                                     prim tr_get
                                       access .pages
                                         c
-                                      $drop172_pagesj
-                                  $drop172_pagesu =
+                                      $drop182_pagesj
+                                  $drop182_pagesu =
                                     prim bo_drop
                                       access .text
-                                        $drop172_pagese
+                                        $drop182_pagese
                                       prim bo_drop
                                         access .heads
-                                          $drop172_pagese
+                                          $drop182_pagese
                                         0i32
                                 in
-                                  jump $drop172_pagesloop
-                                    $drop172_pagesj
+                                  jump $drop182_pagesloop
+                                    $drop182_pagesj
 
                       in
-                        jump $drop172_pagesloop
+                        jump $drop182_pagesloop
                           prim tr_length
                             access .pages
                               c
-                $n100 =
+                $n122 =
                   let
                     $m26 =
                       prim i32_lt
-                        $n98
+                        $n120
                         0i32
                   in
                     case
@@ -2849,36 +2884,36 @@ results =
                     of
                       Basics.True#0 ->
                         let
-                          $n99 =
+                          $n121 =
                             app
                               String.intDigits
-                              $n98
+                              $n120
                         in
                           prim str_append_uu
                             "-"
-                            $n99
+                            $n121
                       Basics.False#1 ->
                         app
                           String.intDigits
                           prim i32_neg
-                            $n98
+                            $n120
 
-                $n102 =
+                $n124 =
                   prim str_append_uu
                     " "
-                    $n100
-                $n103 =
+                    $n122
+                $n125 =
                   prim str_append_uu
-                    $n101
-                    $n102
-                $n105 =
+                    $n123
+                    $n124
+                $n127 =
                   prim str_append_uu
                     " "
-                    $n103
+                    $n125
               in
                 prim str_append_uu
-                  $n104
-                  $n105
+                  $n126
+                  $n127
 
 total : (Bytes.Owned.Owned -> Basics.Int)
 total =

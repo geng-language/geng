@@ -936,45 +936,74 @@ factorSet : (String.String -> Dict.Dict String.String {  })
 factorSet =
   \a ->
     let
-      $m0 =
-        app
-          String.startsWith
+      $n0 =
+        prim str_end
           "product "
-          a
     in
-      case
-        $m0
-      of
-        Basics.True#0 ->
-          let
-            $n0 =
-              app
-                String.split
-                " "
-                a
-            $q110 =
-              app
-                Array.slice$kP
-                1i32
-                prim arr_length
-                  $n0
-                $n0
-          in
+      let
+        $n1 =
+          prim str_end
+            a
+      in
+        let
+          $m1 =
             let
-              $n1 =
-                prim arr_length
-                  $q110
+              $m0 =
+                prim i32_lt
+                  $n1
+                  $n0
             in
-              app
-                Case.foldlHelp$q112$tr
-                prim dict_owner
-                  record
-                Dict.RBEmpty_gren_builtin#1
-                $q110
-                0i32
-                $n1
-        Basics.False#1 ->
-          Dict.RBEmpty_gren_builtin#1
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  let
+                    $n2 =
+                      prim str_slice
+                        a
+                        0i32
+                        $n0
+                  in
+                    prim str_eq
+                      $n2
+                      "product "
+
+        in
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              let
+                $n3 =
+                  app
+                    String.split
+                    " "
+                    a
+                $q110 =
+                  app
+                    Array.slice$kP
+                    1i32
+                    prim arr_length
+                      $n3
+                    $n3
+              in
+                let
+                  $n4 =
+                    prim arr_length
+                      $q110
+                in
+                  app
+                    Case.foldlHelp$q112$tr
+                    prim dict_owner
+                      record
+                    Dict.RBEmpty_gren_builtin#1
+                    $q110
+                    0i32
+                    $n4
+            Basics.False#1 ->
+              Dict.RBEmpty_gren_builtin#1
 
 
 foldlHelp$q112 : (Dict.Dict String.String {  }, Array.Array String.String, Basics.Int, Basics.Int -> Dict.Dict String.String {  })
@@ -1749,13 +1778,13 @@ foldlHelp$q216 =
       $t0 =
         \$q217, acc, array, index, len ->
           let
-            $m1 =
+            $m2 =
               prim i32_lt
                 index
                 len
           in
             case
-              $m1
+              $m2
             of
               Basics.True#0 ->
                 let
@@ -1767,19 +1796,48 @@ foldlHelp$q216 =
                     acc
                   $q226 =
                     let
-                      $m0 =
+                      $m1 =
                         app
                           Dict.all$kPU
                           \$q224, $q225 ->
-                            app
-                              String.startsWith
-                              "tag "
-                              $q224
+                            let
+                              $n0 =
+                                prim str_end
+                                  "tag "
+                            in
+                              let
+                                $n1 =
+                                  prim str_end
+                                    $q224
+                              in
+                                let
+                                  $m0 =
+                                    prim i32_lt
+                                      $n1
+                                      $n0
+                                in
+                                  case
+                                    $m0
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.False#1
+                                    Basics.False#1 ->
+                                      let
+                                        $n2 =
+                                          prim str_slice
+                                            $q224
+                                            0i32
+                                            $n0
+                                      in
+                                        prim str_eq
+                                          $n2
+                                          "tag "
+
                           access .atoms
                             $q222
                     in
                       case
-                        $m0
+                        $m1
                       of
                         Basics.True#0 ->
                           app
@@ -2192,7 +2250,7 @@ gatherWith =
                         Basics.False#1 ->
                           array
 
-                    $n24 =
+                    $n27 =
                       app
                         Case.foldlHelp$q123
                         Dict.RBEmpty_gren_builtin#1
@@ -2200,63 +2258,92 @@ gatherWith =
                         0i32
                         prim arr_length
                           $q121
-                    $n25 =
+                    $n28 =
                       app
                         Dict.foldl$q329
                         prim tr_new
                           0i32
-                        $n24
-                    $n26 =
+                        $n27
+                    $n29 =
                       prim tr_to_array
-                        $n25
+                        $n28
                   in
                     let
-                      $n27 =
+                      $n30 =
                         prim arr_length
-                          $n26
+                          $n29
                     in
                       let
-                        $n28 =
+                        $n31 =
                           app
                             Array.keepIfHelp
                             \a ->
                               let
-                                $m7 =
-                                  app
-                                    String.startsWith
+                                $n24 =
+                                  prim str_end
                                     "sum "
-                                    a
                               in
-                                case
-                                  $m7
-                                of
-                                  Basics.True#0 ->
-                                    Basics.True#0
-                                  Basics.False#1 ->
-                                    let
-                                      $m6 =
-                                        app
-                                          Dict.get$sa649b667
-                                          a
-                                          defined
-                                    in
-                                      case
-                                        $m6
-                                      of
-                                        (Maybe.Just#0 _) ->
-                                          Basics.True#0
-                                        Maybe.Nothing#1 ->
-                                          Basics.False#1
+                                let
+                                  $n25 =
+                                    prim str_end
+                                      a
+                                in
+                                  let
+                                    $m8 =
+                                      let
+                                        $m6 =
+                                          prim i32_lt
+                                            $n25
+                                            $n24
+                                      in
+                                        case
+                                          $m6
+                                        of
+                                          Basics.True#0 ->
+                                            Basics.False#1
+                                          Basics.False#1 ->
+                                            let
+                                              $n26 =
+                                                prim str_slice
+                                                  a
+                                                  0i32
+                                                  $n24
+                                            in
+                                              prim str_eq
+                                                $n26
+                                                "sum "
+
+                                  in
+                                    case
+                                      $m8
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.True#0
+                                      Basics.False#1 ->
+                                        let
+                                          $m7 =
+                                            app
+                                              Dict.get$sa649b667
+                                              a
+                                              defined
+                                        in
+                                          case
+                                            $m7
+                                          of
+                                            (Maybe.Just#0 _) ->
+                                              Basics.True#0
+                                            Maybe.Nothing#1 ->
+                                              Basics.False#1
 
 
-                            $n26
+                            $n29
                             0i32
-                            $n27
+                            $n30
                             prim tr_new
-                              $n27
+                              $n30
                       in
                         prim tr_to_array
-                          $n28
+                          $n31
             in
               let
                 byAtom =
@@ -2282,71 +2369,187 @@ gatherWith =
                     opens =
                       \a ->
                         let
-                          $m12 =
-                            app
-                              String.startsWith
+                          $n32 =
+                            prim str_end
                               "sum "
-                              a
                         in
-                          case
-                            $m12
-                          of
-                            Basics.True#0 ->
-                              Basics.True#0
-                            Basics.False#1 ->
-                              let
-                                $m11 =
-                                  app
-                                    String.startsWith
-                                    "product "
-                                    a
-                              in
-                                case
-                                  $m11
-                                of
-                                  Basics.True#0 ->
-                                    Basics.True#0
-                                  Basics.False#1 ->
+                          let
+                            $n33 =
+                              prim str_end
+                                a
+                          in
+                            let
+                              $m17 =
+                                let
+                                  $m9 =
+                                    prim i32_lt
+                                      $n33
+                                      $n32
+                                in
+                                  case
+                                    $m9
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.False#1
+                                    Basics.False#1 ->
+                                      let
+                                        $n34 =
+                                          prim str_slice
+                                            a
+                                            0i32
+                                            $n32
+                                      in
+                                        prim str_eq
+                                          $n34
+                                          "sum "
+
+                            in
+                              case
+                                $m17
+                              of
+                                Basics.True#0 ->
+                                  Basics.True#0
+                                Basics.False#1 ->
+                                  let
+                                    $n35 =
+                                      prim str_end
+                                        "product "
+                                  in
                                     let
-                                      $m10 =
-                                        app
-                                          String.startsWith
-                                          "rem "
+                                      $n36 =
+                                        prim str_end
                                           a
                                     in
-                                      case
-                                        $m10
-                                      of
-                                        Basics.True#0 ->
-                                          Basics.True#0
-                                        Basics.False#1 ->
+                                      let
+                                        $m16 =
                                           let
-                                            $m9 =
-                                              app
-                                                String.startsWith
-                                                "call "
-                                                a
+                                            $m10 =
+                                              prim i32_lt
+                                                $n36
+                                                $n35
                                           in
                                             case
-                                              $m9
+                                              $m10
                                             of
                                               Basics.True#0 ->
-                                                Basics.True#0
+                                                Basics.False#1
                                               Basics.False#1 ->
                                                 let
-                                                  $m8 =
-                                                    app
-                                                      Dict.get$sa649b667
+                                                  $n37 =
+                                                    prim str_slice
                                                       a
-                                                      defined
+                                                      0i32
+                                                      $n35
+                                                in
+                                                  prim str_eq
+                                                    $n37
+                                                    "product "
+
+                                      in
+                                        case
+                                          $m16
+                                        of
+                                          Basics.True#0 ->
+                                            Basics.True#0
+                                          Basics.False#1 ->
+                                            let
+                                              $n38 =
+                                                prim str_end
+                                                  "rem "
+                                            in
+                                              let
+                                                $n39 =
+                                                  prim str_end
+                                                    a
+                                              in
+                                                let
+                                                  $m15 =
+                                                    let
+                                                      $m11 =
+                                                        prim i32_lt
+                                                          $n39
+                                                          $n38
+                                                    in
+                                                      case
+                                                        $m11
+                                                      of
+                                                        Basics.True#0 ->
+                                                          Basics.False#1
+                                                        Basics.False#1 ->
+                                                          let
+                                                            $n40 =
+                                                              prim str_slice
+                                                                a
+                                                                0i32
+                                                                $n38
+                                                          in
+                                                            prim str_eq
+                                                              $n40
+                                                              "rem "
+
                                                 in
                                                   case
-                                                    $m8
+                                                    $m15
                                                   of
-                                                    (Maybe.Just#0 _) ->
+                                                    Basics.True#0 ->
                                                       Basics.True#0
-                                                    Maybe.Nothing#1 ->
-                                                      Basics.False#1
+                                                    Basics.False#1 ->
+                                                      let
+                                                        $n41 =
+                                                          prim str_end
+                                                            "call "
+                                                      in
+                                                        let
+                                                          $n42 =
+                                                            prim str_end
+                                                              a
+                                                        in
+                                                          let
+                                                            $m14 =
+                                                              let
+                                                                $m12 =
+                                                                  prim i32_lt
+                                                                    $n42
+                                                                    $n41
+                                                              in
+                                                                case
+                                                                  $m12
+                                                                of
+                                                                  Basics.True#0 ->
+                                                                    Basics.False#1
+                                                                  Basics.False#1 ->
+                                                                    let
+                                                                      $n43 =
+                                                                        prim str_slice
+                                                                          a
+                                                                          0i32
+                                                                          $n41
+                                                                    in
+                                                                      prim str_eq
+                                                                        $n43
+                                                                        "call "
+
+                                                          in
+                                                            case
+                                                              $m14
+                                                            of
+                                                              Basics.True#0 ->
+                                                                Basics.True#0
+                                                              Basics.False#1 ->
+                                                                let
+                                                                  $m13 =
+                                                                    app
+                                                                      Dict.get$sa649b667
+                                                                      a
+                                                                      defined
+                                                                in
+                                                                  case
+                                                                    $m13
+                                                                  of
+                                                                    (Maybe.Just#0 _) ->
+                                                                      Basics.True#0
+                                                                    Maybe.Nothing#1 ->
+                                                                      Basics.False#1
 
 
 
@@ -2368,7 +2571,7 @@ gatherWith =
                         choosePart$s0 =
                           \h, acc ->
                             let
-                              $m21 =
+                              $m26 =
                                 app
                                   Dict.get$sa649b667
                                   access .key
@@ -2377,7 +2580,7 @@ gatherWith =
                                     acc
                             in
                               case
-                                $m21
+                                $m26
                               of
                                 (Maybe.Just#0 _) ->
                                   acc
@@ -2385,7 +2588,7 @@ gatherWith =
                                   app
                                     reachAll$s0
                                     let
-                                      $n39 =
+                                      $n54 =
                                         app
                                           Dict.foldl$q329
                                           prim tr_new
@@ -2394,12 +2597,12 @@ gatherWith =
                                             h
                                     in
                                       prim tr_to_array
-                                        $n39
+                                        $n54
                                     update
                                       acc
                                       .chosen =
                                         let
-                                          $m13 =
+                                          $m18 =
                                             app
                                               Dict.setHelp$s373c4baf
                                               access .key
@@ -2409,65 +2612,65 @@ gatherWith =
                                                 acc
                                         in
                                           join
-                                            $j14 =
+                                            $j19 =
                                               case
-                                                $m13
+                                                $m18
                                               of
-                                                $n48 ->
-                                                  $n48
+                                                $n63 ->
+                                                  $n63
 
                                           in
                                             case
-                                              $m13
+                                              $m18
                                             of
-                                              (Dict.RBNode_gren_builtin#0 $m15) ->
+                                              (Dict.RBNode_gren_builtin#0 $m20) ->
                                                 case
-                                                  $m15
+                                                  $m20
                                                 of
-                                                  { color = $m16, key = $m17, left = $m18, right = $m19, value = $m20 } ->
+                                                  { color = $m21, key = $m22, left = $m23, right = $m24, value = $m25 } ->
                                                     case
-                                                      $m16
+                                                      $m21
                                                     of
                                                       Dict.Red#0 ->
                                                         case
-                                                          $m13
+                                                          $m18
                                                         of
-                                                          (Dict.RBNode_gren_builtin#0 { key = $n40, left = $n41, right = $n42, value = $n43 }) ->
+                                                          (Dict.RBNode_gren_builtin#0 { key = $n55, left = $n56, right = $n57, value = $n58 }) ->
                                                             Dict.RBNode_gren_builtin#0
                                                               let
-                                                                $n44 =
-                                                                  $n40
+                                                                $n59 =
+                                                                  $n55
                                                               in
                                                                 let
-                                                                  $n45 =
-                                                                    $n43
+                                                                  $n60 =
+                                                                    $n58
                                                                 in
                                                                   let
-                                                                    $n46 =
-                                                                      $n41
+                                                                    $n61 =
+                                                                      $n56
                                                                   in
                                                                     let
-                                                                      $n47 =
-                                                                        $n42
+                                                                      $n62 =
+                                                                        $n57
                                                                     in
                                                                       record
                                                                         .color =
                                                                           Dict.Black#1
                                                                         .key =
-                                                                          $n44
+                                                                          $n59
                                                                         .left =
-                                                                          $n46
+                                                                          $n61
                                                                         .right =
-                                                                          $n47
+                                                                          $n62
                                                                         .value =
-                                                                          $n45
+                                                                          $n60
 
                                                       _ ->
-                                                        jump $j14
+                                                        jump $j19
 
 
                                               _ ->
-                                                jump $j14
+                                                jump $j19
 
 
                       in
@@ -2478,20 +2681,20 @@ gatherWith =
                                 $t0 =
                                   \acc ->
                                     let
-                                      $m24 =
+                                      $m29 =
                                         app
                                           Array.popLast
                                           access .queue
                                             acc
                                     in
                                       case
-                                        $m24
+                                        $m29
                                       of
                                         Maybe.Nothing#1 ->
                                           acc
                                         (Maybe.Just#0 _) ->
                                           case
-                                            $m24
+                                            $m29
                                           of
                                             (Maybe.Just#0 { initial = initial, last = last }) ->
                                               let
@@ -2509,7 +2712,7 @@ gatherWith =
                                                       Dict.get$sa649b667
                                                       a
                                                       byAtom
-                                                  $n49 =
+                                                  $n64 =
                                                     array
                                                   $q200 =
                                                     case
@@ -2519,11 +2722,11 @@ gatherWith =
                                                         case
                                                           $q197
                                                         of
-                                                          (Maybe.Just#0 $n50) ->
-                                                            $n50
+                                                          (Maybe.Just#0 $n65) ->
+                                                            $n65
 
                                                       Maybe.Nothing#1 ->
-                                                        $n49
+                                                        $n64
 
                                                   withParts =
                                                     app
@@ -2553,28 +2756,28 @@ gatherWith =
                                                               case
                                                                 $q210
                                                               of
-                                                                (Maybe.Just#0 $n52) ->
-                                                                  $n52
+                                                                (Maybe.Just#0 $n67) ->
+                                                                  $n67
 
                                                             Maybe.Nothing#1 ->
                                                               let
-                                                                $n51 =
+                                                                $n66 =
                                                                   array
                                                               in
-                                                                $n51
+                                                                $n66
 
                                                         withParts
                                                   in
                                                     let
                                                       withOpened =
                                                         let
-                                                          $m23 =
+                                                          $m28 =
                                                             app
                                                               opens
                                                               a
                                                         in
                                                           case
-                                                            $m23
+                                                            $m28
                                                           of
                                                             Basics.True#0 ->
                                                               app
@@ -2582,48 +2785,48 @@ gatherWith =
                                                                 let
                                                                   $q211 =
                                                                     let
-                                                                      $m22 =
+                                                                      $m27 =
                                                                         app
                                                                           definitionOf
                                                                           a
                                                                     in
                                                                       case
-                                                                        $m22
+                                                                        $m27
                                                                       of
                                                                         (Maybe.Just#0 _) ->
                                                                           case
-                                                                            $m22
+                                                                            $m27
                                                                           of
-                                                                            (Maybe.Just#0 $n55) ->
+                                                                            (Maybe.Just#0 $n70) ->
                                                                               Maybe.Just#0
                                                                                 let
-                                                                                  $n60 =
+                                                                                  $n75 =
                                                                                     app
                                                                                       Case.atomsOf
-                                                                                      $n55
+                                                                                      $n70
                                                                                 in
                                                                                   let
-                                                                                    $n61 =
+                                                                                    $n76 =
                                                                                       prim arr_length
-                                                                                        $n60
+                                                                                        $n75
                                                                                   in
                                                                                     app
                                                                                       Case.foldlHelp$q101$tr
                                                                                       prim dict_owner
                                                                                         record
                                                                                       Dict.RBEmpty_gren_builtin#1
-                                                                                      $n60
+                                                                                      $n75
                                                                                       0i32
-                                                                                      $n61
+                                                                                      $n76
 
                                                                         Maybe.Nothing#1 ->
                                                                           Maybe.Nothing#1
 
-                                                                  $n56 =
+                                                                  $n71 =
                                                                     app
                                                                       Case.factorSet
                                                                       a
-                                                                  $n58 =
+                                                                  $n73 =
                                                                     case
                                                                       $q211
                                                                     of
@@ -2631,23 +2834,23 @@ gatherWith =
                                                                         case
                                                                           $q211
                                                                         of
-                                                                          (Maybe.Just#0 $n57) ->
-                                                                            $n57
+                                                                          (Maybe.Just#0 $n72) ->
+                                                                            $n72
 
                                                                       Maybe.Nothing#1 ->
-                                                                        $n56
+                                                                        $n71
 
                                                                 in
                                                                   let
-                                                                    $n59 =
+                                                                    $n74 =
                                                                       app
                                                                         Dict.foldl$q329
                                                                         prim tr_new
                                                                           0i32
-                                                                        $n58
+                                                                        $n73
                                                                   in
                                                                     prim tr_to_array
-                                                                      $n59
+                                                                      $n74
                                                                 withBack
                                                             Basics.False#1 ->
                                                               withBack
@@ -2670,33 +2873,33 @@ gatherWith =
                                     app
                                       reachAll$s0
                                       let
-                                        $n62 =
+                                        $n77 =
                                           app
                                             Case.atomsOf
                                             goal
-                                        $n63 =
+                                        $n78 =
                                           prim arr_length
-                                            $n62
-                                        $n64 =
+                                            $n77
+                                        $n79 =
                                           app
                                             Case.foldlHelp$q101$tr
                                             prim dict_owner
                                               record
                                             Dict.RBEmpty_gren_builtin#1
-                                            $n62
+                                            $n77
                                             0i32
-                                            $n63
+                                            $n78
                                       in
                                         let
-                                          $n65 =
+                                          $n80 =
                                             app
                                               Dict.foldl$q329
                                               prim tr_new
                                                 0i32
-                                              $n64
+                                              $n79
                                         in
                                           prim tr_to_array
-                                            $n65
+                                            $n80
                                       record
                                         .chosen =
                                           Dict.RBEmpty_gren_builtin#1
@@ -2715,7 +2918,7 @@ gatherWith =
                                       each
                           in
                             let
-                              $n66 =
+                              $n81 =
                                 app
                                   Dict.foldl$q329
                                   prim tr_new
@@ -2724,71 +2927,100 @@ gatherWith =
                                     grown
                               atoms =
                                 prim tr_to_array
-                                  $n66
+                                  $n81
                             in
                               let
-                                $n67 =
+                                $n85 =
                                   prim arr_length
                                     atoms
-                                $n68 =
+                                $n86 =
                                   app
                                     Array.keepIfHelp
                                     \a ->
                                       let
-                                        $m26 =
-                                          app
-                                            String.startsWith
+                                        $n82 =
+                                          prim str_end
                                             "sum "
-                                            a
                                       in
-                                        case
-                                          $m26
-                                        of
-                                          Basics.True#0 ->
-                                            Basics.True#0
-                                          Basics.False#1 ->
-                                            let
-                                              $m25 =
-                                                app
-                                                  Dict.get$sa649b667
-                                                  a
-                                                  sums
-                                            in
-                                              case
-                                                $m25
-                                              of
-                                                (Maybe.Just#0 _) ->
-                                                  Basics.True#0
-                                                Maybe.Nothing#1 ->
-                                                  Basics.False#1
+                                        let
+                                          $n83 =
+                                            prim str_end
+                                              a
+                                        in
+                                          let
+                                            $m32 =
+                                              let
+                                                $m30 =
+                                                  prim i32_lt
+                                                    $n83
+                                                    $n82
+                                              in
+                                                case
+                                                  $m30
+                                                of
+                                                  Basics.True#0 ->
+                                                    Basics.False#1
+                                                  Basics.False#1 ->
+                                                    let
+                                                      $n84 =
+                                                        prim str_slice
+                                                          a
+                                                          0i32
+                                                          $n82
+                                                    in
+                                                      prim str_eq
+                                                        $n84
+                                                        "sum "
+
+                                          in
+                                            case
+                                              $m32
+                                            of
+                                              Basics.True#0 ->
+                                                Basics.True#0
+                                              Basics.False#1 ->
+                                                let
+                                                  $m31 =
+                                                    app
+                                                      Dict.get$sa649b667
+                                                      a
+                                                      sums
+                                                in
+                                                  case
+                                                    $m31
+                                                  of
+                                                    (Maybe.Just#0 _) ->
+                                                      Basics.True#0
+                                                    Maybe.Nothing#1 ->
+                                                      Basics.False#1
 
 
                                     atoms
                                     0i32
-                                    $n67
+                                    $n85
                                     prim tr_new
-                                      $n67
+                                      $n85
                                 reachedSums =
                                   prim tr_to_array
-                                    $n68
+                                    $n86
                               in
                                 let
-                                  $n69 =
+                                  $n87 =
                                     prim arr_length
                                       atoms
-                                  $n70 =
+                                  $n88 =
                                     app
                                       Array.keepIfHelp
                                       \a ->
                                         let
-                                          $m27 =
+                                          $m33 =
                                             app
                                               Dict.get$sa649b667
                                               a
                                               defined
                                         in
                                           case
-                                            $m27
+                                            $m33
                                           of
                                             (Maybe.Just#0 _) ->
                                               Basics.True#0
@@ -2797,22 +3029,22 @@ gatherWith =
 
                                       atoms
                                       0i32
-                                      $n69
+                                      $n87
                                       prim tr_new
-                                        $n69
+                                        $n87
                                   reachedDefined =
                                     prim tr_to_array
-                                      $n70
+                                      $n88
                                 in
                                   let
-                                    $n72 =
+                                    $n90 =
                                       app
                                         Array.sortBy$s752bbe64
                                         \$r ->
                                           access .order
                                             $r
                                         let
-                                          $n71 =
+                                          $n89 =
                                             app
                                               Dict.foldl$q415
                                               prim tr_new
@@ -2821,42 +3053,42 @@ gatherWith =
                                                 grown
                                         in
                                           prim tr_to_array
-                                            $n71
-                                    $n73 =
+                                            $n89
+                                    $n91 =
                                       prim arr_length
-                                        $n72
-                                    $n74 =
+                                        $n90
+                                    $n92 =
                                       app
                                         Array.mapHelp
                                         \$r ->
                                           access .formula
                                             $r
-                                        $n72
+                                        $n90
                                         0i32
-                                        $n73
+                                        $n91
                                         prim tr_new
-                                          $n73
-                                    $n77 =
+                                          $n91
+                                    $n95 =
                                       prim tr_to_array
-                                        $n74
-                                    $n75 =
+                                        $n92
+                                    $n93 =
                                       app
                                         Array.mapAndKeepJust
                                         definitionOf
                                         reachedSums
-                                    $n76 =
+                                    $n94 =
                                       app
                                         Array.mapAndKeepJust
                                         definitionOf
                                         reachedDefined
-                                    $n78 =
+                                    $n96 =
                                       prim arr_append
-                                        $n75
-                                        $n76
+                                        $n93
+                                        $n94
                                     $fhypotheses =
                                       prim arr_append
-                                        $n77
-                                        $n78
+                                        $n95
+                                        $n96
                                   in
                                     let
                                       $q231 =
@@ -2866,7 +3098,7 @@ gatherWith =
                                             access .order
                                               $r
                                           let
-                                            $n79 =
+                                            $n97 =
                                               app
                                                 Dict.foldl$q415
                                                 prim tr_new
@@ -2875,8 +3107,8 @@ gatherWith =
                                                   grown
                                           in
                                             prim tr_to_array
-                                              $n79
-                                      $n80 =
+                                              $n97
+                                      $n98 =
                                         prim arr_length
                                           $q231
                                       $q228 =
@@ -2887,14 +3119,14 @@ gatherWith =
                                           Dict.RBEmpty_gren_builtin#1
                                           $q231
                                           0i32
-                                          $n80
-                                      $n81 =
+                                          $n98
+                                      $n99 =
                                         app
                                           Case.foldl$q242
                                           facts
                                           array
                                           $q228
-                                      $n82 =
+                                      $n100 =
                                         app
                                           Array.mapAndKeepJust
                                           \a ->
@@ -2905,8 +3137,8 @@ gatherWith =
                                           reachedDefined
                                       $ffacts =
                                         prim arr_append
-                                          $n81
-                                          $n82
+                                          $n99
+                                          $n100
                                     in
                                       let
                                         $fatoms =
@@ -2918,22 +3150,22 @@ gatherWith =
                                               Array.sortBy$s752bbe64
                                               \a ->
                                                 let
-                                                  $m28 =
+                                                  $m34 =
                                                     app
                                                       Dict.get$sa649b667
                                                       a
                                                       sums
                                                 in
                                                   case
-                                                    $m28
+                                                    $m34
                                                   of
                                                     (Maybe.Just#0 _) ->
                                                       case
-                                                        $m28
+                                                        $m34
                                                       of
-                                                        (Maybe.Just#0 $n84) ->
+                                                        (Maybe.Just#0 $n102) ->
                                                           access .index
-                                                            $n84
+                                                            $n102
 
                                                     Maybe.Nothing#1 ->
                                                       0i32
@@ -3239,7 +3471,7 @@ gatherWith$kRa90a250aad123bdd =
                         Basics.False#1 ->
                           array
 
-                    $n25 =
+                    $n28 =
                       app
                         Case.foldlHelp$q123
                         Dict.RBEmpty_gren_builtin#1
@@ -3247,63 +3479,92 @@ gatherWith$kRa90a250aad123bdd =
                         0i32
                         prim arr_length
                           $q121
-                    $n27 =
+                    $n30 =
                       app
                         Dict.foldl$q329$kPU
                         prim tr_new
                           0i32
-                        $n25
-                    $n28 =
+                        $n28
+                    $n31 =
                       prim tr_to_array
-                        $n27
+                        $n30
                   in
                     let
-                      $n29 =
+                      $n32 =
                         prim arr_length
-                          $n28
+                          $n31
                     in
                       let
-                        $n30 =
+                        $n33 =
                           app
                             Array.keepIfHelp$kP
                             \a ->
                               let
-                                $m7 =
-                                  app
-                                    String.startsWith
+                                $n25 =
+                                  prim str_end
                                     "sum "
-                                    a
                               in
-                                case
-                                  $m7
-                                of
-                                  Basics.True#0 ->
-                                    Basics.True#0
-                                  Basics.False#1 ->
-                                    let
-                                      $m6 =
-                                        app
-                                          Dict.get$sa649b667$kP
-                                          a
-                                          defined
-                                    in
-                                      case
-                                        $m6
-                                      of
-                                        (Maybe.Just#0 _) ->
-                                          Basics.True#0
-                                        Maybe.Nothing#1 ->
-                                          Basics.False#1
+                                let
+                                  $n26 =
+                                    prim str_end
+                                      a
+                                in
+                                  let
+                                    $m8 =
+                                      let
+                                        $m6 =
+                                          prim i32_lt
+                                            $n26
+                                            $n25
+                                      in
+                                        case
+                                          $m6
+                                        of
+                                          Basics.True#0 ->
+                                            Basics.False#1
+                                          Basics.False#1 ->
+                                            let
+                                              $n27 =
+                                                prim str_slice
+                                                  a
+                                                  0i32
+                                                  $n25
+                                            in
+                                              prim str_eq
+                                                $n27
+                                                "sum "
+
+                                  in
+                                    case
+                                      $m8
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.True#0
+                                      Basics.False#1 ->
+                                        let
+                                          $m7 =
+                                            app
+                                              Dict.get$sa649b667$kP
+                                              a
+                                              defined
+                                        in
+                                          case
+                                            $m7
+                                          of
+                                            (Maybe.Just#0 _) ->
+                                              Basics.True#0
+                                            Maybe.Nothing#1 ->
+                                              Basics.False#1
 
 
-                            $n28
+                            $n31
                             0i32
-                            $n29
+                            $n32
                             prim tr_new
-                              $n29
+                              $n32
                       in
                         prim tr_to_array
-                          $n30
+                          $n33
             in
               let
                 byAtom =
@@ -3329,71 +3590,187 @@ gatherWith$kRa90a250aad123bdd =
                     opens =
                       \a ->
                         let
-                          $m12 =
-                            app
-                              String.startsWith
+                          $n34 =
+                            prim str_end
                               "sum "
-                              a
                         in
-                          case
-                            $m12
-                          of
-                            Basics.True#0 ->
-                              Basics.True#0
-                            Basics.False#1 ->
-                              let
-                                $m11 =
-                                  app
-                                    String.startsWith
-                                    "product "
-                                    a
-                              in
-                                case
-                                  $m11
-                                of
-                                  Basics.True#0 ->
-                                    Basics.True#0
-                                  Basics.False#1 ->
+                          let
+                            $n35 =
+                              prim str_end
+                                a
+                          in
+                            let
+                              $m17 =
+                                let
+                                  $m9 =
+                                    prim i32_lt
+                                      $n35
+                                      $n34
+                                in
+                                  case
+                                    $m9
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.False#1
+                                    Basics.False#1 ->
+                                      let
+                                        $n36 =
+                                          prim str_slice
+                                            a
+                                            0i32
+                                            $n34
+                                      in
+                                        prim str_eq
+                                          $n36
+                                          "sum "
+
+                            in
+                              case
+                                $m17
+                              of
+                                Basics.True#0 ->
+                                  Basics.True#0
+                                Basics.False#1 ->
+                                  let
+                                    $n37 =
+                                      prim str_end
+                                        "product "
+                                  in
                                     let
-                                      $m10 =
-                                        app
-                                          String.startsWith
-                                          "rem "
+                                      $n38 =
+                                        prim str_end
                                           a
                                     in
-                                      case
-                                        $m10
-                                      of
-                                        Basics.True#0 ->
-                                          Basics.True#0
-                                        Basics.False#1 ->
+                                      let
+                                        $m16 =
                                           let
-                                            $m9 =
-                                              app
-                                                String.startsWith
-                                                "call "
-                                                a
+                                            $m10 =
+                                              prim i32_lt
+                                                $n38
+                                                $n37
                                           in
                                             case
-                                              $m9
+                                              $m10
                                             of
                                               Basics.True#0 ->
-                                                Basics.True#0
+                                                Basics.False#1
                                               Basics.False#1 ->
                                                 let
-                                                  $m8 =
-                                                    app
-                                                      Dict.get$sa649b667$kP
+                                                  $n39 =
+                                                    prim str_slice
                                                       a
-                                                      defined
+                                                      0i32
+                                                      $n37
+                                                in
+                                                  prim str_eq
+                                                    $n39
+                                                    "product "
+
+                                      in
+                                        case
+                                          $m16
+                                        of
+                                          Basics.True#0 ->
+                                            Basics.True#0
+                                          Basics.False#1 ->
+                                            let
+                                              $n40 =
+                                                prim str_end
+                                                  "rem "
+                                            in
+                                              let
+                                                $n41 =
+                                                  prim str_end
+                                                    a
+                                              in
+                                                let
+                                                  $m15 =
+                                                    let
+                                                      $m11 =
+                                                        prim i32_lt
+                                                          $n41
+                                                          $n40
+                                                    in
+                                                      case
+                                                        $m11
+                                                      of
+                                                        Basics.True#0 ->
+                                                          Basics.False#1
+                                                        Basics.False#1 ->
+                                                          let
+                                                            $n42 =
+                                                              prim str_slice
+                                                                a
+                                                                0i32
+                                                                $n40
+                                                          in
+                                                            prim str_eq
+                                                              $n42
+                                                              "rem "
+
                                                 in
                                                   case
-                                                    $m8
+                                                    $m15
                                                   of
-                                                    (Maybe.Just#0 _) ->
+                                                    Basics.True#0 ->
                                                       Basics.True#0
-                                                    Maybe.Nothing#1 ->
-                                                      Basics.False#1
+                                                    Basics.False#1 ->
+                                                      let
+                                                        $n43 =
+                                                          prim str_end
+                                                            "call "
+                                                      in
+                                                        let
+                                                          $n44 =
+                                                            prim str_end
+                                                              a
+                                                        in
+                                                          let
+                                                            $m14 =
+                                                              let
+                                                                $m12 =
+                                                                  prim i32_lt
+                                                                    $n44
+                                                                    $n43
+                                                              in
+                                                                case
+                                                                  $m12
+                                                                of
+                                                                  Basics.True#0 ->
+                                                                    Basics.False#1
+                                                                  Basics.False#1 ->
+                                                                    let
+                                                                      $n45 =
+                                                                        prim str_slice
+                                                                          a
+                                                                          0i32
+                                                                          $n43
+                                                                    in
+                                                                      prim str_eq
+                                                                        $n45
+                                                                        "call "
+
+                                                          in
+                                                            case
+                                                              $m14
+                                                            of
+                                                              Basics.True#0 ->
+                                                                Basics.True#0
+                                                              Basics.False#1 ->
+                                                                let
+                                                                  $m13 =
+                                                                    app
+                                                                      Dict.get$sa649b667$kP
+                                                                      a
+                                                                      defined
+                                                                in
+                                                                  case
+                                                                    $m13
+                                                                  of
+                                                                    (Maybe.Just#0 _) ->
+                                                                      Basics.True#0
+                                                                    Maybe.Nothing#1 ->
+                                                                      Basics.False#1
 
 
 
@@ -3415,7 +3792,7 @@ gatherWith$kRa90a250aad123bdd =
                         choosePart$s0$kR3661390956f4668aRcbf29ce484222325U =
                           \h, acc ->
                             let
-                              $m21 =
+                              $m26 =
                                 app
                                   Dict.get$sa649b667$kP
                                   access .key
@@ -3424,7 +3801,7 @@ gatherWith$kRa90a250aad123bdd =
                                     acc
                             in
                               case
-                                $m21
+                                $m26
                               of
                                 (Maybe.Just#0 _) ->
                                   acc
@@ -3432,7 +3809,7 @@ gatherWith$kRa90a250aad123bdd =
                                   app
                                     reachAll$s0$kR23717dc7a7c62730
                                     let
-                                      $n41 =
+                                      $n56 =
                                         app
                                           Dict.foldl$q329$kPU
                                           prim tr_new
@@ -3441,12 +3818,12 @@ gatherWith$kRa90a250aad123bdd =
                                             h
                                     in
                                       prim tr_to_array
-                                        $n41
+                                        $n56
                                     update
                                       acc
                                       .chosen =
                                         let
-                                          $m13 =
+                                          $m18 =
                                             app
                                               Dict.setHelp$s373c4baf$kP
                                               access .key
@@ -3456,65 +3833,65 @@ gatherWith$kRa90a250aad123bdd =
                                                 acc
                                         in
                                           join
-                                            $j14 =
+                                            $j19 =
                                               case
-                                                $m13
+                                                $m18
                                               of
-                                                $n50 ->
-                                                  $n50
+                                                $n65 ->
+                                                  $n65
 
                                           in
                                             case
-                                              $m13
+                                              $m18
                                             of
-                                              (Dict.RBNode_gren_builtin#0 $m15) ->
+                                              (Dict.RBNode_gren_builtin#0 $m20) ->
                                                 case
-                                                  $m15
+                                                  $m20
                                                 of
-                                                  { color = $m16, key = $m17, left = $m18, right = $m19, value = $m20 } ->
+                                                  { color = $m21, key = $m22, left = $m23, right = $m24, value = $m25 } ->
                                                     case
-                                                      $m16
+                                                      $m21
                                                     of
                                                       Dict.Red#0 ->
                                                         case
-                                                          $m13
+                                                          $m18
                                                         of
-                                                          (Dict.RBNode_gren_builtin#0 { key = $n42, left = $n43, right = $n44, value = $n45 }) ->
+                                                          (Dict.RBNode_gren_builtin#0 { key = $n57, left = $n58, right = $n59, value = $n60 }) ->
                                                             Dict.RBNode_gren_builtin#0
                                                               let
-                                                                $n46 =
-                                                                  $n42
+                                                                $n61 =
+                                                                  $n57
                                                               in
                                                                 let
-                                                                  $n47 =
-                                                                    $n45
+                                                                  $n62 =
+                                                                    $n60
                                                                 in
                                                                   let
-                                                                    $n48 =
-                                                                      $n43
+                                                                    $n63 =
+                                                                      $n58
                                                                   in
                                                                     let
-                                                                      $n49 =
-                                                                        $n44
+                                                                      $n64 =
+                                                                        $n59
                                                                     in
                                                                       record
                                                                         .color =
                                                                           Dict.Black#1
                                                                         .key =
-                                                                          $n46
+                                                                          $n61
                                                                         .left =
-                                                                          $n48
+                                                                          $n63
                                                                         .right =
-                                                                          $n49
+                                                                          $n64
                                                                         .value =
-                                                                          $n47
+                                                                          $n62
 
                                                       _ ->
-                                                        jump $j14
+                                                        jump $j19
 
 
                                               _ ->
-                                                jump $j14
+                                                jump $j19
 
 
                       in
@@ -3525,20 +3902,20 @@ gatherWith$kRa90a250aad123bdd =
                                 $t0 =
                                   \acc ->
                                     let
-                                      $m24 =
+                                      $m29 =
                                         app
                                           Array.popLast$kP
                                           access .queue
                                             acc
                                     in
                                       case
-                                        $m24
+                                        $m29
                                       of
                                         Maybe.Nothing#1 ->
                                           acc
                                         (Maybe.Just#0 _) ->
                                           case
-                                            $m24
+                                            $m29
                                           of
                                             (Maybe.Just#0 { initial = initial, last = last }) ->
                                               let
@@ -3556,7 +3933,7 @@ gatherWith$kRa90a250aad123bdd =
                                                       Dict.get$sa649b667$kP
                                                       a
                                                       byAtom
-                                                  $n51 =
+                                                  $n66 =
                                                     array
                                                   $q200 =
                                                     case
@@ -3566,11 +3943,11 @@ gatherWith$kRa90a250aad123bdd =
                                                         case
                                                           $q197
                                                         of
-                                                          (Maybe.Just#0 $n52) ->
-                                                            $n52
+                                                          (Maybe.Just#0 $n67) ->
+                                                            $n67
 
                                                       Maybe.Nothing#1 ->
-                                                        $n51
+                                                        $n66
 
                                                   withParts =
                                                     app
@@ -3600,28 +3977,28 @@ gatherWith$kRa90a250aad123bdd =
                                                               case
                                                                 $q210
                                                               of
-                                                                (Maybe.Just#0 $n54) ->
-                                                                  $n54
+                                                                (Maybe.Just#0 $n69) ->
+                                                                  $n69
 
                                                             Maybe.Nothing#1 ->
                                                               let
-                                                                $n53 =
+                                                                $n68 =
                                                                   array
                                                               in
-                                                                $n53
+                                                                $n68
 
                                                         withParts
                                                   in
                                                     let
                                                       withOpened =
                                                         let
-                                                          $m23 =
+                                                          $m28 =
                                                             app
                                                               opens
                                                               a
                                                         in
                                                           case
-                                                            $m23
+                                                            $m28
                                                           of
                                                             Basics.True#0 ->
                                                               app
@@ -3629,48 +4006,48 @@ gatherWith$kRa90a250aad123bdd =
                                                                 let
                                                                   $q211 =
                                                                     let
-                                                                      $m22 =
+                                                                      $m27 =
                                                                         app
                                                                           definitionOf
                                                                           a
                                                                     in
                                                                       case
-                                                                        $m22
+                                                                        $m27
                                                                       of
                                                                         (Maybe.Just#0 _) ->
                                                                           case
-                                                                            $m22
+                                                                            $m27
                                                                           of
-                                                                            (Maybe.Just#0 $n57) ->
+                                                                            (Maybe.Just#0 $n72) ->
                                                                               Maybe.Just#0
                                                                                 let
-                                                                                  $n62 =
+                                                                                  $n77 =
                                                                                     app
                                                                                       Case.atomsOf
-                                                                                      $n57
+                                                                                      $n72
                                                                                 in
                                                                                   let
-                                                                                    $n63 =
+                                                                                    $n78 =
                                                                                       prim arr_length
-                                                                                        $n62
+                                                                                        $n77
                                                                                   in
                                                                                     app
                                                                                       Case.foldlHelp$q101$tr
                                                                                       prim dict_owner
                                                                                         record
                                                                                       Dict.RBEmpty_gren_builtin#1
-                                                                                      $n62
+                                                                                      $n77
                                                                                       0i32
-                                                                                      $n63
+                                                                                      $n78
 
                                                                         Maybe.Nothing#1 ->
                                                                           Maybe.Nothing#1
 
-                                                                  $n58 =
+                                                                  $n73 =
                                                                     app
                                                                       Case.factorSet
                                                                       a
-                                                                  $n60 =
+                                                                  $n75 =
                                                                     case
                                                                       $q211
                                                                     of
@@ -3678,23 +4055,23 @@ gatherWith$kRa90a250aad123bdd =
                                                                         case
                                                                           $q211
                                                                         of
-                                                                          (Maybe.Just#0 $n59) ->
-                                                                            $n59
+                                                                          (Maybe.Just#0 $n74) ->
+                                                                            $n74
 
                                                                       Maybe.Nothing#1 ->
-                                                                        $n58
+                                                                        $n73
 
                                                                 in
                                                                   let
-                                                                    $n61 =
+                                                                    $n76 =
                                                                       app
                                                                         Dict.foldl$q329$kPU
                                                                         prim tr_new
                                                                           0i32
-                                                                        $n60
+                                                                        $n75
                                                                   in
                                                                     prim tr_to_array
-                                                                      $n61
+                                                                      $n76
                                                                 withBack
                                                             Basics.False#1 ->
                                                               withBack
@@ -3713,33 +4090,33 @@ gatherWith$kRa90a250aad123bdd =
                               app
                                 reachAll$s0$kR23717dc7a7c62730
                                 let
-                                  $n64 =
+                                  $n79 =
                                     app
                                       Case.atomsOf
                                       goal
-                                  $n65 =
+                                  $n80 =
                                     prim arr_length
-                                      $n64
-                                  $n66 =
+                                      $n79
+                                  $n81 =
                                     app
                                       Case.foldlHelp$q101$tr
                                       prim dict_owner
                                         record
                                       Dict.RBEmpty_gren_builtin#1
-                                      $n64
+                                      $n79
                                       0i32
-                                      $n65
+                                      $n80
                                 in
                                   let
-                                    $n67 =
+                                    $n82 =
                                       app
                                         Dict.foldl$q329$kPU
                                         prim tr_new
                                           0i32
-                                        $n66
+                                        $n81
                                   in
                                     prim tr_to_array
-                                      $n67
+                                      $n82
                                 record
                                   .chosen =
                                     Dict.RBEmpty_gren_builtin#1
@@ -3747,7 +4124,7 @@ gatherWith$kRa90a250aad123bdd =
                                     array
                                   .reached =
                                     Dict.RBEmpty_gren_builtin#1
-                            $n68 =
+                            $n83 =
                               app
                                 Case.foldlHelp$q216
                                 choosePart$s0$kR3661390956f4668aRcbf29ce484222325U
@@ -3759,10 +4136,10 @@ gatherWith$kRa90a250aad123bdd =
                             grown =
                               app
                                 grow$kRcbf29ce484222325
-                                $n68
+                                $n83
                           in
                             let
-                              $n69 =
+                              $n84 =
                                 app
                                   Dict.foldl$q329$kPU
                                   prim tr_new
@@ -3771,71 +4148,100 @@ gatherWith$kRa90a250aad123bdd =
                                     grown
                               atoms =
                                 prim tr_to_array
-                                  $n69
+                                  $n84
                             in
                               let
-                                $n70 =
+                                $n88 =
                                   prim arr_length
                                     atoms
-                                $n71 =
+                                $n89 =
                                   app
                                     Array.keepIfHelp$kP
                                     \a ->
                                       let
-                                        $m26 =
-                                          app
-                                            String.startsWith
+                                        $n85 =
+                                          prim str_end
                                             "sum "
-                                            a
                                       in
-                                        case
-                                          $m26
-                                        of
-                                          Basics.True#0 ->
-                                            Basics.True#0
-                                          Basics.False#1 ->
-                                            let
-                                              $m25 =
-                                                app
-                                                  Dict.get$sa649b667$kP
-                                                  a
-                                                  sums
-                                            in
-                                              case
-                                                $m25
-                                              of
-                                                (Maybe.Just#0 _) ->
-                                                  Basics.True#0
-                                                Maybe.Nothing#1 ->
-                                                  Basics.False#1
+                                        let
+                                          $n86 =
+                                            prim str_end
+                                              a
+                                        in
+                                          let
+                                            $m32 =
+                                              let
+                                                $m30 =
+                                                  prim i32_lt
+                                                    $n86
+                                                    $n85
+                                              in
+                                                case
+                                                  $m30
+                                                of
+                                                  Basics.True#0 ->
+                                                    Basics.False#1
+                                                  Basics.False#1 ->
+                                                    let
+                                                      $n87 =
+                                                        prim str_slice
+                                                          a
+                                                          0i32
+                                                          $n85
+                                                    in
+                                                      prim str_eq
+                                                        $n87
+                                                        "sum "
+
+                                          in
+                                            case
+                                              $m32
+                                            of
+                                              Basics.True#0 ->
+                                                Basics.True#0
+                                              Basics.False#1 ->
+                                                let
+                                                  $m31 =
+                                                    app
+                                                      Dict.get$sa649b667$kP
+                                                      a
+                                                      sums
+                                                in
+                                                  case
+                                                    $m31
+                                                  of
+                                                    (Maybe.Just#0 _) ->
+                                                      Basics.True#0
+                                                    Maybe.Nothing#1 ->
+                                                      Basics.False#1
 
 
                                     atoms
                                     0i32
-                                    $n70
+                                    $n88
                                     prim tr_new
-                                      $n70
+                                      $n88
                                 reachedSums =
                                   prim tr_to_array
-                                    $n71
+                                    $n89
                               in
                                 let
-                                  $n72 =
+                                  $n90 =
                                     prim arr_length
                                       atoms
-                                  $n73 =
+                                  $n91 =
                                     app
                                       Array.keepIfHelp$kP
                                       \a ->
                                         let
-                                          $m27 =
+                                          $m33 =
                                             app
                                               Dict.get$sa649b667$kP
                                               a
                                               defined
                                         in
                                           case
-                                            $m27
+                                            $m33
                                           of
                                             (Maybe.Just#0 _) ->
                                               Basics.True#0
@@ -3844,22 +4250,22 @@ gatherWith$kRa90a250aad123bdd =
 
                                       atoms
                                       0i32
-                                      $n72
+                                      $n90
                                       prim tr_new
-                                        $n72
+                                        $n90
                                   reachedDefined =
                                     prim tr_to_array
-                                      $n73
+                                      $n91
                                 in
                                   let
-                                    $n75 =
+                                    $n93 =
                                       app
                                         Array.sortBy$s752bbe64$kP
                                         \$r ->
                                           access .order
                                             $r
                                         let
-                                          $n74 =
+                                          $n92 =
                                             app
                                               Dict.foldl$q415$kPP
                                               prim tr_new
@@ -3868,42 +4274,42 @@ gatherWith$kRa90a250aad123bdd =
                                                 grown
                                         in
                                           prim tr_to_array
-                                            $n74
-                                    $n76 =
+                                            $n92
+                                    $n94 =
                                       prim arr_length
-                                        $n75
-                                    $n77 =
+                                        $n93
+                                    $n95 =
                                       app
                                         Array.mapHelp$kPP
                                         \$r ->
                                           access .formula
                                             $r
-                                        $n75
+                                        $n93
                                         0i32
-                                        $n76
+                                        $n94
                                         prim tr_new
-                                          $n76
-                                    $n80 =
+                                          $n94
+                                    $n98 =
                                       prim tr_to_array
-                                        $n77
-                                    $n78 =
+                                        $n95
+                                    $n96 =
                                       app
                                         Array.mapAndKeepJust$kPP
                                         definitionOf
                                         reachedSums
-                                    $n79 =
+                                    $n97 =
                                       app
                                         Array.mapAndKeepJust$kPP
                                         definitionOf
                                         reachedDefined
-                                    $n81 =
+                                    $n99 =
                                       prim arr_append
-                                        $n78
-                                        $n79
+                                        $n96
+                                        $n97
                                     $fhypotheses =
                                       prim arr_append
-                                        $n80
-                                        $n81
+                                        $n98
+                                        $n99
                                   in
                                     let
                                       $q231 =
@@ -3913,7 +4319,7 @@ gatherWith$kRa90a250aad123bdd =
                                             access .order
                                               $r
                                           let
-                                            $n82 =
+                                            $n100 =
                                               app
                                                 Dict.foldl$q415$kPP
                                                 prim tr_new
@@ -3922,8 +4328,8 @@ gatherWith$kRa90a250aad123bdd =
                                                   grown
                                           in
                                             prim tr_to_array
-                                              $n82
-                                      $n83 =
+                                              $n100
+                                      $n101 =
                                         prim arr_length
                                           $q231
                                       $q228 =
@@ -3934,14 +4340,14 @@ gatherWith$kRa90a250aad123bdd =
                                           Dict.RBEmpty_gren_builtin#1
                                           $q231
                                           0i32
-                                          $n83
-                                      $n84 =
+                                          $n101
+                                      $n102 =
                                         app
                                           Case.foldl$q242
                                           facts
                                           array
                                           $q228
-                                      $n85 =
+                                      $n103 =
                                         app
                                           Array.mapAndKeepJust$kPP
                                           \a ->
@@ -3952,8 +4358,8 @@ gatherWith$kRa90a250aad123bdd =
                                           reachedDefined
                                       $ffacts =
                                         prim arr_append
-                                          $n84
-                                          $n85
+                                          $n102
+                                          $n103
                                     in
                                       let
                                         $fatoms =
@@ -3965,22 +4371,22 @@ gatherWith$kRa90a250aad123bdd =
                                               Array.sortBy$s752bbe64$kP
                                               \a ->
                                                 let
-                                                  $m28 =
+                                                  $m34 =
                                                     app
                                                       Dict.get$sa649b667$kP
                                                       a
                                                       sums
                                                 in
                                                   case
-                                                    $m28
+                                                    $m34
                                                   of
                                                     (Maybe.Just#0 _) ->
                                                       case
-                                                        $m28
+                                                        $m34
                                                       of
-                                                        (Maybe.Just#0 $n87) ->
+                                                        (Maybe.Just#0 $n105) ->
                                                           access .index
-                                                            $n87
+                                                            $n105
 
                                                     Maybe.Nothing#1 ->
                                                       0i32
@@ -4001,34 +4407,150 @@ gatherWith$kRa90a250aad123bdd =
 isProduct : (String.String -> Basics.Bool)
 isProduct =
   \a ->
-    app
-      String.startsWith
-      "product "
-      a
+    let
+      $n0 =
+        prim str_end
+          "product "
+    in
+      let
+        $n1 =
+          prim str_end
+            a
+      in
+        let
+          $m0 =
+            prim i32_lt
+              $n1
+              $n0
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              Basics.False#1
+            Basics.False#1 ->
+              let
+                $n2 =
+                  prim str_slice
+                    a
+                    0i32
+                    $n0
+              in
+                prim str_eq
+                  $n2
+                  "product "
+
 
 isRemainder : (String.String -> Basics.Bool)
 isRemainder =
   \a ->
-    app
-      String.startsWith
-      "rem "
-      a
+    let
+      $n0 =
+        prim str_end
+          "rem "
+    in
+      let
+        $n1 =
+          prim str_end
+            a
+      in
+        let
+          $m0 =
+            prim i32_lt
+              $n1
+              $n0
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              Basics.False#1
+            Basics.False#1 ->
+              let
+                $n2 =
+                  prim str_slice
+                    a
+                    0i32
+                    $n0
+              in
+                prim str_eq
+                  $n2
+                  "rem "
+
 
 isSum : (String.String -> Basics.Bool)
 isSum =
   \a ->
-    app
-      String.startsWith
-      "sum "
-      a
+    let
+      $n0 =
+        prim str_end
+          "sum "
+    in
+      let
+        $n1 =
+          prim str_end
+            a
+      in
+        let
+          $m0 =
+            prim i32_lt
+              $n1
+              $n0
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              Basics.False#1
+            Basics.False#1 ->
+              let
+                $n2 =
+                  prim str_slice
+                    a
+                    0i32
+                    $n0
+              in
+                prim str_eq
+                  $n2
+                  "sum "
+
 
 isTag : (String.String -> Basics.Bool)
 isTag =
   \a ->
-    app
-      String.startsWith
-      "tag "
-      a
+    let
+      $n0 =
+        prim str_end
+          "tag "
+    in
+      let
+        $n1 =
+          prim str_end
+            a
+      in
+        let
+          $m0 =
+            prim i32_lt
+              $n1
+              $n0
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              Basics.False#1
+            Basics.False#1 ->
+              let
+                $n2 =
+                  prim str_slice
+                    a
+                    0i32
+                    $n0
+              in
+                prim str_eq
+                  $n2
+                  "tag "
+
 
 show : (Case.Formula -> String.String)
 show =

@@ -21,76 +21,50 @@ rec down : (Basics.Int, Basics.Int -> Basics.Int)
 down =
   \a, b ->
     let
-      $m1 =
+      $m0 =
         prim i32_lt
-          b
           0i32
+          b
     in
       case
-        $m1
+        $m0
       of
         Basics.True#0 ->
-          a
+          app
+            Case.up
+            prim i32_mul
+              a
+              10i32
+            prim i32_sub
+              b
+              1i32
         Basics.False#1 ->
-          let
-            $m0 =
-              prim i32_lt
-                0i32
-                b
-          in
-            case
-              $m0
-            of
-              Basics.True#0 ->
-                app
-                  Case.up
-                  prim i32_mul
-                    a
-                    10i32
-                  prim i32_sub
-                    b
-                    1i32
-              Basics.False#1 ->
-                a
-
+          a
 
 
 rec up : (Basics.Int, Basics.Int -> Basics.Int)
 up =
   \a, b ->
     let
-      $m1 =
+      $m0 =
         prim i32_lt
-          b
           0i32
+          b
     in
       case
-        $m1
+        $m0
       of
         Basics.True#0 ->
-          a
+          app
+            Case.down
+            prim i32_add
+              a
+              1i32
+            prim i32_sub
+              b
+              1i32
         Basics.False#1 ->
-          let
-            $m0 =
-              prim i32_lt
-                0i32
-                b
-          in
-            case
-              $m0
-            of
-              Basics.True#0 ->
-                app
-                  Case.down
-                  prim i32_add
-                    a
-                    1i32
-                  prim i32_sub
-                    b
-                    1i32
-              Basics.False#1 ->
-                a
-
+          a
 
 
 backward : ({  } -> Basics.Int)
@@ -171,37 +145,24 @@ local =
             $t0 =
               \a, b ->
                 let
-                  $m1 =
+                  $m0 =
                     prim i32_lt
-                      b
                       0i32
+                      b
                 in
                   case
-                    $m1
+                    $m0
                   of
                     Basics.True#0 ->
-                      a
+                      jump $t0
+                        prim i32_add
+                          a
+                          b
+                        prim i32_sub
+                          b
+                          1i32
                     Basics.False#1 ->
-                      let
-                        $m0 =
-                          prim i32_lt
-                            0i32
-                            b
-                      in
-                        case
-                          $m0
-                        of
-                          Basics.True#0 ->
-                            jump $t0
-                              prim i32_add
-                                a
-                                b
-                              prim i32_sub
-                                b
-                                1i32
-                          Basics.False#1 ->
-                            a
-
+                      a
 
           in
             jump $t0

@@ -483,71 +483,56 @@ takeHelp : (Basics.Int, Source.Source a, Array.Array a -> Task.Internal.Task x (
 takeHelp =
   \count, source, acc ->
     let
-      $m1 =
+      $m0 =
         prim i32_lt
-          count
           0i32
+          count
     in
       case
-        $m1
+        $m0
       of
         Basics.True#0 ->
           app
+            Task.andThen
+            \$n1 ->
+              case
+                $n1
+              of
+                Maybe.Nothing#1 ->
+                  app
+                    Task.succeed
+                    acc
+                (Maybe.Just#0 _) ->
+                  case
+                    $n1
+                  of
+                    (Maybe.Just#0 $n2) ->
+                      app
+                        Case.takeHelp
+                        prim i32_sub
+                          count
+                          1i32
+                        source
+                        let
+                          $n3 =
+                            array
+                              $n2
+                        in
+                          prim arr_append
+                            acc
+                            $n3
+
+
+            app
+              Task.map
+              Array.first
+              app
+                Source.nextPrim
+                source
+        Basics.False#1 ->
+          app
             Task.succeed
             acc
-        Basics.False#1 ->
-          let
-            $m0 =
-              prim i32_lt
-                0i32
-                count
-          in
-            case
-              $m0
-            of
-              Basics.True#0 ->
-                app
-                  Task.andThen
-                  \$n1 ->
-                    case
-                      $n1
-                    of
-                      Maybe.Nothing#1 ->
-                        app
-                          Task.succeed
-                          acc
-                      (Maybe.Just#0 _) ->
-                        case
-                          $n1
-                        of
-                          (Maybe.Just#0 $n2) ->
-                            app
-                              Case.takeHelp
-                              prim i32_sub
-                                count
-                                1i32
-                              source
-                              let
-                                $n3 =
-                                  array
-                                    $n2
-                              in
-                                prim arr_append
-                                  acc
-                                  $n3
-
-
-                  app
-                    Task.map
-                    Array.first
-                    app
-                      Source.nextPrim
-                      source
-              Basics.False#1 ->
-                app
-                  Task.succeed
-                  acc
-
 
 
 take : (Basics.Int, Source.Source a -> Task.Internal.Task x (Array.Array a))
@@ -563,7 +548,7 @@ untilBoth : (Basics.Bool, Basics.Bool, Basics.Int, Source.Source Case.Tick -> Ta
 untilBoth =
   \sawA, sawB, remaining, ticks ->
     let
-      $m3 =
+      $m2 =
         case
           sawA
         of
@@ -574,7 +559,7 @@ untilBoth =
 
     in
       case
-        $m3
+        $m2
       of
         Basics.True#0 ->
           app
@@ -582,74 +567,59 @@ untilBoth =
             "both tags seen"
         Basics.False#1 ->
           let
-            $m2 =
+            $m1 =
               prim i32_lt
-                remaining
                 0i32
+                remaining
           in
             case
-              $m2
+              $m1
             of
               Basics.True#0 ->
                 app
+                  Task.andThen
+                  \$n0 ->
+                    case
+                      $n0
+                    of
+                      (Maybe.Just#0 $m0) ->
+                        case
+                          $m0
+                        of
+                          (Case.A#0 _) ->
+                            app
+                              Case.untilBoth
+                              Basics.True#0
+                              sawB
+                              prim i32_sub
+                                remaining
+                                1i32
+                              ticks
+                          (Case.B#1 _) ->
+                            app
+                              Case.untilBoth
+                              sawA
+                              Basics.True#0
+                              prim i32_sub
+                                remaining
+                                1i32
+                              ticks
+
+                      Maybe.Nothing#1 ->
+                        app
+                          Task.succeed
+                          "closed"
+
+                  app
+                    Task.map
+                    Array.first
+                    app
+                      Source.nextPrim
+                      ticks
+              Basics.False#1 ->
+                app
                   Task.succeed
                   "gave up"
-              Basics.False#1 ->
-                let
-                  $m1 =
-                    prim i32_lt
-                      0i32
-                      remaining
-                in
-                  case
-                    $m1
-                  of
-                    Basics.True#0 ->
-                      app
-                        Task.andThen
-                        \$n0 ->
-                          case
-                            $n0
-                          of
-                            (Maybe.Just#0 $m0) ->
-                              case
-                                $m0
-                              of
-                                (Case.A#0 _) ->
-                                  app
-                                    Case.untilBoth
-                                    Basics.True#0
-                                    sawB
-                                    prim i32_sub
-                                      remaining
-                                      1i32
-                                    ticks
-                                (Case.B#1 _) ->
-                                  app
-                                    Case.untilBoth
-                                    sawA
-                                    Basics.True#0
-                                    prim i32_sub
-                                      remaining
-                                      1i32
-                                    ticks
-
-                            Maybe.Nothing#1 ->
-                              app
-                                Task.succeed
-                                "closed"
-
-                        app
-                          Task.map
-                          Array.first
-                          app
-                            Source.nextPrim
-                            ticks
-                    Basics.False#1 ->
-                      app
-                        Task.succeed
-                        "gave up"
-
 
 
 
@@ -789,31 +759,18 @@ inOrder =
                       Array.map2
                       \a, b ->
                         let
-                          $m1 =
+                          $m0 =
                             prim i64_lt
-                              a
                               b
+                              a
                         in
                           case
-                            $m1
+                            $m0
                           of
                             Basics.True#0 ->
-                              Basics.True#0
+                              Basics.False#1
                             Basics.False#1 ->
-                              let
-                                $m0 =
-                                  prim i64_lt
-                                    b
-                                    a
-                              in
-                                case
-                                  $m0
-                                of
-                                  Basics.True#0 ->
-                                    Basics.False#1
-                                  Basics.False#1 ->
-                                    Basics.True#0
-
+                              Basics.True#0
 
                       times
                       app
@@ -829,7 +786,7 @@ inOrder =
                       $n5
                   ordered =
                     let
-                      $m2 =
+                      $m1 =
                         app
                           Array.findFirstHelp
                           $n7
@@ -839,7 +796,7 @@ inOrder =
                             $n6
                     in
                       case
-                        $m2
+                        $m1
                       of
                         (Maybe.Just#0 _) ->
                           Basics.False#1
@@ -853,13 +810,13 @@ inOrder =
                         seen
                     $n11 =
                       let
-                        $m3 =
+                        $m2 =
                           prim i32_lt
                             $n8
                             0i32
                       in
                         case
-                          $m3
+                          $m2
                         of
                           Basics.True#0 ->
                             let
@@ -933,7 +890,7 @@ noneAfterCancel =
             Task.map
             \rest ->
               let
-                $m1 =
+                $m0 =
                   app
                     Array.findFirstHelp
                     \t ->
@@ -949,29 +906,16 @@ noneAfterCancel =
                               Case.millis
                               cancelled
                         in
-                          let
-                            $m0 =
-                              prim i64_lt
-                                $n0
-                                $n1
-                          in
-                            case
-                              $m0
-                            of
-                              Basics.True#0 ->
-                                Basics.False#1
-                              Basics.False#1 ->
-                                prim i64_lt
-                                  $n1
-                                  $n0
-
+                          prim i64_lt
+                            $n1
+                            $n0
                     rest
                     0i32
                     prim arr_length
                       rest
               in
                 case
-                  $m1
+                  $m0
                 of
                   (Maybe.Just#0 _) ->
                     "a tick after cancel"

@@ -184,13 +184,13 @@ initialize : (Basics.Int, (Basics.Int -> Basics.Int) -> Array.Array Basics.Int)
 initialize =
   \n, f ->
     let
-      $m3 =
+      $m2 =
         prim i32_lt
           n
           1i32
     in
       case
-        $m3
+        $m2
       of
         Basics.True#0 ->
           array
@@ -206,41 +206,26 @@ initialize =
                 n
                 \i ->
                   let
-                    $m2 =
+                    $m1 =
                       let
-                        $m1 =
+                        $m0 =
                           prim i32_lt
-                            0i32
                             i
+                            0i32
                       in
                         case
-                          $m1
+                          $m0
                         of
                           Basics.True#0 ->
+                            Basics.False#1
+                          Basics.False#1 ->
                             prim i32_lt
                               i
                               n
-                          Basics.False#1 ->
-                            let
-                              $m0 =
-                                prim i32_lt
-                                  i
-                                  0i32
-                            in
-                              case
-                                $m0
-                              of
-                                Basics.True#0 ->
-                                  Basics.False#1
-                                Basics.False#1 ->
-                                  prim i32_lt
-                                    i
-                                    n
-
 
                   in
                     case
-                      $m2
+                      $m1
                     of
                       Basics.True#0 ->
                         app
@@ -263,26 +248,13 @@ lastDoubled =
           a
     in
       let
-        $m1 =
-          let
-            $m0 =
-              prim i32_lt
-                $n2
-                0i32
-          in
-            case
-              $m0
-            of
-              Basics.True#0 ->
-                Basics.False#1
-              Basics.False#1 ->
-                prim i32_lt
-                  0i32
-                  $n2
-
+        $m0 =
+          prim i32_lt
+            0i32
+            $n2
       in
         case
-          $m1
+          $m0
         of
           Basics.True#0 ->
             let
@@ -389,96 +361,72 @@ search =
             $t0 =
               \lo, hi ->
                 let
-                  $m4 =
-                    let
-                      $m1 =
-                        prim i32_lt
-                          lo
-                          hi
-                    in
-                      case
-                        $m1
-                      of
-                        Basics.True#0 ->
-                          Basics.True#0
-                        Basics.False#1 ->
-                          let
-                            $m0 =
-                              prim i32_lt
-                                hi
-                                lo
-                          in
-                            case
-                              $m0
-                            of
-                              Basics.True#0 ->
-                                Basics.False#1
-                              Basics.False#1 ->
-                                Basics.True#0
-
-
+                  $m2 =
+                    prim i32_lt
+                      hi
+                      lo
                 in
                   case
-                    $m4
+                    $m2
                   of
                     Basics.True#0 ->
+                      -1i32
+                    Basics.False#1 ->
                       let
-                        $n0 =
+                        $n2 =
                           prim i32_sub
                             hi
                             lo
-                        $n1 =
+                        $n3 =
                           prim i32_div
-                            $n0
+                            $n2
                             2i32
-                        mid =
+                        $n4 =
                           prim i32_add
                             lo
-                            $n1
+                            $n3
                       in
                         let
-                          x =
+                          $n5 =
                             prim arr_get
                               a
-                              mid
+                              $n4
                         in
                           let
-                            $m3 =
+                            $m1 =
                               prim i32_eq
-                                x
+                                $n5
                                 target
                           in
                             case
-                              $m3
+                              $m1
                             of
                               Basics.True#0 ->
-                                mid
+                                $n4
                               Basics.False#1 ->
                                 let
-                                  $m2 =
+                                  $m0 =
                                     prim i32_lt
-                                      x
+                                      $n5
                                       target
                                 in
                                   case
-                                    $m2
+                                    $m0
                                   of
                                     Basics.True#0 ->
                                       jump $t0
                                         prim i32_add
-                                          mid
+                                          $n4
                                           1i32
                                         hi
                                     Basics.False#1 ->
                                       jump $t0
                                         lo
                                         prim i32_sub
-                                          mid
+                                          $n4
                                           1i32
 
 
-                    Basics.False#1 ->
-                      -1i32
 
           in
             jump $t0
@@ -489,12 +437,12 @@ search =
         go
         0i32
         let
-          $n2 =
+          $n6 =
             prim arr_length
               a
         in
           prim i32_sub
-            $n2
+            $n6
             1i32
 
 sorted : Array.Array Basics.Int

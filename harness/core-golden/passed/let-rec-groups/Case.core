@@ -246,90 +246,60 @@ constrained =
     sumTo$s0 =
       \step, k ->
         let
+          $m0 =
+            prim i32_lt
+              0i32
+              k
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n1 =
+                  app
+                    sumTo$s0
+                    step
+                    prim i32_sub
+                      k
+                      1i32
+              in
+                prim f64_add
+                  step
+                  $n1
+            Basics.False#1 ->
+              prim f64_sub
+                step
+                step
+
+    sumTo$s1 =
+      \step, k ->
+        let
           $m1 =
             prim i32_lt
-              k
               0i32
+              k
         in
           case
             $m1
           of
             Basics.True#0 ->
-              prim f64_sub
-                step
-                step
-            Basics.False#1 ->
               let
-                $m0 =
-                  prim i32_lt
-                    0i32
-                    k
+                $n3 =
+                  app
+                    sumTo$s1
+                    step
+                    prim i32_sub
+                      k
+                      1i32
               in
-                case
-                  $m0
-                of
-                  Basics.True#0 ->
-                    let
-                      $n1 =
-                        app
-                          sumTo$s0
-                          step
-                          prim i32_sub
-                            k
-                            1i32
-                    in
-                      prim f64_add
-                        step
-                        $n1
-                  Basics.False#1 ->
-                    prim f64_sub
-                      step
-                      step
-
-
-    sumTo$s1 =
-      \step, k ->
-        let
-          $m3 =
-            prim i32_lt
-              k
-              0i32
-        in
-          case
-            $m3
-          of
-            Basics.True#0 ->
+                prim i32_add
+                  step
+                  $n3
+            Basics.False#1 ->
               prim i32_sub
                 step
                 step
-            Basics.False#1 ->
-              let
-                $m2 =
-                  prim i32_lt
-                    0i32
-                    k
-              in
-                case
-                  $m2
-                of
-                  Basics.True#0 ->
-                    let
-                      $n3 =
-                        app
-                          sumTo$s1
-                          step
-                          prim i32_sub
-                            k
-                            1i32
-                    in
-                      prim i32_add
-                        step
-                        $n3
-                  Basics.False#1 ->
-                    prim i32_sub
-                      step
-                      step
-
 
   in
     let
@@ -371,38 +341,25 @@ constrainedGroup =
                       $g2$1
                   in
                     let
-                      $m1 =
+                      $m0 =
                         prim i32_lt
-                          k
                           0i32
+                          k
                     in
                       case
-                        $m1
+                        $m0
                       of
                         Basics.True#0 ->
-                          x
+                          jump $t0
+                            1i32
+                            prim i32_mul
+                              x
+                              x
+                            prim i32_sub
+                              k
+                              1i32
                         Basics.False#1 ->
-                          let
-                            $m0 =
-                              prim i32_lt
-                                0i32
-                                k
-                          in
-                            case
-                              $m0
-                            of
-                              Basics.True#0 ->
-                                jump $t0
-                                  1i32
-                                  prim i32_mul
-                                    x
-                                    x
-                                  prim i32_sub
-                                    k
-                                    1i32
-                              Basics.False#1 ->
-                                x
-
+                          x
 
                 _ ->
                   let
@@ -412,38 +369,25 @@ constrainedGroup =
                       $g2$1
                   in
                     let
-                      $m3 =
+                      $m1 =
                         prim i32_lt
-                          k
                           0i32
+                          k
                     in
                       case
-                        $m3
+                        $m1
                       of
                         Basics.True#0 ->
-                          x
+                          jump $t0
+                            0i32
+                            prim i32_add
+                              x
+                              x
+                            prim i32_sub
+                              k
+                              1i32
                         Basics.False#1 ->
-                          let
-                            $m2 =
-                              prim i32_lt
-                                0i32
-                                k
-                          in
-                            case
-                              $m2
-                            of
-                              Basics.True#0 ->
-                                jump $t0
-                                  0i32
-                                  prim i32_add
-                                    x
-                                    x
-                                  prim i32_sub
-                                    k
-                                    1i32
-                              Basics.False#1 ->
-                                x
-
+                          x
 
 
         in
@@ -478,38 +422,25 @@ constrainedGroup =
                           $g1$1
                       in
                         let
-                          $m5 =
+                          $m2 =
                             prim i32_lt
-                              k
                               0i32
+                              k
                         in
                           case
-                            $m5
+                            $m2
                           of
                             Basics.True#0 ->
-                              x
+                              jump $t1
+                                1i32
+                                prim f64_mul
+                                  x
+                                  x
+                                prim i32_sub
+                                  k
+                                  1i32
                             Basics.False#1 ->
-                              let
-                                $m4 =
-                                  prim i32_lt
-                                    0i32
-                                    k
-                              in
-                                case
-                                  $m4
-                                of
-                                  Basics.True#0 ->
-                                    jump $t1
-                                      1i32
-                                      prim f64_mul
-                                        x
-                                        x
-                                      prim i32_sub
-                                        k
-                                        1i32
-                                  Basics.False#1 ->
-                                    x
-
+                              x
 
                     _ ->
                       let
@@ -519,38 +450,25 @@ constrainedGroup =
                           $g1$1
                       in
                         let
-                          $m7 =
+                          $m3 =
                             prim i32_lt
-                              k
                               0i32
+                              k
                         in
                           case
-                            $m7
+                            $m3
                           of
                             Basics.True#0 ->
-                              x
+                              jump $t1
+                                0i32
+                                prim f64_add
+                                  x
+                                  x
+                                prim i32_sub
+                                  k
+                                  1i32
                             Basics.False#1 ->
-                              let
-                                $m6 =
-                                  prim i32_lt
-                                    0i32
-                                    k
-                              in
-                                case
-                                  $m6
-                                of
-                                  Basics.True#0 ->
-                                    jump $t1
-                                      0i32
-                                      prim f64_add
-                                        x
-                                        x
-                                      prim i32_sub
-                                        k
-                                        1i32
-                                  Basics.False#1 ->
-                                    x
-
+                              x
 
 
             in
@@ -595,119 +513,80 @@ cycle =
       a$s0 =
         \k ->
           let
+            $m0 =
+              prim i32_lt
+                0i32
+                k
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      b$s0
+                      prim i32_sub
+                        k
+                        1i32
+                in
+                  prim i32_add
+                    1i32
+                    $n1
+              Basics.False#1 ->
+                0i32
+
+      b$s0 =
+        \k ->
+          let
             $m1 =
               prim i32_lt
-                k
                 0i32
+                k
           in
             case
               $m1
             of
               Basics.True#0 ->
-                0i32
-              Basics.False#1 ->
                 let
-                  $m0 =
-                    prim i32_lt
-                      0i32
-                      k
+                  $n3 =
+                    app
+                      c$s0
+                      prim i32_sub
+                        k
+                        1i32
                 in
-                  case
-                    $m0
-                  of
-                    Basics.True#0 ->
-                      let
-                        $n1 =
-                          app
-                            b$s0
-                            prim i32_sub
-                              k
-                              1i32
-                      in
-                        prim i32_add
-                          1i32
-                          $n1
-                    Basics.False#1 ->
-                      0i32
-
-
-      b$s0 =
-        \k ->
-          let
-            $m3 =
-              prim i32_lt
-                k
-                0i32
-          in
-            case
-              $m3
-            of
-              Basics.True#0 ->
-                0i32
+                  prim i32_add
+                    10i32
+                    $n3
               Basics.False#1 ->
-                let
-                  $m2 =
-                    prim i32_lt
-                      0i32
-                      k
-                in
-                  case
-                    $m2
-                  of
-                    Basics.True#0 ->
-                      let
-                        $n3 =
-                          app
-                            c$s0
-                            prim i32_sub
-                              k
-                              1i32
-                      in
-                        prim i32_add
-                          10i32
-                          $n3
-                    Basics.False#1 ->
-                      0i32
-
+                0i32
 
       c$s0 =
         \k ->
           let
-            $m5 =
+            $m2 =
               prim i32_lt
-                k
                 0i32
+                k
           in
             case
-              $m5
+              $m2
             of
               Basics.True#0 ->
-                0i32
-              Basics.False#1 ->
                 let
-                  $m4 =
-                    prim i32_lt
-                      0i32
-                      k
+                  $n5 =
+                    app
+                      a$s0
+                      prim i32_sub
+                        k
+                        1i32
                 in
-                  case
-                    $m4
-                  of
-                    Basics.True#0 ->
-                      let
-                        $n5 =
-                          app
-                            a$s0
-                            prim i32_sub
-                              k
-                              1i32
-                      in
-                        prim i32_add
-                          100i32
-                          $n5
-                    Basics.False#1 ->
-                      0i32
-
+                  prim i32_add
+                    100i32
+                    $n5
+              Basics.False#1 ->
+                0i32
 
     in
       app
@@ -726,146 +605,105 @@ nested =
       outer$s0 =
         \k ->
           let
-            $m5 =
+            $m2 =
               prim i32_lt
-                k
                 0i32
+                k
           in
             case
-              $m5
+              $m2
             of
               Basics.True#0 ->
-                0i32
-              Basics.False#1 ->
-                let
-                  $m4 =
-                    prim i32_lt
-                      0i32
-                      k
-                in
-                  case
-                    $m4
-                  of
-                    Basics.True#0 ->
-                      letrec
-                        $g3 =
+                letrec
+                  $g3 =
+                    \$g3$i, $g3$0 ->
+                      join
+                        $t0 =
                           \$g3$i, $g3$0 ->
-                            join
-                              $t0 =
-                                \$g3$i, $g3$0 ->
-                                  case
-                                    $g3$i
-                                  of
-                                    0i32 ->
-                                      let
-                                        $n4 =
-                                          $g3$0
-                                      in
-                                        let
-                                          $m1 =
-                                            prim i32_lt
-                                              $n4
-                                              0i32
-                                        in
-                                          case
-                                            $m1
-                                          of
-                                            Basics.True#0 ->
-                                              k
-                                            Basics.False#1 ->
-                                              let
-                                                $m0 =
-                                                  prim i32_lt
-                                                    0i32
-                                                    $n4
-                                              in
-                                                case
-                                                  $m0
-                                                of
-                                                  Basics.True#0 ->
-                                                    jump $t0
-                                                      1i32
-                                                      prim i32_sub
-                                                        $n4
-                                                        1i32
-                                                  Basics.False#1 ->
-                                                    k
+                            case
+                              $g3$i
+                            of
+                              0i32 ->
+                                let
+                                  $n4 =
+                                    $g3$0
+                                in
+                                  let
+                                    $m0 =
+                                      prim i32_lt
+                                        0i32
+                                        $n4
+                                  in
+                                    case
+                                      $m0
+                                    of
+                                      Basics.True#0 ->
+                                        jump $t0
+                                          1i32
+                                          prim i32_sub
+                                            $n4
+                                            1i32
+                                      Basics.False#1 ->
+                                        k
+
+                              _ ->
+                                let
+                                  $n5 =
+                                    $g3$0
+                                in
+                                  let
+                                    $m1 =
+                                      prim i32_lt
+                                        0i32
+                                        $n5
+                                  in
+                                    case
+                                      $m1
+                                    of
+                                      Basics.True#0 ->
+                                        jump $t0
+                                          0i32
+                                          prim i32_sub
+                                            $n5
+                                            1i32
+                                      Basics.False#1 ->
+                                        prim i32_sub
+                                          0i32
+                                          k
 
 
-                                    _ ->
-                                      let
-                                        $n5 =
-                                          $g3$0
-                                      in
-                                        let
-                                          $m3 =
-                                            prim i32_lt
-                                              $n5
-                                              0i32
-                                        in
-                                          case
-                                            $m3
-                                          of
-                                            Basics.True#0 ->
-                                              prim i32_sub
-                                                0i32
-                                                k
-                                            Basics.False#1 ->
-                                              let
-                                                $m2 =
-                                                  prim i32_lt
-                                                    0i32
-                                                    $n5
-                                              in
-                                                case
-                                                  $m2
-                                                of
-                                                  Basics.True#0 ->
-                                                    jump $t0
-                                                      0i32
-                                                      prim i32_sub
-                                                        $n5
-                                                        1i32
-                                                  Basics.False#1 ->
-                                                    prim i32_sub
-                                                      0i32
-                                                      k
-
-
-
-                            in
-                              jump $t0
-                                $g3$i
-                                $g3$0
                       in
-                        let
-                          $n2 =
-                            \$n4 ->
-                              app
-                                $g3
-                                0i32
-                                $n4
-                        in
-                          let
-                            $n6 =
-                              app
-                                $n2
-                                k
-                          in
-                            let
-                              $n7 =
-                                app
-                                  other$s0
-                                  prim i32_sub
-                                    k
-                                    1i32
-                            in
-                              prim i32_add
-                                $n6
-                                $n7
-                    Basics.False#1 ->
-                      0i32
-
+                        jump $t0
+                          $g3$i
+                          $g3$0
+                in
+                  let
+                    $n2 =
+                      \$n4 ->
+                        app
+                          $g3
+                          0i32
+                          $n4
+                  in
+                    let
+                      $n6 =
+                        app
+                          $n2
+                          k
+                    in
+                      let
+                        $n7 =
+                          app
+                            other$s0
+                            prim i32_sub
+                              k
+                              1i32
+                      in
+                        prim i32_add
+                          $n6
+                          $n7
+              Basics.False#1 ->
+                0i32
 
     in
       app
