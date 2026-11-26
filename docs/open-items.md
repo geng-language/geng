@@ -9772,13 +9772,16 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `gren-toml`'s parser, which hands `arrayStep` to `P.loop`. Knowing
       which parameters a callee calls before it returns (a fact like the
       ownership checker's escape summaries) would close it.
-- [ ] **A top-level `Task` or record whose closures capture a builder is
+- [x] **A top-level `Task` or record whose closures capture a builder is
       shared** (`m4-own.md` §OW41.3, review-2026-11-21 O5): a top-level
       function is walked as used many times, but a value that only holds
       closures is not, since walking all of it so refused `main`'s own
       builders, which it uses once when it is made. A top-level task run
       twice runs its closures twice; holding only the closures to `Many`,
-      and not the value's own work, is the fix.
+      and not the value's own work, is the fix. *Done 2026-11-26*
+      (`m4-own.md` §OW44): `madeOnce`, with a lambda applied where it is
+      written and a local function only called exempt;
+      `corpus/own/closures-in-top-level-values`.
 - [ ] **A function composed with `<<` or `>>` escapes where a lambda would
       not** (`m4-own.md` §OW32.3): `Array.all` is `findFirst (not << fn)`,
       and the closure `<<` makes holds `fn`, so `all`'s callback escapes

@@ -307,6 +307,16 @@ fromGroup source g =
                           ]
                         ]
 
+                else if callee == "a top-level value's closure" then
+                    -- review-2026-11-21 O5: a `Task` or a record made once
+                    Array.flatten
+                        [ [ Prose ("`" ++ v.definition ++ "` is a top-level value, made once, and this function in it captures `" ++ String.join "`, `" names ++ "`:") ]
+                        , places
+                        , [ Prose (identity names v.what ++ " The function is made once, with `" ++ v.definition ++ "`, and may run at every use of it, so each run would use it again.")
+                          , Prose "Hint: make what it captures inside the function, so that each call makes its own."
+                          ]
+                        ]
+
                 else
                     Array.flatten
                         [ [ Prose ("A function that captures `" ++ String.join "`, `" names ++ "` is handed to " ++ calleeName ++ " here, which may call it more than once:") ]

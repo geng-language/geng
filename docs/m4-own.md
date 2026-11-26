@@ -3919,3 +3919,49 @@ is the table against `Geng.Core.Prim.names` both ways, and
 `packages/own/tests`, a new suite in `harness/suites.py`, holds it empty:
 removing `debug_log`'s row fails it, naming the primitive.
 
+
+## OW44 · A top-level `Task` or record's closures are made once (review O5, 2026-11-26)
+
+§OW41.3 left this open: a top-level value that is not a function, a `Task`
+or a record of functions, was walked once, so a closure in it that captured
+a builder was accepted. That value is made once, and its closures run at
+every use of it. `corpus/own/closures-in-top-level-values` showed both
+cases, built and run:
+
+| program | answered |
+|---|---|
+| `pushed`, a `Task.map` over a captured builder, run twice | `[[1], [1, 1]]` |
+| `ops.add`, a record's function over a captured builder, called twice | `[[5], [5, 6]]` |
+
+Each call wrote the one builder.
+
+**The value's own work is still walked once, and its closures are held to
+`Many`.** The walk's `Env` carries `madeOnce` inside such a value.
+- A lambda walked under it that captures an affine local is `closure-many`.
+  The refusal says it is the value's closure: the function is made once,
+  with the value, and may run at every use of it.
+- Entering a lambda clears `madeOnce`. A local bound inside the lambda is
+  made at each call, and a capture of an outer local makes the outer lambda
+  capture it too, so the outer lambda is the one refused.
+
+Two shapes are the value's own work, done once when it is made, and are not
+held to it:
+- **a lambda applied where it is written** (`onTheSpot`). Its captures are
+  used once, now, but `madeOnce` carries into its body, so a closure it
+  makes is still refused (`viaSpot`);
+- **a `let`-bound function only ever called with all its arguments**
+  (`calledHere`). A local kept whole in the value (`stored`), or applied
+  short of its arguments (`partly`), is still under `madeOnce`.
+
+The first build had neither exemption. It refused `own/d903-stale`'s
+applied lambda and `accept/drop-builder`'s local function, which each run
+once while their value is made.
+
+**What holds it.**
+- `corpus/own/closures-in-top-level-values` refuses `pushed`, `ops`,
+  `viaSpot`, `stored` and `partly`, and accepts `fresh`, `built`, `spot`
+  and `calledHere`. The checker before refused none of them.
+- The own gate holds 32 cases. The geng-hs corpus and the suites build as
+  before.
+- puritty builds with no ownership error, and its refine report is
+  unchanged.

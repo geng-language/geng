@@ -304,8 +304,25 @@ letIn env mode binds body =
 
                 Nothing ->
                     let
+                        -- a local function only ever called, in a top-level
+                        -- value, is the value's own work, done when it is
+                        -- made: it is not kept in the value, so it is not
+                        -- made once for every use of it (`madeOnce`)
+                        outer =
+                            acc.env
+
+                        arity =
+                            params b.value |> Maybe.map (\l -> Array.length l.binders) |> Maybe.withDefault 0
+
+                        valueEnv =
+                            if outer.madeOnce /= Nothing && params b.value /= Nothing && Basics.not (Array.any (heldBeyondCalls b.binder.name arity) (Array.pushLast body (Array.map .value binds))) then
+                                { outer | madeOnce = Nothing }
+
+                            else
+                                outer
+
                         r =
-                            ex acc.env Consume b.value
+                            ex valueEnv Consume b.value
 
                         bound =
                             bind acc.env b.binder (capturedAffine acc.env b.value r || holdsTaken acc.env r b.binder.type_)
@@ -374,6 +391,121 @@ capturedAffine env v r =
             r.uses
 
 
+{-| Whether `name`, a function of `arity` parameters, is used in `e`
+anywhere but as the function of a call given all of them: handed on, stored,
+answered or applied short of its arguments, where a closure may outlive the
+call. -}
+heldBeyondCalls : String -> Int -> Expr -> Bool
+heldBeyondCalls name arity e =
+    let
+        go =
+            heldBeyondCalls name arity
+
+        any =
+            Array.any go
+    in
+    when e.node is
+        EVar n ->
+            n == name
+
+        EApp { fn, args } ->
+            (if calledName fn == Just name && Array.length args >= arity then
+                False
+
+             else
+                go fn
+            )
+                || any args
+
+        EWitApp { fn, args } ->
+            go fn || any args
+
+        EAccess { base } ->
+            go base
+
+        ECrash crash ->
+            when crash is
+                Core.Todo { message } ->
+                    go message
+
+                _ ->
+                    False
+
+        ETyLam { body } ->
+            go body
+
+        ETyApp { fn } ->
+            go fn
+
+        EWitLam { body } ->
+            go body
+
+        ELam { body } ->
+            go body
+
+        ELet { binds, body } ->
+            go body || any (Array.map .value binds)
+
+        ELetRec { binds, body } ->
+            go body || any (Array.map .value binds)
+
+        EJoin { binds, body } ->
+            go body || any (Array.map .value binds)
+
+        EJump { args } ->
+            any args
+
+        ECase { scrutinee, alts, fallback } ->
+            go scrutinee
+                || any (Array.map .body alts)
+                || (when fallback is
+                        Just f ->
+                            go f
+
+                        Nothing ->
+                            False
+                   )
+
+        ECtor { args } ->
+            any args
+
+        ERecord { fields } ->
+            any (Array.map .value fields)
+
+        EUpdate { base, fields } ->
+            go base || any (Array.map .value fields)
+
+        EArray { items } ->
+            any items
+
+        EPrim { args } ->
+            any args
+
+        EGlobal _ ->
+            False
+
+        ELit _ ->
+            False
+
+
+{-| The local a call's function is, through its type and witness
+applications. -}
+calledName : Expr -> Maybe String
+calledName fn =
+    when fn.node is
+        EVar n ->
+            Just n
+
+        ETyApp inner ->
+            calledName inner.fn
+
+        EWitApp inner ->
+            calledName inner.fn
+
+        _ ->
+            Nothing
+
+
 typedLambda : Expr -> Bool
 typedLambda v =
     when v.node is
@@ -396,8 +528,21 @@ the places around it is read where it is made.
 lambdaWith : Bool -> Array Int -> String -> Env -> Mode -> Core.Span -> Array Core.Binder -> Expr -> Walked
 lambdaWith borrowing lentArgs who env mode sp binders body =
     let
+        -- a local bound inside this lambda is made at each call of it, so a
+        -- lambda inside this one is not made once (`madeOnce`), unless this
+        -- one is applied where it is written and so called once, now
         bound =
-            Array.foldl bindPlain env binders
+            Array.foldl bindPlain
+                { env
+                    | madeOnce =
+                        if env.onTheSpot then
+                            env.madeOnce
+
+                        else
+                            Nothing
+                    , onTheSpot = False
+                }
+                binders
 
         lentBinders =
             Array.mapAndKeepJust (\j -> Array.get j binders) lentArgs
@@ -426,8 +571,20 @@ lambdaWith borrowing lentArgs who env mode sp binders body =
             close inner binders { body_ | uses = kept }
 
         many =
-            when mode is
-                Many why ->
+            when
+                { mode = mode
+                , once =
+                    if env.onTheSpot then
+                        Nothing
+
+                    else
+                        env.madeOnce
+                }
+            is
+                { mode = Many why } ->
+                    [ badAt "closure-many" sp why ]
+
+                { once = Just why } ->
                     [ badAt "closure-many" sp why ]
 
                 _ ->
@@ -670,7 +827,8 @@ app env sp whole f args =
                     ex env Borrow f
 
                 Nothing ->
-                    ex env Consume f
+                    -- a lambda applied where it is written runs once, now
+                    ex { env | onTheSpot = typedLambda f } Consume f
 
         escapes i =
             when name |> Maybe.andThen (\g -> Dict.get (qkey g) env.escapes) is
@@ -929,22 +1087,28 @@ definition env v =
             let
                 -- a top-level value that is a function is made once, and
                 -- every use of it is the same one, called at each, so what it
-                -- captured is used many times (review-2026-11-21 O5). Only a
-                -- function: a value that holds closures, a `Task` like `main`,
-                -- did its own work once when it was made, and walking all of
-                -- it many times refused that; its closures are not yet held
-                -- to this. An affine value is refused at its uses instead
+                -- captured is used many times (review-2026-11-21 O5). Any
+                -- other, a `Task` like `main` or a record of functions, does
+                -- its own work once, when it is made, and is walked once; but
+                -- a lambda in it is made once and may run at every use of the
+                -- value (a task run twice, a record's function called twice),
+                -- so what a lambda captures is used many times (`madeOnce`).
+                -- An affine value is refused at its uses instead
                 -- ("top-level").
-                mode =
+                isFunction =
                     when unforall v.type_ is
                         TFun _ ->
-                            Many "a top-level value"
+                            True
 
                         _ ->
-                            Consume
+                            False
 
                 walked =
-                    ex env mode v
+                    if isFunction then
+                        ex env (Many "a top-level value") v
+
+                    else
+                        ex { env | madeOnce = Just "a top-level value's closure" } Consume v
             in
             { summary = []
             , takenAt = []

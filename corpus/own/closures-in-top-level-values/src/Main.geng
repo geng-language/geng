@@ -1,0 +1,126 @@
+module Main exposing (main)
+
+{-| A top-level `Task` and a top-level record whose closures capture a
+builder (review-2026-11-21 O5, the part `closures-kept-twice` left open).
+Each is made once, and its closures run at every use: the task run twice
+and the record's function called twice each wrote the one builder. Beside
+them, what stays accepted: a task whose closure makes its own builder, a
+top-level value that uses a builder in its own work, once, when it is made,
+a lambda applied where it is written, which runs once, and a local
+function only ever called while the value is made (`calledHere`). A closure
+that such a lambda makes is still made once, and is refused (`viaSpot`), as
+is a local function kept in the value whole (`stored`) or applied short of
+its arguments (`partly`).
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+pushed : Task Never (Array Int)
+pushed =
+    let
+        b =
+            Builder.empty 4
+    in
+    Task.succeed 1
+        |> Task.map (\x -> Builder.toArray (Builder.pushLast x b))
+
+
+type alias Ops =
+    { add : Int -> Array Int }
+
+
+ops : Ops
+ops =
+    let
+        b =
+            Builder.empty 4
+    in
+    { add = \x -> Builder.toArray (Builder.pushLast x b) }
+
+
+fresh : Task Never (Array Int)
+fresh =
+    Task.succeed 1
+        |> Task.map (\x -> Builder.toArray (Builder.pushLast x (Builder.empty 4)))
+
+
+built : Array Int
+built =
+    Builder.empty 2
+        |> Builder.pushLast 1
+        |> Builder.pushLast 2
+        |> Builder.toArray
+
+
+spot : Array Int
+spot =
+    let
+        b =
+            Builder.empty 4
+    in
+    (\x -> Builder.toArray (Builder.pushLast x b)) 1
+
+
+viaSpot : Ops
+viaSpot =
+    (\b -> { add = \x -> Builder.toArray (Builder.pushLast x b) }) (Builder.empty 4)
+
+
+calledHere : Array Int
+calledHere =
+    let
+        b =
+            Builder.empty 4
+
+        f =
+            \x -> Builder.toArray (Builder.pushLast x b)
+    in
+    f 1
+
+
+stored : Ops
+stored =
+    let
+        b =
+            Builder.empty 4
+
+        f =
+            \x -> Builder.toArray (Builder.pushLast x b)
+    in
+    { add = f }
+
+
+partly : Ops
+partly =
+    let
+        b =
+            Builder.empty 4
+
+        f =
+            \y x -> Builder.toArray (Builder.pushLast (x + y) b)
+    in
+    { add = f 1 }
+
+
+main : Task Never {}
+main =
+    pushed
+        |> Task.andThen (\first -> pushed |> Task.map (\second -> [ first, second ]))
+        |> Task.andThen (\twice -> fresh |> Task.andThen (\f -> fresh |> Task.map (\g -> { twice = twice, fresh = [ f, g ] })))
+        |> Task.andThen
+            (\r ->
+                Console.write
+                    (inspect r.twice
+                        ++ inspect r.fresh
+                        ++ inspect [ ops.add 5, ops.add 6 ]
+                        ++ inspect built
+                        ++ inspect spot
+                        ++ inspect [ viaSpot.add 7, viaSpot.add 8 ]
+                        ++ inspect calledHere
+                        ++ inspect [ stored.add 1, stored.add 2, partly.add 3, partly.add 4 ]
+                        ++ "\n"
+                    )
+            )

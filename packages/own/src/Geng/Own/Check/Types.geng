@@ -363,6 +363,14 @@ type alias Env =
     , piped : Set (Array UInt32)
     , locals : Dict String (Array Param)
     , aliases : Dict String Local
+    -- inside a top-level value that is not a function, outside every lambda
+    -- of it: a lambda made here is made once and may run at every use of the
+    -- value, so what it captures is used many times (review-2026-11-21 O5)
+    , madeOnce : Maybe String
+    -- the lambda walked next is applied where it is written, so it runs once,
+    -- now: what it captures is used once, and what it makes is made where it
+    -- is (`madeOnce` carries into its body)
+    , onTheSpot : Bool
     }
 
 
