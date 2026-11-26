@@ -6,6 +6,7 @@ module Geng.Sat exposing
     , defaults
     , solve
     , solveUnder
+    , solveUnderWithLemmas
     , solveWithLemmas
     , start
     )
@@ -42,7 +43,7 @@ takes them, each decided first at a level of its own. What it learns, its
 learnt clauses, activities and saved phases, it keeps, so a question asked
 with a few more literals starts where the last one ended.
 
-@docs Solver, start, solveUnder
+@docs Solver, start, solveUnder, solveUnderWithLemmas
 
 -}
 
@@ -214,7 +215,7 @@ solveWithLemmas options vars clauses =
 asked. -}
 type Solver
     = Solver { options : Options, s : S }
-    | Contradictory
+    | Contradictory (Array (Array Int))
 
 
 {-| The clauses over variables 1 to `vars` read into a solver, to be asked
@@ -224,7 +225,9 @@ start : Options -> Int -> Array (Array Int) -> Solver
 start options vars clauses =
     when loaded options vars clauses is
         Nothing ->
-            Contradictory
+            -- refuted as it was read, by unit propagation over the clauses:
+            -- no lemmas
+            Contradictory []
 
         Just s ->
             Solver { options = options, s = s }
@@ -236,9 +239,32 @@ under the assumptions alone; the counts are this question's. A variable out
 of range in an assumption is ignored. -}
 solveUnder : Int -> Array Int -> (taken solver : Solver) -> { result : Result, solver : Solver }
 solveUnder budget assumptions solver =
+    let
+        asked =
+            ask False budget assumptions solver
+    in
+    { result = asked.result, solver = asked.solver }
+
+
+{-| `solveUnder`, and every clause the solver has learnt since it started,
+units included, in order. A learnt clause follows from the clauses alone,
+since an assumption is only a decision, so an `Unsatisfiable` answer is
+checked as the clauses with each assumption a clause of its own, refuted by
+the lemmas (`Geng.Sat.Rup.refutes`, `m4-refine-wrap.md` §WR97.1).
+-}
+solveUnderWithLemmas : Int -> Array Int -> (taken solver : Solver) -> { result : Result, solver : Solver, lemmas : Array (Array Int) }
+solveUnderWithLemmas budget assumptions solver =
+    ask True budget assumptions solver
+
+
+{-| A question, and the lemmas when `withLemmas`: copying them is the log's
+length, which `solveUnder`, asked again and again by the bit-blaster, does
+not pay. -}
+ask : Bool -> Int -> Array Int -> (taken solver : Solver) -> { result : Result, solver : Solver, lemmas : Array (Array Int) }
+ask withLemmas budget assumptions solver =
     when solver is
-        Contradictory ->
-            { result = { answer = Unsatisfiable, conflicts = 0, decisions = 0, deleted = 0 }, solver = Contradictory }
+        Contradictory lemmas ->
+            { result = { answer = Unsatisfiable, conflicts = 0, decisions = 0, deleted = 0 }, solver = Contradictory lemmas, lemmas = lemmas }
 
         Solver { options, s } ->
             let
@@ -254,12 +280,20 @@ solveUnder budget assumptions solver =
                     , decisions = ran.s.decisions - base.decisions
                     , deleted = ran.s.deleted - base.deleted
                     }
+
+                -- read, not taken: the solver keeps learning into it
+                lemmas =
+                    if withLemmas then
+                        Builder.slice 0 (Builder.length ran.s.lemmas) ran.s.lemmas
+
+                    else
+                        []
             in
             if ran.contradictory then
-                { result = result, solver = Contradictory }
+                { result = result, solver = Contradictory lemmas, lemmas = lemmas }
 
             else
-                { result = result, solver = Solver { options = options, s = ran.s } }
+                { result = result, solver = Solver { options = options, s = ran.s }, lemmas = lemmas }
 
 
 loaded : Options -> Int -> Array (Array Int) -> Maybe S

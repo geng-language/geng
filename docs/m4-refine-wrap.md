@@ -6162,7 +6162,7 @@ it by unit propagation alone (RUP), and then the empty clause must. It is
 slow on purpose, a `Dict` and a pass over every clause per round, and is
 for tests.
 
-**What holds it.** The SAT suite (34 tests, from 28) checks every
+**What holds it.** The SAT suite (34 tests, from 28, then 37 with §WR97.1) checks every
 `Unsatisfiable` it gets:
 - 1,000 small random problems, half with learnt clauses reduced every few
   conflicts;
@@ -6179,13 +6179,30 @@ passes on node, the BEAM and natively, in 3 s on node. The refine suite,
 the refine gate and puritty's refine report are unchanged, and puritty
 builds in 69 s.
 
-### WR97.1 · Left
+### WR97.1 · Questions under assumptions
 
-`Solver`'s questions under assumptions, which the bit-blaster asks, are
-not checked: their lemmas mix the problem's consequences with the
-assumptions' and would need the assumptions as units in the check. Nor is
-a refutation checked in a build. The oracle gate's questions stay Z3's to
-cross-check.
+A `Solver` asked under assumptions, as the bit-blaster asks, learns clauses
+that follow from the clauses alone, since an assumption is only a decision.
+So `solveUnderWithLemmas` answers every lemma since `start`, and an
+`Unsatisfiable` answer is checked as the clauses with each assumption a
+clause of its own. A solver refuted while it was read keeps no lemmas, and
+propagation refutes its clauses.
+
+`solveUnder` shares the code and does not copy the log, which is its length
+on every question. The bit-blaster asks one solver again and again.
+
+The SAT suite gains three tests (37 in all):
+- 1,000 problems asked four times each under random literals, half with
+  reduction, every refutation checked;
+- pigeonhole 4 opened by a fresh variable in each "some hole" clause, so
+  that it is satisfiable, then asked with the variable false. That is
+  refuted under the assumption, and the refutation checks. Under the
+  planted fault this test failed too, where the small problems' lemmas,
+  too short to lose a literal, did not.
+
+A refutation is still not checked in a build, and the oracle gate's
+questions stay Z3's to cross-check. puritty's refine report is unchanged,
+and it builds in 68.9 s.
 
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions

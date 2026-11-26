@@ -140,6 +140,37 @@ tests =
                 (Array.map (\h -> { vars = h * (h + 1), clauses = pigeonhole h }) (Array.range 2 5) ++ [ { vars = 15, clauses = parity 8 } ])
                     |> Array.map (\p -> checked often p.vars p.clauses)
                     |> Expect.equal [ "refuted", "refuted", "refuted", "refuted", "refuted" ]
+            , test "500 problems, each one solver asked four times under random literals: every unsatisfiable answer's lemmas refute the problem with the literals as clauses" <| \_ ->
+                uncheckedUnderAssumptions bounded (problems 500 14) 15 |> Expect.equal 0
+            , test "... under assumptions, with learnt clauses reduced every few conflicts" <| \_ ->
+                uncheckedUnderAssumptions often (problems 500 16) 17 |> Expect.equal 0
+            , test "pigeonhole 4 opened by a variable, asked with it false: refuted under the assumption, and the refutation checks" <| \_ ->
+                let
+                    -- each "some hole" clause, the all-positive ones, gains
+                    -- z = 21: satisfiable with z, pigeonhole 4 without it
+                    opened =
+                        pigeonhole 4
+                            |> Array.map
+                                (\c ->
+                                    if Array.all (\l -> l > 0) c then
+                                        Array.pushLast 21 c
+
+                                    else
+                                        c
+                                )
+
+                    ran =
+                        Sat.solveUnderWithLemmas 100000 [ -21 ] (Sat.start often 21 opened)
+                in
+                [ answer ran.result.answer
+                , if Rup.refutes (Array.pushLast [ -21 ] opened) ran.lemmas then
+                    "checks"
+
+                  else
+                    "does not check"
+                , answer (Sat.solve bounded 21 opened).answer
+                ]
+                    |> Expect.equal [ "unsat", "checks", "sat" ]
             , test "the checker is not a yes: pigeonhole 4 without its lemmas is not refuted by propagation alone" <| \_ ->
                 Rup.refutes (pigeonhole 4) []
                     |> Expect.equal False
@@ -201,6 +232,58 @@ refutationHolds options vars clauses =
 
         _ ->
             True
+
+
+{-| How many `Unsatisfiable` answers, of four questions under random
+literals to one solver per problem, have lemmas that do not refute the
+problem with the literals as clauses (§WR97.1). -}
+uncheckedUnderAssumptions : Sat.Options -> Array Problem -> Int -> Int
+uncheckedUnderAssumptions options ps seed =
+    (Array.foldl
+        (\p acc ->
+            let
+                asked =
+                    Array.foldl
+                        (\_ inner ->
+                            let
+                                made =
+                                    randomClause p.vars inner.x
+
+                                x =
+                                    next made.x
+
+                                assumed =
+                                    Array.takeFirst (below 4 x) made.literals
+
+                                ran =
+                                    Sat.solveUnderWithLemmas options.budget assumed inner.solver
+
+                                unchecked =
+                                    when ran.result.answer is
+                                        Sat.Unsatisfiable ->
+                                            Basics.not (Rup.refutes (p.clauses ++ Array.map (\l -> [ l ]) assumed) ran.lemmas)
+
+                                        _ ->
+                                            False
+                            in
+                            { x = x
+                            , solver = ran.solver
+                            , count =
+                                if unchecked then
+                                    inner.count + 1
+
+                                else
+                                    inner.count
+                            }
+                        )
+                        { x = acc.x, solver = Sat.start options p.vars p.clauses, count = acc.count }
+                        (Array.range 1 4)
+            in
+            { x = asked.x, count = asked.count }
+        )
+        { x = seed * 6151 + 3, count = 0 }
+        ps
+    ).count
 
 
 {-| "refuted" when the answer is `Unsatisfiable` and its lemmas refute the
