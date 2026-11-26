@@ -137,6 +137,12 @@ nursery to deep stacks: `full-reservation`, pinned objects filling a small
 reservation (D643), and `deep-old-roots`, a full collection behind a stack of
 old objects with the nursery's chunks scattered (D787, `docs/m3-closeout.md`
 §CL28).
+Two C programs test the runtime alone, each scenario in a process of its own
+and under clang, gcc and UBSan: `c-runtime/loop.c`, the scheduler's loop with
+descriptors in it (D527), and `c-runtime/builder-limit.c`, a push onto a
+builder that already holds 2147483647 elements, made by hand at that length
+over a buffer of four, which has to stop with the runtime's message and status 1
+(`docs/review-2026-11-21.md` N4).
 Last it holds `geng run` to `geng make` and `./app` over `accept/prim-coverage`
 and `accept/os-exit-status`: the same bytes and the same status (§NA28).
 

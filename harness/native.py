@@ -442,6 +442,37 @@ def runtime_loop() -> str | None:
     return None
 
 
+# A push onto a full builder (review-2026-11-21 N4): each push path, on a
+# transient made at 2147483647 elements, has to stop with the runtime's message
+# before `live + 1` overflows.
+BUILDER_LIMIT = HERE / "c-runtime" / "builder-limit.c"
+BUILDER_SCENARIOS = ["push-I1", "push-I4", "push-P", "push-utf8-ascii", "push-utf8-wide"]
+BUILDER_FULL = "Array.Builder: a builder of more than 2147483647 elements\n"
+
+
+def builder_limit() -> str | None:
+    """`harness/c-runtime/builder-limit.c` under each of the three compiles:
+    every scenario exits 1 with the builder's message and nothing on stdout.
+    Returns the failure, or None."""
+    WORK.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, **run.c_env()}
+    for label, compiler, flags in CONFIGS:
+        binary = WORK / ("builder-limit-" + label.replace(" ", "-"))
+        cc = sh([str(run.devbox_bin() / compiler), *run.C_FLAGS, "-Werror", *flags, *run.C_RUNTIME_INCLUDES,
+                 "-o", str(binary), str(BUILDER_LIMIT), *[str(f) for f in run.C_RUNTIME_SOURCES], *run.c_boehm(),
+                 "-lm"], WORK, env)
+        if cc.returncode != 0 or cc.stderr.strip():
+            return f"{label} did not compile {BUILDER_LIMIT.name} cleanly:\n" + indent(cc.stdout + cc.stderr)
+        for scenario in BUILDER_SCENARIOS:
+            try:
+                ran = subprocess.run([str(binary), scenario], cwd=WORK, capture_output=True, text=True, timeout=10)
+            except subprocess.TimeoutExpired:
+                return f"{label}: {scenario} did not end in 10 s"
+            if (ran.returncode, ran.stdout, ran.stderr) != (1, "", BUILDER_FULL):
+                return f"{label}: {scenario} exited {ran.returncode}:\n" + indent(ran.stdout + ran.stderr)
+    return None
+
+
 # D511–D514's program, and the rows of it a person would break on: each arm of
 # `area`'s `when`, whose arithmetic is `core`'s, inlined (D514), and `depth`'s
 # `if`, which case-of-case rebuilds (D514), its two branches and its call.
@@ -707,6 +738,13 @@ def main() -> int:
             print(indent(failure))
         else:
             print(f"[  ok  ] the scheduler's loop, under all three: {', '.join(LOOP_SCENARIOS)}, {', '.join(LOOP_STALLS)}")
+        failure = builder_limit()
+        if failure:
+            failures += 1
+            print("[ FAIL ] a push onto a full builder")
+            print(indent(failure))
+        else:
+            print(f"[  ok  ] a push onto a full builder, under all three: {', '.join(BUILDER_SCENARIOS)}")
     c_app = run.build_c_backend(run.TARGETS["geng-hs"], WORK / "c-backend")
     program_failures = 0
     for program in programs:

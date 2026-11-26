@@ -1039,6 +1039,9 @@ static inline void *geng_prim_tr_new(int32_t capacity) {
  * ends the program naming the limit, as `bt_new` does for bytes (geng-lang
  * m4-refine.md §RF41). */
 #define GENG_ARRAY_TOO_LONG "Error: Array: the result is longer than 2^31 - 1 elements"
+/* A builder holds at most INT32_MAX elements: a push onto a full one, and
+ * a run that would pass it, stop here, before `live + 1` overflows. */
+#define GENG_BUILDER_TOO_LONG "Array.Builder: a builder of more than 2147483647 elements"
 static inline void *geng_prim_tr_new_or_crash(int32_t capacity) {
     if (capacity < 0) geng_crash(GENG_ARRAY_TOO_LONG);
     return geng_prim_tr_new(capacity);
@@ -1152,7 +1155,7 @@ GENG_TR_INLINE geng_array *geng_transient_writable(geng_transient *t, int32_t en
  * them into, `t`'s length moved to cover them. */
 static GENG_UNUSED geng_array *geng_transient_run(geng_transient *t, int32_t index, int32_t count, size_t size, int pointers) {
     int64_t reach = (int64_t) index + count;
-    if (reach > INT32_MAX) geng_crash("Array.Builder: a builder of more than 2147483647 elements");
+    if (reach > INT32_MAX) geng_crash(GENG_BUILDER_TOO_LONG);
     int32_t end = (int32_t) reach;
     geng_array *buffer = geng_transient_writable(t, end, size, pointers);
     if (end > t->live) t->live = end;
@@ -1277,6 +1280,7 @@ static GENG_UNUSED void *geng_tr_push_utf8_wide(geng_transient *t, int32_t cp);
 GENG_TR_INLINE void *geng_prim_tr_push_utf8(void *transient, int32_t cp) {
     geng_transient *t = transient;
     if (__builtin_expect((uint32_t) cp < 0x80, 1)) {
+        if (__builtin_expect(t->live == INT32_MAX, 0)) geng_crash(GENG_BUILDER_TOO_LONG);
         geng_array *buffer = geng_transient_writable(t, t->live + 1, 1, 0);
         ((uint8_t *) GENG_ITEMS(buffer))[t->live] = (uint8_t) cp;
         t->live++;
@@ -1434,6 +1438,7 @@ static inline void *geng_prim_tr_to_array(void *transient) {
     }                                                                                                        \
     GENG_TR_INLINE void *geng_prim_tr_push_##S(void *transient, T v) {                                       \
         geng_transient *t = transient;                                                                       \
+        if (__builtin_expect(t->live == INT32_MAX, 0)) geng_crash(GENG_BUILDER_TOO_LONG);                    \
         geng_array *buffer = geng_transient_writable(t, t->live + 1, sizeof(T), POINTERS);                   \
         T *slot = (T *) GENG_ITEMS(buffer) + t->live;                                                        \
         *slot = v;                                                                                           \
@@ -1470,7 +1475,7 @@ static inline void *geng_prim_tr_to_array(void *transient) {
         if (n <= 0) return t;                                                                                \
         int32_t live = t->live;                                                                              \
         int64_t reach = (int64_t) live + n;                                                                  \
-        if (reach > INT32_MAX) geng_crash("Array.Builder: a builder of more than 2147483647 elements");     \
+        if (reach > INT32_MAX) geng_crash(GENG_BUILDER_TOO_LONG);                                            \
         geng_array *buffer = geng_transient_writable(t, (int32_t) reach, sizeof(T), POINTERS);               \
         for (int32_t k = 0; k < n; k++) {                                                                    \
             geng_slot arg = geng_slot_I4((int32_t) ((uint32_t) first + (uint32_t) k));                       \

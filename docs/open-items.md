@@ -9100,7 +9100,8 @@ every milestone piece starts (a survey that is meant to find things):
 - [ ] **Growth past 2^31 − 1 has a checked form only in `Bytes`**
       (`m4-refine.md` §RF32.4, D864): `++` on `String` and `Array`,
       `String.repeat`, `Array.pushLast` and the rest end the program past the
-      limit, natively with a message and on node far sooner for a string, and
+      limit, natively with a message (a push onto a full builder segfaulted
+      until review-2026-11-21 N4) and on node far sooner for a string, and
       have no `Checked` form; `os`'s lossy text ends it with
       `Bytes.toStringLossy`. Add one where a caller asks.
 - [ ] **A refined build decodes every module** (`m4-refine.md` §RF24, D834):
