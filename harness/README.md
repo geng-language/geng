@@ -50,7 +50,10 @@ scope, every global and constructor bound somewhere in the program, no
 shadowing, a module's top-level names unique, constructors and primitives
 given their arity, no call given more arguments than its function's type
 takes, and no local read after it was handed to a write in place, which
-`Transient`'s twins make look pure (§8.3, `docs/m3-floatin.md` §FI16). Two conventions are let be, each where it is made: lowering names an
+`Transient`'s twins make look pure (§8.3, `docs/m3-floatin.md` §FI16), and
+no call's argument of a type its parameter's can never be: two type
+constructors that differ, with a variable, a record and one of `Mono`'s
+shapes (`$I4`) taken to match. Two conventions are let be, each where it is made: lowering names an
 argument pattern's binder by its position (`$0`), so a lambda taking a
 pattern inside another reuses the name, and a loop `TailCall` makes takes its
 parameters by the function's own names. The switch works on any build.
