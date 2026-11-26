@@ -25,6 +25,7 @@ module Geng.Refine.Check.Types exposing
     , Operation(..)
     , Part
     , PartIndex
+    , PowerSite
     , PrimWrapper
     , Readers
     , Record
@@ -356,6 +357,9 @@ A `power` is code's `b ^ e` at a fixed width, `b` a constant of at least 2
 and `e` not a constant (`m4-refine-wrap.md` §WR45): its atom is
 `pureCallAtom`'s, not a sum's, and it owes that `e` is at most `top`, the
 largest exponent whose value the type holds, as a `*` owes its range.
+Two powers with the same arguments are one atom, so a power's `later` holds
+each other place code wrote it, which owes the same under its own facts
+(review-2026-11-21 R25).
 -}
 type alias Sum =
     { index : Int
@@ -370,7 +374,19 @@ type alias Sum =
     , span : Core.Span
     , parts : Maybe { left : Lin, right : Lin }
     , use : Maybe SumUse
-    , power : Maybe { base : BigInt, exponent : Lin, top : Int }
+    , power : Maybe { base : BigInt, exponent : Lin, top : Int, later : Array PowerSite }
+    }
+
+
+{-| Another place a power was written (`Sum`'s `power`): what a sum keeps of
+where it was done.
+-}
+type alias PowerSite =
+    { facts : Array Fact
+    , known : Int
+    , scope : Array Int
+    , definition : String
+    , span : Core.Span
     }
 
 

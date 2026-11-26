@@ -1,0 +1,26 @@
+module Main exposing (main)
+
+{-| Each `b ^ k` code writes owes its type's range where it is written,
+under what is known there (m4-refine-wrap.md §WR45), though two with the
+same arguments are one value: `twice`'s second `2 ^ k` is under `k >= 31`
+and is refuted, where it was owed once, with the first one's facts, and
+proved (review-2026-11-21 R25). -}
+
+import Task exposing (Task)
+
+
+twice : Int -> (r : Int where r >= 0)
+twice k =
+    if 0 <= k && k < 31 then
+        2 ^ k
+
+    else if k < 0 then
+        0
+
+    else
+        2 ^ k
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

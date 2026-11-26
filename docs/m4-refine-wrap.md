@@ -3973,6 +3973,22 @@ value wrapping would not (`pow 10 k = 0` where the program has
 1410065408); the obligation beside it says what is wrong. A power of a
 base a value names, and §WR38.4's others.
 
+### WR45.4 · Each place a power is written (2026-11-26)
+
+Two powers with the same arguments are one atom (`pureCallAtom`), and the
+obligation was kept with that atom, so it was owed once, under the facts of
+the first place the walk met (review-2026-11-21 R25). A second `2 ^ k`
+under `k >= 31` was never asked. It was not unsound, since the lemmas model
+the wrap and the result goal was refuted, but the power's own error was
+missing. A power's record now keeps each later place it is written
+(`PowerSite`, its facts, scope, definition and span). Each place owes the
+obligation under its own facts. A place met after the atom was owed is owed
+the next time a goal reaches the atom (`oweSums`, `owePowerLater`).
+**`corpus/refine/power-sites`** holds it: `twice`'s second power is
+refuted at `k = 31` with the error at line 21, where the old checker
+reported only the result. The other 114 refine cases and puritty's refine
+report are unchanged.
+
 ## WR46 · A `Set`'s elements and a `Dict`'s keys and values (2026-11-19)
 
 §WR42.4's second. **A signature may name and refine a `Set`'s elements,

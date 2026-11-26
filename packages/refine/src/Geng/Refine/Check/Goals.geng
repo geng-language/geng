@@ -36,7 +36,7 @@ import Geng.Refine.Check.Facts exposing (atomSet, factOf, factorSet, intMembersh
 import Geng.Refine.Check.Invariants exposing (unfoldMeasures)
 import Geng.Refine.Check.Predicate exposing (atomBounds, predicate)
 import Geng.Refine.Check.Show exposing (atomIndex, displayOf, explainGoal, isWrittenSum, operand)
-import Geng.Refine.Check.Types exposing (ConeIndex, Env, Fact, PartIndex, Readers, State, Sum, SumUse(..), Value(..))
+import Geng.Refine.Check.Types exposing (ConeIndex, Env, Fact, PartIndex, PowerSite, Readers, State, Sum, SumUse(..), Value(..))
 import Geng.Refine.Check.Values exposing (tagFact)
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
@@ -2039,25 +2039,56 @@ nearRings =
 
 
 {-| Each of `keys`' obligations not yet raised, in the order the sums were
-made, each after those its own problem reaches.
+made, each after those its own problem reaches. A power written again after
+its obligation was raised owes it again there (`Sum`'s `power`, review-2026-11-21
+R25): its `later` places are owed when a goal next reaches it, and emptied.
 -}
 oweSums : Array String -> State -> State
 oweSums keys state =
     Array.foldl
         (\key acc ->
-            if Dict.member key acc.owed then
-                acc
+            when Dict.get key acc.sums is
+                Just sum ->
+                    if Dict.member key acc.owed then
+                        when sum.power is
+                            Just power ->
+                                if Array.isEmpty power.later then
+                                    acc
 
-            else
-                when Dict.get key acc.sums is
-                    Just sum ->
-                        oweSum sum { acc | owed = Dict.set key {} acc.owed }
+                                else
+                                    owePowerLater sum power.later (forgetLater key acc)
 
-                    Nothing ->
-                        acc
+                            Nothing ->
+                                acc
+
+                    else
+                        oweSum sum (forgetLater key { acc | owed = Dict.set key {} acc.owed })
+
+                Nothing ->
+                    acc
         )
         state
         keys
+
+
+{-| A power's places past its first, each owed under its own facts. -}
+owePowerLater : Sum -> Array PowerSite -> State -> State
+owePowerLater sum later state =
+    when sum.power is
+        Just { base, exponent, top } ->
+            Array.foldl
+                (\site acc -> owePowerAt { sum | facts = site.facts, known = site.known, scope = site.scope, definition = site.definition, span = site.span } base exponent top acc)
+                state
+                later
+
+        Nothing ->
+            state
+
+
+{-| A power's `later` places emptied, once they are being owed. -}
+forgetLater : String -> State -> State
+forgetLater key state =
+    { state | sums = Dict.update key (Maybe.map (\sum -> { sum | power = Maybe.map (\power -> { power | later = [] }) sum.power })) state.sums }
 
 
 {-| A sum's obligation (D799): its exact value within `Int`, under the facts
@@ -2073,45 +2104,10 @@ oweSum sum unindexed =
             newGoal sum.definition sum.span (Obligation { kind = sum.kind, text = sum.text, width = sum.width.name }) "" outcome
     in
     when { exact = sum.exact, power = sum.power } is
-        { power = Just { base, exponent, top } } ->
-            let
-                within =
-                    F.le exponent (Lin.fromInt top)
-
-                problem =
-                    gatherFrom (sumIndex sum state) state within
-
-                solved =
-                    solve "obligation" sum.definition problem within (oweSums problem.sums state)
-
-                after =
-                    solved.state
-
-                goal =
-                    raised solved.outcome
-            in
-            { after
-                | goals =
-                    Array.pushLast
-                        { goal
-                            | facts = shownFacts after problem.facts
-                            , exact =
-                                -- the power's exact value, where it is short
-                                -- enough to show
-                                solved.model
-                                    |> Maybe.andThen (\model -> BigInt.toInt (Lin.valueIn model exponent))
-                                    |> Maybe.andThen
-                                        (\n ->
-                                            if n <= 4096 then
-                                                Just n
-
-                                            else
-                                                Nothing
-                                        )
-                                    |> Maybe.map (\n -> BigInt.toString (BigInt.powBy n base))
-                        }
-                        after.goals
-            }
+        { power = Just { base, exponent, top, later } } ->
+            -- each place the power was written, under its own facts
+            -- (review-2026-11-21 R25)
+            owePowerLater sum later (owePowerAt sum base exponent top state)
 
         { exact = Nothing } ->
             { state | goals = Array.pushLast (raised (NotChecked "a product of more than two values is not linear")) state.goals }
@@ -2165,6 +2161,57 @@ oweSum sum unindexed =
                         }
                         after.goals
             }
+
+
+{-| A power's obligation where it was written (`oweSum`): its exponent at most
+`top`, under the facts there.
+-}
+owePowerAt : Sum -> BigInt -> Lin -> Int -> State -> State
+owePowerAt sum base exponent top unindexed =
+    let
+        state =
+            indexKnown unindexed
+
+        raised outcome =
+            newGoal sum.definition sum.span (Obligation { kind = sum.kind, text = sum.text, width = sum.width.name }) "" outcome
+
+        within =
+            F.le exponent (Lin.fromInt top)
+
+        problem =
+            gatherFrom (sumIndex sum state) state within
+
+        solved =
+            solve "obligation" sum.definition problem within (oweSums problem.sums state)
+
+        after =
+            solved.state
+
+        goal =
+            raised solved.outcome
+    in
+    { after
+        | goals =
+            Array.pushLast
+                { goal
+                    | facts = shownFacts after problem.facts
+                    , exact =
+                        -- the power's exact value, where it is short
+                        -- enough to show
+                        solved.model
+                            |> Maybe.andThen (\model -> BigInt.toInt (Lin.valueIn model exponent))
+                            |> Maybe.andThen
+                                (\n ->
+                                    if n <= 4096 then
+                                        Just n
+
+                                    else
+                                        Nothing
+                                )
+                            |> Maybe.map (\n -> BigInt.toString (BigInt.powBy n base))
+                }
+                after.goals
+    }
 
 
 {-| For an obligation that is one product, `x * y`, values of its factors the

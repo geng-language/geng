@@ -508,7 +508,25 @@ owePower env e head values state =
         { num = Just { method = "pow", width }, values = [ VInt b, VInt x ] } ->
             when { fixed = width.fixed, key = pureCallAtom head values e.type_ |> Maybe.map .key } is
                 { fixed = Just fixed, key = Just key } ->
-                    if Lin.isConstant b && BigInt.compare b.const (BigInt.fromInt 2) /= LT && Basics.not (Lin.isConstant x) && Basics.not (Dict.member key state.sums) then
+                    if Lin.isConstant b && BigInt.compare b.const (BigInt.fromInt 2) /= LT && Basics.not (Lin.isConstant x) && Dict.member key state.sums then
+                        -- the same power written again: one atom, owed here
+                        -- too, under what is known here (review-2026-11-21
+                        -- R25)
+                        let
+                            site =
+                                { facts = env.facts
+                                , known = Array.length state.known
+                                , scope = env.scope
+                                , definition = env.definition
+                                , span = e.span
+                                }
+
+                            addSite sum =
+                                { sum | power = Maybe.map (\p -> { p | later = Array.pushLast site p.later }) sum.power }
+                        in
+                        { state | sums = Dict.update key (Maybe.map addSite) state.sums }
+
+                    else if Lin.isConstant b && BigInt.compare b.const (BigInt.fromInt 2) /= LT && Basics.not (Lin.isConstant x) then
                         let
                             power =
                                 { index = state.fresh
@@ -523,7 +541,7 @@ owePower env e head values state =
                                 , span = e.span
                                 , parts = Nothing
                                 , use = Nothing
-                                , power = Just { base = b.const, exponent = x, top = largestWithin b.const fixed.hi }
+                                , power = Just { base = b.const, exponent = x, top = largestWithin b.const fixed.hi, later = [] }
                                 }
                         in
                         { state | fresh = state.fresh + 1, sums = Dict.set key power state.sums }
