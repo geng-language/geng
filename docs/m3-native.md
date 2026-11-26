@@ -933,9 +933,11 @@ before `inline`, so that what the inliner copies is monomorphic already.
   shape types. So `Array.map` at `Array Token` and at `Array { name : String }`
   is one binding, `map$kPP`, whose types say `Array $P`.
 - **A copy is named by its key**: the binding's name, `$k`, and each variable's
-  shape in sorted order (`pair$kI4P`); a row is `R` and eight hex digits of its
-  layout. Each code is self-delimiting, and the name is a function of the key
-  alone, as D456 made the specializer's. `$m` was the first choice and is
+  shape in sorted order (`pair$kI4P`); a row is `R` and the sixteen hex digits
+  of its layout's fingerprint (eight until review-2026-11-21 P7, which found
+  two layouts could share them unnoticed; `Specialize.reorder` now refuses two
+  bindings with one name). Each code is self-delimiting, and the name is a
+  function of the key alone, as D456 made the specializer's. `$m` was the first choice and is
   `Core.Pass.Case`'s prefix already.
 - **A type in a monomorphic program is concrete or a shape, and the backend
   lays both out by one rule**: a scalar by its width, an enum by its tag, a
