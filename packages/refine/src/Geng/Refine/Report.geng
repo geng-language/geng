@@ -215,6 +215,17 @@ about a =
                        )
                 )
 
+        InvariantLost o ->
+            kind "invariant-lost"
+                ([ { key = "operation", value = o.kind }, { key = "written", value = o.text }, { key = "loop", value = o.loop } ]
+                    ++ (if o.width == "Int" then
+                            []
+
+                        else
+                            [ { key = "type", value = o.width } ]
+                       )
+                )
+
         Fallback f ->
             kind "fallback" [ { key = "of", value = f.kind }, { key = "written", value = f.text }, { key = "reason", value = f.meantReason }, { key = "words", value = f.meantWords } ]
 
@@ -369,6 +380,13 @@ aboutDecoder =
                             (s "operation")
                             (s "written")
                             (D.maybe (s "type") |> D.map (Maybe.withDefault "Int"))
+
+                    "invariant-lost" ->
+                        D.map4 (\k text width loop -> InvariantLost { kind = k, text = text, width = width, loop = loop })
+                            (s "operation")
+                            (s "written")
+                            (D.maybe (s "type") |> D.map (Maybe.withDefault "Int"))
+                            (s "loop")
 
                     "fallback" ->
                         D.map4 (\k text reason words -> Fallback { kind = k, text = text, meantReason = reason, meantWords = words })

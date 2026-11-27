@@ -55,7 +55,10 @@ at a tail; the result refinement of a callback, at a lambda's tail; a
 refined callback or a callee's refinements as a whole, which are not checked
 where they are; a definition whose own refinements cannot be bound; a loop's
 invariant, where it is inferred and at each call; and arithmetic's
-obligation (D799), by its kind (`the sum`) and as written.
+obligation (D799), by its kind (`the sum`) and as written; and a sum that
+may wrap where a loop's invariant was inferred, which cost the loop the
+candidates its requirement names (`m4-refine-wrap.md` §WR99): a question
+`geng checks` asks, which never refuses a program.
 -}
 type About
     = Argument { callee : String, name : String }
@@ -67,6 +70,7 @@ type About
     | Invariant String
     | TypeInvariant String
     | Obligation { kind : String, text : String, width : String }
+    | InvariantLost { kind : String, text : String, width : String, loop : String }
     | Fallback { kind : String, text : String, meantReason : String, meantWords : String }
     | NotAFallback String
     | UnusedReason { reason : String, words : String }
@@ -103,6 +107,9 @@ aboutText about =
 
         Obligation { kind, text, width } ->
             kind ++ " " ++ text ++ " stays within " ++ width
+
+        InvariantLost { kind, text, width, loop } ->
+            kind ++ " " ++ text ++ " stays within " ++ width ++ ", for " ++ loop ++ "'s invariant"
 
         Fallback { kind, text } ->
             kind ++ " " ++ text ++ " is unreachable"

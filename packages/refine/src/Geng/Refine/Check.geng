@@ -88,7 +88,7 @@ import Geng.Refine.Check.Goals exposing (spanKey)
 import Geng.Refine.Check.Invariants exposing (aliasKey, aliasesIn, fieldTypeOf, fieldsRead, resultOf)
 import Geng.Refine.Check.Loops exposing (infer, refs)
 import Geng.Refine.Check.Ops exposing (primWrapper)
-import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isTopLevel, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
+import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isInvariantLost, isTopLevel, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
 import Geng.Refine.Check.Table
 import Geng.Refine.Check.Types exposing (Constant, CtorContract, MeasureDef, PrimWrapper, Walker(..))
 import Geng.Refine.Check.Values exposing (measureNames)
@@ -585,6 +585,12 @@ refused goals =
                 -- a `@candidate`'s refinements are asked, not required
                 -- (geng-lang m4-refine-wrap.md §WR11): nothing names it, so
                 -- nothing it says is relied on, and nothing in it runs
+                False
+
+            else if isInvariantLost g.about then
+                -- a sum that cost a loop an inferred invariant (geng-lang
+                -- m4-refine-wrap.md §WR99): nothing written asked for it,
+                -- so the checks report says it and the build does not
                 False
 
             else if isFallback g.about || isUnusedReason g.about then

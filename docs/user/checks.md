@@ -52,7 +52,25 @@ Every line is one of four things:
 - **open**: a check the compiler could not prove: a sum that can wrap, with
   the values that make it wrap, or a question it could not decide. A sum
   is asked about only where it feeds a check, as in `total`, where `a + b`
-  is the index of a read.
+  is the index of a read, or where it cost a loop what the compiler would
+  otherwise have known (below).
+
+**A sum that cost a loop a fact.** The compiler works out for itself what
+stays true from one turn of a loop to the next, such as `0 <= i` for a
+counter that starts at 0 and only goes up. It keeps such a fact only if no
+sum the loop relies on to show it can wrap. When one can, the fact is not
+known, and `geng checks` says where, why and what was lost
+(`corpus/refine/checks/lost-invariant`):
+
+```
+  open         walk:15          the sum i + 2 can wrap, when Array.length a = 2147483647, i = 2147483646, so walk's invariant 0 <= i is not inferred
+```
+
+Nothing you wrote asked about `i + 2`, so the build takes the program. The
+line is there because the sum really can wrap, and because the loop would
+know more if it could not. In that example, stopping two before the end
+(`i < Array.length a - 1`) fixes both: the sum cannot wrap, and the loop
+knows `0 <= i && i <= Array.length a`.
 
 A rule on a record type ([refinements.md], "A refined record alias is a type
 invariant") is checked each time a record of that type is built or

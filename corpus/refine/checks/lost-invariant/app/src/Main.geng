@@ -1,0 +1,36 @@
+module Main exposing (main)
+
+{-| A sum that cost a loop an inferred invariant is open in the report
+(`m4-refine-wrap.md` §WR99): nothing written asks that `i + 2` stays inside
+`Int`, so the build takes it, but `walk` would know `0 <= i` if it did.
+`walkWithin` stops two before the end, where the sum cannot wrap, and keeps
+it. -}
+
+import Task exposing (Task)
+
+
+walk : Array Int -> Int -> (w : Array Int where Array.length w == 4) -> Int
+walk a i w =
+    if i < Array.length a then
+        walk a (i + 2) (Array.set 0 i w)
+
+    else
+        Array.length w
+
+
+walkWithin : Array Int -> Int -> (w : Array Int where Array.length w == 4) -> Int
+walkWithin a i w =
+    if i < Array.length a - 1 then
+        walkWithin a (i + 2) (Array.set 0 i w)
+
+    else
+        Array.length w
+
+
+main : Task Never {}
+main =
+    let
+        _ =
+            walk [ 1, 2, 3 ] 0 (Array.repeat 4 0) + walkWithin [ 1, 2, 3 ] 0 (Array.repeat 4 0)
+    in
+    Task.succeed {}

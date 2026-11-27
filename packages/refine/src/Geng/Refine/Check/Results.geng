@@ -6,6 +6,7 @@ module Geng.Refine.Check.Results exposing
     , constantOf
     , isCandidate
     , isFallback
+    , isInvariantLost
     , isTopLevel
     , isUnusedReason
     , mergeRepeats
@@ -426,6 +427,17 @@ isFallback : About -> Bool
 isFallback about =
     when about is
         Fallback _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| Whether a goal is a sum that cost a loop an inferred invariant (§WR99). -}
+isInvariantLost : About -> Bool
+isInvariantLost about =
+    when about is
+        InvariantLost _ ->
             True
 
         _ ->

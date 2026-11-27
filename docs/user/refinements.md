@@ -891,7 +891,10 @@ so: a tighter bound on one side, or a test, settles it. More than two values
 0 and adds 2 while `i < Array.length a` does not keep `0 <= i`: at the
 largest `Int`, `i + 2` wraps negative, and the loop goes on below 0. The
 checker leaves such a fact out, and an error in the loop says which sum it
-was. A loop whose test is `Array.get`'s `Nothing` needs no refinement and owes
+was. When nothing in the loop needed the fact, the build takes it, and
+`geng checks` shows the sum as open, with the values that wrap it and what
+the loop lost ([checks.md], "A sum that cost a loop a fact";
+[`m4-refine-wrap.md`] §WR99). A loop whose test is `Array.get`'s `Nothing` needs no refinement and owes
 nothing.
 
 **The checker reads what it can see, and each `+` once.** `min`, `max` and
@@ -1411,3 +1414,4 @@ has used the first design.
 [`m4-refine-t1.md` TO19]: ../m4-refine-t1.md#to19--route-b-a-product-of-two-values
 [`m4-refine-t1.md` TO32]: ../m4-refine-t1.md#to32--dnene67-step-2-the-checkers-rules-and-what-they-found-2026-11-22
 [`m4-refine-wrap.md`]: ../m4-refine-wrap.md
+[checks.md]: checks.md

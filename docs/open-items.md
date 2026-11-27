@@ -11503,6 +11503,12 @@ the way to build the first Geng-written compiler from source.
       that neither sum can wrap. A checker fix would keep a candidate only
       when its calls from outside can owe what they reach, or drop it there
       as D848 drops it in the body.
+- [ ] **An opt-in to owe every sum** (`m4-refine-wrap.md` §WR99, Dnene74):
+      a `geng.toml` setting under which every `Int` `+`, `-` and `*` in the
+      project's own code must be shown not to wrap, or the build is refused.
+      Today a sum owes only where it feeds a refinement, and `geng checks`
+      shows the ones that cost a loop an invariant. Measure puritty's count
+      under it before deciding.
 - [ ] **The refinement checker reads a class method by its first witness,
       and `a == a` by `Eq` being reflexive** (review-2026-11-21 R19g,
       `m4-refine-wrap.md` §WR92): `operation` (`Check/Ops.geng`) identifies

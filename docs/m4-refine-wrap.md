@@ -6278,6 +6278,67 @@ refuted goals. Making the two agree is a change to how kept invariants are
 re-asked, and it is not made. puritty builds in 69 s as before.
 
 
+## WR99 · `geng checks` shows a sum that cost a loop its invariant (Dnene74, 2026-11-27)
+
+When loop inference drops a candidate because a sum its proof reaches may
+wrap (D848), only the refine report's loop line said so, as prose
+("inferred, since i + 2 can wrap, so 0 <= i is not kept"). Nothing an
+author reads pointed at the sum. Raising puritty's `Vt.Cell.byteAt` to a
+refined result showed what that costs (puritty 2d9f9e0). Two sums in
+`Vt.Inflate.stored` could wrap. They surfaced only because a stronger
+callee happened to pull them into an inferred invariant's re-ask, as a
+refusal. The same refusal says that the checker's two sides do not
+agree, and the register keeps that fix ("Loop inference drops a candidate
+for a sum it does not need").
+
+Gilbert, 2026-11-27, choosing between the two ways put to him for an
+author to learn of it (Dnene74): **say it in `geng checks`, every time**.
+The other way, an opt-in setting that owes every sum in the build, is not
+built. puritty's count under it is to be measured before it is decided.
+
+**What is built.**
+- `Goal.About` gains `InvariantLost { kind, text, width, loop }`: a sum, at
+  the place it is written, that cost the loop `loop` the candidates its
+  requirement names. Its outcome is the solver's answer about the sum's
+  range during inference: `Refuted` with the values that wrap it, or
+  `Undecided` with the reason.
+- `Loops.infer` keeps, for each candidate it drops for a sum, the sum's
+  definition, span, kind, type and that answer (`Types.Lost`, `Wrap`), not
+  just its text. `Walk.reportLoop` writes one goal per sum after the
+  loop's line, with every candidate the sum cost.
+- `Check.refused` leaves it out, as it leaves out a fallback: nothing
+  written asked about the sum, so the build takes the program as before.
+- The JSON report writes it as `invariant-lost` with `operation`,
+  `written`, `loop` and `type` when not `Int`, and `Report.decode` reads it
+  back.
+- `geng checks` (`Terminal.Checks`, and the page's script) shows it as
+  **open**: "the sum i + 2 can wrap, when Array.length a = 2147483647, i =
+  2147483646, so walk's invariant 0 <= i is not inferred". It counts
+  against a `--baseline` like any open check.
+
+**What holds it.**
+- `corpus/refine/checks/lost-invariant`: `walk` steps by two to the end and
+  has the line. `walkWithin` stops two before the end, so its sum cannot
+  wrap, and it keeps `0 <= i && i <= Array.length a`.
+- `checks/fold-step` gains a line at `grows`, where `min 1000 (n + 1)`
+  costs the fold `0 <= n`. That sum cannot wrap in the program, since `n`
+  never passes 1000, but the checker does not infer `n <= 1000`. So the
+  line can be the checker's limit and not the program's. The answer then is
+  to write the bound, or to ignore the line.
+- `refine/loops` gains its two, at `byTwos` and `compareLevels`.
+- `Test.Report` round-trips the new kind, at `Int` and at `UInt16`.
+- The refine report's goal lines are otherwise unchanged. No question
+  changed, so the oracle is unchanged.
+
+**What it says of puritty.** 46 lines. 40 are refuted with values, 6 are
+products the checker could not decide. In 20 of the 40, a length or count
+is within 7 of the largest `Int` (2,147,483,647), so the wrap needs a buffer
+of about 2 GiB. The rest are counters, accumulators and binary searches
+(`lo + hi`). puritty's `scripts/checks.sh` was already failing on its
+empty baseline before this change, on two open checks and a stale `meant`.
+With this change it lists 48 entries. Fixing them or recording them in
+its baseline is puritty's decision, not made here.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
@@ -6797,3 +6858,7 @@ goals in `toInt` and `toIntProven` proved (the refine gate's `core` case).
   bits of its range, folds facts its words decide, and the profile counts
   its clauses and conflicts; a definition's atoms are read as `define`
   kept them, not taken again for each question.
+- **Dnene74** — a sum that may wrap and costs a loop an inferred
+  invariant is open in `geng checks`, at the sum, with its values and the
+  candidates it cost, and never refuses a build (§WR99); an opt-in to owe
+  every sum is to be measured first.

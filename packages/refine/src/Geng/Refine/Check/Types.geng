@@ -18,6 +18,7 @@ module Geng.Refine.Check.Types exposing
     , Kind(..)
     , Known
     , Loop
+    , Lost
     , Made
     , MeasureDef
     , MeasureDefined
@@ -39,6 +40,7 @@ module Geng.Refine.Check.Types exposing
     , Value(..)
     , Walked
     , Walker(..)
+    , Wrap
     , definitionWith
     , evalWith
     )
@@ -50,7 +52,7 @@ checker hand each other. Part of `Geng.Refine.Check`, split from it whole. -}
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Formula as F exposing (Formula)
-import Geng.Refine.Goal exposing (About(..), Goal, Query, TypeInvariant)
+import Geng.Refine.Goal exposing (About(..), Goal, Outcome, Query, TypeInvariant)
 import Geng.Refine.Lin as Lin exposing (Lin)
 import Geng.Refine.Width as Width exposing (Width)
 
@@ -153,8 +155,28 @@ type alias Loop =
     , invariant : Array Candidate
     , reason : String
     , queries : Array Query
-    , wrapped : Array { candidate : String, sum : String }
+    , wrapped : Array Lost
     , answers : Maybe Int
+    }
+
+
+{-| A candidate a loop's invariant lost because a sum it reached may wrap
+(D848), and that sum: as written, where, and what the solver answered
+of its range, the values that wrap it when it has them (§WR99). -}
+type alias Lost =
+    { candidate : String
+    , sum : Wrap
+    }
+
+
+{-| A sum that may wrap, where a candidate's question reached it. -}
+type alias Wrap =
+    { text : String
+    , kind : String
+    , width : String
+    , definition : String
+    , span : Core.Span
+    , outcome : Outcome
     }
 
 

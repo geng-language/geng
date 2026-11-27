@@ -341,7 +341,7 @@ refined ctx env written loopInfo bind state =
                         ++ (inferred
                                 |> Maybe.map .wrapped
                                 |> Maybe.withDefault []
-                                |> Array.map (\w -> "`" ++ w.candidate ++ "` is not inferred for the loop `" ++ bind.binder.name ++ "`, since `" ++ w.sum ++ "` can wrap past the end of `Int`.")
+                                |> Array.map (\w -> "`" ++ w.candidate ++ "` is not inferred for the loop `" ++ bind.binder.name ++ "`, since `" ++ w.sum.text ++ "` can wrap past the end of `Int`.")
                            )
                 , inLoops =
                     when loopInfo is
@@ -382,12 +382,39 @@ reportLoop env binder l state =
 
             reason =
                 if l.reason == "" && Basics.not (Array.isEmpty l.wrapped) then
-                    String.join "; " (Array.map (\w -> w.sum ++ " can wrap, so " ++ w.candidate ++ " is not kept") l.wrapped)
+                    String.join "; " (Array.map (\w -> w.sum.text ++ " can wrap, so " ++ w.candidate ++ " is not kept") l.wrapped)
 
                 else
                     l.reason
+
+            -- Each sum that cost the loop a candidate, once, with every
+            -- candidate it cost (§WR99): where the sum is written, so that
+            -- `geng checks` shows the author the place to change.
+            bySum =
+                Array.foldl
+                    (\w acc ->
+                        when Array.findFirst (\g -> g.sum.text == w.sum.text && g.sum.span == w.sum.span) acc is
+                            Just found ->
+                                Array.set found.index { sum = found.value.sum, candidates = Array.pushLast w.candidate found.value.candidates } acc
+
+                            Nothing ->
+                                Array.pushLast { sum = w.sum, candidates = [ w.candidate ] } acc
+                    )
+                    []
+                    l.wrapped
+
+            lost =
+                Array.map
+                    (\g ->
+                        newGoal g.sum.definition
+                            g.sum.span
+                            (InvariantLost { kind = g.sum.kind, text = g.sum.text, width = g.sum.width, loop = binder.name })
+                            (String.join " && " g.candidates)
+                            g.sum.outcome
+                    )
+                    bySum
         in
-        { state | goals = Array.pushLast (newGoal env.definition binder.span (Invariant binder.name) text (Inferred reason)) state.goals }
+        { state | goals = state.goals ++ [ newGoal env.definition binder.span (Invariant binder.name) text (Inferred reason) ] ++ lost }
 
 
 eval : Context -> Env -> Maybe Tail -> Expr -> State -> Walked

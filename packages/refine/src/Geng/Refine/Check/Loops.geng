@@ -14,7 +14,7 @@ import Geng.Refine.Check.Facts exposing (binderKey, factOf, qualKey, visible)
 import Geng.Refine.Check.Goals exposing (coneIndex, gatherFrom, isProved, solve)
 import Geng.Refine.Check.Invariants exposing (recordBuilt)
 import Geng.Refine.Check.Show exposing (measureShown)
-import Geng.Refine.Check.Types exposing (Candidate, Loop, State, Value(..))
+import Geng.Refine.Check.Types exposing (Candidate, Loop, State, Value(..), Wrap)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (Query)
 import Geng.Refine.Lin as Lin exposing (Lin)
@@ -94,13 +94,13 @@ infer probed key captured =
 
                             within qs0 =
                                 problem.sums
-                                    |> Array.mapAndKeepJust (\k -> Dict.get k probed.sums |> Maybe.andThen (\sum -> sum.exact |> Maybe.map (\l -> { l = l, text = sum.text, width = sum.width })))
+                                    |> Array.mapAndKeepJust (\k -> Dict.get k probed.sums |> Maybe.andThen (\sum -> sum.exact |> Maybe.map (\l -> { l = l, sum = sum })))
                                     |> Array.foldl
                                         (\sum acc ->
                                             if acc.ok then
                                                 let
                                                     range =
-                                                        Width.within sum.width sum.l
+                                                        Width.within sum.sum.width sum.l
 
                                                     bounded =
                                                         solve "invariant" key (gatherFrom index probed range) range { probed | queries = acc.queries }
@@ -109,7 +109,18 @@ infer probed key captured =
                                                     { acc | queries = bounded.state.queries }
 
                                                 else
-                                                    { ok = False, queries = bounded.state.queries, wrap = Just sum.text }
+                                                    { ok = False
+                                                    , queries = bounded.state.queries
+                                                    , wrap =
+                                                        Just
+                                                            { text = sum.sum.text
+                                                            , kind = sum.sum.kind
+                                                            , width = sum.sum.width.name
+                                                            , definition = sum.sum.definition
+                                                            , span = sum.sum.span
+                                                            , outcome = bounded.outcome
+                                                            }
+                                                    }
 
                                             else
                                                 acc
@@ -207,7 +218,7 @@ infer probed key captured =
 
 
 {-| The items `test` holds of, the questions it asks kept. -}
-keepWith : (a -> Array Query -> { ok : Bool, queries : Array Query, wrap : Maybe String }) -> Array a -> Array Query -> { kept : Array a, queries : Array Query, wrapped : Array { item : a, sum : String } }
+keepWith : (a -> Array Query -> { ok : Bool, queries : Array Query, wrap : Maybe Wrap }) -> Array a -> Array Query -> { kept : Array a, queries : Array Query, wrapped : Array { item : a, sum : Wrap } }
 keepWith test items queries =
     Array.foldl
         (\item acc ->
