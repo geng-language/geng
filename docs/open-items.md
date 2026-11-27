@@ -11493,6 +11493,16 @@ the way to build the first Geng-written compiler from source.
       final walk re-asks a kept invariant under its whole cone (`Walk.Call`'s
       `decideQuietly`), and 13 of puritty's sums became refuted goals. Both
       sides have to leave out the same facts.
+      The same re-ask at a recursive function's call from outside also turns
+      a stronger callee into a refused caller. Refining
+      `Vt.Cell.byteAt`'s result (puritty 2d9f9e0, which brought `frameOf`
+      back to `0 < acc`) let `Inflate.pushBytes` infer `from <= to`. Its
+      quiet goal at `stored`'s call reached `(st.pos + 7) // 8` and the
+      size test's `length out + len`, both of which may wrap, so the build
+      was refused for an invariant nothing wrote. puritty was rewritten so
+      that neither sum can wrap. A checker fix would keep a candidate only
+      when its calls from outside can owe what they reach, or drop it there
+      as D848 drops it in the body.
 - [ ] **The refinement checker reads a class method by its first witness,
       and `a == a` by `Eq` being reflexive** (review-2026-11-21 R19g,
       `m4-refine-wrap.md` §WR92): `operation` (`Check/Ops.geng`) identifies
