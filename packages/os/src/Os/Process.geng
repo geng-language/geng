@@ -21,6 +21,7 @@ module Os.Process exposing
     , initialize
     , isRunning
     , kill
+    , killForcibly
     , pipes
     , resize
     , run
@@ -57,7 +58,7 @@ an argument in another encoding, such as EUC-KR (`m3-os.md` D546).
 
 ## Starting a program beside this one
 
-@docs spawn, spawnAsBytes, SpawnOptions, defaultSpawnOptions, Connection, Child, pipes, Pipes, waitForExit, kill
+@docs spawn, spawnAsBytes, SpawnOptions, defaultSpawnOptions, Connection, Child, pipes, Pipes, waitForExit, kill, killForcibly
 
 ## A program on a terminal
 
@@ -74,6 +75,7 @@ import Os.Internal.Handle as Handle
 import Os.Internal.Row as Row
 import Os.Path as Path exposing (Path)
 import Process
+import Source exposing (Source)
 import Task exposing (Task)
 
 
@@ -217,28 +219,56 @@ runAsBytes _ program arguments options =
 
 collect : RunOptions -> Extern.Handle -> Pipes -> Task FailedRun SuccessfulRun
 collect options child io =
-    let
-        stop =
-            killExtern child
-
-        limit =
-            max 0 options.maximumBytesWrittenToStreams
-    in
-    startTimer options.runDuration child
+    Source.new
         |> Task.andThen
-            (\timer ->
-                Task.concurrent
-                    [ readUpTo limit stop io.output
-                    , readUpTo limit stop io.error
-                    ]
-                    |> Task.mapError InitError
-                    |> Task.andThen
-                        (\outputs ->
-                            waitExtern child
-                                |> Task.andThen (\code -> stopTimer timer |> Task.map (\_ -> code))
-                                |> Task.andThen (\code -> answer code outputs)
+            (\stopped ->
+                let
+                    -- the child asked to end, `SIGTERM` on Linux, and the
+                    -- watcher below told
+                    stop =
+                        killExtern child |> Task.andThen (\_ -> Source.emit stopped {})
+
+                    limit =
+                        max 0 options.maximumBytesWrittenToStreams
+
+                    -- both outputs read to their ends, the exit waited for
+                    finished =
+                        Task.concurrent
+                            [ readUpTo limit stop io.output
+                            , readUpTo limit stop io.error
+                            ]
+                            |> Task.mapError InitError
+                            |> Task.andThen (\outputs -> waitExtern child |> Task.andThen (\code -> answer code outputs))
+
+                    -- once stopped, by the duration or by an output's limit:
+                    -- the child forced to end a second later (`SIGKILL`), and
+                    -- a second after that the outputs no longer waited for,
+                    -- since a child of the child may still hold them open
+                    -- (m3-os.md §OS43, the code review's OS3)
+                    givenUp =
+                        (when options.runDuration is
+                            Milliseconds ms ->
+                                Task.race
+                                    (Process.sleep (toFloat (max 0 ms)) |> Task.andThen (\_ -> stop))
+                                    [ Source.next stopped |> Task.map (\_ -> {}) ]
+
+                            NoLimit ->
+                                Source.next stopped |> Task.map (\_ -> {})
                         )
+                            |> Task.andThen (\_ -> Process.sleep stopGrace)
+                            |> Task.andThen (\_ -> killForciblyExtern child)
+                            |> Task.andThen (\_ -> Process.sleep stopGrace)
+                            |> Task.andThen (\_ -> Task.fail (ProgramError { exitCode = -1, stdout = Bytes.empty, stderr = Bytes.empty }))
+                in
+                Task.race finished [ givenUp ]
             )
+
+
+{-| How long a child asked to end has before it is forced to, and how long
+after that its outputs are waited for: a second each. -}
+stopGrace : Float
+stopGrace =
+    1000
 
 
 answer : Int -> Array { bytes : Bytes, over : Bool } -> Task FailedRun SuccessfulRun
@@ -475,11 +505,24 @@ waitForExit (Child child) =
 
 
 {-| Ask a child to end: on Linux, `SIGTERM`, which a program can catch and
-take its time over. A child that has ended is left alone.
+take its time over. A child that has ended is left alone. On Windows a
+child is ended at once (`TerminateProcess`), as
+[`killForcibly`](#killForcibly) ends one.
 -}
 kill : Child -> Task x {}
 kill (Child child) =
     killExtern child.handle
+
+
+{-| End a child, which it cannot catch or put off: on Linux `SIGKILL`, on
+Windows what [`kill`](#kill) does (geng-lang `m3-os.md` §OS43, Dnene76). A
+child that has ended is left alone, so a call after its end does not reach
+another process that has its id. [`run`](#run) asks first and forces a
+second later.
+-}
+killForcibly : Child -> Task x {}
+killForcibly (Child child) =
+    killForciblyExtern child.handle
 
 
 -- TERMINAL
@@ -834,6 +877,10 @@ waitExtern : Extern.Handle -> Task x Int
 
 @extern(c, "geng_os_process_kill")
 killExtern : Extern.Handle -> Task x {}
+
+
+@extern(c, "geng_os_process_killForcibly")
+killForciblyExtern : Extern.Handle -> Task x {}
 
 
 @extern(c, "geng_os_process_foreground")

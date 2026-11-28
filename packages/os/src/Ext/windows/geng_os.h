@@ -28,6 +28,12 @@
  * `InvalidPath`. */
 #define GENG_OS_NUL_IN_PATH (-1)
 
+/* `readFile`'s answer for a path that is not a file on a disk, a FIFO, a
+ * device or a socket, read nothing of: `Os.File.readFile` reads it through a
+ * handle instead, which waits without holding the scheduler and stops at
+ * 2^31 - 1 bytes (m3-os.md §OS44). */
+#define GENG_OS_STREAM (-2)
+
 /* A path whose bytes are not WTF-8, which names nothing on Windows: the kind
  * is `InvalidPath`. */
 #define GENG_OS_NOT_WTF8 (-2)

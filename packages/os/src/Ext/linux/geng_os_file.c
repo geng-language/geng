@@ -104,10 +104,14 @@ static geng_cancel fail_closing(geng_wait *wait, int code, int fd, int other) {
  * one that says it has no size as `/proc`'s do, grows the buffer. */
 geng_cancel geng_os_file_readFile(void *path, geng_wait *wait) {
     GENG_OS_CPATH(p, path, wait);
-    int fd = open_path(p, O_RDONLY, 0);
+    /* O_NONBLOCK, so that a FIFO with no writer does not hold the open */
+    int fd = open_path(p, O_RDONLY | O_NONBLOCK, 0);
     if (fd < 0) return geng_os_fail(wait, errno);
     struct stat st;
     if (fstat(fd, &st) < 0) return fail_closing(wait, errno, fd, -1);
+    if (S_ISFIFO(st.st_mode) || S_ISCHR(st.st_mode) || S_ISBLK(st.st_mode) || S_ISSOCK(st.st_mode))
+        return fail_closing(wait, GENG_OS_STREAM, fd, -1);
+    if (st.st_size > INT32_MAX) return fail_closing(wait, EFBIG, fd, -1);
     size_t capacity = st.st_size > 0 ? (size_t) st.st_size + 1 : 4096;
     geng_bytes *b = geng_os_bytes_alloc(capacity);
     size_t used = 0;
@@ -122,9 +126,10 @@ geng_cancel geng_os_file_readFile(void *path, geng_wait *wait) {
         if (n < 0) return fail_closing(wait, errno, fd, -1);
         if (n == 0) break;
         used += (size_t) n;
+        /* one that grows as it is read, or says no size, stops here */
+        if (used > INT32_MAX) return fail_closing(wait, EFBIG, fd, -1);
     }
     close(fd);
-    if (used > INT32_MAX) return geng_os_fail(wait, EFBIG);
     b->length = (int32_t) used;
     return geng_os_succeed(wait, geng_slot_P(b));
 }

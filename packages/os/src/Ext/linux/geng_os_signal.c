@@ -7,6 +7,17 @@
  * pending until the signalfd is read. A signal nobody listens for any more is
  * unblocked again, after anything pending is read and delivered.
  *
+ * Blocked is not quite enough: while a collection has stopped the world,
+ * Boehm's suspend handler waits in sigsuspend with a mask that leaves
+ * SIGINT, SIGQUIT, SIGABRT and SIGTERM open (GC_remove_allowed_signals),
+ * so a stopped thread can take one of those and its default action ends the
+ * program, listened for or not (m3-os.md §OS45). So a signal listened for
+ * also has a handler while it is, which hands it on to the program's thread
+ * (pthread_kill, async-signal-safe), where it is blocked and waits for the
+ * signalfd as one sent there would. The handler runs only on a thread that
+ * did not block it; the disposition it replaced comes back when nobody
+ * listens any more, before the signal is unblocked.
+ *
  * The listeners are a list held from a static, in Boehm's old generation, as
  * `geng_alloc_old` says a runtime object a static holds should be. One whose
  * source was closed or that was stopped is dropped from the list. */
@@ -17,6 +28,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
+#include <string.h>
 #include <sys/signalfd.h>
 #include <unistd.h>
 
@@ -35,6 +47,32 @@ static listener *listeners;
 static int signal_fd = -1;
 static geng_io *watching;
 static uint32_t blocked;
+
+/* the program's thread, where update() runs, and each listened signal's
+ * disposition before its handler (§OS45) */
+static pthread_t program_thread;
+static struct sigaction before[32];
+
+static void forward(int signo) {
+    int saved = errno;
+    pthread_kill(program_thread, signo);
+    errno = saved;
+}
+
+static void take(uint32_t bits) {
+    struct sigaction act;
+    memset(&act, 0, sizeof act);
+    act.sa_handler = forward;
+    sigfillset(&act.sa_mask);
+    act.sa_flags = SA_RESTART;
+    for (int n = 1; n < 32; n++)
+        if (bits & ((uint32_t) 1 << n)) sigaction(n, &act, &before[n]);
+}
+
+static void give_back(uint32_t bits) {
+    for (int n = 1; n < 32; n++)
+        if (bits & ((uint32_t) 1 << n)) sigaction(n, &before[n], NULL);
+}
 
 static sigset_t set_of(uint32_t bits) {
     sigset_t set;
@@ -90,13 +128,18 @@ static int update(void) {
     want = wanted();
     given_back = blocked & ~want;
     uint32_t taken = want & ~blocked;
+    program_thread = pthread_self();
     if (want != 0) {
         sigset_t set = set_of(want);
-        if (taken) pthread_sigmask(SIG_BLOCK, &set, NULL);
+        if (taken) {
+            pthread_sigmask(SIG_BLOCK, &set, NULL);
+            take(taken);
+        }
         int fd = signalfd(signal_fd, &set, SFD_NONBLOCK | SFD_CLOEXEC);
         if (fd < 0) {
             int error = errno;
             if (taken) {
+                give_back(taken);
                 sigset_t undo = set_of(taken);
                 pthread_sigmask(SIG_UNBLOCK, &undo, NULL);
             }
@@ -111,6 +154,7 @@ static int update(void) {
         signal_fd = -1;
     }
     if (given_back) {
+        give_back(given_back);
         sigset_t set = set_of(given_back);
         pthread_sigmask(SIG_UNBLOCK, &set, NULL);
     }

@@ -108,11 +108,57 @@ initialize =
 
 
 {-| Everything a file holds.
+
+A path that is not a file on a disk, a FIFO, a device or a socket, is read
+through a handle, as [`read`](#read) reads one, so that waiting for it does
+not hold the rest of the program; and it fails past 2^31 - 1 bytes, as a
+file that large does before it is read (geng-lang `m3-os.md` §OS44).
 -}
 readFile : Permission -> Path -> Task Error Bytes
-readFile _ path =
+readFile permission path =
     readFileExtern (Path.toBytes path)
+        |> Task.map Just
+        |> Task.onError
+            (\code ->
+                if code == streamCode then
+                    Task.succeed Nothing
+
+                else
+                    Task.fail code
+            )
         |> Row.attempt "readFile" (Just path)
+        |> Task.andThen
+            (\whole ->
+                when whole is
+                    Just bytes ->
+                        Task.succeed bytes
+
+                    Nothing ->
+                        withHandle permission ForRead path (\handle -> readToEnd path handle [] 0)
+            )
+
+
+{-| `geng_os.h`'s `GENG_OS_STREAM`: what `readFile`'s row answers for a path
+it leaves to a handle. -}
+streamCode : Int
+streamCode =
+    -2
+
+
+readToEnd : Path -> Handle -> Array Bytes -> Int -> Task Error Bytes
+readToEnd path handle pieces count =
+    read handle
+        |> Task.andThen
+            (\piece ->
+                if Bytes.isEmpty piece then
+                    Task.succeed (Bytes.flatten pieces)
+
+                else if Bytes.length piece > 2147483647 - count then
+                    Task.fail { kind = Os.Error.Other, operation = "readFile", path = Just path, detail = "it holds more than 2147483647 bytes" }
+
+                else
+                    readToEnd path handle (Array.pushLast piece pieces) (count + Bytes.length piece)
+            )
 
 
 {-| Make a file hold these bytes and nothing else, making it if there is none.

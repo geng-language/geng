@@ -114,7 +114,12 @@ static void *lookup_run(void *arg) {
     ADDRINFOW hints = {0}, *found = NULL;
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
-    hints.ai_flags = AI_ADDRCONFIG;
+    /* No AI_ADDRCONFIG (m3-os.md §OS41): with it, a machine whose only
+     * address besides loopback is IPv6 refuses an IPv4 literal, 127.0.0.1
+     * included, and answers localhost with ::1 alone. Every address is
+     * tried instead, and Happy Eyeballs makes a family the machine cannot
+     * reach cost one failed attempt. */
+    hints.ai_flags = 0;
     int r = GetAddrInfoW(l->host, NULL, &hints, &found);
     if (r != 0) answer->code = r;
     else {

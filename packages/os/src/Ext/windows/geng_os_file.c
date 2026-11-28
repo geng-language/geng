@@ -170,7 +170,10 @@ geng_cancel geng_os_file_readFile(void *path, geng_wait *wait) {
     GENG_OS_WPATH(p, path, wait);
     HANDLE h = open_file(p, GENERIC_READ, OPEN_EXISTING, 0);
     if (h == INVALID_HANDLE_VALUE) return fail_at(wait, p, 0);
+    /* a pipe, a console or a device: read through a handle (§OS44) */
+    if (GetFileType(h) != FILE_TYPE_DISK) return fail_closing(wait, GENG_OS_STREAM, h, INVALID_HANDLE_VALUE);
     LARGE_INTEGER size;
+    if (GetFileSizeEx(h, &size) && size.QuadPart > INT32_MAX) return fail_closing(wait, ERROR_FILE_TOO_LARGE, h, INVALID_HANDLE_VALUE);
     size_t capacity = GetFileSizeEx(h, &size) && size.QuadPart > 0 ? (size_t) size.QuadPart + 1 : 4096;
     geng_bytes *b = geng_os_bytes_alloc(capacity);
     size_t used = 0;
@@ -186,9 +189,9 @@ geng_cancel geng_os_file_readFile(void *path, geng_wait *wait) {
         if (n < 0) return fail_closing(wait, (int) GetLastError(), h, INVALID_HANDLE_VALUE);
         if (n == 0) break;
         used += (size_t) n;
+        if (used > INT32_MAX) return fail_closing(wait, ERROR_FILE_TOO_LARGE, h, INVALID_HANDLE_VALUE);
     }
     CloseHandle(h);
-    if (used > INT32_MAX) return geng_os_fail(wait, ERROR_FILE_TOO_LARGE);
     b->length = (int32_t) used;
     return geng_os_succeed(wait, geng_slot_P(b));
 }

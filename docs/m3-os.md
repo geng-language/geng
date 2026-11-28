@@ -2156,3 +2156,131 @@ the recorded `os-process-terminal-windows` divergence. In puritty (its
 beelink1 shows as `NT AUTHORITY\SYSTEM`'s, and through Pageant's work with
 the owner checked. The refusal of `AnotherAccount` was not made to happen:
 that needs a pipe made by another account on beelink1.
+
+## OS41 · A name is looked up without `AI_ADDRCONFIG` (2026-11-28)
+
+*Why.* puritty's code review OS1. `Os.Net`'s lookup passed `AI_ADDRCONFIG`
+to `getaddrinfo` (and `GetAddrInfoW`). Measured in a network namespace whose
+only address besides loopback is IPv6 (`unshare -rn`, a dummy interface
+with `fd00::5/64`): glibc 2.39 refuses `127.0.0.1` with `EAI_ADDRFAMILY`
+and answers `localhost` with `::1` alone. `accept/os-net`, built for
+native and run there, failed at its first step, `listen 127.0.0.1:0:
+Address family for hostname not supported`. With loopback alone, this
+glibc answers both. The flag is gone on both platforms. Every address is
+tried, and Happy Eyeballs (§OS30) makes a family the machine cannot reach
+cost one failed attempt.
+
+**Tested.** `os-net`'s program prints `expected.txt` to the line in that
+namespace, with loopback alone, and on the host. The namespace run is not
+in a gate, since the harness does not make namespaces. Its recipe is
+here.
+
+## OS42 · A child with pipes gets no console window on Windows (2026-11-28)
+
+*Why.* The review's OS2. From a program with no console of its own (a
+GUI-subsystem one, as puritty is), Windows gave a console child whose
+streams were pipes or the null device a visible console window of its
+own: one for every `ssh -G` puritty runs. Measured on beelink1: a
+GUI-subsystem Geng program ran `python -c` printing whether
+`GetConsoleWindow()` is set, through `Process.run`, and it said "console
+window". `CreateProcessW` now passes `CREATE_NO_WINDOW` for `Ignored`,
+`External` and captured children. `Integrated` shares this program's
+console and `Terminal` has its pseudo console, so neither changes. It
+said "no console window" after, its output still read. puritty's helpers
+with `External` pipes run `ssh` with `BatchMode=yes` and never prompt, so
+none needed the window.
+
+## OS43 · `run` ends a child that holds on, and `killForcibly` (Dnene76, 2026-11-28)
+
+*Why.* The review's OS3. `Process.run`'s duration and output limit sent
+`SIGTERM` once and then waited for both outputs' ends and the exit. A
+child that ignores `SIGTERM`, or a child of it that holds the outputs
+open, kept `run` waiting. Measured, with `accept/os-process-run`'s three
+new rows: `sh -c "trap '' TERM; sleep 5; echo late"` under a 100 ms
+duration answered *ok*, `late`, after the whole 5 s, with the limit not
+honored at all. `sleep 5 & sleep 5` and an output limit with `SIGTERM`
+ignored each took the 5 s too.
+
+**Dnene76**: `Os.Process.killForcibly : Child -> Task x {}` ends a child
+in a way it cannot catch: `SIGKILL` on Linux, through the pidfd and never
+to a child that has exited, so never to a process that has its id since.
+On Windows it is what `kill` already is, `TerminateProcess`. `kill` keeps
+its meaning, asking. A function and not a constructor of `kill`'s: the
+two calls are the two things a caller means.
+
+`run`, once stopped by its duration or an output's limit, asks
+(`SIGTERM`), forces a second later (`SIGKILL`), and a second after that
+stops waiting for the outputs and fails with exit -1. A child that ends,
+and whose outputs close, in between answers as before, with what it
+wrote. One whose outputs a grandchild still holds answers -1 with none
+(`stopGrace`, 1,000 ms each; a `Source` tells the watcher of a stop
+inside a reader).
+
+**Tested.** The three rows now end within 3 s, at exit -1. Every
+`os-process` case passes on `geng-c`, `geng-c-gc`, `geng-c-gcc` and
+`geng-c-windows`, apart from the recorded Wine divergence.
+
+## OS44 · `readFile` of a FIFO, a device or a socket goes through a handle, and stops at 2^31 - 1 bytes (2026-11-28)
+
+*Why.* The review's OS5. `readFile` opened its path for reading in place
+and read to the end, doubling its buffer, and tested the 2^31 - 1 limit
+after. Measured with a probe that races `readFile` against a 500 ms
+timer. On a FIFO with no writer the open held the scheduler, the timer
+never fired, and `timeout` ended it after 5 s. On `/dev/zero` the program
+ran out of memory and died.
+
+**Built.** On Linux the path is opened `O_NONBLOCK` and `fstat`ed: a FIFO,
+a character or block device or a socket answers `GENG_OS_STREAM` (-2),
+read nothing of. On Windows a handle whose `GetFileType` is not a disk
+does. `Os.File.readFile` then reads the path through a handle with
+`read`, which waits without holding the scheduler, failing past
+2147483647 bytes as `Other` ("it holds more than 2147483647 bytes"). A
+regular file whose size is past 2^31 - 1 fails with `EFBIG` before a byte
+is read, and one that grows while it is read (or, as `/proc`'s, says no
+size) stops there too. A directory still reads as before.
+
+**Tested.** The probe: a FIFO with no writer, the timer wins; with a
+writer, its 6 bytes; a regular file and `/dev/null` as before;
+`/dev/zero` fails at the limit in 0.68 s at a 2.2 GB peak, where it
+grew until it died before.
+
+## OS45 · A listened signal is handed on, so a collection cannot let it end the program (2026-11-28)
+
+*Found* while §OS43 was tested: `accept/os-signal` on `geng-c-gc` (a
+collection every 250 allocations) died of `SIGTERM` in three runs of
+three, where it passed three of three without §OS43's change. The case
+listens for `SIGTERM`, and a child shell sends it, `kill -TERM $PPID`.
+`strace -f` showed the program's first thread (`geng_main`'s, which
+blocks every signal, D895) take `SIGPWR`, Boehm's stop-the-world, and then
+`SIGTERM`, and be killed by it. Boehm's suspend handler waits in
+`sigsuspend` with a mask from `GC_remove_allowed_signals`, which takes
+`SIGINT`, `SIGQUIT`, `SIGABRT` and `SIGTERM` out. So for as long as a
+collection has a thread stopped, those four can be delivered to it, and
+their default action ends the program, listened for or not. §OS43's
+`run` allocates more, and the stress collector now stopped the world at
+that moment every time. The window was there before: any program that
+listens for `SIGTERM` and collects while one arrives. Programs link
+Nix's `libgc`, so the vendored Boehm (`packages/c-backend/boehm`, a
+library's) is not what to patch.
+
+**Built** (`geng_os_signal.c`). While a signal is listened for it also
+has a handler, `forward`, which hands it to the program's thread with
+`pthread_kill`, which is async-signal-safe. There it is blocked, so it
+waits for the signalfd as one sent there would. The handler runs only on
+a thread that did not block the signal: in a stopped thread's
+`sigsuspend`, or on a thread a C library started unblocked. The
+disposition it replaced comes back when nobody listens any more, before
+the signal is unblocked, so "a signal nobody listens for ends the
+program" holds as before. A child starts with `CLONE_CLEAR_SIGHAND`, so
+it does not inherit the handler.
+
+**Tested.** `os-signal` passes three runs of three on `geng-c-gc`,
+`geng-c` and `geng-c-gcc` each, `geng-c-gc` among them with §OS43's
+change, where it had failed every time.
+
+**On beelink1** (`bench/windows-kit`), 16 of the 18 `os-*` cases pass with
+§OS41 to §OS44, `os-filesystem`, `os-net`, `os-process-run-windows`
+and `os-process-spawn-windows` among them. `os-process-terminal-windows`
+and `os-signal-windows` time out there, with these changes and without
+them. Both want a console of the program's own, which a run over ssh
+does not give. Not looked into further.

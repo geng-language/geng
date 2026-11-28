@@ -12,7 +12,10 @@ with -1 as the fork's `node` does.
 Then what only `os` answers: a working directory that is not there, named in
 the error rather than the program; a replaced `PATH` that the program is
 looked for in; arguments that no shell reads; standard input that is empty,
-so `cat` ends; and 300,000 bytes to standard error before 300,000 to standard
+so `cat` ends; a duration and an output limit that end the run within 3 s
+though the child ignores `SIGTERM` or a child of it holds the outputs open,
+since `SIGKILL` follows a second later and the outputs are given up a second
+after that (§OS43); and 300,000 bytes to standard error before 300,000 to standard
 output, which only ends when both pipes are read at once, since a pipe holds
 64 KiB and a child blocked on one never closes the other.
 -}
@@ -20,10 +23,12 @@ output, which only ends when both pipes are read at once, since a pipe holds
 import Bytes exposing (Bytes)
 import Console
 import Dict
+import Int64
 import Os.Error
 import Os.Path as Path
 import Os.Process as Process exposing (FailedRun(..), RunDuration(..))
 import Task exposing (Task)
+import Time
 
 
 text : Bytes -> String
@@ -69,6 +74,30 @@ rows permission =
             describe (Process.run permission program arguments options)
                 |> Task.andThen (\answer -> Console.write (name ++ ": " ++ answer ++ "\n"))
 
+        -- a run that must end soon after its limit, though the child or one
+        -- of its children holds on: whether it ended within 3 s, not when
+        timed name program arguments options =
+            Time.monotonic
+                |> Task.andThen
+                    (\t0 ->
+                        describe (Process.run permission program arguments options)
+                            |> Task.andThen
+                                (\answer ->
+                                    Time.monotonic
+                                        |> Task.map
+                                            (\t1 ->
+                                                answer
+                                                    ++ (if Time.inMilliseconds t1 - Time.inMilliseconds t0 < Int64.fromInt 3000 then
+                                                            ", ended within 3 s"
+
+                                                        else
+                                                            ", did not end within 3 s"
+                                                       )
+                                            )
+                                )
+                    )
+                |> Task.andThen (\answer -> Console.write (name ++ ": " ++ answer ++ "\n"))
+
         sizes name program arguments =
             Process.run permission program arguments defaults
                 |> Task.map (\ok -> "stdout " ++ String.fromInt (Bytes.length ok.stdout) ++ " bytes, stderr " ++ String.fromInt (Bytes.length ok.stderr) ++ " bytes")
@@ -89,6 +118,9 @@ rows permission =
     , row "looked for in the PATH given" "echo" [ "x" ] { defaults | environmentVariables = Process.ReplaceEnvironmentVariables (Dict.singleton "PATH" "/no-such-directory-geng") }
     , row "arguments no shell reads" "printf" [ "%s|", "two words", "$HOME", "*" ] defaults
     , row "standard input is empty" "cat" [] defaults
+    , timed "a duration, SIGTERM ignored" "sh" [ "-c", "trap '' TERM; sleep 5; echo late" ] { defaults | runDuration = Milliseconds 100 }
+    , timed "a duration, a grandchild holding the output" "sh" [ "-c", "sleep 5 & sleep 5" ] { defaults | runDuration = Milliseconds 100 }
+    , timed "an output limit, SIGTERM ignored" "sh" [ "-c", "trap '' TERM; echo more than four bytes; sleep 5" ] { defaults | maximumBytesWrittenToStreams = 4 }
     , sizes "both outputs at once" "sh" [ "-c", "head -c 300000 /dev/zero >&2; head -c 300000 /dev/zero" ]
     ]
         |> Task.sequence

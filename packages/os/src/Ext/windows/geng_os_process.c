@@ -583,8 +583,14 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
         start.StartupInfo.hStdOutput = console != NULL ? NULL : theirs[1];
         start.StartupInfo.hStdError = console != NULL ? NULL : theirs[2];
         start.lpAttributeList = attributes;
-        if (!CreateProcessW(file, line.s, NULL, NULL, listed > 0, EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
-                            env, dir, &start.StartupInfo, &info))
+        /* A child whose streams are pipes or the null device is given no
+         * console window: from a program with no console of its own, a GUI
+         * one, the system would open a visible one for each (m3-os.md §OS42,
+         * node's windowsHide). `INTEGRATED` shares this program's console
+         * and `TERMINAL` has its pseudo console, so neither is changed. */
+        DWORD flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT;
+        if (connection == IGNORED || connection == EXTERNAL || connection == CAPTURED) flags |= CREATE_NO_WINDOW;
+        if (!CreateProcessW(file, line.s, NULL, NULL, listed > 0, flags, env, dir, &start.StartupInfo, &info))
             error = GetLastError();
     }
     if (attributes != NULL) {
@@ -794,6 +800,12 @@ geng_cancel geng_os_process_kill(void *handle, geng_wait *wait) {
         TerminateProcess(child->process, KILLED_STATUS);
     }
     return geng_os_succeed(wait, geng_slot_U(0));
+}
+
+/* Windows has one way to end a process, and `kill` takes it (m3-os.md
+ * §OS43). */
+geng_cancel geng_os_process_killForcibly(void *handle, geng_wait *wait) {
+    return geng_os_process_kill(handle, wait);
 }
 
 

@@ -20,6 +20,12 @@
  * `InvalidPath`. */
 #define GENG_OS_NUL_IN_PATH (-1)
 
+/* `readFile`'s answer for a path that is not a file on a disk, a FIFO, a
+ * device or a socket, read nothing of: `Os.File.readFile` reads it through a
+ * handle instead, which waits without holding the scheduler and stops at
+ * 2^31 - 1 bytes (m3-os.md §OS44). */
+#define GENG_OS_STREAM (-2)
+
 /* A name lookup's failure (Dnene41): getaddrinfo(3)'s code, which is
  * negative, added to this. `EAI_SYSTEM`'s is `errno`'s code instead. */
 #define GENG_OS_GAI (-1000)

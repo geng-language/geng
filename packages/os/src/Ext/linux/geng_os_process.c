@@ -759,6 +759,17 @@ geng_cancel geng_os_process_kill(void *handle, geng_wait *wait) {
     return geng_os_succeed(wait, geng_slot_U(0));
 }
 
+/* `SIGKILL`, which a child cannot catch (m3-os.md §OS43), as `kill` sends
+ * its signal: through the pidfd, and never to a child that has exited, so
+ * never to another process that has its id since. */
+geng_cancel geng_os_process_killForcibly(void *handle, geng_wait *wait) {
+    geng_os_child *child = handle;
+    if (child->exited) return geng_os_succeed(wait, geng_slot_U(0));
+    if (child->pidfd >= 0) syscall(SYS_pidfd_send_signal, child->pidfd, SIGKILL, NULL, 0);
+    else kill((pid_t) child->pid, SIGKILL);
+    return geng_os_succeed(wait, geng_slot_U(0));
+}
+
 
 /* This process's id (Os.Process.currentId). */
 geng_cancel geng_os_process_current_id(geng_wait *wait) {
