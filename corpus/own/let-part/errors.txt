@@ -1,0 +1,61 @@
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`m.session.term.cells` is a Builder, which is written in place, so it can be used
+once. It is used here:
+
+66|             m.session
+                ^^^^^^^^^
+
+and read again after that, here:
+
+68|     { s = sh, n = Builder.length m.session.term.cells }
+                                     ^^^^^^^^^^^^^^^^^^^^
+
+The use is the `let` binding `sh = m.session`, which takes it when the `let`
+runs, before anything in its body.
+
+Hint: read it through `sh`, or write `m.session` itself where `sh` is used.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`m.session.term.cells` is a Builder, which is written in place, so it can be used
+once. Here it is used twice:
+
+41|             m.session
+                ^^^^^^^^^
+
+44|         pass m
+                 ^
+
+Each of these writes it, stores it, answers it, or hands it to a function that
+does.
+
+The first of them is the `let` binding `sh = m.session`. A name bound to a part
+of a value takes that part when the `let` runs, before anything in its body, so
+on every path through the body, whether that path uses `sh` or not.
+
+Hint: write `m.session` itself where `sh` is used, as `{ m.session | … }` in an
+update, or bind `sh` only in the branch that uses it.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`m.session.term.cells` is a Builder, which is written in place, so it can be used
+once. Here it is used twice:
+
+54|             poke i m.session.term
+                       ^^^^^^^^^^^^^^
+
+57|             m.session
+                ^^^^^^^^^
+
+Each of these writes it, stores it, answers it, or hands it to a function that
+does.
+
+The second of them is the `let` binding `sh = m.session`, which takes the whole
+of `m.session` when the `let` runs, the part used before it too.
+
+Hint: write `m.session` itself where `sh` is used. An update of it, `{ m.session
+| … }`, takes only the fields it keeps, so it may replace the part used before.
+

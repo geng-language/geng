@@ -287,6 +287,7 @@ Each of these is a shape the census found in real code
 | `Maybe.withDefault (Builder.pushLast 0 acc)` beside `Maybe.map (\x -> … acc)` | the default is computed whichever is used | a `when` with one use in each branch |
 | a parser whose payload holds a builder | backtracking keeps the state it may go back to | keep an `Array` in the payload (D927) |
 | `let line = eraseLine t in if … then line else use t` | the `let` runs whichever branch is taken | move the `let` into the branch that uses it |
+| `let sh = m.session in if … then pass m else { m \| session = { sh \| term = … } }` | a name bound to a part of a record takes that part when the `let` runs, on the path that hands `m` on whole too | write the part where it is used: `{ m \| session = { m.session \| term = poke m.session.term } }`, which takes only the fields it keeps ([`m4-own.md` §OW46]) |
 | `putBack x (update p f t.screen.rows) t` | `t` is passed on with its `rows` taken out | put the field back with a record update first |
 | `holeRow = Builder.empty 0` used from many places | a top-level builder is shared by every use | make it at each use: `holeRow {}` |
 | `pair b` where `pair v = { x = v, y = v }` | generic code keeps the value twice | a function that keeps it once |
@@ -493,7 +494,10 @@ answered.
 
 A value of a record that holds several builders, used twice, is one error
 naming each. A function that uses its builder twice is refused where it does,
-and not again at each of its callers.
+and not again at each of its callers, nor where a caller hands it a record
+that holds a function ([`m4-own.md` §OW46]). An error whose use is a `let`
+binding a part of a value, `sh = m.session`, says so, and says to write
+`m.session` where `sh` is used.
 
 ## In a package
 
@@ -572,6 +576,7 @@ build of 39 programs and says which of its findings the change moves
 [`m4-own.md` §OW31]: ../m4-own.md#ow31--the-census-goes-2026-10-26
 [`m4-own.md` §OW33]: ../m4-own.md#ow33--the-facts-in-the-docs-and-the-diff-built-2026-10-26
 [`m4-own.md` §OW37]: ../m4-own.md#ow37--a-primitive-that-stores-a-value-many-times-d1016-2026-10-29
+[`m4-own.md` §OW46]: ../m4-own.md#ow46--ownership-errors-said-better-a-let-binding-a-part-no-echo-one-arms-places-2026-11-28
 [`m4-owned-pages.md` §OP12]: ../m4-owned-pages.md
 [`m4-own.md` §OW1–§OW7]: ../m4-own.md#ow1--what-is-asked
 [`m4-own.md` §OW4, §OW10]: ../m4-own.md#ow4--the-census-an-affine-rule-over-the-code-there-is-2026-10-25

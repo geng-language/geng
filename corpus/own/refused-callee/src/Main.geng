@@ -1,0 +1,36 @@
+module Main exposing (main)
+
+{-| One refusal, and no echo of it up the calls. `bad` reads a builder
+after writing it; `mid` hands its argument to `bad`, so its summary says
+the argument is used more than once; `top` hands `mid` a record holding a
+function, and a function captured is refused where it may be called more
+than once. Only `bad`'s error is shown: the others say it again.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+type alias M =
+    { b : Builder Int, n : Int, say : Int -> Task Never {} }
+
+
+bad : (taken m : M) -> M
+bad m =
+    { m | b = Builder.pushLast 1 m.b, n = Builder.length m.b }
+
+
+mid : (taken m : M) -> Task Never M
+mid m =
+    Task.succeed (bad m)
+
+
+top : (taken m : M) -> Task Never M
+top m =
+    mid { m | n = 1 } |> Task.andThen (\x -> mid x)
+
+
+main : Task Never {}
+main =
+    top { b = Builder.repeat 4 0, n = 0, say = \_ -> Task.succeed {} } |> Task.andThen (\m -> Console.write (String.fromInt m.n ++ "\n"))

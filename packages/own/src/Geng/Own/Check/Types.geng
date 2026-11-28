@@ -282,7 +282,18 @@ seqU x y =
 altU : U -> U -> U
 altU x y =
     { cons = max x.cons y.cons
-    , consAt = Array.takeFirst 4 (x.consAt ++ y.consAt)
+    , consAt =
+        -- the places of the arm that uses it most, so that an error's
+        -- uses are one path's and not the first arms' (§OW46); of two
+        -- that each use it twice, the first's
+        if x.cons > y.cons || (x.cons >= 2 && x.cons == y.cons) then
+            x.consAt
+
+        else if y.cons > x.cons then
+            y.consAt
+
+        else
+            Array.takeFirst 4 (x.consAt ++ y.consAt)
     , captures = max x.captures y.captures
     , reads = Array.takeFirst 4 (x.reads ++ y.reads)
     , bad = x.bad ++ y.bad

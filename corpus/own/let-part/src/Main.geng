@@ -1,0 +1,89 @@
+module Main exposing (main)
+
+{-| A `let` that binds a part of a value takes that part when it runs: in
+`stepBranch` on the path that hands the whole value on too, in
+`stepFirst` after a piece of it was taken, and in `readAfter` before a
+read of it. Each error names the binding. `stepInline` writes the part
+where it is used and is accepted.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+type alias Term =
+    { cells : Builder Int, n : Int }
+
+
+type alias Session =
+    { term : Term, name : String }
+
+
+type alias Nested =
+    { session : Session, other : Int }
+
+
+poke : Int -> (taken t : Term) -> Term
+poke i t =
+    { t | cells = Builder.set 0 i t.cells, n = t.n + 1 }
+
+
+pass : (taken m : Nested) -> Nested
+pass m =
+    { m | other = m.other + 1 }
+
+
+stepBranch : Int -> (taken m : Nested) -> Nested
+stepBranch i m =
+    let
+        sh =
+            m.session
+    in
+    if i == 0 then
+        pass m
+
+    else
+        { m | session = { sh | term = poke i sh.term } }
+
+
+stepFirst : Int -> (taken m : Nested) -> Nested
+stepFirst i m =
+    let
+        t =
+            poke i m.session.term
+
+        sh =
+            m.session
+    in
+    { m | session = { sh | term = t } }
+
+
+readAfter : (taken m : Nested) -> { s : Session, n : Int }
+readAfter m =
+    let
+        sh =
+            m.session
+    in
+    { s = sh, n = Builder.length m.session.term.cells }
+
+
+stepInline : Int -> (taken m : Nested) -> Nested
+stepInline i m =
+    if i == 0 then
+        pass m
+
+    else
+        { m | session = { m.session | term = poke i m.session.term } }
+
+
+main : Task Never {}
+main =
+    let
+        g =
+            stepInline 1 (stepFirst 1 (stepBranch 1 { session = { term = { cells = Builder.repeat 4 0, n = 0 }, name = "a" }, other = 0 }))
+
+        r =
+            readAfter g
+    in
+    Console.write (String.fromInt (r.n + r.s.term.n) ++ "\n")

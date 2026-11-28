@@ -161,9 +161,16 @@ errors source violations =
                 -- a local function, refused inside the same definition
                 Array.any (\w -> w.package == v.package && w.module_ == v.module_ && w.definition == v.definition && w.kind /= "to-many") violations
                     && refusedHere v
+
+        -- a function handed to a refused function's parameter that "may
+        -- call it more than once": that parameter's summary is the
+        -- refusal's, so the error is the callee's, said again
+        echoed v =
+            (v.kind == "to-many" && calleeRefused v)
+                || (v.kind == "closure-many" && String.contains "." (calleeOf v.note) && calleeRefused v)
     in
     violations
-        |> Array.keepIf (\v -> not (v.kind == "to-many" && calleeRefused v))
+        |> Array.keepIf (\v -> not (echoed v))
         |> group
         |> Array.map (\g -> fromGroup source g)
 
@@ -236,6 +243,65 @@ fromGroup source g =
         laterPlaces =
             Array.map shown (byLine (Array.dropFirst 1 v.spans))
 
+        -- the first of the places that is a `let`'s binding of a part,
+        -- and which of them it is
+        letBound =
+            v.spans
+                |> Array.indexedMap (\i sp -> source v.package sp.module_ |> Maybe.andThen (\text -> letPart text sp) |> Maybe.map (\b -> { index = i, name = b.name, place = b.place }))
+                |> Array.mapAndKeepJust (\b -> b)
+                |> Array.first
+
+        ordinal i =
+            Array.get i [ "first", "second", "third", "fourth" ] |> Maybe.withDefault "last"
+
+        letProse b =
+            Prose
+                (if b.index == 0 then
+                    "The first of them is the `let` binding `"
+                        ++ b.name
+                        ++ " = "
+                        ++ b.place
+                        ++ "`. A name bound to a part of a value takes that part when the `let` runs, before anything in its body, so on every path through the body, whether that path uses `"
+                        ++ b.name
+                        ++ "` or not."
+
+                 else
+                    "The "
+                        ++ ordinal b.index
+                        ++ " of them is the `let` binding `"
+                        ++ b.name
+                        ++ " = "
+                        ++ b.place
+                        ++ "`, which takes the whole of `"
+                        ++ b.place
+                        ++ "` when the `let` runs, the part used before it too."
+                )
+
+        letHint b =
+            Prose
+                (if b.index == 0 then
+                    "Hint: write `"
+                        ++ b.place
+                        ++ "` itself where `"
+                        ++ b.name
+                        ++ "` is used"
+                        ++ (if String.contains "." b.place then
+                                ", as `{ " ++ b.place ++ " | … }` in an update"
+
+                            else
+                                ""
+                           )
+                        ++ ", or bind `"
+                        ++ b.name
+                        ++ "` only in the branch that uses it."
+
+                 else if String.contains "." b.place then
+                    "Hint: write `" ++ b.place ++ "` itself where `" ++ b.name ++ "` is used. An update of it, `{ " ++ b.place ++ " | … }`, takes only the fields it keeps, so it may replace the part used before."
+
+                 else
+                    "Hint: write `" ++ b.place ++ "` itself where `" ++ b.name ++ "` is used, after the use before it."
+                )
+
         copyHint =
             if String.contains "captured" v.what then
                 [ Prose "Hint: make it again for each use, or hand what it captured to the function as an argument." ]
@@ -266,7 +332,12 @@ fromGroup source g =
                     [ [ Prose (identity names v.what ++ " Here it is used twice:") ]
                     , places
                     , [ Prose "Each of these writes it, stores it, answers it, or hands it to a function that does." ]
-                    , copyHint
+                    , when letBound is
+                        Just b ->
+                            [ letProse b, letHint b ]
+
+                        Nothing ->
+                            copyHint
                     ]
 
             "captured-and-used" ->
@@ -293,7 +364,18 @@ fromGroup source g =
                     , firstPlace
                     , [ Prose "and read again after that, here:" ]
                     , laterPlaces
-                    , [ Prose "It may be looked at only before it is used. Read it first, or read what the use answered." ]
+                    , when letBound is
+                        Just b ->
+                            if b.index == 0 then
+                                [ Prose ("The use is the `let` binding `" ++ b.name ++ " = " ++ b.place ++ "`, which takes it when the `let` runs, before anything in its body.")
+                                , Prose ("Hint: read it through `" ++ b.name ++ "`, or write `" ++ b.place ++ "` itself where `" ++ b.name ++ "` is used.")
+                                ]
+
+                            else
+                                [ Prose "It may be looked at only before it is used. Read it first, or read what the use answered." ]
+
+                        Nothing ->
+                            [ Prose "It may be looked at only before it is used. Read it first, or read what the use answered." ]
                     ]
 
             "closure-many" ->
@@ -475,6 +557,93 @@ fromGroup source g =
                     , places
                     ]
     }
+
+
+{-| The `let` binding a place is the whole of, `sh = m.session`, written
+as `geng fmt` writes it, the place on its own line under the name, or on
+the name's line: the name and the place. A binding takes what it names
+when the `let` runs, which is what an error with one among its places
+has to say.
+-}
+letPart : String -> Span -> Maybe { name : String, place : String }
+letPart source span =
+    let
+        lines =
+            String.lines source
+
+        lineAt n =
+            Array.get (n - 1) lines |> Maybe.withDefault ""
+
+        line =
+            lineAt span.startRow
+
+        before =
+            String.slice 0 (span.startCol - 1) line
+
+        place =
+            String.slice (span.startCol - 1) (span.endCol - 1) line
+
+        after =
+            String.dropFirst (span.endCol - 1) line
+
+        isName w =
+            when String.popFirst w is
+                Just { first, rest } ->
+                    Char.isLower first && String.all (\c -> Char.isAlphaNum c || c == '_') rest
+
+                Nothing ->
+                    False
+
+        isPlace w =
+            Array.all isName (String.split "." w)
+
+        bound text =
+            -- `name =` alone, or ending `let name =` on one line
+            -- the last three words, or all of them when fewer: not
+            -- `Array.takeLast`, which answers fewer for a count past the
+            -- length (`docs/upstream/core-takelast-past-length.md`)
+            when String.split " " (String.trim text) |> Array.keepIf (\w -> w /= "") |> (\ws -> Array.dropFirst (max 0 (Array.length ws - 3)) ws) is
+                [ word, "=" ] ->
+                    if isName word then
+                        Just word
+
+                    else
+                        Nothing
+
+                [ lead, word, "=" ] ->
+                    if (lead == "let" || String.endsWith "(let" lead) && isName word then
+                        Just word
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        -- nothing after the place, or the `in` of a `let` on one line
+        ends =
+            String.trim after == "" || String.trim after == "in" || String.startsWith "in " (String.trim after)
+
+        above =
+            Array.range 1 (span.startRow - 1)
+                |> Array.reverse
+                |> Array.map lineAt
+                |> Array.findFirst (\l -> String.trim l /= "")
+                |> Maybe.map .value
+                |> Maybe.withDefault ""
+
+        binder =
+            if String.trim before == "" then
+                bound above
+
+            else
+                bound before
+    in
+    if span.startRow /= span.endRow || not ends || not (isPlace place) then
+        Nothing
+
+    else
+        Maybe.map (\n -> { name = n, place = place }) binder
 
 
 {-| What is refused, and why it can be used once. -}

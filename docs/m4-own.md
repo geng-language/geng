@@ -4009,3 +4009,96 @@ So it is narrowed to the composition.
   unchanged.
 - `Array.all`'s published fact moves from `escapes` to `stays`, which
   §OW32.3 already called a MINOR change.
+
+## OW46 · Ownership errors said better: a `let` binding a part, no echo, one arm's places (2026-11-28)
+
+Puritty's MA12 (its `docs/tabs.md` TB28) made the shown tab one field of
+`Main.Model`, `session : Tab`. The first rewrite wrote each update
+through a binding, `let sh = m.session in { m | session = { sh | … } }`,
+and the build was refused with 28 errors, a later version of it with
+31. They read as a limit of the
+checker on nested records, and were taken for one. They were not: the
+same updates written in place, `{ m | session = { m.session | term =
+poke m.session.term } }`, are accepted and written in place, and the
+rewrite done so left one real error. Three things in the errors hid
+that.
+
+**The hint pointed elsewhere.** For a `let` that binds a part,
+
+    stepBranch i m =
+        let
+            sh =
+                m.session
+        in
+        if i == 0 then
+            pass m
+
+        else
+            { m | session = { sh | term = poke i sh.term } }
+
+the error named the two places, `m.session` and `pass m`, rightly, and
+then hinted `Builder.copy`, which is the hint for a value wanted twice.
+What was wanted is that the binding takes `m.session` when the `let`
+runs, on every path. An error whose places include a `let`'s binding of
+a place, a name, then dots and field names, which is the whole right
+side of a binding, now says so and hints at writing the place where the
+name is used:
+- **the binding is the first use** (`twice`): "A name bound to a part of
+  a value takes that part when the `let` runs, before anything in its
+  body, so on every path through the body, whether that path uses `sh`
+  or not". The hint: write `m.session` where `sh` is used, `{ m.session
+  | … }` in an update, or bind `sh` only in the branch that uses it;
+- **a later one**, after a piece was taken (`t = poke i m.session.term`,
+  then `sh = m.session`): the binding "takes the whole of `m.session`
+  … the part used before it too". The hint: an update `{ m.session | … }`
+  takes only the fields it keeps;
+- **a `read-after`** whose use is the binding: the binding named, and
+  the hint is to read through `sh`.
+The binding is found in the source, as `excerpt` reads it
+(`Error.letPart`): the place alone on its line under `name =`, which
+`geng fmt` writes, or between `let name =` and `in` on one line, which
+the rewrite wrote. Without a source the error is as before. Writing it
+found that `Array.takeLast 3` of a two-word line answers one word, in
+stock Gren as in Geng's `core`
+(`docs/upstream/core-takelast-past-length.md`), so `letPart` does not
+use it.
+
+**The places shown were other arms'.** A `when` whose arms each use a
+value is one use, and `altU` kept the count of the arm that uses it most
+but the places of every arm, the first four. So an arm that used the
+session twice, `TmuxMode.newWindow m.session.tmux` and then `sh =
+m.session`, was reported with the four places of the first four arms,
+`spawnSelf args m`, `startRenaming m`, `startColoring m` and `reopenTab
+m`, of which only one ever runs, and neither of its own. `altU` now keeps
+the places of the arm with the larger count, the first arm's of two that
+each use it twice, and both arms' when each uses it once, as before, so
+that a use after the `when` is shown with one from inside it.
+
+**One refusal was said again up the calls.** A refused function's
+parameter is summarized as used more than once (`S … PMany
+"read-after"`). §OW27.4 already leaves out a `to-many` against such a
+callee, but not a `closure-many`: a record that holds a function, handed
+to a caller of the refused function, is "a function that captures `m.b`
+… handed to `Main.mid` here, which may call it more than once", though
+`mid` calls nothing more than once. In puritty, `Main.Model` holds
+functions, so each caller up the chain from one refused function gave
+one: `handleOne`, `owned` twice and `handle`, four of the five errors
+after the rewrite. A `closure-many` whose callee is a global refused in
+the same build is now left out too, as `to-many` is. A top-level value's
+`closure-many` and a local function's are kept.
+
+**What holds it.**
+- `corpus/own/let-part`: the three shapes, each named, and `stepInline`,
+  the form that is accepted.
+- `corpus/own/refused-callee`: `bad` reads a builder after writing it,
+  `mid` calls it, `top` hands `mid` a record with a function. One error,
+  `bad`'s, where the old checker gave two.
+- The own gate holds 35 cases, the 33 before with their errors and
+  lines unchanged under all three changes. The `own` suite passes.
+- Puritty's first rewrite, Main with every update through `sh`, built
+  with the checker before and after: 28 errors before, 16 now. The 12
+  gone are all `closure-many` echoes. 13 of the 16 name the binding; the
+  other 3 are a function capturing `m.session` through a `let` inside
+  it, which `captured-and-used` says as before. None hints
+  `Builder.copy`, which 11 did. Puritty's Main as committed builds with
+  no error.

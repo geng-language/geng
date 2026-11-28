@@ -90,6 +90,7 @@ corpus entry changes colour on its own.
 | `elm-queue-updatefront-loses-items.md` | `turboMaCk/queue` | — | [queue#8](https://github.com/turboMaCk/queue/issues/8), filed by Gilbert 2026-11-08; the Elm original of the row above, the same defect in its latest release 1.2.0, where `updateFront` is exposed |
 | `compiler-common-minus-without-space-before.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-11-22); found by the code review (`review-2026-11-21.md` T4), where `geng fmt` rewrote `a-1` as `a -1`; the fork's `compiler-common` carries the fix |
 | `compiler-redundant-pattern-by-escape.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-11-26); found by the code review (`review-2026-11-21.md` T9); the fork compares the decoded text (`m1b-classes.md` §G57), `corpus/reject/redundant-escape-spelling` |
+| `core-takelast-past-length.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-11-28); found writing the ownership errors' `let` hint (`m4-own.md` §OW46); Geng's `core` has the same `takeLast`, its refinement promising nothing past the length |
 
 Seventy-two of the seventy-four were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against
