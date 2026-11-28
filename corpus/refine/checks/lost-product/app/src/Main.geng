@@ -1,0 +1,52 @@
+module Main exposing (main)
+
+{-| A product at a loop's entry, which the loop's inferred invariant reads
+(`m4-refine-wrap.md` §WR100): `clamp 0 10000 by * f.w`, with `f.w` at most
+1,250 by its record's invariant, stays inside `Int`, so `go` keeps
+`0 <= base`: its factors' bounds settle the range, as they settle an
+obligation's. `goWide`'s factor is at least 0 and has no upper bound, so its
+product can wrap, and the line says what it cost.
+-}
+
+import Task exposing (Task)
+
+
+type alias Frame =
+    { w : Int, h : Int where 1 <= w && w <= 1250 && 1 <= h && h <= 1250 }
+
+
+go : Int -> Int -> (w : Array Int where Array.length w == 4) -> Int
+go base i w =
+    if i > 63 then
+        Array.length w
+
+    else
+        go base (i + 1) (Array.set 0 (base + i) w)
+
+
+start : Frame -> Int -> Int
+start f by =
+    go (clamp 0 10000 by * f.w) 0 (Array.repeat 4 0)
+
+
+goWide : Int -> Int -> (w : Array Int where Array.length w == 4) -> Int
+goWide base i w =
+    if i > 63 then
+        Array.length w
+
+    else
+        goWide base (i + 1) (Array.set 0 (base + i) w)
+
+
+startWide : Int -> Int -> Int
+startWide width by =
+    goWide (clamp 0 10000 by * max 0 width) 0 (Array.repeat 4 0)
+
+
+main : Task Never {}
+main =
+    let
+        _ =
+            start { w = 3, h = 4 } 2 + startWide 3 2
+    in
+    Task.succeed {}

@@ -6339,6 +6339,41 @@ empty baseline before this change, on two open checks and a stale `meant`.
 With this change it lists 48 entries. Fixing them or recording them in
 its baseline is puritty's decision, not made here.
 
+## WR100 · A product a loop's invariant reads is bounded by its factors (2026-11-27)
+
+After §WR99, puritty's `geng checks` listed six products as undecided
+where a loop's inferred invariant read them, all with both factors
+bounded: `clamp 0 10000 b.by * f.mcusX` in `Vt.Jpeg.progressiveBlock`
+(three loops), with `mcusX` at most 1,250 by `Frame`'s invariant;
+`f.width * f.height` in `pixelsOf`, each at most 10,000; `slot * width`
+in `Vt.Sixel.paintRun`, at most 59 and 10,000; `k * clamp 1 10 r.aspect`
+in `paintBits`. As obligations, each would have been proved: a product
+whose factors are at most `2^j` and `2^k` with `j + k <= 30` is inside
+`Int` (`m4-refine-t1.md` TO19). `solve` adds that range only when its
+question is an obligation's (`kind == "obligation"`), and loop inference
+asked a sum's range as `"invariant"`, so it never had it.
+
+**What is built.** Loop inference asks a sum's range as `"range"`
+(`Check.Loops`), and `solve` bounds a product from its factors for a
+`"range"` question as for an obligation's (`Check.Goals`). The query keeps
+its own kind in the query list, so a range question reads as one. The
+candidates' own questions are unchanged: a product is bounded only where a
+range is asked, as before.
+
+**What holds it.** `corpus/refine/checks/lost-product`: `go`'s entry
+passes `clamp 0 10000 by * f.w`, `f.w` at most 1,250 by its record, and
+`go` keeps `0 <= base && i <= base`; before this change the line was open
+and the invariant lost. `goWide`'s factor is `max 0 width`, at least 0 with
+no upper bound: its product is open, undecided as an obligation's would
+be, since one factor is at most 10,000 and the other may pass 46,340.
+
+**What it does in puritty.** Five of the six are settled: Jpeg's four and
+`paintRun`'s. `paintBits`' `k` is the loop's own counter, `0 <= k <= 5`
+known only inside `paintBits`, not at the `paintRows` loop's entry whose
+invariant reads it, so puritty writes `clamp 0 5 k` (puritty
+`docs/vt-core.md` VC80). puritty's checks list, 50 entries after its pull
+of 2026-11-27, is empty after VC80 and this change.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

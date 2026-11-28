@@ -72,6 +72,14 @@ know more if it could not. In that example, stopping two before the end
 (`i < Array.length a - 1`) fixes both: the sum cannot wrap, and the loop
 knows `0 <= i && i <= Array.length a`.
 
+A product is asked the same way, and its factors' bounds settle it as they
+settle any product (`corpus/refine/checks/lost-product`): `clamp 0 10000 by
+* f.w`, with `f.w` at most 1,250 by its record's rule, cannot wrap, and the
+loop keeps what it reads. One factor with no upper bound leaves the line
+open. Where a bound is real but the compiler does not see it, as a
+counter's known only inside another loop, write it: a `clamp`, a test, or
+a refinement on the loop's arguments.
+
 A rule on a record type ([refinements.md], "A refined record alias is a type
 invariant") is checked each time a record of that type is built or
 updated. Those checks are counted on a line of their own, since one rule on

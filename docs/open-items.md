@@ -11503,6 +11503,20 @@ the way to build the first Geng-written compiler from source.
       that neither sum can wrap. A checker fix would keep a candidate only
       when its calls from outside can owe what they reach, or drop it there
       as D848 drops it in the body.
+- [ ] **A loop's inference does not see two facts that hold where it asks**
+      (`m4-refine-wrap.md` §WR100; puritty `docs/vt-core.md` VC80). Met
+      while puritty's checks list went from 50 to 0, each written around in
+      puritty. (1) A call's result refinement learned in one branch of an
+      `if` is not visible at a fold's entry in another branch, though it
+      holds of the call's value wherever the value is: `Vt.Dump`'s
+      `checksumAttributes c a`, at most 0xFC, was read as any `Int` at the
+      marks' fold, until it was bound in the enclosing `let`. (2) A
+      counter's range known only inside its own loop is not a fact at
+      another loop's entry in its body: `Vt.Sixel.paintBits`' `0 <= k <= 5`
+      at the `paintRows` call, written there as `clamp 0 5 k`. And a step
+      value's own range is not a candidate (`modBy 65521 (a + b)` keeps `a`
+      below 65,521, Adler-32's `go`, written as its signature), the same
+      kind as §WR99's `fold-step` `grows`.
 - [ ] **An opt-in to owe every sum** (`m4-refine-wrap.md` §WR99, Dnene74):
       a `geng.toml` setting under which every `Int` `+`, `-` and `*` in the
       project's own code must be shown not to wrap, or the build is refused.

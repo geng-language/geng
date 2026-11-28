@@ -1198,7 +1198,9 @@ solve kind definitionName problem goal state =
                     { bounds = [], asked = [] }
 
                 _ ->
-                    if kind == "obligation" then
+                    -- an obligation's, and the range of a sum a loop's
+                    -- inferred invariant reads (§WR100)
+                    if kind == "obligation" || kind == "range" then
                         productBounds first (Array.keepIf isProduct (F.atoms goal)) (Array.keepIf isProduct problem.atoms)
 
                     else
