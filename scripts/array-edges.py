@@ -151,7 +151,9 @@ def rows() -> list[tuple[str, str, str]]:
         row(
             f"takeLast {n}",
             f"show (Array.takeLast {lit(n)} three)",
-            show(sliced(len(THREE) - n, len(THREE), THREE)),
+            # all of it for a count past the length (Dnene77), where a
+            # slice from len - n would read the negative start from the end
+            show(THREE if n > len(THREE) else sliced(len(THREE) - n, len(THREE), THREE)),
         )
         row(
             f"dropFirst {n}",
@@ -161,7 +163,8 @@ def rows() -> list[tuple[str, str, str]]:
         row(
             f"dropLast {n}",
             f"show (Array.dropLast {lit(n)} three)",
-            show(sliced(0, len(THREE) - n, THREE)),
+            # none of it for a count past the length (Dnene77)
+            show([] if n > len(THREE) else sliced(0, len(THREE) - n, THREE)),
         )
 
     # The rest of the module's edges, which are not about an index.

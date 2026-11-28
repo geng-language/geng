@@ -195,59 +195,70 @@ results =
         "== of different lengths"
       .value =
         let
-          $n13 =
+          $n12 =
             Case.big
         in
           let
             $n10 =
               Case.big
-            $n14 =
-              app
-                Array.slice
-                0i32
-                let
-                  $n12 =
-                    prim arr_length
-                      $n10
-                in
-                  prim i32_sub
-                    $n12
-                    1i32
+            $n11 =
+              prim arr_length
                 $n10
+            $n13 =
+              let
+                $m4 =
+                  prim i32_lt
+                    $n11
+                    1i32
+              in
+                case
+                  $m4
+                of
+                  Basics.True#0 ->
+                    array
+                  Basics.False#1 ->
+                    app
+                      Array.slice
+                      0i32
+                      prim i32_sub
+                        $n11
+                        1i32
+                      $n10
+
           in
             let
-              $n15 =
+              $n14 =
                 prim arr_length
-                  $n13
+                  $n12
             in
               let
-                $n16 =
+                $n15 =
                   prim arr_length
-                    $n14
+                    $n13
               in
                 let
-                  $m5 =
+                  $m6 =
                     let
-                      $m4 =
+                      $m5 =
                         prim i32_eq
+                          $n14
                           $n15
-                          $n16
                     in
                       case
-                        $m4
+                        $m5
                       of
                         Basics.True#0 ->
                           app
                             Array.eqFrom$s33d80685
                             0i32
+                            $n12
                             $n13
-                            $n14
                         Basics.False#1 ->
                           Basics.False#1
 
                 in
                   case
-                    $m5
+                    $m6
                   of
                     Basics.True#0 ->
                       "True"
@@ -259,23 +270,23 @@ results =
         "compare of two equal 100,000"
       .value =
         let
-          $n18 =
+          $n17 =
             Case.big
         in
           let
-            $n19 =
+            $n18 =
               Case.same
           in
             let
-              $m6 =
+              $m7 =
                 app
                   Array.compareFrom$s49365843
                   0i32
+                  $n17
                   $n18
-                  $n19
             in
               case
-                $m6
+                $m7
               of
                 Basics.LT#0 ->
                   "LT"
@@ -289,23 +300,23 @@ results =
         "compare when the last element differs"
       .value =
         let
-          $n21 =
+          $n20 =
             Case.big
         in
           let
-            $n22 =
+            $n21 =
               Case.lastDiffers
           in
             let
-              $m7 =
+              $m8 =
                 app
                   Array.compareFrom$s49365843
                   0i32
+                  $n20
                   $n21
-                  $n22
             in
               case
-                $m7
+                $m8
               of
                 Basics.LT#0 ->
                   "LT"

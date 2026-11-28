@@ -988,3 +988,50 @@ each of the six corpus cases that sort, `core.Array`'s hash in `deps.sha256`
 changes, and `array-edges`' own Core gains its four rows; `wire`'s coverage and
 size reports grow by 910 encoded bytes over the corpus, 0.05%. Nothing else in
 the ten gates moved, and `suites` holds `core` at 731.
+
+
+---
+
+## AR18 · `takeLast` and `dropLast` past the length (Dnene77, 2026-11-28)
+
+**Dnene77.** `Array.takeLast n` and `Array.dropLast n` with `n` more than
+the array's length answer all of it and none of it, as their
+documentation says and as `takeFirst` and `dropFirst` already do. Stock
+Gren's do not, and D239's rules, which §AR13 wrote down from stock's
+`slice`, recorded what stock does.
+
+Stock's `takeLast n` is `slice (len - n) len`, and its `dropLast n`
+`slice 0 (len - n)`. For `n > len` the bound `len - n` is negative, and
+`slice` counts a negative bound from the end, so it lands inside the
+array: `takeLast 5` of `[10, 20, 30]` was `[20, 30]` and `dropLast 5` was
+`[10]`. Only `n` from `len + 1` to `2 * len - 1` is wrong; at `2 * len`
+and past it the bound clamps to the start again.
+
+It was found by the ownership errors' `let` hint (`m4-own.md` §OW46),
+which took the last three words of a line and got one. It had a cost
+already: puritty keeps a terminal's waiting desktop notifications with
+`Array.takeLast 15` (`Vt.Osc.withNotice`, `Vt.Notice`), "at most 16, the
+oldest going first", and of ten sent it kept eight, of twenty eight.
+
+**What changed.** Both functions answer `array` or `[]` for `n > len`
+before the `slice`, and each result refinement says so:
+`takeLast`'s gains `(n <= Array.length array || Array.length r ==
+Array.length array)`, `dropLast`'s `(n <= Array.length array ||
+Array.length r == 0)`. Every goal is proved. A negative count is as
+before: `takeLast -1` is `[]`, `dropLast -1` the array, and `takeFirst
+-1` and `dropFirst -1` still read the `-1` from the end, a separate
+question not decided here.
+
+**What holds it.**
+- `scripts/array-edges.py` has the two rules, and
+  `accept/array-edges` two rows changed: `takeLast 5 = 3 [10,20,30]`,
+  `dropLast 5 = 0 []`. Its `divergence.txt` holds stock-gren to what it
+  prints, until `docs/upstream/core-takelast-past-length.md` is taken.
+- `corpus/refine/core` proves the new refinements; `maybe-payloads` and
+  `record-elements` show the stronger fact in their errors. The fork's
+  `core-proved` is the new `core`'s.
+- `core-golden`: `array-edges`, `array-eq-large` and `prim-coverage`
+  inline the new branch.
+- puritty's vt suite: "ten notifications waiting are all kept, and of
+  twenty the last sixteen", which fails on the old `core` with eight and
+  eight.
