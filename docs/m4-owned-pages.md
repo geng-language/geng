@@ -1337,3 +1337,67 @@ library summaries and four reasons.
 **The gates.** All sixteen pass with the five goldens re-recorded, at
 §OP23's counts: `run` 3,385 pass, 58 diverges, 553 skip; `optimize` 592,
 4, 115; `embed` 158, 7 skipped; `native` 12; `suites` 41.
+
+## OP25 · An element written back where it was read: why the marks lose it, and what fixing it would take (survey, 2026-11-28)
+
+*Why.* puritty's VC81: `Vt.Compact.remapPages` read each page out of the
+scrollback's builder and wrote it back updated. Its result was never fresh,
+and through `compacted`, `compactIfDue` and `Vt.feed` the whole terminal was
+copied at every feed, 1.41 G instructions to 2.59 G on `vte-scrolling`.
+puritty copies each page into a new builder now. This section asks what the
+marks would need to keep the in-place form.
+
+**A program of fifty lines shows it** (native, a builder of `{ n : Int,
+text : Owned }` handed in fresh). Each loop is `taken` on its builder:
+
+| loop | its result |
+|---|---|
+| `Builder.get i b`, then `Builder.set i { p \| n = p.n + 1 } b` | not fresh: "a call of `set$kP`, argument 1: an update: not its own" |
+| `Builder.update i (\p -> { p \| n = p.n + 1 }) b` | not fresh: "not its own: a join's parameter b" |
+| `Builder.swap i placeholder b`, updated, `Builder.set` back | not fresh: "`swap$kP`, whose result is not fresh" |
+| the builder passed on untouched | fresh |
+
+Each parameter is exclusive. It starts in `core`. `Array.Builder.update`
+is `T.set builder at (f (T.get builder at))`, and `swap` is `let old =
+T.get builder at in { old = Just old, builder = T.set builder at value
+}`. The report says of both that the builder is "handed on while it was
+still read". To the marks, an element read is a part of its container
+(D1036): its place is the builder's own, with no step, as `Step` has only
+`SField`. So a value read from slot `at` and the builder it came from
+cannot be told apart, and handing the builder to `set` while that value
+lives, or is written back, makes the builder share with itself. That is
+right in general: `set i (get j b) b` leaves two slots holding one
+object. It is too strict only where the index is the same, since `set`
+then overwrites the very slot the value was read from, and the old value
+is in the builder no more.
+
+**What it would take.** Either of:
+
+1. *An element place with its index.* A `Step` for an element read at an
+   index variable, `b.[at]`, carried through every place operation that
+   compares paths: prefixes, the parts of D1057, links and taints. Two
+   element places of one builder would be taken to overlap unless their
+   indices are the same variable, and a `set` at `at` would detach what
+   was read at `at`. That is a change to the walk's core type, felt in
+   most of `InPlace.hs`'s 3,200 lines and in the drops' walk beside it.
+2. *A primitive that takes an element out.* `TrTake b at` answers the
+   element and the builder, the slot left to be written. The marks would
+   take the element as the builder's to give, its own when the builder is
+   exclusive, and `update` and `swap` would be written with it. That is a
+   new primitive in Haskell, the C backend's runtime and BEAM's: the
+   two-stage build, both runtimes embedded again, and the wire's count.
+
+**What it would buy now.** In puritty's application build
+(`GENG_INPLACE_REPORT`, 7,575 functions, 815 of them not fresh), the
+pattern reaches four directly: `core`'s `Array.Builder.update`, `swap`
+and `Array.update`, and puritty's `Main.reopenTab`. None of them is on a
+hot path. The causes that dominate are other ones: a callback, which the
+walk cannot see into ("a call of a call of a function value"), and a
+loop's accumulator. `remapPages`, the one that cost something, is
+written another way now, and puritty's `scripts/inplace.py` keeps
+`feed`'s path fresh.
+
+**Not built.** Neither form is worth its size for four functions. This is
+for when a hot path needs `Builder.update` of records. Option 1 is the
+general one, and option 2 the smaller. The open item stays registered,
+pointing here.

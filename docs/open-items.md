@@ -11537,6 +11537,12 @@ the way to build the first Geng-written compiler from source.
       ("take it out of what holds it"), and it should keep the builder its
       own. puritty's `scripts/inplace.py` holds `feed`'s path fresh and is
       the test: give `remapPages` back its in-place form and it should pass.
+      *Surveyed 2026-11-28 (`m4-owned-pages.md` OP25):* an element read is
+      a part of its builder with no step, so a write back at the same index
+      cannot be told from aliasing. It starts in `core`'s own
+      `Builder.update` and `swap`. A fix is an element place with its index
+      or a "take out" primitive. Each is large, and the pattern reaches four
+      functions in puritty, none hot. Not built until a hot path needs it.
 - [ ] **An opt-in to owe every sum** (`m4-refine-wrap.md` §WR99, Dnene74):
       a `geng.toml` setting under which every `Int` `+`, `-` and `*` in the
       project's own code must be shown not to wrap, or the build is refused.
