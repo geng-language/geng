@@ -2105,3 +2105,54 @@ os-filesystem` prints `expected.txt` to the line; every other `os-*`
 case passes as before. puritty's `transfer.py` `download` pin now says
 the file's time is the host's.
 
+
+## OS40 · A pipe's server cannot act as the user, and a handle's owner is asked (Dnene75, 2026-11-27)
+
+*Why.* puritty's code review W5. puritty reaches Windows' ssh agents through
+named pipes (`\\.\pipe\openssh-ssh-agent`, Pageant's) with `Os.File.open`,
+whose `CreateFileW` passed no `SECURITY_SQOS_PRESENT`. Under Windows'
+default, the pipe's server may then impersonate the client
+(`ImpersonateNamedPipeClient`) with the client's full token. A pipe's name
+is anyone's to take first, and OpenSSH's agent service is off by default,
+so its name is usually free. A service account with
+`SeImpersonatePrivilege` that creates it gets the user's token at the next
+login through it: a local escalation of privilege. A fake agent also sees
+each sign request and chooses what to answer. PuTTY guards against both
+on these same pipes: it asks for identification only, and compares the
+pipe's owner with the user.
+
+**Dnene75**, two parts.
+- **Every Windows open** passes `SECURITY_SQOS_PRESENT |
+  SECURITY_IDENTIFICATION` (`open_file`, used by `open`, `readFile`,
+  `writeFile`, `copy` and the rest). A pipe's server can tell who the
+  client is and cannot act as them. On a file that is not a pipe the flags
+  mean nothing. It is the default and not an option. The alternative, an
+  option on `open`, would leave every other caller with the impersonation
+  default, which no caller in this repository or puritty wants, and a
+  program that wants a server to act as its user can be given a way when
+  one exists. `open`'s documentation says it in a paragraph.
+- **`Os.File.owner : Handle -> Task Error Owner`**, with `type Owner =
+  ThisUser | TheSystem | Administrators | AnotherAccount`, says who owns
+  what a handle has open. It asks the open handle, so what is checked is
+  what is then read and written, with no window between a check by path
+  and an open. On Windows it is `GetSecurityInfo(SE_KERNEL_OBJECT,
+  OWNER_SECURITY_INFORMATION)`. The owner is `ThisUser` when it is the
+  process token's user or the token's default owner: an elevated
+  administrator's is the Administrators group, and what it makes is its
+  own. Otherwise it is `TheSystem` for LocalSystem, `Administrators` for
+  that group, and `AnotherAccount` for anything else. On Linux it is
+  `fstat`'s `st_uid`: the effective user, root, or another account.
+  Linux has no `Administrators`.
+
+**Tested.** `accept/os-filesystem` gains a row: a file the program made is
+`ThisUser`'s. It passes on `geng-c`, `geng-c-gc`, `geng-c-gcc` and
+`geng-c-windows` (Wine), and on beelink1 (Windows 11), where the case's
+program from `bench/windows-kit/build.py -f os-filesystem` prints
+`expected.txt` to the line. Before the token's default owner was counted,
+the row said `administrators` there, since the test runs elevated over
+ssh. Every `os-*` case on those four targets passes as before, apart from
+the recorded `os-process-terminal-windows` divergence. In puritty (its
+`docs/ssh-client.md` SC46), logins through OpenSSH's agent, whose pipe
+beelink1 shows as `NT AUTHORITY\SYSTEM`'s, and through Pageant's work with
+the owner checked. The refusal of `AnotherAccount` was not made to happen:
+that needs a pipe made by another account on beelink1.

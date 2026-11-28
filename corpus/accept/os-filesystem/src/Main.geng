@@ -17,7 +17,8 @@ paths, and `InvalidPath` for a NUL. A handle is read and written in pieces,
 moved with `seek` and cut with `setLength`, and fails after `close` with
 `Other`, since the platform's `EBADF` is a program's bug and has no kind. A
 second handle's `tryLock` is refused while the first holds the lock (§OS35).
-A file's times are set, both and one, to the millisecond (§OS39).
+A file's times are set, both and one, to the millisecond (§OS39). A file
+the program made is owned by its user (§OS40).
 -}
 
 import Bytes exposing (Bytes)
@@ -264,6 +265,28 @@ steps fs dir =
                                     |> Task.andThen (\answer -> File.close h.a |> Task.map (\_ -> answer))
                                     |> Task.andThen (\answer -> File.tryLock h.b |> Task.map (\again -> answer ++ ", second after the first closed " ++ yesNo again))
                                     |> Task.andThen (\answer -> File.close h.b |> Task.map (\_ -> answer))
+                            )
+                    )
+            )
+        |> Task.andThen
+            (\_ ->
+                -- a file this program made is its user's (§OS40)
+                row "the owner"
+                    (File.withHandle fs ForRead (at "g.lock") File.owner
+                        |> Task.map
+                            (\who ->
+                                when who is
+                                    File.ThisUser ->
+                                        "this user"
+
+                                    File.TheSystem ->
+                                        "the system"
+
+                                    File.Administrators ->
+                                        "administrators"
+
+                                    File.AnotherAccount ->
+                                        "another account"
                             )
                     )
             )

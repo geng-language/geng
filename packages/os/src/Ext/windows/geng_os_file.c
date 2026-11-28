@@ -30,6 +30,9 @@
 
 #include "geng_os.h"
 
+/* after geng_os.h, which puts winsock2.h ahead of windows.h */
+#include <aclapi.h>
+
 /* What `read` answers at most, and the buffer `copy` goes through. */
 #define CHUNK 65536
 
@@ -130,9 +133,14 @@ static geng_cancel fail_closing(geng_wait *wait, int code, HANDLE a, HANDLE b) {
 static const DWORD share_all = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 
 /* A file opened as POSIX opens one: others may read, write, rename and delete
- * it while it is open. */
+ * it while it is open. A named pipe's server is let identify this program's
+ * user but not act as it (SECURITY_IDENTIFICATION): without it the default
+ * lets the server impersonate the user, and a pipe's name is anyone's to
+ * take first (m3-os.md §OS40, Dnene75). For any other file the flag means
+ * nothing. */
 static HANDLE open_file(const wchar_t *path, DWORD access, DWORD disposition, DWORD flags) {
-    return CreateFileW(path, access, share_all, NULL, disposition, flags | FILE_ATTRIBUTE_NORMAL, NULL);
+    return CreateFileW(path, access, share_all, NULL, disposition,
+                       flags | FILE_ATTRIBUTE_NORMAL | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, NULL);
 }
 
 static int write_all(HANDLE h, const uint8_t *data, size_t left) {
@@ -786,6 +794,66 @@ geng_cancel geng_os_file_handleMetadata(void *handle, geng_wait *wait) {
     geng_os_handle *h = handle;
     if (h->handle == NULL) return geng_os_fail(wait, ERROR_INVALID_HANDLE);
     return geng_os_succeed(wait, metadata_of(h->handle, 0));
+}
+
+/* A token's information of `class` (TokenUser, TokenOwner), malloc'd, or
+ * NULL with the error set. */
+static void *token_info(HANDLE token, TOKEN_INFORMATION_CLASS class) {
+    DWORD size = 0;
+    GetTokenInformation(token, class, NULL, 0, &size);
+    void *info = size > 0 ? malloc(size) : NULL;
+    if (info == NULL) {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return NULL;
+    }
+    if (!GetTokenInformation(token, class, info, size, &size)) {
+        DWORD e = GetLastError();
+        free(info);
+        SetLastError(e);
+        return NULL;
+    }
+    return info;
+}
+
+/* Who owns what a handle has open (§OS40): 0 this process's user, 1 the
+ * system (LocalSystem), 2 the Administrators group, 3 another account. This
+ * user is the token's user, or the owner the token gives what it makes: an
+ * elevated administrator's is the Administrators group, so a file it makes
+ * is its own. A pipe is a kernel object; a file on a disk is asked the
+ * same way. */
+geng_cancel geng_os_file_owner(void *handle, geng_wait *wait) {
+    geng_os_handle *h = handle;
+    if (h->handle == NULL) return geng_os_fail(wait, ERROR_INVALID_HANDLE);
+    PSID owner = NULL;
+    PSECURITY_DESCRIPTOR sd = NULL;
+    DWORD e = GetSecurityInfo(h->handle, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, &owner, NULL, NULL, NULL, &sd);
+    if (e != ERROR_SUCCESS) return geng_os_fail(wait, (int) e);
+    HANDLE token = NULL;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+        e = GetLastError();
+        LocalFree(sd);
+        return geng_os_fail(wait, (int) e);
+    }
+    TOKEN_USER *user = token_info(token, TokenUser);
+    TOKEN_OWNER *made = user == NULL ? NULL : token_info(token, TokenOwner);
+    if (made == NULL) {
+        e = GetLastError();
+        free(user);
+        CloseHandle(token);
+        LocalFree(sd);
+        return geng_os_fail(wait, (int) e);
+    }
+    int32_t who = 3;
+    if (owner != NULL && IsValidSid(owner)) {
+        if (EqualSid(owner, user->User.Sid) || EqualSid(owner, made->Owner)) who = 0;
+        else if (IsWellKnownSid(owner, WinLocalSystemSid)) who = 1;
+        else if (IsWellKnownSid(owner, WinBuiltinAdministratorsSid)) who = 2;
+    }
+    free(made);
+    free(user);
+    CloseHandle(token);
+    LocalFree(sd);
+    return geng_os_succeed(wait, geng_slot_I4(who));
 }
 
 /* `access` is `Os.File.Access`'s constructor: 0 to read, 1 to write, 2 both.

@@ -569,6 +569,16 @@ geng_cancel geng_os_file_handleMetadata(void *handle, geng_wait *wait) {
     return geng_os_succeed(wait, metadata(&st));
 }
 
+/* Who owns what a handle has open (m3-os.md §OS40): 0 this process's
+ * effective user, 1 root, 3 another; Linux has no Administrators (2). */
+geng_cancel geng_os_file_owner(void *handle, geng_wait *wait) {
+    geng_os_handle *h = handle;
+    struct stat st;
+    if (fstat(h->fd, &st) < 0) return geng_os_fail(wait, errno);
+    int32_t who = st.st_uid == geteuid() ? 0 : st.st_uid == 0 ? 1 : 3;
+    return geng_os_succeed(wait, geng_slot_I4(who));
+}
+
 /* The program's standard input (0), output (1) or error (2), as a handle
  * (D546). Each call answers a new handle on the same descriptor. */
 geng_cancel geng_os_file_standard(int32_t which, geng_wait *wait) {

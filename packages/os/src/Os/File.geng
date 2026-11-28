@@ -4,6 +4,7 @@ module Os.File exposing
     , Handle
     , Kind(..)
     , Metadata
+    , Owner(..)
     , Permission
     , Position(..)
     , appendFile
@@ -16,6 +17,7 @@ module Os.File exposing
     , metadata
     , move
     , open
+    , owner
     , read
     , readFile
     , realPath
@@ -63,7 +65,7 @@ A handle is an open file, or a pipe to a child, read and written in pieces. [`wi
 closes it however the task that uses it ends, and is the way to use one; a
 handle [`open`](#open) gave is the program's to [`close`](#close).
 
-@docs Handle, Access, Creation, open, withHandle, read, write, writeSome, writable, Position, seek, setLength, tryLock, handleMetadata, close
+@docs Handle, Access, Creation, open, withHandle, read, write, writeSome, writable, Position, seek, setLength, tryLock, handleMetadata, owner, Owner, close
 
 ## Standard input, output and error
 
@@ -321,6 +323,11 @@ type Creation
 {-| Open a file. A handle this gives is open until [`close`](#close) closes it,
 whatever the program does meanwhile; [`withHandle`](#withHandle) is the way to
 make sure it does.
+
+On Windows a named pipe (`\\.\pipe\…`) is opened so that its server can
+tell who this program's user is but cannot act as that user: Windows' own
+default would let it. Whoever made the pipe can still read what is written
+to it, so check [`owner`](#owner) before trusting a pipe.
 -}
 open : Permission -> Access -> Path -> Task Error Handle
 open _ access path =
@@ -488,6 +495,47 @@ handleMetadata (Internal.Handle h) =
         |> Row.attempt "handleMetadata" h.path
 
 
+{-| Who owns the file or pipe a handle has open (geng-lang `m3-os.md` §OS40,
+Dnene75). A pipe or a socket file anyone can name is only as trustworthy as
+whoever made it: an agent's pipe that this user did not make, or the
+system for a service, may be another account's, waiting for a client to
+come to it. Asked of the open handle, so that what is checked is what is
+read and written.
+
+  - `ThisUser`: the program's user (on Linux its effective user).
+  - `TheSystem`: Windows' LocalSystem, or root on Linux.
+  - `Administrators`: Windows' Administrators group. Linux has none.
+  - `AnotherAccount`: anyone else.
+-}
+owner : Handle -> Task Error Owner
+owner (Internal.Handle h) =
+    ownerExtern h.handle
+        |> Task.map
+            (\who ->
+                when who is
+                    0 ->
+                        ThisUser
+
+                    1 ->
+                        TheSystem
+
+                    2 ->
+                        Administrators
+
+                    _ ->
+                        AnotherAccount
+            )
+        |> Row.attempt "owner" h.path
+
+
+{-| Whose a file or pipe is; see [`owner`](#owner). -}
+type Owner
+    = ThisUser
+    | TheSystem
+    | Administrators
+    | AnotherAccount
+
+
 {-| Close a handle. It is closed even when this fails, and a second close
 fails.
 -}
@@ -624,6 +672,10 @@ tryLockExtern : Extern.Handle -> Task Int Int
 
 @extern(c, "geng_os_file_handleMetadata")
 handleMetadataExtern : Extern.Handle -> Task Int (Array Int64)
+
+
+@extern(c, "geng_os_file_owner")
+ownerExtern : Extern.Handle -> Task Int Int
 
 
 @extern(c, "geng_os_file_close")
