@@ -11517,6 +11517,26 @@ the way to build the first Geng-written compiler from source.
       value's own range is not a candidate (`modBy 65521 (a + b)` keeps `a`
       below 65,521, Adler-32's `go`, written as its signature), the same
       kind as §WR99's `fold-step` `grows`.
+- [ ] **A loop that writes back an element it read from its builder loses
+      freshness, and the terminal is copied at every feed** (puritty
+      `docs/vt-core.md` VC81, 2026-11-28). puritty's `Vt.Compact.remapPages`
+      read each page out of the scrollback's builder (`Builder.get`, a
+      loan), and wrote it back updated (`Builder.set`, and also
+      `Builder.update`). It was never fresh: `GENG_INPLACE_REPORT` says
+      "jumps to $t0 with argument 2 shared ... not its own: a join's
+      parameter pages". Through `compacted` and `compactIfDue`, `Vt.feed`'s
+      result was not fresh, and every feed's `Parse.feed` copied the whole
+      terminal at its entry: vte-scrolling 1.41 G instructions to 2.59 G,
+      for a compaction that never ran. Swapping each page out
+      (`Builder.swap`) into a new builder was not fresh either, as a page
+      `swap` answers is "not its own". puritty copies each page's bytes
+      into a new builder now, which is fresh. `InPlace.hs`'s facts start
+      from all fresh and shrink, so it is a rule of the walk that makes
+      this loop shared: find which. A `Builder.update` of an element of a
+      `taken` builder is the idiom the ownership checker's own hint names
+      ("take it out of what holds it"), and it should keep the builder its
+      own. puritty's `scripts/inplace.py` holds `feed`'s path fresh and is
+      the test: give `remapPages` back its in-place form and it should pass.
 - [ ] **An opt-in to owe every sum** (`m4-refine-wrap.md` §WR99, Dnene74):
       a `geng.toml` setting under which every `Int` `+`, `-` and `*` in the
       project's own code must be shown not to wrap, or the build is refused.
