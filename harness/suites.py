@@ -403,7 +403,10 @@ SUITES = [
         "toml",
         "vendor/gilramir/gren-toml/tests",
         # 268 since 2026-10-20: set and respell on an empty path (D818).
-        [Run("Main", {"passed": 268, "failed": 0})],
+        # 271 since 2026-11-28: removeTable keeps the next header's comments
+        # and takes a table written with dotted keys (puritty's LB1, LB2);
+        # 274 the same day: a rejection's keys and line (LB3).
+        [Run("Main", {"passed": 274, "failed": 0})],
         kind="unit-node",
     ),
     Suite(
