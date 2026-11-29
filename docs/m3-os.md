@@ -2378,3 +2378,24 @@ start, as `GENG_OS_NO_PIDFD_OPEN` does for §OS36's fallback, through
 `#error` behind the define failed the build, so it reaches it; and the
 old reading, with `waitid` made to answer `EINVAL`, failed all four
 cases, which pass now.
+
+## OS50 · A child starts with every signal at its default, not only `SIGPIPE` (2026-11-29)
+
+*Why.* puritty's code review's OS4. The spawn emptied the child's signal
+mask and set `SIGPIPE` back to its default, and no other: a handler is
+reset by `exec`, an ignored signal is not. A program started by `nohup`,
+or by a launcher that ignores `SIGHUP`, `SIGINT` or `SIGQUIT`, gave that
+to every child, and puritty to every shell in every tab and all they
+ran: a tab closed hangs its terminal up, and its programs, ignoring
+`SIGHUP`, were left running.
+
+**Built.** `posix_spawnattr_setsigdefault` is given `sigfillset`'s set,
+every signal but the two glibc keeps for itself; the spawn passes over
+`SIGKILL` and `SIGSTOP`.
+
+**Tested.** A probe runs `grep SigIgn /proc/self/status` in a child, from
+a shell that ignores `SIGHUP`, `SIGINT` and `SIGQUIT`: the shell's own
+mask is `7`, the child's was `7` before and is `0` now. `os` has no way
+to ignore a signal (it listens, and a handler is reset by `exec`), so no
+case can start ignoring one. The `os` cases pass on `geng-c` and
+`geng-c-gc`, and the process cases with §OS36's defines.

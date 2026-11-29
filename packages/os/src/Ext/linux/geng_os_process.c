@@ -50,7 +50,10 @@
  * the rest itself (`addclosefrom_np`); before it the parent marks every
  * descriptor from 3 close-on-exec just before the spawn, which a thread of
  * the program's opening one in that moment could still leak.
- * The child's signal mask is emptied and `SIGPIPE` set back to its default.
+ * The child's signal mask is emptied, and every signal set back to its
+ * default: one the program ignores, as `nohup` or a launcher leaves
+ * `SIGHUP`, `SIGINT` or `SIGQUIT`, was the child's too, so a tab's
+ * programs outlived its hang-up (m3-os.md §OS50).
  *
  * A child on a terminal (`m3-os.md` §OS25, D1024) starts in a session of its
  * own (`POSIX_SPAWN_SETSID`) and opens the pty's slave by its name as its
@@ -447,12 +450,13 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
 #endif
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
-    sigset_t none, pipe_only;
+    sigset_t none, every;
     sigemptyset(&none);
-    sigemptyset(&pipe_only);
-    sigaddset(&pipe_only, SIGPIPE);
+    /* glibc's `sigfillset` leaves out the two signals it keeps for itself,
+     * and the spawn passes over `SIGKILL` and `SIGSTOP` */
+    sigfillset(&every);
     posix_spawnattr_setsigmask(&attributes, &none);
-    posix_spawnattr_setsigdefault(&attributes, &pipe_only);
+    posix_spawnattr_setsigdefault(&attributes, &every);
     posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF |
                                               (connection == TERMINAL ? POSIX_SPAWN_SETSID : 0));
 
