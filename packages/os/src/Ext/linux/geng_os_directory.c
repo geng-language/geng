@@ -183,6 +183,7 @@ geng_cancel geng_os_directory_temporary(geng_wait *wait) {
  * mkdtemp(3) chooses, which only this program can enter. */
 geng_cancel geng_os_directory_makeTemporary(void *prefix, geng_wait *wait) {
     GENG_OS_CPATH(name, prefix, wait);
+    if (strchr(name, '/') != NULL) return geng_os_fail(wait, GENG_OS_SEPARATOR);
     const char *dir = temporary();
     size_t n = strlen(dir) + 1 + strlen(name) + 6;
     char *template = geng_alloc_atomic(n + 1, GENG_HEADER_RAW(n + 1));

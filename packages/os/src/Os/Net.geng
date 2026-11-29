@@ -73,8 +73,8 @@ without brackets), at a port from 1 to 65535.
 
 The name is looked up while the rest of the program runs, and its addresses
 are tried as RFC 8305 says (Happy Eyeballs): one family's and then the
-other's in turn, each started 250 ms after the one before unless that one
-failed sooner, and the first to connect is the answer. The others are
+other's in turn, each started 250 ms after the one before, or as soon as an
+attempt fails, and the first to connect is the answer. The others are
 closed. A connection's keys are not held back to fill a packet (`TCP_NODELAY`).
 
 A name that names nothing fails with `NotFound`; an address that refuses
@@ -332,14 +332,25 @@ eyeballs port state =
                                                 |> Maybe.map (\attempt -> attemptCloseExtern attempt)
                                                 |> Maybe.withDefault (Task.succeed {})
                                     in
+                                    -- a failure starts the next address at
+                                    -- once, whether or not another attempt is
+                                    -- in flight (RFC 8305 §5, m3-os.md §OS53),
+                                    -- where it waited a whole delay again
+                                    let
+                                        after =
+                                            { state
+                                                | flying = Array.remove failed.index state.flying
+                                                , last = failed.code
+                                            }
+                                    in
                                     gone
                                         |> Task.andThen
                                             (\_ ->
-                                                eyeballs port
-                                                    { state
-                                                        | flying = Array.remove failed.index state.flying
-                                                        , last = failed.code
-                                                    }
+                                                if Array.isEmpty after.waiting then
+                                                    eyeballs port after
+
+                                                else
+                                                    startNext port after
                                             )
 
                                 NextDue ->

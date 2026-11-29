@@ -310,9 +310,25 @@ append : Path -> Path -> Path
 append (Path child) (Path base) =
     let
         -- An absolute child's root is not written, so that the bytes say what
-        -- the components do.
+        -- the components do. Onto a verbatim base, where only `\` separates
+        -- and `.` and `..` are names, a child that is not verbatim is written
+        -- as its names joined by `\`, so that its `/` is not taken for part
+        -- of a name (m3-os.md §OS53).
         rest =
-            Bytes.slice (afterSeparators child.verbatim child.bytes child.rootEnd) (Bytes.length child.bytes) child.bytes
+            if base.verbatim && not child.verbatim then
+                child.names
+                    |> Array.indexedMap
+                        (\i name ->
+                            if i == 0 then
+                                name
+
+                            else
+                                Bytes.flatten [ Bytes.fromString "\\", name ]
+                        )
+                    |> Bytes.flatten
+
+            else
+                Bytes.slice (afterSeparators child.verbatim child.bytes child.rootEnd) (Bytes.length child.bytes) child.bytes
 
         baseLength =
             Bytes.length base.bytes

@@ -190,6 +190,7 @@ steps fs dir =
         |> Task.andThen (\_ -> row "copy" (File.copy fs { from = at "b.txt", to = at "c.txt" } |> Task.andThen (\_ -> File.readFile fs (at "c.txt")) |> Task.map text))
         |> Task.andThen (\_ -> row "copy from nothing" (File.copy fs { from = at "missing.txt", to = at "d.txt" } |> Task.map (\_ -> "copied")))
         |> Task.andThen (\_ -> row "copy to nowhere" (File.copy fs { from = at "b.txt", to = at "nowhere/d.txt" } |> Task.map (\_ -> "copied")))
+        |> Task.andThen (\_ -> row "move to a NUL" (File.move fs { from = at "b.txt", to = at "x\u{0000}y" } |> Task.map (\_ -> "moved")))
         |> Task.andThen (\_ -> row "copy onto itself" (File.copy fs { from = at "b.txt", to = at "b.txt" } |> Task.map (\_ -> "copied")))
         |> Task.andThen (\_ -> row "what was copied onto itself" (File.readFile fs (at "b.txt") |> Task.map text))
         |> Task.andThen
@@ -303,4 +304,4 @@ steps fs dir =
         |> Task.andThen (\_ -> row "working directory" (Os.Env.workingDirectory |> Task.map (Path.isAbsolute >> yesNo)))
         |> Task.andThen (\_ -> row "temporary directory" (Os.Directory.temporary |> Task.map (Path.isAbsolute >> yesNo)))
         |> Task.andThen (\_ -> row "clean up" (Os.Directory.removeAll fs dir |> Task.andThen (\_ -> File.exists fs dir) |> Task.map yesNo))
-        |> Task.andThen (\_ -> row "a temporary directory under nothing" (Os.Directory.makeTemporary fs "no-such-directory-geng/x" |> Task.map (\_ -> "made")))
+        |> Task.andThen (\_ -> row "a temporary directory whose prefix holds a separator" (Os.Directory.makeTemporary fs "no-such-directory-geng/x" |> Task.map (\_ -> "made")))

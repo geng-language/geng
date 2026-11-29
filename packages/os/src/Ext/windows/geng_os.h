@@ -49,6 +49,12 @@
  * `Other`. */
 #define GENG_OS_NO_RANDOM (-4)
 
+/* `makeTemporary`'s prefix holding a separator, which would make the
+ * directory somewhere other than the temporary directory, or fail about a
+ * path the caller did not write (m3-os.md §OS53): the kind is
+ * `InvalidPath`. */
+#define GENG_OS_SEPARATOR (-5)
+
 /* A signal Windows has no event for (D1077): `GENG_OS_NO_SIGNAL - n` for
  * POSIX's signal `n`, so the detail can name it. The kind is `Other`. */
 #define GENG_OS_NO_SIGNAL (-100)

@@ -197,12 +197,17 @@ geng_cancel geng_os_file_readFile(void *path, geng_wait *wait) {
 }
 
 /* `how` is 0 to replace what the file held, 1 to add to its end; either
- * makes the file when there is none. */
+ * makes the file when there is none. A file replaced is opened and then
+ * emptied, not opened with `CREATE_ALWAYS`, which refuses a hidden or a
+ * system file the call does not name the attribute of (m3-os.md §OS53, as
+ * Rust's `File::create`). */
 geng_cancel geng_os_file_writeFile(void *path, void *bytes, int32_t how, geng_wait *wait) {
     GENG_OS_WPATH(p, path, wait);
     geng_bytes *b = bytes;
-    HANDLE h = how == 1 ? open_file(p, FILE_APPEND_DATA, OPEN_ALWAYS, 0) : open_file(p, GENERIC_WRITE, CREATE_ALWAYS, 0);
+    HANDLE h = how == 1 ? open_file(p, FILE_APPEND_DATA, OPEN_ALWAYS, 0) : open_file(p, GENERIC_WRITE, OPEN_ALWAYS, 0);
     if (h == INVALID_HANDLE_VALUE) return fail_at(wait, p, 0);
+    if (how != 1 && GetFileType(h) == FILE_TYPE_DISK && !SetEndOfFile(h))
+        return fail_closing(wait, (int) GetLastError(), h, INVALID_HANDLE_VALUE);
     if (write_all(h, b->data, (size_t) b->length) < 0) return fail_closing(wait, (int) GetLastError(), h, INVALID_HANDLE_VALUE);
     CloseHandle(h);
     return geng_os_succeed(wait, geng_slot_U(0));
@@ -875,10 +880,13 @@ geng_cancel geng_os_file_owner(void *handle, geng_wait *wait) {
 geng_cancel geng_os_file_open(void *path, int32_t access, int32_t creation, geng_wait *wait) {
     GENG_OS_WPATH(p, path, wait);
     DWORD rights = access == 0 ? GENERIC_READ : access == 1 ? GENERIC_WRITE : GENERIC_READ | GENERIC_WRITE;
-    static const DWORD by_creation[] = {OPEN_EXISTING, OPEN_ALWAYS, CREATE_ALWAYS, CREATE_NEW};
+    /* made or emptied: opened, then emptied, as `writeFile` (§OS53) */
+    static const DWORD by_creation[] = {OPEN_EXISTING, OPEN_ALWAYS, OPEN_ALWAYS, CREATE_NEW};
     DWORD disposition = access == 0 ? OPEN_EXISTING : by_creation[creation & 3];
     HANDLE f = open_file(p, rights, disposition, 0);
     if (f == INVALID_HANDLE_VALUE) return fail_at(wait, p, 0);
+    if (access != 0 && (creation & 3) == 2 && GetFileType(f) == FILE_TYPE_DISK && !SetEndOfFile(f))
+        return fail_closing(wait, (int) GetLastError(), f, INVALID_HANDLE_VALUE);
     geng_os_handle *h = geng_os_handle_new(f, 0);
     if (GetFileType(f) != FILE_TYPE_DISK) h->standard = 1;
     h->which = -1;

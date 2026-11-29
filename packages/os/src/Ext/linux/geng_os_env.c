@@ -108,13 +108,18 @@ geng_cancel geng_os_env_standardOutputTerminal(geng_wait *wait) {
 }
 
 /* readlink(2) of /proc/self/exe, with a buffer that grows until the path
- * fits (Dnene40). A file removed since the program started reads with
- * " (deleted)" after it, which is the kernel's; it is kept. */
+ * fits (Dnene40). A file removed or replaced since the program started reads
+ * with " (deleted)" after it, which names nothing: the answer is then
+ * /proc/self/exe itself, which a spawn runs as this program's own image,
+ * where a path with the suffix failed `NotFound` (m3-os.md §OS53). */
 geng_cancel geng_os_env_executable(geng_wait *wait) {
     for (size_t size = 256;; size *= 2) {
         char *buffer = geng_alloc_atomic(size, GENG_HEADER_RAW(size));
         ssize_t n = readlink("/proc/self/exe", buffer, size);
         if (n < 0) return geng_os_fail(wait, errno);
-        if ((size_t) n < size) return geng_os_succeed(wait, geng_slot_P(geng_os_bytes(buffer, (size_t) n)));
+        if ((size_t) n < size) {
+            if (geng_os_deleted(buffer, (size_t) n)) return geng_os_succeed(wait, geng_slot_P(geng_os_bytes("/proc/self/exe", 14)));
+            return geng_os_succeed(wait, geng_slot_P(geng_os_bytes(buffer, (size_t) n)));
+        }
     }
 }

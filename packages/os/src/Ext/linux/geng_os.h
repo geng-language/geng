@@ -12,7 +12,9 @@
 #define GENG_OS_H
 
 #include <errno.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "geng.h"
 
@@ -30,6 +32,35 @@
  * it onto itself would empty it, so it is refused, about the second path.
  * The kind is `Other` (m3-os.md §OS46). */
 #define GENG_OS_SAME_FILE (-3)
+
+/* `makeTemporary`'s prefix holding a separator, which would make the
+ * directory somewhere other than the temporary directory, or fail about a
+ * path the caller did not write (m3-os.md §OS53): the kind is
+ * `InvalidPath`. */
+#define GENG_OS_SEPARATOR (-5)
+
+/* A handle's `pipe` for a connection's socket: a pipe still (read as it
+ * comes, its bytes kept for the next read), and written with `send`'s
+ * `MSG_NOSIGNAL` in one call, where a pipe's write masks `SIGPIPE` around
+ * it (m3-os.md §OS53). */
+#define GENG_OS_SOCKET 2
+
+/* Whether a path `readlink` read from /proc names a file removed since,
+ * which the kernel says by " (deleted)" after it: the suffix is there and
+ * nothing is at the path it ends (m3-os.md §OS53). */
+static inline int geng_os_deleted(const char *path, size_t n) {
+    static const char suffix[] = " (deleted)";
+    size_t k = sizeof suffix - 1;
+    if (n < k || memcmp(path + n - k, suffix, k) != 0) return 0;
+    char *whole = malloc(n + 1);
+    if (whole == NULL) return 0;
+    memcpy(whole, path, n);
+    whole[n] = 0;
+    struct stat st;
+    int there = stat(whole, &st) == 0;
+    free(whole);
+    return !there;
+}
 
 /* A name lookup's failure (Dnene41): getaddrinfo(3)'s code, which is
  * negative, added to this. `EAI_SYSTEM`'s is `errno`'s code instead. */

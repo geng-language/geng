@@ -262,6 +262,7 @@ geng_cancel geng_os_directory_temporary(geng_wait *wait) {
  * Windows are its user's. */
 geng_cancel geng_os_directory_makeTemporary(void *prefix, geng_wait *wait) {
     GENG_OS_WPATH(name, prefix, wait);
+    if (wcspbrk(name, L"\\/:") != NULL) return geng_os_fail(wait, GENG_OS_SEPARATOR);
     static const wchar_t letters[] = L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     wchar_t *dir = temporary();
     size_t d = wcslen(dir), m = wcslen(name);

@@ -335,7 +335,10 @@ static wchar_t *environment(int32_t mode, geng_array *names_array, geng_array *v
 static SECURITY_ATTRIBUTES inherited = {sizeof(SECURITY_ATTRIBUTES), NULL, TRUE};
 
 /* A named pipe: the program's end overlapped and bound to the port, the
- * child's inheritable. `child_reads` is 1 for the child's standard input. */
+ * child's inheritable. `child_reads` is 1 for the child's standard input.
+ * A failure closes what it made and leaves both ends
+ * `INVALID_HANDLE_VALUE`, so that the spawn's cleanup does not close a
+ * value a thread may have been given since (m3-os.md §OS53). */
 static int make_pipe(int child_reads, HANDLE *ours, HANDLE *theirs) {
     static LONG counter;
     wchar_t name[96];
@@ -346,11 +349,13 @@ static int make_pipe(int child_reads, HANDLE *ours, HANDLE *theirs) {
                                  FILE_FLAG_FIRST_PIPE_INSTANCE,
                              PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 65536,
                              65536, 0, NULL);
+    *theirs = INVALID_HANDLE_VALUE;
     if (*ours == INVALID_HANDLE_VALUE) return 0;
     *theirs = CreateFileW(name, child_reads ? GENERIC_READ : GENERIC_WRITE, 0, &inherited, OPEN_EXISTING, 0, NULL);
     if (*theirs == INVALID_HANDLE_VALUE) {
         DWORD e = GetLastError();
         CloseHandle(*ours);
+        *ours = INVALID_HANDLE_VALUE;
         SetLastError(e);
         return 0;
     }
@@ -358,6 +363,7 @@ static int make_pipe(int child_reads, HANDLE *ours, HANDLE *theirs) {
         DWORD e = GetLastError();
         CloseHandle(*ours);
         CloseHandle(*theirs);
+        *ours = *theirs = INVALID_HANDLE_VALUE;
         SetLastError(e);
         return 0;
     }

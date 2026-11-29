@@ -613,6 +613,9 @@ geng_cancel geng_os_process_directory(void *handle, geng_wait *wait) {
             return geng_os_fail(wait, errno);
         }
         if ((size_t) n < size) {
+            /* a directory removed since the shell went into it names
+             * nothing: none, as for a process gone (§OS53) */
+            if (geng_os_deleted(buffer, (size_t) n)) return geng_os_succeed(wait, geng_slot_P(none));
             geng_bytes *b = geng_os_bytes(buffer, (size_t) n);
             geng_array *one = geng_array_alloc(1, sizeof(void *), 0);
             void **items = geng_array_items(one);

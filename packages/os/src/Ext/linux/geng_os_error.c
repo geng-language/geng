@@ -17,7 +17,8 @@ enum { NOT_FOUND, PERMISSION_DENIED, ALREADY_EXISTS, NOT_A_DIRECTORY, IS_A_DIREC
 
 static int32_t kind(int32_t code) {
     switch (code) {
-    case GENG_OS_NUL_IN_PATH: return INVALID_PATH;
+    case GENG_OS_NUL_IN_PATH:
+    case GENG_OS_SEPARATOR: return INVALID_PATH;
     case ENOENT: return NOT_FOUND;
     case EACCES:
     case EPERM: return PERMISSION_DENIED;
@@ -51,6 +52,10 @@ geng_cancel geng_os_error_kind(int32_t code, geng_wait *wait) {
 geng_cancel geng_os_error_detail(int32_t code, geng_wait *wait) {
     if (code == GENG_OS_NUL_IN_PATH) {
         const char *text = "the path holds a NUL byte";
+        return geng_os_succeed(wait, geng_slot_P(geng_os_bytes(text, strlen(text))));
+    }
+    if (code == GENG_OS_SEPARATOR) {
+        const char *text = "the prefix holds a separator, so the directory would not be in the temporary directory";
         return geng_os_succeed(wait, geng_slot_P(geng_os_bytes(text, strlen(text))));
     }
     if (code == GENG_OS_SAME_FILE) {

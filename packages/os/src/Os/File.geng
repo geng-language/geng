@@ -189,7 +189,8 @@ copy _ { from, to } =
 
 {-| Give a file or a directory another path, replacing a file already there.
 The platform does not say which path a failure was about, and the error names
-`from`.
+`from`, but for a `to` that cannot be a path (a NUL in its bytes, or on Windows
+bytes that are not WTF-8), which it names.
 
 Both paths must be on one file system, as they are for a file moved within a
 directory; a move to another one fails with the kind `Other`.
@@ -197,7 +198,7 @@ directory; a move to another one fails with the kind `Other`.
 move : Permission -> { from : Path, to : Path } -> Task Error {}
 move _ { from, to } =
     moveExtern (Path.toBytes from) (Path.toBytes to)
-        |> Row.attempt "move" (Just from)
+        |> Row.attemptBetween "move" from to
 
 
 {-| Remove a file, or a link without what it leads to. A directory is

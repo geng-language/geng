@@ -62,6 +62,7 @@ built =
     [ p "C:" |> Path.append (p "b")
     , p "C:\\" |> Path.append (p "b")
     , p "\\\\srv\\sh" |> Path.append (p "x")
+    , p "\\\\?\\C:\\dir" |> Path.append (p "sub/file.png")
     , Path.withExtension "md" (p "C:a\\b.txt")
     ]
         ++ Array.mapAndKeepJust Path.parent [ p "C:\\a\\b", p "C:a", p "\\\\srv\\sh\\a" ]
@@ -92,6 +93,7 @@ results =
     , { name = "append onto a forward separator", value = show (p "a/" |> Path.append (p "b")) }
     , { name = "append an absolute path", value = show (p "C:\\a" |> Path.append (p "D:\\x\\y")) }
     , { name = "append a share's path", value = show (p "C:\\a" |> Path.append (p "\\\\srv\\sh\\y")) }
+    , { name = "append onto a verbatim path", value = show (p "\\\\?\\C:\\dir" |> Path.append (p "sub/file.png")) }
     , { name = "built paths read back as themselves", value = boolText (Array.all (\q -> Path.fromBytes (Path.toBytes q) == q) built) }
     , { name = "withExtension", value = show (Path.withExtension "md" (p "C:\\a\\b.txt")) }
     , { name = "withExtension under a drive", value = show (Path.withExtension "md" (p "C:a/b.txt")) }

@@ -241,7 +241,7 @@ geng_cancel geng_os_net_attemptTake(void *handle, geng_wait *wait) {
     a->fd = -1;
     int on = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
-    geng_os_handle *h = geng_os_handle_new(fd, 1);
+    geng_os_handle *h = geng_os_handle_new(fd, GENG_OS_SOCKET);
     return geng_os_succeed(wait, geng_slot_P(h));
 }
 
@@ -383,7 +383,7 @@ static int try_accept(accepting *a) {
     }
     int on = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
-    geng_succeed_giving_back(a->wait, geng_slot_P(geng_os_handle_new(fd, 1)), accept_given_back, a->listener);
+    geng_succeed_giving_back(a->wait, geng_slot_P(geng_os_handle_new(fd, GENG_OS_SOCKET)), accept_given_back, a->listener);
     return 1;
 }
 
@@ -464,5 +464,5 @@ geng_cancel geng_os_net_connectLocal(void *path, geng_wait *wait) {
         close(fd);
         return geng_os_fail(wait, error);
     }
-    return geng_os_succeed(wait, geng_slot_P(geng_os_handle_new(fd, 1)));
+    return geng_os_succeed(wait, geng_slot_P(geng_os_handle_new(fd, GENG_OS_SOCKET)));
 }

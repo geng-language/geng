@@ -2447,3 +2447,71 @@ when that other pipe ended, and after 0.1 s now. The `os` cases pass on
 `geng-c` and on `geng-c-gc`, which collects every 250 allocations, and
 the process cases there with §OS36's defines. puritty, built with it,
 passes its window gates that close tabs while their reads wait.
+
+## OS53 · Eight small ones from puritty's review: a deleted executable, `move`'s second path, Windows' pipes and hidden files, a verbatim `append`, Happy Eyeballs after a failure, `makeTemporary`'s prefix, and a socket's write (2026-11-29)
+
+puritty's code review's OS7, OS8, OS10, OS17, OS18, OS19, OS20 and
+OS21, each measured where it could be.
+
+- **OS7, `Os.Env.executable` of a file removed since.** `/proc/self/exe`
+  reads as the path and " (deleted)", which names nothing: a terminal
+  starting its settings window after a package upgrade failed
+  `NotFound`. When the suffix is there and nothing is at the path, the
+  answer is `/proc/self/exe` itself, which a spawn runs as the program's
+  own image (`geng_os_deleted`). `Process.directory` answers none for a
+  working directory removed since. A probe that removes its own file and
+  starts itself again: before, the path with the suffix, and the spawn
+  failed; now `/proc/self/exe`, and the child runs.
+- **OS8, `move`'s failure about `to`.** The row adds `GENG_OS_SECOND` for
+  a `to` that cannot be a path, and `move` decoded with `Row.attempt`, so
+  a NUL in `to` failed `Other`, about `from`, "Unknown error 1048575". It
+  decodes with `attemptBetween`, as `copy` does: `accept/os-filesystem`'s
+  new row fails `InvalidPath` about `x<NUL>y`.
+- **OS10, Windows' `make_pipe` on failure** closed what it made and left
+  the closed values in its out-parameters, which the spawn's cleanup
+  closed again, perhaps another thread's handle by then. Both are
+  `INVALID_HANDLE_VALUE` after a failure. By reading: no case makes a
+  named pipe fail.
+- **OS17, `Path.append` onto a verbatim base** pasted a child's bytes as
+  written, so `\\?\C:\dir` and `sub/file.png` made `\\?\C:\dir\sub/file.png`,
+  one name with a `/` in it to Windows, while its names said two. A child
+  that is not verbatim is written as its names joined by `\`:
+  `accept/os-path-windows`'s new row is `\\?\C:\dir\sub\file.png`, and its
+  built paths read back as themselves, which with the old `append` they
+  did not.
+- **OS18, Windows' replacing writes on a hidden or system file.**
+  `CREATE_ALWAYS` refuses one whose attribute the call does not name, so
+  saving a hidden settings file failed `PermissionDenied`. `writeFile` and
+  `open` with `CreateOrEmpty` open with `OPEN_ALWAYS` and then empty a
+  disk file (`SetEndOfFile`), as Rust's `File::create` does. A probe built
+  for Windows and run on a Windows 11 machine: a file made, hidden by
+  `attrib +h`, written by both: "Access is denied" before, written now,
+  and still hidden.
+- **OS19, Happy Eyeballs after a failure.** A failure while another
+  attempt was in flight went back to the race, which began a new 250 ms
+  wait for the next address; RFC 8305 §5 starts the next at once. A
+  failure now starts the next address when one waits. By reading: no
+  case resolves a name to several addresses that fail in turn.
+- **OS20, `makeTemporary`'s prefix with a separator** made the directory
+  outside the temporary directory (`../x`) or failed about a path not
+  written (`a/b`). A prefix holding `/`, and on Windows `\` or `:`, fails
+  `InvalidPath` (`GENG_OS_SEPARATOR`, -5). `accept/os-filesystem`'s row
+  that made a prefix of `no-such-directory-geng/x` to reach `NotFound`
+  now says it holds a separator, `InvalidPath`, on Linux and Windows.
+- **OS21, a pipe's write in four calls.** Every write on a pipe was
+  `rt_sigpending`, `rt_sigprocmask` twice and `write`, so that `EPIPE`
+  raised no `SIGPIPE`. A connection's handle is marked (`GENG_OS_SOCKET`)
+  and written with `send` and `MSG_NOSIGNAL`, one call; a pty's master,
+  which fails `EIO` and never raises `SIGPIPE`, is written plainly; a
+  child's pipe keeps the mask. `strace -c` of a probe writing 200 single
+  bytes over a loopback connection: 207 `write`, 421 `rt_sigprocmask` and
+  200 `rt_sigpending` before; 200 `sendto` now.
+
+**Tested together.** The `os` cases pass on `geng-c`, `geng-c-gc` and
+`geng-c-windows`, but for `os-process-terminal-windows`'s known
+divergence. Two Windows cases that timed out on two runs did so on a
+Wine prefix holding orphans of earlier runs (`services.exe` and the rest
+from servers that had gone, which `wineserver -k` does not reach); with
+those ended, every case passes. puritty built with all of it passes
+`sshwindow` 35 of 35 (a connection's writes), `tabpaste`, `paste` and
+`keys` (a pty's), and `closedterm`.

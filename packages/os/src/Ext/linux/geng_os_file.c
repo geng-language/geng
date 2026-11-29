@@ -26,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/file.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -507,12 +508,21 @@ static ssize_t write_pipe(int fd, const uint8_t *data, size_t n) {
     return written;
 }
 
+/* A write on the handle's descriptor: a socket's with `MSG_NOSIGNAL`, one
+ * call; a pty's master plain, since it fails `EIO` and never raises
+ * `SIGPIPE`; another pipe's with `SIGPIPE` masked around it; a file's
+ * plain (m3-os.md §OS53, where every pipe's took four calls). */
+static ssize_t write_handle(geng_os_handle *h, const uint8_t *data, size_t n) {
+    if (h->pipe == GENG_OS_SOCKET) return send(h->fd, data, n, MSG_NOSIGNAL);
+    if (h->pipe && !h->terminal) return write_pipe(h->fd, data, n);
+    return write(h->fd, data, n);
+}
+
 /* Every byte left, answered, or 0 when the pipe is full. */
 static int try_write(pending *p) {
     size_t length = (size_t) p->bytes->length;
     while (p->done < length) {
-        ssize_t n = p->handle->pipe ? write_pipe(p->handle->fd, p->bytes->data + p->done, length - p->done)
-                                    : write(p->handle->fd, p->bytes->data + p->done, length - p->done);
+        ssize_t n = write_handle(p->handle, p->bytes->data + p->done, length - p->done);
         if (n >= 0) p->done += (size_t) n;
         else if (errno == EAGAIN) return 0;
         else if (errno != EINTR) {
@@ -549,8 +559,7 @@ geng_cancel geng_os_file_writeSome(void *handle, void *bytes, geng_wait *wait) {
     unkeep(h);
     size_t length = (size_t) b->length, done = 0;
     while (done < length) {
-        ssize_t n = h->pipe ? write_pipe(h->fd, b->data + done, length - done)
-                            : write(h->fd, b->data + done, length - done);
+        ssize_t n = write_handle(h, b->data + done, length - done);
         if (n >= 0) done += (size_t) n;
         else if (errno == EAGAIN) break;
         else if (errno != EINTR) {

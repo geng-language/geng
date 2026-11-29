@@ -15,7 +15,8 @@ enum { NOT_FOUND, PERMISSION_DENIED, ALREADY_EXISTS, NOT_A_DIRECTORY, IS_A_DIREC
 static int32_t kind(int32_t code) {
     switch (code) {
     case GENG_OS_NUL_IN_PATH:
-    case GENG_OS_NOT_WTF8: return INVALID_PATH;
+    case GENG_OS_NOT_WTF8:
+    case GENG_OS_SEPARATOR: return INVALID_PATH;
     case ERROR_FILE_NOT_FOUND:
     case ERROR_PATH_NOT_FOUND:
     case ERROR_INVALID_DRIVE:
@@ -68,6 +69,7 @@ static geng_cancel text(geng_wait *wait, const char *s) {
 geng_cancel geng_os_error_detail(int32_t code, geng_wait *wait) {
     if (code == GENG_OS_NUL_IN_PATH) return text(wait, "the path holds a NUL byte");
     if (code == GENG_OS_NOT_WTF8) return text(wait, "the path's bytes are not WTF-8, so it names nothing on Windows");
+    if (code == GENG_OS_SEPARATOR) return text(wait, "the prefix holds a separator, so the directory would not be in the temporary directory");
     if (code == GENG_OS_SAME_FILE) return text(wait, "it is the file copied from, which copying would empty");
     if (code == GENG_OS_NO_RANDOM) return text(wait, "the system's random generator failed");
     if (code < GENG_OS_NO_SIGNAL && code > GENG_OS_NO_SIGNAL - 32) {
