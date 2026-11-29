@@ -227,9 +227,15 @@ static wchar_t *look_up(const wchar_t *program, const wchar_t *child_path, DWORD
     return found;
 }
 
+/* Whether `file` is a batch file, which `CreateProcessW` runs through
+ * `cmd.exe` with its own reading of the command line, and which is
+ * refused. Win32 takes trailing dots and spaces off a name's last part, so
+ * `run.bat.` and `run.cmd ` are batch files too, and are tested without
+ * them, as Rust does after CVE-2024-43402 (m3-os.md §OS48). */
 static int is_batch(const wchar_t *file) {
     size_t n = wcslen(file);
-    return n >= 4 && (_wcsicmp(file + n - 4, L".bat") == 0 || _wcsicmp(file + n - 4, L".cmd") == 0);
+    while (n > 0 && (file[n - 1] == L'.' || file[n - 1] == L' ')) n--;
+    return n >= 4 && (_wcsnicmp(file + n - 4, L".bat", 4) == 0 || _wcsnicmp(file + n - 4, L".cmd", 4) == 0);
 }
 
 /* THE ENVIRONMENT */

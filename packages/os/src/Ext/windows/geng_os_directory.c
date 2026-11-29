@@ -257,7 +257,8 @@ geng_cancel geng_os_directory_temporary(geng_wait *wait) {
 
 /* A new directory in `temporary()`, named `prefix` and six letters and
  * digits from `rand_s`, tried again with others when one is taken, as
- * mkdtemp(3) does. It has the temporary directory's permissions, which on
+ * mkdtemp(3) does; `rand_s` failing fails it, where every name was the
+ * same (m3-os.md §OS47). It has the temporary directory's permissions, which on
  * Windows are its user's. */
 geng_cancel geng_os_directory_makeTemporary(void *prefix, geng_wait *wait) {
     GENG_OS_WPATH(name, prefix, wait);
@@ -272,7 +273,7 @@ geng_cancel geng_os_directory_makeTemporary(void *prefix, geng_wait *wait) {
     for (int tries = 0; tries < 100; tries++) {
         for (int k = 0; k < 6; k++) {
             unsigned int r = 0;
-            rand_s(&r);
+            if (rand_s(&r) != 0) return geng_os_fail(wait, GENG_OS_NO_RANDOM);
             tail[k] = letters[r % 62];
         }
         tail[6] = 0;

@@ -43,6 +43,12 @@
  * The kind is `Other` (m3-os.md §OS46). */
 #define GENG_OS_SAME_FILE (-3)
 
+/* The system's random generator failing (`rand_s`, which answers a C
+ * `errno` and not a Windows code): `Os.Random.bytes` and `makeTemporary`
+ * fail with this rather than wait or guess (m3-os.md §OS47). The kind is
+ * `Other`. */
+#define GENG_OS_NO_RANDOM (-4)
+
 /* A signal Windows has no event for (D1077): `GENG_OS_NO_SIGNAL - n` for
  * POSIX's signal `n`, so the detail can name it. The kind is `Other`. */
 #define GENG_OS_NO_SIGNAL (-100)

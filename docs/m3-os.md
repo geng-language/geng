@@ -2313,3 +2313,41 @@ onto `/dev/null` (written), and over a longer file (cut to the copy).
 **Not done.** A copy that fails partway still leaves `to` cut short; a
 copy to a temporary name and a rename would keep the old file whole, at
 the cost of its owner, its mode and its links, which `copy` keeps now.
+
+## OS47 · Windows' random bytes fail when the system's generator does, where they waited without end (2026-11-29)
+
+*Why.* puritty's code review's OS11. `Os.Random.bytes` on Windows asked
+`rand_s` again until it answered, with no limit, on the scheduler's
+thread, where Linux's row answers `getrandom`'s failure; and
+`makeTemporary` ignored a failed `rand_s` and named every directory
+`prefix` and `aaaaaa`. A key's maker (puritty's ssh client) must not
+hide that it has no randomness, and must not hang the window either.
+
+**Built.** A failed `rand_s` fails the row at once with a new
+Windows-only code, `GENG_OS_NO_RANDOM` (-4): kind `Other`, detail "the
+system's random generator failed". `rand_s` answers a C `errno`, not a
+Windows error code, so its own value says nothing `FormatMessageW` could
+put in words. `makeTemporary` fails the same way.
+
+**Tested** by reading only: `rand_s` wraps `RtlGenRandom`, which no case
+can make fail. The `os` cases pass on `geng-c-windows` as before.
+
+## OS48 · A batch file is refused whatever trailing dots and spaces its name has (2026-11-29)
+
+*Why.* puritty's code review's OS14. `Os.Process` refuses a batch file
+(`m4-windows.md`), which `CreateProcessW` would run through `cmd.exe`
+with its own reading of the command line, by the name's last four
+characters. Win32 takes trailing dots and spaces off a name's last part,
+so `run.bat.` and `run.bat ` named the batch file, passed the test, and
+ran it: the hole Rust closed after its first fix (CVE-2024-43402).
+
+**Built.** `is_batch` tests the extension with the name's trailing dots
+and spaces taken off, as Rust does.
+
+**Tested.** `accept/os-process-run-windows` writes a `run.bat` that
+writes a file, runs it by its name, with a trailing dot and with a
+trailing space, and says whether the file was written. Under Wine all
+three were refused before the fix too, so the case was also built for
+Windows, before and after, and run on a Windows 11 machine. Before, the
+two names with a trailing character ran the batch file and its file was
+written; after, all three are refused, kind `Other`, and it is not.

@@ -12,13 +12,18 @@ fails with -1 as on Linux since `kill` is `TerminateProcess` there, a working
 directory that is not there and one that is a file, a `PATH` given that does
 not hold the program, standard input that is empty, so `sort` ends, and
 330,000 bytes to standard error before 330,000 to standard output, which only
-ends when both pipes are read at once.
+ends when both pipes are read at once. Then a batch file, which `cmd.exe`
+would run with its own reading of the arguments, refused by its name, by
+the name with a trailing dot, and with a trailing space, which Win32 takes
+off a name (§OS48), and never run: the file it would write is not there.
 -}
 
 import Bytes exposing (Bytes)
 import Console
 import Dict
+import Os.Directory
 import Os.Error
+import Os.File as File
 import Os.Path as Path
 import Os.Process as Process exposing (FailedRun(..), RunDuration(..))
 import Task exposing (Task)
@@ -54,7 +59,51 @@ describe task =
 main : Task Never {}
 main =
     Process.initialize
-        |> Task.andThen rows
+        |> Task.andThen (\permission -> rows permission |> Task.andThen (\_ -> batch permission))
+
+
+{-| A batch file refused under each of its names, and never run. -}
+batch : Process.Permission -> Task Never {}
+batch permission =
+    File.initialize
+        |> Task.andThen
+            (\fs ->
+                Os.Directory.makeTemporary fs "geng-case-"
+                    |> Task.andThen
+                        (\dir ->
+                            let
+                                script =
+                                    Path.append (Path.fromString "run.bat") dir
+
+                                ran =
+                                    Path.append (Path.fromString "ran.txt") dir
+
+                                refused name suffix =
+                                    Process.run permission (Path.toString script ++ suffix) [] Process.defaultRunOptions
+                                        |> Task.map (\_ -> "ran")
+                                        |> Task.onError
+                                            (\failure ->
+                                                Task.succeed
+                                                    (when failure is
+                                                        InitError e ->
+                                                            "refused, " ++ Os.Error.kindToString e.kind
+
+                                                        ProgramError _ ->
+                                                            "ran, and failed"
+                                                    )
+                                            )
+                                        |> Task.andThen (\answer -> Console.write (name ++ ": " ++ answer ++ "\n"))
+                            in
+                            File.writeFile fs (Bytes.fromString ("@echo ran> \"" ++ Path.toString ran ++ "\"\r\n")) script
+                                |> Task.andThen (\_ -> refused "a batch file" "")
+                                |> Task.andThen (\_ -> refused "a batch file with a trailing dot" ".")
+                                |> Task.andThen (\_ -> refused "a batch file with a trailing space" " ")
+                                |> Task.andThen (\_ -> File.exists fs ran)
+                                |> Task.andThen (\there -> Console.write ("the batch file ran: " ++ (if there then "yes" else "no") ++ "\n"))
+                                |> Task.andThen (\_ -> Os.Directory.removeAll fs dir)
+                        )
+                    |> Task.onError (\e -> Console.write ("the batch file's rows failed: " ++ Os.Error.toString e ++ "\n"))
+            )
 
 
 rows : Process.Permission -> Task Never {}
