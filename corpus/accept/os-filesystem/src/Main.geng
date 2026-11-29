@@ -13,7 +13,8 @@ The rows go where node's go, and then through each kind a file call can meet
 here: `AlreadyExists` from `create` and from `open` that expects no file,
 `IsADirectory` from reading and unlinking a directory, `NotADirectory` from
 listing a file, `DirectoryNotEmpty`, `NotFound` about the second of `copy`'s
-paths, and `InvalidPath` for a NUL. A handle is read and written in pieces,
+paths, and `InvalidPath` for a NUL. A copy of a file onto itself is refused
+about the second path, and the file is as it was (§OS46). A handle is read and written in pieces,
 moved with `seek` and cut with `setLength`, and fails after `close` with
 `Other`, since the platform's `EBADF` is a program's bug and has no kind. A
 second handle's `tryLock` is refused while the first holds the lock (§OS35).
@@ -189,6 +190,8 @@ steps fs dir =
         |> Task.andThen (\_ -> row "copy" (File.copy fs { from = at "b.txt", to = at "c.txt" } |> Task.andThen (\_ -> File.readFile fs (at "c.txt")) |> Task.map text))
         |> Task.andThen (\_ -> row "copy from nothing" (File.copy fs { from = at "missing.txt", to = at "d.txt" } |> Task.map (\_ -> "copied")))
         |> Task.andThen (\_ -> row "copy to nowhere" (File.copy fs { from = at "b.txt", to = at "nowhere/d.txt" } |> Task.map (\_ -> "copied")))
+        |> Task.andThen (\_ -> row "copy onto itself" (File.copy fs { from = at "b.txt", to = at "b.txt" } |> Task.map (\_ -> "copied")))
+        |> Task.andThen (\_ -> row "what was copied onto itself" (File.readFile fs (at "b.txt") |> Task.map text))
         |> Task.andThen
             (\_ ->
                 row "real path"

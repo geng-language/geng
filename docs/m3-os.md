@@ -2284,3 +2284,32 @@ and `os-process-spawn-windows` among them. `os-process-terminal-windows`
 and `os-signal-windows` time out there, with these changes and without
 them. Both want a console of the program's own, which a run over ssh
 does not give. Not looked into further.
+
+## OS46 · `copy` refuses to copy a file onto itself, which emptied it (2026-11-29)
+
+*Why.* puritty's code review's OS6. `copy` opened `to` with `O_TRUNC`
+(Windows `CREATE_ALWAYS`) after opening `from`, with no test that the two
+were one file, so a copy of a file onto itself, by one path, two
+spellings or a link, emptied it before its first read and succeeded.
+`cp` refuses this by the device and inode.
+
+**Built.** `to` is opened without emptying it (`O_WRONLY | O_CREAT`;
+Windows `OPEN_ALWAYS`), and compared with `from`: on Linux by `fstat`'s
+`st_dev` and `st_ino`, on Windows by `GetFileInformationByHandle`'s
+volume serial and file index. One file is refused with a new code,
+`GENG_OS_SAME_FILE` (-3), about the second path: kind `Other`, detail "it
+is the file copied from, which copying would empty". Otherwise a regular
+file (on Windows a file on a disk) is emptied (`ftruncate`,
+`SetEndOfFile`) and written as before; a FIFO or a device, which cannot
+be emptied and was not by `O_TRUNC` either, is written as it is.
+
+**Tested.** `accept/os-filesystem` gains two rows, a copy of `b.txt` onto
+itself refused and `b.txt` still `hello world`, on `geng-c`, `geng-c-gc`
+and `geng-c-windows`. `Os.Path` takes a `.` out of a path, so a second
+spelling of one path is the same path, and `os` makes no links: a probe
+on Linux copied a file onto a symlink to it (refused, the file kept),
+onto `/dev/null` (written), and over a longer file (cut to the copy).
+
+**Not done.** A copy that fails partway still leaves `to` cut short; a
+copy to a temporary name and a rename would keep the old file whole, at
+the cost of its owner, its mode and its links, which `copy` keeps now.

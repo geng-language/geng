@@ -38,6 +38,11 @@
  * is `InvalidPath`. */
 #define GENG_OS_NOT_WTF8 (-2)
 
+/* `copy`'s two paths naming one file, by two spellings or a link: copying
+ * it onto itself would empty it, so it is refused, about the second path.
+ * The kind is `Other` (m3-os.md §OS46). */
+#define GENG_OS_SAME_FILE (-3)
+
 /* A signal Windows has no event for (D1077): `GENG_OS_NO_SIGNAL - n` for
  * POSIX's signal `n`, so the detail can name it. The kind is `Other`. */
 #define GENG_OS_NO_SIGNAL (-100)

@@ -53,6 +53,10 @@ geng_cancel geng_os_error_detail(int32_t code, geng_wait *wait) {
         const char *text = "the path holds a NUL byte";
         return geng_os_succeed(wait, geng_slot_P(geng_os_bytes(text, strlen(text))));
     }
+    if (code == GENG_OS_SAME_FILE) {
+        const char *text = "it is the file copied from, which copying would empty";
+        return geng_os_succeed(wait, geng_slot_P(geng_os_bytes(text, strlen(text))));
+    }
     if (code < GENG_OS_GAI + 100 && code > GENG_OS_GAI - 100) {
         const char *text = gai_strerror(code - GENG_OS_GAI);
         return geng_os_succeed(wait, geng_slot_P(geng_os_bytes(text, strlen(text))));

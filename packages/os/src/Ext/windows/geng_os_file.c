@@ -209,7 +209,10 @@ geng_cancel geng_os_file_writeFile(void *path, void *bytes, int32_t how, geng_wa
 }
 
 /* The contents of `from` into `to`, made or emptied, copied through a buffer
- * so that a failure says which path it was about, as Linux's does. */
+ * so that a failure says which path it was about, as Linux's does. `to` is
+ * opened without emptying it, so that when it is `from` itself, by another
+ * spelling or a link, it is refused whole (m3-os.md §OS46); a file on a
+ * disk is emptied after. */
 geng_cancel geng_os_file_copy(void *from, void *to, geng_wait *wait) {
     GENG_OS_WPATH(source, from, wait);
     int target_code = 0;
@@ -217,11 +220,16 @@ geng_cancel geng_os_file_copy(void *from, void *to, geng_wait *wait) {
     if (target == NULL) return geng_os_fail(wait, target_code + GENG_OS_SECOND);
     HANDLE in = open_file(source, GENERIC_READ, OPEN_EXISTING, 0);
     if (in == INVALID_HANDLE_VALUE) return fail_at(wait, source, 0);
-    HANDLE out = open_file(target, GENERIC_WRITE, CREATE_ALWAYS, 0);
+    HANDLE out = open_file(target, GENERIC_WRITE, OPEN_ALWAYS, 0);
     if (out == INVALID_HANDLE_VALUE) {
         int code = geng_os_file_code(target, GetLastError());
         return fail_closing(wait, code + GENG_OS_SECOND, in, INVALID_HANDLE_VALUE);
     }
+    BY_HANDLE_FILE_INFORMATION a, b;
+    if (GetFileInformationByHandle(in, &a) && GetFileInformationByHandle(out, &b) && a.dwVolumeSerialNumber == b.dwVolumeSerialNumber &&
+        a.nFileIndexHigh == b.nFileIndexHigh && a.nFileIndexLow == b.nFileIndexLow)
+        return fail_closing(wait, GENG_OS_SAME_FILE + GENG_OS_SECOND, in, out);
+    if (GetFileType(out) == FILE_TYPE_DISK && !SetEndOfFile(out)) return fail_closing(wait, (int) GetLastError() + GENG_OS_SECOND, in, out);
     for (;;) {
         int64_t n = read_some(in, chunk, CHUNK);
         if (n < 0) return fail_closing(wait, (int) GetLastError(), in, out);

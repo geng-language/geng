@@ -147,7 +147,10 @@ geng_cancel geng_os_file_writeFile(void *path, void *bytes, int32_t how, geng_wa
 }
 
 /* The contents of `from` into `to`, made or emptied, with `from`'s
- * permissions when it is made. */
+ * permissions when it is made. `to` is opened without emptying it, so that
+ * when it is `from` itself, by another spelling or a link, it is refused
+ * whole (m3-os.md §OS46); a file is emptied after, and a FIFO or a device,
+ * which cannot be, is written as it is. */
 geng_cancel geng_os_file_copy(void *from, void *to, geng_wait *wait) {
     GENG_OS_CPATH(source, from, wait);
     char *target = geng_os_cpath(to);
@@ -157,8 +160,12 @@ geng_cancel geng_os_file_copy(void *from, void *to, geng_wait *wait) {
     struct stat st;
     if (fstat(in, &st) < 0) return fail_closing(wait, errno, in, -1);
     if (S_ISDIR(st.st_mode)) return fail_closing(wait, EISDIR, in, -1);
-    int out = open_path(target, O_WRONLY | O_CREAT | O_TRUNC, st.st_mode & 0777);
+    int out = open_path(target, O_WRONLY | O_CREAT, st.st_mode & 0777);
     if (out < 0) return fail_closing(wait, errno + GENG_OS_SECOND, in, -1);
+    struct stat ost;
+    if (fstat(out, &ost) < 0) return fail_closing(wait, errno + GENG_OS_SECOND, in, out);
+    if (ost.st_dev == st.st_dev && ost.st_ino == st.st_ino) return fail_closing(wait, GENG_OS_SAME_FILE + GENG_OS_SECOND, in, out);
+    if (S_ISREG(ost.st_mode) && ftruncate(out, 0) < 0) return fail_closing(wait, errno + GENG_OS_SECOND, in, out);
     for (;;) {
         ssize_t n = read_some(in, chunk, CHUNK);
         if (n < 0) return fail_closing(wait, errno, in, out);

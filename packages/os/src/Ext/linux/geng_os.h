@@ -26,6 +26,11 @@
  * 2^31 - 1 bytes (m3-os.md §OS44). */
 #define GENG_OS_STREAM (-2)
 
+/* `copy`'s two paths naming one file, by two spellings or a link: copying
+ * it onto itself would empty it, so it is refused, about the second path.
+ * The kind is `Other` (m3-os.md §OS46). */
+#define GENG_OS_SAME_FILE (-3)
+
 /* A name lookup's failure (Dnene41): getaddrinfo(3)'s code, which is
  * negative, added to this. `EAI_SYSTEM`'s is `errno`'s code instead. */
 #define GENG_OS_GAI (-1000)

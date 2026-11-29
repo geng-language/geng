@@ -68,6 +68,7 @@ static geng_cancel text(geng_wait *wait, const char *s) {
 geng_cancel geng_os_error_detail(int32_t code, geng_wait *wait) {
     if (code == GENG_OS_NUL_IN_PATH) return text(wait, "the path holds a NUL byte");
     if (code == GENG_OS_NOT_WTF8) return text(wait, "the path's bytes are not WTF-8, so it names nothing on Windows");
+    if (code == GENG_OS_SAME_FILE) return text(wait, "it is the file copied from, which copying would empty");
     if (code < GENG_OS_NO_SIGNAL && code > GENG_OS_NO_SIGNAL - 32) {
         int n = GENG_OS_NO_SIGNAL - code;
         const char *name = n == 3 ? "SIGQUIT" : n == 10 ? "SIGUSR1" : n == 12 ? "SIGUSR2" : "that signal";
