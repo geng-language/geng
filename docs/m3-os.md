@@ -2351,3 +2351,30 @@ three were refused before the fix too, so the case was also built for
 Windows, before and after, and run on a Windows 11 machine. Before, the
 two names with a trailing character ran the batch file and its file was
 written; after, all three are refused, kind `Other`, and it is not.
+
+## OS49 · A kernel without `waitid(P_PIDFD)` reaps a child by its pid, where every child read as ended (2026-11-29)
+
+*Why.* puritty's code review's OS12. `reap` asked `waitid(P_PIDFD)` and
+took any failure as the child's exit, with code -1. §OS36 covered a
+kernel without `pidfd_open` (4.18, by `ENOSYS`), but Linux 5.3 has
+`pidfd_open` and the `clone3` `pidfd_spawn` uses, and answers `EINVAL`
+to `waitid(P_PIDFD)`, which came in 5.4: every child, a tab's shell, read
+as ended as soon as it was started, its pidfd closed, the child left
+running and later a zombie. SLES 15 SP2 and Leap 15.2 run 5.3.
+
+**Built.** A child with a pidfd keeps its pid beside it, from
+`posix_spawn`, or from `/proc/self/fdinfo` for `pidfd_spawn`'s. `waitid`
+answering `EINVAL` or `ENOSYS` sets `no_waitid_pidfd` for the program
+and is not an exit; from then on a child is still woken by its pidfd's
+`poll`, which 5.3 has, and reaped by `waitpid` on its pid, `ECHILD` an
+exit with no code of its own as before. The child stays where it is, so
+nothing young is listed from a static. Only `ECHILD`, and a real answer,
+are an exit through `waitid`.
+
+**How it is held.** `GENG_OS_NO_WAITID_PIDFD` sets the flag from the
+start, as `GENG_OS_NO_PIDFD_OPEN` does for §OS36's fallback, through
+`GENG_RUN_CFLAGS`. The four `os-process` cases pass on `geng-c` and
+`geng-c-gc` as they are, with the define, and with §OS36's two. An
+`#error` behind the define failed the build, so it reaches it; and the
+old reading, with `waitid` made to answer `EINVAL`, failed all four
+cases, which pass now.

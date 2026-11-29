@@ -173,6 +173,33 @@ static int by_pid = 1; /* as on a kernel before 5.3, for the gates */
 static int by_pid;
 #endif
 static geng_os_child *pid_children;
+
+/* Whether `waitid(P_PIDFD)` is missing, as on Linux 5.3, which has
+ * `pidfd_open` and `pidfd_spawn`'s `clone3` but answers `EINVAL` to it
+ * (5.4 added it): a child with a pidfd is then still woken by the pidfd's
+ * `poll`, and reaped by `waitpid` on its pid (m3-os.md §OS49). */
+#ifdef GENG_OS_NO_WAITID_PIDFD
+static int no_waitid_pidfd = 1; /* as on a 5.3 kernel, for the gates */
+#else
+static int no_waitid_pidfd;
+#endif
+
+/* The pid a pidfd names, from `/proc/self/fdinfo`, or -1. */
+static int32_t pid_of_pidfd(int pidfd) {
+    char path[64];
+    snprintf(path, sizeof path, "/proc/self/fdinfo/%d", pidfd);
+    FILE *f = fopen(path, "re");
+    if (f == NULL) return -1;
+    char line[128];
+    int32_t pid = -1;
+    while (fgets(line, sizeof line, f) != NULL)
+        if (strncmp(line, "Pid:", 4) == 0) {
+            pid = (int32_t) strtol(line + 4, NULL, 10);
+            break;
+        }
+    fclose(f);
+    return pid;
+}
 static int sigchld_pipe[2] = {-1, -1};
 static geng_io *sigchld_watch;
 
@@ -471,7 +498,8 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
     geng_os_child *child;
     if (pidfd >= 0) {
         child = geng_alloc(sizeof *child, CHILD_HEADER);
-        *child = (geng_os_child) {.pidfd = pidfd, .pid = -1};
+        /* its pid kept beside, should `waitid` not take a pidfd */
+        *child = (geng_os_child) {.pidfd = pidfd, .pid = pid > 0 ? (int32_t) pid : pid_of_pidfd(pidfd)};
         watch(child);
     } else {
         /* listed from a static: in the old generation (geng_alloc_old) */
@@ -679,20 +707,35 @@ static int reap_pid(geng_os_child *child) {
 
 /* Reap the child if it has exited: 1 when it has, with its code kept, its
  * wait cancelled, its pidfd closed and every `waitForExit` parked on it
- * answered. A child that `waitid` cannot find, which is how it is when the
- * program was started with `SIGCHLD` ignored and the kernel reaped it, has
- * exited with no code of its own. */
+ * answered. A child that `waitid` cannot find (`ECHILD`), which is how it
+ * is when the program was started with `SIGCHLD` ignored and the kernel
+ * reaped it, has exited with no code of its own. A kernel without
+ * `waitid(P_PIDFD)` (`EINVAL`, `ENOSYS`) is not an exit: the child is
+ * reaped by its pid from then on (m3-os.md §OS49). */
 static int reap(geng_os_child *child) {
     if (child->exited) return 1;
     if (child->pidfd < 0) return reap_pid(child);
-    siginfo_t info;
-    memset(&info, 0, sizeof info);
-    int r;
-    do r = waitid(P_PIDFD, (id_t) child->pidfd, &info, WEXITED | WNOHANG);
-    while (r < 0 && errno == EINTR);
-    if (r == 0 && info.si_pid == 0) return 0;
+    int32_t code = -1;
+    if (!no_waitid_pidfd) {
+        siginfo_t info;
+        memset(&info, 0, sizeof info);
+        int r;
+        do r = waitid(P_PIDFD, (id_t) child->pidfd, &info, WEXITED | WNOHANG);
+        while (r < 0 && errno == EINTR);
+        if (r < 0 && (errno == EINVAL || errno == ENOSYS) && child->pid > 0) no_waitid_pidfd = 1;
+        else if (r == 0 && info.si_pid == 0) return 0;
+        else code = r == 0 && info.si_code == CLD_EXITED ? info.si_status : -1;
+    }
+    if (no_waitid_pidfd) {
+        int status = 0;
+        pid_t r;
+        do r = waitpid((pid_t) child->pid, &status, WNOHANG);
+        while (r < 0 && errno == EINTR);
+        if (r == 0) return 0;
+        code = r > 0 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    }
     child->exited = 1;
-    child->code = r == 0 && info.si_code == CLD_EXITED ? info.si_status : -1;
+    child->code = code;
     if (child->watch != NULL) geng_io_cancel(child->watch);
     child->watch = NULL;
     close(child->pidfd);
