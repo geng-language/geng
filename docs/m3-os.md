@@ -2399,3 +2399,23 @@ mask is `7`, the child's was `7` before and is `0` now. `os` has no way
 to ignore a signal (it listens, and a handler is reset by `exec`), so no
 case can start ignoring one. The `os` cases pass on `geng-c` and
 `geng-c-gc`, and the process cases with §OS36's defines.
+
+## OS51 · A link-local IPv6 address keeps its scope, so `fe80::…%eth0` can be reached (2026-11-29)
+
+*Why.* puritty's code review's OS13. A looked-up address was held as its
+family and 16 bytes; `getaddrinfo` answers a link-local address's
+interface in `sin6_scope_id`, which was dropped, and a `connect` to
+`fe80::…` with scope 0 fails with `EINVAL`. `ssh fe80::1234%enp3s0`, the
+usual way to reach a device with no configured address, failed with
+kind `Other`, "Invalid argument".
+
+**Built.** An entry is 21 bytes, the family, the 16 bytes and the scope
+in 4, the machine's order, 0 for none and for IPv4 (`ENTRY` on both
+systems, `Os.Net`'s `entrySize`); the lookup writes the scope and both
+`sockaddr_in6`s made from an entry, to connect and to listen, read it.
+
+**Tested.** A probe listens on `::` and connects to an address: to this
+machine's own `fe80::…%wlp7s0` it failed with `Invalid argument` before
+and connects now, and to `::1` as before; built for Windows, to a
+Windows 11 machine's own `fe80::…%16`, it connects. `accept/os-net`
+passes on `geng-c`, `geng-c-gc` and `geng-c-windows`.

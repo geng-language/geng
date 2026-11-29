@@ -27,8 +27,11 @@
 #include "geng_os.h"
 
 /* An address as `Os.Net` holds it: its family (4 or 6), then 16 bytes, an
- * IPv4 address in the first 4. A lookup answers at most `MOST` of them. */
-#define ENTRY 17
+ * IPv4 address in the first 4, then an IPv6 address's scope, the
+ * interface a link-local one is on (`fe80::1%eth0`), 4 bytes in the
+ * machine's order, 0 for none (m3-os.md §OS51). A lookup answers at most
+ * `MOST` of them. */
+#define ENTRY 21
 #define MOST 32
 
 
@@ -67,11 +70,13 @@ static void *lookup_run(void *arg) {
         for (struct addrinfo *a = found; a != NULL && answer->count < MOST; a = a->ai_next) {
             uint8_t *e = answer->entries + answer->count * ENTRY;
             if (a->ai_family == AF_INET) {
+                memset(e, 0, ENTRY);
                 e[0] = 4;
                 memcpy(e + 1, &((struct sockaddr_in *) a->ai_addr)->sin_addr, 4);
             } else if (a->ai_family == AF_INET6) {
                 e[0] = 6;
                 memcpy(e + 1, &((struct sockaddr_in6 *) a->ai_addr)->sin6_addr, 16);
+                memcpy(e + 17, &((struct sockaddr_in6 *) a->ai_addr)->sin6_scope_id, 4);
             } else continue;
             answer->count++;
         }
@@ -181,6 +186,7 @@ geng_cancel geng_os_net_attempt(void *entry, int32_t port, geng_wait *wait) {
         in->sin6_family = family = AF_INET6;
         in->sin6_port = htons((uint16_t) port);
         memcpy(&in->sin6_addr, e->data + 1, 16);
+        memcpy(&in->sin6_scope_id, e->data + 17, 4);
         length = sizeof *in;
     }
     int fd = socket(family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
@@ -303,6 +309,7 @@ geng_cancel geng_os_net_listen(void *entry, int32_t port, geng_wait *wait) {
         in->sin6_family = family = AF_INET6;
         in->sin6_port = htons((uint16_t) port);
         memcpy(&in->sin6_addr, e->data + 1, 16);
+        memcpy(&in->sin6_scope_id, e->data + 17, 4);
         length = sizeof *in;
     }
     int fd = socket(family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
