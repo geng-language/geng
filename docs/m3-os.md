@@ -2419,3 +2419,31 @@ machine's own `fe80::…%wlp7s0` it failed with `Invalid argument` before
 and connects now, and to `::1` as before; built for Windows, to a
 Windows 11 machine's own `fe80::…%16`, it connects. `accept/os-net`
 passes on `geng-c`, `geng-c-gc` and `geng-c-windows`.
+
+## OS52 · Closing a handle fails the reads and writes parked on it (Linux), where they watched whatever took its number next (2026-11-29)
+
+*Why.* puritty's code review's OS15. A read or a write that waits in
+the scheduler's `poll` holds the descriptor's number, not the handle.
+`close` gave the number up and left them waiting: when nothing took the
+number, `poll` answered `POLLNVAL` and they failed; when an `open`, a
+pipe, a pty or an `accept` in the same turn was given it, they watched
+that file instead, and stayed parked until it was ready, or for ever,
+counting all the while as a wait for the stall rule. A tab closed while
+its reader waited, and another opened at once, is that. Windows cancels
+what is in flight in `close`.
+
+**Built.** A parked read, write or `writable` is on its handle's
+`parked` list while it waits (a field the handle's header names, the
+list doubly linked through the `pending`s, every link written through
+the write barrier), and leaves it when it is answered or cancelled.
+`close` takes each off, cancels its wait in `poll` and fails it with
+`EBADF`, before giving the descriptor up. A connection's reads and writes
+are the same rows, so sockets have it too.
+
+**Tested.** A probe spawns `sleep 3` with its output piped, parks a read
+on the pipe, and 100 ms later closes it and spawns another `sleep 3`,
+whose pipe takes the number: the read failed `EBADF` after 3.1 s before,
+when that other pipe ended, and after 0.1 s now. The `os` cases pass on
+`geng-c` and on `geng-c-gc`, which collects every 250 allocations, and
+the process cases there with §OS36's defines. puritty, built with it,
+passes its window gates that close tabs while their reads wait.

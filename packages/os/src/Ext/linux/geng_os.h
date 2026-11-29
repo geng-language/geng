@@ -89,7 +89,10 @@ static inline char *geng_os_cpath(void *path) {
  * because it lost a race before its answer was read (D1045, `m3-os.md`
  * §OS27), in the order the reads took it, and the next read answers it
  * before reading again. `taken` numbers the reads that took something, so
- * that bytes given back by more than one loser go back in that order. */
+ * that bytes given back by more than one loser go back in that order.
+ * `parked` lists the reads and writes waiting in `poll` on the descriptor,
+ * which `close` fails, since their wait holds its number and not the
+ * handle (m3-os.md §OS52). */
 typedef struct geng_os_kept {
     struct geng_os_kept *next;
     void *bytes;
@@ -102,6 +105,7 @@ typedef struct geng_os_kept {
 
 typedef struct geng_os_handle {
     geng_os_kept *kept;
+    void *parked;
     int64_t taken;
     int fd;
     int pipe;
@@ -111,11 +115,14 @@ typedef struct geng_os_handle {
     int pad;
 } geng_os_handle;
 
-#define GENG_OS_HANDLE_HEADER (GENG_HEADER_WORDS(geng_os_handle) | GENG_HEADER_POINTER(geng_os_handle, kept))
+#define GENG_OS_HANDLE_HEADER                                                                   \
+    (GENG_HEADER_WORDS(geng_os_handle) | GENG_HEADER_POINTER(geng_os_handle, kept) |              \
+     GENG_HEADER_POINTER(geng_os_handle, parked))
 
 static inline geng_os_handle *geng_os_handle_new(int fd, int pipe) {
     geng_os_handle *h = geng_alloc(sizeof *h, GENG_OS_HANDLE_HEADER);
     h->kept = NULL;
+    h->parked = NULL;
     h->taken = 0;
     h->fd = fd;
     h->pipe = pipe;

@@ -329,22 +329,65 @@ geng_cancel geng_os_file_open(void *path, int32_t access, int32_t creation, geng
 
 /* A read or a write on a pipe that is waiting for the descriptor: what it
  * answers, how far a write has got, and the wait in `poll`, which the
- * process's cancel stops. Its header names its pointers, and `io`, written
- * after it is made, passes the write barrier (D565). */
+ * process's cancel stops. While it waits it is on its handle's `parked`
+ * list (`before`, `after`), so that `close` can fail it (m3-os.md §OS52).
+ * Its header names its pointers, and each written after it is made passes
+ * the write barrier (D565). */
 typedef struct pending {
     geng_os_handle *handle;
     geng_bytes *bytes;
     size_t done;
     geng_wait *wait;
     geng_io *io;
+    struct pending *before;
+    struct pending *after;
     int64_t seq;
+    int listed;
+    int pad;
 } pending;
 
 #define PENDING_HEADER                                                                                        \
     (GENG_HEADER_WORDS(pending) | GENG_HEADER_POINTER(pending, handle) | GENG_HEADER_POINTER(pending, bytes) |   \
-     GENG_HEADER_POINTER(pending, wait) | GENG_HEADER_POINTER(pending, io))
+     GENG_HEADER_POINTER(pending, wait) | GENG_HEADER_POINTER(pending, io) | GENG_HEADER_POINTER(pending, before) | \
+     GENG_HEADER_POINTER(pending, after))
+
+static void park(pending *p) {
+    if (p->listed) return;
+    geng_os_handle *h = p->handle;
+    pending *first = h->parked;
+    p->before = NULL;
+    p->after = first;
+    geng_write_barrier(p, &p->after, first);
+    if (first != NULL) {
+        first->before = p;
+        geng_write_barrier(first, &first->before, p);
+    }
+    h->parked = p;
+    geng_write_barrier(h, &h->parked, p);
+    p->listed = 1;
+}
+
+static void unpark(pending *p) {
+    if (!p->listed) return;
+    geng_os_handle *h = p->handle;
+    if (p->before != NULL) {
+        p->before->after = p->after;
+        geng_write_barrier(p->before, &p->before->after, p->after);
+    } else {
+        h->parked = p->after;
+        geng_write_barrier(h, &h->parked, p->after);
+    }
+    if (p->after != NULL) {
+        p->after->before = p->before;
+        geng_write_barrier(p->after, &p->after->before, p->before);
+    }
+    p->before = NULL;
+    p->after = NULL;
+    p->listed = 0;
+}
 
 static void pending_wait(pending *p, short events, void (*ready)(void *env, short revents)) {
+    park(p);
     p->io = geng_io_wait(p->handle->fd, events, ready, p);
     geng_write_barrier(p, &p->io, p->io);
 }
@@ -353,6 +396,7 @@ static geng_task *pending_stop(void *env) {
     pending *p = env;
     if (p->io != NULL) geng_io_cancel(p->io);
     p->io = NULL;
+    unpark(p);
     return NULL;
 }
 
@@ -417,7 +461,8 @@ static void read_ready(void *env, short revents) {
     (void) revents;
     pending *p = env;
     p->io = NULL;
-    if (!try_read(p)) pending_wait(p, POLLIN, read_ready);
+    if (try_read(p)) unpark(p);
+    else pending_wait(p, POLLIN, read_ready);
 }
 
 /* The next piece, at most `CHUNK` bytes, and none at the end. A standard
@@ -483,7 +528,8 @@ static void write_ready(void *env, short revents) {
     (void) revents;
     pending *p = env;
     p->io = NULL;
-    if (!try_write(p)) pending_wait(p, POLLOUT, write_ready);
+    if (try_write(p)) unpark(p);
+    else pending_wait(p, POLLOUT, write_ready);
 }
 
 geng_cancel geng_os_file_write(void *handle, void *bytes, geng_wait *wait) {
@@ -519,6 +565,7 @@ static void writable_ready(void *env, short revents) {
     (void) revents;
     pending *p = env;
     p->io = NULL;
+    unpark(p);
     geng_os_succeed(p->wait, geng_slot_U(0));
 }
 
@@ -602,13 +649,26 @@ geng_cancel geng_os_file_standard(int32_t which, geng_wait *wait) {
 /* The descriptor is given up whatever close(2) says, as Linux gives it up: a
  * close that failed is not made again (close(2), "Dealing with error
  * returns"). What it said is the answer, except `EINTR`, which says nothing
- * about the file. */
+ * about the file. The reads and writes parked on it fail first with
+ * `EBADF`, as Windows' are cancelled: their wait holds the descriptor's
+ * number, which the next `open`, pipe or pty may be given, and would have
+ * watched that file instead (m3-os.md §OS52). */
 geng_cancel geng_os_file_close(void *handle, geng_wait *wait) {
     geng_os_handle *h = handle;
     int fd = h->fd;
     if (fd < 0) return geng_os_fail(wait, EBADF);
     h->fd = -1;
     h->kept = NULL;
+    for (pending *p = h->parked, *next; p != NULL; p = next) {
+        next = p->after;
+        p->before = NULL;
+        p->after = NULL;
+        p->listed = 0;
+        if (p->io != NULL) geng_io_cancel(p->io);
+        p->io = NULL;
+        geng_os_fail(p->wait, EBADF);
+    }
+    h->parked = NULL;
     if (h->standard) return geng_os_succeed(wait, geng_slot_U(0));
     if (close(fd) < 0 && errno != EINTR) return geng_os_fail(wait, errno);
     return geng_os_succeed(wait, geng_slot_U(0));
