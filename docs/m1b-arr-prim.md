@@ -571,7 +571,8 @@ down: for each of nine indices from `-5` to `4`, and each of five counts from
   clamping to what is left;
 - `slice` at every pair of the nine bounds, including the crossed ones;
 - `takeFirst`, `takeLast`, `dropFirst` and `dropLast` at each count, which is
-  where `takeFirst -1` answers `[1,2]` rather than `[]`;
+  where `takeFirst -1` answered `[1,2]` rather than `[]` until Dnene78
+  (§AR19);
 - and the module's other edges: an empty array's `get`, `first`, `last` and
   `popFirst`, a `findFirst` that matches nothing, `flatten` of empties,
   `intersperse` of one and of none, `map2` and `map3` of unequal lengths,
@@ -1020,7 +1021,7 @@ Array.length array)`, `dropLast`'s `(n <= Array.length array ||
 Array.length r == 0)`. Every goal is proved. A negative count is as
 before: `takeLast -1` is `[]`, `dropLast -1` the array, and `takeFirst
 -1` and `dropFirst -1` still read the `-1` from the end, a separate
-question not decided here.
+question, decided in §AR19 (Dnene78).
 
 **What holds it.**
 - `scripts/array-edges.py` has the two rules, and
@@ -1035,3 +1036,57 @@ question not decided here.
 - puritty's vt suite: "ten notifications waiting are all kept, and of
   twenty the last sixteen", which fails on the old `core` with eight and
   eight.
+
+## AR19 · A negative count is none (Dnene78, 2026-11-28)
+
+**Dnene78.** `Array.takeFirst n` and `Array.dropFirst n` with `n` below
+zero take none and drop none, as `takeLast`, `dropLast`, `removeMany`,
+`splice`, `initialize`, `repeat`, `Bytes.Owned.takeFirst` and all four
+of `String`'s already did. They were the module's last two to read a
+negative count from the end: `takeFirst n` is `slice 0 n` and
+`dropFirst n` is `slice n (length array)`, and `slice`'s rule turned
+`takeFirst -1 [10, 20, 30]` into `[10, 20]` and `dropFirst -1` into
+`[30]`. §AR18 left it open.
+
+A count is not an index. `get -1` is the last element by D239, and
+`slice -1` starts there, since an index names a place and the end is a
+place. A count says how many, and a count below zero comes out of
+arithmetic: `takeFirst (room - 1)` with `room` 0 kept all but one
+element where none was meant. Stock Gren is split the same way —
+`String.takeFirst` tests `n < 1` before its `slice` and `Array`'s does
+not — so the rows are added to the report §AR18 wrote rather than a new
+one (`docs/upstream/core-takelast-past-length.md`).
+
+No caller relied on it. Seventeen calls in geng-lang's packages, the
+vendored ones and puritty pass a difference as the count. Read one by
+one, fifteen cannot go below zero: a test before them (`Error`'s `n <
+5`, puritty's `Dialog` `room` of at least 1, `Vt.Status`'s 256), an
+array that is never empty (`BackwardPipeline`'s boxes, `Vt.Recut`'s
+pages under `Just`), or a branch or a definition that orders the two
+(`Comments`'s `at > lb`, the C backend's `total`, `holes` plus one or
+two). `Semver`'s `takeFirst (depth - 1)` goes below zero only on
+an empty path, where both readings answer `[]`. The last,
+`Vt.Resize.keepPages`'s `count - r.taken`, takes its bound from
+`pullPages`, and puritty's suites pass on the new `core`.
+
+**What changed.** Both test `n < 1` first and answer `[]` and the
+array. `takeFirst`'s refinement gains `(n < 0 || Array.length array < n
+|| Array.length r == n)` and `(0 <= n || Array.length r == 0)`,
+`dropFirst`'s `(0 <= n || Array.length r == Array.length array)`. Every
+goal is proved.
+
+**What holds it.**
+- `scripts/array-edges.py` has the two rules, and `accept/array-edges`
+  two rows changed: `takeFirst -1 = 0 []`, `dropFirst -1 = 3
+  [10,20,30]`. Its `divergence.txt` says why stock-gren differs, which
+  it already did for §AR18's rows. `accept/array-empty-build`'s
+  `takeFirst -1` is `0 []`, beside the other empty counts.
+- `corpus/refine/core` proves the new refinements, and the fork's
+  `core-proved` is the new `core`'s; the other 121 refine cases are as
+  they were.
+- `core-golden`: `array-edges`, `array-empty-build`, `drop-owned`,
+  `drop-through-loop`, `inferred-constraint` and
+  `inplace-affine-elements` inline the new branch.
+- The ten accept cases that call `takeFirst` or `dropFirst` pass on every
+  target, the `own` gate's 35, and `core`'s suite on node, native and
+  beam (1,054 tests each).

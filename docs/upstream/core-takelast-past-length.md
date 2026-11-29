@@ -30,6 +30,25 @@ keeps some of the first, rather than none.
 its end, and `dropFirst` none of it; `Array.takeLast` and `dropLast` do
 only at exactly the length or from twice it on.
 
+### A negative count
+
+`takeFirst` and `dropFirst` read a negative count from the end, by the
+same rule, where the other count functions take it as none:
+
+| call | answers | expected |
+|---|---|---|
+| `Array.takeFirst -1 [ 1, 2, 3 ]` | `[ 1, 2 ]` | `[]` |
+| `Array.dropFirst -1 [ 1, 2, 3 ]` | `[ 3 ]` | `[ 1, 2, 3 ]` |
+| `Array.takeLast -1 [ 1, 2, 3 ]` | `[]` | `[]` |
+| `Array.dropLast -1 [ 1, 2, 3 ]` | `[ 1, 2, 3 ]` | `[ 1, 2, 3 ]` |
+| `String.takeFirst -1 "abc"` | `""` | `""` |
+| `String.dropFirst -1 "abc"` | `"abc"` | `"abc"` |
+
+`String.takeFirst` and `dropFirst` test `n < 1` before their `slice`;
+`Array`'s are `slice 0 n` and `slice n (length array)`. A count that
+comes out negative by arithmetic, `Array.takeFirst (room - 1)` with
+`room` 0, keeps all but the last element.
+
 It was found as a split that kept the last three words of a line:
 `String.split " " "sh =" |> Array.takeLast 3` is `[ "=" ]`.
 
@@ -54,5 +73,7 @@ and its end lands inside the array the same way.
 
 Clamp the bound at zero: `slice (max 0 (len - n)) len array` in
 `takeLast`, and `slice 0 (max 0 (length array - n)) array` in
-`dropLast`. Geng's `core` answers the array and the empty array for
-`n > len` before the `slice`.
+`dropLast`. For a negative count, `takeFirst` and `dropFirst` can test
+`n < 1` first, as `String`'s do, and answer `[]` and the array. Geng's
+`core` answers the array and the empty array for `n > len` before the
+`slice`, and for a negative count the same as `String`.

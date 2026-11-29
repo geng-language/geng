@@ -357,13 +357,13 @@ firstAfter =
       $t0 =
         \n, k, xs ->
           let
-            $m0 =
+            $m1 =
               prim i32_lt
                 0i32
                 n
           in
             case
-              $m0
+              $m1
             of
               Basics.True#0 ->
                 jump $t0
@@ -373,11 +373,24 @@ firstAfter =
                   k
                   xs
               Basics.False#1 ->
-                app
-                  Array.slice
-                  0i32
-                  k
-                  xs
+                let
+                  $m0 =
+                    prim i32_lt
+                      k
+                      1i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      array
+                    Basics.False#1 ->
+                      app
+                        Array.slice
+                        0i32
+                        k
+                        xs
+
 
     in
       jump $t0

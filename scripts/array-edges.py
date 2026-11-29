@@ -147,7 +147,13 @@ def rows() -> list[tuple[str, str, str]]:
             show(spliced(i, 0, [7, 8], THREE)),
         )
     for n in COUNTS:
-        row(f"takeFirst {n}", f"show (Array.takeFirst {lit(n)} three)", show(sliced(0, n, THREE)))
+        row(
+            f"takeFirst {n}",
+            f"show (Array.takeFirst {lit(n)} three)",
+            # none for a count below zero (Dnene78), where a slice to n
+            # would read the negative end from the end
+            show([] if n < 0 else sliced(0, n, THREE)),
+        )
         row(
             f"takeLast {n}",
             f"show (Array.takeLast {lit(n)} three)",
@@ -158,7 +164,8 @@ def rows() -> list[tuple[str, str, str]]:
         row(
             f"dropFirst {n}",
             f"show (Array.dropFirst {lit(n)} three)",
-            show(sliced(n, len(THREE), THREE)),
+            # all of it for a count below zero (Dnene78)
+            show(THREE if n < 0 else sliced(n, len(THREE), THREE)),
         )
         row(
             f"dropLast {n}",

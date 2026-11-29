@@ -937,12 +937,25 @@ takePages =
             access .pages
               ring
       in
-        app
-          Array.slice$kP
-          head
-          prim arr_length
-            $n0
-          $n0
+        let
+          $m0 =
+            prim i32_lt
+              head
+              1i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              $n0
+            Basics.False#1 ->
+              app
+                Array.slice$kP
+                head
+                prim arr_length
+                  $n0
+                $n0
+
 
 taken : (Basics.Bool, { head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int } -> { rows : Basics.Int, total : Basics.Int })
 taken =
@@ -973,12 +986,25 @@ taken =
               access .pages
                 ring
           pages =
-            app
-              Array.slice$kP
-              $n0
-              prim arr_length
-                $n1
-              $n1
+            let
+              $m0 =
+                prim i32_lt
+                  $n0
+                  1i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  $n1
+                Basics.False#1 ->
+                  app
+                    Array.slice$kP
+                    $n0
+                    prim arr_length
+                      $n1
+                    $n1
+
         in
           case
             reflow
