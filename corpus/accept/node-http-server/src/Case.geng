@@ -28,6 +28,10 @@ start : String -> Int -> String -> String -> Int -> Task x Handle
 finish : Handle -> Task x (Array String)
 
 
+@extern(js, "Client", "raw")
+raw : Int -> String -> Task x String
+
+
 type Msg
     = Got { request : Request, response : Response }
 
@@ -45,6 +49,13 @@ run write http =
                                     (\listener ->
                                         [ exchange port_ requests "POST" "/echo?q=1" "hello" (Response.setStatus 201 >> Response.setHeader "content-type" "text/plain" >> Response.setBody "hi")
                                         , exchange port_ requests "GET" "/bytes" "" (Response.setBodyAsBytes (Bytes.fromString "as bytes"))
+                                        -- a Host that is no host is answered 400 and
+                                        -- delivers nothing, where it ended the server
+                                        , raw port_ "GET / HTTP/1.1\r\nHost: [\r\nConnection: close\r\n\r\n"
+                                            |> Task.map (\line -> "Host: [ -> " ++ line)
+                                        -- a header node refuses is a 500, where it
+                                        -- ended the server
+                                        , exchange port_ requests "GET" "/header" "" (Response.setHeader "x-name" "line\r\nset-cookie: x" >> Response.setBody "not sent")
                                         , afterRemove port_ requests listener
                                         ]
                                             |> Task.sequence

@@ -57,7 +57,19 @@ rows context =
     , row "RSA-OAEP, its public JWK imported again" (rsaOaepJwk context)
     , row "RSA-PSS" (rsaPss context)
     , row "RSASSA-PKCS1-v1_5, a signature of another message" (rsaPkcs1 context)
+    , row "constantTimeEqual" (Task.succeed (compared [ { a = "abc", b = "abc" }, { a = "abc", b = "abd" }, { a = "abc", b = "ab" }, { a = "", b = "" } ]))
     ]
+
+
+{-| Pairs compared by Crypto.constantTimeEqual. -}
+compared : Array { a : String, b : String } -> String
+compared pairs =
+    pairs
+        |> Array.map
+            (\{ a, b } ->
+                a ++ "=" ++ b ++ " " ++ (if Crypto.constantTimeEqual (Bytes.fromString a) (Bytes.fromString b) then "True" else "False")
+            )
+        |> String.join ", "
 
 
 row : String -> Task String String -> Task Never String
@@ -370,13 +382,20 @@ rsaPss context =
                         (\badSalt ->
                             Crypto.signWithRsaPss { salt = 32 } pair.privateKey message
                                 |> failsWith "sign"
-                                |> Task.andThen (\signature -> verified (Crypto.verifyWithRsaPss { salt = 32 } pair.publicKey signature message))
                                 |> Task.andThen
-                                    (\v ->
+                                    (\signature ->
+                                        verified (Crypto.verifyWithRsaPss { salt = 32 } pair.publicKey signature message)
+                                            -- a salt Web Crypto refuses to verify with does not
+                                            -- verify, where its rejection ended the program
+                                            -- (security-review-2026-11-30.md L9)
+                                            |> Task.andThen (\v -> verified (Crypto.verifyWithRsaPss { salt = 100000 } pair.publicKey signature message) |> Task.map (\big -> { v = v, big = big }))
+                                    )
+                                |> Task.andThen
+                                    (\{ v, big } ->
                                         Crypto.exportRsaPssPrivateKeyAsPkcs8 pair.privateKey
                                             |> Task.map (\_ -> "exported")
                                             |> Task.onError (\Crypto.KeyNotExportable -> Task.succeed "KeyNotExportable")
-                                            |> Task.map (\exported -> "salt 33: " ++ badSalt ++ ", salt 32 " ++ v ++ ", the private key exported: " ++ exported)
+                                            |> Task.map (\exported -> "salt 33: " ++ badSalt ++ ", salt 32 " ++ v ++ ", verified with salt 100000: " ++ big ++ ", the private key exported: " ++ exported)
                                     )
                         )
             )

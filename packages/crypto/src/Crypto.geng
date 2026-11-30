@@ -49,6 +49,7 @@ module Crypto exposing
     , RsaSsaPkcs1V1_5Key
     , SecureContext
     , Signature
+    , constantTimeEqual
     , decryptWithAesCbc
     , decryptWithAesCtr
     , decryptWithAesGcm
@@ -480,16 +481,22 @@ To hash a password:
    hash's native output size (256 bits for SHA-256, 384 for SHA-384, 512 for
    SHA-512), which is the recommended choice for password hashing.
 
+To check a password against a stored hash, derive it again with the stored salt
+and iteration count, and compare the two with
+[`constantTimeEqual`](#constantTimeEqual), never with `==`, which can stop at
+the first byte that differs and so tells an attacker timing it how much of a
+guess was right.
+
 @docs Pbkdf2Key, Pbkdf2Params
 
 @docs ImportPbkdf2KeyError, importPbkdf2KeyFromRaw
 
-@docs Pbkdf2DeriveBitsError, deriveBitsWithPbkdf2
+@docs Pbkdf2DeriveBitsError, deriveBitsWithPbkdf2, constantTimeEqual
 
 -}
 
 import Array exposing (Array)
-import Basics exposing ((&&), (*), (/), (/=), (<), (<=), (==), (>), (>=), (^), (|>), Bool(..), Int, Integral, Never, clamp, toFloat)
+import Basics exposing ((&&), (*), (+), (/), (/=), (<), (<=), (==), (>), (>=), (^), (|>), Bool(..), Int, Integral, Never, clamp, toFloat)
 import Bitwise
 import Bytes exposing (Bytes)
 import Bytes.Encode
@@ -502,6 +509,7 @@ import Result exposing (Result(..))
 import Set exposing (Set)
 import String exposing (String)
 import Task exposing (Task)
+import UInt8
 
 
 -- RANDOM UUID
@@ -2255,6 +2263,42 @@ type Pbkdf2DeriveBitsError
     | Pbkdf2DeriveBitsErrorIterationsInvalid
     | Pbkdf2DeriveBitsErrorInvalidLength
     | Pbkdf2DeriveBitsError
+
+
+{-| Whether two `Bytes` are the same, in a time that depends on their length and
+not on where they differ: every byte of both is read whatever the first ones
+held. For comparing secrets, a password's derived hash or a MAC computed again,
+where `==` would answer sooner the sooner the bytes differ and so let an
+attacker who can time it learn a secret a byte at a time (a security review's
+L9). Bytes of different lengths are `False` at once: the length of a hash is
+not a secret.
+-}
+constantTimeEqual : Bytes -> Bytes -> Bool
+constantTimeEqual a b =
+    if Bytes.length a /= Bytes.length b then
+        False
+
+    else
+        differences a b 0 0 == 0
+
+
+differences : Bytes -> Bytes -> Int -> Int -> Int
+differences a b at acc =
+    if at >= Bytes.length a then
+        acc
+
+    else
+        differences a b (at + 1) (Bitwise.or acc (Bitwise.xor (byteAt at a) (byteAt at b)))
+
+
+byteAt : Int -> Bytes -> Int
+byteAt at bytes =
+    when Bytes.get at bytes is
+        Just byte ->
+            UInt8.toInt byte
+
+        Nothing ->
+            0
 
 
 {-| Import some `Bytes` as a PBKDF2 key. Typically these `Bytes` are produced

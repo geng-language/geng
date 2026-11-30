@@ -85,6 +85,8 @@ a group inside a group = Ok [Field { number = 200, value = Group [Field { number
 a group inside a group, written back = Ok (Bytes [195, 12, 203, 12, 8, 1, 204, 12, 196, 12])
 a group never closed = refused { offset = 4, rule = InputEnded }
 an inner group closed with the outer's number = refused { offset = 4, rule = GroupEndMismatch { closed = 200, opened = 201 } }
+groups nested a hundred deep = accepted
+groups nested 101 deep = refused { offset = 200, rule = StackExhausted }
 unknown fixed64, empty bytes and a ten-byte varint = Ok [Field { number = 100, value = Fixed64 (578437695752307201 : UInt64) }, Field { number = 101, value = Delimited (Bytes []) }, Field { number = 102, value = Varint (18446744073709551615 : UInt64) }]
 the same, written back = Ok (Bytes [161, 6, 1, 2, 3, 4, 5, 6, 7, 8, 170, 6, 0, 176, 6, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1])
 the largest field number = Ok [Field { number = 536870911, value = Varint (1 : UInt64) }]

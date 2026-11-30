@@ -163,22 +163,37 @@ function _VirtualDom_attributeNS(namespace, key, value) {
 
 // XSS ATTACK VECTOR CHECKS (stock's PROD variants)
 
+// These were stock's, and a security review (geng-lang
+// docs/security-review-2026-11-30.md L3) found three ways past them: a tag
+// is matched without case, since `SCRIPT` makes a <script> that runs; a URL
+// is read as the browser's URL parser reads it, which drops leading and
+// trailing C0 controls and spaces and every tab, CR and LF, so that
+// "\x01javascript:" and "java\tscript:" are refused as "javascript:" is; and
+// `srcdoc`, whose value is a page of HTML, is kept from attributes and
+// properties as innerHTML is.
+
 function _VirtualDom_noScript(tag) {
-  return tag == "script" ? "p" : tag;
+  return String(tag).toLowerCase() == "script" ? "p" : tag;
 }
 
 function _VirtualDom_noOnOrFormAction(key) {
-  return /^(on|formAction$)/i.test(key) ? "data-" + key : key;
+  return /^(on|formAction$|srcdoc$)/i.test(key) ? "data-" + key : key;
 }
 
 function _VirtualDom_noInnerHtmlOrFormAction(key) {
-  return key == "innerHTML" || key == "outerHTML" || key == "formAction"
+  return key == "innerHTML" ||
+    key == "outerHTML" ||
+    key == "formAction" ||
+    key == "srcdoc"
     ? "data-" + key
     : key;
 }
 
 function _VirtualDom_noJavaScriptOrHtmlUri(value) {
-  return /^\s*(javascript:|data:text\/html)/i.test(value) ? "" : value;
+  var url = String(value)
+    .replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, "")
+    .replace(/[\t\n\r]/g, "");
+  return /^(javascript:|data:text\/html)/i.test(url) ? "" : value;
 }
 
 // MAP FACTS

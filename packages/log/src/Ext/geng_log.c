@@ -76,8 +76,18 @@ geng_cancel geng_log_log(void *level, void *message, void *fields, void *rendere
     civil(days, &year, &month, &day);
     int seconds = (int) (millis / 1000);
     fflush(stdout);
-    fprintf(stderr, "%04lld-%02d-%02dT%02d:%02d:%02d.%03dZ %.*s %.*s", (long long) year, month, day, seconds / 3600,
-            seconds / 60 % 60, seconds % 60, (int) (millis % 1000), (int) l->length, l->data, (int) m->length, m->data);
+    fprintf(stderr, "%04lld-%02d-%02dT%02d:%02d:%02d.%03dZ %.*s ", (long long) year, month, day, seconds / 3600,
+            seconds / 60 % 60, seconds % 60, (int) (millis % 1000), (int) l->length, l->data);
+    /* the message's control characters escaped, as Log.js does, so that it
+     * cannot start a line of its own (a security review's L8) */
+    for (int32_t i = 0; i < m->length; i++) {
+        unsigned char c = m->data[i];
+        if (c == '\n') fputs("\\n", stderr);
+        else if (c == '\r') fputs("\\r", stderr);
+        else if (c == '\t') fputs("\\t", stderr);
+        else if (c < 0x20 || c == 0x7f) fprintf(stderr, "\\x%02x", c);
+        else fputc(c, stderr);
+    }
     int32_t count = geng_array_length(rendered);
     void **items = geng_array_items(rendered);
     for (int32_t i = 0; i < count; i++) {

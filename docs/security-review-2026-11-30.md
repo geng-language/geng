@@ -72,4 +72,56 @@ The areas:
 
 ## The libraries and the BEAM runtime
 
-Recorded with their fixes in the next commit.
+- **L1, one request with a bad `Host` ended any node `HttpServer`.**
+  `new URL(request.url, "http://" + host)` threw inside node's request
+  listener for `Host: [`, and the process exited 1. Such a request is answered
+  400 and delivers nothing. `accept/node-http-server` sends one on a raw socket
+  and goes on serving; on the old extern it ended with `TypeError: Invalid
+  URL`.
+- **L2, `ChildProcess.run` and `spawn` default to a shell and join the
+  arguments unquoted: not done, for Gilbert.** `run perm "echo" [ "x; id" ]`
+  runs `id`. The arguments are an `Array String`, which looks like an argument
+  vector and is not one under the default. The fix is to default to
+  `NoShell` (and quote, or pass as `"$@"`, under a shell), which changes what
+  existing programs do, so it is his to decide. The compiler's own spawns are
+  all `NoShell` (T2).
+- **L3, the browser's guards could be walked around.** A `javascript:` URL
+  behind a control character, or with a tab or newline inside it, passed the
+  check and ran when clicked; `node "SCRIPT"` made a script that ran; `srcdoc`
+  was set as given. A URL is now tested as the browser's URL parser reads it,
+  a tag without case, and `srcdoc` is kept as `innerHTML` is. The new browser
+  case `html-unsafe` holds all of it in Chromium, Firefox and WebKit; on the
+  old guards the URLs reached `href`. The `browser` gate passes 60 of 60.
+- **L4, a response header node refuses ended the server.** `setHeader` throws
+  for a value with CR, LF or a character past U+00FF, and `Response.send`
+  cannot fail. Such a response goes out as a 500 with no headers.
+  `accept/node-http-server` holds it.
+- **L5, request bodies are buffered without a limit: not done, for
+  Gilbert.** A limit needs a server option and a default, which changes what a
+  server accepts.
+- **L6, protobuf groups nested without a bound.** A few bytes per level
+  whatever the schema; natively past the stack, on the BEAM without bound. The
+  decoder refuses a group nested past 100 deep with `StackExhausted`, at the
+  same offset on every backend; `accept/protobuf-edges` holds 100 and 101.
+- **L7, `WebSocketServer` takes any Origin and queues without bound: not
+  done, for Gilbert.** Both need API: the upgrade request's headers, or an
+  allowed-origins option, and backpressure.
+- **L8, log lines could be forged.** A message was written raw, and a field
+  escaped only `"` and newline, so `x\" admin=true` read back as a closed
+  value and a second field. A field quotes and escapes backslash, quote and
+  every control character; a message's control characters are escaped on
+  JavaScript and natively. `accept/log-lines` has the line, on 21 targets.
+- **L9, crypto.** A verification Web Crypto refused (an RSA-PSS salt the key
+  cannot take) threw from its promise's handler, an unhandled rejection that
+  ended the program; it fails as a signature that does not verify.
+  `Crypto.constantTimeEqual` is new, and the PBKDF2 documentation says to
+  check a password with it rather than `==`. `accept/core-crypto` has both;
+  on the old extern it ended with the rejection. That the BEAM has no secure
+  random bytes for `Crypto` is noted, not changed.
+- **L10, `HttpServer` request headers are case-sensitive and the last
+  duplicate wins: not done, for Gilbert,** as lowercasing them changes what
+  every server reads.
+
+Stock Gren has L1 and L4 (`gren-lang/node` 6.2.1), L3 (`gren-lang/browser`
+6.0.4) and L9's throwing verify (`gren-lang/core` 7.5.0); none is on the
+tracker. Reports for them are in `docs/upstream/`, not filed.

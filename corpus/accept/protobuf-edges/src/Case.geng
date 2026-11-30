@@ -76,6 +76,22 @@ rewrite ints =
     inspect (Result.map (Encode.encode Edges.encodeEvery) (decode ints))
 
 
+{-| Field 200 opened as a group `n` times and closed as many. -}
+groups : Int -> Array Int
+groups n =
+    Array.initialize (4 * n) 0
+        (\i ->
+            if modBy 2 i == 1 then
+                12
+
+            else if i < 2 * n then
+                195
+
+            else
+                196
+        )
+
+
 accepted : Result Decode.Error a -> String
 accepted result =
     when result is
@@ -235,6 +251,10 @@ results =
     , { name = "a group inside a group, written back", value = rewrite [ 195, 12, 203, 12, 8, 1, 204, 12, 196, 12 ] }
     , { name = "a group never closed", value = accepted (decode [ 195, 12, 8, 1 ]) }
     , { name = "an inner group closed with the outer's number", value = accepted (decode [ 195, 12, 203, 12, 196, 12, 196, 12 ]) }
+    -- each group a recursion: bounded at 100 on every backend, where past the
+    -- stack it ended a native program (security-review-2026-11-30.md L6)
+    , { name = "groups nested a hundred deep", value = accepted (decode (groups 100)) }
+    , { name = "groups nested 101 deep", value = accepted (decode (groups 101)) }
     , { name = "unknown fixed64, empty bytes and a ten-byte varint", value = inspect (field unknowns [ 161, 6, 1, 2, 3, 4, 5, 6, 7, 8, 170, 6, 0, 176, 6, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1 ]) }
     , { name = "the same, written back", value = rewrite [ 161, 6, 1, 2, 3, 4, 5, 6, 7, 8, 170, 6, 0, 176, 6, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1 ] }
     , { name = "the largest field number", value = inspect (field unknowns [ 248, 255, 255, 255, 15, 1 ]) }

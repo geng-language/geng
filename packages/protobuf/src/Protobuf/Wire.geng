@@ -266,6 +266,25 @@ tag.
 -}
 decodeUnknown : Int -> Int -> Int -> Bytes -> Int -> Res Unknown.Value
 decodeUnknown number wire tagStart data at =
+    decodeUnknownAt 0 number wire tagStart data at
+
+
+{-| How deep groups may nest. Each is a recursion of the decoder, and a group
+costs one byte, so without a bound a megabyte of `0x0B` was a million frames
+whatever the message's schema: past JavaScript's stack that is
+`StackExhausted` by `Bytes.Decode`'s guard, but natively it overran the
+program's stack and on the BEAM it grew the process without bound (a security
+review's L6). 100 is C++'s default recursion limit, low enough that every
+backend refuses at the same place, before any stack runs out; no real message
+nests groups past a few.
+-}
+maxGroupDepth : Int
+maxGroupDepth =
+    100
+
+
+decodeUnknownAt : Int -> Int -> Int -> Int -> Bytes -> Int -> Res Unknown.Value
+decodeUnknownAt depth number wire tagStart data at =
     when wire is
         0 ->
             let
@@ -311,7 +330,11 @@ decodeUnknown number wire tagStart data at =
                     Good { value = Unknown.Delimited (Bytes.slice lengthEnd end data), at = end }
 
         3 ->
-            group number data at (Array.Builder.empty 0)
+            if depth >= maxGroupDepth then
+                bad tagStart StackExhausted
+
+            else
+                group (depth + 1) number data at (Array.Builder.empty 0)
 
         5 ->
             if at + 4 > Bytes.length data then
@@ -324,8 +347,8 @@ decodeUnknown number wire tagStart data at =
             bad tagStart (ReservedWireType wire)
 
 
-group : Int -> Bytes -> Int -> (taken fields : Array.Builder.Builder Unknown.Field) -> Res Unknown.Value
-group number data at fields =
+group : Int -> Int -> Bytes -> Int -> (taken fields : Array.Builder.Builder Unknown.Field) -> Res Unknown.Value
+group depth number data at fields =
     let
         tagEnd =
             varintEnd data at
@@ -358,9 +381,9 @@ group number data at fields =
                 bad at (GroupEndMismatch { opened = number, closed = inner })
 
         else
-            when decodeUnknown inner innerWire at data tagEnd is
+            when decodeUnknownAt depth inner innerWire at data tagEnd is
                 Good field ->
-                    group number data field.at (Array.Builder.pushLast (Unknown.Field { number = inner, value = field.value }) fields)
+                    group depth number data field.at (Array.Builder.pushLast (Unknown.Field { number = inner, value = field.value }) fields)
 
                 Bad e ->
                     Bad e

@@ -24,7 +24,12 @@ function enabled(level, succeed, fail) {
 
 function log(level, message, fields, rendered, succeed, fail) {
   var rank = LEVELS.indexOf(level);
-  var line = [new Date().toISOString(), level, message].concat(rendered).join(" ");
+  // The message's control characters escaped, so that it cannot start a line
+  // of its own or reach a terminal as one (a security review's L8).
+  var safe = String(message).replace(/[\u0000-\u001f\u007f]/g, function (c) {
+    return c === "\n" ? "\\n" : c === "\r" ? "\\r" : c === "\t" ? "\\t" : "\\x" + c.charCodeAt(0).toString(16).padStart(2, "0");
+  });
+  var line = [new Date().toISOString(), level, safe].concat(rendered).join(" ");
   if (typeof process !== "undefined" && process.stderr) {
     process.stderr.write(line + "\n", function () {
       succeed({});

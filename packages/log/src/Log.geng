@@ -281,6 +281,51 @@ setLevel level =
     setLevelExtern (levelName level)
 
 
+{-| A character as it goes inside a quoted field. -}
+escaped : Char -> String
+escaped c =
+    when c is
+        '\\' ->
+            "\\\\"
+
+        '"' ->
+            "\\\""
+
+        '\n' ->
+            "\\n"
+
+        '\r' ->
+            "\\r"
+
+        '\t' ->
+            "\\t"
+
+        _ ->
+            if isControl c then
+                "\\x" ++ String.padLeft 2 '0' (hexOf (Char.toCode c))
+
+            else
+                String.fromChar c
+
+
+isControl : Char -> Bool
+isControl c =
+    Char.toCode c < 0x20 || Char.toCode c == 0x7F
+
+
+hexOf : Int -> String
+hexOf n =
+    let
+        digit d =
+            String.slice d (d + 1) "0123456789abcdef"
+    in
+    if n < 16 then
+        digit n
+
+    else
+        hexOf (n // 16) ++ digit (modBy 16 n)
+
+
 levelName : Level -> String
 levelName level =
     when level is
@@ -310,7 +355,11 @@ levelName level =
 
 
 {-| A field as JavaScript's line writes it: `key=value`, a string quoted when
-it would not read back as one word.
+it would not read back as one word. Inside the quotes a backslash, a quote and
+every control character are escaped, so that a value cannot end its quotes
+early or start a line of its own: a value `x\" admin=true` read back as a
+closed string and a second field before the backslash was escaped too (a
+security review's L8, geng-lang docs/security-review-2026-11-30.md).
 -}
 rendered : Field -> String
 rendered (Field field) =
@@ -318,8 +367,8 @@ rendered (Field field) =
         ++ "="
         ++ (when field.value is
                 Text text ->
-                    if String.isEmpty text || String.any (\c -> c == ' ' || c == '=' || c == '"' || c == '\n') text then
-                        "\"" ++ String.replace "\"" "\\\"" (String.replace "\n" "\\n" text) ++ "\""
+                    if String.isEmpty text || String.any (\c -> c == ' ' || c == '=' || c == '"' || c == '\\' || isControl c) text then
+                        "\"" ++ String.foldl (\c acc -> acc ++ escaped c) "" text ++ "\""
 
                     else
                         text

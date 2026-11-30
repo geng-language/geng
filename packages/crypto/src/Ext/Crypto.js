@@ -315,7 +315,11 @@ function verify(algorithm, key, signature, bytes, what, succeed, fail) {
       }
       return fail();
     }, function (err) {
-      throw unforeseen("to verify with the " + what + " algorithm");
+      // A verification Web Crypto refuses to do, an RSA-PSS salt length
+      // longer than the key allows say, is a signature that does not verify:
+      // the throw here was an unhandled rejection, which ended the program
+      // (a security review's L9).
+      return fail();
     });
 }
 

@@ -1,0 +1,31 @@
+module Main exposing (main)
+
+{-| What a page built from untrusted text must not run (a security review's
+L3). Stock Gren's guards matched `javascript:` only after spaces and `script`
+only in lower case; a browser reads a URL with its leading controls and its
+tabs and newlines dropped, and makes `SCRIPT` a script. Each link below must
+have no href, the `SCRIPT` element must be a `p` that runs nothing, and the
+frame must have no `srcdoc`.
+-}
+
+import Browser
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Task exposing (Task)
+
+
+view : Html Never
+view =
+    Html.main_ [ Attr.id "app" ]
+        [ Html.a [ Attr.href "\u{0001}javascript:document.title='ran'" ] [ Html.text "a control first" ]
+        , Html.a [ Attr.href "java\tscript:document.title='ran'" ] [ Html.text "a tab inside" ]
+        , Html.a [ Attr.href "jav\nascript:document.title='ran'" ] [ Html.text "a newline inside" ]
+        , Html.a [ Attr.href "https://example.org/?q=javascript:" ] [ Html.text "an ordinary link" ]
+        , Html.node "SCRIPT" [] [ Html.text "document.title='ran'" ]
+        , Html.node "iframe" [ Attr.attribute "srcdoc" "<script>parent.document.title='ran'</script>", Attr.style "display" "none" ] []
+        ]
+
+
+main : Task Never {}
+main =
+    Browser.view "root" view

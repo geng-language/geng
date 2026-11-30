@@ -28,3 +28,36 @@ function start(method, port, path, body, timeout, succeed, fail) {
 function finish(answer, succeed, fail) {
   answer.then(succeed);
 }
+
+// A request written as it is on a plain socket, which `fetch` cannot send (a
+// Host that is not one): the answer is the response's status line, or what
+// ended the wait.
+function raw(port, text, succeed, fail) {
+  var net = require("node:net");
+  var got = "";
+  var done = false;
+  var answer = function (line) {
+    if (!done) {
+      done = true;
+      socket.destroy();
+      succeed(line);
+    }
+  };
+  var socket = net.connect(port, "127.0.0.1", function () {
+    socket.write(text);
+  });
+  socket.on("data", function (chunk) {
+    got += chunk.toString("latin1");
+    var end = got.indexOf("\r\n");
+    if (end >= 0) answer(got.slice(0, end));
+  });
+  socket.on("error", function (e) {
+    answer(e.code || "error");
+  });
+  socket.on("close", function () {
+    answer(got === "" ? "closed with no answer" : got);
+  });
+  socket.setTimeout(3000, function () {
+    answer("no answer in 3 s");
+  });
+}
