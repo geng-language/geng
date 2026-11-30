@@ -52,8 +52,15 @@ tree(_, "none") ->
     none;
 tree(Ebin, Module) ->
     M = list_to_atom(Module),
-    true = code:add_patha(Ebin),
-    case code:ensure_loaded(M) =:= {module, M} andalso erlang:function_exported(M, supervisor, 0) of
+    %% read from the module's `.beam`, which runs nothing: loading it ran its
+    %% `-on_load` on the machine doing the build, and with `EBIN` on the code
+    %% path a build module named like OTP's was loaded for this script's own
+    %% calls (a security review's T1, as `geng_check.erl`)
+    Exports = case beam_lib:chunks(filename:join(Ebin, Module ++ ".beam"), [exports]) of
+        {ok, {_, [{exports, E}]}} -> E;
+        _ -> []
+    end,
+    case lists:member({supervisor, 0}, Exports) of
         true ->
             {M, geng_supervisor};
         false ->

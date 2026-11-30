@@ -11,7 +11,15 @@
 %% be a name OTP does not already have, since the build's module would shadow
 %% OTP's for every caller in the node, not only the program's. Then each call,
 %% four words, must be a function its module exports at that arity, looked up
-%% with `EBIN` first on the code path as a program built here sees it.
+%% in `EBIN` first as a program built here sees it.
+%%
+%% **No module of the build's is loaded**: their exports are read from the
+%% `.beam` files with `beam_lib`, which runs nothing, and `EBIN` never goes on
+%% this node's code path. Loading one ran its `-on_load` function on the machine
+%% doing the build, so a dependency's `src/Ext` could run any code at build
+%% time, which a JavaScript or a native build never does (a security review's
+%% T1); and with `EBIN` on the path, a module that shadows OTP's was loaded in
+%% OTP's place for the checker's own calls.
 %%
 %% Every problem is written on standard error, one a line group, and the status
 %% is 1 if there was any, so `geng make` can say the build stopped here without
@@ -23,11 +31,10 @@
 main(Args) ->
     {[Ebin | Ext], ["--" | Words]} = lists:splitwith(fun(A) -> A =/= "--" end, Args),
     Shadowing = [M || M <- Ext, code:which(list_to_atom(M)) =/= non_existing],
-    true = code:add_patha(Ebin),
     %% A row that calls a module the build shadows is not reported again: the
     %% module OTP loads is its own, and that is the problem already written.
     Calls = [C || C = {_, M, _, _} <- calls(Words), not lists:member(atom_to_list(M), Shadowing)],
-    Missing = [P || P <- [call(C) || C <- Calls], P =/= ok],
+    Missing = [P || P <- [call(Ebin, Ext, C) || C <- Calls], P =/= ok],
     case [shadow(M) || M <- Shadowing] ++ Missing of
         [] -> halt(0);
         Problems ->
@@ -46,14 +53,14 @@ shadow(Module) ->
         "OTP's for everything in the node that calls it.~n",
         [Module]).
 
-call({Extern, Module, Function, Arity}) ->
-    case code:ensure_loaded(Module) of
-        {module, Module} ->
-            case erlang:function_exported(Module, Function, Arity) of
+call(Ebin, Ext, {Extern, Module, Function, Arity}) ->
+    case exports(Ebin, Ext, Module) of
+        {ok, Exports} ->
+            case lists:member({Function, Arity}, Exports) of
                 true -> ok;
-                false -> no_function(Extern, Module, Function, Arity)
+                false -> no_function(Extern, Module, Function, Arity, Exports, whose(Ext, Module))
             end;
-        {error, _} ->
+        error ->
             io_lib:format(
                 "The extern ~s calls ~s:~s/~b,~n"
                 "and there is no module ~s: no package has src/Ext/~s.erl,~n"
@@ -61,8 +68,24 @@ call({Extern, Module, Function, Arity}) ->
                 [Extern, Module, Function, Arity, Module, Module])
     end.
 
-no_function(Extern, Module, Function, Arity) ->
-    Same = lists:sort([A || {F, A} <- Module:module_info(exports), F =:= Function]),
+%% What a module exports: the build's own read from its `.beam` file, which
+%% loads nothing; OTP's loaded and asked, since it is OTP's code.
+exports(Ebin, Ext, Module) ->
+    case lists:member(atom_to_list(Module), Ext) of
+        true ->
+            case beam_lib:chunks(filename:join(Ebin, atom_to_list(Module) ++ ".beam"), [exports]) of
+                {ok, {_, [{exports, Exports}]}} -> {ok, Exports};
+                _ -> error
+            end;
+        false ->
+            case code:ensure_loaded(Module) of
+                {module, Module} -> {ok, Module:module_info(exports)};
+                {error, _} -> error
+            end
+    end.
+
+no_function(Extern, Module, Function, Arity, Exports, Whose) ->
+    Same = lists:sort([A || {F, A} <- Exports, F =:= Function]),
     Has = case Same of
         [] -> io_lib:format("no ~s at any arity", [Function]);
         _ -> io_lib:format("~s at ~s and no other", [Function, arities(Same)])
@@ -72,19 +95,14 @@ no_function(Extern, Module, Function, Arity) ->
         "and ~s exports ~s.~n"
         "A Task extern's Erlang function takes its arguments and then a Succeed~n"
         "and a Fail; an @externPure's takes its arguments (D387).~n",
-        [Extern, Module, Function, Arity, whose(Module), Has]).
+        [Extern, Module, Function, Arity, Whose, Has]).
 
 %% Erlang/OTP's module, or the build's own, which is what an author can act
 %% on; a path would name one machine's installation.
-whose(Module) ->
-    case code:which(Module) of
-        Path when is_list(Path) ->
-            case lists:prefix(code:lib_dir(), Path) of
-                true -> io_lib:format("Erlang/OTP's ~s", [Module]);
-                false -> io_lib:format("src/Ext/~s.erl", [Module])
-            end;
-        _ ->
-            io_lib:format("Erlang/OTP's ~s", [Module])
+whose(Ext, Module) ->
+    case lists:member(atom_to_list(Module), Ext) of
+        true -> io_lib:format("src/Ext/~s.erl", [Module]);
+        false -> io_lib:format("Erlang/OTP's ~s", [Module])
     end.
 
 arities(As) ->

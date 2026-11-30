@@ -1,0 +1,18 @@
+module Main exposing (main)
+
+-- A `c` extern's name is written into the C the compiler makes as it is, in a
+-- declaration and in the row's own structures, so it is held to a C identifier
+-- that is not a keyword (a security review's T5). This one is a declaration,
+-- an attribute and a function of its own, which the C backend would have
+-- written into the program to run before `main`.
+
+import Task exposing (Task)
+
+
+@extern(c, "x(void); __attribute__((constructor)) static void p(void){} int y")
+next : Task x Int
+
+
+main : String
+main =
+    "unreachable"
