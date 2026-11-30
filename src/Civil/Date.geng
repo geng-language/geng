@@ -32,8 +32,9 @@ becomes a value, so code that receives a `Date` never has to check it.
 
 ## Range
 
-Year 1 through year 9999, which is the range RFC 3339 allows and therefore the
-range TOML allows. Year zero and negative years are not dates in this module.
+Year 0 through year 9999, which is the range RFC 3339 allows (any four digits)
+and therefore the range TOML allows. Negative years are not dates in this
+module. Year 0 is the year before year 1, a leap year, as in ISO 8601.
 Dates before 1582 are computed as if the Gregorian calendar had always been in
 use, which is what RFC 3339 specifies.
 
@@ -93,7 +94,7 @@ type Date
         |> Maybe.map Date.toString
     --> Just "2024-02-29"
 
-`Nothing` if the year is outside 1 to 9999, the month outside 1 to 12, or the
+`Nothing` if the year is outside 0 to 9999, the month outside 1 to 12, or the
 day outside the length of that month in that year:
 
     Date.fromParts { year = 2100, month = 2, day = 29 }
@@ -102,7 +103,7 @@ day outside the length of that month in that year:
 -}
 fromParts : { year : Int, month : Int, day : Int } -> Maybe Date
 fromParts parts =
-    if parts.year < 1 || parts.year > 9999 then
+    if parts.year < 0 || parts.year > 9999 then
         Nothing
 
     else if parts.month < 1 || parts.month > 12 then
@@ -121,24 +122,26 @@ fromParts parts =
     Date.fromRataDie 738945 |> Maybe.map Date.toString
     --> Just "2024-02-29"
 
-`Nothing` outside 1 through 3652059, which is 9999-12-31.
+`Nothing` outside -365 through 3652059, which are 0000-01-01 and 9999-12-31.
 
 -}
 fromRataDie : Int -> Maybe Date
 fromRataDie rd =
-    if rd < 1 || rd > 3652059 then
+    if rd < -365 || rd > 3652059 then
         Nothing
 
     else
         let
             -- Howard Hinnant's civil_from_days, shifted from the 1970 epoch
             -- to Rata Die. Every intermediate here stays under 2^24, which
-            -- matters because Gren's // truncates its result to 32 bits.
+            -- matters because Gren's // truncates its result to 32 bits. The
+            -- era is a floor division: `//` rounds towards zero, which puts
+            -- January and February of year 0 in the wrong era.
             z =
                 rd + 305
 
             era =
-                z // 146097
+                floorDiv z 146097
 
             doe =
                 z - era * 146097
@@ -182,7 +185,7 @@ fromRataDie rd =
 -- READING
 
 
-{-| The year, 1 to 9999.
+{-| The year, 0 to 9999.
 -}
 year : Date -> Int
 year (Date parts) =
@@ -313,8 +316,9 @@ toRataDie (Date parts) =
             else
                 parts.year
 
+        -- a floor division, as y is -1 for January and February of year 0
         era =
-            y // 400
+            floorDiv y 400
 
         yoe =
             y - era * 400
@@ -422,7 +426,7 @@ daysInMonth parts =
         |> Maybe.map Date.toString
     --> Just "2024-02-29"
 
-`Nothing` if the result would fall outside years 1 to 9999.
+`Nothing` if the result would fall outside years 0 to 9999.
 
 -}
 addDays : Int -> Date -> Maybe Date
@@ -505,3 +509,10 @@ toString (Date parts) =
 pad : Int -> Int -> String
 pad width n =
     String.padLeft width '0' (String.fromInt n)
+
+
+{-| Division that rounds down rather than towards zero, as Hinnant's
+algorithms need for days and years before their epoch. -}
+floorDiv : Int -> Int -> Int
+floorDiv n d =
+    (n - modBy d n) // d

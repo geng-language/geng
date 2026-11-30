@@ -62,7 +62,8 @@ Civil.Date.fromString "2100-02-29"   --> Nothing   -- 2100 is not a leap year
 Civil.Date.fromString "2024-02-29"   --> a date
 ```
 
-Years run from 1 to 9999, the range RFC 3339 allows.
+Years run from 0 to 9999, the range RFC 3339 allows. Year 0 is the leap year
+before year 1.
 
 ## Three ways to write a zero offset
 
@@ -132,7 +133,7 @@ What each suite checks:
 devbox run probe
 ```
 
-`tests/src/Probe.gren` walks every one of the 3,652,059 days from year 1 to
+`tests/src/Probe.geng` walks every one of the 3,652,425 days from year 0 to
 year 9999, using only the length of each month, and checks at each day that
 the day number, the day of the year, the weekday, the text form and the
 `Posix` all agree with the walk. It then sends every second of a day through

@@ -151,19 +151,19 @@ datesSuite =
                         )
                     )
             -- THE ENDS OF THE RANGE
-            , U.test "the range stops at year 1 and year 9999" <| \_ ->
+            , U.test "the range stops at year 0 and year 9999" <| \_ ->
                 Task.succeed
-                    (Expect.equal [ Nothing, Nothing, Just 1, Just 3652059 ]
-                        [ Date.fromRataDie 0 |> Maybe.map Date.toRataDie
+                    (Expect.equal [ Nothing, Nothing, Just -365, Just 3652059 ]
+                        [ Date.fromRataDie -366 |> Maybe.map Date.toRataDie
                         , Date.fromRataDie 3652060 |> Maybe.map Date.toRataDie
-                        , Date.fromString "0001-01-01" |> Maybe.map Date.toRataDie
+                        , Date.fromString "0000-01-01" |> Maybe.map Date.toRataDie
                         , Date.fromString "9999-12-31" |> Maybe.map Date.toRataDie
                         ]
                     )
             , U.test "and addDays refuses to leave it" <| \_ ->
                 Task.succeed
                     (Expect.equal [ Nothing, Nothing, Just "9999-12-31" ]
-                        [ Date.fromString "0001-01-01"
+                        [ Date.fromString "0000-01-01"
                             |> Maybe.andThen (Date.addDays -1)
                             |> Maybe.map Date.toString
                         , Date.fromString "9999-12-31"
@@ -246,6 +246,33 @@ datesSuite =
                         , Maybe.map2 Date.difference (date "2024-03-01") (date "2024-03-01")
                         ]
                     )
+            , U.test "year 0 is the leap year before year 1 (RFC 3339 allows 0000)" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        [ Just { rd = -365, wd = Time.Sat, yd = 1 }
+                        , Just { rd = -306, wd = Time.Tue, yd = 60 }
+                        , Just { rd = -305, wd = Time.Wed, yd = 61 }
+                        , Just { rd = 0, wd = Time.Sun, yd = 366 }
+                        , Just { rd = 1, wd = Time.Mon, yd = 1 }
+                        ]
+                        (Array.map
+                            (\iso ->
+                                date iso
+                                    |> Maybe.map (\d -> { rd = Date.toRataDie d, wd = Date.weekday d, yd = Date.ordinalDay d })
+                            )
+                            [ "0000-01-01", "0000-02-29", "0000-03-01", "0000-12-31", "0001-01-01" ]
+                        )
+                    )
+            , U.test "every day of year 0 goes to its day number and back" <| \_ ->
+                Task.succeed
+                    (Expect.equal []
+                        (Array.range -365 1
+                            |> Array.keepIf
+                                (\rd ->
+                                    (Date.fromRataDie rd |> Maybe.map Date.toRataDie) /= Just rd
+                                )
+                        )
+                    )
             -- THE PARTS, WITHOUT GOING THROUGH TEXT
             , U.test "fromParts checks the year, the month and the day against the calendar" <| \_ ->
                 Task.succeed
@@ -255,7 +282,7 @@ datesSuite =
                             [ { year = 2024, month = 2, day = 29 }
                             , { year = 1, month = 1, day = 1 }
                             , { year = 9999, month = 12, day = 31 }
-                            , { year = 0, month = 1, day = 1 }
+                            , { year = -1, month = 12, day = 31 }
                             , { year = 10000, month = 1, day = 1 }
                             , { year = 2024, month = 13, day = 1 }
                             , { year = 2024, month = 0, day = 1 }

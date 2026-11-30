@@ -222,14 +222,14 @@ clocksSuite =
                     )
             , U.test "the Posix range stops where the calendar does" <| \_ ->
                 Task.succeed
-                    (Expect.equal [ Nothing, Nothing ]
+                    (Expect.equal [ Nothing, Just "0000-01-01T00:00:00Z", Nothing ]
                         (Array.map
                             (\ms ->
                                 CoreTime.millisToPosix ms
                                     |> DateTime.fromPosix
                                     |> Maybe.map DateTime.toString
                             )
-                            [ -62135596800001, 253402300800000 ]
+                            [ -62167219200001, -62167219200000, 253402300800000 ]
                         )
                     )
             -- THE SEPARATOR AND THE SPELLINGS
@@ -387,7 +387,7 @@ clocksSuite =
             , U.test "toPosix can leave the calendar, and fromPosix then refuses to come back" <| \_ ->
                 Task.succeed
                     (Expect.equal
-                        { millis = [ Just -62135614800000, Just 253402300800000 ]
+                        { millis = [ Just -62167237200000, Just 253402300800000 ]
                         , back = [ Just Nothing, Just Nothing ]
                         }
                         { millis = Array.map posixOf edges
@@ -406,11 +406,11 @@ clocksSuite =
 
 
 {-| The first moment of the calendar seen from east of Greenwich, and the leap
-second at the end of it: both name a moment outside years 1 to 9999.
+second at the end of it: both name a moment outside years 0 to 9999.
 -}
 edges : Array String
 edges =
-    [ "0001-01-01T00:00:00+05:00", "9999-12-31T23:59:60Z" ]
+    [ "0000-01-01T00:00:00+05:00", "9999-12-31T23:59:60Z" ]
 
 
 posixOf : String -> Maybe Int64
