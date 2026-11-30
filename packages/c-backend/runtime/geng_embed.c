@@ -52,7 +52,12 @@
  * recursion that allocates on every frame takes minutes to fill 1 GiB, since
  * each minor collection scans the whole stack (§EM6). */
 static size_t stack_size(void) {
+#if defined(__GLIBC__)
+    /* not for a library a setuid or setcap host loads, as geng.c's settings */
+    const char *set = secure_getenv("GENG_EMBED_STACK");
+#else
     const char *set = getenv("GENG_EMBED_STACK");
+#endif
     size_t size = set ? (size_t) strtoull(set, NULL, 10) : 0;
     return size >= ((size_t) 1 << 20) ? size : (size_t) 1 << 30;
 }

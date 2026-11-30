@@ -282,13 +282,20 @@ typedef struct accepted {
 #define ACCEPTED_HEADER \
     (GENG_HEADER_WORDS(accepted) | GENG_HEADER_POINTER(accepted, next) | GENG_HEADER_POINTER(accepted, handle))
 
+/* `parked` lists the accepts waiting in `poll` on the descriptor, so that
+ * `listenerClose` can fail them, as a handle's close does its reads
+ * (m3-os.md §OS52, §OS56). */
+struct accepting;
+
 typedef struct {
     accepted *kept;
+    struct accepting *parked;
     int fd;
     int pad;
 } listener;
 
-#define LISTENER_HEADER (GENG_HEADER_WORDS(listener) | GENG_HEADER_POINTER(listener, kept))
+#define LISTENER_HEADER \
+    (GENG_HEADER_WORDS(listener) | GENG_HEADER_POINTER(listener, kept) | GENG_HEADER_POINTER(listener, parked))
 
 /* A socket listening at `entry`'s address and `port`, 0 for one the system
  * chooses. */
@@ -322,7 +329,7 @@ geng_cancel geng_os_net_listen(void *entry, int32_t port, geng_wait *wait) {
         return geng_os_fail(wait, error);
     }
     listener *l = geng_alloc(sizeof *l, LISTENER_HEADER);
-    *l = (listener) {.kept = NULL, .fd = fd, .pad = 0};
+    *l = (listener) {.kept = NULL, .parked = NULL, .fd = fd, .pad = 0};
     return geng_os_succeed(wait, geng_slot_P(l));
 }
 
@@ -338,15 +345,56 @@ geng_cancel geng_os_net_listenerPort(void *handle, geng_wait *wait) {
     return geng_os_succeed(wait, geng_slot_I4(port));
 }
 
-typedef struct {
+typedef struct accepting {
     listener *listener;
     geng_wait *wait;
     geng_io *io;
+    struct accepting *before;
+    struct accepting *after;
+    int listed;
+    int pad;
 } accepting;
 
 #define ACCEPTING_HEADER                                                                         \
     (GENG_HEADER_WORDS(accepting) | GENG_HEADER_POINTER(accepting, listener) |                    \
-     GENG_HEADER_POINTER(accepting, wait) | GENG_HEADER_POINTER(accepting, io))
+     GENG_HEADER_POINTER(accepting, wait) | GENG_HEADER_POINTER(accepting, io) |                  \
+     GENG_HEADER_POINTER(accepting, before) | GENG_HEADER_POINTER(accepting, after))
+
+/* On the listener's `parked` list while it waits in `poll`. */
+static void accept_park(accepting *a) {
+    if (a->listed) return;
+    listener *l = a->listener;
+    accepting *first = l->parked;
+    a->before = NULL;
+    a->after = first;
+    geng_write_barrier(a, &a->after, first);
+    if (first != NULL) {
+        first->before = a;
+        geng_write_barrier(first, &first->before, a);
+    }
+    l->parked = a;
+    geng_write_barrier(l, &l->parked, a);
+    a->listed = 1;
+}
+
+static void accept_unpark(accepting *a) {
+    if (!a->listed) return;
+    listener *l = a->listener;
+    if (a->before != NULL) {
+        a->before->after = a->after;
+        geng_write_barrier(a->before, &a->before->after, a->after);
+    } else {
+        l->parked = a->after;
+        geng_write_barrier(l, &l->parked, a->after);
+    }
+    if (a->after != NULL) {
+        a->after->before = a->before;
+        geng_write_barrier(a->after, &a->after->before, a->before);
+    }
+    a->before = NULL;
+    a->after = NULL;
+    a->listed = 0;
+}
 
 /* A connection an accept lost a race with, kept for the next accept. */
 static void accept_given_back(void *env, geng_slot value) {
@@ -394,6 +442,8 @@ static void accept_ready(void *env, short revents) {
     if (!try_accept(a)) {
         a->io = geng_io_wait(a->listener->fd, POLLIN, accept_ready, a);
         geng_write_barrier(a, &a->io, a->io);
+    } else {
+        accept_unpark(a);
     }
 }
 
@@ -401,6 +451,7 @@ static geng_task *accept_stop(void *env) {
     accepting *a = env;
     if (a->io != NULL) geng_io_cancel(a->io);
     a->io = NULL;
+    accept_unpark(a);
     return NULL;
 }
 
@@ -416,10 +467,11 @@ geng_cancel geng_os_net_accept(void *handle, geng_wait *wait) {
         return (geng_cancel) {0};
     }
     accepting *a = geng_alloc(sizeof *a, ACCEPTING_HEADER);
-    *a = (accepting) {.listener = l, .wait = wait, .io = NULL};
+    *a = (accepting) {.listener = l, .wait = wait, .io = NULL, .before = NULL, .after = NULL, .listed = 0, .pad = 0};
     if (try_accept(a)) return (geng_cancel) {0};
     a->io = geng_io_wait(l->fd, POLLIN, accept_ready, a);
     geng_write_barrier(a, &a->io, a->io);
+    accept_park(a);
     return (geng_cancel) {accept_stop, a};
 }
 
@@ -433,6 +485,19 @@ geng_cancel geng_os_net_listenerClose(void *handle, geng_wait *wait) {
             k->handle->fd = -1;
         }
     l->kept = NULL;
+    /* the accepts waiting on it fail first, with EBADF: their wait holds
+     * the descriptor's number, which the next socket, pipe or file may be
+     * given (a security review's N7, §OS52's kind) */
+    for (accepting *a = l->parked, *next; a != NULL; a = next) {
+        next = a->after;
+        a->before = NULL;
+        a->after = NULL;
+        a->listed = 0;
+        if (a->io != NULL) geng_io_cancel(a->io);
+        a->io = NULL;
+        geng_os_fail(a->wait, EBADF);
+    }
+    l->parked = NULL;
     close(l->fd);
     l->fd = -1;
     return geng_os_succeed(wait, geng_slot_U(0));

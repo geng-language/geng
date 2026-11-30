@@ -264,10 +264,15 @@ geng_cancel geng_os_file_remove(void *path, geng_wait *wait) {
 }
 
 /* What is at `path`, opened only to be described: a directory too, and a
- * link itself unless `follow`. */
+ * link itself unless `follow`. As every open here, at the identification
+ * level, so that a named pipe at the path cannot act as this program
+ * (SECURITY_SQOS_PRESENT, m3-os.md §OS40; a security review's N3, which
+ * found it on `open_file` alone). */
 static HANDLE open_to_describe(const wchar_t *path, int follow) {
     return CreateFileW(path, FILE_READ_ATTRIBUTES, share_all, NULL, OPEN_EXISTING,
-                       FILE_FLAG_BACKUP_SEMANTICS | (follow ? 0 : FILE_FLAG_OPEN_REPARSE_POINT), NULL);
+                       FILE_FLAG_BACKUP_SEMANTICS | (follow ? 0 : FILE_FLAG_OPEN_REPARSE_POINT) | SECURITY_SQOS_PRESENT |
+                           SECURITY_IDENTIFICATION,
+                       NULL);
 }
 
 /* `follow` is 1 to describe what a link leads to, 0 the link itself. */
@@ -298,7 +303,8 @@ geng_cancel geng_os_file_setTimes(void *path, int64_t modified, int64_t accessed
     FILETIME m, a;
     if (((which & 1) && !filetime_of(modified, &m)) || ((which & 2) && !filetime_of(accessed, &a)))
         return geng_os_fail(wait, ERROR_INVALID_PARAMETER);
-    HANDLE h = CreateFileW(p, FILE_WRITE_ATTRIBUTES, share_all, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    HANDLE h = CreateFileW(p, FILE_WRITE_ATTRIBUTES, share_all, NULL, OPEN_EXISTING,
+                           FILE_FLAG_BACKUP_SEMANTICS | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, NULL);
     if (h == INVALID_HANDLE_VALUE) return fail_at(wait, p, 0);
     BOOL ok = SetFileTime(h, NULL, (which & 2) ? &a : NULL, (which & 1) ? &m : NULL);
     DWORD e = GetLastError();

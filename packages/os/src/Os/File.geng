@@ -138,11 +138,41 @@ readFile permission path =
             )
 
 
-{-| `geng_os.h`'s `GENG_OS_STREAM`: what `readFile`'s row answers for a path
-it leaves to a handle. -}
+{-| `geng_os.h`'s `GENG_OS_STREAM`: what `readFile`'s, `writeFile`'s and
+`copy`'s rows answer for a path they leave to a handle. -}
 streamCode : Int
 streamCode =
-    -2
+    -6
+
+
+{-| `True` when the platform did it, `False` when it answered `streamCode`: a
+FIFO or a device at the path, which a write or copy does instead through a
+handle, whose wait for the other end lets the rest of the program run. The
+platform's own open and write would hold the whole program until a reader
+came (a security review's N5). -}
+doneUnlessStream : Task Int {} -> Task Int Bool
+doneUnlessStream task =
+    task
+        |> Task.map (\_ -> True)
+        |> Task.onError
+            (\code ->
+                if code == streamCode then
+                    Task.succeed False
+
+                else
+                    Task.fail code
+            )
+
+
+{-| Nothing more when the platform wrote the bytes; else they are written to
+the FIFO or device through a handle. -}
+orThroughHandle : Permission -> Bytes -> Path -> Bool -> Task Error {}
+orThroughHandle permission bytes path done =
+    if done then
+        Task.succeed {}
+
+    else
+        withHandle permission (ForWrite CreateIfMissing) path (\handle -> write bytes handle)
 
 
 readToEnd : Path -> Handle -> Array Bytes -> Int -> Task Error Bytes
@@ -164,17 +194,21 @@ readToEnd path handle pieces count =
 {-| Make a file hold these bytes and nothing else, making it if there is none.
 -}
 writeFile : Permission -> Bytes -> Path -> Task Error {}
-writeFile _ bytes path =
+writeFile permission bytes path =
     writeFileExtern (Path.toBytes path) bytes 0
+        |> doneUnlessStream
         |> Row.attempt "writeFile" (Just path)
+        |> Task.andThen (orThroughHandle permission bytes path)
 
 
 {-| Add these bytes to the end of a file, making it if there is none.
 -}
 appendFile : Permission -> Bytes -> Path -> Task Error {}
-appendFile _ bytes path =
+appendFile permission bytes path =
     writeFileExtern (Path.toBytes path) bytes 1
+        |> doneUnlessStream
         |> Row.attempt "appendFile" (Just path)
+        |> Task.andThen (orThroughHandle permission bytes path)
 
 
 {-| Make `to` hold what `from` holds, making it if there is none. A file that
@@ -182,9 +216,20 @@ is made has `from`'s permissions. The error is about whichever of the two the
 platform could not read or write.
 -}
 copy : Permission -> { from : Path, to : Path } -> Task Error {}
-copy _ { from, to } =
+copy permission { from, to } =
     copyExtern (Path.toBytes from) (Path.toBytes to)
+        |> doneUnlessStream
         |> Row.attemptBetween "copy" from to
+        |> Task.andThen
+            (\done ->
+                if done then
+                    Task.succeed {}
+
+                else
+                    -- a FIFO or a device at either end: read and written
+                    -- through handles, which wait without holding the program
+                    readFile permission from |> Task.andThen (\bytes -> writeFile permission bytes to)
+            )
 
 
 {-| Give a file or a directory another path, replacing a file already there.

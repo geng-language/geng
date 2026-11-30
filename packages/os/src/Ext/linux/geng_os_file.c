@@ -140,8 +140,16 @@ geng_cancel geng_os_file_readFile(void *path, geng_wait *wait) {
 geng_cancel geng_os_file_writeFile(void *path, void *bytes, int32_t how, geng_wait *wait) {
     GENG_OS_CPATH(p, path, wait);
     geng_bytes *b = bytes;
-    int fd = open_path(p, O_WRONLY | O_CREAT | (how == 1 ? O_APPEND : O_TRUNC), 0666);
-    if (fd < 0) return geng_os_fail(wait, errno);
+    /* O_NONBLOCK, so that a FIFO with no reader fails the open (ENXIO) rather
+     * than holding the program; a FIFO or a device is left to Os.File's
+     * handle, which waits as a task (GENG_OS_STREAM, a security review's N5).
+     * O_TRUNC empties only a regular file, which the flag does not change. */
+    int fd = open_path(p, O_WRONLY | O_CREAT | O_NONBLOCK | (how == 1 ? O_APPEND : O_TRUNC), 0666);
+    if (fd < 0) return geng_os_fail(wait, errno == ENXIO ? GENG_OS_STREAM : errno);
+    struct stat st;
+    if (fstat(fd, &st) < 0) return fail_closing(wait, errno, fd, -1);
+    if (!S_ISREG(st.st_mode)) return fail_closing(wait, GENG_OS_STREAM, fd, -1);
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
     if (write_all(fd, b->data, (size_t) b->length) < 0) return fail_closing(wait, errno, fd, -1);
     if (close(fd) < 0 && errno != EINTR) return geng_os_fail(wait, errno);
     return geng_os_succeed(wait, geng_slot_U(0));
@@ -156,16 +164,26 @@ geng_cancel geng_os_file_copy(void *from, void *to, geng_wait *wait) {
     GENG_OS_CPATH(source, from, wait);
     char *target = geng_os_cpath(to);
     if (target == NULL) return geng_os_fail(wait, GENG_OS_NUL_IN_PATH + GENG_OS_SECOND);
-    int in = open_path(source, O_RDONLY, 0);
+    /* O_NONBLOCK on both, so that neither open waits for a FIFO's other
+     * end: a FIFO or a device at either is left to Os.File, which copies
+     * through handles that wait as tasks (GENG_OS_STREAM, a security
+     * review's N5); the platform's own loop here would hold the program. */
+    int in = open_path(source, O_RDONLY | O_NONBLOCK, 0);
     if (in < 0) return geng_os_fail(wait, errno);
     struct stat st;
     if (fstat(in, &st) < 0) return fail_closing(wait, errno, in, -1);
     if (S_ISDIR(st.st_mode)) return fail_closing(wait, EISDIR, in, -1);
-    int out = open_path(target, O_WRONLY | O_CREAT, st.st_mode & 0777);
+    if (!S_ISREG(st.st_mode)) return fail_closing(wait, GENG_OS_STREAM, in, -1);
+    int out = open_path(target, O_WRONLY | O_CREAT | O_NONBLOCK, st.st_mode & 0777);
+    if (out < 0 && errno == ENXIO) return fail_closing(wait, GENG_OS_STREAM, in, -1);
     if (out < 0) return fail_closing(wait, errno + GENG_OS_SECOND, in, -1);
     struct stat ost;
     if (fstat(out, &ost) < 0) return fail_closing(wait, errno + GENG_OS_SECOND, in, out);
     if (ost.st_dev == st.st_dev && ost.st_ino == st.st_ino) return fail_closing(wait, GENG_OS_SAME_FILE + GENG_OS_SECOND, in, out);
+    if (S_ISDIR(ost.st_mode)) return fail_closing(wait, EISDIR + GENG_OS_SECOND, in, out);
+    if (!S_ISREG(ost.st_mode)) return fail_closing(wait, GENG_OS_STREAM, in, out);
+    fcntl(in, F_SETFL, fcntl(in, F_GETFL) & ~O_NONBLOCK);
+    fcntl(out, F_SETFL, fcntl(out, F_GETFL) & ~O_NONBLOCK);
     if (S_ISREG(ost.st_mode) && ftruncate(out, 0) < 0) return fail_closing(wait, errno + GENG_OS_SECOND, in, out);
     for (;;) {
         ssize_t n = read_some(in, chunk, CHUNK);
@@ -471,6 +489,9 @@ static void read_ready(void *env, short revents) {
  * writer has come, so their read waits to be told there is something first,
  * and the rest of the program runs meanwhile. */
 geng_cancel geng_os_file_read(void *handle, geng_wait *wait) {
+    /* a closed handle fails now: a standard or FIFO handle would wait on
+     * descriptor -1, which poll never reports (a security review's N6) */
+    if (((geng_os_handle *) handle)->fd < 0) return geng_os_fail(wait, EBADF);
     pending *p = geng_alloc(sizeof *p, PENDING_HEADER);
     *p = (pending) {.handle = handle, .wait = wait};
     geng_os_kept *k = p->handle->kept;

@@ -47,6 +47,39 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
+/* The runtime's own settings from the environment: GENG_GC_PAUSES,
+ * GENG_NURSERY and GENG_NURSERY_STATS. A program running with more
+ * privilege than whoever set its environment, setuid or setcap, reads none of
+ * them (glibc's secure_getenv), since the two report files would otherwise be
+ * written as that privilege to any path the caller names (a security review's
+ * N4). Windows has no such programs. */
+static const char *runtime_env(const char *name) {
+#if defined(__GLIBC__)
+    return secure_getenv(name);
+#else
+    return getenv(name);
+#endif
+}
+
+/* A report file, written fresh: a link at the path is not followed, so the
+ * file a report lands in is the one named. */
+static FILE *open_report(const char *path) {
+    if (path == NULL) return NULL;
+#ifdef _WIN32
+    return fopen(path, "w");
+#else
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0644);
+    if (fd < 0) return NULL;
+    FILE *out = fdopen(fd, "w");
+    if (out == NULL) close(fd);
+    return out;
+#endif
+}
 
 /* D1026's drops so far (geng-lang m4-free.md): the buffers given back and
  * their bytes, for GENG_NURSERY_STATS; and D1031's, the owned values' blocks
@@ -1333,7 +1366,7 @@ static void pause_event(GC_EventType event) {
 }
 
 static void write_pauses(void) {
-    FILE *out = fopen(getenv("GENG_GC_PAUSES"), "w");
+    FILE *out = open_report(runtime_env("GENG_GC_PAUSES"));
     if (out == NULL) return;
     fprintf(out, "# kind nested start_us ns mark_ns bytes\n");
     for (size_t i = 0; i < P.log.count; i++) {
@@ -1345,7 +1378,7 @@ static void write_pauses(void) {
 }
 
 static void pauses_start(void) {
-    if (getenv("GENG_GC_PAUSES") == NULL) return;
+    if (runtime_env("GENG_GC_PAUSES") == NULL) return;
     P.on = 1;
     GC_set_on_collection_event(pause_event);
     atexit(write_pauses);
@@ -1440,8 +1473,7 @@ static void program_statics(uintptr_t low, uintptr_t high) {
 }
 
 static void write_stats(void) {
-    const char *file = getenv("GENG_NURSERY_STATS");
-    FILE *out = file ? fopen(file, "w") : NULL;
+    FILE *out = open_report(runtime_env("GENG_NURSERY_STATS"));
     if (out == NULL) return;
     unsigned long long young = N.young_bytes + (geng_nursery_next != NULL ? (unsigned long long) (geng_nursery_next - (geng_nursery_limit - CHUNK)) : 0);
     fprintf(out, "minors %llu\nold_minors %llu\npromoted_bytes %llu\npinned %llu\nchunks %zu\ncollections %lu\nheap_bytes %lu\nlarge_bytes %llu\nany_bytes %llu\n", N.minors, N.old_minors, N.promoted,
@@ -1456,7 +1488,7 @@ static void write_stats(void) {
 }
 
 static void nursery_start(void) {
-    const char *budget = getenv("GENG_NURSERY");
+    const char *budget = runtime_env("GENG_NURSERY");
     size_t bytes = budget ? strtoull(budget, NULL, 10) : BUDGET;
     N.least = bytes / CHUNK > 0 ? bytes / CHUNK : 1;
     set_budget(N.least);
@@ -1474,7 +1506,7 @@ static void nursery_start(void) {
     statics_leave_out((uintptr_t) __start_geng_cafs, (uintptr_t) __stop_geng_cafs);
     pushed_before = GC_get_push_other_roots();
     GC_set_push_other_roots(push_nursery);
-    if (getenv("GENG_NURSERY_STATS")) atexit(write_stats);
+    if (runtime_env("GENG_NURSERY_STATS")) atexit(write_stats);
     pauses_start();
     geng_nursery_base = (uintptr_t) reserve;
     geng_nursery_span = RESERVE;

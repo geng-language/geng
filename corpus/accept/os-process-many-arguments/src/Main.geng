@@ -1,0 +1,30 @@
+module Main exposing (main)
+
+{-| A child given 6,000 arguments gets them all, as given (m3-os.md §OS56).
+
+`argv` is an array of pointers in the collected heap, and one of 4,093 or more
+is old from the start, while each argument copied into it is young. Without a
+write barrier after each store, a minor collection while the array is filled
+frees arguments the array still points at, and the child is handed other
+arguments' bytes. `geng-c-gc` collects the nursery every 250 allocations,
+which made `/bin/echo` print 54,496 characters of the 124,890 sent.
+-}
+
+import Bytes
+import Console
+import Os.Process as Process
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    let
+        args =
+            Array.range 0 5999 |> Array.map (\i -> "argument-number-" ++ String.fromInt i)
+
+        expected =
+            String.join " " args ++ "\n"
+    in
+    Process.initialize
+        |> Task.andThen (\permission -> Process.run permission "/bin/echo" args Process.defaultRunOptions |> Task.map (\ok -> Bytes.toString ok.stdout |> Maybe.withDefault "?") |> Task.onError (\_ -> Task.succeed "failed"))
+        |> Task.andThen (\got -> Console.write (if got == expected then "same\n" else "DIFFERENT (" ++ String.fromInt (String.count got) ++ " vs " ++ String.fromInt (String.count expected) ++ ")\n"))

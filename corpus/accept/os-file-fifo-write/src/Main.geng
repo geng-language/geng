@@ -1,0 +1,39 @@
+module Main exposing (main)
+
+{-| A write to a FIFO with no reader yet lets the rest of the program run
+(m3-os.md §OS56).
+
+`writeFile`'s `open(2)` of a FIFO waits for a reader, and it did so on the
+scheduler's thread, so the whole program stopped there; with no reader ever,
+for good. Now the platform's open does not wait, and a FIFO is written through
+a handle, whose wait is a task's: the tick prints while the write waits for
+the `cat` started 300 ms in.
+-}
+
+import Bytes
+import Console
+import Os.File as File
+import Os.Path as Path
+import Os.Process as Process
+import Process as Proc
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Task.map2 (\fs pr -> { fs = fs, pr = pr }) File.initialize Process.initialize
+        |> Task.andThen
+            (\p ->
+                Process.run p.pr "sh" [ "-c", "rm -f the-fifo; mkfifo the-fifo" ] Process.defaultRunOptions
+                    |> Task.map (\_ -> p)
+                    |> Task.onError (\_ -> Task.succeed p)
+            )
+        |> Task.andThen
+            (\p ->
+                Task.concurrent
+                    [ Proc.sleep 100 |> Task.andThen (\_ -> Console.write "tick\n") |> Task.map (\_ -> "")
+                    , File.writeFile p.fs (Bytes.fromString "hello") (Path.fromString "the-fifo") |> Task.map (\_ -> "written") |> Task.onError (\_ -> Task.succeed "write failed")
+                    , Process.run p.pr "sh" [ "-c", "sleep 0.3; cat the-fifo" ] Process.defaultRunOptions |> Task.map (\ok -> "read " ++ (Bytes.toString ok.stdout |> Maybe.withDefault "?")) |> Task.onError (\_ -> Task.succeed "run failed")
+                    ]
+            )
+        |> Task.andThen (\results -> Console.write (String.join ", " results ++ "\n"))

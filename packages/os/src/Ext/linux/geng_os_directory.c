@@ -5,7 +5,7 @@
 
 #include <dirent.h>
 #include <fcntl.h>
-#include <ftw.h>
+#include <string.h>
 #include <poll.h>
 #include <stdlib.h>
 #include <sys/inotify.h>
@@ -147,30 +147,59 @@ geng_cancel geng_os_directory_remove(void *path, geng_wait *wait) {
     return geng_os_succeed(wait, geng_slot_U(0));
 }
 
-/* The first failure `removeAll`'s walk met. One thread walks, so a static is
- * enough for nftw(3)'s callback, which has no argument of its own. */
-static int remove_failed;
+static int remove_at(int parent, const char *name);
 
-static int remove_one(const char *path, const struct stat *st, int flag, struct FTW *at) {
-    (void) st;
-    (void) at;
-    int r = flag == FTW_DP ? rmdir(path) : flag == FTW_DNR ? (errno = EACCES, -1) : unlink(path);
-    if (r < 0) {
-        remove_failed = errno;
-        return 1;
+/* Everything in the directory open as `dir`, which is closed here, each entry
+ * removed relative to it: 0, or the first failure's errno. */
+static int remove_inside(int dir) {
+    DIR *d = fdopendir(dir);
+    if (d == NULL) {
+        int code = errno;
+        close(dir);
+        return code;
     }
+    int failed = 0;
+    for (;;) {
+        errno = 0;
+        struct dirent *e = readdir(d);
+        if (e == NULL) {
+            failed = errno;
+            break;
+        }
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+        failed = remove_at(dirfd(d), e->d_name);
+        if (failed != 0) break;
+    }
+    closedir(d);
+    return failed;
+}
+
+/* `name` in the directory `parent` (or AT_FDCWD) removed, and when it is a
+ * directory, what is in it first. A directory is opened from its parent's
+ * descriptor with O_NOFOLLOW, and every removal is relative to the
+ * descriptor of the directory it is in, so nothing is ever reached by a path
+ * that a link put in place meanwhile could lead out of the tree: a directory
+ * swapped for a link between the look and the open is refused (ELOOP), where
+ * nftw(3) followed it and removed what the link led to (a security review's
+ * N1; Rust's CVE-2022-21658). A link is removed, and what it leads to is not. */
+static int remove_at(int parent, const char *name) {
+    if (unlinkat(parent, name, 0) == 0) return 0;
+    /* a directory: Linux says EISDIR, and EPERM is POSIX's word for it */
+    if (errno != EISDIR && errno != EPERM) return errno;
+    int dir = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (dir < 0) return errno;
+    int failed = remove_inside(dir);
+    if (failed != 0) return failed;
+    if (unlinkat(parent, name, AT_REMOVEDIR) < 0) return errno;
     return 0;
 }
 
 /* What is at `path` and, when it is a directory, everything under it, after
- * it. A link is removed and what it leads to is not (`FTW_PHYS`). The walk
- * stops at the first failure. */
+ * it. The walk stops at the first failure. */
 geng_cancel geng_os_directory_removeAll(void *path, geng_wait *wait) {
     GENG_OS_CPATH(p, path, wait);
-    remove_failed = 0;
-    int r = nftw(p, remove_one, 16, FTW_DEPTH | FTW_PHYS);
-    if (r < 0) return geng_os_fail(wait, errno);
-    if (r > 0) return geng_os_fail(wait, remove_failed);
+    int failed = remove_at(AT_FDCWD, p);
+    if (failed != 0) return geng_os_fail(wait, failed);
     return geng_os_succeed(wait, geng_slot_U(0));
 }
 

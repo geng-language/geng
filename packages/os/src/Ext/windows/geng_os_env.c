@@ -150,6 +150,9 @@ static int32_t geng_os_env_console(DWORD which) {
     if (!GetConsoleScreenBufferInfo(GetStdHandle(which), &info)) return -1;
     int32_t columns = info.srWindow.Right - info.srWindow.Left + 1;
     int32_t rows = info.srWindow.Bottom - info.srWindow.Top + 1;
+    /* held to 1 to 32,767 each, so the packing cannot pass INT32_MAX */
+    columns = columns < 1 ? 1 : columns > 32767 ? 32767 : columns;
+    rows = rows < 1 ? 1 : rows > 32767 ? 32767 : rows;
     return columns * 65536 + rows;
 }
 

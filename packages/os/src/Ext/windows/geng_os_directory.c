@@ -424,7 +424,9 @@ geng_cancel geng_os_directory_watch(void *path, void *source, void *build, void 
     if (a == INVALID_FILE_ATTRIBUTES) return fail_at(wait, p);
     if (!(a & FILE_ATTRIBUTE_DIRECTORY)) return geng_os_fail(wait, ERROR_DIRECTORY);
     HANDLE h = CreateFileW(p, FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
-                           OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, NULL);
+                           OPEN_EXISTING,
+                           FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
+                           NULL);
     if (h == INVALID_HANDLE_VALUE) return fail_at(wait, p);
     if (!geng_overlapped_bind(h)) {
         DWORD error = GetLastError();

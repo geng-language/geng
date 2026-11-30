@@ -36,6 +36,8 @@
  * writes what it holds and ends, which the read answers as the end. A
  * program the child left on it ends with it. */
 
+/* for rand_s, which names the pipes */
+#define _CRT_RAND_S
 #include <stdlib.h>
 #include <wchar.h>
 
@@ -341,9 +343,15 @@ static SECURITY_ATTRIBUTES inherited = {sizeof(SECURITY_ATTRIBUTES), NULL, TRUE}
  * value a thread may have been given since (m3-os.md §OS53). */
 static int make_pipe(int child_reads, HANDLE *ours, HANDLE *theirs) {
     static LONG counter;
-    wchar_t name[96];
-    swprintf(name, 96, L"\\\\.\\pipe\\geng-%lu-%lu-%ld", (unsigned long) GetCurrentProcessId(),
-             (unsigned long) GetTickCount(), (long) InterlockedIncrement(&counter));
+    /* 64 random bits in the name, so that another user, whose pipe names
+     * share the machine's namespace, can neither make it first nor connect
+     * to the child's end before this program does (a security review's N8);
+     * FILE_FLAG_FIRST_PIPE_INSTANCE refuses a name made first all the same */
+    unsigned int random[2] = {0, 0};
+    if (rand_s(&random[0]) != 0 || rand_s(&random[1]) != 0) return 0;
+    wchar_t name[128];
+    swprintf(name, 128, L"\\\\.\\pipe\\geng-%lu-%ld-%08x%08x", (unsigned long) GetCurrentProcessId(),
+             (long) InterlockedIncrement(&counter), random[0], random[1]);
     *ours = CreateNamedPipeW(name,
                              (child_reads ? PIPE_ACCESS_OUTBOUND : PIPE_ACCESS_INBOUND) | FILE_FLAG_OVERLAPPED |
                                  FILE_FLAG_FIRST_PIPE_INSTANCE,
@@ -632,6 +640,7 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
     geng_array *answer = geng_array_alloc(piped ? 4 : console != NULL ? 2 : 1, sizeof(void *), 0);
     void **items = geng_array_items(answer);
     items[0] = child;
+    geng_write_barrier(answer, &items[0], child);
     if (console != NULL) {
         geng_os_handle *h = geng_os_handle_new(written, 1);
         h->input = typed;

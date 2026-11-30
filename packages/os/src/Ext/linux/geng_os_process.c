@@ -248,8 +248,13 @@ static char **environment(int32_t mode, geng_array *names_array, geng_array *val
     int32_t kept = 0;
     if (mode == 1)
         for (char **e = environ; *e != NULL; e++) kept++;
-    /* An array of pointers, of which posix_spawn is handed the items (D565). */
-    char **env = geng_array_items(geng_array_alloc(kept + count + 1, sizeof *env, 0));
+    /* An array of pointers, of which posix_spawn is handed the items (D565).
+     * One of 4,093 or more is old from the start, and the entries made below
+     * are young, so each store is followed by the barrier, or a minor
+     * collection between two of them frees what it does not know the array
+     * holds (a security review's N2, review-2026-11-21 N1's kind). */
+    geng_array *env_array = geng_array_alloc(kept + count + 1, sizeof(char *), 0);
+    char **env = geng_array_items(env_array);
     int32_t at = 0;
     if (mode == 1)
         for (char **e = environ; *e != NULL; e++)
@@ -264,7 +269,9 @@ static char **environment(int32_t mode, geng_array *names_array, geng_array *val
         entry[name->length] = '=';
         if (value->length > 0) memcpy(entry + name->length + 1, value->data, (size_t) value->length);
         entry[name->length + 1 + value->length] = 0;
-        env[at++] = entry;
+        env[at] = entry;
+        geng_write_barrier(env_array, &env[at], entry);
+        at++;
     }
     env[at] = NULL;
     return env;
@@ -367,11 +374,15 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
     GENG_OS_CPATH(name, program, wait);
     int32_t argc = geng_array_length(args);
     geng_bytes **arg = geng_array_items(args);
-    char **argv = geng_array_items(geng_array_alloc(argc + 2, sizeof *argv, 0));
+    /* old when large, as `environment`'s array: each store barriered */
+    geng_array *argv_array = geng_array_alloc(argc + 2, sizeof(char *), 0);
+    char **argv = geng_array_items(argv_array);
     argv[0] = name;
+    geng_write_barrier(argv_array, &argv[0], name);
     for (int32_t k = 0; k < argc; k++) {
         if (holds_nul(arg[k])) return geng_os_fail(wait, EINVAL);
         argv[k + 1] = c_string(arg[k]);
+        geng_write_barrier(argv_array, &argv[k + 1], argv[k + 1]);
     }
     argv[argc + 1] = NULL;
     char **env = environment(mode, names, values);
@@ -515,6 +526,7 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
     geng_array *answer = geng_array_alloc(piped ? 4 : connection == TERMINAL ? 2 : 1, sizeof(void *), 0);
     void **items = geng_array_items(answer);
     items[0] = child;
+    geng_write_barrier(answer, &items[0], child);
     if (piped) {
         int *ends[3] = {in, out, err};
         for (int k = 0; k < 3; k++) {
@@ -522,6 +534,7 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
             if (end[0] >= 0) close(end[0]);
             if (end[1] >= 0) fcntl(end[1], F_SETFL, fcntl(end[1], F_GETFL) | O_NONBLOCK);
             items[k + 1] = geng_os_handle_new(end[1], 1);
+            geng_write_barrier(answer, &items[k + 1], items[k + 1]);
         }
     }
     if (connection == TERMINAL) {
@@ -529,6 +542,7 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
         geng_os_handle *h = geng_os_handle_new(*master, 1);
         h->terminal = 1;
         items[1] = h;
+        geng_write_barrier(answer, &items[1], h);
     }
     return geng_os_succeed(wait, geng_slot_P(answer));
 

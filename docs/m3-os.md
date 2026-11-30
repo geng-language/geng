@@ -2561,3 +2561,71 @@ one thing a program keeping secrets needs before that.
 
 Checked by hand: under umask 002 a directory it makes is 700, and a
 second call on it fails, as `create` does.
+
+## OS56 · A security review of the native runtime (2026-11-30)
+
+Gilbert asked for a review of Geng and puritty for security problems,
+and for the ones that need no decision of his to be fixed. The native
+runtime's findings, each checked against the code first, and each fixed
+here but where said:
+
+- **N1, `removeAll` followed a directory swapped for a link** and removed
+  what the link led to (the class of Rust's CVE-2022-21658). nftw(3)
+  reopens each directory by path. The Linux walk is now relative to
+  descriptors: a directory is opened from its parent's with `O_NOFOLLOW |
+  O_DIRECTORY`, and each entry is `unlinkat` relative to the directory it
+  is in, so a swapped link is refused (`ELOOP`), never followed. Measured
+  with a probe racing a thread that swaps `tree/d` for a link to a victim
+  directory: nftw lost the victim's eight files at round 1,124; the new
+  walk lost none in 6,000 rounds. **Windows is not done**: its walk opens
+  children by path after a reparse-point check, and doing it by handle
+  needs `NtCreateFile`'s relative opens; left for Gilbert to decide on.
+- **N2, a spawn's `argv` and environment were filled without the write
+  barrier** (review-2026-11-21 N1's kind, missed in `geng_os_process.c`).
+  An array of 4,093 or more pointers is old from the start; each argument
+  copied into it is young. Under `geng-c-gc`, `/bin/echo` given 6,000
+  arguments printed 54,496 characters of the 124,890 sent. Every store
+  is barriered now, on both platforms; `accept/os-process-many-arguments`
+  is the case.
+- **N3, Windows opens a named pipe could impersonate**: `metadata`,
+  `exists`, `realPath`, `setTimes` and `watch` opened without
+  `SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION`, which §OS40 gave
+  `open_file` alone. All now have it. By reading.
+- **N4, every native program wrote at exit to a file the environment
+  named** (`GENG_GC_PAUSES`, `GENG_NURSERY_STATS`), as whatever privilege
+  it ran with. The runtime reads its settings with `secure_getenv` on
+  glibc, so a setuid or setcap program reads none, and opens a report
+  with `O_NOFOLLOW`. Checked by hand: the named file is written, and a
+  link named instead is refused, its target untouched.
+- **N5, `writeFile` and `copy` on a FIFO stopped the whole program** in
+  `open(2)` (§OS44's kind, which fixed `readFile` alone). Both open
+  without blocking and answer `GENG_OS_STREAM` for a FIFO or a device,
+  and `Os.File` writes those through a handle, whose wait is a task's.
+  `accept/os-file-fifo-write`: the old code printed nothing for five
+  seconds; now the tick prints while the write waits for its reader.
+  `GENG_OS_STREAM` is -6: it was -2, which on Windows is also
+  `GENG_OS_NOT_WTF8`, so a path that is not WTF-8 was taken for a stream
+  (`accept/os-names-windows` found it when `writeFile` began to look).
+- **N6, a read on a closed standard or FIFO handle waited forever** on
+  descriptor -1, which `poll` never reports; it fails `EBADF` now.
+- **N7, closing a listener left a parked `accept` watching its number**,
+  which the next socket or pipe may take (§OS52's kind for listeners). The
+  listener keeps its parked accepts, and `listenerClose` fails them
+  `EBADF`. By reading: a probe could not open the window, as the event
+  loop's next `poll` reports the dead descriptor first.
+- **N8, Windows child pipes had predictable names**, so another user could
+  make one first or connect to a child's end before this program; each
+  name has 64 bits from `rand_s` now.
+- **N9, a terminal's size packed into an `int32` overflowed** for 32,768
+  columns or more; each is held to 32,767.
+
+`os-process-run` fails on `geng-c`, `geng-c-gc` and `geng-c-gcc` with and
+without these changes: its row "an output limit, SIGTERM ignored" gets
+`stdout more`, where the expected output has none. That is the documented
+behavior ("the run fails with what it wrote up to the limit"), so the
+expected line is likely what is stale, but which of the run's two racing
+endings wins depends on the `sh` and the timing, and it is left for a
+look of its own. On Windows, `os-write-some-windows` and
+`os-stalled-beside-child-windows` timed out with and without these changes
+until the harness's Wine prefix was cleared of orphans; after, every
+Windows case passes.

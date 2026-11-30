@@ -104,7 +104,10 @@ static int32_t geng_os_env_terminal(int fd) {
     if (!isatty(fd)) return -1;
     struct winsize size = {0};
     if (ioctl(fd, TIOCGWINSZ, &size) != 0) size.ws_col = size.ws_row = 0;
-    return (int32_t) size.ws_col * 65536 + size.ws_row;
+    /* held to 32,767 each, so the packing cannot pass INT32_MAX: a terminal
+     * claiming 32,768 columns read as not one (a security review's N9) */
+    int32_t columns = size.ws_col > 32767 ? 32767 : size.ws_col, rows = size.ws_row > 32767 ? 32767 : size.ws_row;
+    return columns * 65536 + rows;
 }
 
 geng_cancel geng_os_env_standardOutputTerminal(geng_wait *wait) {

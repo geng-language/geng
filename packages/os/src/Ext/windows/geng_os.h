@@ -31,8 +31,10 @@
 /* `readFile`'s answer for a path that is not a file on a disk, a FIFO, a
  * device or a socket, read nothing of: `Os.File.readFile` reads it through a
  * handle instead, which waits without holding the scheduler and stops at
- * 2^31 - 1 bytes (m3-os.md §OS44). */
-#define GENG_OS_STREAM (-2)
+ * 2^31 - 1 bytes (m3-os.md §OS44); `writeFile`'s and `copy`'s, which write
+ * through a handle the same way (§OS56). -6, a number of its own: it was -2,
+ * Windows' GENG_OS_NOT_WTF8, so a path that is not WTF-8 was taken for one. */
+#define GENG_OS_STREAM (-6)
 
 /* A path whose bytes are not WTF-8, which names nothing on Windows: the kind
  * is `InvalidPath`. */
