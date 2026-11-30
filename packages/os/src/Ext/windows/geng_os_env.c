@@ -145,13 +145,21 @@ geng_cancel geng_os_env_homeDirectory(geng_wait *wait) {
 
 /* The console standard output is: its window's columns times 65536 and its
  * rows, or -1 when standard output is not a console. */
-geng_cancel geng_os_env_standardOutputTerminal(geng_wait *wait) {
+static int32_t geng_os_env_console(DWORD which) {
     CONSOLE_SCREEN_BUFFER_INFO info;
-    if (!GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info))
-        return geng_os_succeed(wait, geng_slot_I4(-1));
+    if (!GetConsoleScreenBufferInfo(GetStdHandle(which), &info)) return -1;
     int32_t columns = info.srWindow.Right - info.srWindow.Left + 1;
     int32_t rows = info.srWindow.Bottom - info.srWindow.Top + 1;
-    return geng_os_succeed(wait, geng_slot_I4(columns * 65536 + rows));
+    return columns * 65536 + rows;
+}
+
+geng_cancel geng_os_env_standardOutputTerminal(geng_wait *wait) {
+    return geng_os_succeed(wait, geng_slot_I4(geng_os_env_console(STD_OUTPUT_HANDLE)));
+}
+
+/* The same for standard error. */
+geng_cancel geng_os_env_standardErrorTerminal(geng_wait *wait) {
+    return geng_os_succeed(wait, geng_slot_I4(geng_os_env_console(STD_ERROR_HANDLE)));
 }
 
 /* GetModuleFileNameW of the program itself, with a buffer that grows

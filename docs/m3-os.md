@@ -2515,3 +2515,31 @@ from servers that had gone, which `wineserver -k` does not reach); with
 those ended, every case passes. puritty built with all of it passes
 `sshwindow` 35 of 35 (a connection's writes), `tabpaste`, `paste` and
 `keys` (a pty's), and `closedterm`.
+
+## OS54 · Dnene80: whether standard error is a terminal (2026-11-30)
+
+puritty's code review (its `docs/code-review/15-dep-libs.md` LB14) found
+that `gren-argparse`'s `os` runner decided color and width for the errors
+it writes to standard error from standard output, the only stream
+§OS29's D1048 could ask about. `program --bad 2> errors.log` from a
+terminal wrote color codes into the file, and `program --bad | cat`
+printed the error uncolored and wrapped at 80 columns.
+
+**Dnene80: `Os.Env.standardErrorTerminal : Task x (Maybe { columns : Int,
+rows : Int })`**, D1048's answer for standard error: `isatty(2)` and its
+`TIOCGWINSZ` on Linux, `GetConsoleScreenBufferInfo` of
+`STD_ERROR_HANDLE` on Windows. The runner renders help for standard
+output's terminal and errors for standard error's.
+
+`accept/os-env` and `accept/os-env-windows` print it after standard
+output's answer: `False`, as the harness reads standard error through a
+pipe too. They pass on `geng-c`, `geng-c-gc`, `geng-c-gcc` and
+`geng-c-windows`. The terminal answer was checked by hand under `script`
+with `gren-argparse`'s `examples/os-no-subcommand`, given an unknown flag:
+with standard error sent to a file the file holds no escape codes, and
+with standard output piped the error on the terminal is colored.
+
+node's `Terminal` (stock and this fork's `Terminal.describe`) says only
+whether standard output is a terminal, so `gren-argparse`'s node runner,
+and the Gren version on its `main`, still render errors for standard
+output. Their documentation says so.

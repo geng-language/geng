@@ -135,5 +135,21 @@ main =
                         ++ "\n"
                     )
             )
+        |> Task.andThen (\_ -> Os.Env.standardErrorTerminal)
+        |> Task.andThen
+            (\terminal ->
+                -- and standard error through another (§OS54)
+                Console.write
+                    ("standard error is a terminal: "
+                        ++ (when terminal is
+                                Just _ ->
+                                    "True"
+
+                                Nothing ->
+                                    "False"
+                           )
+                        ++ "\n"
+                    )
+            )
         |> Task.andThen (\_ -> Os.Env.setExitCode 3)
         |> Task.andThen (\_ -> Console.write "status set\n")

@@ -100,11 +100,20 @@ geng_cancel geng_os_env_homeDirectory(geng_wait *wait) {
 /* The terminal standard output is: its columns times 65536 and its rows, or
  * -1 when standard output is not a terminal. A terminal that says 0 columns
  * or rows, as a pty nobody has sized does, answers 0 for each. */
-geng_cancel geng_os_env_standardOutputTerminal(geng_wait *wait) {
-    if (!isatty(1)) return geng_os_succeed(wait, geng_slot_I4(-1));
+static int32_t geng_os_env_terminal(int fd) {
+    if (!isatty(fd)) return -1;
     struct winsize size = {0};
-    if (ioctl(1, TIOCGWINSZ, &size) != 0) size.ws_col = size.ws_row = 0;
-    return geng_os_succeed(wait, geng_slot_I4((int32_t) size.ws_col * 65536 + size.ws_row));
+    if (ioctl(fd, TIOCGWINSZ, &size) != 0) size.ws_col = size.ws_row = 0;
+    return (int32_t) size.ws_col * 65536 + size.ws_row;
+}
+
+geng_cancel geng_os_env_standardOutputTerminal(geng_wait *wait) {
+    return geng_os_succeed(wait, geng_slot_I4(geng_os_env_terminal(1)));
+}
+
+/* The same for standard error. */
+geng_cancel geng_os_env_standardErrorTerminal(geng_wait *wait) {
+    return geng_os_succeed(wait, geng_slot_I4(geng_os_env_terminal(2)));
 }
 
 /* readlink(2) of /proc/self/exe, with a buffer that grows until the path

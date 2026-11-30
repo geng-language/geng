@@ -807,7 +807,7 @@ by `suites.py`. This takes the gate from 10 suites to 19.
 | `node/integration-tests/http-client` | `node-test` | 17 (19 from D524, `m1b-extern.md` §H16.7) |
 | `node/integration-tests/websocket` | `node-test` | 13 |
 | `core/integration_tests` | `test-runner-node` | 1,022 |
-| `gren-argparse/tests` | `test-runner-node` | 136 |
+| `gren-argparse/tests` | `test-runner-node` | 136 (146 from 2026-11-30, puritty's code review LB12, LB13 and LB15) |
 
 ### TS10.1 · `blaix/gren-effectful-tests`
 

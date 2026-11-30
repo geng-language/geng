@@ -346,7 +346,7 @@ SUITES = [
     Suite(
         "argparse",
         "vendor/gilramir/gren-argparse/tests",
-        [Run("Main", {"passed": 136, "failed": 0})],
+        [Run("Main", {"passed": 146, "failed": 0})],
         prebuild=[
             ("vendor/gilramir/gren-argparse/examples/with-permissions", "Main", "app"),
             ("vendor/gilramir/gren-argparse/examples/root-with-permissions", "Main", "app"),
@@ -418,11 +418,13 @@ SUITES = [
         native=True,
     ),
     # gren-i18next, ported for puritty's settings window (Dnene43): 34, as
-    # stock Gren 0.6.6 passes the same suite.
+    # stock Gren 0.6.6 passes the same suite. 39 from 2026-11-30: five tests
+    # of placeholders replaced in one pass (puritty's code review LB16),
+    # which the Gren version on main passes too.
     Suite(
         "i18next",
         "vendor/gilramir/gren-i18next/tests",
-        [Run("Main", {"passed": 34, "failed": 0})],
+        [Run("Main", {"passed": 39, "failed": 0})],
         beam=True,
         native=True,
     ),
