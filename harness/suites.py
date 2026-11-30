@@ -393,8 +393,10 @@ SUITES = [
     Suite(
         "civil-time",
         "vendor/gilramir/gren-civil-time/tests",
+        # 103 since 2026-11-30: year 0 is a date (puritty's LB11), and the
+        # probe walks from 0000-01-01.
         [
-            Run("Main", {"passed": 101, "failed": 0}),
+            Run("Main", {"passed": 103, "failed": 0}),
             Run("Probe", {"passed": 3, "failed": 0}),
         ],
         kind="unit-node",
@@ -406,7 +408,8 @@ SUITES = [
         # 271 since 2026-11-28: removeTable keeps the next header's comments
         # and takes a table written with dotted keys (puritty's LB1, LB2);
         # 274 the same day: a rejection's keys and line (LB3).
-        [Run("Main", {"passed": 274, "failed": 0})],
+        # 291 since 2026-11-30: puritty's LB4, LB5, LB7, LB8, LB9 and LB11.
+        [Run("Main", {"passed": 291, "failed": 0})],
         kind="unit-node",
     ),
     Suite(
