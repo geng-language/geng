@@ -23,6 +23,12 @@ geng_cancel geng_os_directory_create(void *path, geng_wait *wait) {
     return geng_os_succeed(wait, geng_slot_U(0));
 }
 
+/* A new directory inherits its parent's permissions, which under the user's
+ * profile are the user's alone: `create`, as Os.Directory.createPrivate says. */
+geng_cancel geng_os_directory_createPrivate(void *path, geng_wait *wait) {
+    return geng_os_directory_create(path, wait);
+}
+
 static int is_directory(const wchar_t *path) {
     DWORD a = GetFileAttributesW(path);
     return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);

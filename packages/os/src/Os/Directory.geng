@@ -3,6 +3,7 @@ module Os.Directory exposing
     , Watcher
     , create
     , createAll
+    , createPrivate
     , list
     , makeTemporary
     , makeTemporaryAsBytes
@@ -19,7 +20,7 @@ module Os.Directory exposing
 Each call is made in place, as [`Os.File`](Os.File)'s are, and takes the same
 [`Permission`](Os.File#Permission).
 
-@docs create, createAll, list, remove, removeAll, temporary, makeTemporary, makeTemporaryAsBytes
+@docs create, createAll, createPrivate, list, remove, removeAll, temporary, makeTemporary, makeTemporaryAsBytes
 
 
 ## Watching
@@ -47,6 +48,20 @@ create : Permission -> Path -> Task Error {}
 create _ path =
     createExtern (Path.toBytes path)
         |> Row.attempt "create" (Just path)
+
+
+{-| Make a directory only its owner can list, enter or change, for what is
+the user's own: `~/.ssh`, a program's directory of secrets. On Linux it is
+made with mode 0700 whatever the umask; `create` makes one the umask leaves
+open to others, usually 0755. On Windows a new directory takes its
+permissions from the one it is in, which for anything under the user's
+profile is the user alone, so this is `create` there. The one it is in must
+be there, and nothing may be at the path yet.
+-}
+createPrivate : Permission -> Path -> Task Error {}
+createPrivate _ path =
+    createPrivateExtern (Path.toBytes path)
+        |> Row.attempt "createPrivate" (Just path)
 
 
 {-| Make a directory and every directory on the way to it that is not there.
@@ -243,6 +258,10 @@ changeOf directory message =
 
 @extern(c, "geng_os_directory_create")
 createExtern : Bytes -> Task Int {}
+
+
+@extern(c, "geng_os_directory_createPrivate")
+createPrivateExtern : Bytes -> Task Int {}
 
 
 @extern(c, "geng_os_directory_createAll")

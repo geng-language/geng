@@ -2543,3 +2543,21 @@ node's `Terminal` (stock and this fork's `Terminal.describe`) says only
 whether standard output is a terminal, so `gren-argparse`'s node runner,
 and the Gren version on its `main`, still render errors for standard
 output. Their documentation says so.
+
+## OS55 · Dnene81: a directory only its owner can enter (2026-11-30)
+
+puritty's SSH client made a missing `~/.ssh` with `createAll`, which is
+`mkdir(…, 0777)` under the umask, 0755 usually, so other users could
+list it and read `known_hosts` (a security review, puritty
+`ssh-client.md` SC47). `os` had no way to ask for less: permissions are
+OS16's open feature.
+
+**Dnene81: `Os.Directory.createPrivate : Permission -> Path -> Task
+Error {}`**, `create` with `mkdir(…, 0700)` on Linux, which the umask
+can only narrow. On Windows a new directory inherits its parent's ACL,
+which under the user's profile is the user's alone, so it is `create`
+there. It is not OS16's permissions API, which is still open; it is the
+one thing a program keeping secrets needs before that.
+
+Checked by hand: under umask 002 a directory it makes is 700, and a
+second call on it fails, as `create` does.

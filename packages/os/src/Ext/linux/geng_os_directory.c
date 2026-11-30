@@ -23,6 +23,14 @@ geng_cancel geng_os_directory_create(void *path, geng_wait *wait) {
     return geng_os_succeed(wait, geng_slot_U(0));
 }
 
+/* `create` with mode 0700: mkdir's mode is masked by the umask, which can
+ * only take permissions away, so 0700 is what the directory gets or less. */
+geng_cancel geng_os_directory_createPrivate(void *path, geng_wait *wait) {
+    GENG_OS_CPATH(p, path, wait);
+    if (mkdir(p, 0700) < 0) return geng_os_fail(wait, errno);
+    return geng_os_succeed(wait, geng_slot_U(0));
+}
+
 /* Every directory on the way that is not there, and the last. One that is
  * there already is left as it is; a file where a directory should be fails,
  * with `AlreadyExists` when it is the last and `NotADirectory` when it is on
