@@ -123,5 +123,12 @@ The areas:
   every server reads.
 
 Stock Gren has L1 and L4 (`gren-lang/node` 6.2.1), L3 (`gren-lang/browser`
-6.0.4) and L9's throwing verify (`gren-lang/core` 7.5.0); none is on the
-tracker. Reports for them are in `docs/upstream/`, not filed.
+6.0.4) and L9's throwing verify (`gren-lang/core` 7.6.1), each still on its
+repository's `main`; none is on the tracker. Reports for them are in
+`docs/upstream/`, not filed, each with a reproduction in
+`gren-bug-reports` that was run, and the stock fix patched in and run again.
+Writing the browser one found a fourth hole, in stock debug builds only:
+`property` is handed a value a debug build has wrapped, so its
+`javascript:` test never sees the string, and a plain `javascript:` link ran
+in all three engines. The fork's `property` decodes the value before testing
+it, so it should not have the hole; that is by reading, not run.
