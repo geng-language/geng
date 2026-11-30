@@ -1,0 +1,13 @@
+# RHEL 8 (AlmaLinux 8, binary-compatible: glibc 2.28, gcc 8.5) with what
+# building Geng from source needs (../prereqs.sh).
+#
+#   podman build -t geng-src-rhel8 -f release/containers/rhel8/Containerfile release/containers
+FROM docker.io/library/almalinux:8
+RUN dnf -y install gcc gcc-c++ make clang curl xz tar perl findutils which diffutils \
+      gmp-devel libffi-devel ncurses-devel zlib-devel \
+ && dnf clean all
+COPY prereqs.sh /tmp/prereqs.sh
+RUN sh /tmp/prereqs.sh && rm /tmp/prereqs.sh
+RUN useradd -m builder
+USER builder
+WORKDIR /home/builder

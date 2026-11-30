@@ -2,15 +2,17 @@
 
 Status: **plan, written 2026-11-06 on gmktec7; Gilbert answered §RL9 the
 same day on nene (§RL10, Dnene8–Dnene11), all but the final package list;
-the first release is Linux alone (§RL11, Dgmk42).**
-Nothing is built. Gilbert asked for this so
-that applications, starting with `~/prj/hangil-collab`, can build in CI against
-a released Geng instead of a checkout of this tree.
+the first release is Linux alone (§RL11, Dgmk42); a source tarball builds
+offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30).**
+Gilbert asked for this so that applications, starting with
+`~/prj/hangil-collab`, can build in CI against a released Geng instead of a
+checkout of this tree.
 
 Governing decisions: **D59** (no privileged packages), **D76** (the package
 identifier, `packaging.md` K7), **D78** (where packages come from, K9),
 **D174** (the toolchain is `geng`, K10), **D307** (where `core` is),
-**Dgmk1** (decision numbers per machine, below), **Dnene8–Dnene11** (§RL10).
+**Dgmk1** (decision numbers per machine, below), **Dnene8–Dnene11** (§RL10),
+**Dnene79** (the source tarball, §RL12).
 
 ---
 
@@ -315,3 +317,105 @@ The order before it, as Gilbert set it the same day: puritty's latest work,
 pushed from nene, is pulled here and built, its build problems fixed and
 more of its code refined with what the checker now reads; then the standard
 library's contents (§RL3.1) are decided; then §RL8 step 2.
+
+## RL12 · Dnene79 · A source tarball that builds offline on Ubuntu and RHEL
+
+Gilbert, 2026-11-30, on nene: the release includes a source tarball a user
+can build, and it must build on Ubuntu and on RHEL 8 and 9. The plan is
+flexible; this section is the first experiment, and it works.
+
+**What is in it** (`release/src-tarball.py`, 11.7 MB, 2,660 entries): this
+tree's layout, so every `[sources]` path in a manifest resolves unchanged.
+Each checkout contributes what git tracks at its HEAD: `packages/` and
+`LICENSE` from this tree, the compiler, `core`, `node`, `compiler-common`,
+`compiler-node`, `test` and `test-runner-node` forks, and eight of Gilbert's
+libraries. Beside them:
+
+- **The seed,** `vendor/gren-lang/compiler/app`. The front end is Geng
+  compiled to JavaScript, and only a front end can build it (D134, the
+  comment at the top of `build_front_end.sh`). The tarball's build makes a
+  new front end with the seed, then makes it again with the new one, and
+  `build_front_end.sh` refuses the result unless the two agree byte for byte.
+  `build.sh` then says whether the result is the seed. So the script refuses
+  a seed the checkout's sources do not build back into itself; the first
+  attempt found the local seed two days stale.
+- **`hackage/`,** the 44 Haskell packages the backend's plan takes from
+  Hackage (GHC supplies 16 more), as their source tarballs, with a
+  `constraints` file pinning each version. `build.sh` points cabal at the
+  directory as a `file+noindex` repository, through a cabal config naming
+  nothing else. cabal's default config names Hackage, and cabal then fetched
+  Hackage's index even with the project naming another repository.
+- **Hackage's revisions.** 10 of the 44 have a revised `.cabal` on Hackage,
+  usually with widened bounds, and the plan was solved against those. The
+  original in the tarball does not resolve: `vector-stream` 0.1.0.1 asks for
+  a `base` older than GHC 9.10's. The script copies each package's latest
+  revision out of cabal's `01-index.tar` and puts it beside the tarball as
+  `NAME-VERSION.cabal`, which cabal 3.12 reads in a `noindex` repository.
+- **`SOURCES`,** each checkout's commit. **`VERSION`,** `0.1.0-dev` for now.
+- **`release/tree/`:** `build.sh`, `README.md` and `examples/hello`.
+
+The tarball's bytes depend only on its contents: names sorted, owners and
+times fixed. Two runs gave the same sha256.
+
+**Building** (`build.sh`) needs GHC 9.10, cabal 3.12, Node 22 or later, a C
+compiler, and GMP, libffi and ncurses headers. `./build.sh` builds the
+backend and then the front end. `./build.sh install PREFIX` copies:
+- the two halves to `PREFIX/lib/geng/bin`;
+- the library packages beside them, in the same layout;
+- a `sources.toml` with one `[sources]` line per library package (`core`
+  excepted, since a manifest may not name it);
+- `PREFIX/bin/geng`, a shell script setting `GENG_BIN` and `GENG_CORE`.
+
+`./build.sh check PREFIX` builds `examples/hello` for Node and natively, with
+clang and with gcc, and runs each.
+
+**Measured** (`release/try.sh`): the 2026-11-30 tarball was built in a fresh
+image of each distribution with `--network=none`. Each image holds only the
+distribution's packages, plus GHC and cabal from ghcup and Node from
+nodejs.org (`release/containers/`). AlmaLinux stands in for RHEL, as puritty's
+builds use it.
+
+| Distribution | glibc | build | install and check | front end | hello on Node | native, clang | native, gcc |
+|---|---|---|---|---|---|---|---|
+| Ubuntu 24.04.5 | 2.39 | 266 s | 17 s | the seed, byte for byte | ok | ok (18.1.3) | ok (13) |
+| AlmaLinux 8.10 | 2.28 | 262 s | 16 s | the seed, byte for byte | ok | ok (22.1.8) | ok (8) |
+| AlmaLinux 9.8 | 2.34 | 267 s | 15 s | the seed, byte for byte | ok | ok (22.1.8) | ok (11) |
+
+Two notes on these results:
+- Each front end was built with Node 22.23.5 against a seed made with the
+  devbox's 22.23.2, and every one came out byte for byte the same.
+- One image failed to build: Alma 9's `curl-minimal` conflicts with
+  installing `curl`, and it provides the command anyway.
+
+**What the experiment turned up for the release:**
+
+1. **An application lists a `[sources]` path for every package it reaches,
+   not only its own dependencies.** A Node program needs `stream` and `url`
+   too, as `node` reaches them. `sources.toml` stands in for that here. The
+   standard library coming with the toolchain (Dnene8, §RL8 step 4) removes
+   it for the standard packages.
+2. **The installed command is a wrapper.** The front end finds `core` beside
+   its `bin/` (D297), but not the backend. §RL8 step 2 makes it find both, and
+   the standard library, relative to itself.
+3. **`GENG_CC` defaults to `clang`.** A machine with only gcc, the common
+   case on RHEL, has to set `GENG_CC=gcc`. Every gcc here, 8 included,
+   builds the hello program. The front end could try `cc` when `clang` is not
+   there.
+4. **`--output=hello.js` makes a module that does nothing when run,** and
+   `--output=hello` makes a script with a `#!/usr/bin/env node` line but
+   without its execute bit.
+5. **The hint links still point at `gren-lang/compiler` 0.6.6,** and the
+   front end's version is still Gren's (Dnene9).
+6. **`~/.cache/geng` keeps one directory per compiler build.** This machine
+   has hundreds. A user who upgrades accumulates them, so the release wants
+   them pruned.
+7. **No BEAM check.** None of the images has Erlang, and the check skips it.
+8. **The tarball's library is everything in `packages/`,** internal packages
+   included, until §RL3.1's list is decided.
+
+**Next, by this measure:**
+- A binary tarball built from the same tree in the AlmaLinux 8 image, since
+  glibc 2.28 is the oldest of the three. Whether its backend runs on all three
+  depends on the shared libraries GHC links, which is the next thing to
+  measure.
+- §RL8 steps 2 and 4, which remove the wrapper and `sources.toml`.

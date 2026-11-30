@@ -1,0 +1,32 @@
+# Geng, from source
+
+Geng is a functional programming language that compiles to JavaScript,
+the BEAM and native code. This is its toolchain's source: the compiler, its
+core library, and the standard library packages.
+
+## What you need
+
+- GHC 9.10 and cabal 3.12 (from [ghcup](https://www.haskell.org/ghcup/):
+  `ghcup install ghc 9.10.3`, `ghcup install cabal 3.12.1.0`)
+- Node 22 or later
+- a C compiler, for native programs: clang, or gcc with `GENG_CC=gcc`
+- GMP, libffi and ncurses development files, which GHC links against
+
+Nothing is downloaded while building: the Haskell packages the compiler
+uses are in `hackage/`.
+
+## Building
+
+    ./build.sh
+    ./build.sh install $HOME/.local
+    ./build.sh check $HOME/.local
+
+`check` builds `examples/hello` for Node and natively, and runs it.
+
+## How the front end is built
+
+Half the compiler is written in Geng and runs on Node. It is built by the
+previous build of itself, so this tarball carries one as a seed,
+`vendor/gren-lang/compiler/app`. `build.sh` builds a new front end with the
+seed and then builds it again with the new one, and refuses the result unless
+the two agree byte for byte; it then says whether the result is the seed.
