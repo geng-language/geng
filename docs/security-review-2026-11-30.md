@@ -37,14 +37,27 @@ The areas:
   `cmd`'s own, and `cmd` reads `&` in a path as a command), `open` on macOS,
   and `xdg-open` elsewhere: Linux's `open` is `openvt`, so it never opened a
   page there. Every other spawn in the front end was already `NoShell`.
-- **T3, the dependency cache's key is FNV-1a, which is not
-  collision-resistant: not done.** A project could serve a package's name and
-  version from a `[sources]` path with sources tuned to the real release's
+- **T3, the dependency cache's key was FNV-1a, which is not
+  collision-resistant.** A project could serve a package's name and version
+  from a `[sources]` path with sources tuned to the real release's
   fingerprint (a 2^32 birthday search) and leave its own artifact for every
-  later build of the real one. A fix needs a cryptographic hash in the Haskell
-  backend, which has none among its dependencies, or path-sourced packages
-  kept out of the shared cache. Both change the cache's format and cost, so
-  they are Gilbert's to decide, measured first.
+  later build of the real one. Done after Gilbert's decision (Dnene86):
+  `Gren.Fingerprint` is a SHA-256 chain, each run of bytes hashed with the
+  digest before it and its length (`cryptohash-sha256` 0.11, the fork's one
+  new Haskell dependency), and a cache file's name carries 128 bits of it, a
+  2^64 search. Measured on puritty, as the decision asked: every `.geng`
+  source a build can feed is 14.4 MB, which SHA-256 hashes in 0.01 s
+  (`sha256sum`); three warm builds took 56.28, 54.75 and 54.94 s on FNV and
+  57.47, 57.99 and 56.82 s on SHA-256, an hour apart and not interleaved,
+  so the 2 s between them is the machine's drift and not the hash. The
+  compiler's 561 Haskell examples, `resolve`, `cache` (253 of 253) and
+  `core-golden` pass; every cache name changed, so the first build after it
+  compiled every package again (78 s for puritty, from a 55 s warm one). The
+  specializer and Mono, which name the copies they make by a hash of their
+  keys (D456), keep the FNV-1a in a module of their own, `Gren.NameHash`: a
+  name needs no defence against a constructed collision, since the pass
+  tells two keys apart when their names agree, and so every emitted name,
+  and the golden Core of all 253 items, is unchanged.
 - **T4, a string literal could close a page's script.** A browser build
   pastes the bundle into an inline `<script>`, and the JavaScript writer left
   `<` as it was, so a literal holding `</script>` ended the script and ran what
@@ -169,7 +182,7 @@ it, so it should not have the hole; that is by reading, not run.
 Walked through one by one after the fixes above. L2, L5, L7 and L10 are
 built, as their entries above say, and N1 on Windows (`m3-os.md` §OS57:
 the old walk lost a victim's files in 2 of 300 raced rounds on Windows 11,
-the new one in none of 1,500); T3 is not yet.
+the new one in none of 1,500), and T3 (above).
 
 - **Dnene82, L2:** `ChildProcess.run` and `spawn` default to `NoShell`.
   A caller who asks for `DefaultShell` has each argument quoted for that
