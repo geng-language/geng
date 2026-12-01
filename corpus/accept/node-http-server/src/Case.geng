@@ -32,6 +32,10 @@ finish : Handle -> Task x (Array String)
 raw : Int -> String -> Task x String
 
 
+@extern(js, "Client", "rawStart")
+rawStart : Int -> String -> Task x Handle
+
+
 type Msg
     = Got { request : Request, response : Response }
 
@@ -56,6 +60,17 @@ run write http =
                                         -- a header node refuses is a 500, where it
                                         -- ended the server
                                         , exchange port_ requests "GET" "/header" "" (Response.setHeader "x-name" "line\r\nset-cookie: x" >> Response.setBody "not sent")
+                                        -- header names in lowercase, and a repeated
+                                        -- one as node reads it: the first Host and
+                                        -- Authorization, other values joined
+                                        , headers port_ requests
+                                        -- a body past the limit is a 413 and
+                                        -- delivers nothing, whether declared or
+                                        -- grown to it
+                                        , raw port_ "POST /big HTTP/1.1\r\nHost: x\r\nContent-Length: 2000000\r\nConnection: close\r\n\r\n"
+                                            |> Task.map (\line -> "a declared body past the limit -> " ++ line)
+                                        , raw port_ ("POST /big HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n100001\r\n" ++ String.repeat 1048577 "x" ++ "\r\n")
+                                            |> Task.map (\line -> "a chunked body past the limit -> " ++ line)
                                         , afterRemove port_ requests listener
                                         ]
                                             |> Task.sequence
@@ -111,6 +126,38 @@ describe request =
         ++ (HttpServer.bodyAsString request |> Maybe.withDefault "<not UTF-8>")
         ++ " x-geng="
         ++ (Dict.get "x-geng" request.headers |> Maybe.withDefault "<none>")
+
+
+{-| A request with its headers in the client's case and some repeated, on a
+raw socket; what the server reads of them. -}
+headers : Int -> Source Msg -> Task x String
+headers port_ requests =
+    rawStart port_ "GET /headers HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: elsewhere\r\nAuthorization: first\r\nAuthorization: second\r\nX-GENG: one\r\nX-Geng: two\r\nConnection: close\r\n\r\n"
+        |> Task.andThen
+            (\answer ->
+                Source.next requests
+                    |> Task.andThen
+                        (\msg ->
+                            when msg is
+                                Just (Got { request, response }) ->
+                                    let
+                                        header name =
+                                            name ++ "=" ++ (Dict.get name request.headers |> Maybe.withDefault "<none>")
+                                    in
+                                    Response.send response
+                                        |> Task.andThen (\_ -> finish answer)
+                                        |> Task.map
+                                            (\client ->
+                                                "headers: "
+                                                    ++ String.join " " [ header "host", header "authorization", header "x-geng", header "X-GENG" ]
+                                                    ++ " -> "
+                                                    ++ String.join " " client
+                                            )
+
+                                Nothing ->
+                                    Task.succeed "closed"
+                        )
+            )
 
 
 {-| With the listener removed nothing answers the request, so the client gives

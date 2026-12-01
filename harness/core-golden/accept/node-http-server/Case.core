@@ -11,6 +11,7 @@ module Case
   listen
   exchange
   describe
+  headers
   afterRemove
 
 data Case.Msg
@@ -19,6 +20,12 @@ data Case.Msg
 
 extern finish : (Extern.Handle -> Task.Internal.Task x (Array.Array String.String))
   js "Client" "finish"
+
+extern raw : (Basics.Int, String.String -> Task.Internal.Task x String.String)
+  js "Client" "raw"
+
+extern rawStart : (Basics.Int, String.String -> Task.Internal.Task x Extern.Handle)
+  js "Client" "rawStart"
 
 extern start : (String.String, Basics.Int, String.String, String.String, Basics.Int -> Task.Internal.Task x Extern.Handle)
   js "Client" "start"
@@ -222,6 +229,111 @@ exchange =
                       "closed"
 
 
+headers : (Basics.Int, Source.Source Case.Msg -> Task.Internal.Task x String.String)
+headers =
+  \port_, requests ->
+    app
+      Basics.apR
+      app
+        Case.rawStart
+        port_
+        "GET /headers HTTP/1.1
+Host: 127.0.0.1
+Host: elsewhere
+Authorization: first
+Authorization: second
+X-GENG: one
+X-Geng: two
+Connection: close
+
+"
+      app
+        Task.andThen
+        \answer ->
+          app
+            Basics.apR
+            app
+              Source.next
+              requests
+            app
+              Task.andThen
+              \msg ->
+                case
+                  msg
+                of
+                  (Maybe.Just#0 (Case.Got#0 { request = request, response = response })) ->
+                    let
+                      header =
+                        \name ->
+                          app
+                            String.$i$Appendable$String$append
+                            name
+                            app
+                              String.$i$Appendable$String$append
+                              "="
+                              app
+                                Basics.apR
+                                app
+                                  witapp
+                                    Dict.get
+                                    String.$i$Ord$String
+                                  name
+                                  access .headers
+                                    request
+                                app
+                                  Maybe.withDefault
+                                  "<none>"
+                    in
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            HttpServer.Response.send
+                            response
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                Case.finish
+                                answer
+                        app
+                          Task.map
+                          \client ->
+                            app
+                              String.$i$Appendable$String$append
+                              "headers: "
+                              app
+                                String.$i$Appendable$String$append
+                                app
+                                  String.join
+                                  " "
+                                  array
+                                    app
+                                      header
+                                      "host"
+                                    app
+                                      header
+                                      "authorization"
+                                    app
+                                      header
+                                      "x-geng"
+                                    app
+                                      header
+                                      "X-GENG"
+                                app
+                                  String.$i$Appendable$String$append
+                                  " -> "
+                                  app
+                                    String.join
+                                    " "
+                                    client
+                  Maybe.Nothing#1 ->
+                    app
+                      Task.succeed
+                      "closed"
+
+
 listen : (HttpServer.Permission, Basics.Int -> Task.Internal.Task HttpServer.ServerError { port_ : Basics.Int, server : HttpServer.Server })
 listen =
   \http, port_ ->
@@ -375,6 +487,91 @@ run =
                                         app
                                           Bytes.fromString
                                           "as bytes"
+                                    app
+                                      Basics.apR
+                                      app
+                                        Case.raw
+                                        port_
+                                        "GET / HTTP/1.1
+Host: [
+Connection: close
+
+"
+                                      app
+                                        Task.map
+                                        \line ->
+                                          app
+                                            String.$i$Appendable$String$append
+                                            "Host: [ -> "
+                                            line
+                                    app
+                                      Case.exchange
+                                      port_
+                                      requests
+                                      "GET"
+                                      "/header"
+                                      ""
+                                      app
+                                        Basics.composeR
+                                        app
+                                          HttpServer.Response.setHeader
+                                          "x-name"
+                                          "line
+set-cookie: x"
+                                        app
+                                          HttpServer.Response.setBody
+                                          "not sent"
+                                    app
+                                      Case.headers
+                                      port_
+                                      requests
+                                    app
+                                      Basics.apR
+                                      app
+                                        Case.raw
+                                        port_
+                                        "POST /big HTTP/1.1
+Host: x
+Content-Length: 2000000
+Connection: close
+
+"
+                                      app
+                                        Task.map
+                                        \line ->
+                                          app
+                                            String.$i$Appendable$String$append
+                                            "a declared body past the limit -> "
+                                            line
+                                    app
+                                      Basics.apR
+                                      app
+                                        Case.raw
+                                        port_
+                                        app
+                                          String.$i$Appendable$String$append
+                                          "POST /big HTTP/1.1
+Host: x
+Transfer-Encoding: chunked
+Connection: close
+
+100001
+"
+                                          app
+                                            String.$i$Appendable$String$append
+                                            app
+                                              String.repeat
+                                              1048577i32
+                                              "x"
+                                            "
+"
+                                      app
+                                        Task.map
+                                        \line ->
+                                          app
+                                            String.$i$Appendable$String$append
+                                            "a chunked body past the limit -> "
+                                            line
                                     app
                                       Case.afterRemove
                                       port_

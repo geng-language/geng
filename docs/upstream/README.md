@@ -95,6 +95,7 @@ corpus entry changes colour on its own.
 | `node-httpserver-bad-header-value-ends-the-server.md` | `gren-lang/node` | — | not yet filed — waiting for review (2026-11-30); found by the security review (`security-review-2026-11-30.md` L4); the fork sends such a response as a bare 500 |
 | `core-crypto-verify-rejection-ends-the-program.md` | `gren-lang/core` | `accept/core-crypto` | not yet filed — waiting for review (2026-11-30); found by the security review (`security-review-2026-11-30.md` L9); the fork fails the task, as a signature that does not verify |
 | `browser-virtualdom-guards-can-be-stepped-around.md` | `gren-lang/browser` | — | not yet filed — waiting for review (2026-11-30); found by the security review (`security-review-2026-11-30.md` L3); verified in Chromium, Firefox and WebKit; also holds a debug-build hole in `property` found writing it, which may want its own report |
+| `node-childprocess-arguments-reach-the-shell.md` | `gren-lang/node` | `accept/node-childprocess` | not yet filed — waiting for review (2026-11-30); found by the security review (`security-review-2026-11-30.md` L2); the fork defaults to NoShell and quotes arguments under a shell |
 
 Seventy-two of the seventy-four were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against

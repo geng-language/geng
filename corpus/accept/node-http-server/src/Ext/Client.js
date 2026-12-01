@@ -61,3 +61,15 @@ function raw(port, text, succeed, fail) {
     answer("no answer in 3 s");
   });
 }
+
+// A raw request started without waiting, as `start` starts `fetch`: the
+// answer, for `finish`, is the response's status line.
+function rawStart(port, text, succeed, fail) {
+  succeed(
+    new Promise(function (resolve) {
+      raw(port, text, function (line) {
+        resolve([line]);
+      });
+    }),
+  );
+}

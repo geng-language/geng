@@ -82,7 +82,7 @@ talk cp =
 
 exitCode : ChildProcess.Permission -> Task ChildProcess.SpawnError String
 exitCode cp =
-    ChildProcess.spawn cp "exit" [ "3" ] (options Ignored)
+    ChildProcess.spawn cp "exit" [ "3" ] { (options Ignored) | shell = DefaultShell }
         |> Task.andThen
             (\child ->
                 exitAnswer child
@@ -102,7 +102,7 @@ exitCode cp =
 
 waitTwice : ChildProcess.Permission -> Task ChildProcess.SpawnError String
 waitTwice cp =
-    ChildProcess.spawn cp "exit" [ "4" ] (options Ignored)
+    ChildProcess.spawn cp "exit" [ "4" ] { (options Ignored) | shell = DefaultShell }
         |> Task.andThen
             (\child ->
                 exitAnswer child

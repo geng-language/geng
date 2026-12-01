@@ -14,6 +14,7 @@ module Case
   codepoints
   decode
   rewrite
+  groups
   accepted
   holds
   canonical
@@ -186,6 +187,47 @@ field =
       app
         Case.decode
         ints
+
+groups : (Basics.Int -> Array.Array Basics.Int)
+groups =
+  \n ->
+    app
+      Array.initialize
+      app
+        Basics.$i$Num$Int$mul
+        4i32
+        n
+      0i32
+      \i ->
+        case
+          app
+            Basics.$i$Eq$Int$eq
+            app
+              Basics.$i$Integral$Int$modBy
+              2i32
+              i
+            1i32
+        of
+          Basics.True#0 ->
+            12i32
+          Basics.False#1 ->
+            case
+              app
+                witapp
+                  Basics.lt
+                  Basics.$i$Ord$Int
+                i
+                app
+                  Basics.$i$Num$Int$mul
+                  2i32
+                  n
+            of
+              Basics.True#0 ->
+                195i32
+              Basics.False#1 ->
+                196i32
+
+
 
 holds : forall a. (Basics.Eq a) => (a, Result.Result ({ offset : Basics.Int, rule : Protobuf.Rule.Rule } as Protobuf.Decode.Error) a -> Basics.Bool)
 holds =
@@ -2753,6 +2795,28 @@ results =
               12i32
               196i32
               12i32
+    record
+      .name =
+        "groups nested a hundred deep"
+      .value =
+        app
+          Case.accepted
+          app
+            Case.decode
+            app
+              Case.groups
+              100i32
+    record
+      .name =
+        "groups nested 101 deep"
+      .value =
+        app
+          Case.accepted
+          app
+            Case.decode
+            app
+              Case.groups
+              101i32
     record
       .name =
         "unknown fixed64, empty bytes and a ten-byte varint"

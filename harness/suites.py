@@ -330,7 +330,9 @@ SUITES = [
     Suite(
         "node-websocket",
         "vendor/gren-lang/node/integration-tests/websocket",
-        [Run("Main", {"passed": 13, "failed": 0}, output="app", script="test/requests.mjs")],
+        # 17 since Dnene83: another origin refused, its own taken, a message
+        # past the limit closed with 1009, a client that does not read with 1008
+        [Run("Main", {"passed": 17, "failed": 0}, output="app", script="test/requests.mjs")],
         kind="node-test",
     ),
     Suite(

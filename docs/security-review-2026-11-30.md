@@ -78,13 +78,25 @@ The areas:
   400 and delivers nothing. `accept/node-http-server` sends one on a raw socket
   and goes on serving; on the old extern it ended with `TypeError: Invalid
   URL`.
-- **L2, `ChildProcess.run` and `spawn` default to a shell and join the
-  arguments unquoted: not done, for Gilbert.** `run perm "echo" [ "x; id" ]`
-  runs `id`. The arguments are an `Array String`, which looks like an argument
-  vector and is not one under the default. The fix is to default to
-  `NoShell` (and quote, or pass as `"$@"`, under a shell), which changes what
-  existing programs do, so it is his to decide. The compiler's own spawns are
-  all `NoShell` (T2).
+- **L2, `ChildProcess.run` and `spawn` defaulted to a shell and joined the
+  arguments unquoted.** `run perm "echo" [ "x; id" ]` ran `id`. Done after
+  Gilbert's decision (Dnene82): both default to `NoShell`, and under a shell
+  the program's name is the caller's shell text and each argument is quoted
+  for the shell, read from its file name: a POSIX shell's single quotes with
+  `'` and `\` escaped between them, which sh, bash, zsh, dash and fish 4.9.3
+  all read back as given for fifteen awkward arguments (the old `'\''` form
+  ran a command in fish); `cmd.exe` as cross-spawn escapes, which on Windows
+  11 passed 21 arguments (`&`, `|`, `%PATH%`, `!OS!`, `^`, quotes) through
+  `cmd /d /s /c` as given, nothing run; PowerShell's single quotes with `'`
+  doubled, under which Windows PowerShell 5.1 ran nothing but changed three
+  of eleven arguments holding `"` or a trailing `\` (its own passing to a
+  native program, fixed in 7.3; the documentation says to use `NoShell`
+  where the exact text matters). `accept/node-childprocess` has three rows
+  of an argument a shell would run: under the system's shell, under `bash`
+  and by default; stock runs them, recorded in its `divergence.txt`. No
+  caller relied on the shell by default: the compiler's spawns already
+  named `NoShell`, and gren-argparse's and gren-format's test helpers pass
+  plain arguments, now passed exactly.
 - **L3, the browser's guards could be walked around.** A `javascript:` URL
   behind a control character, or with a tab or newline inside it, passed the
   check and ran when clicked; `node "SCRIPT"` made a script that ran; `srcdoc`
@@ -96,16 +108,28 @@ The areas:
   for a value with CR, LF or a character past U+00FF, and `Response.send`
   cannot fail. Such a response goes out as a 500 with no headers.
   `accept/node-http-server` holds it.
-- **L5, request bodies are buffered without a limit: not done, for
-  Gilbert.** A limit needs a server option and a default, which changes what a
-  server accepts.
+- **L5, request bodies were buffered without a limit.** Done after
+  Gilbert's decision (Dnene84): `createServer` takes bodies up to
+  `defaultMaxBodyBytes`, 1 MiB, and `createServerWithOptions` names its own
+  (`createServer`'s record is unchanged, so stock builds the same cases). A
+  declared length past it is answered 413 before a byte is read, a body that
+  grows past it when it does, and the connection is closed; nothing is
+  delivered. `accept/node-http-server` sends both on a raw socket.
 - **L6, protobuf groups nested without a bound.** A few bytes per level
   whatever the schema; natively past the stack, on the BEAM without bound. The
   decoder refuses a group nested past 100 deep with `StackExhausted`, at the
   same offset on every backend; `accept/protobuf-edges` holds 100 and 101.
-- **L7, `WebSocketServer` takes any Origin and queues without bound: not
-  done, for Gilbert.** Both need API: the upgrade request's headers, or an
-  allowed-origins option, and backpressure.
+- **L7, `WebSocketServer` took any Origin and queued without bound.** Done
+  after Gilbert's decision (Dnene83): `createServer` takes the new
+  `defaultOptions`, and `createServerWithOptions` an `Options` record. A
+  connection whose `Origin` names the host it asked for, or has none (no
+  browser), or is in `allowedOrigins`, is taken; any other is refused 403. A
+  message past `maxMessageBytes` (1 MiB) is closed by `ws` with 1009; more
+  than `maxBufferedBytes` (16 MiB) waiting, unwritten to a client that does
+  not read or unread by the program, closes it with 1008 and fails the send.
+  `connectionHeaders` gives the upgrade request's headers. The
+  `node-websocket` suite has four tests more, 17: on the old server another
+  origin was let in, and neither oversized case was ever closed.
 - **L8, log lines could be forged.** A message was written raw, and a field
   escaped only `"` and newline, so `x\" admin=true` read back as a closed
   value and a second field. A field quotes and escapes backslash, quote and
@@ -118,11 +142,18 @@ The areas:
   check a password with it rather than `==`. `accept/core-crypto` has both;
   on the old extern it ended with the rejection. That the BEAM has no secure
   random bytes for `Crypto` is noted, not changed.
-- **L10, `HttpServer` request headers are case-sensitive and the last
-  duplicate wins: not done, for Gilbert,** as lowercasing them changes what
-  every server reads.
+- **L10, `HttpServer` request headers were case-sensitive and the last
+  duplicate won.** Done after Gilbert's decision (Dnene87): a request's
+  headers are node's `request.headers`, names in lowercase, the first copy of
+  a single-valued header (`Host`, `Authorization` and node's others) and the
+  values of any other repeated one joined with `, `.
+  `accept/node-http-server` sends a request with two `Host`s, two
+  `Authorization`s and `X-GENG` and `X-Geng`.
 
-Stock Gren has L1 and L4 (`gren-lang/node` 6.2.1), L3 (`gren-lang/browser`
+Stock Gren has L2 too (`gren-lang/node` 6.2.1, on `main`), reported in
+`docs/upstream/node-childprocess-arguments-reach-the-shell.md`, not filed;
+L5, L7 and L10 are limits and readings to choose, not defects of the kind
+the reports are for. Stock Gren has L1 and L4 (`gren-lang/node` 6.2.1), L3 (`gren-lang/browser`
 6.0.4) and L9's throwing verify (`gren-lang/core` 7.6.1), each still on its
 repository's `main`; none is on the tracker. Reports for them are in
 `docs/upstream/`, not filed, each with a reproduction in
@@ -135,8 +166,8 @@ it, so it should not have the hole; that is by reading, not run.
 
 ## Gilbert's decisions (2026-11-30)
 
-Walked through one by one after the fixes above. Each is to be built and
-measured; none is built yet.
+Walked through one by one after the fixes above. L2, L5, L7 and L10 are
+built, as their entries above say; N1 on Windows and T3 are not yet.
 
 - **Dnene82, L2:** `ChildProcess.run` and `spawn` default to `NoShell`.
   A caller who asks for `DefaultShell` has each argument quoted for that

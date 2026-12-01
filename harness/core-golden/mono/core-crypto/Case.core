@@ -18,6 +18,7 @@ module Case
 -- typed
   run
   rows
+  compared
   row
   failsWith
   verified
@@ -47,6 +48,106 @@ module Case
   text
   hex
   hexDigit
+
+compared : (Array.Array { a : String.String, b : String.String } -> String.String)
+compared =
+  \pairs ->
+    let
+      $n9 =
+        prim arr_length
+          pairs
+      $n10 =
+        app
+          Array.mapHelp$kPP
+          \$0 ->
+            case
+              $0
+            of
+              { a = a, b = b } ->
+                let
+                  $n0 =
+                    app
+                      Bytes.fromString
+                      a
+                  $n1 =
+                    app
+                      Bytes.fromString
+                      b
+                  $n2 =
+                    app
+                      Bytes.length
+                      $n0
+                  $n3 =
+                    app
+                      Bytes.length
+                      $n1
+                  $n5 =
+                    let
+                      $m1 =
+                        let
+                          $m0 =
+                            prim i32_eq
+                              $n2
+                              $n3
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n4 =
+                                  app
+                                    Crypto.differences
+                                    $n0
+                                    $n1
+                                    0i32
+                                    0i32
+                              in
+                                prim i32_eq
+                                  $n4
+                                  0i32
+                            Basics.False#1 ->
+                              Basics.False#1
+
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          "True"
+                        Basics.False#1 ->
+                          "False"
+
+                  $n6 =
+                    prim str_append_uu
+                      " "
+                      $n5
+                  $n7 =
+                    prim str_append
+                      b
+                      $n6
+                  $n8 =
+                    prim str_append
+                      "="
+                      $n7
+                in
+                  prim str_append
+                    a
+                    $n8
+
+          pairs
+          0i32
+          $n9
+          prim tr_new
+            $n9
+      $n11 =
+        prim tr_to_array
+          $n10
+    in
+      app
+        String.join
+        ", "
+        $n11
 
 failsWith : (String.String, Task.Internal.Task x a -> Task.Internal.Task String.String a)
 failsWith =
@@ -2026,68 +2127,111 @@ rsaPss =
           \badSalt ->
             app
               Task.andThen$kPPP
-              \v ->
-                app
-                  Task.map$kPPP
-                  \exported ->
-                    let
-                      $n0 =
-                        prim str_append
-                          ", the private key exported: "
-                          exported
-                      $n1 =
-                        prim str_append
-                          v
-                          $n0
-                      $n2 =
-                        prim str_append
-                          ", salt 32 "
-                          $n1
-                      $n3 =
-                        prim str_append
-                          badSalt
-                          $n2
-                    in
-                      prim str_append
-                        "salt 33: "
-                        $n3
-                  app
-                    Task.onError$kPI4P
-                    \$0 ->
-                      app
-                        Task.succeed$kPP
-                        "KeyNotExportable"
+              \$0 ->
+                case
+                  $0
+                of
+                  { big = big, v = v } ->
                     app
-                      Task.map$kPPI4
-                      \$0 ->
-                        "exported"
-                      let
-                        $m0 =
-                          access .privateKey
-                            pair
-                      in
-                        case
-                          $m0
-                        of
-                          (Crypto.PrivateKey#0 $n4) ->
-                            app
-                              Crypto.exportKeyAsPkcs8$kI4P
+                      Task.map$kPPP
+                      \exported ->
+                        let
+                          $n0 =
+                            prim str_append
+                              ", the private key exported: "
+                              exported
+                          $n1 =
+                            prim str_append
+                              big
+                              $n0
+                          $n2 =
+                            prim str_append
+                              ", verified with salt 100000: "
+                              $n1
+                          $n3 =
+                            prim str_append
+                              v
+                              $n2
+                          $n4 =
+                            prim str_append
+                              ", salt 32 "
+                              $n3
+                          $n5 =
+                            prim str_append
+                              badSalt
                               $n4
+                        in
+                          prim str_append
+                            "salt 33: "
+                            $n5
+                      app
+                        Task.onError$kPI4P
+                        \$0 ->
+                          app
+                            Task.succeed$kPP
+                            "KeyNotExportable"
+                        app
+                          Task.map$kPPI4
+                          \$0 ->
+                            "exported"
+                          let
+                            $m0 =
+                              access .privateKey
+                                pair
+                          in
+                            case
+                              $m0
+                            of
+                              (Crypto.PrivateKey#0 $n6) ->
+                                app
+                                  Crypto.exportKeyAsPkcs8$kI4P
+                                  $n6
+
 
               app
                 Task.andThen$kPPP
                 \signature ->
                   app
-                    Case.verified
+                    Task.andThen$kPPP
+                    \v ->
+                      app
+                        Task.map$kPPP
+                        \big ->
+                          let
+                            $fv =
+                              v
+                          in
+                            let
+                              $fbig =
+                                big
+                            in
+                              record
+                                .big =
+                                  $fbig
+                                .v =
+                                  $fv
+                        app
+                          Case.verified
+                          app
+                            Crypto.verifyWithRsaPss
+                            record
+                              .salt =
+                                100000i32
+                            access .publicKey
+                              pair
+                            signature
+                            Case.message
                     app
-                      Crypto.verifyWithRsaPss
-                      record
-                        .salt =
-                          32i32
-                      access .publicKey
-                        pair
-                      signature
-                      Case.message
+                      Case.verified
+                      app
+                        Crypto.verifyWithRsaPss
+                        record
+                          .salt =
+                            32i32
+                        access .publicKey
+                          pair
+                        signature
+                        Case.message
                 app
                   Case.failsWith$kPI4
                   "sign"
@@ -2128,7 +2272,7 @@ rsaPss =
         Case.failsWith$kPI4
         "generate"
         let
-          $n5 =
+          $n7 =
             update
               Case.rsaParams
               .extractable =
@@ -2140,7 +2284,7 @@ rsaPss =
             array
               "sign"
               "verify"
-            $n5
+            $n7
 
 rows : (Crypto.SecureContext -> Array.Array (Task.Internal.Task Basics.Never String.String))
 rows =
@@ -2272,6 +2416,34 @@ rows =
         app
           Case.rsaPkcs1
           context
+      app
+        Case.row
+        "constantTimeEqual"
+        app
+          Task.succeed$kPP
+          app
+            Case.compared
+            array
+              record
+                .a =
+                  "abc"
+                .b =
+                  "abc"
+              record
+                .a =
+                  "abc"
+                .b =
+                  "abd"
+              record
+                .a =
+                  "abc"
+                .b =
+                  "ab"
+              record
+                .a =
+                  ""
+                .b =
+                  ""
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =

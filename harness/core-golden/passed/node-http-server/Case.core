@@ -17,6 +17,7 @@ module Case
   listen
   exchange
   describe
+  headers
   afterRemove
 
 data Case.Msg
@@ -25,6 +26,12 @@ data Case.Msg
 
 extern finish : (Extern.Handle -> Task.Internal.Task x (Array.Array String.String))
   js "Client" "finish"
+
+extern raw : (Basics.Int, String.String -> Task.Internal.Task x String.String)
+  js "Client" "raw"
+
+extern rawStart : (Basics.Int, String.String -> Task.Internal.Task x Extern.Handle)
+  js "Client" "rawStart"
 
 extern start : (String.String, Basics.Int, String.String, String.String, Basics.Int -> Task.Internal.Task x Extern.Handle)
   js "Client" "start"
@@ -309,6 +316,131 @@ exchange =
         body
         5000i32
 
+headers : (Basics.Int, Source.Source Case.Msg -> Task.Internal.Task x String.String)
+headers =
+  \port_, requests ->
+    app
+      Task.andThen
+      \answer ->
+        app
+          Task.andThen
+          \msg ->
+            case
+              msg
+            of
+              (Maybe.Just#0 _) ->
+                case
+                  msg
+                of
+                  (Maybe.Just#0 (Case.Got#0 { request = request, response = response })) ->
+                    let
+                      header =
+                        \name ->
+                          let
+                            $n2 =
+                              let
+                                $m0 =
+                                  app
+                                    Dict.get$sa649b667
+                                    name
+                                    access .headers
+                                      request
+                              in
+                                case
+                                  $m0
+                                of
+                                  (Maybe.Just#0 _) ->
+                                    case
+                                      $m0
+                                    of
+                                      (Maybe.Just#0 $n1) ->
+                                        $n1
+
+                                  Maybe.Nothing#1 ->
+                                    "<none>"
+
+                            $n3 =
+                              prim str_append
+                                "="
+                                $n2
+                          in
+                            prim str_append
+                              name
+                              $n3
+                    in
+                      app
+                        Task.map
+                        \client ->
+                          let
+                            $n5 =
+                              app
+                                String.join
+                                " "
+                                array
+                                  app
+                                    header
+                                    "host"
+                                  app
+                                    header
+                                    "authorization"
+                                  app
+                                    header
+                                    "x-geng"
+                                  app
+                                    header
+                                    "X-GENG"
+                            $n4 =
+                              app
+                                String.join
+                                " "
+                                client
+                            $n6 =
+                              prim str_append
+                                " -> "
+                                $n4
+                            $n7 =
+                              prim str_append
+                                $n5
+                                $n6
+                          in
+                            prim str_append
+                              "headers: "
+                              $n7
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              Case.finish
+                              answer
+                          app
+                            HttpServer.Response.send
+                            response
+
+              Maybe.Nothing#1 ->
+                app
+                  Task.succeed
+                  "closed"
+
+          app
+            Task.map
+            Array.first
+            app
+              Source.nextPrim
+              requests
+      app
+        Case.rawStart
+        port_
+        "GET /headers HTTP/1.1
+Host: 127.0.0.1
+Host: elsewhere
+Authorization: first
+Authorization: second
+X-GENG: one
+X-Geng: two
+Connection: close
+
+"
+
 listen : (HttpServer.Permission, Basics.Int -> Task.Internal.Task HttpServer.ServerError { port_ : Basics.Int, server : HttpServer.Server })
 listen =
   \http, port_ ->
@@ -373,11 +505,13 @@ listen =
                 .server =
                   $fserver
         app
-          HttpServer.createServer
+          HttpServer.createServerWithOptions
           http
           record
             .host =
               "127.0.0.1"
+            .maxBodyBytes =
+              1048576i32
             .port_ =
               port_
 
@@ -475,6 +609,87 @@ run =
                                   app
                                     Bytes.fromString
                                     "as bytes"
+                              app
+                                Task.map
+                                \line ->
+                                  prim str_append
+                                    "Host: [ -> "
+                                    line
+                                app
+                                  Case.raw
+                                  port_
+                                  "GET / HTTP/1.1
+Host: [
+Connection: close
+
+"
+                              app
+                                Case.exchange
+                                port_
+                                requests
+                                "GET"
+                                "/header"
+                                ""
+                                app
+                                  Basics.composeR
+                                  app
+                                    HttpServer.Response.setHeader
+                                    "x-name"
+                                    "line
+set-cookie: x"
+                                  app
+                                    HttpServer.Response.setBody
+                                    "not sent"
+                              app
+                                Case.headers
+                                port_
+                                requests
+                              app
+                                Task.map
+                                \line ->
+                                  prim str_append
+                                    "a declared body past the limit -> "
+                                    line
+                                app
+                                  Case.raw
+                                  port_
+                                  "POST /big HTTP/1.1
+Host: x
+Content-Length: 2000000
+Connection: close
+
+"
+                              app
+                                Task.map
+                                \line ->
+                                  prim str_append
+                                    "a chunked body past the limit -> "
+                                    line
+                                app
+                                  Case.raw
+                                  port_
+                                  let
+                                    $n2 =
+                                      app
+                                        String.repeatHelp
+                                        1048577i32
+                                        "x"
+                                        ""
+                                    $n3 =
+                                      prim str_append
+                                        $n2
+                                        "
+"
+                                  in
+                                    prim str_append
+                                      "POST /big HTTP/1.1
+Host: x
+Transfer-Encoding: chunked
+Connection: close
+
+100001
+"
+                                      $n3
                               app
                                 Case.afterRemove
                                 port_

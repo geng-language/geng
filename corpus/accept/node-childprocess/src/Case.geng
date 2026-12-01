@@ -8,6 +8,12 @@ each row is one option or one outcome: a success, a program that exits
 non-zero, a program that is not there, a shell, a working directory, a merged
 and a replaced environment, and the two limits.
 
+Under a shell the program's name is shell syntax and each argument is quoted
+for the shell, and the default is no shell (Dnene82, the security review's
+L2): the last three rows give `echo` an argument that a shell would run, under
+the system's shell, under `bash` named, and with the default options. Stock
+joins the arguments unquoted, so there they run.
+
 The limits are where the port changed an answer. A program stopped by its run
 duration has no exit code, and one that writes past the output limit fails
 with an error whose code is a string. The kernel put `null` and that string
@@ -50,6 +56,9 @@ run write permission =
         noShell =
             { defaultRunOptions | shell = ChildProcess.NoShell }
 
+        shell =
+            { defaultRunOptions | shell = ChildProcess.DefaultShell }
+
         defaultRunOptions =
             ChildProcess.defaultRunOptions
 
@@ -60,10 +69,13 @@ run write permission =
         (row "success" "echo" [ "hi" ] noShell
             |> Task.andThen (\_ -> row "exit 3" "sh" [ "-c", "echo out; echo err >&2; exit 3" ] noShell)
             |> Task.andThen (\_ -> row "not there" "no-such-program-geng" [] noShell)
-            |> Task.andThen (\_ -> row "a shell" "echo" [ "a", "&&", "echo", "b" ] defaultRunOptions)
+            |> Task.andThen (\_ -> row "a shell" "echo a && echo b" [] shell)
             |> Task.andThen (\_ -> row "a working directory" "pwd" [] { noShell | workingDirectory = ChildProcess.SetWorkingDirectory "/" })
-            |> Task.andThen (\_ -> row "merged environment" "echo" [ "$GENG_CASE_A" ] { defaultRunOptions | environmentVariables = ChildProcess.MergeWithEnvironmentVariables (Dict.singleton "GENG_CASE_A" "merged") })
-            |> Task.andThen (\_ -> row "replaced environment" "echo" [ "$GENG_CASE_B-$HOME" ] { defaultRunOptions | environmentVariables = ChildProcess.ReplaceEnvironmentVariables (Dict.singleton "GENG_CASE_B" "replaced") })
+            |> Task.andThen (\_ -> row "merged environment" "echo $GENG_CASE_A" [] { shell | environmentVariables = ChildProcess.MergeWithEnvironmentVariables (Dict.singleton "GENG_CASE_A" "merged") })
+            |> Task.andThen (\_ -> row "replaced environment" "echo $GENG_CASE_B-$HOME" [] { shell | environmentVariables = ChildProcess.ReplaceEnvironmentVariables (Dict.singleton "GENG_CASE_B" "replaced") })
             |> Task.andThen (\_ -> row "run duration" "sleep" [ "5" ] { noShell | runDuration = ChildProcess.Milliseconds 100 })
             |> Task.andThen (\_ -> row "output limit" "echo" [ "more than four bytes" ] { noShell | maximumBytesWrittenToStreams = 4 })
+            |> Task.andThen (\_ -> row "an argument under the shell" "echo" [ "x; echo ran", "$(echo ran)" ] shell)
+            |> Task.andThen (\_ -> row "an argument under bash" "echo" [ "x; echo ran", "$(echo ran)" ] { defaultRunOptions | shell = ChildProcess.CustomShell "bash" })
+            |> Task.andThen (\_ -> row "the default runs no shell" "echo" [ "x; echo ran", "$(echo ran)" ] defaultRunOptions)
         )

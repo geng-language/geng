@@ -9,6 +9,12 @@
 # docs/upstream/node-childprocess-exitcode-not-an-int.md
 # Fixed on node's main 2026-09-30 (ecd384b) with the fork's -1, not yet
 # released; stock-gren builds against the released package, so this stays.
+#
+# The last three rows too: stock runs a program through the shell by default
+# and joins its arguments unquoted, so the argument `x; echo ran` and
+# `$(echo ran)` run. The fork quotes each argument for the shell and defaults
+# to no shell (Dnene82, the security review's L2).
+# Reported upstream: docs/upstream/node-childprocess-arguments-reach-the-shell.md
 # resolved-by: the report
 success: ok, stdout hi, stderr
 exit 3: program error, exit 3, stdout out, stderr err
@@ -20,3 +26,9 @@ merged environment: ok, stdout merged, stderr
 replaced environment: ok, stdout replaced-, stderr
 run duration: program error, exit null, stdout , stderr
 output limit: program error, exit ERR_CHILD_PROCESS_STDIO_MAXBUFFER, stdout more, stderr
+an argument under the shell: ok, stdout x
+ran ran, stderr
+an argument under bash: ok, stdout x
+ran ran, stderr
+the default runs no shell: ok, stdout x
+ran ran, stderr
