@@ -132,3 +132,38 @@ Writing the browser one found a fourth hole, in stock debug builds only:
 `javascript:` test never sees the string, and a plain `javascript:` link ran
 in all three engines. The fork's `property` decodes the value before testing
 it, so it should not have the hole; that is by reading, not run.
+
+## Gilbert's decisions (2026-11-30)
+
+Walked through one by one after the fixes above. Each is to be built and
+measured; none is built yet.
+
+- **Dnene82, L2:** `ChildProcess.run` and `spawn` default to `NoShell`.
+  A caller who asks for `DefaultShell` has each argument quoted for that
+  shell, so an argument is never read as shell syntax.
+- **Dnene83, L7:** `WebSocketServer.createServer` takes an options record.
+  `allowedOrigins` defaults to the server's own host (`Origin` must match
+  `Host`); a request with no `Origin`, a client that is not a browser, is let
+  in; an app names other origins. A `Connection` exposes its upgrade
+  request's headers. `maxMessageBytes` (default 1 MiB) and
+  `maxBufferedBytes` per connection (default 16 MiB, outgoing and unread
+  incoming): a connection past either is closed, 1009 or 1008, and the app
+  sees the reason.
+- **Dnene84, L5:** `HttpServer` takes `maxBodyBytes`, default 1 MiB; a
+  request past it is answered 413 and never delivered.
+- **Dnene85, N1 on Windows:** `removeAll` walks by handle, as Rust's std
+  did for CVE-2022-21658: each child opened relative to its parent's handle
+  (`NtCreateFile`'s `RootDirectory`, `FILE_OPEN_REPARSE_POINT`), deleted by
+  handle (`FileDispositionInfoEx`, POSIX semantics), ntdll loaded at run
+  time. Tested under Wine and on beelink1 with a racing probe like Linux's.
+- **Dnene86, T3:** the dependency cache is keyed by SHA-256 in the Haskell
+  backend (`cryptohash-sha256`), measured on puritty's build first.
+- **Dnene87, L10:** request header names are lowercased, and a repeated
+  header is taken as node's `request.headers` takes it: the first copy of
+  a single-valued one (`Host`, `Authorization`, `Content-Type` and node's
+  others), the rest joined with `, `.
+
+puritty's (its `docs/code-review/16-security.md`): F1 refused by default
+with a per-host allow; P14 writes taken only from the shown tab of a
+focused window, with `[clipboard] osc52_write`; P1 left as it is; P6
+surveyed across the tmuxes first, then quoted where text gets through.
