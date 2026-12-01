@@ -167,7 +167,9 @@ it, so it should not have the hole; that is by reading, not run.
 ## Gilbert's decisions (2026-11-30)
 
 Walked through one by one after the fixes above. L2, L5, L7 and L10 are
-built, as their entries above say; N1 on Windows and T3 are not yet.
+built, as their entries above say, and N1 on Windows (`m3-os.md` §OS57:
+the old walk lost a victim's files in 2 of 300 raced rounds on Windows 11,
+the new one in none of 1,500); T3 is not yet.
 
 - **Dnene82, L2:** `ChildProcess.run` and `spawn` default to `NoShell`.
   A caller who asks for `DefaultShell` has each argument quoted for that

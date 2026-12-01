@@ -190,48 +190,163 @@ geng_cancel geng_os_directory_remove(void *path, geng_wait *wait) {
     return geng_os_succeed(wait, geng_slot_U(0));
 }
 
-/* What is at `p` and, when it is a directory, everything under it, after it.
- * A link is removed and what it leads to is not: a link to a directory is
- * removed as a directory, which removes the link. Answers 0 or the first
- * failure, where the walk stops. */
-static DWORD remove_all(const wchar_t *p) {
-    DWORD a = GetFileAttributesW(p);
-    if (a == INVALID_FILE_ATTRIBUTES) return GetLastError();
-    if (!(a & FILE_ATTRIBUTE_DIRECTORY)) return DeleteFileW(p) ? 0 : GetLastError();
-    if (!(a & FILE_ATTRIBUTE_REPARSE_POINT)) {
-        WIN32_FIND_DATAW d;
-        size_t n = wcslen(p);
-        wchar_t *search_for = malloc((n + 3) * sizeof *search_for);
-        if (search_for == NULL) return ERROR_NOT_ENOUGH_MEMORY;
-        memcpy(search_for, p, n * sizeof *search_for);
-        size_t at = n;
-        if (n > 0 && !is_separator(p[n - 1])) search_for[at++] = L'\\';
-        search_for[at] = L'*';
-        search_for[at + 1] = 0;
-        HANDLE search = FindFirstFileExW(search_for, FindExInfoBasic, &d, FindExSearchNameMatch, NULL, 0);
-        if (search != INVALID_HANDLE_VALUE) {
-            DWORD failed = 0;
-            do {
-                if (dots(d.cFileName)) continue;
-                size_t m = wcslen(d.cFileName);
-                wchar_t *child = malloc((at + m + 1) * sizeof *child);
-                if (child == NULL) {
-                    failed = ERROR_NOT_ENOUGH_MEMORY;
-                    break;
-                }
-                memcpy(child, search_for, at * sizeof *child);
-                memcpy(child + at, d.cFileName, (m + 1) * sizeof *child);
-                failed = remove_all(child);
-                free(child);
-            } while (failed == 0 && FindNextFileW(search, &d));
-            FindClose(search);
-            free(search_for);
-            if (failed != 0) return failed;
-        } else {
-            free(search_for);
-        }
+/* REMOVING A TREE
+ *
+ * What is at a path and, when it is a directory, everything under it, after
+ * it; a link (a symbolic link or a junction) is removed and what it leads to
+ * is not. The walk is by handle (Dnene85, the security review's N1, the
+ * class of Rust's CVE-2022-21658): the old one opened each child by path
+ * after looking at its attributes, so a program that swapped a directory for
+ * a junction between the look and the open had the walk go into the
+ * junction's target and empty it. Now each child is opened relative to its
+ * parent's handle (`NtCreateFile`'s `RootDirectory`), never following a
+ * reparse point (`FILE_OPEN_REPARSE_POINT`), whether it is a directory to go
+ * into is read from the handle it was opened as, and it is deleted by that
+ * handle. A swapped child is opened as the junction it now is and deleted as
+ * one. This is the walk Rust's std took for that CVE. */
+
+typedef struct {
+    USHORT Length, MaximumLength;
+    PWSTR Buffer;
+} geng_unicode_string;
+
+typedef struct {
+    ULONG Length;
+    HANDLE RootDirectory;
+    geng_unicode_string *ObjectName;
+    ULONG Attributes;
+    PVOID SecurityDescriptor, SecurityQualityOfService;
+} geng_object_attributes;
+
+typedef struct {
+    union {
+        LONG Status;
+        PVOID Pointer;
+    };
+    ULONG_PTR Information;
+} geng_io_status_block;
+
+typedef LONG(NTAPI *geng_nt_create_file)(PHANDLE, ACCESS_MASK, geng_object_attributes *, geng_io_status_block *,
+                                          PLARGE_INTEGER, ULONG, ULONG, ULONG, ULONG, PVOID, ULONG);
+typedef ULONG(NTAPI *geng_rtl_nt_status_to_dos_error)(LONG);
+
+#define GENG_FILE_OPEN 0x00000001
+#define GENG_FILE_SYNCHRONOUS_IO_NONALERT 0x00000020
+#define GENG_FILE_OPEN_REPARSE_POINT 0x00200000
+#define GENG_FILE_OPEN_FOR_BACKUP_INTENT 0x00004000
+#define GENG_OBJ_CASE_INSENSITIVE 0x00000040
+
+/* ntdll's two functions, looked up once; ntdll is in every process. */
+static geng_nt_create_file nt_create_file;
+static geng_rtl_nt_status_to_dos_error nt_status_to_dos;
+
+static int ntdll_ready(void) {
+    if (nt_create_file == NULL) {
+        HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        if (ntdll == NULL) return 0;
+        nt_status_to_dos = (geng_rtl_nt_status_to_dos_error) (void (*)(void)) GetProcAddress(ntdll, "RtlNtStatusToDosError");
+        nt_create_file = (geng_nt_create_file) (void (*)(void)) GetProcAddress(ntdll, "NtCreateFile");
     }
-    return RemoveDirectoryW(p) ? 0 : GetLastError();
+    return nt_create_file != NULL && nt_status_to_dos != NULL;
+}
+
+#define TREE_ACCESS (DELETE | SYNCHRONIZE | FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES)
+#define TREE_SHARE (FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+
+/* A child of the directory `parent`, by its name, as itself: a reparse
+ * point is opened, not followed. Answers 0 and the handle, or the code. */
+static DWORD open_child(HANDLE parent, const wchar_t *name, ULONG bytes, HANDLE *out) {
+    geng_unicode_string u = {(USHORT) bytes, (USHORT) bytes, (PWSTR) name};
+    geng_object_attributes oa = {sizeof oa, parent, &u, GENG_OBJ_CASE_INSENSITIVE, NULL, NULL};
+    geng_io_status_block io;
+    memset(&io, 0, sizeof io);
+    LONG status = nt_create_file(out, TREE_ACCESS, &oa, &io, NULL, 0, TREE_SHARE, GENG_FILE_OPEN,
+                                 GENG_FILE_SYNCHRONOUS_IO_NONALERT | GENG_FILE_OPEN_REPARSE_POINT |
+                                     GENG_FILE_OPEN_FOR_BACKUP_INTENT,
+                                 NULL, 0);
+    if (status < 0) {
+        *out = INVALID_HANDLE_VALUE;
+        return nt_status_to_dos(status);
+    }
+    return 0;
+}
+
+/* Whether the opened thing is a directory to go into: a directory that is
+ * not a reparse point, read from the handle, not the name. */
+static DWORD walkable(HANDLE h, int *dir) {
+    FILE_ATTRIBUTE_TAG_INFO tag;
+    if (!GetFileInformationByHandleEx(h, FileAttributeTagInfo, &tag, sizeof tag)) return GetLastError();
+    *dir = (tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
+    return 0;
+}
+
+/* The opened thing deleted by its handle: with POSIX semantics, so its name
+ * goes at once, and ignoring the read-only attribute, as unlink ignores a
+ * file's mode on Linux; or, where the file system or Windows has no such
+ * disposition (FAT, before Windows 10 1607), the plain one. */
+static DWORD delete_handle(HANDLE h) {
+    FILE_DISPOSITION_INFO_EX ex = {FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS |
+                                   FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE};
+    if (SetFileInformationByHandle(h, FileDispositionInfoEx, &ex, sizeof ex)) return 0;
+    DWORD e = GetLastError();
+    if (e != ERROR_INVALID_PARAMETER && e != ERROR_NOT_SUPPORTED && e != ERROR_INVALID_FUNCTION) return e;
+    FILE_DISPOSITION_INFO plain = {TRUE};
+    return SetFileInformationByHandle(h, FileDispositionInfo, &plain, sizeof plain) ? 0 : GetLastError();
+}
+
+/* Everything in the directory `dir` deleted, each child by a handle opened
+ * from `dir`'s; then `dir` itself. Answers 0 or the first failure, where
+ * the walk stops. */
+static DWORD remove_under(HANDLE dir) {
+    /* a listing at a time, read from the handle */
+    size_t size = 64 * 1024;
+    unsigned char *buffer = malloc(size);
+    if (buffer == NULL) return ERROR_NOT_ENOUGH_MEMORY;
+    DWORD failed = 0;
+    FILE_INFO_BY_HANDLE_CLASS kind = FileIdBothDirectoryRestartInfo;
+    for (;;) {
+        if (!GetFileInformationByHandleEx(dir, kind, buffer, (DWORD) size)) {
+            DWORD e = GetLastError();
+            if (e != ERROR_NO_MORE_FILES) failed = e;
+            break;
+        }
+        kind = FileIdBothDirectoryInfo;
+        FILE_ID_BOTH_DIR_INFO *entry = (FILE_ID_BOTH_DIR_INFO *) buffer;
+        for (;;) {
+            ULONG bytes = entry->FileNameLength;
+            int dot = (bytes == 2 && entry->FileName[0] == L'.') ||
+                      (bytes == 4 && entry->FileName[0] == L'.' && entry->FileName[1] == L'.');
+            if (!dot) {
+                HANDLE child;
+                failed = open_child(dir, entry->FileName, bytes, &child);
+                if (failed == 0) {
+                    int into = 0;
+                    failed = walkable(child, &into);
+                    if (failed == 0) failed = into ? remove_under(child) : delete_handle(child);
+                    CloseHandle(child);
+                }
+                if (failed != 0) break;
+            }
+            if (entry->NextEntryOffset == 0) break;
+            entry = (FILE_ID_BOTH_DIR_INFO *) ((unsigned char *) entry + entry->NextEntryOffset);
+        }
+        if (failed != 0) break;
+    }
+    free(buffer);
+    if (failed != 0) return failed;
+    return delete_handle(dir);
+}
+
+static DWORD remove_all(const wchar_t *p) {
+    if (!ntdll_ready()) return ERROR_PROC_NOT_FOUND;
+    HANDLE h = CreateFileW(p, TREE_ACCESS, TREE_SHARE, NULL, OPEN_EXISTING,
+                           FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (h == INVALID_HANDLE_VALUE) return GetLastError();
+    int into = 0;
+    DWORD failed = walkable(h, &into);
+    if (failed == 0) failed = into ? remove_under(h) : delete_handle(h);
+    CloseHandle(h);
+    return failed;
 }
 
 geng_cancel geng_os_directory_removeAll(void *path, geng_wait *wait) {

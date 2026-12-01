@@ -2577,9 +2577,8 @@ here but where said:
   is in, so a swapped link is refused (`ELOOP`), never followed. Measured
   with a probe racing a thread that swaps `tree/d` for a link to a victim
   directory: nftw lost the victim's eight files at round 1,124; the new
-  walk lost none in 6,000 rounds. **Windows is not done**: its walk opens
-  children by path after a reparse-point check, and doing it by handle
-  needs `NtCreateFile`'s relative opens; left for Gilbert to decide on.
+  walk lost none in 6,000 rounds. **Windows** walked by path; it walks
+  by handle since §OS57 (Dnene85).
 - **N2, a spawn's `argv` and environment were filled without the write
   barrier** (review-2026-11-21 N1's kind, missed in `geng_os_process.c`).
   An array of 4,093 or more pointers is old from the start; each argument
@@ -2629,3 +2628,39 @@ look of its own. On Windows, `os-write-some-windows` and
 `os-stalled-beside-child-windows` timed out with and without these changes
 until the harness's Wine prefix was cleared of orphans; after, every
 Windows case passes.
+
+## OS57 · Dnene85: `removeAll` on Windows walks by handle (2026-11-30)
+
+§OS56's N1 left Windows: its walk looked at a child's attributes by path
+and then listed it by path, so a directory swapped for a junction between
+the two had the walk go into the junction's target and delete what was
+there. Gilbert decided (Dnene85) on the walk Rust's std took for
+CVE-2022-21658, and `geng_os_directory.c` has it:
+
+- The path is opened with `FILE_FLAG_OPEN_REPARSE_POINT`, so a link at the
+  root is opened as itself and deleted, as before.
+- A directory's entries are listed from its handle
+  (`GetFileInformationByHandleEx`, `FileIdBothDirectoryInfo`), and each child
+  is opened relative to it: `NtCreateFile` with the parent's handle as
+  `RootDirectory` and `FILE_OPEN_REPARSE_POINT`. ntdll is in every process;
+  `NtCreateFile` and `RtlNtStatusToDosError` are looked up in it at run time.
+- Whether a child is a directory to go into is read from the handle it was
+  opened as (`FileAttributeTagInfo`: a directory and not a reparse point),
+  not from its name, so a child swapped for a junction is opened as the
+  junction and deleted as one.
+- Everything is deleted by its handle: `FileDispositionInfoEx` with POSIX
+  semantics, so a name goes at once, and ignoring the read-only attribute,
+  as `unlink` ignores a file's mode on Linux (the old `DeleteFileW` refused
+  a read-only file); where the file system or Windows lacks it (FAT, before
+  Windows 10 1607), the plain `FileDispositionInfo`.
+
+Measured on Windows 11 (beelink1) with a probe holding both walks: each
+round makes `tree` of 200 directories of two files each, and a thread
+renames them away from the end of the listing back and puts a junction to
+`victim` (eight files) in each one's place while the walk removes `tree`.
+The old walk: 300 rounds, 26,553 swaps, and the victim lost its files in
+two of them, the first at round 259. The new walk: 1,500 rounds, 109,807
+swaps, and none. Under Wine every `os-` case that removes a tree passes on
+`geng-c-windows`; `os-write-some-windows` timed out there in two of three
+runs, and with the old walk too: it races 400,004 bytes through a pipe and
+removes nothing, a Wine timing of its own, noted and not changed.
