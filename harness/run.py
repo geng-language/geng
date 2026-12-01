@@ -675,6 +675,11 @@ class GengHaskell(GrenJsTarget):
                 # D682: what core 7.6.0 added that the fork carries,
                 # `Bytes.toHexString` (m3-sweep.md §SW39).
                 "core-7-6-additions",
+                # Dnene88: `Time.fromTzif` and `Time.fromPosixRule`, and a
+                # zone's era holding from its `start` minute on
+                # (time-zones.md TZ5). Stock has neither function, and its
+                # era starts a minute late (elm/time#7).
+                "time-zone-rules",
                 # D753: `Array.Builder.set` and `get`, which stock's builder
                 # does not have (m3-cost.md §CO11), and D903's soundness of
                 # them (m4-puritty.md §VA10).

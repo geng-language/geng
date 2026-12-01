@@ -67,73 +67,41 @@ run =
                   zone
                   Time.Posix#0
                     0i64
-              $n9 =
+              $n4 =
                 prim i32_mul
                   $n3
                   60i32
-              $n4 =
-                Time.Posix#0
-                  0i64
-              $n7 =
-                case
+              $n5 =
+                app
+                  Time.toMinute
                   zone
-                of
-                  (Time.Zone#0 { eras = $n5, offset = $n6 }) ->
-                    app
-                      Time.toAdjustedMinutesHelp
-                      $n6
-                      app
-                        Time.minutesSinceEpoch
-                        $n4
-                      $n5
-
-              $n8 =
-                prim i32_rem
-                  $n7
-                  60i32
-              $n10 =
-                let
-                  $m1 =
-                    app
-                      Basics.signsDisagree
-                      $n8
-                      60i32
-                in
-                  case
-                    $m1
-                  of
-                    Basics.True#0 ->
-                      prim i32_add
-                        $n8
-                        60i32
-                    Basics.False#1 ->
-                      $n8
-
+                  Time.Posix#0
+                    0i64
               offset =
                 prim i32_add
-                  $n9
-                  $n10
+                  $n4
+                  $n5
             in
               app
                 write
                 let
-                  $n11 =
+                  $n6 =
                     prim i32_div
                       offset
                       15i32
-                  $n12 =
+                  $n7 =
                     prim i32_mul
-                      $n11
+                      $n6
                       15i32
-                  $n14 =
+                  $n9 =
                     let
-                      $m2 =
+                      $m1 =
                         prim i32_eq
-                          $n12
+                          $n7
                           offset
                     in
                       case
-                        $m2
+                        $m1
                       of
                         Basics.True#0 ->
                           "yes"
@@ -143,7 +111,7 @@ run =
                 in
                   prim str_append_uu
                     "here's offset is whole quarter hours: "
-                    $n14
+                    $n9
           app
             Task.andThen$kUPP
             \$0 ->
@@ -157,33 +125,33 @@ run =
                     app
                       write
                       let
-                        $n17 =
+                        $n12 =
                           case
                             after
                           of
-                            (Time.Posix#0 $n15) ->
-                              $n15
+                            (Time.Posix#0 $n10) ->
+                              $n10
 
-                        $n18 =
+                        $n13 =
                           case
                             before
                           of
-                            (Time.Posix#0 $n16) ->
-                              $n16
+                            (Time.Posix#0 $n11) ->
+                              $n11
 
-                        $n19 =
+                        $n14 =
                           prim i64_sub
-                            $n17
-                            $n18
-                        $n21 =
+                            $n12
+                            $n13
+                        $n16 =
                           let
-                            $m3 =
+                            $m2 =
                               prim i64_lt
-                                $n19
+                                $n14
                                 15i64
                           in
                             case
-                              $m3
+                              $m2
                             of
                               Basics.True#0 ->
                                 "no"
@@ -193,7 +161,7 @@ run =
                       in
                         prim str_append_uu
                           "a sleep of 20 ms lets 15 pass: "
-                          $n21
+                          $n16
                   app
                     Task.andThen$kUPP
                     \$0 ->
@@ -207,22 +175,22 @@ run =
                       app
                         write
                         let
-                          $n23 =
+                          $n18 =
                             case
                               before
                             of
-                              (Time.Posix#0 $n22) ->
-                                $n22
+                              (Time.Posix#0 $n17) ->
+                                $n17
 
-                          $n25 =
+                          $n20 =
                             let
-                              $m4 =
+                              $m3 =
                                 prim i64_lt
                                   1789430400000i64
-                                  $n23
+                                  $n18
                             in
                               case
-                                $m4
+                                $m3
                               of
                                 Basics.True#0 ->
                                   "yes"
@@ -232,7 +200,7 @@ run =
                         in
                           prim str_append_uu
                             "the clock is past 2026-09-15: "
-                            $n25
+                            $n20
               Time.now$kP
 
 yesNo : (Basics.Bool -> String.String)

@@ -36,8 +36,11 @@ run write =
         |> Task.andThen
             (\zone ->
                 let
-                    -- A zone from `here` has no eras, so its offset at any
-                    -- moment is its default offset.
+                    -- The zone's offset at the start of 1970, read as the
+                    -- time of day there. A zone from `here` has its rules
+                    -- since Dnene88 (time-zones.md), so this is the 1970
+                    -- offset, not today's; it was whole quarter hours in
+                    -- every zone but Monrovia's (-0:44:30 until 1972).
                     offset =
                         Time.toHour zone (Time.millisToPosix 0) * 60
                             + Time.toMinute zone (Time.millisToPosix 0)

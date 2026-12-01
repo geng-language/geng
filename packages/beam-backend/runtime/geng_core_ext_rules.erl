@@ -110,10 +110,46 @@ time_rows() ->
             end
         end),
 
-    %% Minutes east of UTC, which is `-getTimezoneOffset()`'s sign.
-    row("Time.here is minutes east of UTC",
-        {ok, {zone, offset_minutes()}},
-        fun() -> call(fun geng_core_time:here/3, [fun(X) -> {zone, X} end]) end),
+    %% Minutes east of UTC, which is `-getTimezoneOffset()`'s sign, a newline,
+    %% and the zone's rules (docs/time-zones.md TZ4).
+    row("Time.here starts with minutes east of UTC and a newline",
+        {ok, <<(integer_to_binary(offset_minutes()))/binary, $\n>>},
+        fun() ->
+            {ok, {zone, Got}} = call(fun geng_core_time:here/3, [fun(X) -> {zone, X} end]),
+            Head = hd(binary:split(Got, <<"\n">>)),
+            {ok, <<Head/binary, $\n>>}
+        end),
+
+    row("Time.here's rules are the file TZ names under the zoneinfo tree",
+        {ok, true},
+        fun() ->
+            true = os:putenv("TZ", "Europe/Oslo"),
+            {ok, {zone, Got}} = call(fun geng_core_time:here/3, [fun(X) -> {zone, X} end]),
+            true = os:unsetenv("TZ"),
+            [_, Rules] = binary:split(Got, <<"\n">>),
+            {ok, File} = file:read_file("/usr/share/zoneinfo/Europe/Oslo"),
+            {ok, Rules =:= File}
+        end),
+
+    row("Time.here's rules for a TZ that names no file are that TZ as a rule",
+        {ok, <<"rule <+05>-5">>},
+        fun() ->
+            true = os:putenv("TZ", "<+05>-5"),
+            {ok, {zone, Got}} = call(fun geng_core_time:here/3, [fun(X) -> {zone, X} end]),
+            true = os:unsetenv("TZ"),
+            [_, Rules] = binary:split(Got, <<"\n">>),
+            {ok, Rules}
+        end),
+
+    row("Time.here's rules for an empty TZ are UTC's",
+        {ok, <<"rule UTC0">>},
+        fun() ->
+            true = os:putenv("TZ", ""),
+            {ok, {zone, Got}} = call(fun geng_core_time:here/3, [fun(X) -> {zone, X} end]),
+            true = os:unsetenv("TZ"),
+            [_, Rules] = binary:split(Got, <<"\n">>),
+            {ok, Rules}
+        end),
 
     row("Time.getZoneName answers TZ when the environment sets one",
         {ok, {name, <<"Europe/Oslo">>}},
