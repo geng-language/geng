@@ -334,7 +334,7 @@ than what it *declares*:
 
 ```toml
 [application]
-geng    = "0.1.0 <= v < 0.2.0"     # compiler version constraint, as gren.json's gren-version
+geng    = "0.1.0 <= v"            # compilers it builds with; the upper bound is optional (releasing.md §RL13.2, Dnene89)
 target  = "js"                     # chosen: js | beam | native | wasm
 runtime = "node"                   # chosen: a leaf or interior of D24's hierarchy
 

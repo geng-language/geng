@@ -11762,6 +11762,28 @@ below, as D439 put it, stays the bar for a release past alpha.
       once and held by its tests. If no program has asked for it by the
       release, weigh building it before, so that the first users do not meet
       the refusal.
+- [ ] **`FileSystem.Lock` judges staleness by the directory's access time**
+      (found 2026-12-03, while building Dnene89). `aquireExisting` takes a
+      lock over when `lastAccessed` is more than five seconds old. On a
+      `relatime` mount, which is Linux's default, reading the directory sets
+      its atime to now whenever the atime is not newer than its mtime. So any
+      process that lists the directory makes a stale lock look fresh, and a
+      lock left by a killed process is then never taken over. On nene on
+      2026-12-03, `compiler-node-cli` failed 2 of its 10 four runs in a row,
+      then passed in the suites gate half an hour later, so whatever reads
+      the directory comes and goes. Its "Ignores stale
+      locks" test makes a lock dated 1970 with `utimes(0, 0)`, and the
+      lock's atime is "now" again before the app reads it, even when the app
+      never runs. That test then leaves the `.lock` behind, and "Acquires
+      and releases lock" fails after it. The same suite passed on
+      2026-12-01. It failed the same way with this change's edits to
+      `compiler-node` and `compiler-common` stashed. And
+      nothing in `FileSystem.Lock` or the test has changed since 2026-09-17.
+      What reads the directory on this machine is not identified. The
+      heartbeat writes both times (`changeTimes`), so `lastModified` would
+      serve as well and nothing resets it. Nothing in the compiler uses the
+      lock today, only its tests, so it is the package's API that is wrong.
+      Decide before the release, with `compiler-node`'s place in it.
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

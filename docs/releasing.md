@@ -14,7 +14,8 @@ Governing decisions: **D59** (no privileged packages), **D76** (the package
 identifier, `packaging.md` K7), **D78** (where packages come from, K9),
 **D174** (the toolchain is `geng`, K10), **D307** (where `core` is),
 **Dgmk1** (decision numbers per machine, below), **Dnene8–Dnene11** (§RL10),
-**Dnene79** (the source tarball, §RL12).
+**Dnene79** (the source tarball, §RL12), **Dnene89** (the `geng` field may
+leave its upper bound off, §RL13.2).
 
 ---
 
@@ -449,7 +450,7 @@ What makes this work is saying so before anyone asks:
   long a run of releases has gone without a break. To be filled in with
   Gilbert.
 
-### RL13.2 · The `geng` field: the author's range, open by default
+### RL13.2 · The `geng` field: the author's range, open by default — **parts 1 and 2 DECIDED and built (Dnene89)**
 
 **Today** an application or package says `geng = "0.6.0 <= v < 0.7.0"`
 (`packaging.md` K8, as Gren's `gren-version`), and the front end refuses a
@@ -500,6 +501,39 @@ Making the change before 0.1.0 is the parser, `geng init`, the override, and
 one rewrite of the manifests, which §RL10's renumbering (Dnene9) rewrites
 anyway; after release, the open form would be unreadable by every compiler
 already installed.
+
+**Dnene89** — 2026-12-03, Gilbert: build parts 1 and 2. Part 3,
+`allow-newer`, stays proposed. What was built:
+
+- **`SemanticVersionRange`** (`compiler-common`) holds `upper : Maybe
+  SemanticVersion`. `fromString` reads `0.1.0 <= v`, `toString` writes it
+  back, `contains` holds every version from the lower bound up, and
+  `atLeast` makes one. `upperBound` answers a `Maybe`. `fromString` now
+  refuses bounds out of order (`2.0.0 <= v < 1.0.0`), which it used to
+  accept as an empty range. `intersect` is now the higher lower bound and
+  the lower upper bound. Before, when the left range ended later, it took
+  the *lower* of the two lower bounds. Nothing outside its tests called it.
+  The suite has seven more cases, 525 in all.
+- **Only the `geng` field takes the open form.** `Compiler.Outline` reads
+  `geng` with a decoder that allows it. A dependency's range still has to
+  have both bounds, and an open one is refused with "is not a version range,
+  like 1.0.0 <= v < 2.0.0".
+- **`geng init` writes `<major>.<minor>.0 <= v`.** It drops the patch, as
+  `compatibleWith` did.
+- **The backend carries a package's range as text.** The front end hands the
+  backend the outline as `gren.json`, and the backend decoded a package's
+  `gren-version` as a `Gren.Constraint`, which has two bounds. It never read
+  the value, so `PkgOutline` now keeps it as the string it was given.
+- **Measured through the CLI** (`geng make`, Node application, 2026-12-03):
+  - An application at `0.6.0 <= v` builds, and so does one at
+    `0.6.0 <= v < 0.7.0`.
+  - One at `0.7.0 <= v` is refused by the 0.6.6 compiler, with "INCOMPATIBLE
+    COMPILER … in the 0.7.0 <= v version range".
+  - A dependency written `6.1.3 <= v` is refused when the manifest is read.
+  - A package at `0.6.0 <= v` builds, and so does an application depending on
+    it through `[sources]`.
+  - `geng init` could not be run end to end from the sandbox: it fetches the
+    platform package from github.com.
 
 ### RL13.3 · After 1.0: the field becomes the language edition
 
@@ -568,9 +602,10 @@ break was told.
 
 ### RL13.8 · Steps
 
-1. Gilbert decides §RL13.2 (the author's range, open by default, with
-   `allow-newer`); if yes, before §RL8 step 4, since both rewrite every
-   manifest, and in 0.1.0's compiler.
+1. §RL13.2: the open upper bound and `geng init`'s default are built
+   (Dnene89). Still to do: rewriting the manifests to the open form, with
+   §RL8 step 4, since both rewrite every manifest; and `allow-newer`, if
+   Gilbert wants it, in 0.1.0's compiler.
 2. Write 1.0's criteria into §RL13.1.
 3. The `x` name and which packages go there (§RL13.6), with §RL3.1's list.
 4. `geng diff` and `geng bump` on a hosted package, gated.

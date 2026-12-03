@@ -233,11 +233,14 @@ SUITES = [
     # 514 since §WR43: `BigInt`'s functions in one. 515 since §WR47: a
     # container's `member` in a callback's predicate. 516 since §WR52:
     # `BigInt`'s `abs`, `min` and `max` in one. 518 since review-2026-11-21
-    # T4: `a-b` is subtraction and `a -b` a negated argument.
+    # T4: `a-b` is subtraction and `a -b` a negated argument. 525 since
+    # releasing.md §RL13.2: a range with no upper bound (`0.1.0 <= v`),
+    # bounds out of order refused, and `intersect` taking the higher lower
+    # bound whichever range ends later.
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 518, "failed": 0})],
+        [Run("Main", {"passed": 525, "failed": 0})],
         beam=True,
         native=True,
     ),
