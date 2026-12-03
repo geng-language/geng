@@ -11762,7 +11762,7 @@ below, as D439 put it, stays the bar for a release past alpha.
       once and held by its tests. If no program has asked for it by the
       release, weigh building it before, so that the first users do not meet
       the refusal.
-- [ ] **`FileSystem.Lock` judges staleness by the directory's access time**
+- [x] **`FileSystem.Lock` judges staleness by the directory's access time**
       (found 2026-12-03, while building Dnene89). `aquireExisting` takes a
       lock over when `lastAccessed` is more than five seconds old. On a
       `relatime` mount, which is Linux's default, reading the directory sets
@@ -11795,6 +11795,14 @@ below, as D439 put it, stays the bar for a release past alpha.
       change it. Nothing in the compiler uses the
       lock today, only its tests, so it is the package's API that is wrong.
       Decide before the release, with `compiler-node`'s place in it.
+      *Fixed 2026-12-03 (Gilbert: switch to mtime): `aquireExisting` reads
+      `lastModified`. A new test, "Ignores a stale lock that something has
+      read", dates a lock 1970 and lists it before the app runs. It fails
+      against the old code and passes with the new, and the suite is 11 of
+      11 three runs in a row with Claude Code's watcher on the tree. A
+      holder's process id, or the OS's own file locks, would notice a dead
+      holder at once rather than after five seconds; neither is needed
+      while nothing in the compiler takes the lock.*
 
 - [x] **`geng checks` on a module that is not there is an internal error**
       (found 2026-12-03, `stdlib-refinements.md` §SR5). `geng checks Nope`

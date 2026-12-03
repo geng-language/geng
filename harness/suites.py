@@ -249,10 +249,12 @@ SUITES = [
         "vendor/gren-lang/compiler-node/tests",
         [Run("Main", {"passed": 75, "failed": 0})],
     ),
+    # 11 since 2026-12-03: a stale lock is taken over after something has
+    # read it, since staleness is its modification time (open-items.md, M7).
     Suite(
         "compiler-node-cli",
         "vendor/gren-lang/compiler-node/integration-tests",
-        [Run("Main", {"passed": 10, "failed": 0}, output="bin/app", script="test/commands.mjs")],
+        [Run("Main", {"passed": 11, "failed": 0}, output="bin/app", script="test/commands.mjs")],
         kind="node-test",
     ),
     Suite("url", "packages/url/tests", [Run("Main", {"passed": 105, "failed": 0})], beam=True, native=True),
