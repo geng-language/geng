@@ -11769,21 +11769,41 @@ below, as D439 put it, stays the bar for a release past alpha.
       its atime to now whenever the atime is not newer than its mtime. So any
       process that lists the directory makes a stale lock look fresh, and a
       lock left by a killed process is then never taken over. On nene on
-      2026-12-03, `compiler-node-cli` failed 2 of its 10 four runs in a row,
-      then passed in the suites gate half an hour later, so whatever reads
-      the directory comes and goes. Its "Ignores stale
-      locks" test makes a lock dated 1970 with `utimes(0, 0)`, and the
-      lock's atime is "now" again before the app reads it, even when the app
-      never runs. That test then leaves the `.lock` behind, and "Acquires
-      and releases lock" fails after it. The same suite passed on
-      2026-12-01. It failed the same way with this change's edits to
-      `compiler-node` and `compiler-common` stashed. And
-      nothing in `FileSystem.Lock` or the test has changed since 2026-09-17.
-      What reads the directory on this machine is not identified. The
-      heartbeat writes both times (`changeTimes`), so `lastModified` would
-      serve as well and nothing resets it. Nothing in the compiler uses the
+      2026-12-03, `compiler-node-cli` failed 2 of its 10 in most runs and
+      passed in some. Its "Ignores stale locks" test makes a lock and then
+      dates it 1970 with `utimes(0, 0)`, as two steps. The test then leaves
+      the `.lock` behind, and "Acquires and releases lock" fails after it.
+      The same failure happened with this change's edits to `compiler-node`
+      and `compiler-common` stashed, and nothing in `FileSystem.Lock` or the
+      test has changed since 2026-09-17.
+      **What reads it** (measured 2026-12-03): Claude Code, the session
+      running the gate. Its process (`claude`, 2.1.334) held 3,214 inotify
+      watches over the tree, and it was the only process with one on
+      `integration-tests/`. A directory made there gains a watch (3,214 to
+      3,215), and the directory's atime is set to now 1.1 ms after the
+      `mkdir`, in 20 trials of 20: the watcher reads each new directory to
+      watch inside it. A `utimes(0, 0)` made 1.5 s after the `mkdir` is
+      kept, and so is one made at once in an unwatched directory on the
+      same file system (`~/.cache`). So the test fails when its `utimes`
+      lands before that read, and passes when the read comes first. This
+      is a race against an editor or agent watching the tree, which is
+      also how an application's users will run it. It could not be traced
+      to the system call: `ptrace_scope` is 1 and the process is not a
+      child of the shell, and there is no root here for `fanotify` or
+      `fatrace`. The heartbeat writes both times (`changeTimes`), so
+      `lastModified` would serve as well, and reading a directory does not
+      change it. Nothing in the compiler uses the
       lock today, only its tests, so it is the package's API that is wrong.
       Decide before the release, with `compiler-node`'s place in it.
+
+- [ ] **`geng checks` on a module that is not there is an internal error**
+      (found 2026-12-03, `stdlib-refinements.md` §SR5). `geng checks Nope`
+      in a project with no `Nope` ends with "I ran into something that
+      bypassed the normal error reporting process! … Error from `Nope`
+      should have been reported already" (`Build.hs` `addInside`, `RNotFound`),
+      exit 1, where `geng make Nope` answers MODULE DOES NOT EXIST.
+      Found by running it over hangil-collab's server, whose root module is
+      `Collab.Server.Tree`, not `Main`.
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

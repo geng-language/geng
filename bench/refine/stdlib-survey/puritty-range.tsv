@@ -1,0 +1,236 @@
+package	module	def	row	col	source	class	fact	note
+app	Chord	show	216	29	Char.fromCode	real		c.sym is any X keysym; -1 or a keysym past 0x10FFFF is not a character; Char.fromCode already promises its Just
+app	Diag	isId	455	13	String.popFirst	real		any quoted word from a logged tmux command, which can be empty
+app	Diag	command	399	13	String.split	exists	String.split with " " promises at least one piece; Array.getProven 0 (or a lastPiece-style helper) reads the first	checker already proves it never runs
+app	Dialog	draw	497	21	Array.first	real		dialogs without buttons exist (SshScreen's password prompt); layout already says buttonXs has d.buttons' length
+app	Drop	hexOf	194	13	Bytes.get	real		a `%` at the end of dropped text
+app	Drop	decodeFrom	169	17	Bytes.get	exists	Bytes.get promises Just inside the length; Bytes.getProven reads it	checker proves never; the loop tests at < length
+app	Drop	isLetter	128	13	Bytes.get	real		the argument is a read past the end of dropped bytes
+app	FileView	hitAt	1098	13	Array.findLast	real		pointer outside every hit box
+app	FileView	outsideOver	1455	13	own:sideAt	real		pointer outside both panes
+app	FileView	pointer	1351	41	own:sideAt	real		pointer outside both panes
+app	Josa	number	198	17	Array.last	exists	Array.last promises Just when length > 0; Array.getProven (length - 1)	checker proves never ("a digit was seen")
+app	Main	downloadOf	10520	13	Os.Path.parent	app	downloadOf could take the folder and the name separately; its caller builds the path as under folder rel	Path has no measure and a path made from bytes says nothing; only a root has no parent
+app	Main	conflictPress	3791	13	own:pressedButton	real		press off the buttons
+app	Main	dropPress	4246	13	own:pressedButton	real		press off the buttons
+app	Main	entryPress	8918	13	own:pressedButton	real		press off the buttons
+app	Main	colorPress	8511	13	own:Dialog.swatchAt	real		press off the swatches or not button 1; the Array.get of the swatch index into colorChoices is a relation across structures
+app	Main	neighborMark	9848	9	own:neighborMark fold	real		wrap-around after the last mark, by design
+app	Main	neighborMark	9852	9	own:neighborMark fold	real		wrap-around before the first mark, by design
+app	Main	closePress	8847	13	own:pressedButton	real		press off the buttons
+app	Main	barPress	8346	13	own:bar hit	real		press off any tab
+app	Main	pointerShape	1598	25	Maybe (m.hover)	real		no pointer over the window
+app	Main	pointer	6067	17	own:Dialog.scrollbarHit	real		a drag continuing with the scrollbar hidden or off its track
+app	Main	pastePress	4447	13	own:pressedButton	real		press off the buttons
+app	Main	menuChosen	2641	13	Array.get	real		a menu index from a window event; the items (recents) may have changed or be empty
+app	Menu	key	234	17	Array.get	real		Enter in an empty menu
+app	Picker	hitAt	1302	13	Array.findLast	real		pointer outside every hit box
+app	Picker	placesTopOf	2250	13	Array.get	real		no place with a path; otherwise placeAt is kept below the count, a relation through keepIf the checker cannot see
+app	Picker	picked	349	17	own:rowAt	real		`..` highlighted, or an empty listing
+app	Picker	dragged	438	25	own:rowAt	real		`..` is not dragged
+app	Picker	rowDrop	2594	13	own:rowAt	real		drop below the rows
+app	Picker	sceneWith	4127	33	own:rowAt	real		drag over a row that is not a folder, or none
+app	Picker	openRow	2120	13	own:rowAt	real		open with no row (empty listing)
+app	Picker	listKey	2023	25	own:rowAt	real		`..` highlighted
+app	Picker	placesKey	2200	17	own:chosen place	real		no places
+app	Picker	placesKey	2212	17	own:chosen place	real		no places
+app	Picker	freeKey	1480	17	Array.get	real		Alt+digit past the number of places
+app	Picker	pointer	2363	29	own:rowAt	real		the dropped row is `..` or not a folder
+app	Picker	pointer	2453	41	own:rowAt	real		Ctrl-click on `..`
+app	Picker	pointer	2467	37	own:rowAt	real		press on `..` or below the rows
+app	Picker	pointer	2524	33	Array.get	real		a completion index from a click, read into completions recomputed from the typed text, then typedPath which can fail; stale or not a path
+app	Putty	charAt	103	5	Array.get	app	charAt's index refined (0 <= i && i < Array.length chars) and read with Array.getProven; unescape's loop already tests i < n and i < n - 2	the helper hides the bound its callers test
+app	Putty	defaultColor	389	5	Array.get	app	defaultColor's argument refined to 0..21 and puttyDefaults stated 22 long, as Vt.Jpeg's tables are	callers pass PuTTY colour numbers 0..21
+app	Search	findFrom	154	64	Array.get	exists	Array.getProven k (k an element of Array.range 0 (n-1), n == Array.length read.texts)	checker proves never
+app	Search	findFrom	158	25	Array.get	exists	Array.getProven found.value (found from findFirst over the range)	checker proves never
+app	Selecting	extended	103	21	own:spanAt (Vt.wordAt/lineAt)	real		no word or line at the pointer (off the screen, blank)
+app	SettingsGui	sideBar	317	21	Array.get	exists	Array.getProven i counts; counts is pages mapped plus one, i an index of pages	checker proves never
+app	SettingsGui	hostRow	1225	17	own:hostAt	real		empty host list (i = -1)
+app	SettingsGui	rows	869	29	Array.get	checker	i is an element of Array.range 0 (count - 1) folded through the local `each`, count == Array.length listedNow on this path (inList m false in both)	the per-branch definition of count and the repeated inList m test are not carried into the folded local function; not a stdlib fact
+app	SettingsProgram	one	565	37	Array.findFirst	real		pointer outside every hit box
+app	SettingsProgram	one	589	25	own:hit	real		press outside every hit box
+app	SettingsWindow	pageNameOf	484	9	Array.get	app	hostsPage is defined as Array.length Schema.pages but the checker treats it as unknown (hostsPage = 9 refutes); a signature (n : Int where n == Array.length Schema.pages) on hostsPage, or the test written m.page >= Array.length Schema.pages, proves it	m.page < 0 is also possible unless m.page is refined 0 <= page
+app	SettingsWindow	editRow	1984	13	own:hostAt	real		row index below the fixed rows or past the list
+app	SettingsWindow	chosen	1472	21	Array.get	real		a choice index from a click read into the focused setting's choices, rebuilt at the click; a focused setting that is not a OneOf has none
+app	SettingsWindow	choosingKey	1407	37	Array.get	app	while the list is open the focused setting is a OneOf with names; OneOf's names refined 1 <= length (and the list opened only on a OneOf) would make count >= 1, so at = clamp 0 (count-1) is inside	the counterexample is an empty choice list
+app	SettingsWindow	rowsKey	1250	33	own:hostAt	real		m.row on a fixed row or past a changed list
+app	SettingsWindow	rowsKey	1269	29	own:hostAt	real		m.row on a fixed row or past a changed list
+app	SettingsWindow	rowsKey	1310	29	own:hostAt	real		m.row on a fixed row or past a changed list
+github.com/gilramir/puritty-ssh	Ssh.Agent	needed	62	17	Bytes.get	exists	Bytes.getProven i after Bytes.length buffer >= 4 (i 0..3)	checker proves never
+github.com/gilramir/puritty-ssh	Ssh.Base64	decode	73	17	Array.get	real		the padded places of the last group (`=`) read past values; the default 0 is the value meant for them
+github.com/gilramir/puritty-ssh	Ssh.Config	tokensIn	660	25	Array.popFirst	real		a `%` at the end of a config token
+github.com/gilramir/puritty-ssh	Ssh.Session	includedFiles	2060	29	Os.Path.parent	real		an Include pattern from a config file; a root or empty pattern has no parent
+github.com/gilramir/puritty-ssh	Ssh.Wire	byteAt	68	5	Bytes.get	app	byteAt's index refined (0 <= i && i < Bytes.length b); its callers test remaining r first, given a Reader invariant 0 <= at	wrapInt's callers must give 4 bytes
+app	SshConfig	aliases	40	25	Array.popFirst	real		a blank or whitespace-only ssh config line; the reason would read better as NoMore/blank than OutOfRange
+app	TextEdit	charAt	275	5	Array.get	app	charAt's index refined and read with Array.getProven; skip tests i < n before each call	same shape as Putty.charAt
+github.com/gilramir/puritty-tmux	Tmux.ByteSearch	byteAt	60	13	Bytes.get	app	byteAt's index refined; the caller has past < n and needs 0 <= from (refine indexFrom's from to 0 <= from)	Bytes.spanWithin already promises from <= r <= length
+github.com/gilramir/puritty-tmux	Tmux.Command	controlName	1585	39	Char.fromCode	app	controlName's argument refined 0 <= b && b <= 255 (its one caller passes UInt8.toInt u, known 0..255); then b + 0x60 is in 0x60..0x7A and Char.fromCode's existing promise (or fromCodeProven) settles it	counterexample b = -97 is not reachable from the caller
+github.com/gilramir/puritty-tmux	Tmux.Customize	table	117	25	Array.findFirst	real		a tmux version older than every table kept; the oldest is used
+github.com/gilramir/puritty-tmux	Tmux.Customize	write	1251	17	Array.get	app	the local charAt's index refined (0 <= i && i < n) and the loops' idx refined 0 <= idx	helpers hide the bounds their callers test (idx < n, i > idx)
+app	TmuxCustomize	customizeAt	110	43	Array.get	real		nothing shown (empty customize list)
+app	TmuxCustomize	drawCustomize	274	29	own:Customize.rowKey	real		rows past the ones with a key
+app	TmuxCustomize	drawCustomize	436	32	own:chosen row	real		no row chosen (empty list)
+app	TmuxCustomize	drawCustomize	499	33	own:preview	real		no preview to show
+app	TmuxFind	draw	414	29	String.indices	real		the query lit only where it falls within the fitted, trimmed text shown; a cut line has no match
+app	TmuxListing	drawListing	295	13	Array.get	real		selection into an empty listing
+app	TmuxListing	drawListing	328	41	own:treeRowKey	real		rows past the ones with a key
+app	TmuxMap	landAt	1261	17	Array.findFirst	real		pointer off every gap
+app	TmuxMap	spotAt	1247	17	Array.findLast	real		pointer off every pane
+app	TmuxMap	draw	1832	25	own:plan	real		nothing held or planned while drawn
+app	TmuxMap	pointer	1190	21	own:spotAt	real		press off every spot
+app	TmuxMenu	drawMenu	304	33	Array.get	app	the menu's place record invariant place.h == Array.length place.rows + 2 (or read i < Array.length place.rows directly); i is an element of Array.range 0 (max 2 place.h - 3)	a relation between two fields of one record
+app	TmuxMenu	menuRows	155	37	Array.last	real		a separator first in a menu: nothing before it
+app	TmuxMenu	readied	65	17	Array.get	checker	each k is modBy (max 1 count) ..., inside 0..count-1 for count >= 1, and the array is empty for count 0; the element bound of a map's result is not carried into findFirst's call of the named enabledAt	the fallback cannot actually run: the mark OutOfRange is for an unreachable read
+app	TmuxMode	keepPanes	13137	25	Array.Builder.swap	stdlib-promise	Array.Builder.swap: r.old is Just exactly when 0 <= index < Array.Builder.length builder (index < 0 	
+app	TmuxMode	refiltered	12115	13	Array.get	real		nothing selected in an empty tree
+app	TmuxMode	keepChosen	12831	13	Maybe (at)	real		no row was chosen (empty tree)
+app	TmuxMode	modeClick	8260	53	Array.findFirst	real		click in the preview off every item
+app	TmuxMode	modeClick	8269	34	own:onList	real		click off the list
+app	TmuxMode	modeClick	8288	34	own:onList	real		click off the list
+app	TmuxMode	modeClick	8309	34	own:onList	real		click off the list
+app	TmuxMode	dragOver	13402	13	own:pane under pointer	real		drag over a divider or the tab bar
+app	TmuxMode	linkAt	7815	21	own:pane under pointer	real		pointer not over a pane
+app	TmuxMode	modeMenuOpen	8429	65	Array.get	real		empty tree
+app	TmuxMode	modeMenuOpen	8432	65	Array.get	real		selection into an empty list (tree, listing or customize view with no rows)
+app	TmuxMode	modeMenuOpen	8435	70	Array.get	real		selection into an empty list (tree, listing or customize view with no rows)
+app	TmuxMode	customizeDetailAsk	11447	21	Array.get	real		selection into an empty list (tree, listing or customize view with no rows)
+app	TmuxMode	customizeKey	11678	33	Array.get	real		selection into an empty list (tree, listing or customize view with no rows)
+app	TmuxMode	customizeKey	11713	33	Array.get	real		selection into an empty list (tree, listing or customize view with no rows)
+app	TmuxMode	customizeKey	11729	33	Array.get	real		selection into an empty list (tree, listing or customize view with no rows)
+app	TmuxMode	askPreview	12172	33	Array.get	real		selection into an empty list (tree, listing or customize view with no rows)
+app	TmuxMode	listPreviewAsk	10697	21	Array.get	real		selection into an empty list (tree, listing or customize view with no rows)
+app	TmuxMode	chooseRow	12896	13	Maybe (row)	real		no row chosen (empty tree)
+app	TmuxMode	listKey	10826	17	Array.get	real		Tag on an empty listing
+app	TmuxMode	listKey	10878	17	Array.get	real		selection into an empty list (tree, listing or customize view with no rows)
+app	TmuxMode	listKey	10895	17	Array.get	real		selection into an empty list (tree, listing or customize view with no rows)
+app	TmuxMode	listKey	10912	17	Array.get	real		selection into an empty list (tree, listing or customize view with no rows)
+app	TmuxMode	treeAnswered	12020	25	Array.get	real		selection into an empty list (tree, listing or customize view with no rows)
+app	TmuxMode	treeAnswered	12037	29	Array.get	real		nothing selected in an empty tree
+app	TmuxMode	treeKey	12472	17	own:at (selected row)	real		key on an empty tree
+app	TmuxMode	treeKey	12500	17	own:at (selected row)	real		key on an empty tree
+app	TmuxMode	treeKey	12513	59	Array.findFirst	real		the selected row's session is not found after collapsing (empty tree or no row selected)
+app	TmuxMode	treeKey	12537	17	own:at (selected row)	real		key on an empty tree
+app	TmuxMode	treeKey	12562	17	own:at (selected row)	real		key on an empty tree
+app	TmuxMode	treeKey	12596	17	own:at (selected row)	real		key on an empty tree
+app	TmuxMode	treeKey	12715	25	own:neighbor row	real		no row before/after the chosen one (first or last)
+app	TmuxMode	treeKey	12718	17	own:at (selected row)	real		key on an empty tree
+app	TmuxMode	chooseItem	10180	13	Array.get	checker	index comes from a MenuRow's index field (rows built from m.items) or the key's pick; the relation between the rows' index fields and m.items' length is across two structures	likely never runs; not a stdlib fact
+app	TmuxMode	menuPointer	10238	21	own:under (menu row)	real		press on a line or an item that cannot be chosen
+app	TmuxMode	menuPointer	10241	72	own:under (menu row)	real		press on a line or an item that cannot be chosen
+app	TmuxMode	menuPointer	10248	54	own:under (menu row)	real		pointer on a line or a disabled row
+app	TmuxMode	menuPointer	10260	17	own:under (menu row)	real		release on a line or a disabled row
+app	TmuxMode	menuPointer	10263	80	own:under (menu row)	real		release on a line or a disabled row
+app	TmuxMode	paneTakesMouse	8815	13	Maybe (target pane)	real		pointer not over a pane
+app	TmuxMode	pointerShape	8798	41	own:pane under pointer	real		pointer not over a pane
+app	TmuxMode	pointerShape	8804	53	own:line under pointer	real		pointer not on a divider
+app	TmuxMode	selecting	8839	17	Vt.wordAt (own)	real		no word under the pointer
+app	TmuxMode	selecting	8842	17	Vt.lineAt (own)	real		no line under the pointer
+app	TmuxMode	pointerHere	7993	33	Array.findFirst	real		click on the status line off every window's entry
+app	TmuxMode	pointerHere	8051	29	own:controlClick	real		click not on a pane title button
+app	TmuxMode	pointerHere	8057	41	own:lineHit	real		click not on a divider
+app	TmuxMode	pointerHere	8060	53	own:target pane	real		click not over a pane
+app	TmuxMode	ours	2348	17	Array.first	app	match head once (when head is Just h) instead of testing Maybe.isJust head and then Maybe.map/withDefault	checker proves never through Array.first and Maybe.map's existing promises; a shape fix, like RS3's handleOne
+app	TmuxMode	ours	2363	50	Array.first	app	same: match head once	checker proves never
+app	TmuxPrompt	oldBackward	247	46	Array.get	app	Asking's invariant 0 <= caret && caret <= Array.length chars; sep (i - 1) is then read with 0 < i <= caret	counterexample needs a caret past an empty line
+app	TmuxPrompt	oldForward	209	55	Array.get	app	Asking's invariant 0 <= caret; sep already tests i < n	counterexample i = -2 needs a negative caret
+app	TmuxPrompt	stepTo	69	31	Array.get	real		a prompt step past the prompts given (a -p list shorter than the inputs, or none)
+app	TmuxPrompt	viBackward	323	13	Array.get	real		an empty prompt: isSep found reads index 0 of no characters; ' ' is the value meant
+app	TmuxPrompt	viEnd	280	13	Array.get	app	Asking's invariant 0 <= caret; reads at i + 1 are already tested < n	counterexample i = -3 needs a negative caret
+app	TmuxPrompt	viForward	146	13	Array.get	real		cls = isSep start is evaluated (strictly) when the caret is at the end, reading index n; the value is then unused
+app	TmuxPrompt	editLine	761	21	Array.get	real		Up past the oldest or Down past the newest answer, by design
+app	TmuxTree	drawTree	745	13	Array.get	real		empty tree
+app	TmuxTree	drawTree	941	29	own:treeRowKey	real		rows past the ones with a key
+app	TmuxView	boxView	352	110	Array.get	real		box rows past the lines in view (box taller than its text)
+app	TmuxView	tmuxView	230	100	Array.get	real		view rows past the lines (fewer lines than the pane's height)
+github.com/gilramir/puritty-vt	Vt	cellsText	1031	21	Array.get	real		a column past the row's stored extent, which is empty by design
+github.com/gilramir/puritty-vt	Vt	inkFrom	1166	17	Array.get	real		i is tested inside 0..n-1; the Nothing is mostly the element's own (a cell with no code point, Maybe.andThen identity), not an edge
+github.com/gilramir/puritty-vt	Vt	lineCps	1230	17	Array.get	real		a row number past the rows given (bottom beyond them)
+github.com/gilramir/puritty-vt	Vt	lineCps	1237	21	Array.get	real		the last row has no next row
+github.com/gilramir/puritty-vt	Vt	lineCps	1248	33	Array.get	real		a cell past the row's extent, empty by design
+github.com/gilramir/puritty-vt	Vt	lineCps	1259	37	Array.get	real		a spacer head on the last row, with no next row
+github.com/gilramir/puritty-vt	Vt	lineStart	2276	17	Array.get	real		a row number past the rows given
+github.com/gilramir/puritty-vt	Vt	mendAt	740	13	Array.get	real		a column past a short row
+github.com/gilramir/puritty-vt	Vt	pagedPrompt	1575	13	Array.Builder.get	real		no scrollback pages (empty builder) or a slot past them
+github.com/gilramir/puritty-vt	Vt	placeholderCells	262	25	Array.first	real		an empty cell has no code points
+github.com/gilramir/puritty-vt	Vt	pushCode	972	13	Char.fromCode	real		a cell's stored code bits are not known to be a scalar value (surrogate or past 0x10FFFF); Char.fromCode already says exactly when it answers Just
+github.com/gilramir/puritty-vt	Vt	pagedUp	1511	17	Array.Builder.get	real		no scrollback pages
+github.com/gilramir/puritty-vt	Vt	runEdge	1122	13	Array.get	real		a run walking off either end of the row, by design
+github.com/gilramir/puritty-vt	Vt	rowLength	2293	17	Array.last	real		an empty row
+github.com/gilramir/puritty-vt	Vt	composePane	570	25	Array.get	app	the accumulator's rows refined Array.length acc.rows == rows (the window's), kept by Array.set; ty is tested 0 <= ty < rows	a fold's accumulator invariant; Array.set already promises the length
+github.com/gilramir/puritty-vt	Vt	invert	321	57	Array.get	real		a span column past a short row's stored cells
+github.com/gilramir/puritty-vt	Vt	invert	329	33	Array.get	checker	sp.row is a selection span's row, kept inside the screen; acc.rows is the screen's rows: a relation between two structures	likely cannot run for spans made from the same screen
+github.com/gilramir/puritty-vt	Vt	pinsBefore	2035	13	Array.get	app	lineStarts promises Array.length r == Array.length rows (own function's result refinement); the index is already clamped into read	with read empty the clamp gives -1: also needs read non-empty, which t.rows >= 1 gives only if first < t.rows
+github.com/gilramir/puritty-vt	Vt	pinsBefore	2062	29	Array.get	real		no rows read (first at or past the screen's rows)
+github.com/gilramir/puritty-vt	Vt	walk	2335	13	Array.get	real		row index past the rows (empty rows)
+github.com/gilramir/puritty-vt	Vt	pinsAfter	2113	17	Array.get	app	same as 161: lineStarts's result as long as its argument	
+github.com/gilramir/puritty-vt	Vt	pinsAfter	2117	17	Array.findFirst	checker	a line number is one some row starts: membership in starts	
+github.com/gilramir/puritty-vt	Vt	pinsAfter	2146	41	Array.get	checker	a.index is an anchor's index into pls, built from the same anchors: a relation across two structures	likely never runs
+github.com/gilramir/puritty-vt	Vt	wordAt	1073	13	Array.get	real		the pointer past the line's cells, or an empty cell
+github.com/gilramir/puritty-vt	Vt.Base64	byteAt	32	13	Bytes.get	real		-1 is the parser's end-of-input sentinel, by design
+github.com/gilramir/puritty-vt	Vt.Cell	byteAt	198	13	Bytes.get	real		-1 is the end-of-input sentinel, stated in byteAt's result (-1 <= r <= 255)
+github.com/gilramir/puritty-vt	Vt.Charset	byteAt	84	13	Bytes.get	real		-1 is the end-of-input sentinel, by design
+github.com/gilramir/puritty-vt	Vt.Compact	byteOf	324	5	Bytes.Owned.get	app	byteOf/u16's index refined and read with Bytes.Owned.getProven (exists); remapRuns tests r < length - 1 before u16 r	the read of u16 (r + 2) can run past a truncated runs array; Bytes.Owned.get, unlike Bytes.get and Builder.get, promises nothing about its Just (parity fact worth adding)
+github.com/gilramir/puritty-vt	Vt.Compact	remapCell	346	21	Array.get	checker	a cell's style id below styleMap's length: an element fact relating cells to another array	RS9 left Vt.Style.intern's read for the same reason
+github.com/gilramir/puritty-vt	Vt.Compact	remapCell	358	17	Array.get	checker	a cell's cluster id below clusterMap's length: a relation across structures	
+github.com/gilramir/puritty-vt	Vt.Compact	remapRuns	420	17	Array.get	checker	a run's style id below styleMap's length: bytes' contents related to another array	
+github.com/gilramir/puritty-vt	Vt.Compact	compacted	99	33	Array.get	app	markStyle's result refined Builder.length r == Builder.length b (Builder.set already promises this), so usedStyles keeps styleCount's length; k is an element of Array.range 0 (styleCount - 1)	
+github.com/gilramir/puritty-vt	Vt.Compact	compacted	100	37	Array.get	exists	Array.getProven k t.styles.table (k < styleCount == Array.length table)	checker proves never
+github.com/gilramir/puritty-vt	Vt.Compact	compacted	133	33	Array.get	app	as 175: the marking function's builder result refined to keep its length (Builder.set promises it), so usedClusters has clusterCount elements	
+github.com/gilramir/puritty-vt	Vt.Compact	compacted	134	37	Array.get	exists	Array.getProven k t.clusters.table	checker proves never
+github.com/gilramir/puritty-vt	Vt.Compact	compacted	140	101	Array.get	exists	Array.getProven 0 points after Array.length points == 2	checker proves never
+github.com/gilramir/puritty-vt	Vt.Compact	compacted	140	161	Array.get	exists	Array.getProven 1 points after Array.length points == 2	checker proves never
+github.com/gilramir/puritty-vt	Vt.Compact	compacted	149	33	Array.get	app	the function building linkUsed refined to answer Array.length t.links elements (as 175)	
+github.com/gilramir/puritty-vt	Vt.Edit	eraseUnprotected	479	36	Array.Builder.get	app	eraseUnprotected's from refined 0 <= from and to <= Builder.length cells; then Builder.getProven reads	Builder.get with a negative from counts from the end, the counterexample
+github.com/gilramir/puritty-vt	Vt.Gif	image	230	41	Array.get	real		a short or damaged GIF's LZW data gives fewer indices than the frame's pixels
+github.com/gilramir/puritty-vt	Vt.Jpeg	component	1006	5	Array.get	checker	a scan's component index inside the frame's components: a relation across two arrays	RS9 leaves these for an invariant across arrays
+github.com/gilramir/puritty-vt	Vt.Jpeg	getOr	664	17	Array.Builder.get	checker	a coefficient index inside a builder sized from the frame: relation across structures	
+github.com/gilramir/puritty-vt	Vt.Jpeg	sampleAt	1374	17	Array.get	checker	a plane offset plus a clamped position inside planes: relation between the Info offsets and the planes array	
+github.com/gilramir/puritty-vt	Vt.Jpeg	sampleOf	1390	21	Array.get	checker	as 186	
+github.com/gilramir/puritty-vt	Vt.Jpeg	colored	1286	39	Array.get	checker	offsets has one entry per frame component (k < Array.length f.comps): relation across two arrays	stating offsets' length from the fold that builds it would make it app
+github.com/gilramir/puritty-vt	Vt.Jpeg	transformed	874	21	Array.get	checker	as 188	
+github.com/gilramir/puritty-vt	Vt.Jpeg	transformed	887	70	Array.get	checker	a block's 64 coefficients inside coefs sized from the frame's blocks	
+github.com/gilramir/puritty-vt	Vt.Jpeg	block	1015	13	Array.get	checker	b.k is a component of this scan, from the scan's own blocks: relation across structures	
+github.com/gilramir/puritty-vt	Vt.Jpeg	block	1023	21	Array.get	checker	st.preds has one entry per scan component: relation across two arrays	
+github.com/gilramir/puritty-vt	Vt.Jpeg	block	1044	21	Array.get	checker	as 188, by sc.index	
+github.com/gilramir/puritty-vt	Vt.Jpeg	progressiveBlock	597	13	Array.get	checker	as 191	
+github.com/gilramir/puritty-vt	Vt.Jpeg	progressiveBlock	605	31	Array.get	checker	as 193: offsets per frame component, by a scan component's index	
+github.com/gilramir/puritty-vt	Vt.Jpeg	progressiveBlock	618	29	Array.get	checker	as 192: st.preds one per scan component	
+github.com/gilramir/puritty-vt	Vt.Kitty	masked	2102	54	Array.get	checker	cuts has an entry per grid row and rowOf y is a grid row: relation between two structures	
+github.com/gilramir/puritty-vt	Vt.Kitty	shownByKey	2248	13	String.split	real		a key without a second `:` field; split promises one piece, not two
+github.com/gilramir/puritty-vt	Vt.Kitty	valid	362	64	Char.fromCode	real		`d=` value from an escape sequence: any number
+github.com/gilramir/puritty-vt	Vt.Pages	ownedAt	398	13	Bytes.Owned.get	real		-1 sentinel outside the page, by design
+github.com/gilramir/puritty-vt	Vt.Pages	pushPoint	647	13	Char.fromCode	real		a code point from stored page text is not known to be a scalar value
+github.com/gilramir/puritty-vt	Vt.Pages	packCell	184	13	Array.Builder.get	app	packCell's i refined 0 <= i && i < Builder.length s.cells (its loop tests i < stop) and read with Builder.getProven	counterexample i = -1 counts from the end
+github.com/gilramir/puritty-vt	Vt.Pages	unpackText	796	29	Array.get	real		no cell yet (a code point that continues nothing, first in a row)
+github.com/gilramir/puritty-vt	Vt.Pages	unpackText	788	29	Array.get	real		guarded on an empty row
+github.com/gilramir/puritty-vt	Vt.Pages	unpackText	830	29	Array.get	real		a continuing code point with no cell before it
+github.com/gilramir/puritty-vt	Vt.Pages	unpackText	837	21	Array.get	real		a continuing code point with no cell before it (at = -1)
+github.com/gilramir/puritty-vt	Vt.Pages	unpackRows	720	57	Array.get	checker	styles.styles has an entry per cell of the row (runs unpacked to the row's extent): relation across two arrays	
+github.com/gilramir/puritty-vt	Vt.Png	byteOf	453	17	Array.get	real		the PNG filter reads the byte bpp to the left, which is before the row for the first pixels; 0 is the value the standard gives
+github.com/gilramir/puritty-vt	Vt.Png	crcEntry	704	5	Array.get	app	crcEntry's argument refined 0 <= k && k < 256 and crcTable stated 256 long; its one caller passes Bitwise.and 0xFF ..., which the checker bounds	counterexample k = 256 is not reachable from the caller
+github.com/gilramir/puritty-vt	Vt.Png	interlaced	517	17	Array.get	app	rows (one per Adam7 pass) stated 7 long, as adam7 is; k from passOf is already read with Array.getProven into adam7	
+github.com/gilramir/puritty-vt	Vt.Recut	plainAt	109	5	Array.get	real		false for one past the pages, by design (stated in the doc comment)
+github.com/gilramir/puritty-vt	Vt.Recut	rowAt	1006	53	Array.get	checker	styles has an entry per cell, read at the count so far: relation across two arrays	
+github.com/gilramir/puritty-vt	Vt.Recut	sliceIn	156	13	Array.get	real		an empty page list (RS5: Recut's reads on no pages)
+github.com/gilramir/puritty-vt	Vt.Recut	chunks	786	17	Array.get	real		an empty page list
+github.com/gilramir/puritty-vt	Vt.Recut	slowLine	972	29	Array.get	real		an empty page list
+github.com/gilramir/puritty-vt	Vt.Recut	fastLine	666	41	Array.get	real		an empty page list
+github.com/gilramir/puritty-vt	Vt.Recut	plainLine	535	37	Array.get	real		an empty page list
+github.com/gilramir/puritty-vt	Vt.Recut	plainLine	540	21	Array.last	real		no spans on the line
+github.com/gilramir/puritty-vt	Vt.Resize	cutRow	824	17	Array.get	real		a row shorter than cols, or cols 0
+github.com/gilramir/puritty-vt	Vt.Resize	endColumn	1142	13	Array.get	real		the column past the line's last cell, by design (where a next cell would go)
+github.com/gilramir/puritty-vt	Vt.Resize	promptIn	1220	17	Array.get	real		no start before lo (lo = 0)
+github.com/gilramir/puritty-vt	Vt.Resize	promptStartIn	423	17	Array.get	real		a row past the rows; the walk steps back
+github.com/gilramir/puritty-vt	Vt.Resize	splitCell	1277	13	Array.get	real		past the line's end, by design (a dropped spacer head's mark; comment says so)
+github.com/gilramir/puritty-vt	Vt.Resize	unheadAt	802	13	Array.get	real		a column past a short row
+github.com/gilramir/puritty-vt	Vt.Resize	withoutSpacer	1174	13	Array.last	real		an empty row
+github.com/gilramir/puritty-vt	Vt.Resize	reflowCols	884	29	Array.get	app	joined's invariant: cursor.line and saved.line below Array.length joined.lines, so lastUsed's floor stays inside; lastUsed's result refined r < Array.length lines	
+github.com/gilramir/puritty-vt	Vt.Resize	reflowCols	900	64	Array.get	app	joined's invariant Array.length joined.marks == Array.length joined.lines (one marks array per line)	a relation between two fields of one record
+github.com/gilramir/puritty-vt	Vt.Resize	pushHistory	1435	42	Array.get	app	pushHistory's i refined 0 <= i and stop <= Array.length rows; the loop tests i < stop	
+github.com/gilramir/puritty-vt	Vt.Resize	writeRows	1454	17	Array.get	app	writeRows' rows refined to hold from + count rows (from >= 0); y < count is tested	
+github.com/gilramir/puritty-vt	Vt.Sixel	paint	540	13	Array.get	real		a colour register named by the sixel data past the palette
+github.com/gilramir/puritty-vt	Vt.Sixel	decode	127	28	Array.get	app	vt340 stated with its length in its signature (a literal table built in a let), then Array.getProven 0	top-level table; the checker does not unfold its definition
+github.com/gilramir/puritty-vt	Vt.View	graphemes	235	21	Array.last	real		a zero-width code point first in the preedit, with no grapheme to join
+github.com/gilramir/puritty-vt	Vt.View	inkAt	1202	9	Array.Builder.get	real		a column past the ink builder's extent
+github.com/gilramir/puritty-vt	Vt.View	scanY	961	17	Array.get	app	scanY's current refined Array.length current == rows (end <= rows is what the caller passes)	
+github.com/gilramir/puritty-vt	Vt.View	scanY	963	17	Array.Builder.get	app	hashes refined Builder.length hashes == rows and y + k inside by the caller's bounds	

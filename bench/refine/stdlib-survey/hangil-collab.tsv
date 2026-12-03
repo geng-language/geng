@@ -1,0 +1,213 @@
+package	module	def	row	col	source	class	fact	note
+app	Collab.Server.Board	start	157	57	own:Db.latestSnapshot	real	a board with no snapshot yet starts empty	
+app	Collab.Server.Board	welcome	203	26	Dict.get	real	a client that has not had a change acked has no entry	
+app	Collab.Server.Board	handleCall	240	21	other	real	a join with no resume name (a new page) gets a new client	Nothing is the hello's optional resume field
+app	Collab.Server.Board	handleCast	331	37	other	real	a claim of Nothing is a release: no holder to look up	
+app	Collab.Server.Board	handleInfo	469	29	Array.findFirst	real	a Gone for a pid that is not (or no longer) a subscriber	
+app	Collab.Server.Compact	ackedOf	38	5	Json.Decode.decodeString	real	stored text from the database; malformed text is tolerated	
+app	Collab.Server.Compact	ackedBy	45	41	Dict.get	real	a client's first change on a board has no acked entry	
+app	Collab.Server.Compact	run	61	55	Json.Decode.decodeString	real	snapshot text from the database may not decode (older build)	
+app	Collab.Server.Compact	run	66	45	own:Db.latestSnapshot	real	no snapshot yet	
+app	Collab.Server.Compact	run	73	49	Array.last	real	no log rows after the snapshot: nothing to compact	rows come from the database
+app	Collab.Server.Compact	replay	104	13	Json.Decode.decodeString	real	a change from a newer build is skipped, by design (comment says so)	
+app	Collab.Server.Socket	hello	53	13	Json.Decode.decodeString	real	the first message is not a hello	
+app	Collab.Server.Socket	boardProcess	80	25	other	real	Registry.whereis: board process not started yet	
+app	Collab.Server.Socket	boardProcess	97	65	other	real	race: board stopped between AlreadyStarted and whereis	
+app	Convert	convert	60	86	Dict.update	real	first value for a key in an accumulate-into-Dict fold	
+app	Convert	convert	63	33	other	real	a Miro grid_text without a parent in the export	
+app	Convert	convert	82	29	other	real	a raw item without grid data	
+app	Convert	convert	101	31	Dict.get	checker	membership: every raw in placed has a key in orderKeys placed (built by a fold over the same array)	also relies on Order.spaced answering as many keys as asked (map2 truncates otherwise)
+app	Convert	convert	108	37	Dict.get	real	an item without stamps in the export falls back to its connector's	
+app	Convert	convert	112	35	Dict.get	real	only grids have cells	
+app	Convert	convert	146	72	Dict.update	real	first value for a key in an accumulate-into-Dict fold	
+app	Convert	convert	151	73	Dict.update	real	first count for a kind in an accumulate-into-Dict fold	
+app	Convert	orderKeys	198	33	other	real	a top-level item has no parent	
+app	Convert	orderKeys	198	106	Dict.update	real	first child for a parent in an accumulate-into-Dict fold	
+app	Convert	border	230	23	other	real	optional Miro style field absent	
+app	Convert	border	231	25	other	real	optional Miro style field absent	
+app	Convert	ownSize	253	13	other	real	text item without a size in the export	
+app	Convert	ownSize	262	13	other	real	item without a size in the export	
+app	Convert	percent	267	5	String.toFloat	real	percentage text from the export may not parse	
+app	Convert	item	313	64	other	real	optional Miro style field absent	
+app	Convert	item	313	128	other	real	optional Miro style field absent	
+app	Convert	item	321	50	other	real	picture without resource size in the export	
+app	Convert	item	322	46	other	real	picture without crop in the export	
+app	Convert	item	329	29	Dict.get	real	picture whose file is missing from the export; reported as a problem	
+app	Convert	item	335	48	other	real	optional Miro style field absent	
+app	Convert	item	335	93	other	real	optional Miro style field absent	
+app	Convert	item	335	140	other	real	optional Miro style field absent	
+app	Convert	item	357	45	other	real	optional Miro style field absent	
+app	Convert	item	360	42	other	real	optional Miro style field absent	
+app	Convert	item	361	39	other	real	optional Miro style field absent	
+app	Convert	item	377	29	other	real	grid item without grid data; reported as a problem	
+app	Convert	item	380	59	other	real	optional Miro style field absent	
+app	Convert	item	380	115	other	real	optional Miro style field absent	
+app	Convert	item	412	51	own:Html.color	real	connector color text from the export may not parse	
+app	Convert	item	413	51	String.toFloat	real	connector width text from the export may not parse	
+app	Convert	item	421	29	Dict.get	real	line item not in connectors.json; reported as a problem	
+app	Convert	item	453	21	other	real	relativeScale absent in the export	
+app	Convert	item	456	21	other	real	top-level item uses its own scale	
+app	Convert	table	515	49	Dict.get	real	cell alignment absent or another value: falls back to the cell style	
+app	Convert	table	540	26	other	real	grid fontSize absent in the export	
+app	Convert	table	548	25	other	real	Err collects a cell's problem, by design	
+app	Html	tag	106	13	Array.first	real	an empty tag body (`<>`, `</>`) has no words	String.words of a blank string answers no words; a promise would not help
+app	Html	entities	133	13	String.firstIndexOf	real	text without an entity	
+app	Html	entities	138	21	String.firstIndexOfFrom	real	a stray `&` with no `;` after it	
+app	Html	codePoint	198	13	Char.fromCode	real	entity number missing or not a valid code point	Char.fromCode already promises when it answers Just; the input is the export's
+app	Html	finish	273	13	other	real	no paragraph open at the end	
+app	Html	trimBreak	299	13	Array.last	real	a paragraph with no runs (`<p></p>`)	
+app	Html	indentOf	316	13	Array.first	real	class attribute with no ql-indent-N class	
+app	Html	indentOf	329	13	own:attribute	real	no class attribute	
+app	Html	top	334	5	Array.last	app	marks stack starts as [plainMarks] and is only popped while length > 1: a field refinement Array.length marks >= 1 on Build	Array.last already promises Just for a non-empty array
+app	Html	addText	346	21	other	real	text with no paragraph open starts one	
+app	Html	merge	369	13	Array.last	real	the first run of a paragraph	
+app	Html	token	412	29	own:attribute	real	li without data-list keeps the current list kind	
+app	Html	marked	477	21	Dict.get	real	no color in the style attribute	
+app	Html	marked	484	21	Dict.get	real	no background-color in the style attribute	
+app	Html	style	506	13	own:attribute	real	no style attribute	
+app	Html	attribute	521	13	String.firstIndexOf	real	attribute absent	
+app	Main	read	66	33	Json.Decode.decodeString	real	export file that does not decode	
+app	Main	read	69	25	Bytes.toString	real	export file that is not UTF-8	
+app	Main	boardOf	383	5	Array.last	exists	String.split with a non-empty separator answers >= 1 piece and Array.last answers Just for a non-empty array (verdict never: already proved)	the default is dead code; could be Array.getProven (Array.length parts - 1)
+app	Main	whenOf	446	5	Json.Decode.decodeString	real	renderer event JSON without `when`	
+app	Main	reclaim	499	13	other	real	no text being edited	
+app	Main	edit	544	13	other	real	not connected yet (model.sync Nothing)	
+app	Main	makeChanges	604	13	other	real	not connected yet (model.sync Nothing)	
+app	Main	pruned	627	13	other	real	not connected yet (model.sync Nothing)	
+app	Main	fromSocket	771	29	other	real	a Refused message while no text is being edited	
+app	Main	fromSocket	790	41	own:Sync.reject	real	the rejected change was not pending here	
+app	Main	fromSocket	794	29	other	real	not connected yet (model.sync Nothing)	
+app	Main	fromSocket	797	21	Json.Decode.decodeString	real	server message that does not decode	
+app	Main	appliedBy	865	21	own:Sync.applied	real	out of step with the server	
+app	Main	appliedBy	868	13	other	real	not connected yet (model.sync Nothing)	
+app	Main	lose	888	25	other	real	no listener registered	
+app	Main	refreshClasses	943	46	Dict.get	real	local time not fetched yet; it is asked for (missing)	
+app	Main	refreshClasses	950	29	Array.first	real	a board with no class days	
+app	Main	refreshClasses	965	13	other	real	not connected yet (model.sync Nothing)	
+app	Main	step	998	21	other	real	not connected yet (model.sync Nothing)	
+app	Main	step	1012	21	Array.findFirst	real	note removed meanwhile, or not connected	
+app	Main	step	1020	21	other	real	pointer move without a drag	
+app	Main	step	1028	21	other	real	release without a drag	
+app	Main	step	1058	21	Json.Decode.decodeString	real	not signed in / server answer does not decode	
+app	Main	step	1200	40	Json.Decode.decodeString	real	server answer without `next`	
+app	Main	step	1251	21	other	real	not connected yet (model.sync Nothing)	
+app	Main	step	1263	21	Json.Decode.decodeString	real	server failed to make an invite	
+app	Main	step	1400	21	other	real	not connected yet (model.sync Nothing)	
+app	Main	step	1414	29	Array.findFirst	real	this board not in the person's board list	
+app	Main	step	1441	21	Json.Decode.decodeString	real	server failed to make a board	
+app	Main	step	1463	21	other	real	RenameDone without a rename in progress (blur after submit)	
+app	Main	step	1475	21	Json.Decode.decodeString	real	server failed to rename	
+app	Main	step	1495	25	other	real	not connected yet (model.sync Nothing)	
+app	Main	step	1513	25	other	real	not connected yet (model.sync Nothing)	
+app	Main	step	1535	21	Json.Decode.decodeString	real	host JSON that does not decode	
+app	Main	step	1565	21	other	real	copy without a day / not connected	
+app	Main	fromInk	1613	21	own:Edit.newStroke	real	a stroke with no points	
+app	Main	toolOp	1632	46	Array.get	real	op `tool:shape` with no third part (op text from the renderer)	
+app	Main	toolOp	1635	48	Array.get	real	op `tool:sticky` with no or non-numeric third part	
+app	Main	fromText	1847	29	other	real	editing an existing text (new is Nothing)	
+app	Main	fromText	1860	21	other	real	text not in a table cell	
+app	Main	fromText	1881	29	Board.get	real	item gone or not a text box	
+app	Main	fromText	1889	29	other	real	text not in a table cell	
+app	Main	fromText	1916	21	other	real	TextEnd while no text is being edited	
+app	Main	inSession	1935	13	other	real	not editing, or editing another text	
+app	Main	operation	2084	25	other	real	not connected yet (model.sync Nothing)	
+app	Main	answerOf	2164	5	Json.Decode.decodeString	real	host answer that does not decode	
+app	Main	viewNote	2222	21	other	real	no drag in progress	
+app	Main	status	2262	21	other	real	not connected yet (model.sync Nothing)	
+app	Main	frames	2311	33	Board.get	checker	membership: every id in Board.pages is an item of the board and a Frame (app's Board invariant across two structures)	may be reachable if a page id's frame was deleted and pages not updated
+app	Main	frames	2315	13	other	real	not connected yet (model.sync Nothing)	
+app	Main	viewBoardTitle	2331	17	other	real	not renaming	
+app	Main	viewClasses	2717	29	Array.findFirst	real	no class days at all (cv.day is "" then)	when days is non-empty, step makes cv.day one of them: a cross-field invariant only
+app	Main	viewDayEntry	2726	13	Array.first	real	a class day with pictures or strokes but no notes	
+app	Main	firstLine	2775	5	Array.findFirst	real	a body whose lines are all blank	
+app	Main	viewDay	2798	21	other	real	not connected yet (model.sync Nothing)	
+app	Main	viewRun	2966	25	other	real	run without a color	
+app	Main	viewRun	2972	25	other	real	run without a highlight	
+app	Main	viewRun	2980	13	own:Classes.safeLink	real	no link, or an unsafe one	
+app	Main	hasBoard	2994	13	other	real	not connected yet	
+app	Main	viewEditBar	3016	25	other	app	the caller's own hasBoard guard (verdict never: already proved)	dead code
+app	Main	viewPropsBar	3326	53	other	real	no frame name being typed	
+app	Main	viewPropsBar	3336	33	other	real	selection is not one frame	
+app	Main	textInHand	3435	33	own:Board.textOf	real	selected item has no text	
+app	Main	textInHand	3439	13	other	real	not connected yet (model.sync Nothing)	
+app	Main	viewTextBar	3455	29	other	real	not editing a text	
+app	Main	viewTextBar	3458	21	own:Board.textOf	app	textInHand already tested Board.textOf item is Just; its result could carry that (needs textOf usable in a refinement)	fact passes through the app's own function and a Maybe.andThen callback
+app	Main	viewBoard	3564	29	other	real	not connected yet (model.sync Nothing)	
+app	Miro	inString	180	25	Json.Decode.decodeString	real	export field holding JSON text that does not decode	
+app	Miro	gridDecoder	192	61	Dict.get	real	column id in columnsOrder missing from columns in the export	
+app	Miro	gridDecoder	193	40	Dict.get	real	row id in rowsOrder missing from rows in the export	
+app	Renderer	current	109	13	Board.get	real	item deleted: the renderer removes it	
+github.com/gilramir/collab-model	Collab.Classes	days	130	25	Dict.get	real	first note for a date in an accumulate-into-Dict fold	
+github.com/gilramir/collab-model	Collab.Classes	days	153	41	Dict.get	real	first change for a date in an accumulate-into-Dict fold	
+github.com/gilramir/collab-model	Collab.Classes	days	162	25	own:Classes.bodyOf	real	item with no text body (picture, stroke, ...)	
+github.com/gilramir/collab-model	Collab.Classes	localOf	198	13	other	real	item without a stamp	
+github.com/gilramir/collab-model	Collab.Classes	bodyOf	209	29	Array.findFirst	real	a table cell that was never written (sparse cells)	
+github.com/gilramir/collab-model	Collab.Classes	bodyOf	230	21	own:Board.textOf	real	item kind with no text	
+github.com/gilramir/collab-model	Collab.Classes	lessonFrom	288	21	Dict.get	real	parent is not a named lesson frame; walks up	
+github.com/gilramir/collab-model	Collab.Classes	lessonFrom	297	33	Board.get	checker	membership: an item's parent id is on the board (app's Board invariant)	reachable only if a parent was deleted without its children
+github.com/gilramir/collab-model	Collab.Classes	lessonFrom	300	13	other	real	top-level item	
+github.com/gilramir/collab-model	Collab.Classes	weekday	318	21	Array.get	real	month outside 1..12 in a malformed date	WRONG ANSWER: doc says "" for anything else, but weekday "2024-13-01" answers a day name (t defaults to 0) and weekday "2024-00-10" answers one too: Array.get -1 reads the last element (t=4); also "2024-02-99" is accepted. Dates come from stamps, so only malformed stamps reach it
+github.com/gilramir/collab-model	Collab.Classes	weekday	323	13	Array.get	exists	n = modBy 7 _ is in 0..6 and the literal has 7 elements; Array.get promises Just (verdict never: already proved)	could be Array.getProven n
+github.com/gilramir/collab-model	Collab.Classes	numbered	414	59	Dict.update	real	first count at an indent level	
+github.com/gilramir/collab-model	Collab.Classes	numbered	420	62	Dict.get	real	a paragraph not in a numbered list gets number 0, by design	for a Numbered paragraph the key was just set (Dict membership: checker)
+github.com/gilramir/collab-model	Collab.Classes	runHtml	582	25	other	real	run without a color	
+github.com/gilramir/collab-model	Collab.Classes	runHtml	588	25	other	real	run without a highlight	
+github.com/gilramir/collab-model	Collab.Classes	runHtml	619	13	own:Classes.safeLink	real	no link, or an unsafe one	
+github.com/gilramir/collab-model	Collab.Codec	pointsDecoder	282	35	Array.get	exists	Array.range 0 (len//2 - 1) gives i with 2*i < len; Array.get promises Just (verdict never: already proved)	default is dead code; Array.getProven would need the element bound inside Array.map
+github.com/gilramir/collab-model	Collab.Codec	pointsDecoder	283	35	Array.get	exists	as 155, 2*i+1 < len (verdict never: already proved)	
+github.com/gilramir/collab-model	Collab.Codec	kindDecoder	528	43	Array.get	real	crop array from JSON may be absent/short ([] default)	
+github.com/gilramir/collab-model	Collab.Codec	kindDecoder	529	43	Array.get	real	crop array from JSON may be short	
+github.com/gilramir/collab-model	Collab.Codec	kindDecoder	530	47	Array.get	real	crop array from JSON may be short	
+github.com/gilramir/collab-model	Collab.Codec	kindDecoder	531	48	Array.get	real	crop array from JSON may be short	
+github.com/gilramir/collab-model	Collab.Edit	place	114	21	Board.get	real	top-level item, or depth over 32	
+github.com/gilramir/collab-model	Collab.Edit	place	122	21	Board.get	real	top-level item, or depth over 32	
+github.com/gilramir/collab-model	Collab.Edit	ancestorsHelp	181	17	Board.get	real	top-level item	
+github.com/gilramir/collab-model	Collab.Edit	expand	227	25	Array.findFirst	real	item in no group	
+github.com/gilramir/collab-model	Collab.Edit	moveOne	294	29	Board.get	real	top-level item	
+github.com/gilramir/collab-model	Collab.Edit	moveOne	320	33	own:Edit.placed	real	moving onto the board (target Nothing)	
+github.com/gilramir/collab-model	Collab.Edit	moveOne	328	33	own:Edit.placed	real	moving onto the board (target Nothing)	
+github.com/gilramir/collab-model	Collab.Edit	resize	423	13	Board.get	real	id not on the board	
+github.com/gilramir/collab-model	Collab.Edit	bubble	479	21	Array.popLast	real	first element of the fold (accumulator starts empty)	
+github.com/gilramir/collab-model	Collab.Edit	newText	631	13	own:Edit.placed	real	new text not on a frame	
+github.com/gilramir/collab-model	Collab.Edit	newText	634	13	own:Edit.placed	real	new text not on a frame	
+github.com/gilramir/collab-model	Collab.Edit	newStroke	722	21	own:Edit.placed	real	stroke drawn on the board, or its parent gone	
+github.com/gilramir/collab-model	Collab.Edit	newStroke	725	13	own:Edit.placed	real	stroke drawn on the board	
+github.com/gilramir/collab-model	Collab.Edit	newStroke	728	13	own:Edit.placed	real	stroke drawn on the board	
+github.com/gilramir/collab-model	Collab.Edit	newAudio	808	13	own:Edit.placed	real	audio not on a frame	
+github.com/gilramir/collab-model	Collab.Edit	newAudio	811	13	own:Edit.placed	real	audio not on a frame	
+github.com/gilramir/collab-model	Collab.Edit	paste	858	21	Dict.get	real	a parent or connector end outside the clip keeps its id	for ids of items in the clip it is Dict membership (checker)
+github.com/gilramir/collab-model	Collab.Edit	paste	861	19	Dict.get	real	a file not re-uploaded keeps its name	
+github.com/gilramir/collab-model	Collab.Edit	paste	867	13	Array.minimum	real	clip decoded from the clipboard with no tops	Array.minimum and Array.map already carry the fact; an app refinement (tops non-empty) on Clip would settle it
+github.com/gilramir/collab-model	Collab.Edit	paste	870	13	Array.minimum	real	clip with no tops	as 179
+github.com/gilramir/collab-model	Collab.Edit	paste	873	13	Array.maximum	real	clip with no tops	as 179
+github.com/gilramir/collab-model	Collab.Edit	paste	876	13	Array.maximum	real	clip with no tops	as 179
+github.com/gilramir/collab-model	Collab.Edit	paste	932	37	own:Edit.placed	real	pasted item not on a frame	
+github.com/gilramir/collab-model	Collab.Edit	paste	935	37	own:Edit.placed	real	pasted item not on a frame	
+github.com/gilramir/collab-model	Collab.Edit	paste	952	29	Array.findFirst	real	clip item that is not a top (a child of a top)	
+github.com/gilramir/collab-model	Collab.Edit	placeNew	1007	13	own:Edit.placed	real	placed on the board, not a frame	
+github.com/gilramir/collab-model	Collab.Edit	placeNew	1010	13	own:Edit.placed	real	placed on the board, not a frame	
+github.com/gilramir/collab-model	Collab.Edit	styled	1200	13	Array.get	real	op with no `:` argument (op text from the page)	
+github.com/gilramir/collab-model	Collab.Edit	styled	1206	59	other	real	item had no border yet	
+github.com/gilramir/collab-model	Collab.Edit	styled	1208	19	Array.first	exists	String.split with a non-empty separator answers >= 1 piece; Array.first answers Just (verdict never: already proved)	dead default
+github.com/gilramir/collab-model	Collab.Edit	styled	1213	33	String.toInt	real	non-numeric argument such as `none`	
+github.com/gilramir/collab-model	Collab.Edit	styled	1225	67	other	real	picture had no border yet	
+github.com/gilramir/collab-model	Collab.Edit	styled	1276	50	String.toInt	real	non-numeric argument	
+github.com/gilramir/collab-model	Collab.Edit	tableRows	1291	25	Array.last	app	"never fewer than one" row: a refinement Array.length rows >= 1 on the table kind (pushLast/dropLast already keep it)	an imported Miro grid with empty rowsOrder would break the invariant; the default handles it
+github.com/gilramir/collab-model	Collab.Edit	tableColumns	1313	53	Array.last	app	as 194 for columns: Array.length columns >= 1	same import caveat
+github.com/gilramir/collab-model	Collab.Edit	reshape	1359	29	other	real	the reshape callback declined (e.g. last row)	
+github.com/gilramir/collab-model	Collab.Edit	setCell	1392	13	other	real	item is not a table	
+github.com/gilramir/collab-model	Collab.Edit	renameFrame	1427	13	Board.get	real	item gone or not a frame	
+github.com/gilramir/collab-model	Collab.Order	valueOf	41	13	String.toArray	stdlib-promise	String.toArray: Array.length r == String.count s; and String.slice: 0 <= a && a < b && b <= String.count s implies String.count r == b - a	alone not enough: valueOf is passed `at 0 a`, so the app must also refine `at`'s result (String.count r >= 1) or valueOf's argument; at's two branches then follow from the slice promise and the literal "0". Not reachable in practice
+github.com/gilramir/collab-model	Collab.Order	between	63	14	other	real	key at the start (before is Nothing)	
+github.com/gilramir/collab-model	Collab.Order	midpoint	75	21	other	real	key at the end (b is Nothing)	
+github.com/gilramir/collab-model	Collab.Order	midpoint	83	17	other	app	shared > 0 only when b is Just (verdict never: already proved)	dead code
+github.com/gilramir/collab-model	Collab.Order	midpoint	100	25	other	real	key at the end (b is Nothing)	
+github.com/gilramir/collab-model	Collab.Order	midpoint	115	21	other	real	key at the end (b is Nothing)	
+github.com/gilramir/collab-model	Collab.Protocol	textsSet	219	21	own:Protocol.editsText	real	change that sets no text	
+github.com/gilramir/collab-model	Collab.Protocol	encodePresence	295	25	other	real	no pointer	
+github.com/gilramir/collab-model	Collab.Protocol	encodeSomeone	342	25	other	real	no presence yet	
+github.com/gilramir/collab-model	Collab.Protocol	nullableString	355	13	other	real	not editing	
+github.com/gilramir/collab-model	Collab.Protocol	encodeClient	409	33	other	real	hello without a resume	
+github.com/gilramir/collab-model	Collab.Undo	back	135	13	Array.popLast	real	nothing left to undo	
+github.com/gilramir/collab-model	Collab.Undo	revert	281	37	other	real	undoing the creation of a group	
+github.com/gilramir/collab-model	Collab.Undo	revert	294	21	other	real	step that did not change pages	
