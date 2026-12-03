@@ -3,7 +3,7 @@
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.6.1, `gren-lang/node` 6.2.0, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-12-01-zone-era-starts-a-minute-late
-**Filed:** [core#181](https://github.com/gren-lang/core/issues/181), 2026-12-03.
+**Filed:** already open as [core#77](https://github.com/gren-lang/core/issues/77) (since 2022-08-08). Filed as [core#181](https://github.com/gren-lang/core/issues/181) on 2026-12-03 and closed by Gilbert the same day as its duplicate.
 
 An era of a `Time.Zone` is documented as starting at `start`, "the beginning
 of this `Era` in minutes since the Unix Epoch". For the whole minute an era

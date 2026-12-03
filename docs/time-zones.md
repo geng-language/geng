@@ -118,7 +118,7 @@ only difference the TZ6 check found on JavaScript.
 `<` kept the old offset for the whole minute of every change. On 2026-03-08
 in New York, the clock went from 01:59:59 to 02:00:00, a time that did not
 exist there, and only reached 03:01 a minute later. The report is
-`docs/upstream/core-zone-era-starts-a-minute-late.md`, filed as `core#181`;
+`docs/upstream/core-zone-era-starts-a-minute-late.md`; `core#77` has had it open since 2022 (filed again as `core#181`, closed as its duplicate);
 `elm/time#7` has had it open since 2018.
 
 `TZ6`'s oracle fails at every change of every zone with `<`, so the check
