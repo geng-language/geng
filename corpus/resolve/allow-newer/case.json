@@ -1,0 +1,58 @@
+{
+    "title": "allow-newer overrules a package's upper bound on the compiler, and only for a package the build uses",
+    "backs": "releasing.md §RL13.2, Dnene89",
+    "repos": {
+        "acme/old": {
+            "1": [
+                "v1.0.0"
+            ]
+        },
+        "acme/open": {
+            "1": [
+                "v1.0.0"
+            ]
+        }
+    },
+    "steps": [
+        {
+            "geng": [
+                "make",
+                "Main",
+                "--output=/dev/null"
+            ],
+            "exit": 1,
+            "report": "report-1.txt"
+        },
+        {
+            "edit": {
+                "file": "geng.toml",
+                "from": "runtime = \"node\"\n",
+                "to": "runtime = \"node\"\nallow-newer = [\"git.test/acme/olf\"]\n"
+            }
+        },
+        {
+            "geng": [
+                "make",
+                "Main",
+                "--output=/dev/null"
+            ],
+            "exit": 1,
+            "report": "report-2.txt"
+        },
+        {
+            "edit": {
+                "file": "geng.toml",
+                "from": "acme/olf",
+                "to": "acme/old"
+            }
+        },
+        {
+            "geng": [
+                "make",
+                "Main",
+                "--output=/dev/null"
+            ],
+            "exit": 0
+        }
+    ]
+}

@@ -337,6 +337,7 @@ than what it *declares*:
 geng    = "0.1.0 <= v"            # compilers it builds with; the upper bound is optional (releasing.md §RL13.2, Dnene89)
 target  = "js"                     # chosen: js | beam | native | wasm
 runtime = "node"                   # chosen: a leaf or interior of D24's hierarchy
+allow-newer = ["gitlab.com/acme/tooling/argparse"]  # its geng upper bound is overruled (releasing.md §RL13.2, Dnene90)
 
 [dependencies]
 "github.com/geng-language/platforms/node" = "1.0.0 <= v < 2.0.0"

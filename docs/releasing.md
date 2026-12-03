@@ -15,7 +15,7 @@ identifier, `packaging.md` K7), **D78** (where packages come from, K9),
 **D174** (the toolchain is `geng`, K10), **D307** (where `core` is),
 **Dgmk1** (decision numbers per machine, below), **Dnene8–Dnene11** (§RL10),
 **Dnene79** (the source tarball, §RL12), **Dnene89** (the `geng` field may
-leave its upper bound off, §RL13.2).
+leave its upper bound off, §RL13.2), **Dnene90** (`allow-newer`, §RL13.2).
 
 ---
 
@@ -450,7 +450,7 @@ What makes this work is saying so before anyone asks:
   long a run of releases has gone without a break. To be filled in with
   Gilbert.
 
-### RL13.2 · The `geng` field: the author's range, open by default — **parts 1 and 2 DECIDED and built (Dnene89)**
+### RL13.2 · The `geng` field: the author's range, open by default — **DECIDED and built (Dnene89, Dnene90)**
 
 **Today** an application or package says `geng = "0.6.0 <= v < 0.7.0"`
 (`packaging.md` K8, as Gren's `gren-version`), and the front end refuses a
@@ -535,6 +535,32 @@ already installed.
   - `geng init` could not be run end to end from the sandbox: it fetches the
     platform package from github.com.
 
+**Dnene90** — 2026-12-03, Gilbert: build part 3, `allow-newer`. What was
+built:
+
+- **`allow-newer = ["<package>", …]` goes in `[application]`.** It is read
+  into `AppOutline.allowNewer` and written back when the manifest is
+  rewritten. Each entry has to be a package identifier, and none may be
+  listed twice. A package's manifest refuses the key, since its table takes
+  only the keys it knows.
+- **The application overrules only the upper bound** (`Terminal.PackageInstall`).
+  A package listed there builds with any compiler from its range's lower
+  bound up. A package whose lower bound is above the compiler is still
+  refused, because it uses something newer.
+- **An entry that names no package in the build is refused,** as UNUSED
+  ALLOW-NEWER. A misspelled entry would otherwise overrule nothing and say
+  nothing.
+- **The refusal says how to overrule it.** When an application's compiler is
+  past a package's upper bound and not below its lower bound, INCOMPATIBLE
+  PACKAGE ends with the `allow-newer` line to add. A package project, and a
+  compiler below the lower bound, get no such hint.
+- **Gated:** `corpus/resolve/allow-newer` steps through all three: refused
+  with the hint, refused as unused while misspelled, and built once it names
+  the package. A second dependency in that case has an open `geng` range.
+  Checked through the CLI as well: listed twice, not a package identifier, a
+  lower bound above the compiler, and the key in a package's manifest are
+  each refused.
+
 ### RL13.3 · After 1.0: the field becomes the language edition
 
 The same field is where editions go when 1.0 is out: its lower bound
@@ -602,10 +628,10 @@ break was told.
 
 ### RL13.8 · Steps
 
-1. §RL13.2: the open upper bound and `geng init`'s default are built
-   (Dnene89). Still to do: rewriting the manifests to the open form, with
-   §RL8 step 4, since both rewrite every manifest; and `allow-newer`, if
-   Gilbert wants it, in 0.1.0's compiler.
+1. §RL13.2 is built: the open upper bound and `geng init`'s default
+   (Dnene89), and `allow-newer` (Dnene90). Still to do: rewriting the
+   manifests to the open form, which Gilbert will do when the version moves
+   to 0.1.0, with §RL8 step 4.
 2. Write 1.0's criteria into §RL13.1.
 3. The `x` name and which packages go there (§RL13.6), with §RL3.1's list.
 4. `geng diff` and `geng bump` on a hosted package, gated.
