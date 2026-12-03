@@ -11796,7 +11796,7 @@ below, as D439 put it, stays the bar for a release past alpha.
       lock today, only its tests, so it is the package's API that is wrong.
       Decide before the release, with `compiler-node`'s place in it.
 
-- [ ] **`geng checks` on a module that is not there is an internal error**
+- [x] **`geng checks` on a module that is not there is an internal error**
       (found 2026-12-03, `stdlib-refinements.md` §SR5). `geng checks Nope`
       in a project with no `Nope` ends with "I ran into something that
       bypassed the normal error reporting process! … Error from `Nope`
@@ -11804,6 +11804,11 @@ below, as D439 put it, stays the bar for a release past alpha.
       exit 1, where `geng make Nope` answers MODULE DOES NOT EXIST.
       Found by running it over hangil-collab's server, whose root module is
       `Collab.Server.Tree`, not `Main`.
+      *Fixed 2026-12-03: `checks` asks what `make` asks (`verifyEntryPoints`,
+      `Main.geng`), and `geng run`, which crashed the same way, asks after
+      `prepare` (`Terminal.Run.inProject`), so `geng test`'s generated root
+      counts. `corpus/resolve/missing-module` holds `make`, `checks` and
+      `run` to MODULE DOES NOT EXIST.*
 
 ### Standing constraint — keeping the JVM reachable (D173)
 
