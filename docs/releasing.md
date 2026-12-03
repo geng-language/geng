@@ -3,7 +3,9 @@
 Status: **plan, written 2026-11-06 on gmktec7; Gilbert answered §RL9 the
 same day on nene (§RL10, Dnene8–Dnene11), all but the final package list;
 the first release is Linux alone (§RL11, Dgmk42); a source tarball builds
-offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30).**
+offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
+how breaking changes are made before and after 1.0 is proposed in §RL13
+(2026-12-03).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -419,3 +421,129 @@ Two notes on these results:
   depends on the shared libraries GHC links, which is the next thing to
   measure.
 - §RL8 steps 2 and 4, which remove the wrapper and `sources.toml`.
+
+## RL13 · Breaking changes before and after 1.0 — **proposed**
+
+Gilbert, 2026-12-03, on nene: after 0.1.0, Geng will keep changing in ways
+that break code, and he does not want to spend several major versions doing
+it, since 1.0 should mean the first production release. His own step is to
+take packages out of the standard library so they version on their own (they
+can come back later). This section is what else answers the worry. Nothing
+in it is decided; each item becomes a decision when Gilbert agrees to it.
+
+### RL13.1 · 0.x is the time for breaking
+
+Semver gives a 0 major version no stability promise, and §RL5 already says a
+0.x minor release may break and a point release may not. So the breaks go
+into 0.2, 0.3, … for as long as they are needed, and the major number is not
+spent until 1.0. Rust broke its 0.x minors for about three years before 1.0
+(2015); Zig is still 0.x.
+
+What makes this work is saying so before anyone asks:
+- **The site and the README say it:** each 0.x minor release may break
+  programs; a point release does not.
+- **Each release's changelog has a *Breaking* section,** one entry per
+  break, each with what to change (and the `geng fix` rule for it, §RL13.4).
+- **1.0's criteria are written down here,** so 1.0 is a milestone and not a
+  mood: which features are settled, which platforms are released, and how
+  long a run of releases has gone without a break. To be filled in with
+  Gilbert.
+
+### RL13.2 · The `geng` field: a minimum, not a range
+
+**Today** an application or package says `geng = "0.6.0 <= v < 0.7.0"`
+(`packaging.md` K8, as Gren's `gren-version`), and the front end refuses a
+dependency whose range does not hold the running compiler
+(`Terminal/PackageInstall.geng`, `PackageInstallIncompatibleCompiler`).
+All 201 manifests in this tree and puritty say that one range (counted
+2026-12-03).
+
+**What it costs after a release:** every 0.x release puts every published
+package outside its range, whether or not anything it uses changed, so each
+one has to be edited and tagged again before any application can move to
+the new compiler. Elm's and Gren's ecosystems pay this at every compiler
+release.
+
+**Proposed:** the field names the *oldest* compiler the package is written
+for, as Go's `go 1.22` line does (`go.mod`, since Go 1.21): `geng = "0.1"`.
+A newer compiler builds it. If a break does touch the package, the error is
+the ordinary compile error, with the `geng` line saying which version it was
+written for and which `geng fix` rules apply (§RL13.4). Changing the field
+before 0.1.0 is one edit to the outline parser and one rewrite of the
+manifests, which §RL10's renumbering (Dnene9) rewrites anyway; after
+release, it is an edit every user has to make.
+
+### RL13.3 · After 1.0: the field becomes the language edition
+
+The same field is where editions go when 1.0 is out. Rust has broken syntax
+three times (2018, 2021, 2024) without a 2.0: each crate names its edition,
+the compiler accepts every edition, and crates of different editions link
+together. Go uses the `go` line the same way to change semantics per module
+(the loop variable in Go 1.22). For Geng the shape would be: after 1.0,
+a breaking change to the language is made in a new edition, and the old
+one keeps compiling; a breaking change to a standard library package is a
+new package or a new module beside the old one, as Go's `math/rand/v2`
+was. Nothing is built for this before 1.0; §RL13.2's field is what leaves
+room for it.
+
+### RL13.4 · `geng fix` with every break
+
+A break that comes with a rewrite costs a user one command. Go's `go fix`
+and Elm's `elm-upgrade` did this. Geng's formatter already parses and prints
+every source file (`m1a-fmt.md`), so a fix rule is a
+rewrite of the syntax tree it already has. Proposed: a 0.x release that
+breaks something either ships a `geng fix` rule for it or says in the
+changelog why it cannot be mechanical. Once there are users the
+"no users, no migration" rule ends, and this replaces it.
+
+### RL13.5 · Experimental features are opted into
+
+A feature whose shape is still moving (the refinement checker's
+annotations, the ownership checker's, a new platform API) can be named in
+the manifest to be used: `[experimental] features = ["refine"]`. A change
+to it is then not a break of the release, because the user chose it as
+something that may change; when it settles, the name stops being needed.
+Rust's nightly features are this. It is a choice in the manifest, not a
+warning, so it fits the no-warnings rule.
+
+### RL13.6 · Which packages leave the standard library
+
+Gilbert's own step, and the test from §RL3.1 says which can: a package may
+leave only if it need not change in step with the compiler.
+- **Must stay:** `core` (`@prim`, C13), the platforms `node`, `browser`,
+  `beam`, `os` (their externs are the runtimes'), the packages they need,
+  `protobuf` (the toolchain writes code against it), and the test runners.
+- **May leave:** the pure libraries, which can ship on their own schedule
+  with their own versions.
+
+The model is Go's `golang.org/x` (§RL2): the leaving packages are hosted
+under one name, say `github.com/geng-language/x/<name>`, each with its own
+`<path>/v<semver>` tags (K7), and one moves into the standard library when
+its API has settled, as `x/exp/slices` became `slices` in Go 1.21. A library
+the toolchain itself needs (TOML) still ships pinned inside it, as §RL3.1
+has `gren-toml` and `gren-bignum`; an application asking for it gets the
+hosted version it names.
+
+For their version numbers to mean anything, `geng diff` and `geng bump`
+(K4) have to work on them before the first is tagged, so that an accidental
+break in a minor release is caught by CI and not by a user. §RL4's "core
+and the standard library take the same number" then holds only for what
+stays.
+
+### RL13.7 · Make the known breaks before 0.1.0
+
+`warts.md` and `open-items.md` already list things that are planned to
+change. Each one made before 0.1.0 costs no user anything. The ones left
+go into 0.1.0's release notes as *planned for 0.2*, so a user meeting the
+break was told.
+
+### RL13.8 · Steps
+
+1. Gilbert decides §RL13.2 (the `geng` field as a minimum); if yes, before
+   §RL8 step 4, since both rewrite every manifest.
+2. Write 1.0's criteria into §RL13.1.
+3. The `x` name and which packages go there (§RL13.6), with §RL3.1's list.
+4. `geng diff` and `geng bump` on a hosted package, gated.
+5. `geng fix`, with its first rule, before 0.2.0 (§RL13.4).
+6. The `[experimental]` table, if §RL13.5 is wanted, before 0.1.0, so that
+   the features it covers are marked from the first release.
