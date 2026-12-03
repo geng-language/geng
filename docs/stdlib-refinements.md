@@ -1,6 +1,7 @@
 # Refinements in the standard library: when to add them
 
-Status: **advice and a survey, 2026-12-03, on nene.** Gilbert asked, before
+Status: **advice and a survey, 2026-12-03, on nene; §SR11 built three of
+§SR7's promises the same day.** Gilbert asked, before
 releasing 0.1.0, whether more of the standard library's code should carry
 refinement constraints, and asked for the answer written down, since it will
 be good advice again later, and for the survey it proposed. §SR1 to §SR4 are
@@ -229,3 +230,45 @@ more fallbacks is, in order:
 §SR7's four promises are worth adding when next in `core`, since they are
 cheap and keep `String` consistent with `Array`. A program that meets
 a fallback for want of one is the signal to add the next.
+
+## SR11 · Built: `popFirst`, `popLast` and `swap`; not `toArray` or `slice`
+
+Gilbert, 2026-12-03: "add the four missing String and Builder promises to
+core". `core`'s promises are proved from its bodies, not trusted, except a
+primitive's (D847), so each was written and the `refine` gate asked.
+
+| function | promise | how it is proved |
+|---|---|---|
+| `String.popFirst`, `String.popLast` | `Maybe.isJust r == (String.count string > 0)` | from `primEnd`, which now promises `0 <= r` and `(r == 0) == (String.count s == 0)`: trusted, the 51st such signature, true on each target's unit (UTF-16, bytes) |
+| `Array.Builder.swap` | adds `index < 0 \|\| Maybe.isJust r.old == (index < Array.Builder.length builder)` | from the body, as `get`'s is |
+
+- **`core`'s report** gains the four `popFirst`/`popLast` goals and changes
+  `swap`'s two, all proved. `splitHelp`'s inferred invariant is now
+  `0 < sepEnd`, not `True`, since `primEnd` says more. Nothing else moved:
+  `refine` 122 of 122, and the fork's `core-proved` names the new `core`.
+- **`primEnd`'s promise is held at its ends** by `Test.Contracts`: the
+  empty string, one character of each UTF-8 and UTF-16 width, U+0000,
+  U+FFFF, and strings built by appends (a rope on JavaScript, one grown at
+  its front on the BEAM). `core` is 1055 tests on node, BEAM and native.
+- **`corpus/refine/checks/core-contracts`** reads all three in a program:
+  `initial`, `final` and `swapped` report `never runs`. Against `core`
+  without the promises the same three report `can run`.
+
+**`String.toArray` and `String.slice` are not built.** Neither is provable
+from its body, and the reason is a missing fact, not missing inference:
+
+- `toArray` is `primFoldl` into a builder, and nothing says a string's fold
+  steps once per character, so the builder's length is not tied to
+  `String.count`.
+- `slice` cuts at offsets (`primSlice`), and nothing ties a span of offsets
+  to a count of characters. The checker does not even read `primLength`,
+  which `count` is, as `String.count`: its counterexample has `length = -1`.
+
+Each needs a trusted fact a primitive would have to carry: a
+`str_to_codepoints` (or a refined `primFoldl` that counts), and a slice by
+character index. That is a new primitive on every backend, its kernel
+tests, `prim-coverage` and the wire schema, for one site in an app
+(`Order.valueOf`, hangil-collab) that is out of date. Gilbert decides.
+The smaller fix is the checker reading `str_length` as `String.count`, as
+D847 reads `arr_length` as `Array.length`. It proves neither promise alone,
+but it would let a `slice` written over indexes say more.

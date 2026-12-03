@@ -1,10 +1,14 @@
-module Main exposing (code, firstWord, lastPiece, main, repeated, separator, spaces)
+module Main exposing (code, final, firstWord, initial, lastPiece, main, repeated, separator, spaces, swapped)
 
 {-| `core`'s contracts for round 10's leftovers (`m4-refine-t1.md` TO28,
 Dnene58): `String.split` with a separator never answers an empty array, a
 string literal's count is known, `Char.fromCode` says when it answers, and
-`Array.repeat` says its length. -}
+`Array.repeat` says its length. And three more (stdlib-refinements.md
+§SR7): `String.popFirst` and `popLast` answer a character from a string
+that has one, and `Array.Builder.swap` answers what was at an index inside
+the builder. -}
 
+import Array.Builder
 import Task exposing (Task)
 
 
@@ -46,6 +50,39 @@ code n =
 repeated : (i : Int where 0 <= i && i < 8) -> Int
 repeated i =
     Array.repeat 8 0 |> Array.get i |> Maybe.withDefault -1
+
+
+{-| Never runs: a string with a character has a first one. -}
+initial : (s : String where String.count s > 0) -> Char
+initial s =
+    when String.popFirst s is
+        Just { first } ->
+            first
+
+        Nothing ->
+            '?'
+
+
+{-| Never runs: and a last one. -}
+final : (s : String where String.count s > 0) -> Char
+final s =
+    when String.popLast s is
+        Just { last } ->
+            last
+
+        Nothing ->
+            '?'
+
+
+{-| Never runs: an index inside the builder had an element. -}
+swapped : (i : Int where 0 <= i && i < 4) -> Int
+swapped i =
+    when (Array.Builder.swap i 0 (Array.Builder.fromArray [ 1, 2, 3, 4 ])).old is
+        Just old ->
+            old
+
+        Nothing ->
+            -1
 
 
 main : Task Never {}

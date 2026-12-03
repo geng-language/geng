@@ -166,8 +166,10 @@ SUITES = [
     # 2026-11-23: `Test.Contracts`, the 50 refined `@prim`/`@externPure`
     # signatures core trusts, each called through the public function that
     # reaches it at the ends of what it asks, and its promise held to what it
-    # answers (review-2026-11-21 §8.4, m4-refine-wrap.md §WR77).
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 1054, "failed": 0})], beam=True, native=True),
+    # answers (review-2026-11-21 §8.4, m4-refine-wrap.md §WR77). 1055 since
+    # 2026-12-03: the 51st, primEnd's, through popFirst and popLast
+    # (stdlib-refinements.md §SR7).
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 1055, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",
