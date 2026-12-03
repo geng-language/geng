@@ -449,14 +449,15 @@ What makes this work is saying so before anyone asks:
   long a run of releases has gone without a break. To be filled in with
   Gilbert.
 
-### RL13.2 · The `geng` field: a minimum, not a range
+### RL13.2 · The `geng` field: the author's range, open by default
 
 **Today** an application or package says `geng = "0.6.0 <= v < 0.7.0"`
 (`packaging.md` K8, as Gren's `gren-version`), and the front end refuses a
 dependency whose range does not hold the running compiler
 (`Terminal/PackageInstall.geng`, `PackageInstallIncompatibleCompiler`).
 All 201 manifests in this tree and puritty say that one range (counted
-2026-12-03).
+2026-12-03). `geng init` writes it: `SemanticVersionRange.compatibleWith
+Meta.version`, which for a 0.x compiler is up to the next minor.
 
 **What it costs after a release:** every 0.x release puts every published
 package outside its range, whether or not anything it uses changed, so each
@@ -464,18 +465,46 @@ one has to be edited and tagged again before any application can move to
 the new compiler. Elm's and Gren's ecosystems pay this at every compiler
 release.
 
-**Proposed:** the field names the *oldest* compiler the package is written
-for, as Go's `go 1.22` line does (`go.mod`, since Go 1.21): `geng = "0.1"`.
-A newer compiler builds it. If a break does touch the package, the error is
-the ordinary compile error, with the `geng` line saying which version it was
-written for and which `geng fix` rules apply (§RL13.4). Changing the field
-before 0.1.0 is one edit to the outline parser and one rewrite of the
-manifests, which §RL10's renumbering (Dnene9) rewrites anyway; after
-release, it is an edit every user has to make.
+**Proposed (Gilbert, 2026-12-03): the author decides.** The field stays a
+range, and a package says what it knows: `geng = "0.1.0 <= v"` for "written
+for 0.1.0, built by anything newer", or `geng = "0.1.0 <= v < 0.3.0"` for
+"what I use goes away in 0.3.0". An upper bound is something an author adds
+on purpose, when a break that touches the package has been announced. A
+newer compiler that does break an open-ended package gives the ordinary
+compile error, with the `geng` line saying which version the package was
+written for and which `geng fix` rules apply (§RL13.4).
+
+A free choice only answers the worry with three things beside it:
+
+1. **The range syntax accepts an open upper bound.** Today it cannot:
+   `SemanticVersionRange` (`compiler-common`) is `{ lower, upper }`, and
+   `fromString` wants both. It has to be in 0.1.0's compiler, since a
+   0.1.0 compiler cannot read a syntax that comes with 0.2.0. Only the
+   `geng` field needs it; whether a dependency's range may be open is a
+   separate question, left as it is.
+2. **`geng init` writes the open form,** `<this version> <= v`. Most
+   authors keep the line `geng init` wrote, so its default is the ecosystem's
+   policy in practice: if it keeps writing `compatibleWith`, almost every
+   package goes stale at each release, as now.
+3. **An application can overrule a dependency's upper bound.** An upper
+   bound is a guess about a compiler that does not exist yet, and an author
+   may have moved on by the time it is wrong. Haskell has argued about
+   upper bounds for a decade; Hackage's metadata revisions and cabal's
+   `--allow-newer` exist because cautious bounds blocked builds that would
+   have worked. Proposed: `allow-newer = ["<package>", …]` in the
+   application's manifest, naming each dependency whose `geng` bound it
+   ignores, since the application's author is the one who can test the
+   result. A package's manifest may not say it.
+
+Making the change before 0.1.0 is the parser, `geng init`, the override, and
+one rewrite of the manifests, which §RL10's renumbering (Dnene9) rewrites
+anyway; after release, the open form would be unreadable by every compiler
+already installed.
 
 ### RL13.3 · After 1.0: the field becomes the language edition
 
-The same field is where editions go when 1.0 is out. Rust has broken syntax
+The same field is where editions go when 1.0 is out: its lower bound
+names the edition the package is written in. Rust has broken syntax
 three times (2018, 2021, 2024) without a 2.0: each crate names its edition,
 the compiler accepts every edition, and crates of different editions link
 together. Go uses the `go` line the same way to change semantics per module
@@ -539,8 +568,9 @@ break was told.
 
 ### RL13.8 · Steps
 
-1. Gilbert decides §RL13.2 (the `geng` field as a minimum); if yes, before
-   §RL8 step 4, since both rewrite every manifest.
+1. Gilbert decides §RL13.2 (the author's range, open by default, with
+   `allow-newer`); if yes, before §RL8 step 4, since both rewrite every
+   manifest, and in 0.1.0's compiler.
 2. Write 1.0's criteria into §RL13.1.
 3. The `x` name and which packages go there (§RL13.6), with §RL3.1's list.
 4. `geng diff` and `geng bump` on a hosted package, gated.
