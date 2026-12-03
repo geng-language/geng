@@ -3,7 +3,7 @@
 **Repository:** `gren-lang/compiler`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.6.1, `gren-lang/node` 6.2.0, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-11-26-redundant-pattern-by-escape
-**Filed:** not yet.
+**Filed:** [compiler#401](https://github.com/gren-lang/compiler/issues/401), 2026-12-03.
 
 `gren make` refuses a `when` whose second branch repeats the first's pattern
 with REDUNDANT PATTERN. It does not when the second branch writes the same

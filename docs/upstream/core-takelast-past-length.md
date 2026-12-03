@@ -3,7 +3,7 @@
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.6.1, `gren-lang/node` 6.2.0, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-11-28-takelast-past-length
-**Filed:** not yet.
+**Filed:** [core#179](https://github.com/gren-lang/core/issues/179), 2026-12-03.
 
 `Array.takeLast n array` is documented to "take the last `n` elements",
 and `Array.dropLast n array` to "remove the last `n` elements". When `n`

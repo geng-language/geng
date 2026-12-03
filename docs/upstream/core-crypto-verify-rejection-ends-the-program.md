@@ -3,7 +3,7 @@
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.6.1 (and `main` at `3fe20b3`), `gren-lang/node` 6.2.1, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-11-30-verify-rejection-ends-program
-**Filed:** not yet.
+**Filed:** [core#180](https://github.com/gren-lang/core/issues/180), 2026-12-03.
 
 `verifyWithRsaPss` is documented to succeed when the signature is valid "and
 fail otherwise", with the error type `{}`. When Web Crypto refuses to do the

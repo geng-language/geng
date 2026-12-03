@@ -3,7 +3,7 @@
 **Repository:** `gren-lang/compiler-common`
 **Found against:** `gren` 0.6.6, `gren-lang/compiler-common` 4.2.1 (`11a4cb8`), `gren-lang/core` 7.6.1, `gren-lang/node` 6.2.0, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-11-22-minus-without-space-before
-**Filed:** not yet.
+**Filed:** [compiler-common#54](https://github.com/gren-lang/compiler-common/issues/54), 2026-12-03.
 
 `gren make` reads `a-1` as `a - 1`, but `Compiler.Parse.Declaration.parser`
 reads it as a call of `a` with the argument `-1`. So do `(a)-1` and `f a-1`.

@@ -3,7 +3,7 @@
 **Repository:** `gren-lang/browser`
 **Found against:** `gren` 0.6.6, `gren-lang/browser` 6.0.4 (and `main` at `ee8f075`), `gren-lang/core` 7.6.1; Chromium, Firefox and WebKit from Playwright 1.64.1
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-11-30-virtualdom-xss-guards
-**Filed:** not yet.
+**Filed:** [browser#108](https://github.com/gren-lang/browser/issues/108), 2026-12-03.
 
 `VirtualDom` keeps a view from running script: `node` turns a `script` tag
 into `p`, `property` and `attribute` blank a value starting with
@@ -19,12 +19,22 @@ supposed to be unable to run:
 | `Html.node "SCRIPT" [] [ Html.text "console.log('the SCRIPT element ran')" ]` | kept | a `<script>` that runs |
 | `Html.iframe [ Attributes.attribute "srcdoc" "<script>console.log('the srcdoc ran')</script>" ] []` | kept | an iframe whose script runs |
 
-The browser's URL parser strips leading and trailing C0 controls and spaces
-and removes every tab, CR and LF before it reads the scheme, so links 2 and 3
-are `javascript:` URLs to it. Element names are matched without case, so
-`SCRIPT` is a script element. `srcdoc` is a page of HTML, the same thing as
-`innerHTML`, which `property` already refuses. With a link's URL or a
-`srcdoc` taken from user input, each is an XSS.
+Why each is kept, and why the browser runs it anyway:
+
+- **Link 2, a leading control character.** The guard's `\s*` does not
+  match U+0001, so the value does not start with `javascript:` to it. The
+  browser's URL parser strips leading and trailing C0 controls and spaces
+  before it reads the scheme, so to the browser it is a `javascript:` URL.
+- **Link 3, a tab inside the scheme.** `java\tscript:` does not match
+  `javascript:`. The URL parser removes every tab, CR and LF before it
+  reads the scheme, so to the browser it is a `javascript:` URL.
+- **`SCRIPT`.** The guard compares the tag with `"script"` exactly. The
+  browser matches element names without case, so `SCRIPT` is a script
+  element.
+- **`srcdoc`.** No guard looks at it. It is a page of HTML, the same thing
+  as `innerHTML`, which `property` already refuses.
+
+With a link's URL or a `srcdoc` taken from user input, each is an XSS.
 
 ## Reproduction
 

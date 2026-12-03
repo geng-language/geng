@@ -3,7 +3,7 @@
 **Repository:** `gren-lang/node`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.6.1, `gren-lang/node` 6.2.1 (and `main` at `e2f2bf0`), node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-11-30-httpserver-header-value
-**Filed:** not yet.
+**Filed:** [node#78](https://github.com/gren-lang/node/issues/78), 2026-12-03.
 
 `./run.sh` builds `src/Main.gren` with the pinned Gren and node (devbox), a
 server that answers `/` with `hello`, `/euro` with

@@ -3,7 +3,7 @@
 **Repository:** `gren-lang/node`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.6.1, `gren-lang/node` 6.2.1 (and `main` at `e2f2bf0`), node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-11-30-childprocess-arguments-reach-the-shell
-**Filed:** not yet.
+**Filed:** [node#79](https://github.com/gren-lang/node/issues/79), 2026-12-03.
 
 `ChildProcess.run` and `ChildProcess.spawn` take the program's arguments as an
 `Array String`, which reads as an argument vector. But `defaultRunOptions` and
