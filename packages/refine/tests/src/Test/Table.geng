@@ -29,6 +29,10 @@ tests =
         , named "a let's binder with a space" (let_ "the index" (var "x") (var "x")) [ "the index" ]
         , named "a pattern's binder with a space" (case_ (var "m") (PVar (binder "a key")) (var "x")) [ "a key" ]
         , named "an as-pattern's binder with a space" (case_ (var "m") (PAs { binder = binder "a value", pattern = PWild }) (var "x")) [ "a value" ]
+        , test "a length primitive is its measure: str_length is String.count, str_end none" <| \_ ->
+            [ "arr_length", "str_length", "str_end", "str_next" ]
+                |> Array.map Check.primMeasure
+                |> Expect.equal [ Just "Array.length", Just "String.count", Nothing, Nothing ]
         ]
 
 

@@ -272,3 +272,28 @@ tests, `prim-coverage` and the wire schema, for one site in an app
 The smaller fix is the checker reading `str_length` as `String.count`, as
 D847 reads `arr_length` as `Array.length`. It proves neither promise alone,
 but it would let a `slice` written over indexes say more.
+
+## SR12 · Built: the checker reads `str_length` as `String.count`
+
+Gilbert, 2026-12-03: "teach the checker that primLength is String.count".
+The measure table (`Check.Values.measureTable`) names the primitive that
+computes each measure, and a call of a one-primitive wrapper is read by it
+(D847). `String.count`'s row had none, so `primLength`, which is `count`,
+was read as an unknown `Int`. It now names `str_length`, the codepoint
+count on every target. A string's offsets (`str_end`, `str_next`) stay
+unread as measures.
+
+- **What it changes today: nothing in a report.** No `core` goal reads
+  `primLength`. The checker walks a function only when it has a signature,
+  and none of `primLength`'s callers (`slice`, `takeLast`, `dropFirst`,
+  `dropLast`, `firstIndexOfFrom`, `lastIndexOf`) has one. `refine` is 122 of
+  122 with every report as it was, and `core-proved` did not move.
+- **What it changes for `slice`'s promise**, tried and taken out again:
+  its two sums (`String.count string + start`, `+ end`) are proved where
+  they were refuted at `length = -1`, and so is its promise where it
+  answers "". The two branches that cut with `primSlice` are still refuted,
+  for want of §SR11's offset-to-count fact.
+- **Held by `refine`'s suite:** `Check.primMeasure`, the checker's own
+  reading of a primitive (`Ops.primOperation`), is tested at `arr_length`,
+  `str_length`, `str_end` and `str_next`. The test fails with the row's
+  primitive taken out. The suite is 318 on node, BEAM and native.

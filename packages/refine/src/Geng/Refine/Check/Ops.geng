@@ -7,6 +7,7 @@ module Geng.Refine.Check.Ops exposing
     , numMethod
     , operation
     , powAtom
+    , primOperation
     , primWrapper
     , pureCallAtom
     , sameCtor
@@ -584,7 +585,10 @@ primWrapper e =
 
 {-| The primitives `core`'s own arithmetic, comparisons and sizes are, read as
 the operators and measures they are (D847). `i32_div` is not among them: `//`
-is `Integral`'s, which guards it. A string's offsets are not its count.
+is `Integral`'s, which guards it. `str_length` is `String.count`, the
+codepoints on every target, which is how `core` writes `count`; a string's
+offsets (`str_end`, `str_next`) are not its count (geng-lang
+`stdlib-refinements.md` §SR12).
 -}
 primOperation : String -> Maybe Operation
 primOperation op =

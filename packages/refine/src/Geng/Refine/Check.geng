@@ -9,6 +9,7 @@ module Geng.Refine.Check exposing
     , namedLikeTheCheckers
     , nearer
     , piped
+    , primMeasure
     , productBounds
     , productLemmas
     , productsHold
@@ -87,10 +88,10 @@ import Geng.Refine.Check.Facts exposing (binderKey, newGoal, qualKey, spanText)
 import Geng.Refine.Check.Goals exposing (spanKey)
 import Geng.Refine.Check.Invariants exposing (aliasKey, aliasesIn, fieldTypeOf, fieldsRead, resultOf)
 import Geng.Refine.Check.Loops exposing (infer, refs)
-import Geng.Refine.Check.Ops exposing (primWrapper)
+import Geng.Refine.Check.Ops exposing (primOperation, primWrapper)
 import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isInvariantLost, isTopLevel, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
 import Geng.Refine.Check.Table
-import Geng.Refine.Check.Types exposing (Constant, CtorContract, MeasureDef, PrimWrapper, Walker(..))
+import Geng.Refine.Check.Types exposing (Constant, CtorContract, MeasureDef, Operation(..), PrimWrapper, Walker(..))
 import Geng.Refine.Check.Values exposing (measureNames)
 import Geng.Refine.Check.Walk exposing (definition, emptyEnv, emptyState, eval)
 import Geng.Refine.Formula as F
@@ -864,6 +865,20 @@ container's key has no space, while the value's sum may. -}
 memberParts : String -> Maybe { id : String, container : String }
 memberParts =
     Geng.Refine.Atom.memberParts
+
+
+{-| The measure a call of a primitive's wrapper is read as, if it is one
+(D847): `arr_length` is `Array.length`, `str_length` `String.count`
+(geng-lang `stdlib-refinements.md` §SR12), and a string's offsets
+(`str_end`) are none. -}
+primMeasure : String -> Maybe String
+primMeasure op =
+    when primOperation op is
+        Just (OMeasure measure) ->
+            Just measure
+
+        _ ->
+            Nothing
 
 
 {-| Where the table of what `core`'s functions do with elements disagrees
