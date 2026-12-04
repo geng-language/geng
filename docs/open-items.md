@@ -11253,6 +11253,16 @@ the way to build the first Geng-written compiler from source.
       explored in the TLA+ model's scenarios with kills, at no measured cost
       to the program (§MK12). Left: eventually-properties (§MK5), and a
       symbolic checker.
+      **Both surveyed** (2026-12-04, §MK13–§MK15). `Restore`'s wait
+      modeled as the code has it breaks `LastCloseKeeps`. A window that
+      gives up its turn forgets its tabs, so windows closed at once keep
+      none (puritty RV7). Modeled as a loop, a fair-cycle search over the
+      kept graph shows that the give-up is what lets every window exit when
+      a turn's holder hangs. It costs 13% on the search, and ≤1.1 s per
+      graph of up to 197,000 states. Symbolic: a machine's own invariant
+      already goes on its constructors and is proved for every value
+      (§MK14); whole-system proofs wait for T2. Recommended next:
+      obligations and fairness in `Geng.Explore` (§MK13.4).
 
 - [ ] **Wrapping arithmetic, bit operations and other integer types in
       the checker** (`m4-refine-wrap.md`, Dgmk5, 2026-11-15): remainders by

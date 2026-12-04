@@ -1,6 +1,8 @@
 # M4 · Checking state machines in every order: a survey
 
-Status: **surveyed 2026-12-03; nothing built.** The register's item "A
+Status: **surveyed 2026-12-03; steps 1–4 built (§MK9–§MK12);
+eventually-properties and symbolic checking surveyed 2026-12-04 (§MK13–§MK15),
+not built.** The register's item "A
 model checker for pure state machines" (`open-items.md`), after puritty's
 explorer (puritty `docs/tmux-checks.md` TK10) and its TLA+ trial (puritty
 `docs/tla.md`). Section numbers are §MK*n*.
@@ -121,7 +123,7 @@ fails only on a cycle in which it never is, and only under fairness (a
 process that keeps getting turns). Checking that needs the edges between
 states, not only the set seen, and a search for such cycles; at 13,314
 states both are small. **Leaning: build it when a scenario with a loop is
-written, not before.**
+written, not before.** (2026-12-04: `Restore`'s wait is one; §MK13.)
 
 ## MK6 · A step that fails between any two effects
 
@@ -161,7 +163,7 @@ the collaboration server on the BEAM (D1066) brings many such protocols.**
 - **Symbolic checking** (the register's "later"): Core to SAT or SMT,
   every path at once, on the solver `packages/sat` and the refinement
   checker share. Nothing here needs it yet; the explorer's state counts
-  are small.
+  are small. Surveyed in §MK14.
 
 ## MK8 · Questions, leanings and steps
 
@@ -315,3 +317,245 @@ E: the module rewritten as a step function, not a model of it.
   the explorer reuses as a descriptor table does, so that states repeat.
   Handles that only grew made every state new, and the first search did
   not end in 400,000 states.
+
+## MK13 · Survey: eventually-properties, measured on `Restore`'s wait (2026-12-04)
+
+§MK5 left them until a scenario with a loop was written. `Restore` has
+one: a window ending tries `ending.turn` every 20 ms, 250 times, then
+decides without it (puritty `docs/tla.md` TL4). The explorer, like
+`Restore.tla`, has that window wait without a limit. Its `TryLock` is not
+open while another holds the turn, so the five seconds are never reached.
+This section models the wait as the code has it, and then as a loop.
+
+**The probe.** A scratch build of puritty's app tests (puritty at
+`4c5eba1`, node, this machine): `RestoreExplorer` with the wait's model
+as an option, and a copy of `Geng.Explore` that counts edges and can
+keep the graph. Nothing of it is committed.
+
+### MK13.1 · The give-up, explored: TL3's first fault comes back
+
+The wait polls as the code does: `TryLock` is always open, and a window
+gives up after *n* tries. States by scenario, "broken" where a property
+fails:
+
+| scenario | waits (as now) | 1 try | 2 tries | 3 tries | 5 tries |
+|---|---|---|---|---|---|
+| `close2` | 3,001 | broken | broken | broken | broken |
+| `close3` | 4,008 | broken | broken | broken | broken |
+| `crash` | 41,033 | 126,413 | 132,469 | 138,525 | 150,637 |
+| `stray` | 23,388 | 99,524 | 106,952 | 114,380 | 129,236 |
+| the other four | 14,784 | the same | the same | the same | the same |
+| wall, all eight | 6.2 s | 23.1 s | 25.7 s | 28.3 s | 34.0 s |
+
+**`close2` and `close3` break `LastCloseKeeps` at every bound:** two
+windows closed by their buttons keep nothing. The trace, 28 steps with 2
+tries:
+1. p0 holds the turn, finds b's lock held, and forgets a's tabs.
+2. p1 tries twice and gives up.
+3. p1 then lists while p0 still holds a's lock, finds it held, and
+   forgets b's tabs.
+
+This is TL3's first fault, the one the turn was built to close. TL4 says
+a window that gives up "decides without it, as before". The explorer
+shows what "as before" costs: whenever a turn is held past five seconds,
+windows closed at once lose every tab. A disk that stops answering, a
+suspend or a stopped process can hold it that long. No scenario but
+these two changes, and none of them breaks.
+
+**An alternative, probed:** a window that gives up keeps its tabs,
+instead of asking whether others run. With 1 and 3 tries, `close2` and
+`close3` then break only the strict half of the property: 2 kept, not 1.
+With the property relaxed to "at least one kept", none breaks (`close2`
+6,315 and 7,947 states, `close3` 45,849 and 71,529). An extra window
+brought back is a better failure than every tab lost. Whether to make
+the change is puritty's decision: puritty `docs/review.md` RV7.
+
+**The counter grows the search by a fixed amount a try:** about 6,000
+states in `crash` and 7,400 in `stray`. So the real 250 tries would be
+about 1.6 and 1.9 million states. That's extrapolated, not run.
+Exploring the bound as written is the wrong model. A small bound is
+enough to reach the give-up, and the count of tries belongs out of the
+key (MK13.2).
+
+### MK13.2 · The wait as a loop, with a search for fair cycles
+
+**The model.** The scratch build makes the wait's tries a loop. At each
+sleep the explorer offers two choices:
+- the window tries again with its tries as they were: a scratch
+  `RestoreMachine.stayTrying`, choice `R`;
+- or it goes on toward giving up: its ordinary step, `G`.
+
+The key then repeats, and the graph has cycles. A second option lets a
+window holding the turn hang (its steps are no longer open): the disk
+that does not answer.
+
+**The property:** every window that ends exits. For each process owed
+an exit, the search takes the states where it is owed and finds their
+strongly connected components (Tarjan). A component counts when it is
+fair:
+- **Weak fairness:** every process that can move in all its states moves
+  in it.
+- **Strong fairness, when assumed:** the give-up, a `G` out of a state
+  that also offers `R`, is taken in the component wherever it is open
+  (Emerson-Lei: drop the states where it is open and is not taken, then
+  look again).
+
+The graph was exported and searched in Python
+(a scratch script of about 100 lines, not committed). The states counted here are
+graph nodes, end states included; `Found.states` leaves end states out
+(MK13.4).
+
+| scenario | no hang: states, edges | bad cycles | a holder may hang: states, edges | bad cycles, give-up not assumed fair | give-up fair |
+|---|---|---|---|---|---|
+| `close2` | 8,845, 17,339 | 0 | 14,996, 29,837 | **318** | 0 |
+| `close3` | 87,715, 241,120 | 0 | 145,297, 405,134 | **1,140** | 0 |
+| `crash` | 137,320, 541,342 | 0 | 197,191, 754,823 | **400** | 0 |
+| `stray` | 107,389, 274,706 | 0 | 163,969, 427,791 | **288** | 0 |
+
+Each search took at most 1.1 s in Python (`close3`, 145,297 states).
+
+**What it says:**
+- **With no hang, every window that ends exits.** Weak fairness alone is
+  enough: the holder keeps moving and lets go.
+- **With a hang, it holds only if giving up is assumed fair.** That is,
+  only because the five seconds end. Each bad component is two states,
+  a window trying the lock (`G0`) and sleeping to try again (`R0`)
+  forever, while the holder hangs.
+
+**The give-up has two sides.** The give-up is what makes the liveness
+property true, and MK13.1 is what it costs in safety. Neither shows in
+today's explorer: the wait that blocks hides the give-up entirely.
+
+**What blocking hides.** Blocking turns a liveness failure into a
+deadlock, which the explorer already reports ("nothing can move"). That
+is why TLA+ and the explorer agreed. But only a wait that can be written
+as a condition on a step can be modeled that way. A poll that does work
+between its tries, a timer that fires forever, or a retry that gives up
+needs the loop and the cycle search.
+
+### MK13.3 · What keeping the graph costs
+
+The copy of `Geng.Explore` gives each new key an id and records
+`N id facts` and `E from to label` lines. On the eight scenarios as
+they are now:
+
+| | time | max RSS | states |
+|---|---|---|---|
+| the search as committed | 6.19 s | 289 MB | 86,214 |
+| keeping the graph, as strings | 7.01 s | 344 MB | 86,214 |
+
+That's 13% more time, with the counts the same. The first version took
+42.5 s, because it numbered states with `Dict.count`, which walks the
+whole tree (`core` `Dict.geng:192`, as in Elm), once per new state. A
+counter fixed it. Kept as ints, not strings, the graph would cost less
+than that.
+
+### MK13.4 · How it would be built
+
+- **`Geng.Explore` keeps the graph only when asked.** A machine that
+  names obligations gets ids from a counter, and edges as two `Int`s and
+  a choice. One that does not pays nothing. `Found.states` should count
+  end states too: today it counts only the nodes it goes on stepping,
+  so the loop's `close2` counts 8,791 where its graph holds 8,845.
+- **Two new fields for the machine:**
+  - `owed : node -> Array String`: what is owed at a node, such as "p1
+    exits" or "pane %1 is continued". This is "P leads to Q", written as
+    the obligation that P starts and Q meets.
+  - `fairness : choice -> Fairness`: `Unfair` (the world's choices: a
+    window ends, a kill, a hang), `Weak actor` (a process's own step), or
+    `Strong actor` (a give-up, a timeout).
+- **The search:** after the breadth-first search, for each obligation,
+  Tarjan over the states that owe it, with Emerson-Lei for strong
+  fairness. It is linear in the graph for weak fairness.
+- **The report is a lasso:** the shortest steps to the component
+  (breadth first, as the steps are now), then a cycle through it, both
+  named as `steps` names them.
+- **The modeling rule:** a counter or a clock stays out of the key. A
+  retry becomes two choices, again or give up, and how long it takes
+  becomes fairness. This is the same lesson as §MK12's handle numbers.
+
+**Its users in puritty:**
+- **`Restore`'s wait:** as probed, with `Hang` as a world choice.
+- **`SettingsFile.lockWithin`:** the same loop, but still a `Task` chain,
+  so it needs §MK6's E first.
+- **`TmuxMode`:**
+  - the status poll, which fires forever before 3.2 (`tick`, TM72);
+  - the "ask again" of TM31;
+  - `%pause` and its continue.
+
+  The explorer's poll scenarios bound the timer to two firings.
+  `FakeTmux` keeps no paused state at all, so "a paused pane is
+  continued" is checked nowhere. In today's scenarios, which all end,
+  that property is an end-state check and needs no cycles. It is the
+  class of the `-CC` frozen panes still waiting for their log, and the cheapest next check of the lot.
+
+## MK14 · Survey: symbolic checking, where it stands (2026-12-04)
+
+Explicit search enumerates data: every value of a field is its own
+state. A symbolic checker treats data as unknowns and asks a solver. Our
+solver decides linear integer arithmetic with uninterpreted functions
+(the Omega test and congruence closure, `m4-refine.md` §RF9,
+`m4-refine-next.md` §RX4). Three uses of it, cheapest first.
+
+**1. A machine's own invariant, as refinements on its constructors.**
+Measured on the same scratch build: `RestoreMachine`'s three waiting
+constructors written as
+`EndingTrying { handle : h, tries : Int where 1 <= tries }` (TO13's
+refined payloads), and `ending`'s argument as `(tries : Int where 1 <=
+tries)`.
+- **It builds:** the checker proves that `next` keeps the invariant,
+  for every handle, every answer and every count, with no states.
+- **It can fail:** with the give-up's test moved from `tries <= 1` to
+  `tries <= 0`, it refuses. Its counterexample: `tries = 1`, the lock
+  answered `False`, so `Sleep` is asked with 0 tries left.
+- **The caller is held too:** the explorer's `M.ending n.tries` had to
+  become `M.ending (max 1 n.tries)`.
+
+This is unbounded and free at run time, and it is in the language today.
+It reaches what one machine keeps by itself. TO18's type invariants
+would hold a whole state record, but not `Machine h e`, since an alias
+with parameters is refused.
+
+**2. The system's properties, proved for every state.** `OneWindowEach`
+and `LastCloseKeeps` are about the file system and every process
+together: dictionaries of names, inodes and locks, and *n* machines. To
+prove them takes three things:
+- sets and maps in the logic, which is T2 and not built;
+- the step of the whole system as a formula;
+- an inductive invariant, strengthened by hand.
+
+The last is what TLAPS asks of a TLA+ user. It is out of reach now, and
+the explorer covers it for the scenarios' sizes.
+
+**3. Bounded model checking, or symbolic data on explicit orders.**
+Unrolling `next` *k* times needs Core's recursion unrolled, and
+`Dict`, `String` and `Bytes` encoded. Our solver has no theory of arrays
+or strings. The hybrid, with explicit orders and a few fields symbolic
+(a size, a count), fits where puritty's faults have been: an order of
+messages meeting a limit in the data. But it needs the same encoding.
+
+**Where explicit search actually ran out here**, it was a counter: 250
+tries, 1.6 to 1.9 million states by extrapolation (MK13.1). The answer to that was to
+abstract the counter (MK13.2), not to bring in a solver. Nothing
+measured yet needs 2 or 3.
+
+## MK15 · Recommendations (2026-12-04)
+
+1. **Build eventually-properties into `Geng.Explore` now**, as MK13.4
+   says. §MK5's condition is met: a scenario with a loop exists, and
+   modeling it found a real trade-off in shipped code. Measured cost:
+   13% on the search, nothing for a machine with no obligations. Its
+   first user is `RestoreExplorer`'s wait, as a loop, with hangs. Keep a
+   small-bound scenario too (1 to 3 tries), as a safety check of the
+   give-up.
+2. **puritty RV7: a window that gives up its turn keeps its tabs.**
+   Explored, it trades "nothing kept" for "one too many kept". Recommended;
+   the decision is Gilbert's.
+3. **`FakeTmux` keeps paused panes**, with an end check that none is
+   left paused. It is cheap, needs no cycles, and is aimed at the
+   frozen-pane class. Then the poll timer as a loop, on item 1.
+4. **Symbolic: use what exists.** A state machine's own invariants go on
+   its constructors as refinements. They are proved for every value, and
+   a broken one comes back with its counterexample. Leave whole-system
+   proofs and bounded model checking until T2 exists and a measured
+   search needs them.
