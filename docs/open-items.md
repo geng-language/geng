@@ -11214,6 +11214,20 @@ the way to build the first Geng-written compiler from source.
       on node). A deep copy of an owned value (`Builder.copy` copies one
       level, D931), or a way to fork a state, would make branching
       searches cheap; a symbolic checker would not need either.
+      **A TLA+ trial beside it** (puritty `docs/tla.md`, 2026-12-03): the
+      restore files' protocol between windows' processes, written as a
+      520-line spec and checked by TLC in 8 scenarios (15 s), found three
+      faults, one confirmed on the real program (windows closed at once
+      kept none), and checked the fixes before they were written. What it
+      had that the explorer lacks: liveness under fairness ("every saved
+      window is eventually restored", shown able to fail), and a kill or a
+      pause of any length between any two steps at the cost of one action.
+      What it costs: the spec drifts from the code, and the one fault it
+      could not see was in that gap (a file the model kept apart was named
+      so the code's listing took it for a window's, TL5). So a checker for
+      Geng should keep the explorer's virtue, running the real step
+      function, and add what TLC showed was worth having: fairness and
+      eventually-properties, and a step that fails between any two effects.
 
 - [ ] **Wrapping arithmetic, bit operations and other integer types in
       the checker** (`m4-refine-wrap.md`, Dgmk5, 2026-11-15): remainders by
