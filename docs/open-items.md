@@ -11596,7 +11596,14 @@ below, as D439 put it, stays the bar for a release past alpha.
       package generates, with classes, instances by origin, and contexts,
       held by the `docs` gate; `geng package diff` now sees a constraint
       change. Dgmk44's rename built the same day (§DC12): `geng package docs`
-      writes. Next: piece 2 (targets).
+      writes. Piece 2, targets, surveyed (§DC13): per module, not per value;
+      `crypto` and `stream` say `runtime = "any"` and serve only `js`;
+      `package diff` ignores targets. Three questions in §DC13.6.
+- [ ] **`geng make --output=/dev/null` skips the target check**
+      (`geng-doc.md` §DC13.4, found 2026-12-04). A check-only build stops
+      before code generation, where `Generate.checkTarget` runs, so it
+      answers `Success!` for a program its target refuses. Run the check
+      when there is nothing to write as well.
 - [ ] **The command-line tool, as a person meets it.** Every command and flag
       of `geng` (`make`, `run`, `fmt`, `init`, the package commands,
       `protobuf`, and `release` once D437 is built), their names, defaults,

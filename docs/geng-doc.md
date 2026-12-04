@@ -2,7 +2,8 @@
 
 Status: **survey, 2026-12-04, on gmktec7; §DC10's three questions decided
 the same day (Dgmk43–Dgmk45), and Dgmk46 after. §DC9's piece 1 is built
-(§DC11), and Dgmk44's rename (§DC12).**
+(§DC11), and Dgmk44's rename (§DC12). Piece 2, targets, is surveyed
+(§DC13), with three questions for Gilbert.**
 Gilbert asked for a help and documentation system that serves people and LLMs
 alike. An LLM writing Geng needs three things it cannot get today: the syntax,
 the list of standard packages and their modules, and a package's documentation
@@ -231,8 +232,9 @@ the same day (`19546463`), and the 205 names now have none in common.
    lift `CLASS IN DOCS`. Add `@docs` lines for §DC2's 12 small gaps.
    Document `browser` or decide what of it ships. Then a gate: every
    standard package generates its docs, so a gap is found when it is made.
-2. **Targets in `docs.json`.** Each value's targets, from its externs and
-   what it calls. This is the field most worth having for an LLM.
+2. **Targets in `docs.json`.** Each module's targets, from its externs and
+   the modules it names; §DC13 found the grain is the module, not the value.
+   This is the field most worth having for an LLM.
 3. **`geng doc` for lookup.** It takes a package, a module, or a
    module's value, as resolved by §DC8. It renders the module comment, signature,
    constraints, refinements, ownership, targets and instances. Coloured text
@@ -428,3 +430,128 @@ tracker does not have it, so it is written up as
 as compiler-node#19 the same day. The fork's `compiler-node` passes the prefix with the name; its parser
 suite gains a test for it, which failed before the change, and counts 76.
 
+## DC13 · Piece 2, surveyed: which targets a module can be built for
+
+Surveyed 2026-12-04 on gmktec7. §DC9 proposed "each value's targets, from its
+externs and what it calls". What the compiler does says that is the wrong
+grain.
+
+### DC13.1 · The rule is per module, and it is already in the compiler
+
+F1 and D320 (`m1b-manifest.md` §MF9) decide a build's targets a module at a
+time. `Core.Target.reached` takes the modules a program names a value or a
+constructor of, then every module those name, and so on; `Generate.checkTarget`
+refuses the build (`EXTERNS DO NOT SERVE THE TARGET`) if any of them has an
+extern with no row for the target and no Geng body, whether or not anything
+calls it. A value's targets are therefore its module's, and a per-value field
+would say a value works where the build refuses it.
+
+Checked with the compiler: a `beam` application whose `Main` names
+`Stream.Log.line`, a function with no extern of its own, is refused, naming
+`Stream`'s 16 externs, all `js`; one that names `Log.log` builds.
+
+What a reader needs is, for each module, the targets a program that uses it
+can be built for: the intersection of `Core.Target.moduleTargets` over the
+modules `reached` from it. Both functions exist and read Core, which the docs
+build already has for the package and its dependencies, so the field costs
+no new analysis.
+
+### DC13.2 · What the standard library serves, measured
+
+Measured from Core dumps: one application per runtime (`node`, `browser`,
+`beam`, `os`) depending on the standard packages it can, built cold with
+`GENG_DUMP_CORE`. Each module's own targets come from its externs' rows and
+whether each has a body; its reach follows the names `reached` follows, values
+and constructors (a constructor is written with its `#` tag in the dump, a type
+without), each split at the longest prefix that is a module. A first pass that
+followed types and read the dump's file list as references said eight exposed
+modules were limited by others; four of those were the parsing. `browser`'s
+modules were not lowered by its application, so they are read from source: its
+34 externs, in `VirtualDom`, `Html.Events`, `Browser.Events` and `WebSocket`,
+are all `js`, and its manifest declares `target = ["js", "wasm"]`.
+
+| package | runtime | `target` declared | exposed modules | what they serve |
+|---|---|---|---|---|
+| `core` | any | no | 45 | every target |
+| `url`, `log`, `protobuf`, `test`, `test-tasks` | any | no | 19 | every target |
+| `crypto` | any | no | 1 | `js`, `wasm` |
+| `stream` | any | no | 2 | `js`, `wasm` |
+| `node` | node | no | 11 | 10 `js`, `wasm`; `FileSystem.Path` every target |
+| `test-runner-node`, `test-tasks-node` | node | no | 2 | `js`, `wasm` |
+| `browser` | browser | `js`, `wasm` | 7 | `js`, `wasm` |
+| `beam` | beam | `beam` | 10 | 7 `beam`; `Beam.Server`, `Beam.StateMachine`, `Beam.Worker` every target |
+| `test-runner-beam` | beam | no | 2 | `beam` |
+| `os` | os | `native` | 9 | 7 `native`; `Os.Path` and `Os.Error` every target |
+| `test-runner-os` | os | no | 1 | `native` |
+
+What the table shows that nothing a reader sees today says:
+
+- **`crypto` and `stream` say `runtime = "any"` and serve only `js`.** All 30 of
+  `Crypto`'s externs and all 16 of `Stream`'s have a `js` row and nothing else.
+  `state-of-geng.md` records it; their manifests do not, and since neither
+  declares `target`, §MF9's check (`TARGET DOES NOT MATCH THE EXTERNS`), which
+  runs only on a declared `target`, never sees it. A native program that adds
+  `crypto` learns at its first build.
+- **Four exposed modules are limited by a module they name, not by externs of
+  their own:** `Stream.Log` (by `Stream`), `Test.Runner.Node` and
+  `Test.Task.Node` (by `node`'s `Node`, and the first by `Terminal` too),
+  `Test.Runner.Os` (by `os`'s `Os.Env`). Their source has no extern, so the docs should name the
+  reason.
+- **A runtime is coarser than its modules.** Six modules of packages for one
+  runtime serve every target on their own: `FileSystem.Path`, the three `Beam`
+  behaviours, `Os.Path` and `Os.Error`. A program for another runtime still
+  cannot depend on their packages (`INCOMPATIBLE RUNTIME`), so for these the
+  module's targets are true and the package's runtime is what binds.
+
+### DC13.3 · `geng package diff` does not compare targets
+
+`Deps/Diff.hs` has no notion of a target. A module that gains an extern
+with only a `js` row stops serving `beam` and `native`, which breaks every
+program built for those, and the diff calls it PATCH unless the package
+declares `target`. It is §DC11's missing constraints again, one level up.
+
+### DC13.4 · Found on the way: `--output=/dev/null` skips the target check
+
+`geng make Main --output=/dev/null` answered `Success!` for the `beam`
+application above that names `Stream.Log`; with a real output path the same
+build is refused. `/dev/null` stops before code generation, and the target
+check is the first thing code generation does (`Generate.checkTarget`), so a
+check-only build passes a program that cannot be built. The harness built
+with `/dev/null` at first and saw nothing. It is in the register; the fix is
+to run `checkTarget` when there is nothing to write as well.
+
+### DC13.5 · What is proposed
+
+1. **`docs.json` carries each module's targets**, as what a program that uses
+   it can be built for, with the modules that limit it when they are not the
+   module itself (`"targets": ["js", "wasm"], "limitedBy": ["Stream"]`), and
+   the package's, as the union over its exposed modules. Not per value
+   (§DC13.1). `geng doc` shows it in a module's heading, beside the package's
+   runtime; an LLM reads it before it writes an import. It is computed against
+   the dependencies the docs were built with, as every other fact in
+   `docs.json` is.
+2. **A package whose externs serve less than its runtime implies must declare
+   `target`.** `any` implies every target, `node` and `browser` `js` and `wasm`,
+   `beam` `beam`, `os` `native`. Today only `crypto` and `stream` fail it.
+   Declaring it turns §MF9's check on for them, so the manifest says what the
+   externs do and a later `c` or `erlang` row is a declared change.
+3. **`geng package diff` compares each exposed module's targets**: one lost is
+   MAJOR, one gained MINOR. The docs carry the targets after (1), so the diff
+   reads them from both versions' `docs.json`, as it reads values.
+
+A rule per value, so that a portable function in a module that names a `js`
+one could be used on `beam`, is not proposed: it changes F1's rule for the
+build, not only for the docs, and of the four reach-limited modules three are
+test runners for one runtime and the fourth, `Stream.Log`, writes to a
+`Stream`. If one is ever wanted portable, the remedy is to move it out of what
+limits it, as `Os.Path` already is.
+
+### DC13.6 · Questions for Gilbert
+
+1. Targets per module in `docs.json` and `geng doc`, with what limits them,
+   rather than per value (§DC13.5 item 1)?
+2. Must a package whose externs serve less than its runtime implies declare
+   `target` (item 2), which today means `crypto` and `stream` each gain a
+   `target = ["js", "wasm"]` line?
+3. Should `geng package diff` call a lost target MAJOR and a gained one MINOR
+   (item 3)?
