@@ -11228,6 +11228,13 @@ the way to build the first Geng-written compiler from source.
       Geng should keep the explorer's virtue, running the real step
       function, and add what TLC showed was worth having: fairness and
       eventually-properties, and a step that fails between any two effects.
+      **Surveyed** (`m4-model-check.md`, 2026-12-03): 95% of the explorer's
+      steps are replays a search that kept nodes would do once (236 s of
+      the app suite's 332 s on node), and keeping one needs a deep copy
+      `core` cannot give yet (§MK3); eventually-properties add nothing
+      while scenarios end, as both sets do (§MK5); Task-chained protocols
+      are best written as step functions to be explored (§MK6). Next: a
+      `Vt.Term` copy, measured against a step.
 
 - [ ] **Wrapping arithmetic, bit operations and other integer types in
       the checker** (`m4-refine-wrap.md`, Dgmk5, 2026-11-15): remainders by
