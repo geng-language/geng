@@ -11584,6 +11584,14 @@ to it). Being an alpha, none of it has to be final: the standard library,
 the APIs and the command line may still change after it. The review
 below, as D439 put it, stays the bar for a release past alpha.
 
+- [ ] **Help and documentation for people and LLMs (`geng-doc.md`, Gilbert
+      2026-12-04).** A `geng doc` that reads documentation, `geng help` with a
+      language guide built in, and an index sized for an LLM. Surveyed
+      2026-12-04 (§DC1–§DC10): `geng docs` cannot generate `core`, `node`,
+      `os`, `beam` or `browser`. `core` crashes on `Basics`' operators that
+      name class methods (§DC3). Classes, instances and targets have no place in
+      `docs.json` (§DC4). Error links point at upstream Gren (§DC7). Pieces
+      in §DC9; three questions for Gilbert in §DC10.
 - [ ] **The command-line tool, as a person meets it.** Every command and flag
       of `geng` (`make`, `run`, `fmt`, `init`, the package commands,
       `protobuf`, and `release` once D437 is built), their names, defaults,
