@@ -1,7 +1,8 @@
 # `geng doc`: help and documentation for people and for LLMs
 
 Status: **survey, 2026-12-04, on gmktec7; §DC10's three questions decided
-the same day (Dgmk43–Dgmk45), one sub-question open. Nothing built.**
+the same day (Dgmk43–Dgmk45), and Dgmk46 after. §DC9's piece 1 is built
+(§DC11) except Dgmk44's rename.**
 Gilbert asked for a help and documentation system that serves people and LLMs
 alike. An LLM writing Geng needs three things it cannot get today: the syntax,
 the list of standard packages and their modules, and a package's documentation
@@ -280,11 +281,116 @@ Gilbert took all three proposals.
   entry beside a module's types, with its methods and their signatures.
   Each type lists the instances its module declares, which is D139's class
   set. Each class lists the instances its package declares for it.
-  `CLASS IN DOCS` leaves the compiler. **Open:** whether an instance is
-  shown by how it came to be (implicit, `@derive`, or written), which
-  Gilbert asked to hear more about.
+  `CLASS IN DOCS` leaves the compiler. How an instance is shown is Dgmk46.
 - **Dgmk44 · `geng doc` reads, and `geng package docs` writes
   `docs.json`.** `geng docs` goes, with no alias, since nothing has users.
 - **Dgmk45 · `browser` is documented before the alpha** (D1067): its 155
   undocumented names get doc comments and `@docs` lines, and the standard
   library's docs gate (§DC9 piece 1) holds it with the rest.
+- **Dgmk46 · An instance is shown by how it came to be, and the two kinds a
+  reader cannot predict carry words** (Gilbert, 2026-12-04, after hearing
+  the three origins out). `docs.json` records each instance's origin:
+  `implicit` (a transparent type's, D139: structural over what the reader
+  can see), `derive` (`@derive` on an abstract type: structural over what
+  the reader cannot see), or `written`. It records the instance's context,
+  as `(Eq k, Eq v) => Eq (Dict k v)` has. `geng doc` gives implicit ones
+  one line, and says why a class is missing; it lists derived ones as
+  derived, and written ones with their doc comment. **A written instance
+  needs a doc comment** (`{-| -}` before `instance`, which the parser
+  already accepts and dropped), and **a `@derive(Ord)` type's own doc
+  comment needs a line starting `Ordering:`**, since its order follows a
+  representation the reader cannot see. Gilbert chose that over a second
+  `@derive` line with its own comment, which would have been new syntax.
+  `geng package docs` refuses either gap. `geng package diff` is unchanged:
+  a change of origin changes behaviour, not the class set.
+
+## DC11 · Piece 1, built: `geng docs` on the standard library
+
+Built 2026-12-04 on gmktec7. Every one of `releasing.md` §RL3.1's sixteen
+standard packages now generates its `docs.json`, and the `docs` gate
+(`harness/docs.py`, the twentieth) holds them to it. Dgmk44's rename to
+`geng doc` and `geng package docs` is not built yet; the command is still
+`geng docs`.
+
+**The crash (§DC3).** `Basics` exposes operators whose body is a class
+method (`(+)` is `Num`'s `add`), and `checkExport` looked their definition up
+among the module's top-level values, where a method is not. An operator now
+says which method it is: a binop in `docs.json` carries `method`, the class
+and the method's name, and its comment is empty, since the words are the
+method's class's. Eight of `Basics`' operators are methods: `==` (`eq`),
+`++` (`append`), `+`, `-`, `*` (`add`, `sub`, `mul`), `/` (`fdiv`), `//`
+(`idiv`), `^` (`pow`).
+
+**Classes and instances (Dgmk43, Dgmk46).** `CLASS IN DOCS` is gone. A module's
+entry has `classes` (name, parameter, comment, methods with their types) and
+`instances`: class, type, context, origin (`implicit`, `derive`, `written`)
+and the comment. Each field is written only when it is not empty, so a
+package with neither has the same `docs.json` it had. An instance is listed
+by the module that declares it when a reader of the package can name both
+its class and its type: a private type's instance is not listed. `core`'s
+docs have 11 classes and 155 instances: 87 written, 58 implicit, 10 derived.
+
+The parser read the `{-| -}` before `instance` and dropped it. It now keeps
+it beside the instance's region (`YesDocs` gains a list), and the canonical
+`Instance` records its region so the two meet. A written instance with no
+comment is refused as `NO DOCS`; an abstract type that derives `Ord` with no
+`Ordering:` line in its own comment is refused as `NO ORDERING`. Meeting the
+first took 84 comments in `core` (46 in `Basics`, 14 in `Inspect`, 8 in
+`Bitwise`, the rest one to three a module), 3 in `os`'s `Os.Path`, and one in
+`beam`'s `Beam.Process`. The second took two lines, on `Time.Posix` and
+`Time.Duration`, the only two abstract types in the standard library that
+derive `Ord`.
+
+**Contexts, which §DC4 did not see.** Neither a value nor an operator carried
+its constraints: `Array.sort : Array a -> Array a` was written without
+`Ord a =>`, so the docs said something false. A value and a binop now carry
+`context`; 39 of `core`'s values have one.
+
+**`geng package diff` missed constraints.** It compared types without their
+contexts, so adding `Ord a =>` to a value was reported as no change, and a
+caller whose element type had no `Ord` broke under a PATCH release. Two values
+are now the same only when their contexts are too, with the variables
+renamed as the types' are: `corpus/refine/semver/context` adds a
+constraint and must be MAJOR, and `context-renamed` renames constrained
+variables and reorders a context and must be PATCH. The diff shows the
+context. It still does not compare instances from `docs.json`; it reads them
+from the interface, as before (§DC4).
+
+**The small gaps (§DC2).** `@docs` lines for `Bytes`' three names,
+`Unicode.version` (and `scripts/unicode-tables.py`'s template, which had
+drifted from the checked-in file: it lacked the `## Costs` section and
+"It costs O(1)."), `node`'s two `FileSystem` names, `os`'s six in
+`Os.Process`, and `beam`'s three in `Beam.Application`.
+
+**`browser` (Dgmk45).** 26 names were undocumented: 19 in `Html.Events`, 7
+in `Browser.Events`. Every other exposed name had a doc comment and lacked
+only an `@docs` line, which is what §DC2's 155 counted. `Html`, `Html.Attributes`,
+`Html.Events`, `Browser.Events` and `WebSocket` now have grouped `@docs`
+sections, in Elm's grouping for the first three.
+
+**The gate.** `harness/docs.py` copies each standard package out of the tree
+with its dependencies as `[sources]` paths and runs `geng docs`. Then it
+checks five things in `core`'s `docs.json` that only `core` can show, and
+runs `corpus/docs/`: one accept fixture with every origin, a class, a
+constrained value and a private type's instance, and two reject fixtures,
+one for each refusal. Changing the fixture's `Ordering:` line's words fails it,
+and so does misspelling `Ordering:`. It takes about two minutes.
+
+**Left as they were.** Nine packages in the tree that are not standard still
+do not generate, as in the survey: `beam-backend`, `c-backend` and `refine`
+have modules with no module comment (`NO DOCS`), and `compiler-common`,
+`compiler-node`, `core-wire`, `own`, `gren-format-lib` and `gren-unit-node`
+expose names their `@docs` lines leave out. The gate does not run them.
+The comments moved `core`'s lines, so `corpus/refine/core/expected.txt` was
+recorded again: the same 808 goals, all proved, at new positions, and the
+fork's `core-proved` names the new `core` (§RF27, `m4-refine-wrap.md` §WR94).
+Until it did, every other `refine` case checked `core`'s goals itself and
+failed with them in its report, which is how a stale fingerprint looks.
+For the same reason `core-golden`'s digests moved for four of `core`'s
+modules, `Array`, `Bytes`, `String` and `Json.Value`: their Core was dumped
+from `core` before and after this change, and the only lines that differ are
+the `at line:col` of local signatures, which the comments moved down. The
+digests were recorded again.
+The `core` and `node` modules this touched were not `geng fmt`-clean before
+the change either (`core` keeps a layout of its own), and are left so.
+

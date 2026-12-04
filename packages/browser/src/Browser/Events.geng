@@ -19,6 +19,14 @@ program's `Source` and answers the `Listener` that removes it:
 
 The decoders are `Html.Events`', over the live event.
 
+## The window
+
+@docs onResize, onAnimationFrame, onVisibilityChange, Visibility
+
+## The document
+
+@docs onKeyDown, onKeyUp, onClick, onMouseMove, onMouseDown, onMouseUp
+
 -}
 
 import Command exposing (Listener)
@@ -43,36 +51,54 @@ onAnimationFrame tagger source =
         |> Task.map remover
 
 
+{-| A key pressed anywhere in the document: `keydown`, read by the decoder,
+as [`Html.Events.key`](Html.Events#key) reads which key.
+-}
 onKeyDown : Decoder msg -> Source msg -> Task x Listener
 onKeyDown =
     onDocument "keydown"
 
 
+{-| A key released anywhere in the document: `keyup`, read by the decoder.
+-}
 onKeyUp : Decoder msg -> Source msg -> Task x Listener
 onKeyUp =
     onDocument "keyup"
 
 
+{-| A click anywhere in the document: `click`, read by the decoder. -}
 onClick : Decoder msg -> Source msg -> Task x Listener
 onClick =
     onDocument "click"
 
 
+{-| The pointer moving anywhere in the document: `mousemove`, read by the
+decoder.
+-}
 onMouseMove : Decoder msg -> Source msg -> Task x Listener
 onMouseMove =
     onDocument "mousemove"
 
 
+{-| A mouse button pressed anywhere in the document: `mousedown`, read by the
+decoder.
+-}
 onMouseDown : Decoder msg -> Source msg -> Task x Listener
 onMouseDown =
     onDocument "mousedown"
 
 
+{-| A mouse button released anywhere in the document: `mouseup`, read by the
+decoder.
+-}
 onMouseUp : Decoder msg -> Source msg -> Task x Listener
 onMouseUp =
     onDocument "mouseup"
 
 
+{-| Whether the page can be seen, as [`onVisibilityChange`](#onVisibilityChange)
+reports it.
+-}
 type Visibility
     = Visible
     | Hidden

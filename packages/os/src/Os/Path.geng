@@ -103,11 +103,18 @@ type Path
         }
 
 
+{-| Equal when the two name the same file by their bytes: both absolute or both
+relative, the same prefix on Windows, and the same
+[`components`](#components), as the module's overview describes.
+-}
 instance Eq Path where
     eq (Path a) (Path b) =
         a.absolute == b.absolute && a.rooted == b.rooted && a.prefix == b.prefix && a.names == b.names
 
 
+{-| Absolute paths first, then by prefix, then component by component, each by
+its bytes, so a directory sorts just before what it holds.
+-}
 instance Ord Path where
     compare (Path a) (Path b) =
         if a.absolute /= b.absolute then
@@ -134,6 +141,7 @@ instance Ord Path where
                     order
 
 
+{-| `Path "src/Main.geng"`: the path as text. -}
 instance Inspect Path where
     inspect path =
         Inspect.ctor "Path" [ inspect (toString path) ]

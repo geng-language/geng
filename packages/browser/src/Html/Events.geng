@@ -59,6 +59,26 @@ an event that comes often costs what it reads.
 A program ported from stock changes `Json.Decode` to `Html.Events` in its
 decoders, and nothing else.
 
+## Handlers
+
+@docs on, stopPropagationOn, preventDefaultOn, custom
+
+## Mouse
+
+@docs onClick, onDoubleClick, onMouseDown, onMouseUp, onMouseEnter, onMouseLeave, onMouseOver, onMouseOut
+
+## Forms and focus
+
+@docs onInput, onCheck, onSubmit, onBlur, onFocus
+
+## What handlers read
+
+@docs targetValue, targetChecked, key, keyCode
+
+## Decoders
+
+@docs Decoder, decodeValue, value, succeed, fail, string, int, float, bool, field, at, index, length, nullable, maybe, oneOf, map, map2, map3, andThen
+
 -}
 
 import Extern exposing (Handle)
@@ -114,41 +134,57 @@ handler event passive (Decoder decode) =
 -- MOUSE
 
 
+{-| A click on the element: the `click` event. -}
 onClick : msg -> Attribute msg
 onClick message =
     on "click" (succeed message)
 
 
+{-| A double click on the element: the `dblclick` event. -}
 onDoubleClick : msg -> Attribute msg
 onDoubleClick message =
     on "dblclick" (succeed message)
 
 
+{-| A mouse button pressed over the element: the `mousedown` event. -}
 onMouseDown : msg -> Attribute msg
 onMouseDown message =
     on "mousedown" (succeed message)
 
 
+{-| A mouse button released over the element: the `mouseup` event. -}
 onMouseUp : msg -> Attribute msg
 onMouseUp message =
     on "mouseup" (succeed message)
 
 
+{-| The pointer moving onto the element: the `mouseenter` event, which
+does not bubble, so moving between its children does not repeat it.
+-}
 onMouseEnter : msg -> Attribute msg
 onMouseEnter message =
     on "mouseenter" (succeed message)
 
 
+{-| The pointer moving off the element: the `mouseleave` event, which does
+not bubble.
+-}
 onMouseLeave : msg -> Attribute msg
 onMouseLeave message =
     on "mouseleave" (succeed message)
 
 
+{-| The pointer moving onto the element or one of its children: the
+`mouseover` event, which bubbles.
+-}
 onMouseOver : msg -> Attribute msg
 onMouseOver message =
     on "mouseover" (succeed message)
 
 
+{-| The pointer moving off the element or one of its children: the
+`mouseout` event, which bubbles.
+-}
 onMouseOut : msg -> Attribute msg
 onMouseOut message =
     on "mouseout" (succeed message)
@@ -175,11 +211,13 @@ onSubmit message =
     preventDefaultOn "submit" (succeed { message = message, preventDefault = True })
 
 
+{-| The element losing the keyboard's focus: the `blur` event. -}
 onBlur : msg -> Attribute msg
 onBlur message =
     on "blur" (succeed message)
 
 
+{-| The element gaining the keyboard's focus: the `focus` event. -}
 onFocus : msg -> Attribute msg
 onFocus message =
     on "focus" (succeed message)
@@ -207,11 +245,15 @@ run =
     decodeValue
 
 
+{-| A decoder that reads nothing and gives this value. -}
 succeed : a -> Decoder a
 succeed a =
     Decoder (\_ -> Ok a)
 
 
+{-| A decoder that fails with this message, so a handler using it ignores
+the event.
+-}
 fail : String -> Decoder a
 fail why =
     Decoder (\_ -> Err why)
@@ -260,6 +302,7 @@ length =
     primitive "a length" lengthExtern
 
 
+{-| The value, when it is a string. -}
 string : Decoder String
 string =
     primitive "a string" stringExtern
@@ -271,11 +314,13 @@ int =
     primitive "an Int" intExtern
 
 
+{-| The value, when it is a number. -}
 float : Decoder Float
 float =
     primitive "a number" floatExtern
 
 
+{-| The value, when it is a boolean. -}
 bool : Decoder Bool
 bool =
     primitive "a boolean" boolExtern
@@ -314,21 +359,25 @@ value =
     Decoder Ok
 
 
+{-| Change what a decoder gives. -}
 map : (a -> b) -> Decoder a -> Decoder b
 map f decoder =
     Decoder (\h -> run decoder h |> Result.map f)
 
 
+{-| Read two things and combine them. Either failing fails the whole. -}
 map2 : (a -> b -> c) -> Decoder a -> Decoder b -> Decoder c
 map2 f da db =
     Decoder (\h -> Result.map2 f (run da h) (run db h))
 
 
+{-| Read three things and combine them. Any failing fails the whole. -}
 map3 : (a -> b -> c -> d) -> Decoder a -> Decoder b -> Decoder c -> Decoder d
 map3 f da db dc =
     Decoder (\h -> Result.map3 f (run da h) (run db h) (run dc h))
 
 
+{-| Read one thing, then choose the next decoder by what it was. -}
 andThen : (a -> Decoder b) -> Decoder a -> Decoder b
 andThen f decoder =
     Decoder (\h -> run decoder h |> Result.andThen (\a -> run (f a) h))

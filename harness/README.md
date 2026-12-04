@@ -559,6 +559,25 @@ missing, to be read before it is committed. It takes about 12 s.
 ./harness/resolve.py -f moved-tag -v
 ```
 
+## The standard library's documentation: `docs.py`
+
+`geng docs` on each of `releasing.md` §RL3.1's sixteen standard packages,
+copied out of the tree with their dependencies as `[sources]` paths: each must
+generate, so a name left out of a module's `@docs` lines, a written instance
+with no doc comment, or an abstract type deriving `Ord` with no `Ordering:`
+line is found by the change that makes it (`geng-doc.md` §DC11, Dgmk45,
+Dgmk46). Then what only `core` can show, read from its `docs.json`: `(+)` is
+`Basics.Num`'s `add` under `Num a` (§DC3), `Basics` lists its classes,
+`Dict`'s `Eq` is written and has words, `Time.Posix`'s `Ord` is derived with
+its `Ordering:` line, and `Array.sort` has its `Ord a`.
+
+`corpus/docs/` holds fixtures, each a first-party package whose manifest the
+gate writes: an `accept/` case's classes, instances (each with its origin,
+`implicit`, `derive` or `written`), contexts and operators must read exactly
+its `expected.txt`, and a `reject/` case must be refused with exactly its
+`expected.txt`. `--show CASE` prints either as it is now, and `--no-standard`
+runs the fixtures alone. It takes about two minutes, most of it `core`.
+
 ## The packages' own suites
 
 `./harness/suites.py` builds each ported package's own test suite with the fork
@@ -888,7 +907,7 @@ Run it by itself: `suites.py`'s timing tests are among what it runs.
 
 `./harness/gates.py` runs `suites` alone first, since some of the packages'
 suites measure wall-clock time (`docs/m1b-test.md` §TS10.6), and then all the
-others at once (eighteen since `browser.py` joined on 2026-11-05 (`docs/browser.md` §BR8), seventeen since `quad.py` joined on 2026-11-04 (`docs/m4-quadratic.md` §QD12), sixteen since `own.py` joined on 2026-10-26 (`docs/m4-own.md` §OW27), fifteen since `oracle.py` joined on 2026-10-21 (`docs/m4-refine.md` §RF25), fourteen since `refine.py` joined the same day (§RF21), thirteen since `optimize`, `run.py --optimize`, joined on 2026-10-17 (D659), twelve since `scaling.py` did on 2026-10-15, eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
+others at once (nineteen since `docs.py` joined on 2026-12-04 (`docs/geng-doc.md` §DC11), eighteen since `browser.py` joined on 2026-11-05 (`docs/browser.md` §BR8), seventeen since `quad.py` joined on 2026-11-04 (`docs/m4-quadratic.md` §QD12), sixteen since `own.py` joined on 2026-10-26 (`docs/m4-own.md` §OW27), fifteen since `oracle.py` joined on 2026-10-21 (`docs/m4-refine.md` §RF25), fourteen since `refine.py` joined the same day (§RF21), thirteen since `optimize`, `run.py --optimize`, joined on 2026-10-17 (D659), twelve since `scaling.py` did on 2026-10-15, eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
 `beam.py` joined on 2026-09-20, ten since
 `suites.py` joined on
 2026-09-17, nine since `resolve.py` did the same day; the table below was measured with seven) and writes each one's output to
