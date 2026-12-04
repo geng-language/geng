@@ -2624,7 +2624,7 @@ without these changes: its row "an output limit, SIGTERM ignored" gets
 behavior ("the run fails with what it wrote up to the limit"), so the
 expected line is likely what is stale, but which of the run's two racing
 endings wins depends on the `sh` and the timing, and it is left for a
-look of its own. On Windows, `os-write-some-windows` and
+look of its own. *It was the `sh`, §OS58.* On Windows, `os-write-some-windows` and
 `os-stalled-beside-child-windows` timed out with and without these changes
 until the harness's Wine prefix was cleared of orphans; after, every
 Windows case passes.
@@ -2664,3 +2664,36 @@ swaps, and none. Under Wine every `os-` case that removes a tree passes on
 `geng-c-windows`; `os-write-some-windows` timed out there in two of three
 runs, and with the old walk too: it races 400,004 bytes through a pipe and
 removes nothing, a Wine timing of its own, noted and not changed.
+
+## OS58 · `os-process-run`'s limit row was left to the shell (2026-12-04)
+
+*Why.* The row "an output limit, SIGTERM ignored" (§OS43) failed on
+`geng-c`, `geng-c-gc` and `geng-c-gcc` from 2026-11-30 (§OS56): `stdout
+more` where the expected line has none. The child is `sh -c "trap '' TERM;
+echo more than four bytes; sleep 5"`, and what `run` answers depends on
+who holds the output when `SIGKILL` comes:
+
+- **dash** (Ubuntu's `/bin/sh`) forks `sleep`. `SIGKILL` ends `sh`;
+  `sleep`, a grandchild, still holds the output, so a second later `run`
+  gives the outputs up and answers -1 with none. That is the expected
+  line.
+- **bash** (devbox's `sh`, nix's bash 5.3) execs a last simple command,
+  trap or not, so `sleep` is the child. It ignores `SIGTERM` as `sh` did,
+  `SIGKILL` ends it, the output closes, and `run` answers -1 with what it
+  read: `more`.
+
+Measured: the same build passes with a directory holding `sh` → dash put
+first on the `PATH`, and fails without it. devbox has not changed since
+2026-11-09, so the expected line was recorded where `sh` was dash. The
+runtime was right both ways.
+
+**Fixed in the case**: the row's `sleep` is `exec`ed, so on either shell
+the child that ignores `SIGTERM` is the one `SIGKILL` ends, and the row
+tests that, `stdout more`. Leaving the output to a grandchild is the row
+before it, "a duration, a grandchild holding the output". The row passes
+on the three targets with `sh` as bash and as dash.
+
+The case's other `sh` rows were looked at for the same thing: "a
+duration, SIGTERM ignored" has `echo late` after its `sleep`, so neither
+shell execs it; "a grandchild" backgrounds one `sleep`, which holds the
+output whichever shell runs the other.
