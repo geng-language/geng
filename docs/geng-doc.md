@@ -1,6 +1,7 @@
 # `geng doc`: help and documentation for people and for LLMs
 
-Status: **survey, 2026-12-04, on gmktec7. Nothing here is decided or built.**
+Status: **survey, 2026-12-04, on gmktec7; §DC10's three questions decided
+the same day (Dgmk43–Dgmk45), one sub-question open. Nothing built.**
 Gilbert asked for a help and documentation system that serves people and LLMs
 alike. An LLM writing Geng needs three things it cannot get today: the syntax,
 the list of standard packages and their modules, and a package's documentation
@@ -270,3 +271,20 @@ Each piece starts as its own survey section here, measured, as this one did.
 3. **`browser`.** 155 of its 167 exposed names are undocumented. Document it
    before the alpha, or ship it marked unstable, or leave it out of the
    standard library for now.
+
+### DC10.1 · Gilbert's answers, 2026-12-04
+
+Gilbert took all three proposals.
+
+- **Dgmk43 · A class and its instances are documented.** A class is an
+  entry beside a module's types, with its methods and their signatures.
+  Each type lists the instances its module declares, which is D139's class
+  set. Each class lists the instances its package declares for it.
+  `CLASS IN DOCS` leaves the compiler. **Open:** whether an instance is
+  shown by how it came to be (implicit, `@derive`, or written), which
+  Gilbert asked to hear more about.
+- **Dgmk44 · `geng doc` reads, and `geng package docs` writes
+  `docs.json`.** `geng docs` goes, with no alias, since nothing has users.
+- **Dgmk45 · `browser` is documented before the alpha** (D1067): its 155
+  undocumented names get doc comments and `@docs` lines, and the standard
+  library's docs gate (§DC9 piece 1) holds it with the rest.
