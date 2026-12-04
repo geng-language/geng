@@ -280,3 +280,38 @@ What it took beyond the package: a fake host of 375 lines (of the test's
 1,152), written from the SFTP v3 draft and OpenSSH's behavior, and two
 `describe` functions, since a package may not declare an `Inspect`
 instance and the key needs the engine's whole state.
+
+## MK12 · Built: `Restore` as a step machine, explored with kills
+
+Step 4, puritty `docs/tla.md` TL11. The restore protocol was `Task` chains
+over `Os.File` (§MK6's "no"). It is now `RestoreMachine`, a pure machine
+that asks for one file operation at a time and is handed its answer,
+with where it is as data; `Restore` runs it one `Task` an operation, and
+the app's tests run it in several processes against a file system kept by
+the test, with `flock` on open files and kills at any step. This is §MK6's
+E: the module rewritten as a step function, not a model of it.
+
+- **The TLA+ model is kept as the design.** The eight scenarios and the
+  properties are `Restore.tla`'s, checked against the code: 86,214 states,
+  6.4 s on node, all hold; with the protocol broken two ways TLC found
+  (the turn not waited for, a look that makes a lock file) the same
+  scenarios fail.
+- **The program pays nothing measured.** At start and at close the new
+  build makes the same 37 calls on the state directory, in the same
+  order, as the old; their time from first to last is 15.42 ms against
+  15.34 ms at start and 0.22 ms against 0.21 ms at close, medians of 20,
+  inside each other's ranges. The machine adds a value built and matched
+  per operation, against a system call each.
+- **The tests pay 6.4 s** on node, in an app suite of 52.7 s.
+- **What the model could not see, the explorer does.** TL5 was a name
+  the listing took for a window's: the turn named `ending.lock`. The
+  model had the turn as a variable of its own; the explorer's file system
+  lists names as the real one does. With the turn renamed `ending.lock`,
+  `close2` and `close3` keep nothing, as `closeall.py` found on the real
+  program.
+- **What it needed of Geng:** a machine generic in its handle and failure
+  types, so it can run without the `os` package; `Inspect` of its state
+  for the key (derived, the types being transparent); and handle numbers
+  the explorer reuses as a descriptor table does, so that states repeat.
+  Handles that only grew made every state new, and the first search did
+  not end in 400,000 states.

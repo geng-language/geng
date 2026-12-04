@@ -11245,12 +11245,14 @@ the way to build the first Geng-written compiler from source.
       while scenarios end, as both sets do (§MK5); Task-chained protocols
       are best written as step functions to be explored (§MK6). Next: a
       `Vt.Term` copy, measured against a step.
-      **Three steps built** (2026-12-04): `Vt.copy` and a native
+      **The four steps built** (2026-12-04): `Vt.copy` and a native
       `Builder.copy`, so the explorer keeps nodes (§MK9); the search as a
       package, `Geng.Explore` (§MK10), written around an ownership-checker
       imprecision now in the register; `Ssh.Transfer` explored, two faults
-      found and fixed (§MK11). Next: puritty's `Restore` as a step
-      machine, explored with kills.
+      found and fixed (§MK11); and puritty's `Restore` as a step machine,
+      explored in the TLA+ model's scenarios with kills, at no measured cost
+      to the program (§MK12). Left: eventually-properties (§MK5), and a
+      symbolic checker.
 
 - [ ] **Wrapping arithmetic, bit operations and other integer types in
       the checker** (`m4-refine-wrap.md`, Dgmk5, 2026-11-15): remainders by
