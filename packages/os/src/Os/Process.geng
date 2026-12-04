@@ -137,6 +137,11 @@ type RunDuration
     with what it wrote up to the limit.
   - `runDuration` is how long it may run.
 
+A program stopped by its duration or its limit is asked to end, then forced
+to a second later; a second after that its outputs are no longer waited for,
+since a program it started may still hold them, and the run fails with what
+they gave until then.
+
 -}
 type alias RunOptions =
     { workingDirectory : Maybe Path
@@ -219,44 +224,56 @@ runAsBytes _ program arguments options =
 
 collect : RunOptions -> Extern.Handle -> Pipes -> Task FailedRun SuccessfulRun
 collect options child io =
-    Source.new
+    Task.map3 (\a b c -> { stopped = a, outGone = b, errGone = c }) Source.new Source.new Source.new
         |> Task.andThen
-            (\stopped ->
+            (\sources ->
                 let
                     -- the child asked to end, `SIGTERM` on Linux, and the
                     -- watcher below told
                     stop =
-                        killExtern child |> Task.andThen (\_ -> Source.emit stopped {})
+                        killExtern child |> Task.andThen (\_ -> Source.emit sources.stopped {})
 
                     limit =
                         max 0 options.maximumBytesWrittenToStreams
 
-                    -- both outputs read to their ends, the exit waited for
+                    -- both outputs read to their ends, the exit waited for; or,
+                    -- once they are given up, what they gave until then
                     finished =
                         Task.concurrent
-                            [ readUpTo limit stop io.output
-                            , readUpTo limit stop io.error
+                            [ readUpTo limit stop sources.outGone io.output
+                            , readUpTo limit stop sources.errGone io.error
                             ]
                             |> Task.mapError InitError
-                            |> Task.andThen (\outputs -> waitExtern child |> Task.andThen (\code -> answer code outputs))
+                            |> Task.andThen
+                                (\outputs ->
+                                    if Array.any .gone outputs then
+                                        answer -1 outputs
+
+                                    else
+                                        waitExtern child |> Task.andThen (\code -> answer code outputs)
+                                )
 
                     -- once stopped, by the duration or by an output's limit:
                     -- the child forced to end a second later (`SIGKILL`), and
                     -- a second after that the outputs no longer waited for,
                     -- since a child of the child may still hold them open
-                    -- (m3-os.md §OS43, the code review's OS3)
+                    -- (m3-os.md §OS43, the code review's OS3): each reader
+                    -- told, and answering what it has (§OS59). A reader that
+                    -- has not answered a second later is not waited for.
                     givenUp =
                         (when options.runDuration is
                             Milliseconds ms ->
                                 Task.race
                                     (Process.sleep (toFloat (max 0 ms)) |> Task.andThen (\_ -> stop))
-                                    [ Source.next stopped |> Task.map (\_ -> {}) ]
+                                    [ Source.next sources.stopped |> Task.map (\_ -> {}) ]
 
                             NoLimit ->
-                                Source.next stopped |> Task.map (\_ -> {})
+                                Source.next sources.stopped |> Task.map (\_ -> {})
                         )
                             |> Task.andThen (\_ -> Process.sleep stopGrace)
                             |> Task.andThen (\_ -> killForciblyExtern child)
+                            |> Task.andThen (\_ -> Source.emit sources.outGone {})
+                            |> Task.andThen (\_ -> Source.emit sources.errGone {})
                             |> Task.andThen (\_ -> Process.sleep stopGrace)
                             |> Task.andThen (\_ -> Task.fail (ProgramError { exitCode = -1, stdout = Bytes.empty, stderr = Bytes.empty }))
                 in
@@ -271,11 +288,11 @@ stopGrace =
     1000
 
 
-answer : Int -> Array { bytes : Bytes, over : Bool } -> Task FailedRun SuccessfulRun
+answer : Int -> Array { bytes : Bytes, over : Bool, gone : Bool } -> Task FailedRun SuccessfulRun
 answer code outputs =
     let
         output n =
-            Array.get n outputs |> Maybe.withDefault { bytes = Bytes.empty, over = False }
+            Array.get n outputs |> Maybe.withDefault { bytes = Bytes.empty, over = False, gone = False }
 
         stdout =
             output 0
@@ -294,34 +311,44 @@ answer code outputs =
 
 
 {-| Everything a pipe gives until its end, or the first `limit` bytes of it,
-once `stop` has asked the program to end, when it gives more.
+once `stop` has asked the program to end, when it gives more; or what it
+gave until `gone` was told, when the pipe is no longer waited for.
 -}
-readUpTo : Int -> Task Error {} -> File.Handle -> Task Error { bytes : Bytes, over : Bool }
-readUpTo limit stop handle =
+readUpTo : Int -> Task Error {} -> Source {} -> File.Handle -> Task Error { bytes : Bytes, over : Bool, gone : Bool }
+readUpTo limit stop gone handle =
     let
         step pieces count =
-            File.read handle
+            Task.race (File.read handle |> Task.map Just) [ Source.next gone |> Task.map (\_ -> Nothing) ]
                 |> Task.andThen
-                    (\piece ->
-                        if Bytes.isEmpty piece then
-                            Task.succeed { bytes = Bytes.flatten pieces, over = False }
+                    (\read ->
+                        when read is
+                            Just piece ->
+                                stepWith pieces count piece
 
-                        else if
-                            -- Against what is left, since count <= limit: the
-                            -- sum wraps for a piece near 2^31 (m4-refine.md §RF8.3).
-                            Bytes.length piece > limit - count
-                        then
-                            stop
-                                |> Task.map
-                                    (\_ ->
-                                        { bytes = Bytes.slice 0 limit (Bytes.flatten (Array.pushLast piece pieces))
-                                        , over = True
-                                        }
-                                    )
-
-                        else
-                            step (Array.pushLast piece pieces) (count + Bytes.length piece)
+                            Nothing ->
+                                Task.succeed { bytes = Bytes.flatten pieces, over = False, gone = True }
                     )
+
+        stepWith pieces count piece =
+            if Bytes.isEmpty piece then
+                Task.succeed { bytes = Bytes.flatten pieces, over = False, gone = False }
+
+            else if
+                -- Against what is left, since count <= limit: the
+                -- sum wraps for a piece near 2^31 (m4-refine.md §RF8.3).
+                Bytes.length piece > limit - count
+            then
+                stop
+                    |> Task.map
+                        (\_ ->
+                            { bytes = Bytes.slice 0 limit (Bytes.flatten (Array.pushLast piece pieces))
+                            , over = True
+                            , gone = False
+                            }
+                        )
+
+            else
+                step (Array.pushLast piece pieces) (count + Bytes.length piece)
     in
     step [] 0
 

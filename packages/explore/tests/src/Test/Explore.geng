@@ -17,36 +17,30 @@ import Test exposing (Test, describe, test)
 tests : Test
 tests =
     describe "Geng.Explore"
-        [ test "a lost update is found, by the fewest steps" <|
-            \_ ->
-                Expect.equal
-                    { broken = Just { steps = [ "p1 reads 0", "p2 reads 0", "p1 writes 1", "p2 writes 1" ], what = "the counter is 1, not 2" }, states = 17 }
-                    (Explore.breadthFirst (counter False) (begun {}))
-        , test "with a lock, every order adds both" <|
-            \_ ->
-                Expect.equal { broken = Nothing, states = 11 } (Explore.breadthFirst (counter True) (begun {}))
-        , test "a node of builders, copied, is searched as a value is" <|
-            \_ ->
-                Expect.equal
-                    { lost = Explore.breadthFirst (counter False) (begun {})
-                    , locked = Explore.breadthFirst (counter True) (begun {})
-                    }
-                    { lost = Explore.breadthFirst (built False) (builtBegun {})
-                    , locked = Explore.breadthFirst (built True) (builtBegun {})
-                    }
-        , test "a search past its limit says so" <|
-            \_ ->
-                Expect.equal
-                    { broken = Just { steps = [], what = "more than 3 states; not explored to the end" }, states = 5 }
-                    (Explore.breadthFirst (limited 3 (counter True)) (begun {}))
+        [ test "a lost update is found, by the fewest steps" <| \_ ->
+            Expect.equal
+                { broken = Just { steps = [ "p1 reads 0", "p2 reads 0", "p1 writes 1", "p2 writes 1" ], what = "the counter is 1, not 2" }, states = 17 }
+                (Explore.breadthFirst (counter False) (begun {}))
+        , test "with a lock, every order adds both" <| \_ ->
+            Expect.equal { broken = Nothing, states = 11 } (Explore.breadthFirst (counter True) (begun {}))
+        , test "a node of builders, copied, is searched as a value is" <| \_ ->
+            Expect.equal
+                { lost = Explore.breadthFirst (counter False) (begun {})
+                , locked = Explore.breadthFirst (counter True) (begun {})
+                }
+                { lost = Explore.breadthFirst (built False) (builtBegun {})
+                , locked = Explore.breadthFirst (built True) (builtBegun {})
+                }
+        , test "a search past its limit says so" <| \_ ->
+            Expect.equal
+                { broken = Just { steps = [], what = "more than 3 states; not explored to the end" }, states = 5 }
+                (Explore.breadthFirst (limited 3 (counter True)) (begun {}))
         ]
-
 
 
 limited : Int -> Explore.Machine node choice -> Explore.Machine node choice
 limited n m =
     { m | limit = n }
-
 
 
 -- A COUNTER IN A VALUE
@@ -108,8 +102,23 @@ stepOf : Bool -> Int -> Node -> Node
 stepOf locked p n =
     when pcOf p n is
         0 ->
-            { n | pc = Array.set p 1 n.pc, lock = if locked then p else n.lock, steps = Array.pushLast (name p ++ " locks") n.steps }
-                |> (\m -> if locked then m else { m | steps = n.steps })
+            { n
+                | pc = Array.set p 1 n.pc
+                , lock =
+                    if locked then
+                        p
+
+                    else
+                        n.lock
+                , steps = Array.pushLast (name p ++ " locks") n.steps
+            }
+                |> (\m ->
+                        if locked then
+                            m
+
+                        else
+                            { m | steps = n.steps }
+                   )
 
         1 ->
             { n | pc = Array.set p 2 n.pc, read = Array.set p n.counter n.read, steps = Array.pushLast (name p ++ " reads " ++ String.fromInt n.counter) n.steps }
@@ -122,7 +131,12 @@ stepOf locked p n =
             { n
                 | pc = Array.set p 3 n.pc
                 , counter = value
-                , lock = if n.lock == p then -1 else n.lock
+                , lock =
+                    if n.lock == p then
+                        -1
+
+                    else
+                        n.lock
                 , steps = Array.pushLast (name p ++ " writes " ++ String.fromInt value) n.steps
             }
 
@@ -134,7 +148,6 @@ checked n =
 
     else
         { node = n, broken = Nothing }
-
 
 
 -- THE SAME COUNTER IN A BUILDER

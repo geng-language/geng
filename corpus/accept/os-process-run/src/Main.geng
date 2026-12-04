@@ -18,7 +18,7 @@ since `SIGKILL` follows a second later and the outputs are given up a second
 after that (§OS43). The output limit's `sleep` is `exec`ed, so that it is the
 child that ignores `SIGTERM` and `SIGKILL` ends it, whatever `sh` is: bash
 execs a last command and dash does not, which left the row to the shell
-(§OS58); and 300,000 bytes to standard error before 300,000 to standard
+(§OS58). Outputs given up answer what they gave until then (§OS59); and 300,000 bytes to standard error before 300,000 to standard
 output, which only ends when both pipes are read at once, since a pipe holds
 64 KiB and a child blocked on one never closes the other.
 -}
@@ -123,6 +123,7 @@ rows permission =
     , row "standard input is empty" "cat" [] defaults
     , timed "a duration, SIGTERM ignored" "sh" [ "-c", "trap '' TERM; sleep 5; echo late" ] { defaults | runDuration = Milliseconds 100 }
     , timed "a duration, a grandchild holding the output" "sh" [ "-c", "sleep 5 & sleep 5" ] { defaults | runDuration = Milliseconds 100 }
+    , timed "a duration, a grandchild holding the output it wrote to" "sh" [ "-c", "echo early; echo late >&2; sleep 5 & sleep 5" ] { defaults | runDuration = Milliseconds 100 }
     , timed "an output limit, SIGTERM ignored" "sh" [ "-c", "trap '' TERM; echo more than four bytes; exec sleep 5" ] { defaults | maximumBytesWrittenToStreams = 4 }
     , sizes "both outputs at once" "sh" [ "-c", "head -c 300000 /dev/zero >&2; head -c 300000 /dev/zero" ]
     ]

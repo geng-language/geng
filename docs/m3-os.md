@@ -2697,3 +2697,28 @@ The case's other `sh` rows were looked at for the same thing: "a
 duration, SIGTERM ignored" has `echo late` after its `sleep`, so neither
 shell execs it; "a grandchild" backgrounds one `sleep`, which holds the
 output whichever shell runs the other.
+
+## OS59 · Outputs given up answer what they gave (2026-12-04)
+
+*Why.* §OS43's `run`, once it stopped waiting for outputs a grandchild
+still held, failed with exit -1 and no output: what the readers had read
+was theirs until they finished, and the give-up raced past them. §OS58
+showed the cost. The same row answered `more` or nothing by whether the
+shell left a grandchild, and a run's last words, often the reason it
+hung, were the ones lost. Gilbert chose to keep them.
+
+**Built.** Each output's reader races every read against a source of its
+own (a source has one reader, D245). The give-up keeps §OS43's timing,
+`SIGTERM`, `SIGKILL` a second later, a second more, then tells both
+readers instead of failing. Each answers what it has read, marked given
+up, and `run` fails with -1 and those bytes, without waiting for the
+exit, as before. A reader that has not answered a second after that is
+not waited for, and the run fails with none, as before.
+
+**Tested.** `accept/os-process-run`'s new row, "a duration, a grandchild
+holding the output it wrote to" (`echo early; echo late >&2; sleep 5 &
+sleep 5`, 100 ms), answers `stdout early, stderr late` at -1 within
+3 s on `geng-c`, `geng-c-gc` and `geng-c-gcc`, with `sh` as bash and
+as dash. Without the change, it answers both empty. The code is the same
+Geng on Windows, whose twin, `os-process-run-windows`, has no timed rows
+and passes unchanged.
