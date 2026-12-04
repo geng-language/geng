@@ -1,13 +1,19 @@
 module Geng.Explore exposing
-    ( Found
+    ( Fairness
+    , Found
+    , Live
     , Machine
     , Stepped
     , breadthFirst
+    , eventually
+    , unfair
     )
 
 {-| Every order of a state machine's steps, breadth first, for a test: the
 shortest way to a step that breaks a rule, or how many states there were
-when none does (geng-lang `m4-model-check.md` §MK8, §MK10).
+when none does (geng-lang `m4-model-check.md` §MK8, §MK10); and, with
+`eventually`, whether what is owed always comes, under fairness (§MK13,
+§MK16).
 
 A machine is a node, the choices open at it, and a step that takes one.
 What the choices are is the caller's: the user's actions, the order two
@@ -45,6 +51,39 @@ not stepped further.
 
     found.broken == Nothing
 
+
+## Eventually
+
+A rule checked at each step says that nothing bad happens. That something
+good does, a lock taken, a window closed, a paused pane continued, is
+checked by `eventually`: the machine says what is owed at each node, and
+how fair each choice is, and the search keeps the graph of the states it
+reaches. Something owed is broken when the steps can end with it owed, or
+go round a cycle for ever with it owed, the cycle being fair.
+
+A retry that keeps a count of its tries, or a clock, would make each turn
+round a loop a new state and the graph would have no cycle. Leave counts
+out of the key: a try either tries again or gives up, as two choices, and
+that the giving up comes at last is said by fairness, not by counting.
+
+    found =
+        Explore.eventually
+            { machine = machine
+            , owed = \n -> Array.map (\p -> p.name ++ " exits") (stillRunning n)
+            , fairness =
+                \c ->
+                    when c is
+                        Step p ->
+                            { weak = Just p, strong = Nothing }
+
+                        GiveUp p ->
+                            { weak = Just p, strong = Just (p ++ " gives up") }
+
+                        _ ->
+                            Explore.unfair
+            }
+            (start {})
+
 -}
 
 import Array.Builder as Builder exposing (Builder)
@@ -61,6 +100,10 @@ so by the fewest steps, with the steps that led to it as the machine names
 them; or, when none did, how many states there were. A search that passes
 its `limit` of states says so as `broken`, so that a test does not pass on
 a search that did not end.
+
+From `eventually`, something owed for ever is broken too: its steps are
+those that lead to the cycle, then `"(then, round and round:)"` and the
+steps of one way round it.
 -}
 type alias Found =
     { broken : Maybe { steps : Array String, what : String }, states : Int }
@@ -91,13 +134,112 @@ type alias Machine node choice =
     }
 
 
+{-| How fair a choice is, by who takes it:
+
+  - `weak`: an actor (a process, say) that cannot be passed over for ever:
+    a cycle in which it could take one of its choices at every node and
+    never takes one is not a way things can go. A process's own step.
+  - `strong`: an event that cannot be passed over for ever while it keeps
+    coming open, even if not at every node: a give-up after a wait, a
+    timeout. A cycle in which it is open somewhere and never taken is not
+    a way things can go.
+
+A choice may be both: a process giving up is that process moving, and the
+give-up. `unfair`, neither: the world's choices, which may never come (a
+window closed, a process killed or hung).
+-}
+type alias Fairness =
+    { weak : Maybe String, strong : Maybe String }
+
+
+{-| Neither weakly nor strongly fair: a choice that may never be taken. -}
+unfair : Fairness
+unfair =
+    { weak = Nothing, strong = Nothing }
+
+
+{-| A machine, what is owed at each of its nodes, and how fair each choice
+is. What is owed is named, and two nodes owe the same thing when they name
+it alike: `"p1 exits"`, `"pane %1 continued"`.
+-}
+type alias Live node choice =
+    { machine : Machine node choice
+    , owed : node -> Array String
+    , fairness : choice -> Fairness
+    }
+
+
+{-| What the search reads of a node, in one look, so that a node is used
+three times on its way (looked at, its choices opened, kept): the ownership
+checker keeps four uses of a place on a path and refuses a node of builders
+past them (geng-lang `m4-model-check.md` §MK16). -}
+type alias Look =
+    { key : String, ended : Bool, steps : Array String, owes : Array String }
+
+
+looker : (node -> String) -> (node -> Bool) -> (node -> Array String) -> (node -> Array String) -> Bool -> node -> Look
+looker key ended steps owed keep n =
+    { key = key n
+    , ended = ended n
+    , steps = steps n
+    , owes =
+        if keep then
+            owed n
+
+        else
+            []
+    }
+
+
 type alias Entry node choice =
-    { node : node, open : Array choice }
+    { node : node, open : Array choice, id : Int }
+
+
+{-| The graph kept by `eventually`, in the order found: for each node, by
+its id, what it owes, which actors can move weakly and strongly at it, the
+edge that first reached it and how deep it is; for each edge, its ends,
+whose move it is, and its step's name. Each is only pushed to, and a node's
+edges are pushed together, when it is stepped. -}
+type alias Graph =
+    { owedAt : Array (Array Int)
+    , weakAt : Array (Array Int)
+    , strongAt : Array (Array Int)
+    , parent : Array Int
+    , depth : Array Int
+    , eFrom : Array Int
+    , eTo : Array Int
+    , eWeak : Array Int
+    , eStrong : Array Int
+    , eName : Array String
+    , obligations : Dict String Int
+    , obligationNames : Array String
+    , actors : Dict String Int
+    }
+
+
+emptyGraph : Graph
+emptyGraph =
+    { owedAt = []
+    , weakAt = []
+    , strongAt = []
+    , parent = []
+    , depth = []
+    , eFrom = []
+    , eTo = []
+    , eWeak = []
+    , eStrong = []
+    , eName = []
+    , obligations = Dict.empty
+    , obligationNames = []
+    , actors = Dict.empty
+    }
 
 
 type alias Level node choice =
     { broken : Maybe { steps : Array String, what : String }
-    , seen : Dict String {}
+    , seen : Dict String Int
+    , nextId : Int
+    , graph : Graph
     , next : Builder (Maybe (Entry node choice))
     }
 
@@ -108,52 +250,120 @@ breadthFirst m first =
     -- the functions handed on one by one: a function that is a parameter of
     -- its own is lent what it is handed, where one read out of a record is
     -- taken to keep it (geng-lang m4-own.md D954)
-    from m.limit m.split m.open m.step m.key m.ended m.steps first
+    (from m.limit m.split m.open m.step m.key m.ended m.steps (\_ -> []) (\_ -> unfair) False first).found
 
 
-from : Int -> (node -> { kept : node, copy : node }) -> (node -> Array choice) -> (choice -> node -> Stepped node) -> (node -> String) -> (node -> Bool) -> (node -> Array String) -> Stepped node -> Found
-from limit split open step key ended steps first =
-    when first.broken is
-        Just what ->
-            { broken = Just { steps = steps first.node, what = what }, states = 1 }
+{-| The machine explored from `first`, breadth first, as `breadthFirst`
+does; then, if no step broke a rule, each thing owed held to come: broken
+where the steps can end with it owed, or go round a fair cycle with it
+owed for ever. The graph is kept for that: on puritty's largest
+machine, its restore files' `crash` with a holder hung, `eventually` took
+15.3 s where `breadthFirst` takes 14.2 s (geng-lang `m4-model-check.md`
+§MK16). The node `first` is known again when the
+steps come back to it, where `breadthFirst` counts it a second time.
+-}
+eventually : Live node choice -> Stepped node -> Found
+eventually l first =
+    let
+        m =
+            l.machine
+
+        done =
+            from m.limit m.split m.open m.step m.key m.ended m.steps l.owed l.fairness True first
+    in
+    when done.found.broken is
+        Just _ ->
+            done.found
 
         Nothing ->
-            if ended first.node then
-                { broken = Nothing, states = 1 }
+            { broken = live done.graph done.first, states = done.found.states }
+
+
+from : Int -> (node -> { kept : node, copy : node }) -> (node -> Array choice) -> (choice -> node -> Stepped node) -> (node -> String) -> (node -> Bool) -> (node -> Array String) -> (node -> Array String) -> (choice -> Fairness) -> Bool -> Stepped node -> { found : Found, graph : Graph, first : Array String }
+from limit split open step key ended steps owed fair keep first =
+    let
+        l =
+            looker key ended steps owed keep first.node
+
+        firstSteps =
+            l.steps
+    in
+    when first.broken is
+        Just what ->
+            { found = { broken = Just { steps = firstSteps, what = what }, states = 1 }, graph = emptyGraph, first = firstSteps }
+
+        Nothing ->
+            let
+                isEnded =
+                    l.ended
+
+                choices =
+                    if isEnded then
+                        []
+
+                    else
+                        open first.node
+
+                graph =
+                    if keep then
+                        noted fair l.owes choices -1 emptyGraph
+
+                    else
+                        emptyGraph
+
+                seen =
+                    if keep then
+                        Dict.singleton l.key 0
+
+                    else
+                        Dict.empty
+            in
+            if isEnded then
+                { found = { broken = Nothing, states = 1 }, graph = graph, first = firstSteps }
 
             else
                 let
-                    choices =
-                        open first.node
+                    found =
+                        level limit split open step key ended steps owed fair keep (Builder.pushLast (Just { node = first.node, open = choices, id = 0 }) (Builder.empty 1)) 1 { broken = Nothing, seen = seen, nextId = 1, graph = graph, next = Builder.empty 0 }
                 in
-                level limit split open step key ended steps (Builder.pushLast (Just { node = first.node, open = choices }) (Builder.empty 1)) Dict.empty 1
+                { found = found.found, graph = found.graph, first = firstSteps }
 
 
-level : Int -> (node -> { kept : node, copy : node }) -> (node -> Array choice) -> (choice -> node -> Stepped node) -> (node -> String) -> (node -> Bool) -> (node -> Array String) -> (taken frontier : Builder (Maybe (Entry node choice))) -> Dict String {} -> Int -> Found
-level limit split open step key ended steps frontier seen count =
+level : Int -> (node -> { kept : node, copy : node }) -> (node -> Array choice) -> (choice -> node -> Stepped node) -> (node -> String) -> (node -> Bool) -> (node -> Array String) -> (node -> Array String) -> (choice -> Fairness) -> Bool -> (taken frontier : Builder (Maybe (Entry node choice))) -> Int -> Level node choice -> { found : Found, graph : Graph }
+level limit split open step key ended steps owed fair keep frontier count acc =
     if count > limit then
-        { broken = Just { steps = [], what = "more than " ++ String.fromInt limit ++ " states; not explored to the end" }, states = count }
+        { found = { broken = Just { steps = [], what = "more than " ++ String.fromInt limit ++ " states; not explored to the end" }, states = count }, graph = acc.graph }
 
     else if Builder.length frontier == 0 then
-        { broken = Nothing, states = count }
+        { found = { broken = Nothing, states = count }, graph = acc.graph }
 
     else
         let
             stepped =
-                stepAll split open step key ended steps frontier 0 { broken = Nothing, seen = seen, next = Builder.empty (Builder.length frontier) }
+                stepAll split open step key ended steps owed fair keep frontier 0 { acc | next = Builder.empty (Builder.length frontier) }
         in
         when stepped.broken is
             Just b ->
-                { broken = Just b, states = count }
+                { found = { broken = Just b, states = count }, graph = stepped.graph }
 
             Nothing ->
-                level limit split open step key ended steps stepped.next stepped.seen (count + Builder.length stepped.next)
+                let
+                    handed =
+                        handOver stepped
+                in
+                level limit split open step key ended steps owed fair keep handed.frontier (count + Builder.length handed.frontier) handed.level
+
+
+{-| A level's new nodes taken out of it, to be the next level's frontier. -}
+handOver : (taken l : Level node choice) -> { frontier : Builder (Maybe (Entry node choice)), level : Level node choice }
+handOver l =
+    { frontier = l.next, level = { broken = l.broken, seen = l.seen, nextId = l.nextId, graph = l.graph, next = Builder.empty 0 } }
 
 
 {-| Each node of a level, taken out of it in order, stepped each way open
 from it. -}
-stepAll : (node -> { kept : node, copy : node }) -> (node -> Array choice) -> (choice -> node -> Stepped node) -> (node -> String) -> (node -> Bool) -> (node -> Array String) -> (taken frontier : Builder (Maybe (Entry node choice))) -> Int -> (taken acc : Level node choice) -> Level node choice
-stepAll split open step key ended steps frontier i acc =
+stepAll : (node -> { kept : node, copy : node }) -> (node -> Array choice) -> (choice -> node -> Stepped node) -> (node -> String) -> (node -> Bool) -> (node -> Array String) -> (node -> Array String) -> (choice -> Fairness) -> Bool -> (taken frontier : Builder (Maybe (Entry node choice))) -> Int -> (taken acc : Level node choice) -> Level node choice
+stepAll split open step key ended steps owed fair keep frontier i acc =
     if i >= Builder.length frontier then
         acc
 
@@ -164,16 +374,16 @@ stepAll split open step key ended steps frontier i acc =
         in
         when out.old is
             Just (Just entry) ->
-                stepAll split open step key ended steps out.builder (i + 1) (stepEach split open step key ended steps entry.node entry.open 0 acc)
+                stepAll split open step key ended steps owed fair keep out.builder (i + 1) (stepEach split open step key ended steps owed fair keep entry.id entry.node entry.open 0 acc)
 
             _ ->
-                stepAll split open step key ended steps out.builder (i + 1) acc
+                stepAll split open step key ended steps owed fair keep out.builder (i + 1) acc
 
 
 {-| Each choice open at `node` taken on a copy of it, in order, until one
 breaks a rule. -}
-stepEach : (node -> { kept : node, copy : node }) -> (node -> Array choice) -> (choice -> node -> Stepped node) -> (node -> String) -> (node -> Bool) -> (node -> Array String) -> node -> Array choice -> Int -> (taken acc : Level node choice) -> Level node choice
-stepEach split open step key ended steps node choices i acc =
+stepEach : (node -> { kept : node, copy : node }) -> (node -> Array choice) -> (choice -> node -> Stepped node) -> (node -> String) -> (node -> Bool) -> (node -> Array String) -> (node -> Array String) -> (choice -> Fairness) -> Bool -> Int -> node -> Array choice -> Int -> (taken acc : Level node choice) -> Level node choice
+stepEach split open step key ended steps owed fair keep at node choices i acc =
     when acc.broken is
         Just _ ->
             acc
@@ -197,18 +407,674 @@ stepEach split open step key ended steps node choices i acc =
 
                         Nothing ->
                             let
+                                l =
+                                    looker key ended steps owed keep r.node
+
                                 k =
-                                    key r.node
+                                    l.key
 
-                                seen =
-                                    Dict.set k {} acc.seen
+                                known =
+                                    Dict.get k acc.seen
+
+                                isEnded =
+                                    l.ended
+
+                                name =
+                                    Array.last l.steps |> Maybe.withDefault ""
                             in
-                            if Dict.member k acc.seen || ended r.node then
-                                stepEach split open step key ended steps halves.kept choices (i + 1) { acc | seen = seen }
+                            when known is
+                                Just id ->
+                                    stepEach split open step key ended steps owed fair keep at halves.kept choices (i + 1) { acc | graph = edgeTo keep at id (fair c) name acc.graph }
 
-                            else
+                                Nothing ->
+                                    let
+                                        id =
+                                            acc.nextId
+
+                                        nexts =
+                                            if isEnded then
+                                                []
+
+                                            else
+                                                open r.node
+
+                                        graph =
+                                            if keep then
+                                                noted fair l.owes nexts at acc.graph
+                                                    |> edgeTo keep at id (fair c) name
+
+                                            else
+                                                acc.graph
+
+                                        later =
+                                            { acc | seen = Dict.set k id acc.seen, nextId = id + 1, graph = graph }
+                                    in
+                                    if isEnded then
+                                        stepEach split open step key ended steps owed fair keep at halves.kept choices (i + 1) later
+
+                                    else
+                                        stepEach split open step key ended steps owed fair keep at halves.kept choices (i + 1) { later | next = Builder.pushLast (Just { node = r.node, open = nexts, id = id }) later.next }
+
+
+{-| A new node in the graph: what it owes, who can move at it, and the edge
+that reached it from `at` (the edge pushed next), -1 for the first. -}
+noted : (choice -> Fairness) -> Array String -> Array choice -> Int -> Graph -> Graph
+noted fair owes choices at g =
+    let
+        withOwed =
+            Array.foldl
+                (\o acc ->
+                    when Dict.get o acc.g.obligations is
+                        Just n ->
+                            { g = acc.g, ids = Array.pushLast n acc.ids }
+
+                        Nothing ->
+                            let
+                                n =
+                                    Array.length acc.g.obligationNames
+
+                                gg =
+                                    acc.g
+                            in
+                            { g = { gg | obligations = Dict.set o n gg.obligations, obligationNames = Array.pushLast o gg.obligationNames }, ids = Array.pushLast n acc.ids }
+                )
+                { g = g, ids = [] }
+                owes
+
+        weak =
+            interned (Array.mapAndKeepJust (\c -> (fair c).weak) choices) withOwed.g.actors
+
+        strong =
+            interned (Array.mapAndKeepJust (\c -> (fair c).strong) choices) weak.actors
+
+        g2 =
+            withOwed.g
+
+        depth =
+            if at < 0 then
+                0
+
+            else
+                (Array.get at g2.depth |> Maybe.withDefault 0) + 1
+    in
+    { g2
+        | owedAt = Array.pushLast withOwed.ids g2.owedAt
+        , weakAt = Array.pushLast (distinct weak.ids) g2.weakAt
+        , strongAt = Array.pushLast (distinct strong.ids) g2.strongAt
+        , parent =
+            Array.pushLast
+                (if at < 0 then
+                    -1
+
+                 else
+                    Array.length g2.eTo
+                )
+                g2.parent
+        , depth = Array.pushLast depth g2.depth
+        , actors = strong.actors
+    }
+
+
+{-| An edge from node `at` to node `id`, made by a choice of this fairness
+and named so. -}
+edgeTo : Bool -> Int -> Int -> Fairness -> String -> Graph -> Graph
+edgeTo keep at id fairness name g =
+    if not keep then
+        g
+
+    else
+        let
+            weak =
+                interned (Array.mapAndKeepJust identity [ fairness.weak ]) g.actors
+
+            strong =
+                interned (Array.mapAndKeepJust identity [ fairness.strong ]) weak.actors
+        in
+        { g
+            | eFrom = Array.pushLast at g.eFrom
+            , eTo = Array.pushLast id g.eTo
+            , eWeak = Array.pushLast (Array.first weak.ids |> Maybe.withDefault -1) g.eWeak
+            , eStrong = Array.pushLast (Array.first strong.ids |> Maybe.withDefault -1) g.eStrong
+            , eName = Array.pushLast name g.eName
+            , actors = strong.actors
+        }
+
+
+interned : Array String -> Dict String Int -> { ids : Array Int, actors : Dict String Int }
+interned names actors =
+    Array.foldl
+        (\a acc ->
+            when Dict.get a acc.actors is
+                Just n ->
+                    { ids = Array.pushLast n acc.ids, actors = acc.actors }
+
+                Nothing ->
+                    let
+                        n =
+                            Dict.count acc.actors
+                    in
+                    { ids = Array.pushLast n acc.ids, actors = Dict.set a n acc.actors }
+        )
+        { ids = [], actors = actors }
+        names
+
+
+distinct : Array Int -> Array Int
+distinct ids =
+    Array.foldl
+        (\i acc ->
+            if Array.member i acc then
+                acc
+
+            else
+                Array.pushLast i acc
+        )
+        []
+        ids
+
+
+-- WHAT IS OWED, HELD TO COME
+
+
+{-| The graph as the search reads it: each node's edges as the slice
+`starts` to `ends` of the edge arrays, edges having been pushed together
+by node. -}
+type alias Read =
+    { g : Graph
+    , starts : Array Int
+    , ends : Array Int
+    , first : Array String
+    }
+
+
+ix : Int -> Array Int -> Int
+ix i a =
+    if i < 0 then
+        -1
+
+    else
+        Array.get i a |> Maybe.withDefault -1
+
+
+ixSet : Int -> Array (Array Int) -> Array Int
+ixSet i a =
+    if i < 0 then
+        []
+
+    else
+        Array.get i a |> Maybe.withDefault []
+
+
+{-| The first thing owed that may never come, with how; or none. -}
+live : Graph -> Array String -> Maybe { steps : Array String, what : String }
+live g first =
+    let
+        n =
+            Array.length g.owedAt
+
+        bounds =
+            Array.indexedFoldl
+                (\e f acc ->
+                    { starts =
+                        if e == 0 || ix (e - 1) g.eFrom /= f then
+                            Builder.set f e acc.starts
+
+                        else
+                            acc.starts
+                    , ends = Builder.set f (e + 1) acc.ends
+                    }
+                )
+                { starts = Builder.repeat n -1, ends = Builder.repeat n -1 }
+                g.eFrom
+
+        r =
+            { g = g, starts = Builder.toArray bounds.starts, ends = Builder.toArray bounds.ends, first = first }
+    in
+    eachObligation r 0 (tarjanState n)
+
+
+eachObligation : Read -> Int -> (taken t : Tj) -> Maybe { steps : Array String, what : String }
+eachObligation r o t =
+    when Array.get o r.g.obligationNames is
+        Nothing ->
+            Nothing
+
+        Just name ->
+            let
+                owing =
+                    Array.range 0 (Array.length r.g.owedAt - 1)
+                        |> Array.keepIf (\v -> Array.member o (ixSet v r.g.owedAt))
+
+                deadEnd =
+                    Array.findFirst (\v -> ix v r.starts == ix v r.ends) owing
+            in
+            when deadEnd is
+                Just d ->
+                    Just { steps = r.first ++ pathTo r d.value, what = "\"" ++ name ++ "\" is owed where the steps end" }
+
+                Nothing ->
+                    let
+                        found =
+                            components r o False owing { t | run = t.run + 1 }
+
+                        fair =
+                            firstFair r o found.comps 0 found.tj
+                    in
+                    when fair.fair is
+                        Just comp ->
+                            Just (lasso r name comp fair.tj)
+
+                        Nothing ->
+                            eachObligation r (o + 1) fair.tj
+
+
+{-| Tarjan's search's state, over node ids: each node's index and lowest
+reachable index, the run it was seen in and the run it is on the stack in
+(so that a run need not clear them), the stack, the search's own stack of
+nodes and the next edge of each, and the mark of the component being
+looked ix. -}
+type alias Tj =
+    { index : Builder Int
+    , low : Builder Int
+    , seenRun : Builder Int
+    , onRun : Builder Int
+    , mark : Builder Int
+    , stack : Builder Int
+    , top : Int
+    , work : Builder Int
+    , workEdge : Builder Int
+    , wtop : Int
+    , counter : Int
+    , run : Int
+    , markRun : Int
+    }
+
+
+tarjanState : Int -> Tj
+tarjanState n =
+    { index = Builder.repeat n 0
+    , low = Builder.repeat n 0
+    , seenRun = Builder.repeat n 0
+    , onRun = Builder.repeat n 0
+    , mark = Builder.repeat n 0
+    , stack = Builder.empty 16
+    , top = 0
+    , work = Builder.empty 16
+    , workEdge = Builder.empty 16
+    , wtop = 0
+    , counter = 0
+    , run = 0
+    , markRun = 0
+    }
+
+
+get : Int -> Builder Int -> Int
+get i b =
+    Builder.get i b |> Maybe.withDefault -1
+
+
+put : Int -> Int -> (taken b : Builder Int) -> Builder Int
+put i x b =
+    if i < Builder.length b then
+        Builder.set i x b
+
+    else
+        Builder.pushLast x b
+
+
+{-| Whether node `v` is in the set searched: it owes obligation `o`, and,
+when `marked`, is of the component marked last. -}
+inSet : Read -> Int -> Bool -> Int -> Tj -> Bool
+inSet r o marked v t =
+    Array.member o (ixSet v r.g.owedAt) && (not marked || get v t.mark == t.markRun)
+
+
+{-| The strongly connected components of the set, from each of `roots`
+not seen yet this run, each with an edge inside it (a cycle). -}
+components : Read -> Int -> Bool -> Array Int -> (taken t : Tj) -> { tj : Tj, comps : Array (Array Int) }
+components r o marked roots t =
+    Array.foldl
+        (\root acc ->
+            if get root acc.tj.seenRun == acc.tj.run then
+                acc
+
+            else
+                dfs r o marked (push r root acc.tj) acc.comps
+        )
+        { tj = t, comps = [] }
+        roots
+
+
+push : Read -> Int -> (taken t : Tj) -> Tj
+push r v t =
+    let
+        c =
+            t.counter
+
+        run =
+            t.run
+
+        top =
+            t.top
+
+        wtop =
+            t.wtop
+    in
+    { index = Builder.set v c t.index
+    , low = Builder.set v c t.low
+    , seenRun = Builder.set v run t.seenRun
+    , onRun = Builder.set v run t.onRun
+    , mark = t.mark
+    , stack = put top v t.stack
+    , top = top + 1
+    , work = put wtop v t.work
+    , workEdge = put wtop (ix v r.starts) t.workEdge
+    , wtop = wtop + 1
+    , counter = c + 1
+    , run = run
+    , markRun = t.markRun
+    }
+
+
+dfs : Read -> Int -> Bool -> (taken t : Tj) -> Array (Array Int) -> { tj : Tj, comps : Array (Array Int) }
+dfs r o marked t comps =
+    if t.wtop == 0 then
+        { tj = t, comps = comps }
+
+    else
+        let
+            v =
+                get (t.wtop - 1) t.work
+
+            e =
+                get (t.wtop - 1) t.workEdge
+        in
+        if e >= 0 && e < ix v r.ends then
+            let
+                w =
+                    ix e r.g.eTo
+
+                t1 =
+                    { t | workEdge = Builder.set (t.wtop - 1) (e + 1) t.workEdge }
+            in
+            if not (inSet r o marked w t1) then
+                dfs r o marked t1 comps
+
+            else if get w t1.seenRun /= t1.run then
+                dfs r o marked (push r w t1) comps
+
+            else if get w t1.onRun == t1.run then
+                let
+                    wi =
+                        get w t1.index
+                in
+                dfs r o marked { t1 | low = Builder.update v (\l -> min l wi) t1.low } comps
+
+            else
+                dfs r o marked t1 comps
+
+        else
+            let
+                t1 =
+                    { t | wtop = t.wtop - 1 }
+
+                vl =
+                    get v t1.low
+
+                t2 =
+                    if t1.wtop > 0 then
+                        let
+                            u =
+                                get (t1.wtop - 1) t1.work
+                        in
+                        { t1 | low = Builder.update u (\l -> min l vl) t1.low }
+
+                    else
+                        t1
+            in
+            if vl == get v t2.index then
+                let
+                    popped =
+                        popTo v t2 []
+
+                    cyclic =
+                        Array.length popped.comp > 1 || Array.any (\e2 -> ix e2 r.g.eTo == v) (Array.range (ix v r.starts) (ix v r.ends - 1))
+                in
+                dfs r
+                    o
+                    marked
+                    popped.tj
+                    (if cyclic then
+                        Array.pushLast popped.comp comps
+
+                     else
+                        comps
+                    )
+
+            else
+                dfs r o marked t2 comps
+
+
+popTo : Int -> (taken t : Tj) -> Array Int -> { tj : Tj, comp : Array Int }
+popTo v t acc =
+    let
+        w =
+            get (t.top - 1) t.stack
+
+        t1 =
+            { t | top = t.top - 1, onRun = Builder.set w -1 t.onRun }
+
+        comp =
+            Array.pushLast w acc
+    in
+    if w == v || t1.top <= 0 then
+        { tj = t1, comp = comp }
+
+    else
+        popTo v t1 comp
+
+
+firstFair : Read -> Int -> Array (Array Int) -> Int -> (taken t : Tj) -> { tj : Tj, fair : Maybe (Array Int) }
+firstFair r o comps i t =
+    when Array.get i comps is
+        Nothing ->
+            { tj = t, fair = Nothing }
+
+        Just comp ->
+            let
+                f =
+                    fairIn r o comp t
+            in
+            when f.fair is
+                Just _ ->
+                    f
+
+                Nothing ->
+                    firstFair r o comps (i + 1) f.tj
+
+
+{-| A component, or a part of it, that is a way things can go: every actor
+that can move weakly ix each of its nodes moves inside it, and every
+strong event open ix one of its nodes is taken inside it. Where a strong
+event is open and not taken, the nodes where it is open are left out and
+what remains looked ix again (Emerson and Lei). The component found stays
+marked. -}
+fairIn : Read -> Int -> Array Int -> (taken t : Tj) -> { tj : Tj, fair : Maybe (Array Int) }
+fairIn r o comp t =
+    let
+        markRun =
+            t.markRun + 1
+
+        t1 =
+            Array.foldl (\v tj -> { tj | mark = Builder.set v markRun tj.mark }) { t | markRun = markRun } comp
+
+        internal =
+            comp
+                |> Array.mapAndFlatten (\v -> Array.range (ix v r.starts) (ix v r.ends - 1))
+                |> Array.keepIf (\e -> get (ix e r.g.eTo) t1.mark == markRun)
+    in
+    if Array.isEmpty internal then
+        { tj = t1, fair = Nothing }
+
+    else
+        let
+            everywhere =
+                Array.foldl
+                    (\v acc -> Array.keepIf (\a -> Array.member a (ixSet v r.g.weakAt)) acc)
+                    (ixSet (ix 0 comp) r.g.weakAt)
+                    comp
+
+            moved =
+                Array.map (\e -> ix e r.g.eWeak) internal
+
+            takenStrong =
+                Array.map (\e -> ix e r.g.eStrong) internal |> Array.keepIf (\a -> a >= 0)
+
+            passedOver =
+                Array.any (\a -> not (Array.member a moved)) everywhere
+        in
+        if passedOver then
+            { tj = t1, fair = Nothing }
+
+        else
+            let
+                bad =
+                    Array.keepIf (\v -> Array.any (\a -> not (Array.member a takenStrong)) (ixSet v r.g.strongAt)) comp
+            in
+            if Array.isEmpty bad then
+                { tj = t1, fair = Just comp }
+
+            else
+                let
+                    t2 =
+                        Array.foldl (\v tj -> { tj | mark = Builder.set v -1 tj.mark }) t1 bad
+
+                    rest =
+                        Array.keepIf (\v -> get v t2.mark == markRun) comp
+
+                    sub =
+                        components r o True rest { t2 | run = t2.run + 1 }
+                in
+                firstFair r o sub.comps 0 sub.tj
+
+
+{-| The steps that first reached node `v`, by its parents' edges. -}
+pathTo : Read -> Int -> Array String
+pathTo r v =
+    pathFrom r v []
+
+
+pathFrom : Read -> Int -> Array String -> Array String
+pathFrom r v acc =
+    let
+        e =
+            ix v r.g.parent
+    in
+    if e < 0 then
+        acc
+
+    else
+        pathFrom r (ix e r.g.eFrom) (Array.pushFirst (Array.get e r.g.eName |> Maybe.withDefault "") acc)
+
+
+{-| How a fair component is reported: the steps to its node nearest the
+start, then one way round from there and back, inside it. -}
+lasso : Read -> String -> Array Int -> Tj -> { steps : Array String, what : String }
+lasso r name comp t =
+    let
+        entry =
+            Array.foldl
+                (\v best ->
+                    if ix v r.g.depth < ix best r.g.depth then
+                        v
+
+                    else
+                        best
+                )
+                (ix 0 comp)
+                comp
+
+        way =
+            roundFrom r entry t
+    in
+    { steps = r.first ++ pathTo r entry ++ [ "(then, round and round:)" ] ++ way
+    , what =
+        "\""
+            ++ name
+            ++ "\" is owed for ever: "
+            ++ (if Array.length comp == 1 then
+                    "1 state goes"
+
+                else
+                    String.fromInt (Array.length comp) ++ " states go"
+               )
+            ++ " round without it, every actor that can move moving"
+    }
+
+
+{-| The shortest way from `entry` back to itself through the marked
+component, breadth first, as the names of its steps. -}
+roundFrom : Read -> Int -> Tj -> Array String
+roundFrom r entry t =
+    roundLevel r entry t [ entry ] (Dict.singleton entry -1)
+
+
+roundLevel : Read -> Int -> Tj -> Array Int -> Dict Int Int -> Array String
+roundLevel r entry t frontier via =
+    if Array.isEmpty frontier then
+        []
+
+    else
+        let
+            edges =
+                frontier
+                    |> Array.mapAndFlatten (\v -> Array.range (ix v r.starts) (ix v r.ends - 1))
+                    |> Array.keepIf (\e -> get (ix e r.g.eTo) t.mark == t.markRun)
+
+            back =
+                Array.findFirst (\e -> ix e r.g.eTo == entry) edges
+        in
+        when back is
+            Just b ->
+                namesBack r via b.value []
+
+            Nothing ->
+                let
+                    grown =
+                        Array.foldl
+                            (\e acc ->
                                 let
-                                    next =
-                                        open r.node
+                                    w =
+                                        ix e r.g.eTo
                                 in
-                                stepEach split open step key ended steps halves.kept choices (i + 1) { acc | seen = seen, next = Builder.pushLast (Just { node = r.node, open = next }) acc.next }
+                                if Dict.member w acc.via then
+                                    acc
+
+                                else
+                                    { via = Dict.set w e acc.via, next = Array.pushLast w acc.next }
+                            )
+                            { via = via, next = [] }
+                            edges
+                in
+                roundLevel r entry t grown.next grown.via
+
+
+namesBack : Read -> Dict Int Int -> Int -> Array String -> Array String
+namesBack r via e acc =
+    let
+        named =
+            Array.pushFirst (Array.get e r.g.eName |> Maybe.withDefault "") acc
+
+        v =
+            ix e r.g.eFrom
+    in
+    when Dict.get v via is
+        Just before ->
+            if before < 0 then
+                named
+
+            else
+                namesBack r via before named
+
+        Nothing ->
+            named

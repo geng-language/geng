@@ -9770,6 +9770,17 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       explorer's search is written around it: `split : n -> { kept, copy }`,
       each half handed on once, and a frontier of `Builder (Maybe entry)`
       taken out with `swap`. Probes a1 to a11 in the section.
+- [ ] **A fifth use of a value on one path keeps it twice**
+      (`m4-model-check.md` §MK16, 2026-12-04): `Geng.Explore`'s step read
+      a new node with `key`, `ended`, `steps`, `owed` and `open` before
+      keeping it, and the package was refused for a node of builders
+      (`G node`, keeps-twice); any four of the five pass, and so does
+      `ended` called twice beside three others. A parameter's use list
+      keeps four spans (`Check/Module.geng` `handOf`, `seqU`), and a full
+      one gives no hand. The search reads a node once through a top-level
+      function (`looker`) that answers all four, so a node is used three
+      times on its way. Calling the same through a partial application
+      (`look = looker key ended steps owed keep`) was refused too.
 - [ ] **A local closure takes its captures where it is made**
       (`m4-own.md` §OW27.7): one only called, never stored or handed on,
       could take them at each call; `gren-format-lib`'s `ownLine` is handed
@@ -11263,6 +11274,14 @@ the way to build the first Geng-written compiler from source.
       already goes on its constructors and is proved for every value
       (§MK14); whole-system proofs wait for T2. Recommended next:
       obligations and fairness in `Geng.Explore` (§MK13.4).
+      **Built** (2026-12-04, §MK16): `Geng.Explore.eventually` (0.2.0),
+      what is owed held to come under weak and strong fairness (Tarjan,
+      Emerson-Lei), reported as a lasso; puritty's `RestoreExplorer` waits
+      three ways and holds every window's exit with a holder hung; RV7
+      built (a window that gives up its turn keeps its tabs), checked on
+      the real program; `FakeTmux` keeps paused panes and none may be left
+      paused; `RestoreMachine`'s tries refined. Left: a state-based key for
+      the tmux explorer, before any loop there (puritty TK18).
 
 - [ ] **Wrapping arithmetic, bit operations and other integer types in
       the checker** (`m4-refine-wrap.md`, Dgmk5, 2026-11-15): remainders by

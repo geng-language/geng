@@ -17,7 +17,8 @@ import Test exposing (Test, describe, test)
 tests : Test
 tests =
     describe "Geng.Explore"
-        [ test "a lost update is found, by the fewest steps" <| \_ ->
+        [ eventuallyTests
+        , test "a lost update is found, by the fewest steps" <| \_ ->
             Expect.equal
                 { broken = Just { steps = [ "p1 reads 0", "p2 reads 0", "p1 writes 1", "p2 writes 1" ], what = "the counter is 1, not 2" }, states = 17 }
                 (Explore.breadthFirst (counter False) (begun {}))
@@ -223,3 +224,193 @@ builtStep locked p b =
         }
     , broken = r.broken
     }
+
+
+-- A SPIN LOCK, FOR `eventually`
+
+
+{-| Two processes taking a lock by trying it until it is free (a try on a
+held lock leaves the state as it was: a cycle), holding it, letting it go.
+`hang`: the world may hang the holder. `giveUp`: a process may give up
+while the lock is held, strongly fair (`Just True`) or only as its own
+move (`Just False`). `block`: a try is not open while the lock is held, so
+a wait is a node with nothing to choose. `pc`: 0 wants, 1 holds, 2 done,
+3 gave up. Each process not hung owes its finishing. -}
+type alias Spin =
+    { pc : Array Int, lock : Int, hung : Bool, steps : Array String }
+
+
+type SpinChoice
+    = Try Int
+    | Release Int
+    | GiveUp Int
+    | Hang
+
+
+type alias Options =
+    { hang : Bool, giveUp : Maybe Bool, block : Bool, fair : Bool }
+
+
+spinBegun : {} -> Explore.Stepped Spin
+spinBegun {} =
+    { node = { pc = [ 0, 0 ], lock = -1, hung = False, steps = [] }, broken = Nothing }
+
+
+spin : Options -> Explore.Live Spin SpinChoice
+spin o =
+    { machine =
+        { limit = 1000
+        , split = \n -> { kept = n, copy = n }
+        , open = spinOpen o
+        , step = \c n -> { node = spinStep c n, broken = Nothing }
+        , key =
+            \n ->
+                String.join "," (Array.map String.fromInt n.pc)
+                    ++ "|"
+                    ++ String.fromInt n.lock
+                    ++ "|"
+                    ++ (if n.hung then
+                            "h"
+
+                        else
+                            "-"
+                       )
+        , ended = \n -> Array.all (\pc -> pc >= 2) n.pc
+        , steps = .steps
+        }
+    , owed =
+        \n ->
+            [ 0, 1 ]
+                |> Array.keepIf (\p -> spinPc p n < 2 && not (n.hung && n.lock == p))
+                |> Array.map (\p -> name p ++ " finishes")
+    , fairness =
+        \c ->
+            if not o.fair then
+                Explore.unfair
+
+            else
+                when c is
+                    Try p ->
+                        { weak = Just (name p), strong = Nothing }
+
+                    Release p ->
+                        { weak = Just (name p), strong = Nothing }
+
+                    GiveUp p ->
+                        { weak = Just (name p)
+                        , strong =
+                            if o.giveUp == Just True then
+                                Just (name p ++ " gives up")
+
+                            else
+                                Nothing
+                        }
+
+                    Hang ->
+                        Explore.unfair
+    }
+
+
+spinPc : Int -> Spin -> Int
+spinPc p n =
+    Maybe.withDefault 2 (Array.get p n.pc)
+
+
+spinOpen : Options -> Spin -> Array SpinChoice
+spinOpen o n =
+    let
+        held p =
+            n.lock >= 0 && n.lock /= p
+
+        each p =
+            when spinPc p n is
+                0 ->
+                    (if o.block && held p then
+                        []
+
+                     else
+                        [ Try p ]
+                    )
+                        ++ (if o.giveUp /= Nothing && held p then
+                                [ GiveUp p ]
+
+                            else
+                                []
+                           )
+
+                1 ->
+                    if n.hung then
+                        []
+
+                    else
+                        [ Release p ]
+
+                _ ->
+                    []
+    in
+    each 0
+        ++ each 1
+        ++ (if o.hang && n.lock >= 0 && not n.hung then
+                [ Hang ]
+
+            else
+                []
+           )
+
+
+spinStep : SpinChoice -> Spin -> Spin
+spinStep c n =
+    when c is
+        Try p ->
+            if n.lock < 0 then
+                { n | pc = Array.set p 1 n.pc, lock = p, steps = Array.pushLast (name p ++ " takes the lock") n.steps }
+
+            else
+                { n | steps = Array.pushLast (name p ++ " tries, the lock is held") n.steps }
+
+        Release p ->
+            { n | pc = Array.set p 2 n.pc, lock = -1, steps = Array.pushLast (name p ++ " lets go") n.steps }
+
+        GiveUp p ->
+            { n | pc = Array.set p 3 n.pc, steps = Array.pushLast (name p ++ " gives up") n.steps }
+
+        Hang ->
+            { n | hung = True, steps = Array.pushLast (name n.lock ++ " hangs") n.steps }
+
+
+spinFound : Options -> Explore.Found
+spinFound o =
+    Explore.eventually (spin o) (spinBegun {})
+
+
+options : Options
+options =
+    { hang = False, giveUp = Nothing, block = False, fair = True }
+
+
+eventuallyTests : Test
+eventuallyTests =
+    describe "Geng.Explore.eventually"
+        [ test "a spin lock: each process finishes, the holder being weakly fair" <| \_ ->
+            Expect.equal { broken = Nothing, states = 7 } (spinFound options)
+        , test "with no fairness, a process may spin for ever" <| \_ ->
+            Expect.equal
+                { broken = Just { steps = [ "p1 takes the lock", "(then, round and round:)", "p2 tries, the lock is held" ], what = "\"p1 finishes\" is owed for ever: 1 state goes round without it, every actor that can move moving" }, states = 7 }
+                (spinFound { options | fair = False })
+        , test "a holder hung, the other spins for ever" <| \_ ->
+            Expect.equal
+                { broken = Just { steps = [ "p2 takes the lock", "p2 hangs", "(then, round and round:)", "p1 tries, the lock is held" ], what = "\"p1 finishes\" is owed for ever: 1 state goes round without it, every actor that can move moving" }, states = 11 }
+                (spinFound { options | hang = True })
+        , test "a holder hung, and a give-up that is strongly fair: each finishes" <| \_ ->
+            Expect.equal { broken = Nothing, states = 15 } (spinFound { options | hang = True, giveUp = Just True })
+        , test "a holder hung, and a give-up only weakly fair: spinning is a move, so it may never come" <| \_ ->
+            Expect.equal
+                { broken = Just { steps = [ "p2 takes the lock", "p2 hangs", "(then, round and round:)", "p1 tries, the lock is held" ], what = "\"p1 finishes\" is owed for ever: 1 state goes round without it, every actor that can move moving" }, states = 15 }
+                (spinFound { options | hang = True, giveUp = Just False })
+        , test "a wait that blocks: a hung holder leaves the other with nothing to choose" <| \_ ->
+            Expect.equal
+                { broken = Just { steps = [ "p2 takes the lock", "p2 hangs" ], what = "\"p1 finishes\" is owed where the steps end" }, states = 11 }
+                (spinFound { options | hang = True, block = True })
+        , test "breadthFirst of the same machine counts the states eventually does, the first not met again" <| \_ ->
+            Expect.equal { broken = Nothing, states = 7 } (Explore.breadthFirst (spin options).machine (spinBegun {}))
+        ]

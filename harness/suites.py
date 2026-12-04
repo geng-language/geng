@@ -305,8 +305,10 @@ SUITES = [
     # learnt clauses' reduction.
     Suite("sat", "packages/sat/tests", [Run("Main", {"passed": 37, "failed": 0})], beam=True, native=True),
     # m4-model-check.md §MK10: Geng.Explore, a lost update found and its
-    # lock checked, a node of builders, the limit
-    Suite("explore", "packages/explore/tests", [Run("Main", {"passed": 4, "failed": 0})], beam=True, native=True),
+    # lock checked, a node of builders, the limit; §MK16: `eventually` on a
+    # spin lock, with and without fairness, a hung holder, a give-up weakly
+    # and strongly fair, a wait that blocks, and breadthFirst's count beside
+    Suite("explore", "packages/explore/tests", [Run("Main", {"passed": 11, "failed": 0})], beam=True, native=True),
     Suite("node", "vendor/gren-lang/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",

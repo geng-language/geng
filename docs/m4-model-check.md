@@ -2,7 +2,7 @@
 
 Status: **surveyed 2026-12-03; steps 1–4 built (§MK9–§MK12);
 eventually-properties and symbolic checking surveyed 2026-12-04 (§MK13–§MK15),
-not built.** The register's item "A
+and §MK15's recommendations built the same day (§MK16).** The register's item "A
 model checker for pure state machines" (`open-items.md`), after puritty's
 explorer (puritty `docs/tmux-checks.md` TK10) and its TLA+ trial (puritty
 `docs/tla.md`). Section numbers are §MK*n*.
@@ -559,3 +559,93 @@ measured yet needs 2 or 3.
    a broken one comes back with its counterexample. Leave whole-system
    proofs and bounded model checking until T2 exists and a measured
    search needs them.
+
+## MK16 · Built: `eventually`, the wait explored, RV7, paused panes (2026-12-04)
+
+Gilbert took §MK15's four recommendations on 2026-12-04.
+
+**1. `Geng.Explore.eventually`** (`packages/explore` 0.2.0, an addition:
+`Fairness`, `Live`, `eventually`, `unfair`).
+- **The machine says more:** what is owed at each node
+  (`owed : node -> Array String`), and each choice's fairness
+  (`{ weak : Maybe String, strong : Maybe String }`, named by actor).
+- **The search keeps the graph:** each node's id from a counter, what it
+  owes, the actors with a weak or strong choice open at it, the edge that
+  first reached it and its depth; each edge's ends, actor and step name.
+  The graph is append-only arrays, which a push writes in place.
+- **The check, after a breadth-first search in which no rule broke,**
+  goes obligation by obligation:
+  - a node that owes it and has no edge is broken ("owed where the steps
+    end");
+  - otherwise, Tarjan's algorithm runs over the nodes that owe it. Its
+    state is builders stamped by run, so no run clears them.
+  - **Each component with an edge inside it is tested for fairness:** every
+    actor weakly enabled at all its nodes moves inside it, and every strong
+    event open in it is taken inside it. Where one is open and not taken,
+    its nodes are dropped and what is left is searched again (Emerson-Lei).
+- **The report is a lasso:** the steps to the component's node nearest the
+  start, `(then, round and round:)`, and the shortest way round inside it.
+- **`breadthFirst` is unchanged:** it keeps no graph, and its counts are
+  the same.
+- **Tests (11, on node, BEAM and native):** a spin lock where a try on a
+  held lock leaves the state as it was. With weak fairness, each process
+  finishes. With none, one spins for ever. With a holder hung, the other
+  spins for ever. With a strongly fair give-up, each finishes; with one
+  only weakly fair, the spin is still a move, so it may never come. With
+  a wait that blocks, the hang leaves a node owing with nothing to
+  choose. Each count and report was checked against a search written
+  apart, in Python.
+
+**What the ownership checker made of it.** The first build refused the
+package's test of a node of builders (`G node`, keeps-twice). A node was
+read five times on its way to being kept: `key`, `ended`, `steps`,
+`owed`, then `open`. Any four pass, and so does `ended` twice beside
+three others. A parameter's use list keeps four spans (`Check/Module.geng`,
+`handOf`), and a full one gives no hand. The search now reads a node once,
+through a top-level function that answers all four (`looker`), so a node
+is used three times on its way. The same function called through a
+partial application was refused. Both are in the register beside §MK10's.
+
+**2. puritty's `Restore` explored as it waits** (puritty `docs/tla.md`
+TL12):
+
+| scenario | wait | states | holds |
+|---|---|---|---|
+| the model's eight | blocks, as before | 86,214, as before | as before |
+| `close2`, giving up | 2 tries, then the give-up | 7,131 | `LastCloseKeeps` |
+| `close3`, giving up | 2 tries | 57,825 | `LastCloseKeeps` |
+| `close2`, a holder hung | a loop, the give-up strongly fair | 11,940 | every window that ends exits |
+
+- **Each can fail:** without the change, both "giving up" scenarios keep
+  none. With the give-up not taken to come at last, a window is found
+  trying for ever behind the hung holder; that has a test of its own.
+- **`crash` with a holder hung holds too.** It takes 15.3 s, of which
+  14.2 s is the breadth-first search alone. So keeping the graph and
+  searching it cost 8% here. It is left out of the suite.
+- **"Restore explored" takes 14.3 s on node,** against 6.4 s.
+- **`RestoreMachine`'s tries are refined** (§MK14), the seven `Fresh…`
+  constructors' too.
+
+**3. RV7: a window that gives up its turn keeps its tabs**
+(`Saving.atEnd` takes whether the turn was had). On the real program,
+`bench/tabs/closeall.py --held 8` holds `ending.turn` itself while the
+windows close:
+
+| build | 2 windows: kept per trial | 3 windows: kept per trial |
+|---|---|---|
+| before | 0, 1, 1; 1, 1, 0, 1, 0 | 0, 1, 1, 1, 1 |
+| after | 2, 2, 2, 2, 2 | 3, 3, 3, 3, 3 |
+
+Every window gave up its turn, so every one kept its tabs; none kept is
+gone. Without the turn held, 3 windows closed at once keep 1 in 5 trials
+of 5, as TL4 had it.
+
+**4. `FakeTmux` keeps paused panes** (puritty `docs/tmux-checks.md` TK18),
+and the explorer's end check asks that none is left paused.
+- Two scenarios more, on 3.2's and 3.8's rules; puritty passes them.
+- With the continue taken out of `TmuxMode`, "a pane paused" and "both
+  panes paused" break on both tmuxes.
+- **The status timer as a loop is not built.** The tmux explorer's key
+  counts the bytes read and the events left, so no state repeats and
+  there is no cycle to find. A key made of `TmuxMode`'s state and the
+  fake's world comes first.
