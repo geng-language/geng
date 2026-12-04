@@ -4,7 +4,7 @@ Status: **survey, 2026-12-04, on gmktec7; §DC10's three questions decided
 the same day (Dgmk43–Dgmk45), and Dgmk46 after. §DC9's piece 1 is built
 (§DC11), and Dgmk44's rename (§DC12). Piece 2, targets, is surveyed
 (§DC13), decided (Dgmk47–Dgmk49) and built (§DC14). Piece 3, the reader,
-is surveyed (§DC15).**
+is surveyed (§DC15) and decided (Dgmk50–Dgmk52).**
 Gilbert asked for a help and documentation system that serves people and LLMs
 alike. An LLM writing Geng needs three things it cannot get today: the syntax,
 the list of standard packages and their modules, and a package's documentation
@@ -748,4 +748,17 @@ name search, then search by type.
 3. **§DC8's rules** were proposed in the survey and not decided: lookup as
    the project imports, clashes listed and never chosen, every listing naming
    its package. Should they stand as written? Recommended: yes.
+
+### DC15.5 · Gilbert's answers, 2026-12-04
+
+Gilbert took the three recommendations.
+
+- **Dgmk50 · Outside a project, `geng doc` shows `core`.** For anything else
+  it says that the rest of the standard library needs a project until the
+  toolchain carries it (§RL8 step 2, which decides the install layout).
+- **Dgmk51 · Search by type is piece 3b**, after lookup and name search are in
+  use.
+- **Dgmk52 · §DC8's rules stand as written.** An unqualified name is looked up
+  as the project imports it. Several matches are listed and never chosen
+  between. Every listing names its package.
 
