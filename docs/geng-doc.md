@@ -3,7 +3,8 @@
 Status: **survey, 2026-12-04, on gmktec7; §DC10's three questions decided
 the same day (Dgmk43–Dgmk45), and Dgmk46 after. §DC9's piece 1 is built
 (§DC11), and Dgmk44's rename (§DC12). Piece 2, targets, is surveyed
-(§DC13), decided (Dgmk47–Dgmk49) and built (§DC14).**
+(§DC13), decided (Dgmk47–Dgmk49) and built (§DC14). Piece 3, the reader,
+is surveyed (§DC15).**
 Gilbert asked for a help and documentation system that serves people and LLMs
 alike. An LLM writing Geng needs three things it cannot get today: the syntax,
 the list of standard packages and their modules, and a package's documentation
@@ -639,4 +640,112 @@ passed in the sweep, and the three that failed are accounted for.
 Every other package in the tree with externs and no `target` is built by a gate
 that passed: the standard ones by `docs`, and six `os` packages under
 `corpus/accept/` by `run` on the C targets.
+
+## DC15 · Piece 3, surveyed: `geng doc`, the reader
+
+Surveyed 2026-12-04 on gmktec7. §DC9 piece 3: `geng doc` takes a package, a
+module, or a module's value, resolved as §DC8 proposes, and shows it as
+coloured text to a terminal, markdown when piped, or JSON with `--json`. Then
+name search, then search by type.
+
+### DC15.1 · Where the documentation comes from
+
+- **The project's own modules:** `geng package docs` builds them, and refuses
+  any gap (`NO DOCS`, a name `@docs` leaves out, a value without a comment).
+  It refuses an application too.
+- **A dependency's modules:** their docs are already computed as the package
+  compiles (`Details.crawlModule` with `DocsNeeded`), then thrown away.
+  `DepArtifacts` keeps interfaces, Core and kernels, and no docs. A module that
+  fails one of the checks above gets no docs at all (`makeDocs` answers
+  `Nothing`), and its targets are not computed.
+- **Outside a project, only `core`.** The front end finds `core` beside its
+  install, or at `GENG_CORE` (`Main.findCore`). Every other package reaches
+  the backend through a project's resolution. Dnene8 ships the standard library
+  inside the toolchain, but finding it relative to the toolchain is §RL8 step 2,
+  not built yet.
+
+### DC15.2 · Measured
+
+| what | measured |
+|---|---|
+| node starting the front end (`geng --help`) | 0.16 s |
+| a no-op `geng make` of a one-module application: resolve, load the cached dependencies, build nothing | 0.71 s |
+| `geng package docs` on `core`, warm | 1.35 s |
+| the standard library's 16 `docs.json` | 1.1 MB in all; `core`'s 527 KB |
+| `core`'s cached artifacts (interfaces, Core) | 2.48 MB |
+
+- **Nine packages in this tree would show nothing** under a strict reader
+  (§DC11): `beam-backend`, `c-backend` and `refine` have a module without a
+  module comment, and six expose names their `@docs` lines leave out. A
+  package's first versions are mostly like that. The strict checks exist for
+  publishing, and a reader does not need them.
+- **The front end has all it needs to read and render:** `core`'s
+  `Json.Decode`, the compiler's colour rule (an interactive terminal and no
+  `NO_COLOR`), and the resolved project's outlines, which say which package
+  exposes which module, as §DC8's rule 1 needs.
+- **Types in `docs.json` are strings, fully qualified**
+  (`(a -> Basics.Bool) -> Array.Array a -> Basics.Bool`). Showing them as a
+  reader writes them (`(a -> Bool) -> Array a -> Bool`) takes a parse. Search
+  by type takes the same parse, plus a normal form, so that the order of
+  arguments and the names of type variables do not matter.
+
+### DC15.3 · What is proposed
+
+1. **Dependencies keep their docs.** `DepArtifacts` gains each module's
+   `Docs.Module`, with its targets (§DC14), in the cache file beside the
+   interfaces. That is about a fifth more bytes for `core`, and no more
+   compiling: the docs are already made and discarded today.
+2. **The reader never refuses.** For `geng doc`, a module's docs are made
+   leniently. A missing module comment or value comment is absent and shown as
+   such. A name the `@docs` lines leave out is listed after the others, under
+   "not in the module's @docs". `geng package docs` keeps every refusal, since
+   it is what publishing runs. The project's own modules are documented the
+   same lenient way, and so is an application's.
+3. **One backend run per lookup.** A backend command, `docs` with a `lookup`
+   mode, prints the project's own module docs and every dependency's from the
+   cache, as one JSON. The front end decodes that, finds the name, and
+   renders it. That costs what a no-op make costs (about 0.7 s), with no new
+   cache to keep consistent. A per-project cache can come later if 0.7 s turns
+   out too slow for an agent's many lookups.
+4. **The command:**
+   - `geng doc`: the index. Every reachable package and module, one line each
+     from the first sentence of its comment, with the targets.
+   - `geng doc List`: a module, which shows its comment, then its classes,
+     types and values in `@docs` order, each with its signature and comment.
+   - `geng doc List.map`: one value, type, class or operator, with its
+     signature, context, refinements, ownership and the module's targets. For
+     a type, its instances by origin (Dgmk46). For a class, its methods and
+     instances (Dgmk43).
+   - `geng doc <package> [Module[.name]]`: §DC8's qualified form.
+   - `geng doc --search map`: every name containing the word, each with its
+     package and module.
+   - `--json`, for tools, and the same output rules as everywhere else: colour
+     to a terminal, markdown when piped.
+5. **§DC8's rules, as proposed:** an unqualified name is looked up as the
+   project would import it, and a clash is the build's own `AMBIGUOUS IMPORT`.
+   Several matches are listed, never chosen between, with a distinct exit
+   status and `{"ambiguous": [...]}` under `--json`. Every listing names its
+   package.
+6. **Tests.** A `corpus/doc/` of lookups with their expected output in all
+   three forms: a module, a value with refinements and ownership, a class, a
+   type with instances of all three origins, a module limited by another, an
+   undocumented dependency, an ambiguous name, and a name not found. They are
+   held by the `docs` gate. A second check reads every value of every
+   standard module through `geng doc --json` and compares it with
+   `docs.json`, so the reader cannot drop a field.
+
+### DC15.4 · Questions for Gilbert
+
+1. **Outside a project.** Until §RL8 step 2, only `core` is reachable without a
+   project. Should piece 3 bring that step's part forward, finding the
+   standard library beside `core`? Or should `geng doc` outside a project show
+   `core`, and say that the rest of the standard library needs a project until
+   the toolchain carries it? Recommended: the second. §RL8 step 2 decides the
+   install layout, and the reader should not guess it.
+2. **Search by type.** In piece 3, or after it as piece 3b, once name lookup
+   and name search are in use? It needs a type parser in the front end and a
+   normal form. Recommended: 3b.
+3. **§DC8's rules** were proposed in the survey and not decided: lookup as
+   the project imports, clashes listed and never chosen, every listing naming
+   its package. Should they stand as written? Recommended: yes.
 
