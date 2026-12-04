@@ -459,7 +459,7 @@ as they are now, which is how each file is checked by hand before it is written.
 `corpus/own/semver/` holds the semver cases (§OW33, D970–D974): two versions of
 a package's one module, published and compared as `refine.py`'s are, by its own
 `semver`. `geng package diff 1.0.0` must print `expected.txt`, `bump` and then
-`validate` `versions.txt`, and `geng docs` in the new version must give its
+`validate` `versions.txt`, and `geng package docs` in the new version must give its
 values the `ownership` facts `docs.txt` holds. `--show-semver CASE` prints all
 three as they are now.
 
@@ -561,7 +561,7 @@ missing, to be read before it is committed. It takes about 12 s.
 
 ## The standard library's documentation: `docs.py`
 
-`geng docs` on each of `releasing.md` §RL3.1's sixteen standard packages,
+`geng package docs` on each of `releasing.md` §RL3.1's sixteen standard packages,
 copied out of the tree with their dependencies as `[sources]` paths: each must
 generate, so a name left out of a module's `@docs` lines, a written instance
 with no doc comment, or an abstract type deriving `Ord` with no `Ordering:`

@@ -11595,7 +11595,8 @@ below, as D439 put it, stays the bar for a release past alpha.
       Dgmk43–Dgmk46. Piece 1 built 2026-12-04 (§DC11): every standard
       package generates, with classes, instances by origin, and contexts,
       held by the `docs` gate; `geng package diff` now sees a constraint
-      change. Next: Dgmk44's rename, then piece 2 (targets).
+      change. Dgmk44's rename built the same day (§DC12): `geng package docs`
+      writes. Next: piece 2 (targets).
 - [ ] **The command-line tool, as a person meets it.** Every command and flag
       of `geng` (`make`, `run`, `fmt`, `init`, the package commands,
       `protobuf`, and `release` once D437 is built), their names, defaults,

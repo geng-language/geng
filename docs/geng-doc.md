@@ -2,7 +2,7 @@
 
 Status: **survey, 2026-12-04, on gmktec7; §DC10's three questions decided
 the same day (Dgmk43–Dgmk45), and Dgmk46 after. §DC9's piece 1 is built
-(§DC11) except Dgmk44's rename.**
+(§DC11), and Dgmk44's rename (§DC12).**
 Gilbert asked for a help and documentation system that serves people and LLMs
 alike. An LLM writing Geng needs three things it cannot get today: the syntax,
 the list of standard packages and their modules, and a package's documentation
@@ -308,9 +308,8 @@ Gilbert took all three proposals.
 
 Built 2026-12-04 on gmktec7. Every one of `releasing.md` §RL3.1's sixteen
 standard packages now generates its `docs.json`, and the `docs` gate
-(`harness/docs.py`, the twentieth) holds them to it. Dgmk44's rename to
-`geng doc` and `geng package docs` is not built yet; the command is still
-`geng docs`.
+(`harness/docs.py`, the twentieth) holds them to it. The command was still
+`geng docs` when this was built; §DC12 renamed it.
 
 **The crash (§DC3).** `Basics` exposes operators whose body is a class
 method (`(+)` is `Num`'s `add`), and `checkExport` looked their definition up
@@ -393,4 +392,39 @@ the `at line:col` of local signatures, which the comments moved down. The
 digests were recorded again.
 The `core` and `node` modules this touched were not `geng fmt`-clean before
 the change either (`core` keeps a layout of its own), and are left so.
+
+## DC12 · Dgmk44 built: `geng package docs` writes `docs.json`
+
+Built 2026-12-04 on gmktec7. The command that writes `docs.json` is `geng
+package docs`, beside `validate`, `bump` and `diff`; `geng docs` is gone, with
+no alias, and answers `I don't recognize this command: docs`. `geng doc`, the
+reader, is §DC9's piece 3 and is not built, so nothing answers to it yet. Its
+help says what it refuses: a name left out of `@docs`, an instance with no
+comment, an abstract `Ord` derivation with no `Ordering:` line.
+
+What named the old command now names the new one: `harness/docs.py` and
+`harness/own.py`, which run it; `docs/user/affine.md`,
+`docs/user/refinements.md`, `docs/packaging.md`, `harness/README.md` and
+`CLAUDE.md`, which describe the tool as it is. Where the user guide said `geng
+docs` *prints* or *says* a function's facts, it now says they are written into
+the documentation, since `geng package docs` writes JSON and reading it is
+piece 3's. Dated records (`m4-own.md`, `m4-refine.md` and the rest) keep the
+name they were written with.
+
+The ownership checker's `generic-many` refusal told the reader that `geng docs`
+says which type parameters a function may keep twice. It now says a package's
+documentation, which `geng package docs` writes, says so. The six `corpus/own`
+cases that quote it were recorded again, and differ only in that sentence;
+`bench/owned-pages/refusals.txt` is a dated measurement against puritty
+60a4d07 and keeps the words it was measured with.
+
+**A stock bug the rename showed.** `geng package docs --help` gave its usage
+as `geng docs`, and every `package` command did the same (`geng package diff
+--help` said `geng diff <one-of>`): `Cli.Parser.withPrefix` handed the command
+the program's name without the prefix. Stock Gren 0.6.6 does it too (`gren
+package validate --help` says `gren validate`, which is refused), and the issue
+tracker does not have it, so it is written up as
+`docs/upstream/compiler-node-prefixed-command-help-drops-the-prefix.md`, not
+filed. The fork's `compiler-node` passes the prefix with the name; its parser
+suite gains a test for it, which failed before the change, and counts 76.
 

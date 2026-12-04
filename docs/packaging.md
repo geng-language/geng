@@ -123,7 +123,7 @@ A `.gengpkg` archive containing, per module:
 | **`@extern` declarations** | so an importer can check target compatibility without the implementation files |
 | **both platform axes** | K3 |
 | **serialized Core** | not optional — R4 makes specialization happen at final link, so Core *is* the artifact |
-| source | for `geng docs`, the LSP, and error messages that quote a dependency |
+| source | for `geng package docs`, the LSP, and error messages that quote a dependency |
 
 **`geng diff` and `geng bump` must compare class sets.** `classes.md` §2.4 makes
 the class set semver-relevant: adding a function field to a transparent record

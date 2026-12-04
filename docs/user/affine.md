@@ -346,7 +346,8 @@ off its body the same way.
 
 **Nothing about this is written** (D929, D930). Whether a function keeps the
 function you give it, and whether it answers a borrow of an argument, are
-read off its body. `geng docs` prints both, and `geng package diff` compares
+read off its body. `geng package docs` writes both into the documentation, and
+`geng package diff` compares
 them between versions: a callback that starts being kept, or a result that
 becomes a borrow, is a MAJOR change. So `rowAt`'s signature above is all
 you write, and the first time you try to write the row it answers, the
@@ -371,8 +372,8 @@ Maybe.map Builder.toArray maybeRow
 Array.findFirst (\row -> Builder.length (Builder.pushLast 0 row) > 80) rows
 ```
 
-Which a function does is read off its body, like the rest, and printed by
-`geng docs`.
+Which a function does is read off its body, like the rest, and written into
+the documentation by `geng package docs`.
 
 `Array.map` and `Array.foldl` lend each element too, since the array they read
 still holds it, so `Array.map Builder.toArray rows` on an `Array (Builder Int)`
@@ -406,7 +407,7 @@ Maybe.map (\row -> Builder.pushLast 0 row) (Array.get 0 rows)
 It holds for any function that takes a value only to hand it to a callback,
 once, as `Maybe.map`, `andThen`, `map2` and `map3` do, and `|>` and `<|`,
 yours among them; not `Result.map`, which keeps the error it is handed;
-`geng docs` says "takes `x` only to hand it to its 1st argument". Your
+its documentation says "takes `x` only to hand it to its 1st argument". Your
 function must take exactly the arguments it is handed, so that it does not
 answer a function still waiting for more, and must answer a value that can
 hold nothing written in place and no function: an `Int`, a `Bool`, a
@@ -518,7 +519,7 @@ do, so a version that gains one is MAJOR and one that loses it is MINOR:
 | a callback may run more than once | ``may call `fn` more than once`` |
 | a type is `@affine` | the type, printed `@affine type Token` |
 
-`geng docs` writes them into `docs.json`, beside each value's signature, as an
+`geng package docs` writes them into `docs.json`, beside each value's signature, as an
 `ownership` list naming each parameter by its index and its name; a function
 none of them holds of has no list. `geng package diff` prints them under each
 signature it shows, and says why a change has its magnitude:
@@ -554,7 +555,7 @@ refused on the BEAM too.
 | piece | what | state |
 |---|---|---|
 | the survey | what ownership in the types would buy, measured over the code Geng builds | done ([`m4-own.md` §OW1–§OW7]) |
-| the words | `taken` (D920), `@affine` (D921) | built: read by both parsers, in Core and `geng docs` (D942–D946, [`m4-own.md` §OW21]), and held to the body of every definition written with a signature (D964, D965, [`m4-own.md` §OW28]); `core`'s functions marked where they take a builder or a transient (D953, [`m4-own.md` §OW23]) |
+| the words | `taken` (D920), `@affine` (D921) | built: read by both parsers, in Core and `geng package docs` (D942–D946, [`m4-own.md` §OW21]), and held to the body of every definition written with a signature (D964, D965, [`m4-own.md` §OW28]); `core`'s functions marked where they take a builder or a transient (D953, [`m4-own.md` §OW23]) |
 | the framing | affine builders, everything else shared (D922); an ownership kind (D924) | decided |
 | the parser | no builder where backtracking shares state (D923, D927) | built |
 | borrowing | borrowed elements and closures, escape and borrowed results inferred and not written | decided (D928–D930, [`m4-own.md` §OW11, §OW12]), checked ([`m4-own.md` §OW22, §OW27]) |

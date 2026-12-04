@@ -1299,7 +1299,7 @@ A package is held to its refinements as a program is ([`m4-refine.md`
 proves every goal its modules owe, and refuses the package with the errors
 above when one is not proved. `geng package validate` does the same before
 it compares versions, a first release included, so a package whose goals
-are not proved cannot be validated for publishing. `geng docs` does not
+are not proved cannot be validated for publishing. `geng package docs` does not
 check; it only writes documentation.
 
 An application checks every package it uses on every build, whether or not
