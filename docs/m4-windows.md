@@ -1775,3 +1775,40 @@ manifests, and a header no file includes costs nothing.
 `accept/native-package-header` holds it: `scale`'s header declares
 `scale_by`, its own C defines it, and `doubler`'s row calls it through the
 header, on `geng-c`, `geng-c-gc` and `geng-c-windows`.
+
+## WN28 · A child's hidden console outlives it under Wine (2026-12-04)
+
+*Why.* `accept/os-write-some-windows` and `accept/outbound-round-trip`
+timed out on `geng-c-windows` in gate runs from 2026-11-30 (m3-os.md
+§OS56), and passed again once the Wine processes were cleared by hand,
+for a run or two.
+
+**Measured.** Run by hand on its build, `os-write-some-windows` hung in
+about half the runs with its outputs on pipes, and never in five runs with
+them on files. In a hung run `wine` had already exited with status 0,
+every line written, and no `app.exe` was alive. What held the program's
+standard error open was a `conhost.exe --server 0x28 --headless`, whose
+parent was init. Twenty-one such servers were left after twenty-odd runs,
+one or more a run, each sleeping with no client.
+
+A child that a program spawns with pipes gets a hidden console of its own
+on Windows (`CREATE_NO_WINDOW`, m3-os.md §OS42, 2026-11-28). Under Wine,
+that console is a headless `conhost.exe`. It inherits the Unix
+descriptors of the process that made it, the program's standard error
+among them, and it outlives the child. A harness that reads a run's
+outputs to their end then waits for that server. The program does what
+it should. This is Wine's, and Windows' own conhost ends with its last
+client.
+
+**Changed in the harness.** `geng-c-windows` runs a program with its
+outputs in files outside the workspace, given back once `wine` has ended,
+so a server that outlives it holds a file and not the harness's pipe. A
+new `Target.finish`, after a target's cases, ends the prefix's Wine
+(`wineserver -k`), and `prepare` does too before `wineboot`, which a Wine
+left running by a killed run had made wait past its 600 s. Both reach
+only the harness's prefix.
+
+**Tested.** Every `geng-c-windows` case twice: 396 pass, 2 diverge (the
+recorded ones), 51 skip, each time, and no Wine process left after. The
+first of the two began with the 21 servers in place, which `prepare`
+ended. `os-write-some-windows` then passed five runs of five.

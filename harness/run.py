@@ -448,6 +448,10 @@ class Target:
         """
         return [Step("compile", self.compile_cmd(root_module, output))]
 
+    def finish(self) -> None:
+        """Anything this target leaves running after its cases, ended. Only
+        `geng-c-windows` has any: Wine's processes (m4-windows.md §WN28)."""
+
     def prepare(self) -> None:
         """Anything this target has to build once before any case runs.
 
@@ -1703,7 +1707,16 @@ class GengCWindows(GengC):
         # The prefix is made once, before the workers run in it at the same
         # time: two first runs would each start making it.
         self.prefix().parent.mkdir(parents=True, exist_ok=True)
+        # A Wine left running in the prefix by a run that was killed holds
+        # console servers that never end, and `wineboot` waits on it.
+        self.finish()
         subprocess.run(["wineboot", "--init"], env=self.env(), capture_output=True, timeout=600, check=True)
+
+    def finish(self) -> None:
+        # Each child a program spawns with pipes has a hidden console
+        # (CREATE_NO_WINDOW, m3-os.md §OS42), which under Wine is a headless
+        # conhost.exe that may outlive it (§WN28); the prefix's Wine is ended.
+        subprocess.run(["wineserver", "-k"], env=self.env(), capture_output=True, timeout=120)
 
     def compile_cmd(self, root_module: str, output: str | None) -> list[str]:
         if output is None:
@@ -1712,8 +1725,20 @@ class GengCWindows(GengC):
 
     def run_cmd(self, output: str) -> list[str]:
         # Capped as `geng-c`'s runs are: the cap is on Wine's processes,
-        # which is what holds the program here.
-        return ["sh", "-c", f'ulimit -v 4000000; exec wine ./{output}.exe "$@"', "sh"]
+        # which is what holds the program here. Its outputs go through files,
+        # given back once it has ended: a headless conhost.exe Wine starts
+        # for a child's hidden console inherits them and may outlive the
+        # program, and on a pipe it would keep the harness waiting for their
+        # end (m4-windows.md §WN28). The files are outside the workspace, so
+        # a case that lists its directory sees nothing new.
+        return [
+            "sh",
+            "-c",
+            'ulimit -v 4000000; d=$(mktemp -d) || exit 125; '
+            f'wine ./{output}.exe "$@" >"$d/out" 2>"$d/err"; c=$?; '
+            'cat "$d/out"; cat "$d/err" >&2; rm -rf "$d"; exit $c',
+            "sh",
+        ]
 
 
 TARGETS: dict[str, Target] = {
@@ -2628,6 +2653,7 @@ def main() -> int:
                 print(f"[{mark}] {r.case.id}{detail}")
                 if r.diff and (args.verbose or r.status in (FAIL, STALE)):
                     print(indent(r.diff))
+        target.finish()
 
     print()
     bad = [r for r in results if not r.ok]
