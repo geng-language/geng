@@ -48,7 +48,6 @@ CHECKOUTS: list[tuple[str, list[str] | None]] = [
     ("vendor/gilramir/gren-toml", None),
     ("vendor/gilramir/gren-civil-time", None),
     ("vendor/gilramir/gren-argparse", None),
-    ("vendor/gilramir/gren-bignum", None),
     ("vendor/gilramir/gren-diff", None),
     ("vendor/gilramir/gren-i18next", None),
     ("vendor/gilramir/gren-unit-node", None),

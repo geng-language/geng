@@ -156,12 +156,17 @@ could be released on its own schedule is hosted.
 its parser and syntax tree (`go/ast`, `go/parser`); these could be offered
 later for tools, once their shape settles.
 
-**Hosted,** Gilbert's: `gren-toml`, `gren-argparse`, `gren-bignum`,
+**Hosted,** Gilbert's: `gren-toml`, `gren-argparse`,
 `gren-civil-time`, `gren-diff`, `gren-format-lib`, `gren-i18next`, and the tools
 `gren-unit-node`, `gren-format`, `gren-coverage-node`. The toolchain needs
-`gren-toml` (reading `geng.toml`) and `gren-bignum` (the refinement checker)
-and carries pinned copies of them; applications get them as hosted packages
-at whatever version they ask for.
+`gren-toml` (reading `geng.toml`) and carries a pinned copy of it;
+applications get these as hosted packages at whatever version they ask for.
+
+`gren-bignum` is not among them. Its `BigInt` and `BigDecimal` moved into
+`core` (`m4-refine-wrap.md` §WR35.3, Dgmk30), and on 2026-12-04 its `geng`
+branch was retired: its checkout left `vendor/` and the source tarball, so
+no Geng project can see two modules named `BigInt` or `BigDecimal`. Its
+`main` branch stays a stock Gren package.
 
 **Gilbert, 2026-11-06:** some of his libraries should be standard from the
 first release, TOML among them; he will update this list. Go's standard
@@ -610,7 +615,7 @@ under one name, say `github.com/geng-language/x/<name>`, each with its own
 `<path>/v<semver>` tags (K7), and one moves into the standard library when
 its API has settled, as `x/exp/slices` became `slices` in Go 1.21. A library
 the toolchain itself needs (TOML) still ships pinned inside it, as §RL3.1
-has `gren-toml` and `gren-bignum`; an application asking for it gets the
+has `gren-toml`; an application asking for it gets the
 hosted version it names.
 
 For their version numbers to mean anything, `geng diff` and `geng bump`
