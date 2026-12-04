@@ -3,7 +3,7 @@
 Status: **survey, 2026-12-04, on gmktec7; §DC10's three questions decided
 the same day (Dgmk43–Dgmk45), and Dgmk46 after. §DC9's piece 1 is built
 (§DC11), and Dgmk44's rename (§DC12). Piece 2, targets, is surveyed
-(§DC13), with three questions for Gilbert.**
+(§DC13) and decided (Dgmk47–Dgmk49).**
 Gilbert asked for a help and documentation system that serves people and LLMs
 alike. An LLM writing Geng needs three things it cannot get today: the syntax,
 the list of standard packages and their modules, and a package's documentation
@@ -555,3 +555,21 @@ limits it, as `Os.Path` already is.
    `target = ["js", "wasm"]` line?
 3. Should `geng package diff` call a lost target MAJOR and a gained one MINOR
    (item 3)?
+
+### DC13.7 · Gilbert's answers, 2026-12-04
+
+Gilbert took all three proposals.
+
+- **Dgmk47 · A module's targets are documented, not a value's.** `docs.json`
+  gives each module the targets a program that uses it can be built for, and
+  the modules that limit them when they are not the module itself; the package
+  has the union over its exposed modules. `geng doc` shows them in a module's
+  heading.
+- **Dgmk48 · A package whose externs serve less than its runtime implies must
+  declare `target`.** `any` implies every target, `node` and `browser` `js`
+  and `wasm`, `beam` `beam`, `os` `native`. A package that does not declare
+  one is refused when it is built, as §MF9 refuses a declared `target` that
+  does not match. `crypto` and `stream` declare `target = ["js", "wasm"]`.
+- **Dgmk49 · `geng package diff` compares each exposed module's targets:** a
+  target lost is MAJOR, one gained MINOR.
+
