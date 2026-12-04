@@ -649,3 +649,62 @@ and the explorer's end check asks that none is left paused.
   counts the bytes read and the events left, so no state repeats and
   there is no cycle to find. A key made of `TmuxMode`'s state and the
   fake's world comes first.
+
+## MK17 · Survey: a state key for the tmux explorer (2026-12-04)
+
+Gilbert asked what checking puritty's `%pause` as a loop would take
+(puritty `docs/tmux-checks.md` TK19). The explorer's key is a history:
+the bytes puritty has read, what is in flight, the events and actions
+left (TK10). It is sound, since puritty is a function of what it read and
+did, but no state comes twice, so `eventually` has no cycle to find. A
+loop needs a key made of the state: puritty's `TmuxMode.State` and the
+fake's `World`. Measured with a probe of the explorer's key, then taken
+out:
+
+- **`inspect` cannot write the state.** `Vt.Term` holds builders
+  (`Array.Builder` is `Array.Transient`) and `Bytes.Owned`, and core has
+  no `Inspect` instance for either. With one for each added to core (a
+  builder written as its elements, through `Array.Builder.slice`; an
+  `Owned` through `toBytes`), every type in `State` and `World` has one,
+  and the explorer compiled.
+- **The method takes its argument.** `inspect node.tmux` was refused, as
+  `node` is not `taken`: a class method's parameter is not lent, so an
+  affine value cannot be inspected where it is only looked at. The probe
+  inspected a copy (`TmuxMode.copy`).
+- **A whole state is too big.** Its rendering was 0.52 to 2.33 MB, median
+  1.08 MB (13,044 states), at about 24 a second. Almost all of it is the
+  terminals: a blank 80×25 `Vt.Term`'s screen alone is 504,311 characters,
+  its pages written cell by cell.
+- **The terminals as `Vt.dump`** (what puritty's terminal shows, the form
+  the Ghostty oracle prints; `vt-core.md` §VC3) are about 600 characters
+  for a state, at most 821. The rest of `State`, the terminals swapped for
+  a 1×1 one and the counters (`clock`, `serial`, `linesSent`) zeroed, is
+  about 51 KB, at most 61 KB: 19 KB of it the key table, 2 KB each the
+  capabilities and the two status lines, set when the client attaches.
+  The `World` is 7 to 19 KB, most of it the logs of every command heard
+  and answered, which grow and must stay out of the key.
+- **What it costs:** with both renderings, the explorer made 16,018 keys
+  in 60 s, about 3.7 ms a key with its step, against 1.9 ms a state today
+  (13,314 states in 25.7 s, TK10.3). So the explorer, about 50 s of the app's
+  tests on node, would take two or three times as long, less what states
+  merging saves.
+
+**The key this points to:** `inspect` of the state with each terminal
+swapped for a blank and given as its `Vt.dump`, the counters zeroed, the
+fake's logs left out, and the rendering hashed to 64 bits; a 32-bit digest
+(the explorer's `digest 7`) collides at this many states. A field added
+to `State` later is in the key without anyone remembering it; a counter
+added later makes states that never repeat, so the search reaches its
+limit and says so, rather than merging two states that differ. What is
+left out of the key must not be read by a check: the explorer's checks
+reading the fake's logs (TK10's "a reply waited for each command") would
+see the first path's.
+
+**What it needs first:** the two `Inspect` instances in core, and an
+answer to the method taking its argument, which a copy only works
+around; both are language questions, in the register.
+
+**Found on the way, in puritty** (TK19.1): a pane paused partway through
+a passthrough envelope has its escape sequences printed as text after
+the continue, until it writes an `ESC \`. puritty's own code, on every
+tmux that pauses; 0.3.0 too.

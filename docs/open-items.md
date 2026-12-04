@@ -9770,6 +9770,18 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       explorer's search is written around it: `split : n -> { kept, copy }`,
       each half handed on once, and a frontier of `Builder (Maybe entry)`
       taken out with `swap`. Probes a1 to a11 in the section.
+- [ ] **No `Inspect` for a builder or `Bytes.Owned`** (`m4-model-check.md`
+      §MK17, 2026-12-04): `Array.Transient` and `Bytes.Owned` have no
+      instance, so nothing holding a `Vt.Term` can be inspected, and a
+      model checker cannot key on puritty's state. A probe added both (a
+      builder as its elements through `Array.Builder.slice`; `Owned`
+      through `toBytes`; `Inspect` cannot import `Bytes.Owned`, which
+      imports `Bytes`, which imports `Inspect`, so that one lives in
+      `Bytes.Owned`); with them every type of `TmuxMode.State` had one.
+- [ ] **A class method takes its argument** (§MK17): `inspect x` on a
+      record holding a builder is refused where `x` is only looked at, as
+      the method's parameter is not lent. A copy works around it; a method
+      whose parameter is only looked at would not need one.
 - [ ] **A fifth use of a value on one path keeps it twice**
       (`m4-model-check.md` §MK16, 2026-12-04): `Geng.Explore`'s step read
       a new node with `key`, `ended`, `steps`, `owed` and `open` before
