@@ -424,7 +424,7 @@ as `geng docs`, and every `package` command did the same (`geng package diff
 the program's name without the prefix. Stock Gren 0.6.6 does it too (`gren
 package validate --help` says `gren validate`, which is refused), and the issue
 tracker does not have it, so it is written up as
-`docs/upstream/compiler-node-prefixed-command-help-drops-the-prefix.md`, not
-filed. The fork's `compiler-node` passes the prefix with the name; its parser
+`docs/upstream/compiler-node-prefixed-command-help-drops-the-prefix.md`, filed
+as compiler-node#19 the same day. The fork's `compiler-node` passes the prefix with the name; its parser
 suite gains a test for it, which failed before the change, and counts 76.
 

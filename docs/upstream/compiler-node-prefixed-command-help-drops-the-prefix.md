@@ -2,7 +2,7 @@
 
 **Repository:** `gren-lang/compiler-node`
 **Found against:** `gren` 0.6.6
-**Filed:** not yet.
+**Filed:** [compiler-node#19](https://github.com/gren-lang/compiler-node/issues/19), 2026-12-04.
 
 The help text of every command under the `package` prefix shows how to run it
 without the prefix, so the line meant to be copied does not work:

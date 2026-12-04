@@ -97,7 +97,7 @@ corpus entry changes colour on its own.
 | `core-crypto-verify-rejection-ends-the-program.md` | `gren-lang/core` | `accept/core-crypto` | [core#180](https://github.com/gren-lang/core/issues/180), filed 2026-12-03; found by the security review (`security-review-2026-11-30.md` L9); the fork fails the task, as a signature that does not verify |
 | `browser-virtualdom-guards-can-be-stepped-around.md` | `gren-lang/browser` | — | [browser#108](https://github.com/gren-lang/browser/issues/108), filed 2026-12-03; found by the security review (`security-review-2026-11-30.md` L3); verified in Chromium, Firefox and WebKit; also holds a debug-build hole in `property` found writing it, which may want its own report |
 | `node-childprocess-arguments-reach-the-shell.md` | `gren-lang/node` | `accept/node-childprocess` | [node#79](https://github.com/gren-lang/node/issues/79), filed 2026-12-03; found by the security review (`security-review-2026-11-30.md` L2); the fork defaults to NoShell and quotes arguments under a shell |
-| `compiler-node-prefixed-command-help-drops-the-prefix.md` | `gren-lang/compiler-node` | — | not yet filed |
+| `compiler-node-prefixed-command-help-drops-the-prefix.md` | `gren-lang/compiler-node` | — | [compiler-node#19](https://github.com/gren-lang/compiler-node/issues/19) |
 
 Seventy-two of the seventy-four were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against
