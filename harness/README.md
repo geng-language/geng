@@ -369,7 +369,11 @@ The cases in `corpus/refine/semver/` are two versions of a package's module
 to fetch the package's URL from a bare clone of it; `geng package diff 1.0.0`
 must print `expected.txt`, and `bump`, then `validate` with the working copy
 committed as 1.0.1, `versions.txt`. `--show semver/minor` and
-`--show-errors semver/minor` print the two.
+`--show-errors semver/minor` print the two. A case may also have a `src/` of modules
+both versions keep and expose beside `Refined`, and a `platform.txt` whose lines replace
+`runtime = "any"`: `semver/target-lost` and `target-gained` declare `target =
+["js", "wasm"]` and keep a `js`-only `Clock`, which `Refined` starts or stops
+naming, so the module's targets change while the package's do not (Dgmk49).
 
 The cases in `corpus/refine/package/` are a package and an application that
 lists it by path (§RF31, D858–D861). The package is committed, tagged and
@@ -569,10 +573,13 @@ line is found by the change that makes it (`geng-doc.md` §DC11, Dgmk45,
 Dgmk46). Then what only `core` can show, read from its `docs.json`: `(+)` is
 `Basics.Num`'s `add` under `Num a` (§DC3), `Basics` lists its classes,
 `Dict`'s `Eq` is written and has words, `Time.Posix`'s `Ord` is derived with
-its `Ordering:` line, and `Array.sort` has its `Ord a`.
+its `Ordering:` line, `Array.sort` has its `Ord a`, and every module serves
+every target (Dgmk47); and that `stream`'s `Stream.Log` serves `js` and `wasm`
+because of `Stream`.
 
 `corpus/docs/` holds fixtures, each a first-party package whose manifest the
-gate writes: an `accept/` case's classes, instances (each with its origin,
+gate writes (`runtime = "any"`, or a case's `platform.txt`): an `accept/`
+case's module targets, classes, instances (each with its origin,
 `implicit`, `derive` or `written`), contexts and operators must read exactly
 its `expected.txt`, and a `reject/` case must be refused with exactly its
 `expected.txt`. `--show CASE` prints either as it is now, and `--no-standard`

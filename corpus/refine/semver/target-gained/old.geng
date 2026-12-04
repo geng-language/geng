@@ -1,0 +1,17 @@
+module Refined exposing (stamped)
+
+{-| The old version: `stamped` reads `Clock`, whose extern is JavaScript's
+alone, so a program that uses `Refined` builds only for `js` and `wasm`.
+
+@docs stamped
+
+-}
+
+import Clock
+import Task exposing (Task)
+
+
+{-| A line, marked with the time it was made. -}
+stamped : String -> Task x String
+stamped line =
+    Clock.now |> Task.map (\t -> String.fromInt t ++ " " ++ line)

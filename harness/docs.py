@@ -19,8 +19,9 @@ a gap is found by the change that makes it.
 operators, and most of its classes, so a few things are checked in its
 `docs.json`: `(+)` is `Basics.Num`'s `add` under `Num a` (§DC3), `Basics` lists
 its classes, `Dict`'s `Eq` is written and has words, `Time.Posix`'s `Ord` is
-derived and carries its `Ordering:` line (Dgmk46), and `Array.sort` has its
-`Ord a` context (§DC4).
+derived and carries its `Ordering:` line (Dgmk46), `Array.sort` has its
+`Ord a` context (§DC4), and every module serves every target (Dgmk47); and in
+`stream`'s, that `Stream.Log` serves `js` and `wasm` because of `Stream`.
 
 **Fixtures** (Dgmk43, Dgmk46), each a first-party package (only one can declare
 a class or an instance, D144):
@@ -32,7 +33,9 @@ a class or an instance, D144):
     corpus/docs/reject/<case>/expected.txt   with exactly this report
 
 A fixture's manifest is written here: `github.com/geng-language/docs-<case>`,
-exposing every module under its `src/`.
+exposing every module under its `src/`, with `runtime = "any"` for its
+`[platform]` unless the case has a `platform.txt`, whose lines replace it
+(Dgmk48's fixtures declare a `target`, or fail to).
 """
 
 from __future__ import annotations
@@ -160,11 +163,26 @@ def core_checks(found: dict) -> list[str]:
     sort = next((v for v in found["Array"]["values"] if v["name"] == "sort"), None)
     if sort is None or sort.get("context") != [{"class": "Basics.Ord", "var": "a"}]:
         problems.append(f"Array.sort has not Ord a for its context: {sort and sort.get('context')}")
+    # every module of core builds for every target (Dgmk47)
+    narrow = sorted(name for name, m in found.items() if m.get("targets") != EVERY_TARGET)
+    if narrow:
+        problems.append(f"core's modules that do not serve every target: {narrow}")
     return problems
 
 
+EVERY_TARGET = ["beam", "js", "native", "wasm"]
+
+
+def stream_checks(found: dict) -> list[str]:
+    """A module limited by another, as only a package of two can show (Dgmk47)."""
+    log = found.get("Stream.Log", {})
+    want = {"targets": ["js", "wasm"], "limitedBy": [{"package": "github.com/geng-language/stream", "module": "Stream"}]}
+    got = {"targets": log.get("targets"), "limitedBy": log.get("limitedBy")}
+    return [] if got == want else [f"Stream.Log's targets are {got}, not {want}"]
+
+
 def project(found: dict) -> str:
-    """A fixture's classes, instances, contexts and operators, one per line."""
+    """A fixture's targets, classes, instances, contexts and operators, one per line."""
     lines = []
 
     def ctx(context: list) -> str:
@@ -174,6 +192,9 @@ def project(found: dict) -> str:
         return "" if comment is None else " -- " + " ".join(comment.split())
 
     for name, module in sorted(found.items()):
+        if "targets" in module:
+            limited = "".join(f" limited by {m['module']}" for m in module.get("limitedBy", []))
+            lines.append(f"module {name} targets {', '.join(module['targets'])}{limited}")
         for c in module.get("classes", []):
             lines.append(f"class {name}.{c['name']} {c['param']}{words(c['comment'])}")
             for m in c["methods"]:
@@ -203,7 +224,9 @@ def fixture(case: Path) -> tuple[bool, str]:
         'license = "BSD-3-Clause"\n'
         f'geng = "{GENG_RANGE}"\n\n'
         "[platform]\n"
-        'runtime = "any"\n\n'
+        + ((case / "platform.txt").read_text() if (case / "platform.txt").exists() else 'runtime = "any"\n')
+        + "\n"
+
         "[modules]\n"
         f"exposed = {json.dumps(modules)}\n"
     )
@@ -239,6 +262,8 @@ def main() -> None:
             problems, found = standard(name, path, known)
             if name == "core" and found is not None:
                 problems += core_checks(found)
+            if name == "stream" and found is not None:
+                problems += stream_checks(found)
             if problems:
                 failed += 1
                 print(f"FAIL standard/{name}")

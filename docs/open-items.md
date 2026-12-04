@@ -11598,7 +11598,11 @@ below, as D439 put it, stays the bar for a release past alpha.
       change. Dgmk44's rename built the same day (§DC12): `geng package docs`
       writes. Piece 2, targets, surveyed (§DC13): per module, not per value;
       `crypto` and `stream` say `runtime = "any"` and serve only `js`;
-      `package diff` ignores targets. Three questions in §DC13.6.
+      `package diff` ignores targets. Decided as Dgmk47–Dgmk49 and built
+      2026-12-04 (§DC14): `docs.json` gives each module's targets and what
+      limits them, a package serving less than its runtime must declare
+      `target` (`crypto` and `stream` do), and the diff makes a lost target
+      MAJOR and a gained one MINOR. Next is piece 3, the `geng doc` reader.
 - [ ] **`geng make --output=/dev/null` skips the target check**
       (`geng-doc.md` §DC13.4, found 2026-12-04). A check-only build stops
       before code generation, where `Generate.checkTarget` runs, so it

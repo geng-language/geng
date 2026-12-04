@@ -20,7 +20,8 @@ Every one is then put to one Z3 process, each in its own `push`/`pop`:
     owed; what Z3 says of them is counted.
 
 A disagreement, a Z3 `unknown` on a question the checker decided, or a program
-whose build asks nothing fails the gate.
+whose build asks nothing fails the gate, except a semver case that has no
+refinement in either version, or whose docs alone make it MAJOR.
 
 A question that holds a `Bitwise` call between values is put as bit vectors
 (`oracle_bits.py`, `m4-refine-wrap.md` §WR26): the checker answers those with
@@ -192,6 +193,15 @@ def build(program: Program) -> tuple[str | None, str, float]:
             # `package/boundary`): nothing is asked, so Z3 has nothing to
             # agree with. The refine gate holds the refusal itself.
             return "", "refused by the type checker", seconds
+        if not parts and program.semver and not any(
+            " where " in (program.src / v).read_text() for v in ("old.geng", "new.geng")
+        ):
+            # Neither version has a refinement, so there is none to compare:
+            # the case is about the docs' other parts, a context
+            # (`semver/context-renamed`, geng-doc.md §DC11) or a module's
+            # targets (`semver/target-gained`, §DC14). The refine gate holds
+            # the verdict.
+            return "", "neither version has a refinement", seconds
         if not parts and program.semver and "This is a MAJOR change." in diff:
             # The docs alone make it MAJOR: a constructor's contract or a
             # measure's declaration changed (m4-refine-wrap.md §WR93,

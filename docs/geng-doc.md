@@ -3,7 +3,7 @@
 Status: **survey, 2026-12-04, on gmktec7; §DC10's three questions decided
 the same day (Dgmk43–Dgmk45), and Dgmk46 after. §DC9's piece 1 is built
 (§DC11), and Dgmk44's rename (§DC12). Piece 2, targets, is surveyed
-(§DC13) and decided (Dgmk47–Dgmk49).**
+(§DC13), decided (Dgmk47–Dgmk49) and built (§DC14).**
 Gilbert asked for a help and documentation system that serves people and LLMs
 alike. An LLM writing Geng needs three things it cannot get today: the syntax,
 the list of standard packages and their modules, and a package's documentation
@@ -458,17 +458,12 @@ no new analysis.
 
 ### DC13.2 · What the standard library serves, measured
 
-Measured from Core dumps: one application per runtime (`node`, `browser`,
-`beam`, `os`) depending on the standard packages it can, built cold with
-`GENG_DUMP_CORE`. Each module's own targets come from its externs' rows and
-whether each has a body; its reach follows the names `reached` follows, values
-and constructors (a constructor is written with its `#` tag in the dump, a type
-without), each split at the longest prefix that is a module. A first pass that
-followed types and read the dump's file list as references said eight exposed
-modules were limited by others; four of those were the parsing. `browser`'s
-modules were not lowered by its application, so they are read from source: its
-34 externs, in `VirtualDom`, `Html.Events`, `Browser.Events` and `WebSocket`,
-are all `js`, and its manifest declares `target = ["js", "wasm"]`.
+The table is the compiler's own answer: the `docs.json` that §DC14 has
+`geng package docs` write, which computes it with `Core.Target` over each
+package and its dependencies. The survey's first measurement read Core dumps
+with a parser of its own, which missed every `@externPure` (the dump writes
+`extern pure name`), and so had `Os.Path`, `FileSystem.Path` and the modules
+that name them serving every target; the compiler's answer replaced it.
 
 | package | runtime | `target` declared | exposed modules | what they serve |
 |---|---|---|---|---|
@@ -476,12 +471,12 @@ are all `js`, and its manifest declares `target = ["js", "wasm"]`.
 | `url`, `log`, `protobuf`, `test`, `test-tasks` | any | no | 19 | every target |
 | `crypto` | any | no | 1 | `js`, `wasm` |
 | `stream` | any | no | 2 | `js`, `wasm` |
-| `node` | node | no | 11 | 10 `js`, `wasm`; `FileSystem.Path` every target |
+| `node` | node | no | 11 | `js`, `wasm` |
 | `test-runner-node`, `test-tasks-node` | node | no | 2 | `js`, `wasm` |
-| `browser` | browser | `js`, `wasm` | 7 | `js`, `wasm` |
+| `browser` | browser | `js`, `wasm` | 7 | 6 `js`, `wasm`; `Command` every target |
 | `beam` | beam | `beam` | 10 | 7 `beam`; `Beam.Server`, `Beam.StateMachine`, `Beam.Worker` every target |
 | `test-runner-beam` | beam | no | 2 | `beam` |
-| `os` | os | `native` | 9 | 7 `native`; `Os.Path` and `Os.Error` every target |
+| `os` | os | `native` | 9 | `native` |
 | `test-runner-os` | os | no | 1 | `native` |
 
 What the table shows that nothing a reader sees today says:
@@ -492,14 +487,14 @@ What the table shows that nothing a reader sees today says:
   declares `target`, §MF9's check (`TARGET DOES NOT MATCH THE EXTERNS`), which
   runs only on a declared `target`, never sees it. A native program that adds
   `crypto` learns at its first build.
-- **Four exposed modules are limited by a module they name, not by externs of
-  their own:** `Stream.Log` (by `Stream`), `Test.Runner.Node` and
-  `Test.Task.Node` (by `node`'s `Node`, and the first by `Terminal` too),
-  `Test.Runner.Os` (by `os`'s `Os.Env`). Their source has no extern, so the docs should name the
-  reason.
-- **A runtime is coarser than its modules.** Six modules of packages for one
-  runtime serve every target on their own: `FileSystem.Path`, the three `Beam`
-  behaviours, `Os.Path` and `Os.Error`. A program for another runtime still
+- **Eight exposed modules have no extern of their own and are limited by a
+  module they name:** `Stream.Log` (by `Stream`), `Browser`, `Html` and
+  `Html.Attributes` (by `VirtualDom`), `Os.Error` (by `Os.Path`'s one `c`
+  extern), `Test.Runner.Node` and `Test.Task.Node` (by `node`'s `Node` and
+  `FileSystem.Path`), and `Test.Runner.Os` (by `os`'s `Os.Env`). The reason is
+  in another module, so the docs name it.
+- **A runtime is coarser than its modules.** `browser`'s `Command` and the three
+  `Beam` behaviours serve every target. A program for another runtime still
   cannot depend on their packages (`INCOMPATIBLE RUNTIME`), so for these the
   module's targets are true and the package's runtime is what binds.
 
@@ -541,10 +536,10 @@ to run `checkTarget` when there is nothing to write as well.
 
 A rule per value, so that a portable function in a module that names a `js`
 one could be used on `beam`, is not proposed: it changes F1's rule for the
-build, not only for the docs, and of the four reach-limited modules three are
-test runners for one runtime and the fourth, `Stream.Log`, writes to a
-`Stream`. If one is ever wanted portable, the remedy is to move it out of what
-limits it, as `Os.Path` already is.
+build, not only for the docs, and the eight reach-limited modules are a
+package's own layers over its one platform module (`VirtualDom`, `Stream`,
+`Os.Path`) or test runners for one runtime. If one is ever wanted portable, the
+remedy is to move it out of what limits it.
 
 ### DC13.6 · Questions for Gilbert
 
@@ -572,4 +567,76 @@ Gilbert took all three proposals.
   does not match. `crypto` and `stream` declare `target = ["js", "wasm"]`.
 - **Dgmk49 · `geng package diff` compares each exposed module's targets:** a
   target lost is MAJOR, one gained MINOR.
+
+## DC14 · Piece 2, built: targets in `docs.json`, `target` required, and the diff
+
+Built 2026-12-04 on gmktec7.
+
+**Dgmk47.** `geng package docs` gives each module `targets`, and `limitedBy`
+when another module limits them, each limiting module by its package and its
+name (§DC8). `Docs.withTargets` computes both from the Core of the package's
+own modules and its dependencies' (`Details.loadCores`), with `Target.reached`
+and `Target.moduleTargets`, the functions the build refuses a target with, so
+the documentation and the build cannot disagree. A module whose Core is not in
+hand, and a `docs.json` written before the field, have none. §DC13.2's table is
+this output.
+
+**Dgmk48.** The front end sends the backend, with a package's outline, its
+runtime and the targets that runtime implies (`Compiler.Runtime.impliedTargets`
+in `compiler-common`) when it declares no `target`; the backend could not
+compute them, since it is told `beam` and `os` as `node`. `Outline.TargetRule`
+is `Declared` (its externs must serve exactly that, as before) or `Implied`
+(they must serve at least that), and `Details.targetDrift` refuses the second as
+`TARGET NOT DECLARED`, naming the runtime, what it builds for, what the
+externs serve, the externs that are why, and the line to write. It runs where
+§MF9's check runs: a dependency when it is compiled or read from the cache, and
+a package built as the project. `crypto` and `stream` declare
+`target = ["js", "wasm"]`; no other package in the tree failed it.
+
+**Dgmk49.** `Deps.Diff.ModuleChanges` has the targets a module lost and gained,
+from both versions' `docs.json`: lost is MAJOR, gained MINOR, and `geng
+package diff` prints them under the module (`No longer builds for: beam,
+native`).
+
+**Tests.**
+
+- `corpus/docs/accept/targets` is a package with a `js`-only `Clock`, a
+  `Stamp` that names it, and a `Pad` that names nothing, so its three modules
+  serve `js` and `wasm`, the same limited by `Clock`, and every target.
+- `corpus/docs/reject/target-not-declared` is `Clock` with `runtime = "any"`
+  and no `target`.
+- `accept/instances` gains its module's targets line.
+- `corpus/refine/semver/target-lost` and `target-gained` keep a `js`-only
+  `Clock` in both versions and change whether `Refined` names it, so the
+  module's targets move while the package's do not: MAJOR and MINOR. For them
+  a semver case may now carry a `src/` of shared modules and a `platform.txt`.
+- The `docs` gate checks that every module of `core` serves every target, and
+  that `Stream.Log` serves `js` and `wasm` because of `Stream`. A `core` module
+  doctored to `js` fails it.
+- `oracle` failed `semver/context-renamed` from piece 1 on, and failed
+  `target-gained` too, because each case's diff asks Z3 nothing: neither version
+  has a refinement. A semver case with no ` where ` in either version may now ask
+  nothing. One that has a refinement and asks nothing still fails.
+
+**The gates** (all but `fmt-fuzz`, since the syntax is unchanged): 16 of 19
+passed in the sweep, and the three that failed are accounted for.
+
+- `oracle`: the two semver cases above, now passing (9 of 9 semver cases).
+- `run`, `reject/application-target-mismatch`: Dgmk48 refused its fixture
+  package `js-clock`, `runtime = "any"` with one `js` extern, before the
+  application's target check could run. The case is about that check, so its
+  package now declares `target = ["js", "wasm"]`, and it passes on `geng-hs`,
+  `geng-beam` and `geng-c`.
+- `run`, `accept/os-write-some-windows` on `geng-c-windows`: it timed out in
+  the sweep, and again alone, three times, with Wine's orphans cleared. It is
+  the Wine timing `m3-os.md` §OS56 and §OS57 record. This change touches no
+  backend and no `os` code.
+- `scaling`: `source/declarations` `chain` `native-make` at 64,000 timed out at
+  a load of 20 to 29, and the `source` family rerun alone passes, 0 failures.
+- `wire`'s two reports moved by a few counts, and are committed as the gate
+  wrote them.
+
+Every other package in the tree with externs and no `target` is built by a gate
+that passed: the standard ones by `docs`, and six `os` packages under
+`corpus/accept/` by `run` on the C targets.
 
