@@ -9760,6 +9760,16 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `gren-format-lib`'s `rowIsEmpty` has a signature and its `step` counts
       rows first for it. A parameter's facts by field, the leaves of its
       type, would let a call take only `r.count`.
+- [ ] **A generic value lent to a callback and handed on keeps it twice**
+      (`m4-model-check.md` §MK10, 2026-12-04): `f copy node i acc =
+      ... f copy node (i + 1) (Array.pushLast (copy node) acc)` reports
+      `G n` (keeps-twice), as does `Array.map (\c -> step c (copy node))`;
+      the same two calls without the recursion or the lambda do not. A
+      function parameter is lent its argument (D954), but the self-call, or
+      the lambda's capture, is taken to keep `node` beside the copy. The
+      explorer's search is written around it: `split : n -> { kept, copy }`,
+      each half handed on once, and a frontier of `Builder (Maybe entry)`
+      taken out with `swap`. Probes a1 to a11 in the section.
 - [ ] **A local closure takes its captures where it is made**
       (`m4-own.md` §OW27.7): one only called, never stored or handed on,
       could take them at each call; `gren-format-lib`'s `ownLine` is handed
@@ -11235,6 +11245,12 @@ the way to build the first Geng-written compiler from source.
       while scenarios end, as both sets do (§MK5); Task-chained protocols
       are best written as step functions to be explored (§MK6). Next: a
       `Vt.Term` copy, measured against a step.
+      **Three steps built** (2026-12-04): `Vt.copy` and a native
+      `Builder.copy`, so the explorer keeps nodes (§MK9); the search as a
+      package, `Geng.Explore` (§MK10), written around an ownership-checker
+      imprecision now in the register; `Ssh.Transfer` explored, two faults
+      found and fixed (§MK11). Next: puritty's `Restore` as a step
+      machine, explored with kills.
 
 - [ ] **Wrapping arithmetic, bit operations and other integer types in
       the checker** (`m4-refine-wrap.md`, Dgmk5, 2026-11-15): remainders by

@@ -297,3 +297,31 @@ unread as measures.
   reading of a primitive (`Ops.primOperation`), is tested at `arr_length`,
   `str_length`, `str_end` and `str_next`. The test fails with the row's
   primitive taken out. The suite is 318 on node, BEAM and native.
+
+## SR13 · Built: `Array.Builder.primSlice` promises its length
+
+`m4-model-check.md` §MK9: a deep copy of `Vt.Term` copies every builder it
+holds, and `Array.Builder.copy` did it element by element (`copyRange`,
+a `get` and a `pushLast` each), which a profile of the explorer put at
+44% of its time with `tr_new` 15% more. `copy` is now `fromArray
+(primSlice builder 0 len)`: the platform's slice of the builder's array,
+then a builder over it, which on JavaScript copies once more at its first
+write and not before (an array nobody writes is never copied twice).
+
+`copy` promised nothing and had to promise its length, since its callers'
+refinements read it (`Vt.copyScreen`'s `cols` and `rows`, `TmuxMode`'s
+panes). Its body is `primSlice`, which promised nothing either, so its
+result now promises `Array.length r == to - from`: trusted, the 52nd such
+signature, true of `tr_slice` on each target for `0 <= from <= to <=
+length`, the only way `copy` and `slice` call it.
+
+- **`core`'s report** loses `copyRange`'s goals and gains four for `copy`,
+  all proved. Nothing else moved: `refine` 122 of 122, and the fork's
+  `core-proved` names the new `core`.
+- **Held by `Test.Contracts`:** "primSlice (slice, copy) is as long as
+  asked", through both callers, the empty builder and a full one. `core`
+  is 1056 tests on node, BEAM and native.
+- **`core-golden`** moves in four cases that copy a builder
+  (`builder-outgrown`, `builder-runs`, `builder-stale`, `ownership-marks`)
+  and `core.Array.Builder`'s hashes: `copyRange`'s call is the slice and
+  `tr_from_array`, and nothing else.

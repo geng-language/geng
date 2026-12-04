@@ -181,3 +181,102 @@ small, the explorer keeps nodes (expected: 236 s down toward the 5% of
 §MK2 plus the copies); (3) the search as a package, the explorer and an
 `Ssh.Transfer` explorer on it; (4) `Restore` as a step machine, explored
 with kills, and the TLA+ model kept as its design.
+
+## MK9 · Built: a deep copy of `Vt.Term`, and an explorer that keeps nodes
+
+Steps 1 and 2 of §MK8. Choice A, without `copyWith`: each owned type
+copies its own builders by hand, so no `core` function copies a builder of
+builders.
+
+- **`Vt.copy`** (puritty `vt/src/Vt.geng`): both screens' cells, the
+  scrollback's pages (`Vt.Pages.copyBack`, each page's rows), the style
+  cache, the tab stops and the string being read. `TmuxMode.copy`: every
+  pane's `Vt.copy`, and the canvas's. The ownership checker holds both: a
+  copy that shared a builder is refused.
+- **A test that they are written apart:** `vt/tests` "a copy is written
+  apart": a terminal with scrollback, the other screen shown and left and
+  an OSC half read is copied, and the copy written into everywhere (the
+  title finished, the other screen, 30 more rows, `ESC[3J`); the first
+  is as it was. 253 tests.
+- **The explorer keeps nodes** (`app/tests/src/Explorer.geng`): each
+  node is stepped each way open from it on a copy, and `replay` is gone.
+
+**What a copy costs.** The first copy, with `Builder.copy` as it was (a
+`get` and a `pushLast` an element), made the explorer 83.5 s; a
+profile put `Vt.copy` at 44% of it, `tr_new` 15% more and the collector
+18%. A screen's ring is its rows and a scrollback page of 1,024 rows of 81
+cells, so a copy moves tens of thousands of cells to step a few. `copy`
+now slices the array whole (`stdlib-refinements.md` §SR13), and:
+
+| the app suite on node | before (replays) | after (keeps nodes) |
+|---|---|---|
+| the explorer's search | 236 s | 25.7 s |
+| the whole suite, wall | 254 s | 52.7 s, 906 tests |
+
+The search is a top-level value, evaluated when the suite loads, so a run
+of any one test pays it: 25.7 s, measured with only `Chord`'s tests
+chosen. The whole suite's 52.7 s holds §MK12's 6.4 s too.
+
+The 72 scenarios count the same states as the replaying explorer did,
+13,314 in all, each one's the same, and none breaks a rule.
+
+## MK10 · Built: the search as a package, `Geng.Explore`
+
+Step 3. `packages/explore` (`github.com/geng-language/explore` 0.1.0, no
+dependencies) exposes `breadthFirst : Machine node choice -> Stepped node
+-> Found`, where a machine is `split`, `open`, `step`, `key`, `ended`,
+`steps` and a `limit`. Breadth first, so the first rule broken comes with
+the fewest steps to it; a node is counted when its key is new; a node
+`ended` is checked and not stepped; passing the limit is reported as
+broken, so that a test cannot pass on a search that did not end.
+
+**`split`, not `copy`, because of the ownership checker.** The obvious
+search lends a node to `copy` once for each choice and hands it on to
+itself. With `node` a type parameter, the checker reports that as keeping
+`node` twice (`G n`), so a node holding builders is refused. Probes, each
+a small function over `(n -> n)` and `n`:
+
+| probe | shape | keeps `n` twice |
+|---|---|---|
+| a1, a8 | lent to the callback, then answered or lent again | no |
+| a3, a4 | lent to two callbacks, or a record field's lent, then stored | no |
+| a7 | handed only to itself | no |
+| a2, a5, a6 | lent to the callback, then handed to itself (any order, bound first) | **yes** |
+| a9 | lent to the callback inside `Array.map`'s lambda | **yes** |
+| a10 | `split` it, step the copy, hand the kept half to itself | no |
+| a11 | entries taken out of a `Builder (Maybe n)` with `swap` | no |
+
+A function parameter is lent its argument (D954), but the self-call (or
+the lambda's capture) is taken to keep it beside what the callback made.
+The package is written as a10 and a11: `split : node -> { kept, copy }`,
+each half handed on once, and the frontier a builder of entries taken out
+one by one. A machine whose node is a value gives `\n -> { kept = n, copy
+= n }`. The imprecision is in the register.
+
+- **Tests** (`packages/explore/tests`, 4, on node, BEAM and native):
+  two processes' read-then-write found losing an update, in 4 steps and
+  17 states; with a lock, 11 states and none broken; a node holding a
+  builder explored to the same counts as its value twin; and the limit.
+  The counts were checked against a breadth-first search written apart,
+  in Python.
+- **puritty's explorer on it** counts the same 13,314 states, each
+  scenario's the same, in the same time as its own loop, measured side
+  by side under the same load.
+
+## MK11 · Built: `Ssh.Transfer` explored
+
+The second user (§MK4), puritty `docs/sftp.md` FT66: the transfer engine
+against a host and a disk the test keeps, the host answering in order, the
+disk doing what the engine asks, with a conflict's answers, a cancel and
+one fault (a request failed, or a local action) at any point. Five
+scenarios, 3,022 states, 0.2 s. **It found two faults no test had:** a job
+whose first request was in flight (a keep-both name looked for, a folder
+made) went uncounted on a cancel, and an upload whose rename, or a
+download whose move, was already asked was told skipped while the file
+arrived, over the user's file when replacing. The engine before the fixes
+breaks a rule in every scenario.
+
+What it took beyond the package: a fake host of 375 lines (of the test's
+1,152), written from the SFTP v3 draft and OpenSSH's behavior, and two
+`describe` functions, since a package may not declare an `Inspect`
+instance and the key needs the engine's whole state.

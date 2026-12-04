@@ -168,8 +168,9 @@ SUITES = [
     # reaches it at the ends of what it asks, and its promise held to what it
     # answers (review-2026-11-21 §8.4, m4-refine-wrap.md §WR77). 1055 since
     # 2026-12-03: the 51st, primEnd's, through popFirst and popLast
-    # (stdlib-refinements.md §SR7).
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 1055, "failed": 0})], beam=True, native=True),
+    # (stdlib-refinements.md §SR7). 1056 since 2026-12-04: the 52nd,
+    # Builder's primSlice's length, through slice and copy (§SR13).
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 1056, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",
@@ -303,6 +304,9 @@ SUITES = [
     # force, every model checked, pigeonhole and parity, the budget and the
     # learnt clauses' reduction.
     Suite("sat", "packages/sat/tests", [Run("Main", {"passed": 37, "failed": 0})], beam=True, native=True),
+    # m4-model-check.md §MK10: Geng.Explore, a lost update found and its
+    # lock checked, a node of builders, the limit
+    Suite("explore", "packages/explore/tests", [Run("Main", {"passed": 4, "failed": 0})], beam=True, native=True),
     Suite("node", "vendor/gren-lang/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",

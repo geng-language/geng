@@ -1258,15 +1258,31 @@ results =
             $n77 =
               prim tr_length
                 b
-            $n78 =
-              app
-                Array.Builder.copyRange
-                b
-                0i32
-                $n77
-                prim tr_new
-                  $n77
             $n79 =
+              let
+                $m12 =
+                  prim i32_lt
+                    0i32
+                    $n77
+              in
+                case
+                  $m12
+                of
+                  Basics.True#0 ->
+                    let
+                      $n78 =
+                        prim tr_slice
+                          b
+                          0i32
+                          $n77
+                    in
+                      prim tr_from_array
+                        $n78
+                  Basics.False#1 ->
+                    prim tr_new
+                      0i32
+
+            $n80 =
               app
                 Array.range
                 0i32
@@ -1274,11 +1290,11 @@ results =
             d =
               app
                 Case.foldlHelp$q124
-                $n78
                 $n79
+                $n80
                 0i32
                 prim arr_length
-                  $n79
+                  $n80
           in
             let
               c =
@@ -1287,110 +1303,63 @@ results =
                   2i32
             in
               let
-                $n80 =
+                $n81 =
                   app
                     Array.Builder.slice
                     0i32
                     prim tr_length
                       b
                     b
-                $n81 =
+                $n82 =
                   app
                     Case.foldlHelp$q135
                     0.0f64
-                    $n80
+                    $n81
                     0i32
                     prim arr_length
-                      $n80
-                $n82 =
+                      $n81
+                $n83 =
                   app
                     Math.fromIntegralFloat
                     app
                       Math.roundFloat
-                      $n81
-                $n98 =
+                      $n82
+                $n99 =
                   let
-                    $m12 =
+                    $m13 =
                       prim i32_lt
-                        $n82
+                        $n83
                         0i32
                   in
                     case
-                      $m12
+                      $m13
                     of
                       Basics.True#0 ->
                         let
-                          $n83 =
+                          $n84 =
                             app
                               String.intDigits
-                              $n82
+                              $n83
                         in
                           prim str_append
                             "-"
-                            $n83
+                            $n84
                       Basics.False#1 ->
                         app
                           String.intDigits
                           prim i32_neg
-                            $n82
+                            $n83
 
               in
                 let
-                  $n84 =
+                  $n85 =
                     prim tr_length
                       b
-                  $n95 =
-                    let
-                      $m13 =
-                        prim i32_lt
-                          $n84
-                          0i32
-                    in
-                      case
-                        $m13
-                      of
-                        Basics.True#0 ->
-                          let
-                            $n85 =
-                              app
-                                String.intDigits
-                                $n84
-                          in
-                            prim str_append
-                              "-"
-                              $n85
-                        Basics.False#1 ->
-                          app
-                            String.intDigits
-                            prim i32_neg
-                              $n84
-
-                  $n86 =
-                    app
-                      Array.Builder.slice
-                      0i32
-                      prim tr_length
-                        d
-                      d
-                  $n87 =
-                    app
-                      Case.foldlHelp$q135
-                      0.0f64
-                      $n86
-                      0i32
-                      prim arr_length
-                        $n86
-                  $n88 =
-                    app
-                      Math.fromIntegralFloat
-                      app
-                        Math.roundFloat
-                        $n87
-                  $n92 =
+                  $n96 =
                     let
                       $m14 =
                         prim i32_lt
-                          $n88
+                          $n85
                           0i32
                     in
                       case
@@ -1398,25 +1367,46 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n89 =
+                            $n86 =
                               app
                                 String.intDigits
-                                $n88
+                                $n85
                           in
                             prim str_append
                               "-"
-                              $n89
+                              $n86
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
-                              $n88
+                              $n85
 
-                  $n91 =
+                  $n87 =
+                    app
+                      Array.Builder.slice
+                      0i32
+                      prim tr_length
+                        d
+                      d
+                  $n88 =
+                    app
+                      Case.foldlHelp$q135
+                      0.0f64
+                      $n87
+                      0i32
+                      prim arr_length
+                        $n87
+                  $n89 =
+                    app
+                      Math.fromIntegralFloat
+                      app
+                        Math.roundFloat
+                        $n88
+                  $n93 =
                     let
                       $m15 =
                         prim i32_lt
-                          c
+                          $n89
                           0i32
                     in
                       case
@@ -1427,7 +1417,7 @@ results =
                             $n90 =
                               app
                                 String.intDigits
-                                c
+                                $n89
                           in
                             prim str_append
                               "-"
@@ -1436,41 +1426,67 @@ results =
                           app
                             String.intDigits
                             prim i32_neg
+                              $n89
+
+                  $n92 =
+                    let
+                      $m16 =
+                        prim i32_lt
+                          c
+                          0i32
+                    in
+                      case
+                        $m16
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n91 =
+                              app
+                                String.intDigits
+                                c
+                          in
+                            prim str_append
+                              "-"
+                              $n91
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
                               c
 
-                  $n93 =
-                    prim str_append
-                      " "
-                      $n91
                   $n94 =
                     prim str_append
-                      $n92
-                      $n93
-                  $n96 =
-                    prim str_append
                       " "
+                      $n92
+                  $n95 =
+                    prim str_append
+                      $n93
                       $n94
                   $n97 =
                     prim str_append
+                      " "
                       $n95
+                  $n98 =
+                    prim str_append
                       $n96
-                  $n99 =
+                      $n97
+                  $n100 =
                     prim str_append
                       " "
-                      $n97
+                      $n98
                 in
                   prim str_append
-                    $n98
                     $n99
+                    $n100
     record
       .name =
         "a builder of records grown, its buffers left to the collector"
       .value =
         let
-          $n101 =
+          $n102 =
             prim tr_new
               1i32
-          $n102 =
+          $n103 =
             app
               Array.range
               0i32
@@ -1478,25 +1494,25 @@ results =
           b =
             app
               Case.foldlHelp$q113
-              $n101
               $n102
+              $n103
               0i32
               prim arr_length
-                $n102
+                $n103
         in
           let
-            $n103 =
+            $n104 =
               prim tr_length
                 b
-            $n105 =
+            $n106 =
               let
-                $m16 =
+                $m17 =
                   prim i32_lt
                     4399i32
-                    $n103
+                    $n104
               in
                 case
-                  $m16
+                  $m17
                 of
                   Basics.True#0 ->
                     4399i32
@@ -1505,13 +1521,13 @@ results =
 
           in
             let
-              $m21 =
+              $m22 =
                 prim i32_lt
-                  $n105
+                  $n106
                   0i32
             in
               case
-                $m21
+                $m22
               of
                 Basics.True#0 ->
                   "missing"
@@ -1523,80 +1539,49 @@ results =
                         3i32
                   in
                     let
-                      $n120 =
+                      $n121 =
                         prim tr_get
                           b
-                          $n105
+                          $n106
                     in
                       let
-                        $n122 =
+                        $n123 =
                           let
-                            $m17 =
+                            $m18 =
                               prim i32_lt
                                 access .x
-                                  $n120
+                                  $n121
                                 0i32
                           in
                             case
-                              $m17
+                              $m18
                             of
                               Basics.True#0 ->
                                 let
-                                  $n121 =
+                                  $n122 =
                                     app
                                       String.intDigits
                                       access .x
-                                        $n120
+                                        $n121
                                 in
                                   prim str_append
                                     "-"
-                                    $n121
+                                    $n122
                               Basics.False#1 ->
                                 app
                                   String.intDigits
                                   prim i32_neg
                                     access .x
-                                      $n120
+                                      $n121
 
                       in
                         let
-                          $n124 =
-                            let
-                              $m18 =
-                                prim i32_lt
-                                  access .y
-                                    $n120
-                                  0i32
-                            in
-                              case
-                                $m18
-                              of
-                                Basics.True#0 ->
-                                  let
-                                    $n123 =
-                                      app
-                                        String.intDigits
-                                        access .y
-                                          $n120
-                                  in
-                                    prim str_append
-                                      "-"
-                                      $n123
-                                Basics.False#1 ->
-                                  app
-                                    String.intDigits
-                                    prim i32_neg
-                                      access .y
-                                        $n120
-
                           $n125 =
-                            prim tr_length
-                              b
-                          $n127 =
                             let
                               $m19 =
                                 prim i32_lt
-                                  $n125
+                                  access .y
+                                    $n121
                                   0i32
                             in
                               case
@@ -1604,25 +1589,30 @@ results =
                               of
                                 Basics.True#0 ->
                                   let
-                                    $n126 =
+                                    $n124 =
                                       app
                                         String.intDigits
-                                        $n125
+                                        access .y
+                                          $n121
                                   in
                                     prim str_append
                                       "-"
-                                      $n126
+                                      $n124
                                 Basics.False#1 ->
                                   app
                                     String.intDigits
                                     prim i32_neg
-                                      $n125
+                                      access .y
+                                        $n121
 
-                          $n129 =
+                          $n126 =
+                            prim tr_length
+                              b
+                          $n128 =
                             let
                               $m20 =
                                 prim i32_lt
-                                  c
+                                  $n126
                                   0i32
                             in
                               case
@@ -1630,44 +1620,70 @@ results =
                               of
                                 Basics.True#0 ->
                                   let
-                                    $n128 =
+                                    $n127 =
+                                      app
+                                        String.intDigits
+                                        $n126
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n127
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      $n126
+
+                          $n130 =
+                            let
+                              $m21 =
+                                prim i32_lt
+                                  c
+                                  0i32
+                            in
+                              case
+                                $m21
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n129 =
                                       app
                                         String.intDigits
                                         c
                                   in
                                     prim str_append
                                       "-"
-                                      $n128
+                                      $n129
                                 Basics.False#1 ->
                                   app
                                     String.intDigits
                                     prim i32_neg
                                       c
 
-                          $n130 =
-                            prim str_append
-                              " "
-                              $n129
                           $n131 =
                             prim str_append
-                              $n127
+                              " "
                               $n130
                           $n132 =
                             prim str_append
-                              " "
+                              $n128
                               $n131
                           $n133 =
                             prim str_append
-                              $n124
+                              " "
                               $n132
                           $n134 =
                             prim str_append
-                              " "
+                              $n125
                               $n133
+                          $n135 =
+                            prim str_append
+                              " "
+                              $n134
                         in
                           prim str_append
-                            $n122
-                            $n134
+                            $n123
+                            $n135
 
     record
       .name =
@@ -1698,91 +1714,65 @@ results =
                 4i32
           in
             let
-              $n136 =
+              $n137 =
                 app
                   Array.Builder.slice
                   0i32
                   prim tr_length
                     b
                   b
-              $n137 =
+              $n138 =
                 app
                   Case.foldlHelp$q135
                   0.0f64
-                  $n136
+                  $n137
                   0i32
                   prim arr_length
-                    $n136
-              $n138 =
+                    $n137
+              $n139 =
                 app
                   Math.fromIntegralFloat
                   app
                     Math.roundFloat
-                    $n137
-              $n147 =
+                    $n138
+              $n148 =
                 let
-                  $m22 =
+                  $m23 =
                     prim i32_lt
-                      $n138
+                      $n139
                       0i32
                 in
                   case
-                    $m22
+                    $m23
                   of
                     Basics.True#0 ->
                       let
-                        $n139 =
+                        $n140 =
                           app
                             String.intDigits
-                            $n138
+                            $n139
                       in
                         prim str_append
                           "-"
-                          $n139
+                          $n140
                     Basics.False#1 ->
                       app
                         String.intDigits
                         prim i32_neg
-                          $n138
+                          $n139
 
             in
               let
-                $n140 =
+                $n141 =
                   app
                     Case.at
                     4699i32
                     b
-                $n144 =
-                  let
-                    $m23 =
-                      prim i32_lt
-                        $n140
-                        0i32
-                  in
-                    case
-                      $m23
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n141 =
-                            app
-                              String.intDigits
-                              $n140
-                        in
-                          prim str_append
-                            "-"
-                            $n141
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
-                            $n140
-
-                $n143 =
+                $n145 =
                   let
                     $m24 =
                       prim i32_lt
-                        c
+                        $n141
                         0i32
                   in
                     case
@@ -1793,7 +1783,7 @@ results =
                           $n142 =
                             app
                               String.intDigits
-                              c
+                              $n141
                         in
                           prim str_append
                             "-"
@@ -1802,24 +1792,50 @@ results =
                         app
                           String.intDigits
                           prim i32_neg
+                            $n141
+
+                $n144 =
+                  let
+                    $m25 =
+                      prim i32_lt
+                        c
+                        0i32
+                  in
+                    case
+                      $m25
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n143 =
+                            app
+                              String.intDigits
+                              c
+                        in
+                          prim str_append
+                            "-"
+                            $n143
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
                             c
 
-                $n145 =
-                  prim str_append
-                    " "
-                    $n143
                 $n146 =
                   prim str_append
+                    " "
                     $n144
+                $n147 =
+                  prim str_append
                     $n145
-                $n148 =
+                    $n146
+                $n149 =
                   prim str_append
                     " "
-                    $n146
+                    $n147
               in
                 prim str_append
-                  $n147
                   $n148
+                  $n149
 
 sum : (Array.Transient.Transient Basics.Float -> Basics.Int)
 sum =

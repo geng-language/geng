@@ -115,7 +115,7 @@ render =
     of
       (Case.Lines#0 r) ->
         let
-          $n2 =
+          $n3 =
             app
               String.join
               ", "
@@ -124,27 +124,43 @@ render =
                   prim tr_length
                     access .body
                       r
-                $n1 =
-                  app
-                    Array.Builder.copyRange
-                    access .body
-                      r
-                    0i32
-                    $n0
-                    prim tr_new
-                      $n0
+                $n2 =
+                  let
+                    $m0 =
+                      prim i32_lt
+                        0i32
+                        $n0
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n1 =
+                            prim tr_slice
+                              access .body
+                                r
+                              0i32
+                              $n0
+                        in
+                          prim tr_from_array
+                            $n1
+                      Basics.False#1 ->
+                        prim tr_new
+                          0i32
+
               in
                 prim tr_to_array
-                  $n1
-          $n3 =
+                  $n2
+          $n4 =
             prim str_append
               ": "
-              $n2
+              $n3
         in
           prim str_append
             access .title
               r
-            $n3
+            $n4
 
 
 setAt : (Basics.Int, String.String, Array.Transient.Transient String.String -> Array.Transient.Transient String.String)

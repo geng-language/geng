@@ -1,0 +1,212 @@
+module Test.Explore exposing (tests)
+
+{-| `Geng.Explore` on machines whose answers are known: two processes
+adding to a counter, with and without a lock, the counter in a value and in
+a builder (written in place, so each node is copied), and a search that
+passes its limit. The counts of states were found apart, by a breadth-first
+search in Python over the same rules (geng-lang `m4-model-check.md` §MK10):
+a node is counted when it is new and not ended.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Expect
+import Geng.Explore as Explore
+import Test exposing (Test, describe, test)
+
+
+tests : Test
+tests =
+    describe "Geng.Explore"
+        [ test "a lost update is found, by the fewest steps" <|
+            \_ ->
+                Expect.equal
+                    { broken = Just { steps = [ "p1 reads 0", "p2 reads 0", "p1 writes 1", "p2 writes 1" ], what = "the counter is 1, not 2" }, states = 17 }
+                    (Explore.breadthFirst (counter False) (begun {}))
+        , test "with a lock, every order adds both" <|
+            \_ ->
+                Expect.equal { broken = Nothing, states = 11 } (Explore.breadthFirst (counter True) (begun {}))
+        , test "a node of builders, copied, is searched as a value is" <|
+            \_ ->
+                Expect.equal
+                    { lost = Explore.breadthFirst (counter False) (begun {})
+                    , locked = Explore.breadthFirst (counter True) (begun {})
+                    }
+                    { lost = Explore.breadthFirst (built False) (builtBegun {})
+                    , locked = Explore.breadthFirst (built True) (builtBegun {})
+                    }
+        , test "a search past its limit says so" <|
+            \_ ->
+                Expect.equal
+                    { broken = Just { steps = [], what = "more than 3 states; not explored to the end" }, states = 5 }
+                    (Explore.breadthFirst (limited 3 (counter True)) (begun {}))
+        ]
+
+
+
+limited : Int -> Explore.Machine node choice -> Explore.Machine node choice
+limited n m =
+    { m | limit = n }
+
+
+
+-- A COUNTER IN A VALUE
+
+
+{-| Two processes, each reading the counter, then writing what it read
+plus one; with `locked`, each takes a lock before it reads and lets it go
+after it writes. `pc`: 0 to take the lock, 1 to read, 2 to write, 3 done. -}
+type alias Node =
+    { counter : Int
+    , pc : Array Int
+    , read : Array Int
+    , lock : Int
+    , steps : Array String
+    }
+
+
+begun : {} -> Explore.Stepped Node
+begun {} =
+    { node = { counter = 0, pc = [ 0, 0 ], read = [ 0, 0 ], lock = -1, steps = [] }, broken = Nothing }
+
+
+counter : Bool -> Explore.Machine Node Int
+counter locked =
+    { limit = 1000
+    , split = \n -> { kept = n, copy = n }
+    , open = \n -> Array.keepIf (\p -> canStep locked p n) [ 0, 1 ]
+    , step = \p n -> checked (stepOf locked p n)
+    , key = \n -> String.fromInt n.counter ++ "|" ++ String.join "," (Array.map String.fromInt (n.pc ++ n.read)) ++ "|" ++ String.fromInt n.lock
+    , ended = \n -> Array.all (\pc -> pc == 3) n.pc
+    , steps = .steps
+    }
+
+
+pcOf : Int -> Node -> Int
+pcOf p n =
+    Maybe.withDefault 3 (Array.get p n.pc)
+
+
+canStep : Bool -> Int -> Node -> Bool
+canStep locked p n =
+    when pcOf p n is
+        0 ->
+            not locked || n.lock == -1
+
+        3 ->
+            False
+
+        _ ->
+            True
+
+
+name : Int -> String
+name p =
+    "p" ++ String.fromInt (p + 1)
+
+
+stepOf : Bool -> Int -> Node -> Node
+stepOf locked p n =
+    when pcOf p n is
+        0 ->
+            { n | pc = Array.set p 1 n.pc, lock = if locked then p else n.lock, steps = Array.pushLast (name p ++ " locks") n.steps }
+                |> (\m -> if locked then m else { m | steps = n.steps })
+
+        1 ->
+            { n | pc = Array.set p 2 n.pc, read = Array.set p n.counter n.read, steps = Array.pushLast (name p ++ " reads " ++ String.fromInt n.counter) n.steps }
+
+        _ ->
+            let
+                value =
+                    Maybe.withDefault 0 (Array.get p n.read) + 1
+            in
+            { n
+                | pc = Array.set p 3 n.pc
+                , counter = value
+                , lock = if n.lock == p then -1 else n.lock
+                , steps = Array.pushLast (name p ++ " writes " ++ String.fromInt value) n.steps
+            }
+
+
+checked : Node -> Explore.Stepped Node
+checked n =
+    if Array.all (\pc -> pc == 3) n.pc && n.counter /= 2 then
+        { node = n, broken = Just ("the counter is " ++ String.fromInt n.counter ++ ", not 2") }
+
+    else
+        { node = n, broken = Nothing }
+
+
+
+-- THE SAME COUNTER IN A BUILDER
+
+
+{-| The counter and each process's read in one builder, written in place:
+slot 0 the counter, 1 and 2 what each process read. -}
+type alias Built =
+    { cells : Builder Int
+    , pc : Array Int
+    , lock : Int
+    , steps : Array String
+    }
+
+
+builtBegun : {} -> Explore.Stepped Built
+builtBegun {} =
+    { node = { cells = Builder.fromArray [ 0, 0, 0 ], pc = [ 0, 0 ], lock = -1, steps = [] }, broken = Nothing }
+
+
+built : Bool -> Explore.Machine Built Int
+built locked =
+    { limit = 1000
+    , split = splitBuilt
+    , open = \b -> Array.keepIf (\p -> canStep locked p (asNode b)) [ 0, 1 ]
+    , step = \p b -> builtStep locked p b
+    , key = \b -> (counter locked).key (asNode b)
+    , ended = \b -> Array.all (\pc -> pc == 3) b.pc
+    , steps = .steps
+    }
+
+
+{-| The node and a copy of it: its builder copied, the rest values. -}
+splitBuilt : (taken b : Built) -> { kept : Built, copy : Built }
+splitBuilt b =
+    let
+        copied =
+            { cells = Builder.copy b.cells, pc = b.pc, lock = b.lock, steps = b.steps }
+    in
+    { kept = b, copy = copied }
+
+
+cell : Int -> Builder Int -> Int
+cell i cells =
+    Maybe.withDefault 0 (Builder.get i cells)
+
+
+asNode : Built -> Node
+asNode b =
+    { counter = cell 0 b.cells, pc = b.pc, read = [ cell 1 b.cells, cell 2 b.cells ], lock = b.lock, steps = b.steps }
+
+
+{-| The value machine's step, its counter and reads written into the
+builder in place. -}
+builtStep : Bool -> Int -> (taken b : Built) -> Explore.Stepped Built
+builtStep locked p b =
+    let
+        n =
+            stepOf locked p (asNode b)
+
+        r =
+            checked n
+    in
+    { node =
+        { cells =
+            b.cells
+                |> Builder.set 0 n.counter
+                |> Builder.set 1 (Maybe.withDefault 0 (Array.get 0 n.read))
+                |> Builder.set 2 (Maybe.withDefault 0 (Array.get 1 n.read))
+        , pc = n.pc
+        , lock = n.lock
+        , steps = n.steps
+        }
+    , broken = r.broken
+    }

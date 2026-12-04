@@ -1,0 +1,214 @@
+module Geng.Explore exposing
+    ( Found
+    , Machine
+    , Stepped
+    , breadthFirst
+    )
+
+{-| Every order of a state machine's steps, breadth first, for a test: the
+shortest way to a step that breaks a rule, or how many states there were
+when none does (geng-lang `m4-model-check.md` §MK8, §MK10).
+
+A machine is a node, the choices open at it, and a step that takes one.
+What the choices are is the caller's: the user's actions, the order two
+processes' messages arrive in, a world event, a process killed. Run on the
+real step function, the search checks the real decisions, not a model of
+them, and a rule is checked after every step, by the step itself (it
+answers what broke).
+
+Each node is kept, and stepped each way open from it on a copy of it: the
+machine's `split` takes a node and answers it and a copy. A node that is a
+value (records, arrays, dictionaries) is its own copy: give
+`\n -> { kept = n, copy = n }`. A node that holds builders, which are
+written in place, needs a copy that copies them, so that stepping one way is
+not seen by the next; the ownership checker refuses one that shares a
+builder. The search hands each node on, never lends it, so that a node of
+builders passes the checker's rule for a type parameter (geng-lang
+`m4-model-check.md` §MK10).
+
+A node already seen, by its `key`, is not stepped again, so the key says
+everything that decides what can happen next and nothing that does not
+(a step counter would make every node new). A node `ended` is checked and
+not stepped further.
+
+    found =
+        Explore.breadthFirst
+            { limit = 5000
+            , split = \n -> { kept = n, copy = n }
+            , open = \n -> choicesAt n
+            , step = \c n -> stepped c n
+            , key = \n -> keyOf n
+            , ended = \n -> Array.isEmpty (choicesAt n)
+            , steps = \n -> n.steps
+            }
+            (start {})
+
+    found.broken == Nothing
+
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Dict exposing (Dict)
+
+
+{-| A step's result: the node it led to, and what broke, if a rule did. -}
+type alias Stepped node =
+    { node : node, broken : Maybe String }
+
+
+{-| What the search found: the first step that broke a rule, breadth first,
+so by the fewest steps, with the steps that led to it as the machine names
+them; or, when none did, how many states there were. A search that passes
+its `limit` of states says so as `broken`, so that a test does not pass on
+a search that did not end.
+-}
+type alias Found =
+    { broken : Maybe { steps : Array String, what : String }, states : Int }
+
+
+{-| A machine to explore:
+
+  - `split`: the node given, and a second written apart from it;
+    `\n -> { kept = n, copy = n }` for a node that holds no builder.
+  - `open`: the choices open at a node, in the order to try them. Orders
+    that cannot differ may be left out here (partial-order pruning).
+  - `step`: a choice taken at a node: the node it leads to, and what broke.
+    It is given a copy, which it may write.
+  - `key`: what tells nodes apart.
+  - `ended`: whether nothing more is to be chosen at a node; it is checked
+    (its step's `broken`) and not stepped further.
+  - `steps`: the steps that led to a node, for the report.
+
+-}
+type alias Machine node choice =
+    { limit : Int
+    , split : node -> { kept : node, copy : node }
+    , open : node -> Array choice
+    , step : choice -> node -> Stepped node
+    , key : node -> String
+    , ended : node -> Bool
+    , steps : node -> Array String
+    }
+
+
+type alias Entry node choice =
+    { node : node, open : Array choice }
+
+
+type alias Level node choice =
+    { broken : Maybe { steps : Array String, what : String }
+    , seen : Dict String {}
+    , next : Builder (Maybe (Entry node choice))
+    }
+
+
+{-| The machine explored from `first`, breadth first. -}
+breadthFirst : Machine node choice -> Stepped node -> Found
+breadthFirst m first =
+    -- the functions handed on one by one: a function that is a parameter of
+    -- its own is lent what it is handed, where one read out of a record is
+    -- taken to keep it (geng-lang m4-own.md D954)
+    from m.limit m.split m.open m.step m.key m.ended m.steps first
+
+
+from : Int -> (node -> { kept : node, copy : node }) -> (node -> Array choice) -> (choice -> node -> Stepped node) -> (node -> String) -> (node -> Bool) -> (node -> Array String) -> Stepped node -> Found
+from limit split open step key ended steps first =
+    when first.broken is
+        Just what ->
+            { broken = Just { steps = steps first.node, what = what }, states = 1 }
+
+        Nothing ->
+            if ended first.node then
+                { broken = Nothing, states = 1 }
+
+            else
+                let
+                    choices =
+                        open first.node
+                in
+                level limit split open step key ended steps (Builder.pushLast (Just { node = first.node, open = choices }) (Builder.empty 1)) Dict.empty 1
+
+
+level : Int -> (node -> { kept : node, copy : node }) -> (node -> Array choice) -> (choice -> node -> Stepped node) -> (node -> String) -> (node -> Bool) -> (node -> Array String) -> (taken frontier : Builder (Maybe (Entry node choice))) -> Dict String {} -> Int -> Found
+level limit split open step key ended steps frontier seen count =
+    if count > limit then
+        { broken = Just { steps = [], what = "more than " ++ String.fromInt limit ++ " states; not explored to the end" }, states = count }
+
+    else if Builder.length frontier == 0 then
+        { broken = Nothing, states = count }
+
+    else
+        let
+            stepped =
+                stepAll split open step key ended steps frontier 0 { broken = Nothing, seen = seen, next = Builder.empty (Builder.length frontier) }
+        in
+        when stepped.broken is
+            Just b ->
+                { broken = Just b, states = count }
+
+            Nothing ->
+                level limit split open step key ended steps stepped.next stepped.seen (count + Builder.length stepped.next)
+
+
+{-| Each node of a level, taken out of it in order, stepped each way open
+from it. -}
+stepAll : (node -> { kept : node, copy : node }) -> (node -> Array choice) -> (choice -> node -> Stepped node) -> (node -> String) -> (node -> Bool) -> (node -> Array String) -> (taken frontier : Builder (Maybe (Entry node choice))) -> Int -> (taken acc : Level node choice) -> Level node choice
+stepAll split open step key ended steps frontier i acc =
+    if i >= Builder.length frontier then
+        acc
+
+    else
+        let
+            out =
+                Builder.swap i Nothing frontier
+        in
+        when out.old is
+            Just (Just entry) ->
+                stepAll split open step key ended steps out.builder (i + 1) (stepEach split open step key ended steps entry.node entry.open 0 acc)
+
+            _ ->
+                stepAll split open step key ended steps out.builder (i + 1) acc
+
+
+{-| Each choice open at `node` taken on a copy of it, in order, until one
+breaks a rule. -}
+stepEach : (node -> { kept : node, copy : node }) -> (node -> Array choice) -> (choice -> node -> Stepped node) -> (node -> String) -> (node -> Bool) -> (node -> Array String) -> node -> Array choice -> Int -> (taken acc : Level node choice) -> Level node choice
+stepEach split open step key ended steps node choices i acc =
+    when acc.broken is
+        Just _ ->
+            acc
+
+        Nothing ->
+            when Array.get i choices is
+                Nothing ->
+                    acc
+
+                Just c ->
+                    let
+                        halves =
+                            split node
+
+                        r =
+                            step c halves.copy
+                    in
+                    when r.broken is
+                        Just what ->
+                            { acc | broken = Just { steps = steps r.node, what = what } }
+
+                        Nothing ->
+                            let
+                                k =
+                                    key r.node
+
+                                seen =
+                                    Dict.set k {} acc.seen
+                            in
+                            if Dict.member k acc.seen || ended r.node then
+                                stepEach split open step key ended steps halves.kept choices (i + 1) { acc | seen = seen }
+
+                            else
+                                let
+                                    next =
+                                        open r.node
+                                in
+                                stepEach split open step key ended steps halves.kept choices (i + 1) { acc | seen = seen, next = Builder.pushLast (Just { node = r.node, open = next }) acc.next }
