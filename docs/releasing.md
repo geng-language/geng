@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene104); §RL14.12 is the plan as it stands.**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -1102,7 +1102,7 @@ and other runners build on it rather than replacing it:
   `sat`.
 - **Separate packages:** `argparse` and `explore` under `geng-language`,
   and `i18next` and `diff` under `gilramir` as `geng-<name>` (§RL14.8's
-  test; still to be confirmed).
+  test; confirmed, Dnene105).
 - **Not carried over:** `gren-bignum`, `gren-format`, the old test packages
   (Dnene104), and the coverage tool, which moves to `tools/`.
 
@@ -1161,3 +1161,93 @@ it (§RL14.4).
    2. the tag `v0.1.0`;
    3. the site's download page;
    4. the applications' READMEs and CI pointing at the release.
+
+**Dnene105 · The separate packages' homes are confirmed** (Gilbert,
+2026-12-05): `geng-language/argparse` and `geng-language/explore`;
+`gilramir/geng-i18next` and `gilramir/geng-diff`.
+
+## RL15 · Step 1.1: the standard library beside the toolchain — **survey and design**
+
+§RL14.12's first step, started 2026-12-05 on nene: the toolchain finds its
+standard library relative to itself, and the standard packages lose their
+host.
+
+### RL15.1 · What is true today, measured
+
+- **Only `core` is found by the toolchain.** The front end takes
+  `GENG_CORE`, or else `core` beside the directory it runs from (D297,
+  `Main.findCore`). Every other package is found through a manifest's
+  `[dependencies]` and `[sources]`.
+- **Only `core` may be a bare name.** `PackageName.fromString`
+  (`compiler-common`) and `Gren.Package.isValid` (the backend) accept `core`
+  or a host with a dot in it, and nothing else. The backend uses two more
+  bare names internally, `app` (an application's own modules) and `kernel`,
+  and no manifest can write either.
+- **The 21 packages §RL14.12 makes standard expose 163 modules, and no two
+  of them share a name.** Each one declares its runtime: 11 say `any`, and
+  the rest say `node`, `browser`, `beam` or `os`.
+- **Hard-coded identifiers:** standard packages are named in 4 places in
+  the backend's Haskell (`Gren.Package`'s `browser`, `node`, `beam`), 45 in
+  Geng sources, and 30 in the harness and scripts. 108 manifests across this
+  tree, puritty and the saloon list one.
+- **Seeing a package costs even when nothing uses it.** Measured with a
+  hello program on node, built from a clean cache, twice each:
+
+| Dependencies | Cold build | Warm build | Program |
+|---|---|---|---|
+| `node`, `stream` | 2.3 s, 302 MB | 0.94 s | 62,769 bytes |
+| the same plus 11 more standard packages it does not import | 6.9 s, 592 MB | 2.90 s | 62,769 bytes, identical |
+
+- **A module defined both locally and in a visible package is refused**
+  (AMBIGUOUS IMPORT). If every standard module were visible to every
+  project, each name in the standard library would be reserved, and adding a
+  module to it later could break a project that already has one by that
+  name. puritty has a `Fuzz` module of its own, for example.
+
+### RL15.2 · The design
+
+1. **Layout.** `std/<name>/` holds each standard package, `core` included.
+   In an install it is `PREFIX/lib/geng/std`. In this checkout, until the
+   fold (§RL14.12 phase 2) moves the packages there, `std/` at the tree's
+   root holds a symbolic link to each one. The front end takes `GENG_STD`,
+   or else the `std` beside the directory it runs from. `GENG_CORE` goes
+   away.
+2. **Names.** A standard package's identifier is its bare name: `os`,
+   `test`, `toml`. `PackageName` accepts a single path element as an
+   identifier, and the backend's `isValid` does too. A manifest that lists
+   a bare name under `[dependencies]` or `[sources]` is refused, with "comes
+   with the toolchain; delete this line" as the hint. That is a temporary
+   development aid, since there are no users to migrate.
+3. **Dnene106 · A build includes the standard packages it imports.** This
+   is Go's model. The front end reads the import lines of the project's
+   modules and of every package's modules. An import of a module that no
+   local module and no listed dependency provides, but a standard package
+   does, adds that package. Each package (and the project) is then handed to
+   the backend with the standard packages its own modules import as
+   dependencies, so visibility stays per package, as it is now. The build
+   pays only for what it uses, as in the table's first row. A local module or
+   a listed dependency always wins over a standard module of the same name,
+   so a module added to the standard library can never break a project.
+4. **Runtime.** A standard package is refused if it is imported by a project
+   whose runtime it does not fit, with the error a listed package gets today
+   (`PackageInstallIncompatibleRuntime`).
+5. **The lock** records no standard package, because they come with the
+   toolchain's version.
+
+### RL15.3 · What moves
+
+The corpus's printed output should not change. The goldens and byte counts
+that contain package names in their emitted, escaped form will change
+(`core-golden`, `scaling`'s bytes, `embed`), and each move is explained in
+the commit that makes it.
+
+### RL15.4 · Steps
+
+1. `std/` with its links, plus `GENG_STD` and finding it. The harness sets
+   `GENG_STD` where it set `GENG_CORE`.
+2. Bare names, in `compiler-common` and the backend.
+3. Including standard packages by import (Dnene106).
+4. Rename every manifest, harness table and hard-coded identifier, and
+   update puritty's and the saloon's manifests in the same change, so they
+   keep building from this checkout.
+5. The gates, with every move explained.
