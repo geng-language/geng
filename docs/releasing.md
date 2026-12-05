@@ -5,7 +5,8 @@ same day on nene (§RL10, Dnene8–Dnene11), all but the final package list;
 the first release is Linux alone (§RL11, Dgmk42); a source tarball builds
 offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
-(2026-12-03).**
+(2026-12-03); the final package list, where each repository goes, and the
+order to 0.1.0 are proposed in §RL14 (2026-12-05).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -646,3 +647,230 @@ break was told.
 5. `geng fix`, with its first rule, before 0.2.0 (§RL13.4).
 6. The `[experimental]` table, if §RL13.5 is wanted, before 0.1.0, so that
    the features it covers are marked from the first release.
+
+## RL14 · From checkouts to a released 0.1.0 — **proposed**
+
+Gilbert, 2026-12-05, on nene. puritty 0.4.0 is published, and Story Point
+Saloon (`~/prj/story-point-saloon`, `gilramir/story-point-saloon`, running at
+`https://hangil.app/saloon/`) is published too, with Geng on both the BEAM and
+the browser. The order from here: **(1)** get Geng 0.1.0 ready, **(2)** make
+puritty and the saloon build with the released Geng and not with this
+checkout, **(3)** release 0.1.0. Before (1) can start, three things need
+deciding: §RL3.1's package list, where each piece of code ends up, and what
+the names and versions become. This section proposes all three. Nothing in
+it is decided until Gilbert answers §RL14.6.
+
+### RL14.1 · What exists, measured 2026-12-05
+
+**Repositories:**
+
+| What | Where | Visibility | Geng work on |
+|---|---|---|---|
+| This tree (docs, corpus, harness, bench, `packages/`, `release/`) | `gilramir/geng-lang` | **private** | `main` |
+| Forks of `gren-lang`: `compiler`, `core`, `node`, `test`, `test-runner-node`, `compiler-common`, `compiler-node` | `gilramir/gren-*` (7 repositories) | public forks | `geng`; `main` is upstream's |
+| Gilbert's libraries: `gren-toml`, `gren-civil-time`, `gren-argparse`, `gren-diff`, `gren-format-lib`, `gren-i18next`, `gren-unit-node`, `gren-format`, `gren-coverage-node`, `gren-bignum` | `gilramir/gren-*` (10 repositories) | public, his own | `geng`; `main` is the Gren package |
+| `blaix/gren-effectful-tests` (a test dependency) | `gilramir/gren-effectful-tests` | public fork | `geng` |
+| The site | `geng-language/geng-language.github.io` | public | `main` |
+
+The `geng-language` organization holds the site and nothing else.
+
+**This tree's tracked files:** 6,087 files; 39 MB packed. The largest are
+`harness/core-golden`'s goldens (six files of 26 to 56 MB, uncompressed).
+Some files name the machines: `gmktec7` appears in 15, `beelink1` in 8, and
+`/home/gram` in 49. No key or private-key header appears anywhere.
+
+**`packages/`** holds 19 packages, all named `github.com/geng-language/<name>`.
+`explore` (0.2.0) and `sat` came after §RL3.1 was written.
+
+**What the two applications reach** (their manifests, 2026-12-05):
+- **puritty:** `os`, `node`, `test`, `stream`, `url`, `explore`;
+  `gren-toml`, `gren-civil-time`, `gren-argparse` (with `/os` and `/node`),
+  `gren-i18next`, and `gren-unit-node` (with `/node`). Its own packages
+  (`puritty-vt`, `-tmux`, `-ssh`, `-ssh-crypto`, `-text`, `-x11`, `-win32`)
+  stay in puritty.
+- **Story Point Saloon:** `browser`, `beam`, `gren-i18next`, and its own
+  `shared`.
+
+Every one of these is reached through a `[sources]` path into this checkout.
+
+**What the toolchain itself needs:** `gren-format-lib` (`geng fmt`) and
+`gren-toml` (`geng.toml`, through `compiler-node`), plus `gren-civil-time`,
+which `gren-toml` depends on.
+
+### RL14.2 · The standard library: the final list, proposed
+
+The test is §RL3.1's. A package is standard only if it has to change in step
+with the compiler. There is a second aim, from §RL13.6: keep the standard
+library small, so that what can carry its own version does.
+
+**Standard (16)** ships in the toolchain. Names have no host, and the
+version is the toolchain's:
+
+| Package | Why |
+|---|---|
+| `core` | `@prim` (C13) |
+| `node`, `browser`, `beam`, `os` | the platforms; 34 of their modules hold the runtimes' externs |
+| `stream`, `url` | `node` needs them |
+| `crypto`, `log` | an extern per runtime |
+| `protobuf` | `geng protobuf` writes code against it |
+| `test`, `test-tasks`, `test-tasks-node`, `test-runner-node`, `test-runner-beam`, `test-runner-os` | the test runners are per runtime, and `test` is what they run |
+
+**Internal (11)** is built into the toolchain and not offered to
+applications: `beam-backend`, `c-backend`, `core-wire`, `own`, `refine`,
+`sat`, `compiler-common`, `compiler-node`. Beside them are pinned copies of
+three hosted packages: `format-lib`, `toml`, `civil-time` (§RL3 item 3).
+
+**Hosted (7)** are ordinary packages under `geng-language`, each with its
+own versions. These are Go's `x`, with one repository per package:
+
+| Package | From | Note |
+|---|---|---|
+| `toml` | `gren-toml` | the toolchain also carries a pinned copy |
+| `civil-time` | `gren-civil-time` | `toml` depends on it |
+| `argparse` (+ `/node`, `/os`) | `gren-argparse` | |
+| `i18next` | `gren-i18next` | both applications use it |
+| `diff` | `gren-diff` | |
+| `unit` (+ `/node`, `/os`) | `gren-unit-node` | renamed, since it runs on `os` too |
+| `explore` | `packages/explore` | pure, no externs, already moving on its own (0.2.0) |
+
+`format-lib` is internal and not hosted, since only the formatter uses it.
+It can be hosted later if a tool asks for it.
+
+**Not carried to Geng:**
+- `gren-bignum`, retired (§RL3.1).
+- `gren-format`, which `geng fmt` replaces.
+- `gren-coverage-node`, the harness's coverage tool (`harness/coverage.py`).
+  It moves into the tree as a tool and is not released.
+- `gren-effectful-tests`, which only the suites of `core` and `argparse` use.
+  It stays vendored for them.
+
+**How this differs from what was said before:** on 2026-11-06 Gilbert wanted
+some of his libraries standard, TOML among them (§RL3.1). On 2026-12-03 he
+wanted a smaller standard library, so that packages version on their own
+(§RL13.6). This proposal follows the later aim: none of his libraries is
+standard. TOML still ships inside the toolchain, as an internal copy, and can
+become standard once its API has settled, the way Go's `x/exp/slices` became
+`slices`.
+
+### RL14.3 · Where the code goes
+
+**Proposed: one public repository, `geng-language/geng`, which is this tree
+with the seven forks folded in.** Dnene8 and Dnene10 already point here, and
+so does D1065 (the standard library in one repository). A change to the
+compiler and `core` becomes one commit and not three. A second machine then
+needs one clone instead of `scripts/vendor.sh`.
+
+- **This tree moves** by a GitHub transfer of `gilramir/geng-lang` to the
+  organization, renamed `geng`. A transfer keeps its history and issues, and
+  the old URL redirects. Whether it becomes public with its whole history is
+  §RL14.6 Q3.
+- **The forks fold in with their history** (`git subtree add` without
+  `--squash`, once per fork), so blame still works and upstream Gren can
+  still be merged into each prefix. `scripts/upstream-drift.sh` then reads
+  upstream's history against the prefix and not against a separate checkout.
+- **Proposed layout:**
+  - `compiler/` holds the Haskell backend and the front end, from the
+    `compiler` fork.
+  - `std/<name>` holds the 16 standard packages.
+  - `internal/<name>` holds the 8 internal packages and the three pinned
+    copies.
+  - `tools/coverage` holds the coverage tool.
+  - `docs/`, `corpus/`, `harness/`, `bench/`, `release/` and `scripts/`
+    stay where they are.
+  - Every `[sources]` path and harness path that names `vendor/` or
+    `packages/` gets rewritten once.
+- **The `gilramir/gren-*` forks stay as they are.** Their `main` branches
+  follow upstream, which is still useful for Gilbert's Gren contributions.
+  Their `geng` branches get one last commit pointing at the new home.
+- **Gilbert's libraries are not renamed.** Each `gilramir/gren-<name>` repo
+  is a published Gren package, and its `main` is that package. Renaming the
+  repo would move the Gren package out from under the people who use it.
+  Instead, each hosted package gets a **new** `geng-language/<name>`
+  repository, created by pushing the `geng` branch as its `main`, which
+  keeps the history. The Gren repo keeps its `geng` branch, frozen with a
+  pointer, or deletes it.
+
+**The alternative:** keep the seven forks as separate repositories,
+transferred to the organization as `geng-language/compiler`, `/core`, and so
+on. That costs the multi-repository releases §RL3 rejected.
+
+### RL14.4 · Names and versions
+
+- **Standard package identifiers lose the host:**
+  `github.com/geng-language/os` becomes `os`. A manifest stops listing them
+  under `[dependencies]` (as `core` already isn't), and their `[sources]`
+  lines go away. The corpus's manifests and goldens get renamed once (§RL8
+  step 4).
+- **Hosted identifiers:** `github.com/gilramir/gren-toml` becomes
+  `github.com/geng-language/toml`, and `…/gren-argparse/node` becomes
+  `…/argparse/node`.
+- **Versions start again at 0.1.0** (Dnene9): the toolchain, the front end's
+  `package.json` (today `gren-lang` 0.6.6), and every standard and internal
+  package (today `core` 7.4.2, `node` 6.1.3, `url` 6.0.0, `test` 5.0.0,
+  `test-runner-node` 7.0.0, `compiler-common` 3.0.0, `compiler-node` 5.0.0).
+  The hosted packages start at 0.1.0 too. Their identifiers are new, so no
+  earlier number has to be kept, and a 0.x version says the package may
+  break along with the language (§RL13.1). After that each one moves on its
+  own, and `explore` has its first number again.
+- **The `geng` field** in every manifest becomes `0.1.0 <= v` (§RL13.8
+  step 1).
+- **"Gren" in what a user sees** becomes "Geng": the command's version and
+  `--help`, the hint links (§RL12 item 5), and the README. Internal names
+  (the Haskell `Gren.*` modules, `gren.cabal`) can wait, since no user sees
+  them.
+
+### RL14.5 · The order
+
+**A. Decide** §RL14.6.
+
+**B. In this tree, before any repository moves.** Each step goes through the
+gates.
+1. The toolchain finds `core`, the standard library and the backend relative
+   to itself (§RL8 step 2). Standard identifiers lose the host, and manifests
+   drop them (§RL8 step 4).
+2. The version becomes 0.1.0, and the manifests say `0.1.0 <= v`.
+3. Hosted packages take their `geng-language/<name>` identifiers in every
+   manifest. They are still reached through `[sources]` paths at this step.
+4. A binary tarball (§RL12 "Next"), and a gate that installs it into an
+   empty directory and builds the corpus from it (§RL8 step 5).
+
+**C. The repositories.** Creating, transferring and pushing are Gilbert's
+steps: the sandbox has no ssh agent, and `gh` here cannot write to the
+forks.
+5. Scan the history for anything not meant to be public (§RL14.6 Q3), and
+   fix what the scan finds.
+6. Fold the forks in, move to the layout above, and rewrite `vendor.sh`,
+   `push.sh`, `pull.sh`, `fetch.sh` and `upstream-drift.sh` for one
+   repository.
+7. Transfer the tree to `geng-language/geng`. Create the seven hosted
+   repositories and tag each at 0.1.0.
+8. Add the `https://` resolver gate against those real repositories (§RL8
+   step 7), and CI on push (§RL6).
+
+**D. The applications.** puritty and the saloon:
+9. Drop the standard packages from their manifests and every `[sources]`
+   path into this tree, and take the hosted packages by version.
+10. Build both with a toolchain installed from the step-4 tarball, not yet
+    released, and run their tests.
+
+**E. Release.**
+11. Write the release notes (*Breaking*, plus what is planned for 0.2,
+    §RL13.7). Tag `v0.1.0`; the release workflow builds and uploads it.
+12. Give the site a download page, and point the READMEs and CI of puritty
+    and the saloon at the release.
+
+### RL14.6 · Questions for Gilbert
+
+1. **The list (§RL14.2):** are your libraries hosted, with TOML pinned
+   inside the toolchain, or are some of them standard? Leaning: hosted.
+2. **One repository (§RL14.3):** fold the seven forks into
+   `geng-language/geng` with their history? Leaning: yes.
+3. **Public with history:** does `geng-language/geng` go public with this
+   tree's full history (docs, security reviews, `docs/upstream`,
+   machine names), or with a fresh first commit, keeping the history
+   private? Leaning: full history, after the step-5 scan.
+4. **Hosted repositories:** one per package under `geng-language`, created
+   from each `geng` branch, with the `gren-*` repos left as Gren packages?
+   And is `gren-unit-node` renamed `unit`? Leaning: yes to both.
+5. **Versions:** does everything start again at 0.1.0, the hosted packages
+   included? Leaning: yes.
