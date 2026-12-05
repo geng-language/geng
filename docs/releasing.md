@@ -983,3 +983,35 @@ By that test:
 
 Moving a package from a person's account to the organization later is a
 rename, which 0.x allows (§RL13.1).
+
+### RL14.9 · The breaks to make before 0.1.0: a survey (2026-12-05)
+
+This answers §RL13.7. The survey read `warts.md`, the 271 unchecked items in
+`open-items.md` (the bodies of the 45 or so that could touch users),
+`syntax.md`, `packaging.md`, `state-of-geng.md` and the fork's `help/`. It
+lists each change that is planned or wanted, is not yet made, and would
+break programs or manifests if it came after the release. Items 1, 4, 5 and
+7 were checked with grep against the tree; the others are as the documents
+describe them, not tried against the compiler.
+
+| # | Change | Where recorded | Breaks | Size | Leaning |
+|---|---|---|---|---|---|
+| 1 | Refuse `exposing (..)` on imports and modules (`Type(..)` stays) | `syntax.md` S6, S7 (D64, D65); `help/language.md` already says a later compiler refuses it | syntax: about 300 import lines in this tree and puritty | medium | before |
+| 2 | `Process.spawn` and `kill` leave `core` once structured concurrency exists | `warts.md` X14, D248 | `core`'s API | large | 0.2; say so in its doc comment |
+| 3 | `runtimes = [...]` and `[runtime.R]` replace `runtime` and `target`; one lock for every runtime | D519 (`m3-native.md` §NA34); no code yet | manifest, lock, CLI | large | 0.2 |
+| 4 | `port_` becomes `port` in `node`'s `HttpServer` and `WebSocketServer` | D279 | `node`'s API | small | before |
+| 5 | Delete `Json.Value.foldHost`, which nothing calls | `open-items.md` (core's exposed API) | `core`'s API | small | before |
+| 6 | `Json.Value`'s derived `Ord`: give `compare` its own stack, or remove it | D293 | `core`'s API | small to medium | decide before |
+| 7 | `Os.Env.setExitCode` and `exitWithCode` take `UInt8`, not `Int` | D509, D534 | `os`'s API | small | before |
+| 8 | Reserve the `Ext.*` and `Gren.Kernel.*` module prefixes | `open-items.md` §H15 | module names | small | before, if it is a refusal |
+| 9 | Review every command and flag; rename the "Core dump" variables | `open-items.md` (CLI review) | CLI | large | renames before, the rest 0.2 |
+| 10 | §RL14.4's names and versions | §RL14.4 | manifest, lock, output | large | before (planned) |
+| 11 | Review what `compiler-common`, `format` and `compiler-node` expose: `Cli.*`, `Compiler.Ast.Compare`, `Formatter.Audit.*` | §RL14.7 | the new standard APIs | medium | before |
+| 12 | The `[experimental]` table | §RL13.5 | manifest | small to medium | not wanted for 0.1.0 (§RL14.8) |
+| 13 | `.gren/` (the build directory) and `~/.cache/geng/0.6.6/` take Geng's name and version | the fork's `Main.geng`; `packaging.md` | what users put in `.gitignore` | small | before |
+
+Unsure whether still planned: refusing `Debug` inside a package (S8; only
+the `--optimize` check on an application's own modules is built), and
+enforcing `Source`'s single reader (`warts.md` X15, D245). Two items in
+`open-items.md` look done but are not ticked: "`Source`, `main : Task
+Never {}`, `core`'s shrink" and `Time.here`'s fixed offset.
