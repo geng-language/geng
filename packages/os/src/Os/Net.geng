@@ -17,9 +17,8 @@ module Os.Net exposing
     , writeSome
     )
 
-{-| Connections over TCP (geng-lang `m4-puritty.md` §VA66, Dnene41): a
-host's name looked up, a connection made to it, and bytes read and written
-as on a pipe.
+{-| Connections over TCP: a host's name looked up, a connection made to it, and
+bytes read and written as on a pipe.
 
     Net.connect permission { host = "example.com", port = 22 }
         |> Task.andThen (\socket -> Net.write (Bytes.fromString "hello") socket)
@@ -53,7 +52,7 @@ type Permission
 
 
 {-| The `Permission`. Only the application may call this, not a package it
-depends on (D258).
+depends on.
 -}
 @capability
 initialize : Task x Permission
@@ -112,9 +111,8 @@ connect _ target =
 
 
 {-| Connect to a Unix-domain stream socket by its path, as `ssh-agent`'s
-(`SSH_AUTH_SOCK`) is (Dnene42). It is answered at once. A path where no
-socket is fails with `NotFound`, one nothing listens on with
-`ConnectionRefused`.
+(`SSH_AUTH_SOCK`) is. It is answered at once. A path where no socket is fails
+with `NotFound`, one nothing listens on with `ConnectionRefused`.
 
 Only on POSIX: on Windows it fails with `Other`, since an agent or a
 server there listens on a named pipe, which [`Os.File.open`](Os.File#open)
@@ -129,7 +127,7 @@ connectLocal _ path =
 
 {-| The next bytes the other end sent, at most 65,536, waiting until some
 come; none once it has closed its side. A read that loses a race keeps
-what it had taken for the next (D1045), as a pipe's does.
+what it had taken for the next, as a pipe's does.
 -}
 read : Socket -> Task Error Bytes
 read (Socket s) =
@@ -146,7 +144,7 @@ write bytes (Socket s) =
 
 
 {-| Send what the connection takes now, and answer how many bytes that was,
-0 when it takes none (D1049). It never waits: a loop keeps the rest and races
+0 when it takes none. It never waits: a loop keeps the rest and races
 [`writable`](#writable) beside its read.
 -}
 writeSome : Bytes -> Socket -> Task Error Int
@@ -165,12 +163,11 @@ writable (Socket s) =
 
 
 {-| Keep at most about `bytes` written and not yet sent in the system's
-buffer (`m4-puritty.md` §VA68, Dnene62): [`writable`](#writable) waits until
-less than that is left unsent, and so does [`write`](#write) between its
-pieces. A loop that races `writable` to send a large transfer beside
-small, urgent writes, as an ssh session's keys beside a file, keeps the
-urgent ones from waiting behind the whole buffer, which on a busy link is
-tens of milliseconds.
+buffer: [`writable`](#writable) waits until less than that is left unsent, and
+so does [`write`](#write) between its pieces. A loop that races `writable` to
+send a large transfer beside small, urgent writes, as an ssh session's keys
+beside a file, keeps the urgent ones from waiting behind the whole buffer,
+which on a busy link is tens of milliseconds.
 
 On Linux it is `TCP_NOTSENT_LOWAT`. On Windows it does nothing yet: the
 socket's writes wait as before (the register's item).

@@ -9,23 +9,22 @@ module Beam exposing
     )
 
 {-| What a program running on the BEAM can learn about how it was started, and
-how it ends (geng-lang `m2-interop.md` D406, §EI15).
+how it ends.
 
 This is the `beam` runtime's answer to `Node`, and its first part: the
 arguments, the environment and the exit status, the smallest platform a
 program needs. A program is a `main : Task Never {}`, built with `geng make`
-into an escript and a directory of modules (D384). It ends when that task
+into an escript and a directory of modules. It ends when that task
 completes, with the status set by [`setExitCode`](#setExitCode), or sooner
 with [`exit`](#exit) or [`exitWithCode`](#exitWithCode).
 
-**In an OTP release a program is an application** (geng-lang `m2-otp-app.md`
-D434): its `main` runs under the application's supervisor, and when it ends
-the node stops with `init:stop` and the status, which stops every application
-of the release in order first. The escript's node is the program's, and it
-halts.
+**In an OTP release a program is an application**: its `main` runs under the
+application's supervisor, and when it ends the node stops with `init:stop` and
+the status, which stops every application of the release in order first. The
+escript's node is the program's, and it halts.
 
 `Beam.Server` and `Beam.Worker` are the other side: Geng code that an Erlang
-program starts, as a `gen_server` or as a child of a supervisor (§EI16).
+program starts, as a `gen_server` or as a child of a supervisor.
 
 ## Environment
 
@@ -51,8 +50,7 @@ An argument that is not UTF-8 is repaired to text by `Bytes.toStringLossy`,
 because a `String` is UTF-8 and the operating system does not promise it.
 
 `argsAsBytes` are the same arguments as the bytes they were, for a program
-that reads them in another encoding, such as EUC-KR (geng-lang `m3-os.md`
-D546), as `Os.Env`'s are.
+that reads them in another encoding, such as EUC-KR, as `Os.Env`'s are.
 -}
 type alias Environment =
     { args : Array String
@@ -62,7 +60,7 @@ type alias Environment =
 
 {-| The `Environment` a `main : Task Never {}` runs in.
 
-Only the application may call this, not a package it depends on (D258), as
+Only the application may call this, not a package it depends on, as
 `Node.getEnvironment`.
 -}
 @capability
@@ -91,7 +89,7 @@ getEnvironmentVariables =
 Under a UTF-8 locale, or `+fnu`, the emulator hands over a value that is not
 UTF-8 so that it cannot be told from one that is, and it is read as one that is:
 `B0 A1` arrives as `C2 B0 C2 A1`. Under any other locale, an EUC-KR one among
-them, every value arrives as its bytes (geng-lang `m2-interop.md` §EI15.3).
+them, every value arrives as its bytes.
 -}
 getEnvironmentVariablesAsBytes : Task x (Array { name : Bytes, value : Bytes })
 getEnvironmentVariablesAsBytes =
@@ -122,9 +120,8 @@ nothing else still running is waited for.
 
 **This ends the Erlang node**, which for an escript is the program. In an OTP
 release it is the release's, and the node stops in order instead: every
-application's supervisors shut down, and then it exits with the status
-(geng-lang `m2-otp-app.md` D434). A library that an Erlang program loads should
-not call it: the node is the host's.
+application's supervisors shut down, and then it exits with the status. A
+library that an Erlang program loads should not call it: the node is the host's.
 -}
 exitWithCode : Int -> Task x a
 exitWithCode code =

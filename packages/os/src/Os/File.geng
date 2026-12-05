@@ -36,17 +36,16 @@ module Os.File exposing
     , writeSome
     )
 
-{-| Files, by their path and through a handle (geng-lang `portable-core.md`
-P5, `m3-os.md` §OS19).
+{-| Files, by their path and through a handle.
 
 Each call on a file is made in place: while the platform reads a regular file,
-nothing else in the program runs (D527). For a file on a local disk that is
-well under a millisecond; a whole file of a hundred megabytes not yet in memory
-takes tens of them. A read or a write on a pipe to a child waits instead, and
-the rest of the program runs meanwhile.
+nothing else in the program runs. For a file on a local disk that is well under
+a millisecond; a whole file of a hundred megabytes not yet in memory takes tens
+of them. A read or a write on a pipe to a child waits instead, and the rest of
+the program runs meanwhile.
 
 Every call that touches the file system takes a [`Permission`](#Permission),
-which only the application can get (D258). The same one serves
+which only the application can get. The same one serves
 [`Os.Directory`](Os.Directory).
 
 @docs Permission, initialize
@@ -70,9 +69,9 @@ handle [`open`](#open) gave is the program's to [`close`](#close).
 ## Standard input, output and error
 
 The program's own, as handles, so that what it reads and writes there is bytes,
-whatever their encoding (`m3-os.md` D546). `Console` writes text to the same
-two outputs, and since neither buffers, what the two write comes out in the
-order it was written.
+whatever their encoding. `Console` writes text to the same two outputs, and
+since neither buffers, what the two write comes out in the order it was
+written.
 
 @docs standardInput, standardOutput, standardError
 
@@ -96,7 +95,7 @@ type Permission
 
 
 {-| The `Permission`. Only the application may call this, not a package it
-depends on (D258), as `FileSystem.initialize` on `node`.
+depends on, as `FileSystem.initialize` on `node`.
 -}
 @capability
 initialize : Task x Permission
@@ -112,7 +111,7 @@ initialize =
 A path that is not a file on a disk, a FIFO, a device or a socket, is read
 through a handle, as [`read`](#read) reads one, so that waiting for it does
 not hold the rest of the program; and it fails past 2^31 - 1 bytes, as a
-file that large does before it is read (geng-lang `m3-os.md` §OS44).
+file that large does before it is read.
 -}
 readFile : Permission -> Path -> Task Error Bytes
 readFile permission path =
@@ -321,9 +320,8 @@ linkMetadata _ path =
 
 
 {-| Set when a file was last changed and last read, to the millisecond,
-following links (geng-lang `m3-os.md` §OS39). A time given as `Nothing` is
-left as it is, so a file can keep the time it was changed elsewhere and still
-show when it was read here:
+following links. A time given as `Nothing` is left as it is, so a file can keep
+the time it was changed elsewhere and still show when it was read here:
 
     File.setTimes fs { modified = Just m.modified, accessed = Nothing } path
 
@@ -455,8 +453,8 @@ open _ access path =
 
 
 {-| Open a file, use the handle, and close it, whether the use succeeded or
-failed (D57): a program that fails in the middle of a file does not leave it
-open. A failure to close it is not reported.
+failed: a program that fails in the middle of a file does not leave it open. A
+failure to close it is not reported.
 -}
 withHandle : Permission -> Access -> Path -> (Handle -> Task Error a) -> Task Error a
 withHandle permission access path use =
@@ -473,10 +471,10 @@ On a pipe, the next piece is what the child has written since, waiting until it
 writes something or closes its end, which is the end. The rest of the program
 runs meanwhile.
 
-A read that loses a [`Task.race`](Task#race) loses nothing (D1045): if it had
-already taken a piece when the race was decided, the handle keeps the piece,
-and the next read answers it. So racing a read against a timer, or against
-another read of the same handle, gives every byte once and in order.
+A read that loses a [`Task.race`](Task#race) loses nothing: if it had already
+taken a piece when the race was decided, the handle keeps the piece, and the
+next read answers it. So racing a read against a timer, or against another read
+of the same handle, gives every byte once and in order.
 -}
 read : Handle -> Task Error Bytes
 read (Internal.Handle h) =
@@ -497,7 +495,7 @@ write bytes (Internal.Handle h) =
 
 {-| Write what the handle takes now, at where the handle is, and answer how
 many bytes that was: all of them on a regular file, and on a pipe or a
-terminal as many as fit, 0 when it is full (D1049).
+terminal as many as fit, 0 when it is full.
 
 It never waits, so it is not one to race. A loop that must keep reading
 while a pipe is full keeps what is left, writes it again each turn, and races
@@ -511,9 +509,9 @@ writeSome bytes (Internal.Handle h) =
 
 
 {-| Wait until the handle takes bytes again, and answer at once if it does
-now (D1049). It takes nothing, so a race may cancel it and lose nothing: it
-is the branch a loop races while [`writeSome`](#writeSome) has bytes left.
-It answers too when the pipe has failed, which the next write says.
+now. It takes nothing, so a race may cancel it and lose nothing: it is the
+branch a loop races while [`writeSome`](#writeSome) has bytes left. It answers
+too when the pipe has failed, which the next write says.
 -}
 writable : Handle -> Task Error {}
 writable (Internal.Handle h) =
@@ -562,10 +560,10 @@ setLength length (Internal.Handle h) =
 
 {-| Take an exclusive lock on the file a handle has open, without waiting:
 `True` when it is taken, `False` when another handle, in this program or
-another, holds one (geng-lang `m3-os.md` §OS35). The lock lasts until the
-handle is closed or the program ends, however it ends, so a lock that can
-be taken says that whoever held it is gone: a program can tell its own
-earlier runs that crashed from ones still running.
+another, holds one. The lock lasts until the handle is closed or the program
+ends, however it ends, so a lock that can be taken says that whoever held it is
+gone: a program can tell its own earlier runs that crashed from ones still
+running.
 
 On Linux it is `flock`'s, which only other locks heed. On Windows it is
 `LockFileEx`'s, which also keeps other handles from reading or writing the
@@ -587,12 +585,11 @@ handleMetadata (Internal.Handle h) =
         |> Row.attempt "handleMetadata" h.path
 
 
-{-| Who owns the file or pipe a handle has open (geng-lang `m3-os.md` §OS40,
-Dnene75). A pipe or a socket file anyone can name is only as trustworthy as
-whoever made it: an agent's pipe that this user did not make, or the
-system for a service, may be another account's, waiting for a client to
-come to it. Asked of the open handle, so that what is checked is what is
-read and written.
+{-| Who owns the file or pipe a handle has open. A pipe or a socket file anyone
+can name is only as trustworthy as whoever made it: an agent's pipe that this
+user did not make, or the system for a service, may be another account's,
+waiting for a client to come to it. Asked of the open handle, so that what is
+checked is what is read and written.
 
   - `ThisUser`: the program's user (on Linux its effective user).
   - `TheSystem`: Windows' LocalSystem, or root on Linux.
@@ -647,8 +644,8 @@ answers no bytes.
 On Windows, when standard input is a console, what is typed is read as
 UTF-8 whatever the console's code page, a read answering a line as Windows'
 console gives it, ending in `\r\n`, and a line that starts with Ctrl-Z
-answering the end (geng-lang `m4-windows.md` Dnene2). A pipe or a file gives
-the bytes as they are, on every platform.
+answering the end. A pipe or a file gives the bytes as they are, on every
+platform.
 
 [`close`](#close) gives up the handle and leaves the program's standard input
 as it is, and so for the two below: a later call answers a new handle, and
@@ -666,8 +663,8 @@ standardInput _ =
 
 On Windows, when standard output or error is a console, what is written to it
 is read as UTF-8 and shown as written whatever the console's code page, a
-byte that is not UTF-8 as `�` (geng-lang `m4-windows.md` D1090). A pipe or a
-file gets the bytes as they are, on every platform.
+byte that is not UTF-8 as `�`. A pipe or a file gets the bytes as they are, on
+every platform.
 -}
 standardOutput : Permission -> Task x Handle
 standardOutput _ =

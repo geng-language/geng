@@ -2,12 +2,11 @@ module Protobuf.Unknown exposing (Field(..), Value(..))
 
 {-| The fields a message holds that its schema does not name.
 
-proto3 keeps them (D177): a program that reads a message written against a
+proto3 keeps them: a program that reads a message written against a
 newer schema, changes one field and writes it back must not drop the fields it
 did not know about. Every message `geng protobuf` generates has one more record
 field, `unknown_fields : Array Protobuf.Unknown.Field`, and a name with an
-underscore in the middle is one that no proto field name mangles to
-(`packaging.md` K5).
+underscore in the middle is one that no proto field name mangles to.
 
 A field is kept as the wire gave it, decoded only as far as its wire type says:
 a varint is a number, a length-delimited payload is bytes. That is what C++'s
@@ -25,9 +24,8 @@ import Bytes exposing (Bytes)
 {-| One field: its number, and its value.
 
 A custom type rather than an alias of the record, because a record that is the
-argument of a type constructor has no `Eq`, `Ord` or `Inspect`
-(`m1b-classes.md` §G37.4). `Array` of this record would make every message
-holding one lose all three.
+argument of a type constructor has no `Eq`, `Ord` or `Inspect`. `Array` of
+this record would make every message holding one lose all three.
 
 -}
 type Field

@@ -20,8 +20,7 @@ module Beam.Supervisor exposing
     , worker
     )
 
-{-| An OTP supervision tree, declared in Geng (geng-lang `m2-otp-app.md`
-D436, §OA10).
+{-| An OTP supervision tree, declared in Geng.
 
 A supervisor starts its children in order, restarts one that ends as its
 [`Restart`](#Restart) says, and stops them in the reverse order when it stops.
@@ -39,7 +38,7 @@ dynamic supervisor Geng code adds children to later:
 **An application's tree** is the `supervisor` value of the module its
 `geng.toml` names, `[application] supervisor = "Grid.Tree"`: the application
 starts it, and stopping the application stops everything in it, which is what
-lets an upgrade replace the whole build (D434, D438).
+lets an upgrade replace the whole build.
 
 **A server is named by its callbacks**, a [`Server.Spec`](Beam-Server#Spec),
 not by its module, so the compiler checks its argument, its requests and its
@@ -50,8 +49,7 @@ never freed, so ids are fixed names, not ones a program makes up as it goes.
 **A child made up as the program goes**, a process per user, per board or per
 document, is named in a [`registry`](#registry) instead, by its id as a
 string, with [`withRegistry`](#withRegistry), and found with
-[`Beam.Registry.whereis`](Beam-Registry#whereis) (geng-lang
-`m2-beam-toptier.md` Dgmk2, §TT49):
+[`Beam.Registry.whereis`](Beam-Registry#whereis):
 
     supervisor : Supervisor
     supervisor =
@@ -68,7 +66,7 @@ string, with [`withRegistry`](#withRegistry), and found with
             |> Supervisor.startChild "boards"
 
 A task started this way is an OTP child, which is the one way a Geng task is
-given a life of its own (D368): its supervisor is its parent, its errors are
+given a life of its own: its supervisor is its parent, its errors are
 handled before it starts (`Task Never`), and a shutdown cancels it with its
 release handlers run.
 
@@ -184,7 +182,7 @@ server id spec =
 
 
 {-| A state machine, a `gen_statem`, registered locally under its id as a
-server is (geng-lang `m2-beam-toptier.md` D450).
+server is.
 -}
 stateMachine : String -> StateMachine.Spec state data -> Child
 stateMachine id spec =

@@ -14,24 +14,22 @@ class Integral a where
 The types you can divide with `//`, take a remainder of, and ask for a
 floor.
 
-`Integral` is `Int` and D2's other three integer types; `Fractional` is `Float`
-and `Float32`. Nothing is in both, which is what `classes.md` §0's defaulting
-rule leans on: `7 // 2` is an `Int` and `1 / 2` is a `Float` with neither
-written down.
+`Integral` is `Int` and the other integer types; `Fractional` is `Float` and
+`Float32`. Nothing is in both, which is what the defaulting rule leans on:
+`7 // 2` is an `Int` and `1 / 2` is a `Float` with neither written down.
 
 `//` truncates toward zero, so `10 // 4` is `2` and `-5 // 4` is `0 - 1`, and
 the remainder is discarded -- `3 // 4` gives what `truncate (3 / 4)` gives.
 
-**Every member is total.** `docs/arithmetic.md` A3 gives a zero divisor an
-answer rather than a crash, and the answer is picked so the division identity
-survives it: `n // 0` is `0` and `remainderBy 0 n` is `n`, because
-`n == (n // d) * d + remainderBy d n` at `d == 0` reads `n == 0 + n`. With `0`
-as the remainder it would read `n == 0`.
+**Every member is total.** A zero divisor gets an answer rather than a crash,
+and the answer is picked so the division identity survives it: `n // 0` is `0`
+and `remainderBy 0 n` is `n`, because `n == (n // d) * d + remainderBy d n` at
+`d == 0` reads `n == 0 + n`. With `0` as the remainder it would read `n == 0`.
 
 `minInt // -1` wraps back to `minInt` the way every other integer operation
-wraps (A6): the true quotient `2147483648` has no 32-bit representation.
+wraps: the true quotient `2147483648` has no 32-bit representation.
 
-A11 pairs each remainder with the division it is the remainder of:
+Each remainder is paired with the division it is the remainder of:
 
 | pairing | division | remainder | identity |
 |---|---|---|---|
@@ -51,7 +49,7 @@ dividend, and a common trick is `modBy 2` to tell even from odd:
         --                    == [ -1,  0, -3, -2, -1, 0, 1, 2, 3, 0, 1 ]
 
 Daan Leijen's [Division and Modulus for Computer Scientists][dm] is the paper
-behind both, and A11's table is its two rows.
+behind both, and the table above is its two rows.
 
 [dm]: https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/divmodnote-letter.pdf
 

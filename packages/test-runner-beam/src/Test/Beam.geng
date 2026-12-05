@@ -8,9 +8,8 @@ module Test.Beam exposing
     , start
     )
 
-{-| What a [`Test.Task`](Test-Task) test on the BEAM does with processes
-(geng-lang `m2-beam-toptier.md` D462, §TT35.2): start one that is stopped when
-its test ends, and receive what one sends.
+{-| What a [`Test.Task`](Test-Task) test on the BEAM does with processes: start
+one that is stopped when its test ends, and receive what one sends.
 
 Each `await` of a run by [`Test.Runner.Beam.runTasks`](Test-Runner-Beam#runTasks)
 and the tests under it are a scope with a supervisor of its own. What
@@ -21,7 +20,7 @@ ExUnit's `start_supervised` is:
         await "incremented" (Client.call counter Counter.Incr) <| \n ->
             test "is one" <| \_ -> Expect.equal 1 n
 
-A test's own process drops what it is sent, as `main`'s does (D409), so a
+A test's own process drops what it is sent, as `main`'s does, so a
 test that expects a message makes a [`Mailbox`](#Mailbox), hands its
 [`pid`](#pid) to what it tests, and [`receive`](#receive)s from it, as ExUnit's
 `assert_receive` does, with a deadline.

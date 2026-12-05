@@ -6,7 +6,8 @@ the same day (Dgmk43–Dgmk45), and Dgmk46 after. §DC9's piece 1 is built
 (§DC13), decided (Dgmk47–Dgmk49) and built (§DC14). Piece 3, the reader,
 is surveyed (§DC15), decided (Dgmk50–Dgmk52) and built (§DC16). Piece 4,
 `geng help`, is surveyed, decided (§DC17, Dgmk53–Dgmk56) and built (§DC18);
-its pages are read from disk (§DC19, Dgmk57).**
+its pages are read from disk (§DC19, Dgmk57), and the standard library's
+docs cite no design (§DC20, Dgmk58).**
 Gilbert asked for a help and documentation system that serves people and LLMs
 alike. An LLM writing Geng needs three things it cannot get today: the syntax,
 the list of standard packages and their modules, and a package's documentation
@@ -1295,4 +1296,115 @@ effect with no rebuild, which is the point of Dgmk57.
 
 **Next number.** The standard library's doc-comment question in §DC18 takes
 Dgmk58 when it is decided; the email of §DC18 had called it Dgmk57.
+
+## DC20 · Dgmk58 · The standard library's docs cite no design
+
+**Dgmk58** (Gilbert, 2026-12-04, answering §DC18's question whether the
+standard library's doc comments should be rewritten the way `docs/user/` was):
+"Yes the stdlib docs should not mention decision numbers."
+
+The answer was "yes" to the question as asked, so the rewrite takes out what
+Dgmk53 took out of `docs/user/`:
+
+- decision numbers;
+- design-document names and "geng-lang";
+- section marks and per-document labels (`S8`, `R5`, `A12`, `M1`);
+- "Gren" where the text meant this language.
+
+Taking the decision numbers alone would have left "(geng-lang
+`m2-interop.md`)" behind them.
+
+**Measured before.** The doc comments (`{-| -}`) of the 16 standard packages
+cited the design on 572 lines in 108 files:
+
+- 370 decision numbers;
+- 290 document names;
+- 162 section marks;
+- 132 labels.
+
+474 of those lines are in the 87 modules `geng doc` shows, which are the
+ones in each manifest's `[modules.exposed]`. The other 98 are in internal
+modules, which no user reads; they and the `--` comments keep their pointers
+for the people working on the library.
+
+**How.** The 87 files were split among six agents by package, under one
+brief:
+
+- edit only inside `{-| -}`;
+- drop a parenthetical pointer and mend the sentence;
+- where a sentence existed only to point, say what a user needs or drop it;
+- never invent a fact;
+- keep "Gren" where it means the other language;
+- turn a link to Elm's hint pages into `geng help hint NAME`.
+
+Two checks hold the result:
+
+- A scanner of the doc comments (decision numbers, `.md` names, `§` marks,
+  labels, "geng-lang", "Gren") now prints 39 lines, each kept on purpose:
+  - real Gren history ("the `<function>` stock Gren prints", the upstream
+    concurrency note in `Process`);
+  - RFC and Unicode sections (`RFC 8536 §3.3.1`, `§3.9`);
+  - hex bytes and TZ rules (`C2 B0`, `M3.2.0`);
+  - example data (`"R2-D2"`, `"file.md"`).
+- Every changed file is the same as before once its doc comments are taken
+  out, with the same comments in the same places and the same `@docs`
+  lines. That check caught two blank lines an agent had put between a doc
+  comment and its `@prim`; they were removed.
+
+**What changed with the pointers.**
+
+- A label that stood for a rule now states the rule:
+  - "the size, offset or position of something outside the process is an
+    `Int64`";
+  - "arithmetic wraps and conversions saturate";
+  - "a new Unicode version comes only with a minor version".
+- History that only explained how a thing came to be was cut: how
+  `UInt64.maxValue` was once spelled, `Time`'s duration change as a
+  "flag day".
+- `docs/user/memory.md` became `geng help memory`.
+- `Json.Decode`'s link to Elm's `recursive-alias` hint became
+  `geng help hint recursive-alias`.
+- `Debug`'s notes said `gren make --optimize`; they say `geng make`.
+- `Unicode.geng` is generated. `scripts/unicode-tables.py`'s template got the
+  same edit, so `--check` passes and a regeneration keeps it. The script's
+  other five modules are internal and unchanged.
+
+**Wrong before, corrected.** The agents reported these as wrong. Each was
+checked against the instances in `core` and corrected:
+
+- `Basics`' "The sized numeric types" said "four more numeric types" and
+  listed five. It now says five, and that the four narrow integers are
+  members too.
+- `Num`'s summary said arithmetic works on `Int` and `Float`; the sized
+  types are members too.
+- `Bitwise` now says eight *fixed-width* integer types, since `BigInt` is an
+  integer type and not a `Bits` member.
+- `Os.Path.windows` said "A `c` row of each platform's says". It now says
+  the C runtime built for the platform answers.
+- `Integral`'s list of members, "`Int` and D2's other three integer types",
+  missed five; it now says "the other integer types".
+
+**What moved in the gates.** Shorter comments moved core's lines. Three
+things record those lines:
+
+- `refine`'s `core` case lists core's 564 goals by line. With the positions
+  taken out, before and after are the same 564 goals with the same outcomes.
+- The fork's `core-proved` names core's fingerprint, so a build whose core
+  is not it checks core's goals itself; until it was re-recorded, every
+  `refine` case reported core's goals too. It now names `a4e2722036f04a70`.
+- `core-golden`'s three `deps.sha256` digest dependency modules' Core, which
+  carries source positions (`signature first at 986:1`, "TODO in module
+  `Debug` on line 95"). Nine of `bytes-decode-fail`'s dependency modules
+  differed, before and after. With positions taken out, none did.
+
+`corpus/doc/cases/method` shows `Basics.Integral`'s text, and was
+re-recorded. After these: `refine` 126/126, `core-golden` 254/254, `docs`
+48/48, `suites` 51/51, `own` 35/35.
+
+**Not done.**
+
+- Some edited paragraphs keep a short line where a pointer used to end one.
+- `Process`'s module comment keeps upstream Gren's first-person note on
+  "the long-term vision for concurrency in Gren". It has no reference in it,
+  but it speaks of Gren's plans, not Geng's.
 

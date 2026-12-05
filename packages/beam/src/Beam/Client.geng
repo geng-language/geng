@@ -5,31 +5,31 @@ module Beam.Client exposing
     , cast
     )
 
-{-| Calling a `gen_server` from Geng (geng-lang `m2-interop.md` D416, §EI23.6).
+{-| Calling a `gen_server` from Geng.
 
 `Beam.Server` is the callee's side. This is the caller's, and the server may
 be any `gen_server`: one whose callbacks are Geng, or an Erlang one a library
 brought. A `Pid` is what names it, which `Beam.Process.whereis` answers for a
 registered one.
 
-**The reply is checked at the type the caller asks for** (D419, D422). The
+**The reply is checked at the type the caller asks for**. The
 row underneath answers an `Extern.Handle`, which is never looked inside, and
 the constraint here turns it into the `reply` its caller declared: a term
 that is not one is a boundary crash naming this call, rather than a
 `function_clause` wherever the value is first used.
 
-**The request and the message go out as Erlang's shapes** (D428). The rows
+**The request and the message go out as Erlang's shapes**. The rows
 take a `Handle`, so the type a `Dict` or a `Set` inside them would be
 converted from is the `Outbound` constraint's to supply, as the reply's is
 `Inbound`'s. A `Source` in one is kept open as a message's is
-(`Beam.Process`, D572).
+(`Beam.Process`).
 
-**The call blocks nothing** (D375, D445). It is sent with
+**The call blocks nothing**. It is sent with
 `gen_server:send_request`, and the scheduler running the task takes the reply
 from its mailbox when it comes, so other tasks run meanwhile, and no process is
 started for the call. Cancelling the task drops the request. A task that is the
 only one its tree runs has nothing to run meanwhile, and waits for the reply
-itself, as `gen_server:call` does (D470), still taking a kill, its parent's
+itself, as `gen_server:call` does, still taking a kill, its parent's
 exit and a `sys` request as the scheduler would.
 
 @docs CallError, call, callWithin, cast
