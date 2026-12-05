@@ -10400,6 +10400,31 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       it more than once"). Both written as loops in the probe; neither
       blocks. Look again when the renderer is built, if they are the shapes
       it keeps writing.
+- [ ] **A string literal's memory is written at start, used or not**
+      (2026-12-05, asked about puritty's translations). The printer emits
+      each literal as `static uint8_t geng_sd_N[]` and a `static
+      geng_bytes geng_sl_N = { length, 0, geng_sd_N, NULL, NULL }`
+      (`packages/c-backend/src/Geng/C/Print.geng`, the "string literals"
+      block), neither `const`, so both land in `.data` side by side, and in
+      a PIE build the header's pointer is an `R_X86_64_RELATIVE` the loader
+      writes at start. Measured on puritty's Linux build (8.4 MB): 4,598
+      headers (147 KB) and 4,765 byte arrays (215 KB); 7,842 relocations
+      in `.data`, on 71 of its 102 pages, so about 284 KB is private and
+      dirty before `main` runs. `Words.geng`'s 519 English and Korean
+      entries (about 27 KB of text a language) sit on 13 of those pages,
+      1,533 relocations. The tables themselves cost no heap until used
+      (`defineCaf`: once, on first use), so a language nobody chose costs
+      only those pages; ten languages would be about 300 KB. A custom ELF
+      or PE section would not help: the cost is the relocation, not the
+      section. Fix, in the order to try: the bytes `const`, into
+      `.rodata` (shared, demand-paged, never written), with the headers
+      grouped apart so only their own pages are dirtied; then a header
+      without an absolute pointer (an offset from a base, or made on first
+      use), if nothing in the runtime writes a literal's header. Not
+      investigated: whether the runtime writes those `0`/`NULL` fields of a
+      static literal, which decides the second step. Check with
+      `readelf -rW` and a count of relocated pages, before and after, and
+      puritty's resident memory at start.
 
 #### Profiling tools (D1001, `m4-profile.md`)
 
