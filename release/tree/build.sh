@@ -80,6 +80,9 @@ install() {
     cp "$C/geng" "$L/bin/geng-backend"
     cp "$C/app" "$L/bin/geng.js"
     cp "$here/VERSION" "$here/SOURCES" "$here/LICENSE" "$L/"
+    # the pages `geng help` reads (geng-lang geng-doc.md §DC19, Dgmk57)
+    rm -rf "$L/help"
+    cp -R "$C/help" "$L/help"
     (cd "$here" && tar -cf - --exclude=.gren --exclude=node_modules packages vendor/gren-lang/core \
         vendor/gren-lang/node vendor/gren-lang/test vendor/gren-lang/test-runner-node \
         vendor/gren-lang/compiler-common vendor/gren-lang/compiler-node vendor/gilramir) |
@@ -94,7 +97,8 @@ install() {
 # Geng $version (lib/geng/SOURCES says what it was built from).
 GENG_BIN=\${GENG_BIN:-$L/bin/geng-backend}
 GENG_CORE=\${GENG_CORE:-$L/vendor/gren-lang/core}
-export GENG_BIN GENG_CORE
+GENG_HELP=\${GENG_HELP:-$L/help}
+export GENG_BIN GENG_CORE GENG_HELP
 exec node "$L/bin/geng.js" "\$@"
 EOF
     chmod +x "$prefix/bin/geng"
@@ -149,6 +153,14 @@ check() {
             failed=1
         fi
     }
+
+    # `geng help` reads its pages from the install, wherever it is run
+    if (cd "$work" && "$geng" help hint imports 2>&1 | head -n 1 | grep -qx "# Imports"); then
+        say "ok    geng help"
+    else
+        say "FAIL  geng help: $(cd "$work" && "$geng" help hint imports 2>&1 | head -n 5)"
+        failed=1
+    fi
 
     dir=$(project node github.com/geng-language/node "$L/vendor/gren-lang/node/geng.toml" "")
     if (cd "$dir" && "$geng" make Main --output=hello >build.log 2>&1); then

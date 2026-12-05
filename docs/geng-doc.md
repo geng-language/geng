@@ -5,7 +5,8 @@ the same day (Dgmk43–Dgmk45), and Dgmk46 after. §DC9's piece 1 is built
 (§DC11), and Dgmk44's rename (§DC12). Piece 2, targets, is surveyed
 (§DC13), decided (Dgmk47–Dgmk49) and built (§DC14). Piece 3, the reader,
 is surveyed (§DC15), decided (Dgmk50–Dgmk52) and built (§DC16). Piece 4,
-`geng help`, is surveyed, decided (§DC17, Dgmk53–Dgmk56) and built (§DC18).**
+`geng help`, is surveyed, decided (§DC17, Dgmk53–Dgmk56) and built (§DC18);
+its pages are read from disk (§DC19, Dgmk57).**
 Gilbert asked for a help and documentation system that serves people and LLMs
 alike. An LLM writing Geng needs three things it cannot get today: the syntax,
 the list of standard packages and their modules, and a package's documentation
@@ -1220,4 +1221,78 @@ passed, and the three failures were these:
   skips the target check (§DC13.4). The real build refuses.
 - **Only the toolchain's packages may declare an instance.** The `docs` hint
   first said otherwise, and a compile corrected it.
+
+## DC19 · Dgmk57 · `geng help` reads its pages from disk
+
+**Dgmk57** (Gilbert, 2026-12-04, after §DC18): "Instead of putting these
+documents in the binary, can we install them on disk and the geng program
+knows where to find them? Fire a dev workspace like ours, obviously it has
+to look in a relative directory." ("Fire" is "for".)
+
+This replaces §DC17.5's choice to build the pages in as string literals,
+which §DC17.4 had measured as cheap. On disk, a page can be read, fixed or
+added without rebuilding the compiler, and the binary carries no copy of
+254 KB of prose.
+
+**Where they are**, in the order the front end looks (`Main.findHelp`):
+
+1. `GENG_HELP`, when it is set.
+2. Otherwise `help/` beside the front end, found from the script's real path,
+   as `findCore` finds `core` (D297). In a checkout that is the fork's
+   `vendor/gren-lang/compiler/help/`, beside its `app`, from any directory and
+   through a link.
+
+An install has the same pages at `PREFIX/lib/geng/help`.
+`release/tree/build.sh install` copies them there, and the `bin/geng` wrapper
+sets `GENG_HELP` to that directory beside `GENG_BIN` and `GENG_CORE`. The
+source tarball already held the fork's tracked files, `help/` among them.
+`./build.sh check PREFIX` now runs `geng help hint imports` from an
+unrelated directory first.
+
+**What changed**:
+
+- `Terminal.Guide.load` reads `help/*.md` (but `llm.md`) as the topics,
+  `help/hint/*.md` as the hints, and `help/llm.md`. It takes each summary
+  from the page, the paragraph after its title. A topic on `Guide`'s
+  `topicOrder` list keeps its place; any other page follows, by name. So a
+  page added on disk is listed without a rebuild.
+- A directory that cannot be read is refused with exit 1. The message names
+  the directory, the error, and `GENG_HELP`.
+- `src/Help/Pages.geng` is gone. The standard packages `--llm` lists
+  beside the index are data from their manifests, not pages, and stay
+  compiled in as `src/Help/Standard.geng`.
+  - `scripts/help-pages.js` writes that module from
+    `scripts/standard-packages.txt`, which was `help/standard.txt`.
+  - It still fails the build when an error message names a hint with no page
+    in `help/hint/` (Dgmk55). Moving `optimize.md` aside made it fail,
+    naming `builder/src/Reporting/Exit.hs:1765`.
+
+**Measured**:
+
+- `geng help --llm` is the same 8,264 characters outside a project, and
+  11,574 in a project of every node package.
+- An install into a scratch prefix, built by `build.sh install` from a tree
+  linking this checkout, answered `geng help` and `geng help hint imports`
+  from `/`.
+
+**Tests**: the `docs` gate's new `help/found` check runs `geng help` in three
+ways:
+
+- through a link to the front end, as an install's `bin/` reaches it;
+- with `GENG_HELP` naming a copy of the pages with one page added, which
+  must be listed;
+- with `GENG_HELP` naming nothing, which must exit 1 and name the directory
+  and the variable.
+
+With the checkout's `help/` moved aside it fails, and the error shows that
+the link resolved to the checkout's `help/`. `help/pages` now checks the
+links and `Help.Standard`. The `docs` gate passes 48 of 48.
+
+**Corrected on the way.** The language guide said its examples are "compiled
+when the compiler is built". The `docs` gate compiles them (`help/examples`),
+not the build, and the page now says "by the compiler's tests". It took
+effect with no rebuild, which is the point of Dgmk57.
+
+**Next number.** The standard library's doc-comment question in §DC18 takes
+Dgmk58 when it is decided; the email of §DC18 had called it Dgmk57.
 

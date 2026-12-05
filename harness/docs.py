@@ -513,9 +513,51 @@ def help_budget(known: dict[str, Path]) -> list[str]:
     return problems
 
 
+def help_found() -> list[str]:
+    """`geng help` finds its pages on disk (geng-doc.md §DC19, Dgmk57): beside
+    the front end through a link to it, as an install's `bin/` reaches it; in
+    the directory `GENG_HELP` names, with a page added there listed; and a
+    `GENG_HELP` that names nothing is refused with exit 1, saying where it
+    looked and what to set."""
+    import tempfile
+
+    problems = []
+    tmp = Path(tempfile.mkdtemp(prefix="geng-help-"))
+    try:
+        link = tmp / "linked-app"
+        link.symlink_to(FORK / "app")
+
+        def run(script: Path, extra: dict[str, str]) -> subprocess.CompletedProcess:
+            e = {**env(), "NO_COLOR": "1", **extra}
+            if "GENG_HELP" not in extra:
+                e.pop("GENG_HELP", None)
+            return subprocess.run(["node", str(script), "help"], cwd=tmp, env=e, capture_output=True, text=True,
+                                  stdin=subprocess.DEVNULL, timeout=300)
+
+        p = run(link, {})
+        if p.returncode != 0 or "`geng help TOPIC`" not in p.stdout:
+            problems.append(f"through a link to the front end: exit {p.returncode}: {(p.stdout + p.stderr)[-400:]}")
+        if not (FORK / "help").is_dir():
+            problems.append(f"{FORK / 'help'} is not there")
+            return problems
+        copy = tmp / "pages"
+        shutil.copytree(FORK / "help", copy)
+        (copy / "added.md").write_text("# Added\n\nA page added to the copy.\n")
+        p = run(FORK / "app", {"GENG_HELP": str(copy)})
+        if p.returncode != 0 or "- `added`: A page added to the copy." not in p.stdout:
+            problems.append(f"GENG_HELP naming a copy with a page added: exit {p.returncode}: {(p.stdout + p.stderr)[-400:]}")
+        missing = tmp / "not-there"
+        p = run(FORK / "app", {"GENG_HELP": str(missing)})
+        if p.returncode != 1 or str(missing) not in p.stderr or "GENG_HELP" not in p.stderr:
+            problems.append(f"GENG_HELP naming nothing: exit {p.returncode}: {(p.stdout + p.stderr)[-400:]}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return problems
+
+
 def help_pages_current() -> list[str]:
-    """The built-in pages are what `help/` makes, and every hint an error
-    message names has its page."""
+    """Every hint an error message names has its page in `help/hint/`, and
+    `src/Help/Standard.geng` is what the standard packages' manifests make."""
     p = subprocess.run(["node", "scripts/help-pages.js", "--check"], cwd=FORK, capture_output=True, text=True)
     return [] if p.returncode == 0 else [p.stderr.strip()]
 
@@ -603,7 +645,7 @@ def main() -> None:
 
     if not a.filter or "help" in a.filter:
         known = packages_by_name()
-        for name, check in (("help/pages", help_pages_current), ("help/examples", help_examples), ("help/llm", lambda: help_budget(known))):
+        for name, check in (("help/pages", help_pages_current), ("help/found", help_found), ("help/examples", help_examples), ("help/llm", lambda: help_budget(known))):
             problems = check()
             if problems:
                 failed += 1

@@ -372,7 +372,10 @@ backend and then the front end. `./build.sh install PREFIX` copies:
 - the library packages beside them, in the same layout;
 - a `sources.toml` with one `[sources]` line per library package (`core`
   excepted, since a manifest may not name it);
-- `PREFIX/bin/geng`, a shell script setting `GENG_BIN` and `GENG_CORE`.
+- the pages `geng help` reads, from the fork's `help/`, to `PREFIX/lib/geng/help`
+  (`geng-doc.md` §DC19, Dgmk57);
+- `PREFIX/bin/geng`, a shell script setting `GENG_BIN`, `GENG_CORE` and
+  `GENG_HELP`.
 
 `./build.sh check PREFIX` builds `examples/hello` for Node and natively, with
 clang and with gcc, and runs each.
