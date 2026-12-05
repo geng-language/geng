@@ -5,7 +5,7 @@ the same day (Dgmk43–Dgmk45), and Dgmk46 after. §DC9's piece 1 is built
 (§DC11), and Dgmk44's rename (§DC12). Piece 2, targets, is surveyed
 (§DC13), decided (Dgmk47–Dgmk49) and built (§DC14). Piece 3, the reader,
 is surveyed (§DC15), decided (Dgmk50–Dgmk52) and built (§DC16). Piece 4,
-`geng help`, is surveyed (§DC17).**
+`geng help`, is surveyed and decided (§DC17, Dgmk53–Dgmk56).**
 Gilbert asked for a help and documentation system that serves people and LLMs
 alike. An LLM writing Geng needs three things it cannot get today: the syntax,
 the list of standard packages and their modules, and a package's documentation
@@ -1028,4 +1028,36 @@ from Elm and Gren. It takes in `docs/user/` and the hint pages (§DC7), and
    only to pages written for Geng as they come.
 4. **Where `geng --help` sends a person for help.** No Geng site or forum
    exists. The proposal is `geng help` and the repository's issues.
+
+### DC17.7 · Gilbert's answers, 2026-12-04
+
+Gilbert took all four proposals. He asked for the list of topics first, and it
+was given as follows:
+
+| `geng help …` | from |
+|---|---|
+| *(nothing)* | new: the topics, one line each, and how to use `geng doc` |
+| `language` | new: Geng for Elm and Gren programmers |
+| `refinements` | `docs/user/refinements.md` |
+| `ownership` | `docs/user/affine.md`, named for what the checker and `geng doc` call it |
+| `memory`, `native`, `performance`, `quadratic`, `checks`, `profile` | `docs/user/` |
+| `hint <name>` | the fork's `hints/`, rewritten |
+| `--llm` | generated: the syntax summary, the index, how to use `geng doc` |
+
+- **Dgmk53 · `docs/user/` moves into the binary, rewritten for users.** The
+  eight pages move to the fork's `help/` as the topics above. They cite no
+  design document and no decision number, and keep what a user does and sees;
+  the design history stays in the design documents. `docs/user/` keeps a
+  pointer.
+- **Dgmk54 · `geng help language`, "Geng for Elm and Gren programmers", is
+  drafted for Gilbert's review, and a gate compiles its examples from the
+  start.**
+- **Dgmk55 · The hints are Geng's.** The 13 pages still true of the language
+  are rewritten for Geng, and `custom-types` and `docs` are written. `repl`,
+  `port-modules` and the two `comparing-*` pages go. A report's link prints
+  `geng help hint <name>`, and a check made when the fork builds holds every
+  linked name to a page.
+- **Dgmk56 · `geng --help` and the six messages that sent a user to
+  gren-lang.org point at `geng help` and the issues of
+  `github.com/geng-language/geng`.**
 
