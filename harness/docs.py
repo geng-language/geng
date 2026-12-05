@@ -558,7 +558,7 @@ def help_found() -> list[str]:
 def help_pages_current() -> list[str]:
     """Every hint an error message names has its page in `help/hint/`, and
     `src/Help/Standard.geng` is what the standard packages' manifests make."""
-    p = subprocess.run(["node", "scripts/help-pages.js", "--check"], cwd=FORK, capture_output=True, text=True)
+    p = subprocess.run(["node", "scripts/help-pages.js", "--check"], cwd=FORK, env=env(), capture_output=True, text=True)
     return [] if p.returncode == 0 else [p.stderr.strip()]
 
 

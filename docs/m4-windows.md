@@ -1812,3 +1812,31 @@ only the harness's prefix.
 recorded ones), 51 skip, each time, and no Wine process left after. The
 first of the two began with the 21 servers in place, which `prepare`
 ended. `os-write-some-windows` then passed five runs of five.
+
+## WN29 · Wine loses a stalled main's exit status, rarely (2026-12-05)
+
+**What happened.** In the full gate run after the merge of the other
+host's `geng help` and `geng docs` work, `run` failed one case on
+`geng-c-windows`: `accept/c-post-stall` printed D263's stall line, as it
+should, but exited 0 where the case says 1. Run alone, the case passed 3
+times of 3. The gate had been sharing the machine with puritty's unit
+gate and its build.
+
+**Measured.** The same `app.exe` under the gate's Wine prefix:
+- 40 runs, 10 at a time: 40 exited 1;
+- 100 runs, 20 at a time, beside 40 busy loops: 99 exited 1 and 1 exited 0.
+
+On beelink1, real Windows: 200 runs, 20 at a time, beside 8 busy jobs:
+200 exited 1.
+
+**The likely cause.** The program's C thread (`post_thread.c`'s
+`forget_work`) lets go of its post and returns 0 as `main` returns 1 and
+the process ends. Windows gives a process its last thread's exit code.
+Under Wine, the thread's 0 can win that race against the process's own
+exit, rarely. Real Windows never let it win in the 200 runs. Wine's code
+was not read to confirm this.
+
+**Decided.** Nothing is changed in the runtime or the case: Windows
+itself keeps the status. A `run` failure of this case on
+`geng-c-windows`, exited 0 with the stall line printed, is this. Rerun
+it before looking further.
