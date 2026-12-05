@@ -23,7 +23,8 @@ What it holds, under `harness/core-golden/`:
     link/<case>.txt               what linking that case's program reaches, and
                                   what it refers to that Core cannot supply yet,
                                   twice: before the passes and as emitted (D380)
-    deps.sha256                   a digest per dependency module's Core
+    deps.sha256                   a digest per dependency module's Core, over
+                                  every module any case's build includes
     passed/<case>/<Module>.core   an accept case's own modules after Core.Pass
     passed/deps.sha256            the dependency modules after Core.Pass, per case
     mono/<case>/<Module>.core     the same after native's passes, monomorphization
@@ -713,7 +714,7 @@ def main() -> int:
             slots.put(w)
 
     deps_seen: dict[str, bytes] = {}
-    deps_owner = ""
+    deps_owner: dict[str, str] = {}
     passed_seen: dict[str, dict[str, str]] = {}
     mono_seen: dict[str, dict[str, str]] = {}
     failures: list[str] = []
@@ -730,7 +731,7 @@ def main() -> int:
 
         # The compiles are independent and run on every worker at once. What
         # depends on order -- the dependency Core compared against the first
-        # item's, the goldens, the output -- happens below, in item order, as
+        # item that had each module, the goldens, the output -- happens below, in item order, as
         # each result is taken in turn.
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
             for item, done in zip(items, ex.map(compile_one, enumerate(items))):
@@ -740,18 +741,23 @@ def main() -> int:
                     continue
                 own, deps, link = done.own, done.deps, done.link
 
-                if not deps_seen:
-                    deps_seen, deps_owner = deps, item.id
-                elif deps != deps_seen:
-                    changed = sorted(
-                        k for k in set(deps) | set(deps_seen) if deps.get(k) != deps_seen.get(k)
-                    )
+                # A build includes the standard packages its modules import
+                # and no others (releasing.md §RL15, Dnene106), so cases have
+                # different dependency modules. What holds is that a module's
+                # Core is the same in every case that has it, and
+                # `deps.sha256` is every module any case has.
+                changed = sorted(k for k in deps if k in deps_seen and deps[k] != deps_seen[k])
+                if changed:
                     failures.append(item.id)
                     print(
                         f"[ FAIL ] {item.id}  (dependency Core differs from "
-                        f"{deps_owner}: {', '.join(changed[:5])})"
+                        f"{deps_owner[changed[0]]}: {', '.join(changed[:5])})"
                     )
                     continue
+                for k, v in deps.items():
+                    if k not in deps_seen:
+                        deps_seen[k] = v
+                        deps_owner[k] = item.id
 
                 bad: list[str] = []
                 if link is not None:

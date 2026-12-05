@@ -66,6 +66,7 @@ def env() -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
     e["GENG_BIN"] = str(FORK / "geng")
+    e["GENG_STD"] = str(REPO / "std")
     return e
 
 

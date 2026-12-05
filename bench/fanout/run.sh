@@ -12,7 +12,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../.."
 export PATH="$root/.devbox/nix/profile/default/bin:$PATH"
 cd "$here"
-(cd geng && GENG_BIN="$root/vendor/gren-lang/compiler/geng" GENG_CORE="$root/vendor/gren-lang/core" \
+(cd geng && GENG_BIN="$root/vendor/gren-lang/compiler/geng" GENG_STD="$root/std" \
   node "$root/vendor/gren-lang/compiler/app" make Fanout --output=lib >/dev/null)
 mkdir -p ebin
 erlc -o ebin erlang/fanout_erl.erl fanout_driver.erl

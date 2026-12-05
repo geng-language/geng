@@ -14,7 +14,7 @@ P=$HOME/prj/puritty/probes/geng/core; IN=$R/.harness-work/compare/inputs/puritty
 for i in vte-scrolling gitlog ls cup editing vte-unicode; do cp $IN/$i.txt $W/; done
 make_() { # SRC OUT
   (cd $1 && PATH=$R/.devbox/nix/profile/default/bin:$PATH GENG_BIN=$C/geng \
-    GENG_CORE=$R/vendor/gren-lang/core GENG_CC=$R/.devbox/nix/profile/default/bin/clang \
+    GENG_STD=$R/std GENG_CC=$R/.devbox/nix/profile/default/bin/clang \
     NIX_HARDENING_ENABLE= \
     GENG_CORE_PASSES=specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace \
     systemd-run --user --scope -q -p MemoryMax=12G -- \

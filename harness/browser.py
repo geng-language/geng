@@ -37,6 +37,7 @@ REPO = HERE.parent
 CORPUS = REPO / "corpus" / "browser"
 FORK = REPO / "vendor" / "gren-lang" / "compiler"
 FORK_CORE = REPO / "vendor" / "gren-lang" / "core"
+FORK_STD = REPO / "std"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 RUNNER = HERE / "browser-runner"
 WORK = REPO / ".harness-work" / "browser"
@@ -50,10 +51,6 @@ runtime = "browser"
 source-directories = ["src"]
 
 [dependencies]
-"github.com/geng-language/browser" = "0.1.0 <= v < 0.2.0"
-
-[sources]
-"github.com/geng-language/browser" = {{ path = "{BROWSER}" }}
 """
 
 SCRIPT_PAGE = """<!DOCTYPE html>
@@ -70,7 +67,7 @@ def env() -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
     e["GENG_BIN"] = str(FORK / "geng")
-    e["GENG_CORE"] = str(FORK_CORE)
+    e["GENG_STD"] = str(FORK_STD)
     e["GENG_HOME"] = str(WORK / "home")
     e["GENG_DEP_ERRORS"] = "1"
     e["NO_COLOR"] = "1"

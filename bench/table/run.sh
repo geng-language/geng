@@ -7,7 +7,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 export PATH="$repo/.devbox/nix/profile/default/bin:$PATH"
 export GENG_BIN="$repo/vendor/gren-lang/compiler/geng"
-export GENG_CORE="$repo/vendor/gren-lang/core"
+export GENG_STD="$repo/std"
 build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
 mkdir -p "$build/bench/table"

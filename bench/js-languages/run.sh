@@ -16,9 +16,9 @@ workloads=(Base Fib MapSum SplitCount WordCount)
 export PATH="$root/.devbox/nix/profile/default/bin:$PATH"
 app="$root/vendor/gren-lang/compiler/app"
 for w in "${workloads[@]}"; do
-  (cd "$here/geng" && GENG_BIN="$root/vendor/gren-lang/compiler/geng" GENG_CORE="$root/vendor/gren-lang/core" \
+  (cd "$here/geng" && GENG_BIN="$root/vendor/gren-lang/compiler/geng" GENG_STD="$root/std" \
     node "$app" make "$w" --output="app-$w" >/dev/null) || exit 1
-  (cd "$here/geng" && GENG_BIN="$root/vendor/gren-lang/compiler/geng" GENG_CORE="$root/vendor/gren-lang/core" \
+  (cd "$here/geng" && GENG_BIN="$root/vendor/gren-lang/compiler/geng" GENG_STD="$root/std" \
     GENG_CORE_PASSES=specialize,foldspec,transient,arraypop,inline,float,mutual,case,tailcall node "$app" make "$w" --output="inline-$w" >/dev/null) || exit 1
   (cd "$here/stock" && env -u GREN_BIN -u GENG_BIN gren make "$w" --output="app-$w" >/dev/null) || exit 1
 done

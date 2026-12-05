@@ -9,7 +9,7 @@ root="$here/../.."
 TOOLS="${TOOLS:-$HOME/prj/beam-experiment/.devbox/nix/profile/default/bin}"
 cd "$here"
 (cd geng && PATH="$root/.devbox/nix/profile/default/bin:$PATH" \
-  GENG_BIN="$root/vendor/gren-lang/compiler/geng" GENG_CORE="$root/vendor/gren-lang/core" \
+  GENG_BIN="$root/vendor/gren-lang/compiler/geng" GENG_STD="$root/std" \
   node "$root/vendor/gren-lang/compiler/app" make Bench --output=lib >/dev/null)
 export PATH="$TOOLS:$PATH"
 (cd gleam && gleam build >/dev/null)

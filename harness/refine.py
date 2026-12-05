@@ -107,6 +107,7 @@ def env(work: Path, with_core: bool = False, explain: bool = False) -> dict[str,
         e["GENG_REFINE_EXPLAIN"] = "1"
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
     e["GENG_BIN"] = str(FORK / "geng")
+    e["GENG_STD"] = str(REPO / "std")
     e["GENG_HOME"] = str(WORK / "home")
     e["GENG_DEP_ERRORS"] = "1"
     e["NO_COLOR"] = "1"
@@ -250,6 +251,7 @@ def semver_env(work: Path) -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
     e["GENG_BIN"] = str(FORK / "geng")
+    e["GENG_STD"] = str(REPO / "std")
     e["GENG_DEP_ERRORS"] = "1"
     e["NO_COLOR"] = "1"
     e["XDG_CACHE_HOME"] = str(work / "cache")
@@ -347,7 +349,9 @@ def unproved_core() -> str | None:
     one goal and none of `core`'s."""
     work = WORK / "core-unproved"
     shutil.rmtree(work, ignore_errors=True)
-    copy = work / "core"
+    # A standard library of its own, holding the broken copy of `core` alone
+    # (`releasing.md` §RL15).
+    copy = work / "std" / "core"
     shutil.copytree(FORK.parent / "core", copy, ignore=shutil.ignore_patterns(".git", ".gren", ".devbox"))
     array = copy / "src" / "Array.geng"
     text = array.read_text()
@@ -362,7 +366,7 @@ def unproved_core() -> str | None:
         (app / "geng.toml").write_text(MANIFEST.format(src="src"))
         e = env(app)
         e.pop("GENG_UNCHECKED_REFINEMENTS")
-        e["GENG_CORE"] = str(core)
+        e["GENG_STD"] = str(core.parent if label == "copy" else REPO / "std")
         proc = subprocess.run(
             ["node", str(FORK / "app"), "make", "Main", "--output=/dev/null"],
             cwd=app,

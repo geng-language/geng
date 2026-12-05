@@ -36,7 +36,7 @@ COMPILER = ROOT / "vendor/gren-lang/compiler"
 
 # (checkout, paths within it to take; None for all of it)
 CHECKOUTS: list[tuple[str, list[str] | None]] = [
-    (".", ["packages", "LICENSE"]),
+    (".", ["packages", "std", "LICENSE"]),
     ("vendor/gren-lang/compiler", None),
     ("vendor/gren-lang/core", None),
     ("vendor/gren-lang/node", None),

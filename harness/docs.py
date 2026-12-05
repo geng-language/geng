@@ -196,7 +196,7 @@ EVERY_TARGET = ["beam", "js", "native", "wasm"]
 def stream_checks(found: dict) -> list[str]:
     """A module limited by another, as only a package of two can show (Dgmk47)."""
     log = found.get("Stream.Log", {})
-    want = {"targets": ["js", "wasm"], "limitedBy": [{"package": "github.com/geng-language/stream", "module": "Stream"}]}
+    want = {"targets": ["js", "wasm"], "limitedBy": [{"package": "stream", "module": "Stream"}]}
     got = {"targets": log.get("targets"), "limitedBy": log.get("limitedBy")}
     return [] if got == want else [f"Stream.Log's targets are {got}, not {want}"]
 
@@ -309,7 +309,9 @@ def doc_project(work: Path, deps: list[str], runtime: str = "node", extra: dict[
     """An application in `work` depending on these packages, each by its path."""
     shutil.rmtree(work, ignore_errors=True)
     (work / "src").mkdir(parents=True)
-    paths = dict(extra or {})
+    # A standard package is never listed: in a project, `geng doc` and `geng
+    # help --llm` reach every one the runtime can use (Dnene107).
+    paths = {n: p for n, p in (extra or {}).items() if n not in STANDARD}
     for short in deps:
         paths[f"github.com/geng-language/doc-{short}"] = DOC / "packages" / short
     if "github.com/geng-language/doc-outer" in paths:

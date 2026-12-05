@@ -327,6 +327,14 @@ prefix is `github.com/geng-language/`. The examples here and D59 had written
 `github.com/geng-lang/`, which on GitHub is a user account belonging to someone
 else.*
 
+*Amended by Dnene106 (`releasing.md` §RL15), 2026-12-05: `core` is no longer
+the only toolchain-distributed package. The standard library is every package
+in the toolchain's `std/` directory, each with a bare name (`node`, `os`,
+`toml`, `civil-time`), and none is ever listed in a manifest: a build includes
+the standard packages its modules import. A bare name is lowercase letters,
+digits and hyphens, and `app` and `kernel` are not names, since the backend
+uses them. The rest of this section holds for every package not in `std/`.*
+
 Rejected: `owner/repo` with GitHub implied (above); a registry-assigned short
 name (needs the registry K9 refuses, and cannot be used before it exists);
 `owner/repo#path` or `owner/repo:path` (a second separator to escape in every

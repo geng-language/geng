@@ -83,7 +83,7 @@ install() {
     # the pages `geng help` reads (geng-lang geng-doc.md §DC19, Dgmk57)
     rm -rf "$L/help"
     cp -R "$C/help" "$L/help"
-    (cd "$here" && tar -cf - --exclude=.gren --exclude=node_modules packages vendor/gren-lang/core \
+    (cd "$here" && tar -cf - --exclude=.gren --exclude=node_modules packages std vendor/gren-lang/core \
         vendor/gren-lang/node vendor/gren-lang/test vendor/gren-lang/test-runner-node \
         vendor/gren-lang/compiler-common vendor/gren-lang/compiler-node vendor/gilramir) |
         (cd "$L" && tar -xf -)
@@ -96,9 +96,9 @@ install() {
 #!/bin/sh
 # Geng $version (lib/geng/SOURCES says what it was built from).
 GENG_BIN=\${GENG_BIN:-$L/bin/geng-backend}
-GENG_CORE=\${GENG_CORE:-$L/vendor/gren-lang/core}
+GENG_STD=\${GENG_STD:-$L/std}
 GENG_HELP=\${GENG_HELP:-$L/help}
-export GENG_BIN GENG_CORE GENG_HELP
+export GENG_BIN GENG_STD GENG_HELP
 exec node "$L/bin/geng.js" "\$@"
 EOF
     chmod +x "$prefix/bin/geng"

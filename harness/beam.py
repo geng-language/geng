@@ -727,12 +727,12 @@ FILE_ATTR = re.compile(r'^-file\("([^"]+)", (\d+)\)\.$')
 # answer and not a property of the program.
 SOURCE_ROOTS = {
     "core": REPO / "vendor" / "gren-lang" / "core" / "src",
-    "github.com/geng-language/node": REPO / "vendor" / "gren-lang" / "node" / "src",
-    "github.com/geng-language/crypto": REPO / "packages" / "crypto" / "src",
-    "github.com/geng-language/protobuf": REPO / "packages" / "protobuf" / "src",
-    "github.com/geng-language/stream": REPO / "packages" / "stream" / "src",
-    "github.com/geng-language/url": REPO / "packages" / "url" / "src",
-    "github.com/geng-language/log": REPO / "packages" / "log" / "src",
+    "node": REPO / "vendor" / "gren-lang" / "node" / "src",
+    "crypto": REPO / "packages" / "crypto" / "src",
+    "protobuf": REPO / "packages" / "protobuf" / "src",
+    "stream": REPO / "packages" / "stream" / "src",
+    "url": REPO / "packages" / "url" / "src",
+    "log": REPO / "packages" / "log" / "src",
 }
 
 

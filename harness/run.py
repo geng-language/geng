@@ -97,11 +97,13 @@ PROJECT_SHELL = {
 # being one.
 #
 # Since 5b a fork manifest does not list `core` at all: every project has it
-# (`packaging.md` K7), and the front end finds it beside its own install, which
-# for a checkout is this directory. A target names it anyway, as `GENG_CORE`,
-# so that what a run compiles against is written here and not inferred from
-# where the front end happens to sit (D297, `m1b-manifest.md` §MF7).
+# (`packaging.md` K7), and the front end finds it in the standard library beside
+# its own install. A checkout's standard library is `std/`, links to each
+# standard package, `core` among them, so a target names it as `GENG_STD`, and
+# what a run compiles against is written here and not inferred from where the
+# front end happens to sit (D297, `m1b-manifest.md` §MF7, `releasing.md` §RL15).
 FORK_CORE = REPO / "vendor" / "gren-lang" / "core"
+FORK_STD = REPO / "std"
 
 # ... and `node` with it, from the `Ord` flag day on (D131, `m1b-classes.md`
 # §G29.4). A package written before classes uses `Dict` at a type variable and
@@ -112,28 +114,15 @@ FORK_CORE = REPO / "vendor" / "gren-lang" / "core"
 # `stock-gren` keeps the published one, because it is still the pre-fork oracle.
 FORK_NODE = REPO / "vendor" / "gren-lang" / "node"
 
-# ... and the Geng packages this repository holds, which only a `geng-*` target
-# can build (`geng/protobuf` is written against D2's integer types). They are in
-# every fork shell rather than named per case: a workspace is warmed once and
-# reused across cases, and an unused dependency costs one compile per workspace.
-# `docs/m1b-protobuf.md` §Q13.
-LOCAL_PACKAGES = {
-    "github.com/geng-language/protobuf": REPO / "packages" / "protobuf",
-    # `Stream` and `Crypto` left `core` for these (P2, `m1b-source.md` §SO21).
-    # `node` depends on `stream`, so a shell with `node` in it needs it
-    # whether or not the case imports `Stream`.
-    "github.com/geng-language/stream": REPO / "packages" / "stream",
-    "github.com/geng-language/crypto": REPO / "packages" / "crypto",
-    # `node` depends on `url` too, which was published Gren and is this
-    # repository's since 5b (D298).
-    "github.com/geng-language/url": REPO / "packages" / "url",
-    # `Log`, D441 (`m2-beam-toptier.md` §TT1).
-    "github.com/geng-language/log": REPO / "packages" / "log",
-}
+# The standard packages, `node`, `stream`, `protobuf` and the rest, are in no
+# fork shell: a build includes the ones its modules import (`releasing.md`
+# §RL15, Dnene106). `LOCAL_PACKAGES` is what a shell lists besides, which is
+# nothing; a gate that needs one of this tree's other packages adds it.
+LOCAL_PACKAGES: dict[str, Path] = {}
 
-# The fork's shell, which names packages by identifier (D295): `node` is
-# `github.com/geng-language/node`, and `core` is not written.
-FORK_NODE_NAME = "github.com/geng-language/node"
+# The standard packages' names, which a manifest never lists: `packages` handed
+# to `manifest()` by one of these names are dropped.
+STANDARD = {p.name for p in (REPO / "std").iterdir() if (p / "geng.toml").exists()}
 
 # The `beam` runtime's platform package, which a `beam` shell has where a
 # `js` one has `node` (D406, `m2-interop.md` §EI15).
@@ -151,11 +140,7 @@ ALL_PASSES = "specialize,foldspec,inline,float,floatin,mutual,case,tailcall"
 NATIVE_PASSES = "specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace,drop,appends"
 
 BEAM_PLATFORM = REPO / "packages" / "beam"
-BEAM_PLATFORM_NAME = "github.com/geng-language/beam"
-# `os`'s stopgap, `Os.setExitCode` (`m3-native.md` §NA27): a native project's
-# shell has it as a `beam` one has `beam`.
 OS_PLATFORM = REPO / "packages" / "os"
-OS_PLATFORM_NAME = "github.com/geng-language/os"
 
 # The compilers a fork shell says it builds with: the series the fork is.
 GENG_RANGE = "0.6.0 <= v < 0.7.0"
@@ -796,7 +781,7 @@ class GengHaskell(GrenJsTarget):
     def env(self) -> dict[str, str]:
         e = super().env()
         e["GENG_BIN"] = str(self.root / "geng")
-        e["GENG_CORE"] = str(FORK_CORE)
+        e["GENG_STD"] = str(FORK_STD)
         return e
 
     def gren(self) -> list[str]:
@@ -814,36 +799,25 @@ class GengHaskell(GrenJsTarget):
         dependencies: dict[str, str] | None = None,
         application: dict[str, str] | None = None,
     ) -> tuple[str, str]:
-        """A `geng.toml`: no `core`, every package by its identifier (D295,
-        D297), and each of the tree's packages a `[sources]` path, so nothing
+        """A `geng.toml`: no standard package, since a build includes the ones
+        its modules import (`releasing.md` §RL15, Dnene106), and every other
+        package by its identifier (D295) with a `[sources]` path, so nothing
         is fetched (`m1b-manifest.md` §MF8). A dependency's range starts at the
         version its checkout's manifest has, which is the version a path source
-        builds with."""
-        # D405 (`m2-interop.md` §EI10): a `beam` project runs on `beam`, which
-        # does not reach `node`, so `gren-lang/node` is not in its shell. The
-        # accept cases that import it are the `node` feature's, which
-        # `geng-beam` drops; a reject case built for `beam` is about something
-        # else and must not trip on the runtime first. It has the `beam`
-        # package instead, `node`'s counterpart (D406).
-        # A `native` project runs on `os` (`docs/m3-native.md` §NA20), which
-        # reaches neither `node` nor `beam`; `os`'s stopgap package stands
-        # where they do (§NA27). A `native` project on `host` is a library
-        # (`docs/m3-embed.md` D619), and `host` reaches `any` alone, so its
-        # shell is the tree's packages and nothing for a platform.
+        builds with. The runtime follows the target: `beam` for a `beam`
+        project (D405), `os` for a `native` one (`m3-native.md` §NA20), `host`
+        for a native library (D619), and `node` otherwise."""
         target = (application or {}).get("target")
         if target == "native" and (application or {}).get("runtime") == "host":
-            shell = {**LOCAL_PACKAGES}
             runtime = "host"
         elif target == "beam":
-            shell = {BEAM_PLATFORM_NAME: BEAM_PLATFORM, **LOCAL_PACKAGES}
             runtime = "beam"
         elif target == "native":
-            shell = {OS_PLATFORM_NAME: OS_PLATFORM, **LOCAL_PACKAGES}
             runtime = "os"
         else:
-            shell = {FORK_NODE_NAME: FORK_NODE, **LOCAL_PACKAGES}
             runtime = "node"
-        on_disk = {**shell, **(packages or {})}
+        shell = {**LOCAL_PACKAGES}
+        on_disk = {name: path for name, path in {**shell, **(packages or {})}.items() if name not in STANDARD}
         keys = {"geng": GENG_RANGE, "runtime": runtime, **(application or {})}
         lines = ["[application]"]
         lines += [f"{key} = {json.dumps(value)}" for key, value in keys.items()]

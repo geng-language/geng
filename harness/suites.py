@@ -239,11 +239,13 @@ SUITES = [
     # T4: `a-b` is subtraction and `a -b` a negated argument. 525 since
     # releasing.md §RL13.2: a range with no upper bound (`0.1.0 <= v`),
     # bounds out of order refused, and `intersect` taking the higher lower
-    # bound whichever range ends later.
+    # bound whichever range ends later. 536 since releasing.md §RL15.5: a
+    # standard package's bare name accepted, six malformed or reserved bare
+    # names refused, and `isStandard`.
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 525, "failed": 0})],
+        [Run("Main", {"passed": 536, "failed": 0})],
         beam=True,
         native=True,
     ),
@@ -566,32 +568,14 @@ class Platform:
     target: str
     # The directory whose `Test.Runner.Node` hands the suite to the target's runner.
     runner: Path
-    # Packages added: (name, version or None for one only [sources] names, path).
-    packages: list[tuple[str, str | None, Path]]
 
 
+# Every package a platform needs, `beam` or `os` and its test runner, is
+# standard, so a derived project lists none: its runner's `Test.Runner.Node`
+# imports the target's runner, and the build includes it (`releasing.md` §RL15).
 PLATFORMS = {
-    "beam": Platform(
-        "beam",
-        "beam",
-        BEAM_RUNNER,
-        [
-            ("beam", "0.1.0 <= v < 0.2.0", REPO / "packages" / "beam"),
-            ("test-runner-beam", "0.1.0 <= v < 0.2.0", REPO / "packages" / "test-runner-beam"),
-            # `test-runner-beam`'s own dependency, which only [sources] can find.
-            ("test-tasks", None, REPO / "packages" / "test-tasks"),
-        ],
-    ),
-    "native": Platform(
-        "os",
-        "native",
-        OS_RUNNER,
-        [
-            ("os", "0.1.0 <= v < 0.2.0", REPO / "packages" / "os"),
-            ("test-runner-os", "0.1.0 <= v < 0.2.0", REPO / "packages" / "test-runner-os"),
-            ("test-tasks", None, REPO / "packages" / "test-tasks"),
-        ],
-    ),
+    "beam": Platform("beam", "beam", BEAM_RUNNER),
+    "native": Platform("os", "native", OS_RUNNER),
 }
 
 
@@ -633,8 +617,6 @@ def derive(suite: Suite, work: Path, platform: Platform) -> Path:
             continue
         if line.startswith("source-directories"):
             continue
-        if re.match(r'"github\.com/geng-language/(node|test-runner-node)"', line):
-            continue
         if section == "[sources]" and "path =" in line:
             key = line.partition("=")[0].strip()
             path = (project / re.search(r'path = "(.*?)"', line).group(1)).resolve()
@@ -644,12 +626,6 @@ def derive(suite: Suite, work: Path, platform: Platform) -> Path:
             relative = ", ".join(f'"{os.path.relpath(r, out)}"' for r in roots)
             lines.append(f"source-directories = [{relative}]")
     text = "\n".join(lines) + "\n"
-    for name, version, path in platform.packages:
-        key = f'"github.com/geng-language/{name}"'
-        if key not in text:
-            if version is not None:
-                text = text.replace("[dependencies]\n", f'[dependencies]\n{key} = "{version}"\n', 1)
-            text = text.replace("[sources]\n", f'[sources]\n{key} = {{ path = "{path}" }}\n', 1)
     (out / "geng.toml").write_text(text)
     return out
 
@@ -658,6 +634,7 @@ def env(report: Path | None = None) -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
     e["GENG_BIN"] = str(FORK / "geng")
+    e["GENG_STD"] = str(REPO / "std")
     e["GENG_DEP_ERRORS"] = "1"
     e["NO_COLOR"] = "1"
     if report is not None:

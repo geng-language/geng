@@ -511,27 +511,43 @@ def list_items(n: int) -> str:
     return f"module List exposing (..)\n\n\nx =\n{items}\n    ]\n"
 
 
-def fmt_packages(probe: Probe) -> dict[str, Path]:
-    """The formatter's two packages: the vendored checkouts, or each at the
-    commit `packages` names, exported into the work directory."""
-    names = {
-        "compiler-common": ("github.com/geng-language/compiler-common", REPO / "vendor" / "gren-lang" / "compiler-common"),
-        "gren-format-lib": ("github.com/gilramir/gren-format-lib", REPO / "vendor" / "gilramir" / "gren-format-lib"),
+def fmt_std(probe: Probe) -> Path:
+    """The standard library the formatter is built against. The formatter's two
+    packages, `compiler-common` and `format`, are standard (releasing.md
+    §RL15), so no manifest names them: a probe that pins either to a commit
+    gets a standard library of its own, links to this tree's `std/` but for
+    those, which are each exported at its commit with its manifest's name made
+    the bare one and its dependencies on the other dropped."""
+    checkouts = {
+        "compiler-common": REPO / "vendor" / "gren-lang" / "compiler-common",
+        "format": REPO / "vendor" / "gilramir" / "gren-format-lib",
     }
-    out = {}
-    for short, (name, checkout) in names.items():
-        commit = probe.packages.get(short)
-        if commit is None:
-            out[name] = checkout
-            continue
-        where = WORK / "_packages" / f"{short}-{commit}"
-        if not where.exists():
-            where.mkdir(parents=True)
-            archive = subprocess.run(["git", "-C", str(checkout), "archive", commit], capture_output=True, check=True).stdout
-            subprocess.run(["tar", "-x", "-C", str(where)], input=archive, check=True)
-        retire_moved(where)
-        out[name] = where
-    return out
+    # A probe names the formatter library by its checkout, as it did before.
+    pins = {("format" if k == "gren-format-lib" else k): v for k, v in probe.packages.items()}
+    if not pins:
+        return REPO / "std"
+    std = WORK / "_std" / "-".join(f"{k}-{v}" for k, v in sorted(pins.items()))
+    if not std.exists():
+        tmp = std.with_name(std.name + ".tmp")
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True)
+        for entry in (REPO / "std").iterdir():
+            if entry.name not in pins:
+                (tmp / entry.name).symlink_to(entry.resolve())
+        for short, commit in pins.items():
+            where = WORK / "_packages" / f"{short}-{commit}"
+            if not where.exists():
+                where.mkdir(parents=True)
+                archive = subprocess.run(["git", "-C", str(checkouts[short]), "archive", commit], capture_output=True, check=True).stdout
+                subprocess.run(["tar", "-x", "-C", str(where)], input=archive, check=True)
+            retire_moved(where)
+            manifest = where / "geng.toml"
+            text = re.sub(r'(?m)^name = "[^"]*"$', f'name = "{short}"', manifest.read_text(), count=1)
+            text = re.sub(r'(?m)^"github\.com/geng-language/[^"]*" = "[^"]*"\n', "", text)
+            manifest.write_text(text)
+            (tmp / short).symlink_to(where)
+        tmp.rename(std)
+    return std
 
 
 def retire_moved(where: Path) -> None:
@@ -549,27 +565,27 @@ def retire_moved(where: Path) -> None:
 
 def build_fmt(probe: Probe, target: str) -> list[str]:
     t = run.TARGETS[TARGETS[target]]
-    packages = fmt_packages(probe)
+    std = fmt_std(probe)
     driver = "native" if target == "native" else "node"
     sources = sorted((FMT / "src").rglob("*.geng")) + [FMT / driver / "Main.geng"]
-    key = hashlib.sha256("\0".join([TOOLCHAIN, target, *(str(p) for p in packages.values()), *(p.read_text() for p in sources), probe.runtime_patch]).encode()).hexdigest()[:16]
+    key = hashlib.sha256("\0".join([TOOLCHAIN, target, str(std), *(p.read_text() for p in sources), probe.runtime_patch]).encode()).hexdigest()[:16]
     where = WORK / "_fmt" / f"{target}-{key}"
     stamp = where / "built"
     if not (stamp.exists() and stamp.read_text() == key):
         shutil.rmtree(where, ignore_errors=True)
         shutil.copytree(FMT / "src", where / "src")
         shutil.copyfile(FMT / driver / "Main.geng", where / "src" / "Main.geng")
-        t.write_manifest(where, packages)
+        t.write_manifest(where, {})
         # Every build is checked (m4-own.md D977): a builder is written in
         # place, and a program the checker refuses may answer wrong.
         unchecked = {}
         if target == "native":
             patch = probe.runtime_patch
-            sh(t.gren() + ["make", "Main", "--output=program", *(["--debug-info"] if patch else [])], where, {**native_env(where / "cc.log"), **unchecked})
+            sh(t.gren() + ["make", "Main", "--output=program", *(["--debug-info"] if patch else [])], where, {**native_env(where / "cc.log"), "GENG_STD": str(std), **unchecked})
             if patch:
                 repatch_runtime(where, HERE / patch)
         else:
-            sh(t.gren() + ["make", "Main", "--output=program"], where, {**t.env(), **unchecked})
+            sh(t.gren() + ["make", "Main", "--output=program"], where, {**t.env(), "GENG_STD": str(std), **unchecked})
         stamp.write_text(key)
     if target == "native":
         return [str(where / "program")]

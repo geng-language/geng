@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -1251,3 +1251,140 @@ the commit that makes it.
    update puritty's and the saloon's manifests in the same change, so they
    keep building from this checkout.
 5. The gates, with every move explained.
+
+### RL15.5 · Built (2026-12-05, on nene)
+
+- **`std/`** in this tree holds a relative link to each of the 21 standard
+  packages, `core` among them. The front end takes `GENG_STD`, or else the
+  `std` beside the directory it runs from, and `core` is `std/core`
+  (`Main.findCore`). `GENG_CORE` is gone. Every user of it now sets
+  `GENG_STD`: the harness (`run.py`, `browser.py`, `refine.py`), the release
+  tree's `build.sh`, the source tarball, `build_front_end.sh`, the saloon's
+  `bin/env.sh`, 50 of puritty's scripts, and 23 of `bench/`'s. Two `bench/`
+  scripts, which build against an old commit of `core` (`beam-json`'s
+  `floats.sh` and `check.sh`), and the ones that point `GENG_CORE` at a
+  patched copy, are left as they are; they are records of past measurements.
+  `refine.py` puts its broken copy of `core` in a standard library of its own.
+- **`Terminal.StandardLibrary`** (the fork) reads every standard package's
+  manifest into an index of exposed modules, reads each module's imports from
+  its header, and adds the standard packages a build needs: for the project,
+  for each dependency, and for each standard package it adds in turn. Each
+  package is handed to the backend with those packages among its
+  dependencies, at a range holding the version the build has.
+  `PackageInstall.finish` calls it after resolution. `includeStandard` calls
+  it again for a module a command writes after resolving, which is how
+  `geng test`'s `GengTest` gets its runner. `geng test` no longer asks for
+  `test` or a runner to be listed.
+- **The first build after the change, measured:** a node application whose
+  manifest lists nothing builds the same 62,769-byte program as one listing
+  `node` and `stream`, in the same time (0.95 s warm). A local `Log` module
+  wins over the standard `log`. Importing `Os.File` into a node application
+  is refused as INCOMPATIBLE RUNTIME.
+- **`core` named twice.** On the BEAM, the externs of `core` were collected
+  from `context.corePath` and from the resolved dependency table. When
+  `GENG_CORE` was a real path, the two were one directory. With `core`
+  reached through `std/core`, every `core` extern appeared twice, and three
+  reject cases failed on EXTERN MODULES COLLIDE. `Main.beamPackages` and
+  `nativeSources` now add `core` by its path only when the table does not
+  already have it.
+- **`geng help --llm`'s list** of standard packages is read from `std/`
+  (`scripts/help-pages.js`). `scripts/standard-packages.txt` is gone.
+- **The rename.** Every standard package's manifest has its bare name, and
+  every `[dependencies]` and `[sources]` line naming a standard package is
+  gone: 958 lines in 181 manifests across this tree, its vendored checkouts,
+  puritty and the saloon (`gren-bignum`, retired, is left alone). In the
+  backend, `Gren.Package`'s `browser`, `node` and `beam` are bare names, so
+  `virtualDom` and BEAM's `owner == Pkg.beam` follow. `beam-backend`'s
+  `serverReply` compares against `beam`, and `compiler-common`'s
+  `PackageName.browser` and `node` are bare too. `PackageName.fromString`
+  and the backend's `Gren.Package.isValid` accept a bare name that is
+  standard-shaped, and `PackageName.isStandard` says which a name is.
+- **Listing one is refused.** CORE IS NOT A DEPENDENCY became STANDARD
+  PACKAGE LISTED, which names the package, and the manifest that listed it
+  when that is a dependency's. `reject/core-in-dependencies` is re-recorded
+  with the new title and text, and `reject/standard-package-in-dependencies`
+  holds the same refusal for `log`.
+- **MODULE NOT FOUND no longer suggests `geng package install`** for
+  `Browser`, `Html`, `Http` or `Url`. Its table (`Gren.Package.suggestions`)
+  named packages that are now standard, which a build includes when imported.
+  The hint now says that a standard package is never listed.
+- **The front end itself** lists only its internal packages (`beam-backend`,
+  `c-backend`, `core-wire`, `refine`, `own`, `sat`); `node`,
+  `compiler-common`, `compiler-node`, `format`, `toml` and `civil-time` come
+  from `std/`. The bundle went from 8,095,113 to 7,726,833 bytes, because
+  identifiers of the form `$gilramir$gren_hformat_hlib$…` became `$format$…`:
+  6,403 of the `gilramir$gren…` prefixes are gone. It rebuilt itself byte for
+  byte.
+- **The harness** lists no standard package. `run.py`'s `LOCAL_PACKAGES` is
+  empty, a `packages` entry naming a standard package is dropped from a
+  shell's manifest, and `BEAM_PLATFORM_NAME`, `OS_PLATFORM_NAME` and
+  `FORK_NODE_NAME` are gone. `suites.py`'s derived projects add nothing,
+  `browser.py`'s manifest lists nothing, and `beam.py`'s `-file` roots and
+  `docs.py`'s `limitedBy` use the bare names.
+- **What still says `github.com/geng-language/node`** is the milestone
+  documents (`m1a-*` through `m3-*`, `open-items.md`). They record what was
+  true when they were written and are not rewritten. `packaging.md` K7 carries
+  an amendment.
+- **Classes and instances.** A standard package may declare them, as `core`
+  and the `github.com/geng-language/` prefix may (`Gren.Package.isFirstParty`
+  now admits a bare name). The saloon found this: `beam`'s `instance Eq Pid`
+  was refused once `beam` lost its prefix. A dependency with a bare name is
+  refused unless it comes from `std/`. **Open:** a package project of the
+  user's own whose `name` is bare would be admitted too; `geng package
+  validate` and `bump` should refuse a bare name outside `std/` (step 1.4).
+- **The saloon** builds and passes its whole `bin/check` against this tree:
+  52 unit tests, both builds, and 20 end-to-end tests.
+- **`geng doc` and `geng help --llm` reach every standard package the
+  project's runtime can use (Dnene107).** Including by import left them
+  seeing only what the project already imports: in a node application whose
+  manifest lists nothing, `geng doc Url.Builder` answered that no package the
+  project can reach has it, though one `import` would reach it. So in a
+  project, the lookup includes every standard package whose runtime fits
+  (`PackageInstall.includeEveryStandard`); a build still includes only what it
+  imports. `Os.File` stays out of a node application's reach. The index gives a
+  standard package a place of its own, **standard**, after the project's direct
+  dependencies (`Terminal.Doc.Standard`, by a name with no `/`), so `core` is
+  listed as standard too. Outside a project nothing changes: `core` alone.
+  `docs.py`'s projects list no standard package, `doc/index` is re-recorded
+  with the 15 node standard packages, and `geng help --llm` in a node project
+  is 16,086 characters of its 48,000.
+- **The gates set `GENG_STD`.** `suites.py`, `oracle.py`, `own.py`,
+  `quad.py`, `proto.py` and `refine.py` set `GENG_BIN` by hand and not
+  `GENG_STD`, so the front end looked for `std/` beside the fork's checkout,
+  in `vendor/gren-lang/std`, and every build there failed on CORE NOT FOUND.
+- **A module no entry point reaches may import a standard module of the wrong
+  runtime (Dnene108).** `gren-unit-node`'s and `core`'s `bigint_tests`
+  native suites failed on INCOMPATIBLE RUNTIME for `node`: their `os` project
+  takes `../src` as a source directory, which holds the node runner's `Main`
+  too, and the inclusion read every module's imports. Before the change the
+  module was never compiled, so nothing looked at it. Now the project's own
+  modules that import a standard module of the wrong runtime are set aside
+  (`StandardLibrary.Refused`), and `make`, `checks`, `run` and `test` refuse
+  the build, with the same INCOMPATIBLE RUNTIME, only when an entry point
+  reaches one of them (`PackageInstall.checkEntries`). No entry point means
+  every module, as for a package. A dependency's modules are all compiled, so
+  one of them importing a package of the wrong runtime is refused as before.
+- **`compiler-common`'s suite is 536**, from 525: two bare names accepted,
+  six refused, and three tests of `isStandard`.
+- **`core-golden` compares a dependency module across the cases that have
+  it.** The gate held every case to the first one's dependency Core, which
+  was true while the harness listed every package in each case's manifest. A
+  case now has the standard packages it imports and no others, so 21 cases
+  failed on "dependency Core differs" for modules the first case does not
+  have. A module's Core is now held the same in every case that has it, and
+  `deps.sha256` is every module any case has. The goldens moved in two ways,
+  both re-recorded: the `github.com/geng-language/` prefix is gone from the
+  names, and the numbers of generated copies moved (`Dict.foldl$q179` is
+  `$q157`), since a build loads fewer packages before the case's own. That
+  is all of the 31 cases' diffs, read with both normalized away. The
+  per-case dependency tables after the passes (`passed/` and
+  `mono/deps.sha256`) are digests, which cannot be read the same way; the
+  Core before the passes is unchanged for every dependency module, and the
+  digests are re-recorded. The BEAM gate's link goldens are the same
+  renames.
+- **The sweep's formatter probes** named `compiler-common` and
+  `gren-format-lib` in a manifest; both are standard now (`format`). A
+  probe's formatter is built against `std/`, and `canary/fmt-wide`, which
+  pins both to older commits, gets a standard library of its own with the
+  two exported at those commits and their manifests renamed
+  (`sweep.fmt_std`).

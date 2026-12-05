@@ -5,7 +5,7 @@ REPO=/home/gram/prj/geng-lang
 FORK=$REPO/vendor/gren-lang/compiler
 case=$(realpath "$1")
 export PATH=$REPO/.devbox/nix/profile/default/bin:$PATH
-export GENG_BIN=$FORK/geng GENG_CORE=$REPO/vendor/gren-lang/core GENG_HOME=$(dirname "$(realpath "$0")")/home GENG_DEP_ERRORS=1 NO_COLOR=1
+export GENG_BIN=$FORK/geng GENG_STD=$REPO/std GENG_HOME=$(dirname "$(realpath "$0")")/home GENG_DEP_ERRORS=1 NO_COLOR=1
 [ "${STRICT:-}" = 1 ] || export GENG_UNCHECKED_REFINEMENTS=1
 mkdir -p "$GENG_HOME"
 cat > "$case/geng.toml" <<'T'

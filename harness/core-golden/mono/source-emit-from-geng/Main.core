@@ -66,12 +66,12 @@ drain =
           Source.nextPrim$kI4P
           source
 
-foldlHelp$q466 : (Source.Source Basics.Int, Task.Internal.Task Basics.Never {  }, Array.Array Basics.Int, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
-foldlHelp$q466 =
-  \$q467, acc, array, index, len ->
+foldlHelp$q396 : (Source.Source Basics.Int, Task.Internal.Task Basics.Never {  }, Array.Array Basics.Int, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q396 =
+  \$q397, acc, array, index, len ->
     join
       $t0 =
-        \$q467, acc, array, index, len ->
+        \$q397, acc, array, index, len ->
           let
             $m0 =
               prim i32_lt
@@ -83,38 +83,38 @@ foldlHelp$q466 =
             of
               Basics.True#0 ->
                 let
-                  $q471 =
+                  $q401 =
                     prim arr_get
                       array
                       index
-                  $q472 =
+                  $q402 =
                     acc
-                  $q474 =
+                  $q404 =
                     app
                       Task.andThen$kUUP
-                      \$q473 ->
+                      \$q403 ->
                         app
                           Source.emit$kI4P
-                          $q467
-                          $q471
-                      $q472
-                  $q475 =
+                          $q397
+                          $q401
+                      $q402
+                  $q405 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q467
-                    $q474
+                    $q397
+                    $q404
                     array
-                    $q475
+                    $q405
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q467
+        $q397
         acc
         array
         index
@@ -124,22 +124,22 @@ emitAll : (Source.Source Basics.Int, Array.Array Basics.Int -> Task.Internal.Tas
 emitAll =
   \source, events ->
     let
-      $q463 =
+      $q393 =
         app
           Task.succeed$kUP
           record
     in
       app
-        Main.foldlHelp$q466
+        Main.foldlHelp$q396
         source
-        $q463
+        $q393
         events
         0i32
         prim arr_length
           events
 
-foldlHelp$q480 : ({ last : Basics.Int, ok : Basics.Bool }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { last : Basics.Int, ok : Basics.Bool })
-foldlHelp$q480 =
+foldlHelp$q410 : ({ last : Basics.Int, ok : Basics.Bool }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { last : Basics.Int, ok : Basics.Bool })
+foldlHelp$q410 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -155,17 +155,17 @@ foldlHelp$q480 =
             of
               Basics.True#0 ->
                 let
-                  $q485 =
+                  $q415 =
                     prim arr_get
                       array
                       index
-                  $q486 =
+                  $q416 =
                     acc
-                  $q487 =
+                  $q417 =
                     let
                       $m0 =
                         access .ok
-                          $q486
+                          $q416
                     in
                       case
                         $m0
@@ -173,28 +173,28 @@ foldlHelp$q480 =
                         Basics.True#0 ->
                           prim i32_lt
                             access .last
-                              $q486
-                            $q485
+                              $q416
+                            $q415
                         Basics.False#1 ->
                           Basics.False#1
 
-                  $q488 =
-                    $q485
-                  $q489 =
+                  $q418 =
+                    $q415
+                  $q419 =
                     record
                       .last =
-                        $q488
+                        $q418
                       .ok =
-                        $q487
-                  $q490 =
+                        $q417
+                  $q420 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q489
+                    $q419
                     array
-                    $q490
+                    $q420
                     len
               Basics.False#1 ->
                 acc
@@ -210,7 +210,7 @@ inOrder : (Array.Array Basics.Int -> Basics.Bool)
 inOrder =
   \events ->
     let
-      $q477 =
+      $q407 =
         record
           .last =
             0i32
@@ -218,8 +218,8 @@ inOrder =
             Basics.True#0
       $n0 =
         app
-          Main.foldlHelp$q480
-          $q477
+          Main.foldlHelp$q410
+          $q407
           events
           0i32
           prim arr_length
@@ -627,7 +627,7 @@ twoEmitters =
                         Basics.True#0
                   $n7 =
                     app
-                      Main.foldlHelp$q480
+                      Main.foldlHelp$q410
                       $n6
                       a
                       0i32
@@ -655,7 +655,7 @@ twoEmitters =
                         Basics.True#0
                   $n9 =
                     app
-                      Main.foldlHelp$q480
+                      Main.foldlHelp$q410
                       $n8
                       b
                       0i32
@@ -724,7 +724,7 @@ twoEmitters =
                         record
                   in
                     app
-                      Main.foldlHelp$q466
+                      Main.foldlHelp$q396
                       source
                       $n18
                       $n17
@@ -749,7 +749,7 @@ twoEmitters =
                       record
                 in
                   app
-                    Main.foldlHelp$q466
+                    Main.foldlHelp$q396
                     source
                     $n20
                     $n19
@@ -809,7 +809,7 @@ woken =
                       record
                 in
                   app
-                    Main.foldlHelp$q466
+                    Main.foldlHelp$q396
                     source
                     $n3
                     $n2

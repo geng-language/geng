@@ -18,7 +18,7 @@ for old,new in $2:
     s=s.replace(old,new)
 open(p,'w').write(s)"
   (cd $D && PATH=$R/.devbox/nix/profile/default/bin:$PATH GENG_BIN=$C/geng \
-    GENG_CORE=$R/vendor/gren-lang/core GENG_CC=$R/.devbox/nix/profile/default/bin/clang \
+    GENG_STD=$R/std GENG_CC=$R/.devbox/nix/profile/default/bin/clang \
     NIX_HARDENING_ENABLE= \
     GENG_CORE_PASSES=specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace \
     systemd-run --user --scope -q -p MemoryMax=12G -- \

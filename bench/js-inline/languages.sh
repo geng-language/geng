@@ -20,7 +20,7 @@ for spec in "$@"; do
   name="${spec%%:*}"; settings=""; [ "$spec" != "$name" ] && settings="${spec#*:}"
   cols+=("$name"); rm -rf "$work/$name"; mkdir -p "$work/$name"; cp -r "$here/geng/src" "$here/geng/geng.toml" "$work/$name/"
   for w in "${workloads[@]}"; do
-    (cd "$work/$name" && env GENG_BIN="${GENG_BIN:-$root/vendor/gren-lang/compiler/geng}" GENG_CORE="$root/vendor/gren-lang/core" $(echo "$settings" | tr ',' ' ' | sed 's/;/,/g') \
+    (cd "$work/$name" && env GENG_BIN="${GENG_BIN:-$root/vendor/gren-lang/compiler/geng}" GENG_STD="$root/std" $(echo "$settings" | tr ',' ' ' | sed 's/;/,/g') \
       node "$app" make "$w" --output="app-$w" >/dev/null) || exit 1
   done
 done

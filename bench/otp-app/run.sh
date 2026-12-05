@@ -12,7 +12,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../.."
 export PATH="$root/.devbox/nix/profile/default/bin:$PATH"
-export GENG_BIN="$root/vendor/gren-lang/compiler/geng" GENG_CORE="$root/vendor/gren-lang/core"
+export GENG_BIN="$root/vendor/gren-lang/compiler/geng" GENG_STD="$root/std"
 geng() { node "$root/vendor/gren-lang/compiler/app" "$@"; }
 cd "$here"
 
