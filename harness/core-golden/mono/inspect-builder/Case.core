@@ -1,0 +1,310 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array.Builder
+  2 Array.Transient
+  3 Basics
+  4 Bytes.Owned
+  5 Inspect
+  6 String
+
+-- typed
+  page
+  none
+  results
+
+none : ({  } -> Array.Transient.Transient String.String)
+none =
+  \$0 ->
+    prim tr_new
+      4i32
+
+page : ({  } -> Bytes.Owned.Owned)
+page =
+  \$0 ->
+    let
+      $q98 =
+        prim tr_new
+          3i32
+      $n1 =
+        prim i32_to_u8
+          104i32
+      $q97 =
+        prim tr_push
+          $q98
+          $n1
+      $n2 =
+        prim i32_to_u8
+          105i32
+      $n3 =
+        prim tr_push
+          $q97
+          $n2
+    in
+      prim bo_from_builder
+        $n3
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a builder"
+      .value =
+        app
+          Inspect.$i$Inspect$Transient$inspect$s86cdef5e
+          let
+            $n0 =
+              array
+                1i32
+                2i32
+                3i32
+          in
+            prim tr_from_array
+              $n0
+    record
+      .name =
+        "an empty builder"
+      .value =
+        app
+          Inspect.$i$Inspect$Transient$inspect$s96ec44d0
+          prim tr_new
+            4i32
+    record
+      .name =
+        "a builder of bytes"
+      .value =
+        app
+          Inspect.$i$Inspect$Transient$inspect$s1deb95dd
+          let
+            $n2 =
+              array
+                prim i32_to_u8
+                  1i32
+                prim i32_to_u8
+                  2i32
+          in
+            prim tr_from_array
+              $n2
+    record
+      .name =
+        "a builder written to"
+      .value =
+        app
+          Inspect.$i$Inspect$Transient$inspect$s86cdef5e
+          app
+            Array.Builder.set$kI4
+            1i32
+            20i32
+            let
+              $n3 =
+                array
+                  1i32
+                  2i32
+                  3i32
+            in
+              prim tr_from_array
+                $n3
+    record
+      .name =
+        "a builder in Just"
+      .value =
+        app
+          Inspect.$i$Inspect$Maybe$inspect$s9c103c89
+          Maybe.Just#0
+            let
+              $n4 =
+                array
+                  "a"
+            in
+              prim tr_from_array
+                $n4
+    record
+      .name =
+        "a record holding a builder"
+      .value =
+        let
+          $n6 =
+            record
+              .items =
+                let
+                  $n5 =
+                    array
+                      Basics.True#0
+                in
+                  prim tr_from_array
+                    $n5
+              .name =
+                "r"
+        in
+          app
+            Inspect.record
+            array
+              record
+                .name =
+                  "items"
+                .value =
+                  app
+                    Inspect.$i$Inspect$Transient$inspect$s536498de
+                    access .items
+                      $n6
+              record
+                .name =
+                  "name"
+                .value =
+                  app
+                    Inspect.$i$Inspect$String$inspect
+                    "r"
+    record
+      .name =
+        "owned bytes"
+      .value =
+        let
+          $n8 =
+            prim tr_new
+              3i32
+          $n9 =
+            prim i32_to_u8
+              104i32
+          $n10 =
+            prim tr_push
+              $n8
+              $n9
+          $n11 =
+            prim i32_to_u8
+              105i32
+          $n12 =
+            prim tr_push
+              $n10
+              $n11
+          $n13 =
+            prim bo_from_builder
+              $n12
+        in
+          app
+            Inspect.ctor
+            "Owned"
+            array
+              let
+                $n14 =
+                  prim bo_drop
+                    $n13
+                    app
+                      Bytes.$i$Inspect$Bytes$inspect
+                      prim bo_to_bytes
+                        $n13
+              in
+                let
+                  $m0 =
+                    app
+                      Inspect.hasTopLevelSpace
+                      0i32
+                      Maybe.Nothing#1
+                      $n14
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n15 =
+                          prim str_append
+                            $n14
+                            ")"
+                      in
+                        prim str_append
+                          "("
+                          $n15
+                    Basics.False#1 ->
+                      $n14
+
+    record
+      .name =
+        "a record holding owned bytes"
+      .value =
+        let
+          $n25 =
+            record
+              .n =
+                1i32
+              .page =
+                let
+                  $n20 =
+                    prim tr_new
+                      3i32
+                  $n21 =
+                    prim i32_to_u8
+                      104i32
+                  $n22 =
+                    prim tr_push
+                      $n20
+                      $n21
+                  $n23 =
+                    prim i32_to_u8
+                      105i32
+                  $n24 =
+                    prim tr_push
+                      $n22
+                      $n23
+                in
+                  prim bo_from_builder
+                    $n24
+        in
+          app
+            Inspect.record
+            array
+              record
+                .name =
+                  "n"
+                .value =
+                  app
+                    String.intDigits
+                    -1i32
+              record
+                .name =
+                  "page"
+                .value =
+                  app
+                    Inspect.ctor
+                    "Owned"
+                    array
+                      let
+                        $n27 =
+                          prim bo_drop
+                            access .page
+                              $n25
+                            app
+                              Bytes.$i$Inspect$Bytes$inspect
+                              prim bo_to_bytes
+                                access .page
+                                  $n25
+                      in
+                        let
+                          $m1 =
+                            app
+                              Inspect.hasTopLevelSpace
+                              0i32
+                              Maybe.Nothing#1
+                              $n27
+                        in
+                          case
+                            $m1
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n28 =
+                                  prim str_append
+                                    $n27
+                                    ")"
+                              in
+                                prim str_append
+                                  "("
+                                  $n28
+                            Basics.False#1 ->
+                              $n27
+
+

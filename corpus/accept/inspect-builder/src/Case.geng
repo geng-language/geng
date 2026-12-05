@@ -1,0 +1,40 @@
+module Case exposing (results)
+
+{-| A builder and `Bytes.Owned` are written by `inspect` (Dnene91).
+
+A builder is written as its elements, as an array is, after `Builder`; owned
+bytes as the `Bytes` they hold, after `Owned`. Before Dnene91 neither had an
+instance, so neither did any record holding one: a terminal's state, which a
+model checker keys on (`m4-model-check.md` §MK17).
+
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Bytes.Owned as Owned exposing (Owned)
+import UInt8
+
+
+page : {} -> Owned
+page _ =
+    Builder.empty 3
+        |> Builder.pushLast (UInt8.fromInt 0x68)
+        |> Builder.pushLast (UInt8.fromInt 0x69)
+        |> Owned.fromBuilder
+
+
+none : {} -> Builder String
+none _ =
+    Builder.empty 4
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "a builder", value = inspect (Builder.fromArray [ 1, 2, 3 ]) }
+    , { name = "an empty builder", value = inspect (none {}) }
+    , { name = "a builder of bytes", value = inspect (Builder.fromArray [ UInt8.fromInt 1, UInt8.fromInt 2 ]) }
+    , { name = "a builder written to", value = inspect (Builder.set 1 20 (Builder.fromArray [ 1, 2, 3 ])) }
+    , { name = "a builder in Just", value = inspect (Just (Builder.fromArray [ "a" ])) }
+    , { name = "a record holding a builder", value = inspect { name = "r", items = Builder.fromArray [ True ] } }
+    , { name = "owned bytes", value = inspect (page {}) }
+    , { name = "a record holding owned bytes", value = inspect { page = page {}, n = 1 } }
+    ]

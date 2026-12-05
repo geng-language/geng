@@ -1,0 +1,215 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  page
+  none
+  results
+
+none : ({  } -> Array.Transient.Transient String.String)
+none =
+  \$0 ->
+    app
+      Array.Builder.empty
+      4i32
+
+page : ({  } -> Bytes.Owned.Owned)
+page =
+  \$0 ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Array.Builder.empty
+            3i32
+          app
+            Array.Builder.pushLast
+            app
+              UInt8.fromInt
+              104i32
+        app
+          Array.Builder.pushLast
+          app
+            UInt8.fromInt
+            105i32
+      Bytes.Owned.fromBuilder
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a builder"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Transient$inspect
+            Inspect.$i$Inspect$Int
+          app
+            Array.Builder.fromArray
+            array
+              1i32
+              2i32
+              3i32
+    record
+      .name =
+        "an empty builder"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Transient$inspect
+            Inspect.$i$Inspect$String
+          app
+            Case.none
+            record
+    record
+      .name =
+        "a builder of bytes"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Transient$inspect
+            Inspect.$i$Inspect$UInt8
+          app
+            Array.Builder.fromArray
+            array
+              app
+                UInt8.fromInt
+                1i32
+              app
+                UInt8.fromInt
+                2i32
+    record
+      .name =
+        "a builder written to"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Transient$inspect
+            Inspect.$i$Inspect$Int
+          app
+            Array.Builder.set
+            1i32
+            20i32
+            app
+              Array.Builder.fromArray
+              array
+                1i32
+                2i32
+                3i32
+    record
+      .name =
+        "a builder in Just"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            witapp
+              Inspect.$i$Inspect$Transient
+              Inspect.$i$Inspect$String
+          Maybe.Just#0
+            app
+              Array.Builder.fromArray
+              array
+                "a"
+    record
+      .name =
+        "a record holding a builder"
+      .value =
+        app
+          access .inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "items"
+                        .value =
+                          app
+                            access .inspect
+                              witapp
+                                Inspect.$i$Inspect$Transient
+                                Inspect.$i$Inspect$Bool
+                            access .items
+                              $el
+                      record
+                        .name =
+                          "name"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$String
+                            access .name
+                              $el
+              .inspectAnnotation =
+                \$el ->
+                  Inspect.none
+          record
+            .items =
+              app
+                Array.Builder.fromArray
+                array
+                  Basics.True#0
+            .name =
+              "r"
+    record
+      .name =
+        "owned bytes"
+      .value =
+        app
+          Bytes.Owned.$i$Inspect$Owned$inspect
+          app
+            Case.page
+            record
+    record
+      .name =
+        "a record holding owned bytes"
+      .value =
+        app
+          access .inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "n"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .n
+                              $el
+                      record
+                        .name =
+                          "page"
+                        .value =
+                          app
+                            access .inspect
+                              Bytes.Owned.$i$Inspect$Owned
+                            access .page
+                              $el
+              .inspectAnnotation =
+                \$el ->
+                  Inspect.none
+          record
+            .n =
+              1i32
+            .page =
+              app
+                Case.page
+                record
+

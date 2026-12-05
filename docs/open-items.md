@@ -9770,8 +9770,9 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       explorer's search is written around it: `split : n -> { kept, copy }`,
       each half handed on once, and a frontier of `Builder (Maybe entry)`
       taken out with `swap`. Probes a1 to a11 in the section.
-- [ ] **No `Inspect` for a builder or `Bytes.Owned`** (`m4-model-check.md`
-      §MK17, 2026-12-04): `Array.Transient` and `Bytes.Owned` have no
+- [x] **No `Inspect` for a builder or `Bytes.Owned`** (`m4-model-check.md`
+      §MK17, 2026-12-04; **done** by Dnene91, §MK18: both instances, their
+      forms in R5, the corpus case `inspect-builder`): `Array.Transient` and `Bytes.Owned` have no
       instance, so nothing holding a `Vt.Term` can be inspected, and a
       model checker cannot key on puritty's state. A probe added both (a
       builder as its elements through `Array.Builder.slice`; `Owned`

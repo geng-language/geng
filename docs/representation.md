@@ -443,7 +443,7 @@ digits and not the single's. That row's oracle is exhaustiveness (§Y14.5).
 | constructor, with payload | `Just 1` |
 | nested constructor | parenthesized: `Just (Just 1)` |
 | `Array` | `[1, 2, 3]`, `[]`; of a sized type, `([1, 2] : Array UInt8)`, and `[]` whatever its type (D360) |
-| abstract type | whatever its module's instance produces (`classes.md` §2.5); `Dict` renders `Dict { "a" = 1 }` and `Set` renders `Set [1, 2]`, replacing the `Gren/Kernel/Debug.js:90-107` special case with an ordinary instance; `Json.Encode.Value` renders its compact JSON text, `{"a":[1,null]}` (D218, `m1b-json.md` §O13) |
+| abstract type | whatever its module's instance produces (`classes.md` §2.5); `Dict` renders `Dict { "a" = 1 }` and `Set` renders `Set [1, 2]`, replacing the `Gren/Kernel/Debug.js:90-107` special case with an ordinary instance; `Json.Encode.Value` renders its compact JSON text, `{"a":[1,null]}` (D218, `m1b-json.md` §O13); a builder (`Array.Builder`, `Array.Transient`) renders its elements as an array does after `Builder`, `Builder [1, 2]`, `Builder ([1, 2] : Array UInt8)`, and `Bytes.Owned` the `Bytes` it holds after `Owned`, `Owned (Bytes [104, 105])` (Dnene91, `m4-model-check.md` §MK18) |
 | function | **no instance** — `inspect` on a function is a compile error |
 
 **Built 2026-09-09** (`m1b-classes.md` §G43), and `corpus/accept/inspect-format`

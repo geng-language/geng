@@ -20,6 +20,13 @@ affine data Case.Lines
   | 0 Case.Lines { body : Array.Transient.Transient String.String, title : String.String }
 
 
+derived instance Inspect.Inspect Case.Lines
+  inspect =
+    Case.$i$Inspect$Lines$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Lines$inspectAnnotation
+
+
 signature addLines at 21:1 : (Array.Array String.String, Array.Transient.Transient String.String -> Array.Transient.Transient String.String)
   arg 1 taken b : Array.Transient.Transient String.String
 
@@ -49,6 +56,55 @@ signature twice at 46:1 : (Basics.Int -> Basics.Int)
 signature push at 54:9 : (String.String, Array.Transient.Transient String.String -> Array.Transient.Transient String.String)
   arg 1 taken b : Array.Transient.Transient String.String
 
+
+$i$Inspect$Lines$inspect : (Case.Lines -> String.String)
+$i$Inspect$Lines$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Lines#0 $c0) ->
+        app
+          Inspect.ctor
+          "Lines"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "body"
+                    .value =
+                      app
+                        witapp
+                          Inspect.$i$Inspect$Transient$inspect
+                          Inspect.$i$Inspect$String
+                        access .body
+                          $c0
+                  record
+                    .name =
+                      "title"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$String$inspect
+                        access .title
+                          $c0
+
+
+$i$Inspect$Lines$inspectAnnotation : (Inspect.Proxy Case.Lines -> Maybe.Maybe String.String)
+$i$Inspect$Lines$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Lines : { inspect : (Case.Lines -> String.String), inspectAnnotation : (Inspect.Proxy Case.Lines -> Maybe.Maybe String.String) }
+$i$Inspect$Lines =
+  record
+    .inspect =
+      Case.$i$Inspect$Lines$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Lines$inspectAnnotation
 
 addLines : (Array.Array String.String, Array.Transient.Transient String.String -> Array.Transient.Transient String.String)
 addLines =

@@ -2,7 +2,8 @@
 
 Status: **surveyed 2026-12-03; steps 1–4 built (§MK9–§MK12);
 eventually-properties and symbolic checking surveyed 2026-12-04 (§MK13–§MK15),
-and §MK15's recommendations built the same day (§MK16).** The register's item "A
+and §MK15's recommendations built the same day (§MK16); puritty's pause
+checked as a loop on a key made of the state (§MK17, §MK18, Dnene91).** The register's item "A
 model checker for pure state machines" (`open-items.md`), after puritty's
 explorer (puritty `docs/tmux-checks.md` TK10) and its TLA+ trial (puritty
 `docs/tla.md`). Section numbers are §MK*n*.
@@ -708,3 +709,72 @@ around; both are language questions, in the register.
 a passthrough envelope has its escape sequences printed as text after
 the continue, until it writes an `ESC \`. puritty's own code, on every
 tmux that pauses; 0.3.0 too.
+
+## MK18 · Built: the tmux explorer's loop, on a key made of the state (2026-12-04)
+
+Gilbert took puritty TK19.3's step 3 on 2026-12-04, after the fix the
+survey found (puritty TK19.1) and the panes' writing (TK19.4).
+
+**Dnene91: a builder and owned bytes have `Inspect` instances.** §MK17's
+probe, kept: in `Inspect`, `Inspect (Transient a)`, a builder written as
+its elements are, through `Array.Builder.slice`, after `Builder`; in
+`Bytes.Owned` (which `Inspect` cannot import: `Bytes.Owned` imports
+`Bytes`, which imports `Inspect`), `Inspect Owned`, the `Bytes` it holds
+after `Owned`; each argument through `Inspect.arg`, so `Owned (Bytes
+[104, 105])` is parenthesized as R5 asks. Their forms are in R5's table.
+The method still takes its argument (the register's entry stays open),
+so a builder in use is inspected through a copy. The corpus case
+`accept/inspect-builder` holds the forms on all 21 targets. `core-golden`
+moved where it should: the new case; `ownership-marks`, whose `Lines`
+holds a builder and now derives an instance; the hashes of `Inspect`,
+`Bytes.Owned`, and of what imports `Inspect` and is specialized with it.
+
+**The key** (puritty `Explorer.stateKey`), for loop scenarios only; the
+rest keep the history key. `inspect` of `TmuxMode.State` with each
+terminal swapped for a 1×1 one and given as its `Vt.dump`; the fake's
+`World` without its logs of commands heard and answered; what is in
+flight; what is left. Counters that only grow are zeroed (`clock`,
+`serial`, `linesSent`) or, where a check compares them, given against
+what they are compared with: the reader's highest reply closed against
+the number tmux gives next, each reply waited for against the lines sent,
+and the numbers of the blocks in flight against tmux's next. The first
+key had only the first kind; a loop of one pane passed 5,000 states, and
+the key strings of a short run showed `closedUpTo` and `line` counting
+up. Two digests of the whole make a key of 62 bits.
+
+**The loop:** a scenario's program writes its pieces round and round,
+and its events (tmux pausing a pane it holds output of) come any number
+of times. So that the states are finite, a program waits with two pieces
+of its pane queued, as on a full pipe, and tmux writes at most three
+things ahead of puritty's reading, as on a full socket. The reductions of
+TK10.7 are off in a loop, which may hide a cycle. `Explore.eventually`
+holds two things owed: a paused pane is continued; and a pane continued
+is drawn as tmux had it at the continue (the fake keeps that screen; it
+is paid when puritty's rows match it). tmux running its lines, tmux
+writing its output and puritty reading are weakly fair; a program's
+writes and tmux's pauses are not fair at all.
+
+| loop, on 3.2's and 3.8's rules | states | holds |
+|---|---|---|
+| a pane writes for ever and falls behind, again and again | 260 | yes |
+| both panes do | 14,422 | yes, in about 19 minutes on each tmux's rules: not in the suite |
+
+**Checked that it can fail:** with puritty not continuing a paused pane,
+"pane %1 continued" is owed for ever (82 states; the lasso: it reads
+`%pause`, recaptures, sends no continue, and the pane stays paused); with
+puritty continuing but not capturing again, "pane %1 drawn as at its
+continue" is owed for ever (280 states; tmux had `B` at the continue, and
+puritty kept `A`, since the pause dropped the `%output` of `B`).
+
+**What it costs:** the one-pane loop, on both tmuxes' rules, adds about
+14 s to the app's tests on node (the explorer's run 2:06 against 1:52,
+build included). The two-pane loop's 14,422 states took 19 minutes each,
+about 80 ms a state against 1.9 ms on the history key: each successor's
+key copies puritty's state, renders 60 to 80 KB and digests it twice, the
+reductions are off, and the graph is kept. Faster keys (rendering only
+what changes after attach, which is most of the 50 KB) are the step
+before more loops; they are not built.
+
+**Gates:** `run`, `optimize`, `cache` pass, but `os-signal-windows` on
+`geng-c-windows`, which passes alone (Wine under the gate's load, as
+`m3-os.md` notes for it); `core-golden` recorded again as above.
