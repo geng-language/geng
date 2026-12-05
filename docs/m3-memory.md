@@ -2155,3 +2155,95 @@ regenerated and the fork rebuilt over it (4,719 s; `run` 2,662 case-runs,
 skip). `core-golden` and `fmt` first failed only on the new case's missing
 goldens; with them recorded, and `wire`'s `SIZES` and `COVERAGE` counting its
 module, both pass (1,686 s).
+
+## MM25 · A record update's copy allocated before its base was made (Dnene92, 2026-12-04)
+
+**Found** by puritty's app tests built for Windows. They crashed on
+beelink1 with an access violation, in `TmuxMode`'s suite and only with
+`-v` off. The crash came after puritty's drift check (`docs/tmux.md`
+TM173) was added, and the build before it passed. Under Wine the crash
+was the same: `geng_string_equal` in an `Array.member`, reading through
+`0x5778`. The crash depended on the collection schedule only. With
+`GENG_NURSERY` at 4 MiB (the default) and 3.75 MiB it crashed; at 64 KiB,
+1, 2, 4.125, 8, 16 and 256 MiB it passed. Linux passed at every size. The
+tests built for Linux with `-DGENG_GC_STRESS=4000` failed on Linux too,
+both with the drift check and without it:
+
+```
+geng-c-gc: a pointer into the nursery that is not to an object, in a pinned object whose header is 0x1f0028
+```
+
+One test was enough to set it off: puritty's "a stream naming more panes
+than a session keeps", which reads output for 1,100 panes. gdb put the
+collection inside `TmuxMode.endRun`, called from
+`{ (endRun acc0) | run = … }`. The backend printed that update as:
+
+```c
+struct R *geng_u = geng_alloc(sizeof *geng_u, ...);   /* every field unset */
+*geng_u = *(struct R *) g_app__TmuxMode__endRun(NULL, v_acc0);
+```
+
+The copy was allocated, and then the call that makes the record it copies
+was made. A collection that call started found the copy's pointer on the
+stack, pinned it, and scanned its five pointer fields, which were still
+unset. In a stress build, a freed chunk is filled with a pointer to no
+object, and the check catches it. In a plain build the fields hold what the
+chunk held before. A pointer there that leads to a chunk freed since is
+forwarded as if it were live. Puritty's tests read a string through one,
+on Windows' schedule.
+
+**Dnene92: a record update's base is made before its copy is
+allocated.** `Print.geng`'s `XUpdate`, when not in place, now binds the
+base to `geng_u_<id>_b` first, then the fields' temporaries, then
+allocates and copies. The fields' values are still stored after the copy,
+when every field is set, so a collection one of them starts sees a whole
+record. The in-place update was right already: it allocates nothing, and
+makes every value before it writes a field. Arrays were right too:
+`geng_array_alloc` zero-fills, and a collection in the middle of a fill
+was answered by review-2026-11-21 N1. The order the effects run in moves
+the way D506 asks: the base's call now runs before the fields' calls
+where it ran after them.
+
+**Held** by `accept/record-update-of-a-call`, which updates the record a
+function that allocates answers, 1,000 times in 3,000 steps. Before the
+fix it fails on `geng-c-gc` with the message above (header `0x70020`).
+With it, it passes on every target. Puritty's app tests on Windows pass
+again (TM173). The whole of puritty's app suite, built for Linux with
+`-DGENG_GC_STRESS=4000` and this fix alone, passes 928 of 928 in 5,633 s.
+
+**The rest of the C, reviewed for the same fault, 2026-12-04.** Four
+reviewers read the C side by side:
+- the C backend's printer;
+- the runtime;
+- the C in geng-lang's packages (`core`, `os` and the rest);
+- puritty's C, which is in its own repository.
+
+Each looked for:
+- an object whose pointer words are still unset when something can
+  allocate;
+- a young pointer stored after an allocation without the barrier;
+- headers that do not match their structs;
+- pointers kept where the collector does not look.
+
+They found these, and each is now fixed:
+
+| where | what | how it can fail | held by |
+|---|---|---|---|
+| `core` `geng_core_time.c`, `Time.every` | the ticker's `timer` field written only after `geng_timer_start`, which allocates; then no barrier | a collection in the call scans the ticker, its environment, with the field unset | `accept/time-every-many`: before, `geng-c-gc` reports header `0x160030`; after, passes |
+| runtime `geng_rt.c`, `scope_run` | the scope is allocated old, and `procs` was stored into it without the barrier (`results`, the next line, had it) | a collection inside `pointers_alloc` scans the scope once while `procs` is empty and forgets it; the array is then unremembered and moves | read, not reproduced: `accept/task-scope-many` passed before the fix too, so it holds the scopes' cancelling, not this |
+| printer, the record update (again) | the field values were made after the copy was allocated, and stored without the barrier | a copy that came back old (the nursery full of pinned objects, `N.full`) is scanned at the collection a field's call starts and forgotten; the young value stored after is unremembered | read; the shape was seen in the C. Every value is now made before the allocation, as the in-place update does |
+| printer, `let rec` closures | a sibling stored into a closure made before it without the barrier | the same: the first closure old under `N.full` | read; the barrier added |
+| printer, `hasPointer` | a struct whose only pointer is a slot (`S`) would be atomic | not reachable today: no record, constructor or capture has a slot | a slot now counts as a pointer |
+| printer, `constantTable` | a BigInt literal admitted to a static table, where it is a call | not the collector's: the program did not compile ("initializer element is not a compile-time constant") | `accept/bigint-literal-table` |
+| `os` (Windows) `geng_os_directory.c` | an empty directory's one name stored without the barrier | none found: the array is old only when the name is too | the barrier added, as every other store in the package has |
+| puritty `ssh_crypto.c`, `open` and `aesCtr` | a pointer into a bytes value's data kept across the copy's allocation | if the data is more than 4 KB into an old block nothing else holds, a whole collection in the allocation frees it (D521) | read; the copy now reads the data through the value after allocating |
+
+Their other notes, not changed:
+- `geng_array_like` and `geng_array_alloc_unset` set `pointers` to 1, so
+  copying an array of slots would lose its slot form. Only the scheduler
+  has such arrays, and none of them reaches those primitives.
+- A transient's key epoch wraps at 65,536 collections. That costs speed
+  only.
+- `core`'s time-zone bytes are allocated with `geng_alloc` and not
+  `geng_alloc_atomic`, so a zone file larger than a chunk is scanned
+  conservatively. That can keep memory alive longer, but cannot crash.

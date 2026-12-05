@@ -1,0 +1,97 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+
+-- typed
+  main
+  loop
+
+main task
+
+
+loop : (Basics.Int, Source.Source Time.Posix -> Task.Internal.Task Basics.Never Basics.Int)
+loop =
+  \n, ticks ->
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        app
+          Task.succeed
+          0i32
+      Basics.False#1 ->
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Time.every
+                100000.0f64
+                ticks
+                Basics.identity
+              app
+                Task.andThen
+                \timer ->
+                  app
+                    Time.cancel
+                    timer
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  Main.loop
+                  app
+                    Basics.$i$Num$Int$sub
+                    n
+                    1i32
+                  ticks
+          app
+            Task.map
+            \k ->
+              app
+                Basics.$i$Num$Int$add
+                k
+                1i32
+
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Basics.apR
+    app
+      Basics.apR
+      Source.new
+      app
+        Task.andThen
+        \ticks ->
+          app
+            Main.loop
+            4000i32
+            ticks
+    app
+      Task.andThen
+      \n ->
+        app
+          Console.write
+          app
+            String.$i$Appendable$String$append
+            "done "
+            app
+              String.$i$Appendable$String$append
+              app
+                String.fromInt
+                n
+              "
+"
+

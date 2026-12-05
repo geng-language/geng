@@ -1,0 +1,474 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Acc = { count : Basics.Int, last : String.String, lines : Array.Array String.String, open : Maybe.Maybe Basics.Int, total : Basics.Int }
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Maybe
+  4 String
+
+-- typed
+  closed
+  step
+  ran
+  results
+
+closed : ({ count : Basics.Int, last : String.String, lines : Array.Array String.String, open : Maybe.Maybe Basics.Int, total : Basics.Int } -> { count : Basics.Int, last : String.String, lines : Array.Array String.String, open : Maybe.Maybe Basics.Int, total : Basics.Int })
+closed =
+  \acc ->
+    let
+      $m2 =
+        access .open
+          acc
+    in
+      case
+        $m2
+      of
+        (Maybe.Just#0 _) ->
+          case
+            $m2
+          of
+            (Maybe.Just#0 n) ->
+              let
+                $n4 =
+                  let
+                    $m0 =
+                      prim i32_lt
+                        n
+                        0i32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n0 =
+                            app
+                              String.intDigits
+                              n
+                        in
+                          prim str_append
+                            "-"
+                            $n0
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            n
+
+                $n2 =
+                  let
+                    $m1 =
+                      prim i32_lt
+                        access .count
+                          acc
+                        0i32
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n1 =
+                            app
+                              String.intDigits
+                              access .count
+                                acc
+                        in
+                          prim str_append
+                            "-"
+                            $n1
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            access .count
+                              acc
+
+                $n3 =
+                  prim str_append
+                    $n2
+                    " so far"
+                $n5 =
+                  prim str_append
+                    " closed, "
+                    $n3
+                $n6 =
+                  prim str_append
+                    $n4
+                    $n5
+                $n7 =
+                  prim str_append
+                    "run "
+                    $n6
+                $n8 =
+                  array
+                    $n7
+                $flines =
+                  prim arr_append
+                    access .lines
+                      acc
+                    $n8
+              in
+                let
+                  $fcount =
+                    prim i32_add
+                      access .count
+                        acc
+                      1i32
+                in
+                  update
+                    acc
+                    .count =
+                      $fcount
+                    .lines =
+                      $flines
+                    .open =
+                      Maybe.Nothing#1
+
+        Maybe.Nothing#1 ->
+          acc
+
+
+step : (Basics.Int, { count : Basics.Int, last : String.String, lines : Array.Array String.String, open : Maybe.Maybe Basics.Int, total : Basics.Int } -> { count : Basics.Int, last : String.String, lines : Array.Array String.String, open : Maybe.Maybe Basics.Int, total : Basics.Int })
+step =
+  \i, acc ->
+    let
+      $n0 =
+        prim i32_div
+          i
+          3i32
+      $n1 =
+        prim i32_mul
+          $n0
+          3i32
+      $n2 =
+        prim i32_sub
+          i
+          $n1
+    in
+      let
+        $m1 =
+          prim i32_eq
+            $n2
+            0i32
+      in
+        case
+          $m1
+        of
+          Basics.True#0 ->
+            let
+              $fopen =
+                Maybe.Just#0
+                  i
+            in
+              let
+                $n4 =
+                  let
+                    $m0 =
+                      prim i32_lt
+                        i
+                        0i32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n3 =
+                            app
+                              String.intDigits
+                              i
+                        in
+                          prim str_append
+                            "-"
+                            $n3
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            i
+
+                $flast =
+                  prim str_append
+                    "opened "
+                    $n4
+              in
+                update
+                  app
+                    Case.closed
+                    acc
+                  .last =
+                    $flast
+                  .open =
+                    $fopen
+          Basics.False#1 ->
+            update
+              acc
+              .total =
+                prim i32_add
+                  access .total
+                    acc
+                  i
+
+
+foldlHelp$q101 : ({ count : Basics.Int, last : String.String, lines : Array.Array String.String, open : Maybe.Maybe Basics.Int, total : Basics.Int }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { count : Basics.Int, last : String.String, lines : Array.Array String.String, open : Maybe.Maybe Basics.Int, total : Basics.Int })
+foldlHelp$q101 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  app
+                    Case.step
+                    prim arr_get
+                      array
+                      index
+                    acc
+                  array
+                  prim i32_add
+                    index
+                    1i32
+                  len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+ran : ({  } -> { count : Basics.Int, last : String.String, lines : Array.Array String.String, open : Maybe.Maybe Basics.Int, total : Basics.Int })
+ran =
+  \$0 ->
+    let
+      $q98 =
+        record
+          .count =
+            0i32
+          .last =
+            ""
+          .lines =
+            array
+          .open =
+            Maybe.Nothing#1
+          .total =
+            0i32
+      $q99 =
+        app
+          Array.range
+          1i32
+          3000i32
+    in
+      app
+        Case.foldlHelp$q101
+        $q98
+        $q99
+        0i32
+        prim arr_length
+          $q99
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    $n1 =
+      record
+        .count =
+          0i32
+        .last =
+          ""
+        .lines =
+          array
+        .open =
+          Maybe.Nothing#1
+        .total =
+          0i32
+    $n2 =
+      app
+        Array.range
+        1i32
+        3000i32
+    r =
+      app
+        Case.foldlHelp$q101
+        $n1
+        $n2
+        0i32
+        prim arr_length
+          $n2
+  in
+    array
+      record
+        .name =
+          "runs closed"
+        .value =
+          let
+            $m0 =
+              prim i32_lt
+                access .count
+                  r
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      String.intDigits
+                      access .count
+                        r
+                in
+                  prim str_append
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    access .count
+                      r
+
+      record
+        .name =
+          "the last line"
+        .value =
+          let
+            $n4 =
+              prim arr_length
+                access .lines
+                  r
+          in
+            let
+              $n5 =
+                prim i32_add
+                  $n4
+                  -1i32
+            in
+              let
+                $m2 =
+                  prim i32_lt
+                    $n5
+                    0i32
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    ""
+                  Basics.False#1 ->
+                    let
+                      $m1 =
+                        prim i32_lt
+                          $n5
+                          $n4
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n8 =
+                              prim arr_get
+                                access .lines
+                                  r
+                                $n5
+                          in
+                            $n8
+                        Basics.False#1 ->
+                          ""
+
+
+      record
+        .name =
+          "lines kept"
+        .value =
+          let
+            $n9 =
+              prim arr_length
+                access .lines
+                  r
+          in
+            let
+              $m3 =
+                prim i32_lt
+                  $n9
+                  0i32
+            in
+              case
+                $m3
+              of
+                Basics.True#0 ->
+                  let
+                    $n10 =
+                      app
+                        String.intDigits
+                        $n9
+                  in
+                    prim str_append
+                      "-"
+                      $n10
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      $n9
+
+      record
+        .name =
+          "the rest added"
+        .value =
+          let
+            $m4 =
+              prim i32_lt
+                access .total
+                  r
+                0i32
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                let
+                  $n11 =
+                    app
+                      String.intDigits
+                      access .total
+                        r
+                in
+                  prim str_append
+                    "-"
+                    $n11
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    access .total
+                      r
+
+      record
+        .name =
+          "the last opened"
+        .value =
+          access .last
+            r
+

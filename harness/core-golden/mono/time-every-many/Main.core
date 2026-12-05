@@ -1,0 +1,114 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+  1 Basics
+  2 String
+
+-- typed
+  main
+  loop
+
+main task
+
+
+loop : (Basics.Int, Source.Source Time.Posix -> Task.Internal.Task Basics.Never Basics.Int)
+loop =
+  \n, ticks ->
+    let
+      $m0 =
+        prim i32_lt
+          0i32
+          n
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          app
+            Task.map$kI4I4P
+            \$n0 ->
+              prim i32_add
+                $n0
+                1i32
+            app
+              Task.andThen$kUI4P
+              \$n1 ->
+                app
+                  Main.loop
+                  prim i32_sub
+                    n
+                    1i32
+                  ticks
+              app
+                Task.andThen$kPUP
+                \$n2 ->
+                  app
+                    Time.cancel$kP
+                    $n2
+                app
+                  Time.every$kPP
+                  100000.0f64
+                  ticks
+                  Basics.identity$kP
+        Basics.False#1 ->
+          app
+            Task.succeed$kI4P
+            0i32
+
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Task.andThen$kI4UP
+    \n ->
+      app
+        Console.write
+        let
+          $n1 =
+            let
+              $m0 =
+                prim i32_lt
+                  n
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n0 =
+                      app
+                        String.intDigits
+                        n
+                  in
+                    prim str_append_uu
+                      "-"
+                      $n0
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      n
+
+          $n2 =
+            prim str_append_uu
+              $n1
+              "
+"
+        in
+          prim str_append_uu
+            "done "
+            $n2
+    app
+      Task.andThen$kPI4P
+      \ticks ->
+        app
+          Main.loop
+          4000i32
+          ticks
+      Source.new$kPP
+

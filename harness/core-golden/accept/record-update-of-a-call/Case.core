@@ -1,0 +1,201 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Acc = { count : Basics.Int, last : String.String, lines : Array.Array String.String, open : Maybe.Maybe Basics.Int, total : Basics.Int }
+
+-- files
+  0 Case
+
+-- typed
+  closed
+  step
+  ran
+  results
+
+closed : ({ count : Basics.Int, last : String.String, lines : Array.Array String.String, open : Maybe.Maybe Basics.Int, total : Basics.Int } as Case.Acc -> { count : Basics.Int, last : String.String, lines : Array.Array String.String, open : Maybe.Maybe Basics.Int, total : Basics.Int } as Case.Acc)
+closed =
+  \acc ->
+    case
+      access .open
+        acc
+    of
+      (Maybe.Just#0 n) ->
+        let
+          $flines =
+            app
+              Array.pushLast
+              app
+                String.$i$Appendable$String$append
+                "run "
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.fromInt
+                    n
+                  app
+                    String.$i$Appendable$String$append
+                    " closed, "
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        String.fromInt
+                        access .count
+                          acc
+                      " so far"
+              access .lines
+                acc
+        in
+          let
+            $fopen =
+              Maybe.Nothing#1
+          in
+            let
+              $fcount =
+                app
+                  Basics.$i$Num$Int$add
+                  access .count
+                    acc
+                  1i32
+            in
+              update
+                acc
+                .count =
+                  $fcount
+                .lines =
+                  $flines
+                .open =
+                  $fopen
+      Maybe.Nothing#1 ->
+        acc
+
+
+step : (Basics.Int, { count : Basics.Int, last : String.String, lines : Array.Array String.String, open : Maybe.Maybe Basics.Int, total : Basics.Int } as Case.Acc -> { count : Basics.Int, last : String.String, lines : Array.Array String.String, open : Maybe.Maybe Basics.Int, total : Basics.Int } as Case.Acc)
+step =
+  \i, acc ->
+    case
+      app
+        Basics.$i$Eq$Int$eq
+        app
+          Basics.$i$Num$Int$sub
+          i
+          app
+            Basics.$i$Num$Int$mul
+            app
+              Basics.$i$Integral$Int$idiv
+              i
+              3i32
+            3i32
+        0i32
+    of
+      Basics.True#0 ->
+        let
+          $fopen =
+            Maybe.Just#0
+              i
+        in
+          let
+            $flast =
+              app
+                String.$i$Appendable$String$append
+                "opened "
+                app
+                  String.fromInt
+                  i
+          in
+            update
+              app
+                Case.closed
+                acc
+              .last =
+                $flast
+              .open =
+                $fopen
+      Basics.False#1 ->
+        update
+          acc
+          .total =
+            app
+              Basics.$i$Num$Int$add
+              access .total
+                acc
+              i
+
+
+ran : ({  } -> { count : Basics.Int, last : String.String, lines : Array.Array String.String, open : Maybe.Maybe Basics.Int, total : Basics.Int } as Case.Acc)
+ran =
+  \$0 ->
+    app
+      Array.foldl
+      Case.step
+      record
+        .count =
+          0i32
+        .last =
+          ""
+        .lines =
+          array
+        .open =
+          Maybe.Nothing#1
+        .total =
+          0i32
+      app
+        Array.range
+        1i32
+        3000i32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    r =
+      app
+        Case.ran
+        record
+  in
+    array
+      record
+        .name =
+          "runs closed"
+        .value =
+          app
+            String.fromInt
+            access .count
+              r
+      record
+        .name =
+          "the last line"
+        .value =
+          app
+            Maybe.withDefault
+            ""
+            app
+              Array.last
+              access .lines
+                r
+      record
+        .name =
+          "lines kept"
+        .value =
+          app
+            String.fromInt
+            app
+              Array.length
+              access .lines
+                r
+      record
+        .name =
+          "the rest added"
+        .value =
+          app
+            String.fromInt
+            access .total
+              r
+      record
+        .name =
+          "the last opened"
+        .value =
+          access .last
+            r
+

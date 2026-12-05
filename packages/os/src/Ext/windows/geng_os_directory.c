@@ -125,7 +125,9 @@ geng_cancel geng_os_directory_list(void *path, geng_wait *wait) {
     if (search == INVALID_HANDLE_VALUE) {
         if (GetLastError() == ERROR_FILE_NOT_FOUND) {
             geng_array *answer = geng_array_alloc(1, sizeof(void *), 0);
-            ((void **) geng_array_items(answer))[0] = geng_os_bytes_alloc(0);
+            void *name = geng_os_bytes_alloc(0);
+            ((void **) geng_array_items(answer))[0] = name;
+            geng_write_barrier(answer, &((void **) geng_array_items(answer))[0], name);
             return geng_os_succeed(wait, geng_slot_P(answer));
         }
         return fail_at(wait, p);

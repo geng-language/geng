@@ -1,0 +1,19 @@
+module Case exposing (results)
+
+{-| Sixteen items or more of constants make an array literal a static table
+in the C backend (D664). A BigInt literal is a call there, which a static
+initializer cannot hold, and the program did not compile until Dnene92 kept
+it out of the table.
+-}
+
+import BigInt
+
+
+bigs : Array BigInt
+bigs =
+    [ 100000000000000000000, 100000000000000000001, 100000000000000000002, 100000000000000000003, 100000000000000000004, 100000000000000000005, 100000000000000000006, 100000000000000000007, 100000000000000000008, 100000000000000000009, 100000000000000000010, 100000000000000000011, 100000000000000000012, 100000000000000000013, 100000000000000000014, 100000000000000000015, 100000000000000000016 ]
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "sum", value = BigInt.toString (Array.foldl (+) 0 bigs) } ]

@@ -1,0 +1,60 @@
+module Case exposing (results)
+
+{-| `{ (f acc) | field = value }`, where `f` allocates, a thousand times
+(Dnene92).
+
+The C backend allocated the updated copy before it called `f`; a collection
+`f` started scanned the copy, held by its pointer on the stack, with none of
+its fields written. `geng-c-gc`, collecting the nursery every 250
+allocations, reports such a field as a pointer to no object; in a plain build
+the field held what the chunk held before, and a Windows build of puritty's
+tests read a string through it and crashed (puritty `docs/tmux.md` TM173).
+
+-}
+
+
+type alias Acc =
+    { lines : Array String, open : Maybe Int, count : Int, total : Int, last : String }
+
+
+{-| A run closed: a line made of it, which allocates. -}
+closed : Acc -> Acc
+closed acc =
+    when acc.open is
+        Just n ->
+            { acc
+                | lines = Array.pushLast ("run " ++ String.fromInt n ++ " closed, " ++ String.fromInt acc.count ++ " so far") acc.lines
+                , open = Nothing
+                , count = acc.count + 1
+            }
+
+        Nothing ->
+            acc
+
+
+step : Int -> Acc -> Acc
+step i acc =
+    if i - (i // 3) * 3 == 0 then
+        { (closed acc) | open = Just i, last = "opened " ++ String.fromInt i }
+
+    else
+        { acc | total = acc.total + i }
+
+
+ran : {} -> Acc
+ran _ =
+    Array.foldl step { lines = [], open = Nothing, count = 0, total = 0, last = "" } (Array.range 1 3000)
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        r =
+            ran {}
+    in
+    [ { name = "runs closed", value = String.fromInt r.count }
+    , { name = "the last line", value = Maybe.withDefault "" (Array.last r.lines) }
+    , { name = "lines kept", value = String.fromInt (Array.length r.lines) }
+    , { name = "the rest added", value = String.fromInt r.total }
+    , { name = "the last opened", value = r.last }
+    ]

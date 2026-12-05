@@ -708,9 +708,11 @@ fieldName f =
     "f_" ++ f
 
 
+{-| Whether an object of these shapes may hold a pointer: a slot (`S`) may,
+so a struct with one is never atomic, whose old copy Boehm would not scan. -}
 hasPointer : Array Low.Shape -> Bool
 hasPointer shapes =
-    Array.any (\s -> s == Low.P) shapes
+    Array.any (\s -> s == Low.P || s == Low.S) shapes
 
 
 allocator : Array Low.Shape -> String
@@ -1972,7 +1974,17 @@ stmt ctx ind dest expr =
                         (\c ->
                             c.fun.captures
                                 |> Array.keepIf (\p -> Set.member p.name siblings)
-                                |> Array.map (\p -> ind ++ "((struct " ++ envName c.fun ++ " *) " ++ c.name ++ ")->" ++ p.name ++ " = " ++ p.name ++ ";\n")
+                                |> Array.map
+                                    (\p ->
+                                        let
+                                            slot =
+                                                "((struct " ++ envName c.fun ++ " *) " ++ c.name ++ ")->" ++ p.name
+                                        in
+                                        -- a sibling made after this closure,
+                                        -- which may have come back old and been
+                                        -- scanned already (Dnene92)
+                                        ind ++ slot ++ " = " ++ p.name ++ "; geng_write_barrier(" ++ c.name ++ ", &" ++ slot ++ ", " ++ p.name ++ ");\n"
+                                    )
                         )
                         l.closures
             in
@@ -2273,8 +2285,26 @@ stmt ctx ind dest expr =
                     ++ put ind dest temp
 
             else
+                -- The record updated, and every value written into the copy,
+                -- are made before the copy is allocated, so nothing allocates
+                -- between the allocation and the last store. A call after it
+                -- would start a collection that scans the copy, pinned by its
+                -- pointer on the stack, with its fields unset; and a copy that
+                -- came back old (`N.full`) is scanned at that one collection
+                -- and forgotten, so a young value stored after it would be
+                -- unremembered (Dnene92).
                 base.pre
+                    ++ ind
+                    ++ struct
+                    ++ " *"
+                    ++ temp
+                    ++ "_b = ("
+                    ++ struct
+                    ++ " *) "
+                    ++ base.v
+                    ++ ";\n"
                     ++ String.join "" (Array.map (\f -> f.v.pre) fields)
+                    ++ String.join "" (Array.indexedMap (\i f -> ind ++ ctype (shapeOfField f.field) ++ " " ++ temp ++ "_v" ++ String.fromInt i ++ " = " ++ f.v.v ++ ";\n") fields)
                     ++ ind
                     ++ struct
                     ++ " *"
@@ -2289,12 +2319,10 @@ stmt ctx ind dest expr =
                     ++ ind
                     ++ "*"
                     ++ temp
-                    ++ " = *("
-                    ++ struct
-                    ++ " *) "
-                    ++ base.v
-                    ++ ";\n"
-                    ++ String.join "" (Array.map (\f -> ind ++ temp ++ "->" ++ fieldName f.field ++ " = " ++ f.v.v ++ ";\n") fields)
+                    ++ " = *"
+                    ++ temp
+                    ++ "_b;\n"
+                    ++ String.join "" (Array.indexedMap (\i f -> ind ++ temp ++ "->" ++ fieldName f.field ++ " = " ++ temp ++ "_v" ++ String.fromInt i ++ ";\n") fields)
                     ++ put ind dest temp
 
         Low.XArray a ->
@@ -2381,7 +2409,14 @@ constantTable items =
         constant expr =
             when unwrap expr is
                 Low.XLit l ->
-                    l.shape /= Low.S
+                    -- a BigInt literal is a call, `geng_big_from_decimal`,
+                    -- which no static initializer may hold (Dnene92)
+                    when l.lit is
+                        Low.LBigInt _ ->
+                            False
+
+                        _ ->
+                            l.shape /= Low.S
 
                 Low.XStaticData _ ->
                     True

@@ -1,0 +1,47 @@
+module Main exposing (main)
+
+import Console
+import Task exposing (Task)
+
+
+{-| A scope (`Task.concurrent`) is allocated old, and its array of
+processes was stored into it without the barrier: a collection inside that
+array's allocation scanned the scope once, with the field still empty, and
+forgot it, so the array was unremembered from then on (Dnene92). The number
+of children moves from round to round, so that collections land at
+different points of the scope's start. The last child of each round fails,
+so the scope cancels the others, reading that array.
+-}
+child : Int -> Int -> Task String String
+child count i =
+    if i == count then
+        Task.fail ("child " ++ String.fromInt i ++ " failed")
+
+    else
+        Task.succeed ("child " ++ String.fromInt i)
+
+
+round : Int -> Task Never Int
+round n =
+    let
+        count =
+            40 + (n - (n // 97) * 97)
+    in
+    Task.concurrent (Array.map (child count) (Array.range 1 count))
+        |> Task.map Array.length
+        |> Task.onError (\_ -> Task.succeed count)
+
+
+loop : Int -> Int -> Task Never Int
+loop n acc =
+    if n == 0 then
+        Task.succeed acc
+
+    else
+        round n |> Task.andThen (\made -> loop (n - 1) (acc + made))
+
+
+main : Task Never {}
+main =
+    loop 2000 0
+        |> Task.andThen (\total -> Console.write (String.fromInt total ++ "\n"))

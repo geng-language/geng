@@ -1,0 +1,148 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+
+-- typed
+  child
+  round
+  loop
+  main
+
+main task
+
+
+child : (Basics.Int, Basics.Int -> Task.Internal.Task String.String String.String)
+child =
+  \count, i ->
+    case
+      app
+        Basics.$i$Eq$Int$eq
+        i
+        count
+    of
+      Basics.True#0 ->
+        app
+          Task.fail
+          app
+            String.$i$Appendable$String$append
+            "child "
+            app
+              String.$i$Appendable$String$append
+              app
+                String.fromInt
+                i
+              " failed"
+      Basics.False#1 ->
+        app
+          Task.succeed
+          app
+            String.$i$Appendable$String$append
+            "child "
+            app
+              String.fromInt
+              i
+
+
+round : (Basics.Int -> Task.Internal.Task Basics.Never Basics.Int)
+round =
+  \n ->
+    let
+      count =
+        app
+          Basics.$i$Num$Int$add
+          40i32
+          app
+            Basics.$i$Num$Int$sub
+            n
+            app
+              Basics.$i$Num$Int$mul
+              app
+                Basics.$i$Integral$Int$idiv
+                n
+                97i32
+              97i32
+    in
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Task.concurrent
+            app
+              Array.map
+              app
+                Main.child
+                count
+              app
+                Array.range
+                1i32
+                count
+          app
+            Task.map
+            Array.length
+        app
+          Task.onError
+          \$0 ->
+            app
+              Task.succeed
+              count
+
+loop : (Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never Basics.Int)
+loop =
+  \n, acc ->
+    case
+      app
+        Basics.$i$Eq$Int$eq
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        app
+          Task.succeed
+          acc
+      Basics.False#1 ->
+        app
+          Basics.apR
+          app
+            Main.round
+            n
+          app
+            Task.andThen
+            \made ->
+              app
+                Main.loop
+                app
+                  Basics.$i$Num$Int$sub
+                  n
+                  1i32
+                app
+                  Basics.$i$Num$Int$add
+                  acc
+                  made
+
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Basics.apR
+    app
+      Main.loop
+      2000i32
+      0i32
+    app
+      Task.andThen
+      \total ->
+        app
+          Console.write
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              total
+            "
+"
+

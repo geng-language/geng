@@ -1,0 +1,103 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 BigInt
+
+-- typed
+  bigs
+  results
+
+bigs : Array.Array Basics.BigInt
+bigs =
+  array
+    100000000000000000000big
+    100000000000000000001big
+    100000000000000000002big
+    100000000000000000003big
+    100000000000000000004big
+    100000000000000000005big
+    100000000000000000006big
+    100000000000000000007big
+    100000000000000000008big
+    100000000000000000009big
+    100000000000000000010big
+    100000000000000000011big
+    100000000000000000012big
+    100000000000000000013big
+    100000000000000000014big
+    100000000000000000015big
+    100000000000000000016big
+
+foldlHelp$q101 : (Basics.BigInt, Array.Array Basics.BigInt, Basics.Int, Basics.Int -> Basics.BigInt)
+foldlHelp$q101 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  let
+                    $n0 =
+                      prim arr_get
+                        array
+                        index
+                  in
+                    prim big_add
+                      $n0
+                      acc
+                  array
+                  prim i32_add
+                    index
+                    1i32
+                  len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "sum"
+      .value =
+        let
+          $n1 =
+            app
+              Case.foldlHelp$q101
+              0big
+              Case.bigs
+              0i32
+              let
+                $n0 =
+                  Case.bigs
+              in
+                prim arr_length
+                  $n0
+        in
+          app
+            BigInt.toStringWithBase
+            10i32
+            $n1
+

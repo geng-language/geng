@@ -1,0 +1,30 @@
+module Main exposing (main)
+
+import Console
+import Source exposing (Source)
+import Task exposing (Task)
+import Time
+
+
+{-| `Time.every`'s ticker is the timer's environment; before Dnene92 its
+`timer` field was written only after `geng_timer_start` returned, and that
+call allocates, so a collection inside it scanned the field unset.
+`geng-c-gc` reported it as a pointer to no object within 4,000 timers.
+-}
+main : Task Never {}
+main =
+    Source.new
+        |> Task.andThen (\ticks -> loop 4000 ticks)
+        |> Task.andThen (\n -> Console.write ("done " ++ String.fromInt n ++ "\n"))
+
+
+loop : Int -> Source Time.Posix -> Task Never Int
+loop n ticks =
+    if n <= 0 then
+        Task.succeed 0
+
+    else
+        Time.every 100000 ticks identity
+            |> Task.andThen (\timer -> Time.cancel timer)
+            |> Task.andThen (\_ -> loop (n - 1) ticks)
+            |> Task.map (\k -> k + 1)

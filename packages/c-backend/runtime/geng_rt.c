@@ -729,7 +729,9 @@ static geng_cancel scope_run(void *env, geng_wait *wait) {
     memset(s, 0, sizeof *s);
     s->def = d;
     s->wait = wait;
-    s->procs = pointers_alloc(d->n);
+    /* Both through the barrier: a collection in either allocation scans the
+     * scope once, while the field is still empty, and forgets it (Dnene92). */
+    SET(s, procs, pointers_alloc(d->n));
     SET(s, results, geng_slots_alloc(d->n));
     for (int32_t k = 0; k < d->n; k++) {
         geng_child *c = geng_alloc(sizeof *c, WORDS1(geng_child, scope));
