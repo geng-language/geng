@@ -6,7 +6,8 @@ the first release is Linux alone (§RL11, Dgmk42); a source tarball builds
 offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
-order to 0.1.0 are proposed in §RL14 (2026-12-05).**
+order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
+three of its questions the same day (§RL14.7, Dnene93–Dnene95).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -703,7 +704,7 @@ The test is §RL3.1's. A package is standard only if it has to change in step
 with the compiler. There is a second aim, from §RL13.6: keep the standard
 library small, so that what can carry its own version does.
 
-**Standard (16)** ships in the toolchain. Names have no host, and the
+**Standard (17, or 19 with §RL14.7's two)** ships in the toolchain. Names have no host, and the
 version is the toolchain's:
 
 | Package | Why |
@@ -714,11 +715,15 @@ version is the toolchain's:
 | `crypto`, `log` | an extern per runtime |
 | `protobuf` | `geng protobuf` writes code against it |
 | `test`, `test-tasks`, `test-tasks-node`, `test-runner-node`, `test-runner-beam`, `test-runner-os` | the test runners are per runtime, and `test` is what they run |
+| `compiler-common` | the parser and syntax tree, for programs that read Geng (Dnene93, §RL14.7) |
+| `format`, `compiler-node` | proposed with it (§RL14.7) |
 
-**Internal (11)** is built into the toolchain and not offered to
+**Internal (8)** is built into the toolchain and not offered to
 applications: `beam-backend`, `c-backend`, `core-wire`, `own`, `refine`,
-`sat`, `compiler-common`, `compiler-node`. Beside them are pinned copies of
-three hosted packages: `format-lib`, `toml`, `civil-time` (§RL3 item 3).
+`sat`. Beside them are pinned copies of `toml` and `civil-time` (§RL3
+item 3). *Amended by Dnene93 (§RL14.7): `compiler-common` is standard, and
+`format-lib` and `compiler-node` are proposed as standard; at first this
+list had all three internal.*
 
 **Hosted (7)** are ordinary packages under `geng-language`, each with its
 own versions. These are Go's `x`, with one repository per package:
@@ -733,8 +738,8 @@ own versions. These are Go's `x`, with one repository per package:
 | `unit` (+ `/node`, `/os`) | `gren-unit-node` | renamed, since it runs on `os` too |
 | `explore` | `packages/explore` | pure, no externs, already moving on its own (0.2.0) |
 
-`format-lib` is internal and not hosted, since only the formatter uses it.
-It can be hosted later if a tool asks for it.
+`format-lib` was internal here at first, since only the formatter used it.
+§RL14.7 proposes making it standard instead.
 
 **Not carried to Geng:**
 - `gren-bignum`, retired (§RL3.1).
@@ -874,3 +879,49 @@ forks.
    And is `gren-unit-node` renamed `unit`? Leaning: yes to both.
 5. **Versions:** does everything start again at 0.1.0, the hosted packages
    included? Leaning: yes.
+
+### RL14.7 · Gilbert's answers (2026-12-05, on nene)
+
+**Dnene93 · Programs can parse Geng: `compiler-common` is standard, not
+internal.** Gilbert wrote `gren-format` on top of `compiler-common`.
+`geng fmt` now does that job, but other people will want to write programs
+that parse Geng and work with its syntax tree. This is the same thing Go
+offers with `go/parser` and `go/ast`. It still passes §RL3.1's test: the
+parser has to change whenever the syntax does, so it ships with the
+toolchain and takes its version. Shipping it as a separate package would let
+a parser and a compiler disagree about the language. Its 22 exposed modules
+are the syntax tree (`Compiler.Ast.Source`), the parsers
+(`Compiler.Parse.*`), `Compiler.ModuleName`, `Compiler.PackageName`,
+`SemanticVersion` and `SemanticVersionRange`, among others.
+
+Two more pass the same test. They are proposed, not decided:
+- **`format-lib`, as standard `format`.** A program that writes Geng source
+  wants it printed the way `geng fmt` prints it, as Go's `go/format` does.
+  It also has to change with the syntax.
+- **`compiler-node`.** A tool can read `geng.toml` and `geng.lock` the same
+  way the compiler does (`Compiler.Outline`, `Compiler.Lock`,
+  `Compiler.Paths`), as Go's `go/build` does. It runs only on Node, and its
+  `Cli.*` modules are the command's own and would be hidden or moved out
+  first. It uses `toml` to read the manifest. As far as a first reading
+  shows, no TOML type appears in its exposed API, so the toolchain's pinned
+  copy of `toml` would stay out of sight. That has to be measured: a
+  program that uses `compiler-node` and the hosted `toml` together builds
+  with two packages that each have a module named `Toml`.
+
+These stay internal for now, and each can be offered later when its shape
+settles: `core-wire` (the Core IR), `refine`, `own`, the backends, and
+`sat`. `sat` is a pure solver, and it could be a separate package if anyone
+asks for one.
+
+**Dnene94 · The repository goes public with its full history.** The scan
+(§RL14.5 step 5) still runs before anything is made public. Machine names
+(`gmktec7`, `beelink1`, `nene`) and paths under `/home/gram` may stay. The
+scan looks for keys, tokens, passwords, and addresses or details about
+people other than Gilbert.
+
+**Dnene95 · Every Geng package starts again at 0.1.0.** That covers the
+standard and internal packages and every new separate package. §RL14.4 says
+so already; this decides it.
+
+**Still open:** Q2 (folding the forks into one repository), and Q4 (one new
+repository per separate package, and `gren-unit-node` renamed `unit`).
