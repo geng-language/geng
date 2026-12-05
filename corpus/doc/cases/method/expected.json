@@ -1,0 +1,37 @@
+exit 0
+{
+  "direct": true,
+  "entry": {
+    "comment": " The types you can divide with `//`, take a remainder of, and ask for a\nfloor.\n\n`Integral` is `Int` and D2's other three integer types; `Fractional` is `Float`\nand `Float32`. Nothing is in both, which is what `classes.md` \u00a70's defaulting\nrule leans on: `7 // 2` is an `Int` and `1 / 2` is a `Float` with neither\nwritten down.\n\n`//` truncates toward zero, so `10 // 4` is `2` and `-5 // 4` is `0 - 1`, and\nthe remainder is discarded -- `3 // 4` gives what `truncate (3 / 4)` gives.\n\n**Every member is total.** `docs/arithmetic.md` A3 gives a zero divisor an\nanswer rather than a crash, and the answer is picked so the division identity\nsurvives it: `n // 0` is `0` and `remainderBy 0 n` is `n`, because\n`n == (n // d) * d + remainderBy d n` at `d == 0` reads `n == 0 + n`. With `0`\nas the remainder it would read `n == 0`.\n\n`minInt // -1` wraps back to `minInt` the way every other integer operation\nwraps (A6): the true quotient `2147483648` has no 32-bit representation.\n\nA11 pairs each remainder with the division it is the remainder of:\n\n| pairing | division | remainder | identity |\n|---|---|---|---|\n| truncating | `//` | `remainderBy` | `n == (n // d) * d + remainderBy d n` |\n| Euclidean | `divFloor` | `modBy` | `n == divFloor d n * d + modBy d n` |\n\nGren shipped both remainders and only one of the divisions, which is why the two\nnames never managed to explain themselves: one of them was the odd one out.\n\n`modBy` is the one that behaves the way school arithmetic does at a negative\ndividend, and a common trick is `modBy 2` to tell even from odd:\n\n    Array.map (modBy 4) [ -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5 ]\n        --             == [  3,  0,  1,  2,  3, 0, 1, 2, 3, 0, 1 ]\n\n    Array.map (remainderBy 4) [ -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5 ]\n        --                    == [ -1,  0, -3, -2, -1, 0, 1, 2, 3, 0, 1 ]\n\nDaan Leijen's [Division and Modulus for Computer Scientists][dm] is the paper\nbehind both, and A11's table is its two rows.\n\n[dm]: https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/divmodnote-letter.pdf\n\n",
+    "methods": [
+      {
+        "name": "divFloor",
+        "type": "a -> a -> a"
+      },
+      {
+        "name": "idiv",
+        "type": "a -> a -> a"
+      },
+      {
+        "name": "modBy",
+        "type": "a -> a -> a"
+      },
+      {
+        "name": "remainderBy",
+        "type": "a -> a -> a"
+      }
+    ],
+    "name": "Integral",
+    "param": "a"
+  },
+  "kind": "class",
+  "module": "Basics",
+  "package": "core",
+  "targets": [
+    "beam",
+    "js",
+    "native",
+    "wasm"
+  ],
+  "version": "7.4.2"
+}

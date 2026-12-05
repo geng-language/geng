@@ -5,7 +5,7 @@ the same day (Dgmk43–Dgmk45), and Dgmk46 after. §DC9's piece 1 is built
 (§DC11), and Dgmk44's rename (§DC12). Piece 2, targets, is surveyed
 (§DC13), decided (Dgmk47–Dgmk49) and built (§DC14). Piece 3, the reader,
 is surveyed (§DC15), decided (Dgmk50–Dgmk52) and built (§DC16). Piece 4,
-`geng help`, is surveyed and decided (§DC17, Dgmk53–Dgmk56).**
+`geng help`, is surveyed, decided (§DC17, Dgmk53–Dgmk56) and built (§DC18).**
 Gilbert asked for a help and documentation system that serves people and LLMs
 alike. An LLM writing Geng needs three things it cannot get today: the syntax,
 the list of standard packages and their modules, and a package's documentation
@@ -1060,4 +1060,164 @@ was given as follows:
 - **Dgmk56 · `geng --help` and the six messages that sent a user to
   gren-lang.org point at `geng help` and the issues of
   `github.com/geng-language/geng`.**
+
+## DC18 · Piece 4, built: `geng help`
+
+Built 2026-12-04 on gmktec7, as §DC17.5 proposed, with Dgmk53–Dgmk56.
+
+**What it does.**
+
+- `geng help` lists the topics, each with its summary sentence, then the
+  hints, `--llm` and `geng doc`.
+- `geng help TOPIC` prints a page: `language`, `refinements`, `ownership`,
+  `checks`, `performance`, `quadratic`, `memory`, `native` or `profile`.
+- `geng help hint` lists the 13 hints, and `geng help hint NAME` prints one.
+- A topic or hint that does not exist lists what does, and exits 1.
+- A page is markdown when piped. On a terminal its headings and code are
+  coloured and its fences dropped.
+- `geng help --llm` prints a syntax summary, the index `geng doc` gives for
+  the project, the standard packages the project does not reach with their
+  summaries, and how to find more.
+  - Outside a project it is 8,264 characters; in a project of every node
+    package, 11,574. That is about 3,000 tokens, well under the 48,000-character
+    budget the gate holds.
+- `geng --help` introduces Geng and points at `geng help`, `geng doc` and
+  `--llm`. Its last line points at the issues of
+  `github.com/geng-language/geng` (Dgmk56).
+
+**How it is built.**
+
+- The pages are markdown in the fork's `help/`:
+  - `help/<topic>.md` for the topics;
+  - `help/hint/<name>.md` for the hints;
+  - `help/llm.md` for `--llm`, with a `{{index}}` line;
+  - `help/standard.txt` for the standard packages' checkouts.
+- `scripts/help-pages.js`, which `build_front_end.sh` runs first, writes them
+  into `src/Help/Pages.geng` as string literals. As §DC17.4 measured, nothing
+  is read from disk at run time.
+- The same script reads every hint link in the sources:
+  - the Haskell `D.link` (its third string), `D.reflowLink` (its second) and
+    `D.makeLink`;
+  - the front end's `Terminal.Help.makeLink`.
+
+  It fails the build when a named hint has no page (Dgmk55). Run with no
+  pages, it listed all 32 link sites and 12 names, so the check can fail.
+- `Terminal.Guide` renders pages and puts `--llm` together. `commandDoc`'s
+  lookup became `withLookup`, which both `geng doc` and `geng help --llm` call.
+
+**The pages.**
+
+- **`language`** (1,371 words) is new: Geng for Elm and Gren programmers. It
+  covers what stays, a program, numbers, classes, `inspect` and `Debug`,
+  strings, externs, packages, refinements, ownership and smaller rules, each
+  with an example.
+- **`llm`** (523 words, plus the index) is the dense form.
+- **The eight `docs/user/` pages** (Dgmk53) were rewritten into `help/`,
+  34,327 words to 31,079. They cite no decision number, design document,
+  gate, corpus path or machine name. `affine` is now `ownership`.
+  - Each `docs/user/` file is now a pointer to its topic.
+  - The two agents who did the rewrite flagged changes in substance, each
+    checked:
+    - `performance` said reusing an old builder "quietly copies". The
+      compiler refuses it, as `ownership` says; compiled and confirmed.
+    - Two rows about a quadratic parser and arrays set in a loop were made to
+      agree with the prose below them.
+- **The 13 hints** (2,989 words, against Gren's 9,313):
+  - 11 of Gren's were rewritten for Geng: `imports`, `bad-recursion`,
+    `type-annotations`, `implicit-casts`, `recursive-alias`,
+    `missing-patterns`, `shadowing`, `infinite-type`, `init`,
+    `import-cycles` and `optimize`.
+  - `custom-types` and `docs`, which links named and no page had, are new.
+  - `repl`, `port-modules` and the two `comparing-*` pages are gone.
+  - §DC17.5 said "the 13 that are still true are rewritten". It is 11, plus
+    the 2 new pages, 13 in all.
+  - `optimize` is now linked, from the `DEBUG REMNANTS` refusal.
+
+**The messages (Dgmk55, Dgmk56).**
+
+- A link prints `geng help hint NAME` in place of a URL into Gren's
+  repository.
+- The seven messages that sent a user to gren-lang.org now point at
+  `geng help`, `geng doc` or the repository's issues. §DC17.1 counted six;
+  the `%` operator message was a seventh.
+- 59 lines of error and help text said "Gren" where they meant the language,
+  and now say "Geng". The two left are in a module's doc comment, which no
+  user sees.
+- Five messages said something no longer true and were rewritten:
+  - The `DEBUG REMNANTS` refusal explained itself with `Debug.toString`,
+    which Geng deleted. It now gives Geng's reason: `log` and `todo` are
+    impure functions an optimizer may move or delete.
+  - The import errors offered `exposing (..)` as an example.
+  - The kernel-code message spoke of Gren's core team signing kernel code.
+  - The `%` message linked Gren's `Math.remainderBy`, which Geng has as
+    `Integral`'s method.
+  - The implicit-casts notes named `round`, which is `Math.round`.
+- Six standard packages' summaries said Gren: `core`, `node`, `test` and the
+  three test runners. They now say Geng (`core` 38a1831, `node` 59d2067,
+  `test` e76dc8d, `test-runner-node` bdc442b; the other two are here).
+- 12 `corpus/reject/` recordings moved with this text, every changed line a
+  link or the name. They were re-recorded, and all 154 reject runs on
+  `geng-hs` pass.
+
+**Piece 3, mended on the way.**
+
+- A class's methods were neither found by `geng doc Basics.remainderBy` nor
+  listed by `--search`. Both now find the method and show its class.
+- A module's summary ran into a following heading ("Functions for doing math
+  ## Costs"). It now stops at the first paragraph.
+- The outside-a-project answer cited `releasing.md §RL8`, which a user cannot
+  read; it no longer does.
+
+**Tests (the `docs` gate).**
+
+- `help/pages` checks that `src/Help/Pages.geng` is what `help/` makes. It
+  failed when a page had changed and the module had not.
+- `help/examples` compiles every `geng` block of `language`, `llm` and the
+  hints. Each is wrapped in a module that exposes its names, and built under
+  a `Main` to a real file, since `/dev/null` skips checks.
+  - The other topics hold 70 `geng` blocks. 59 of them are fragments that
+    rely on their page's context and do not compile alone; piece 5 has them.
+- `help/llm` holds `--llm` to 48,000 characters, outside a project and in
+  one of every node package.
+- `corpus/doc/cases/` gains `geng help` cases: the list (on a pseudo-terminal
+  too), a missing topic, the hint list and one hint. It also gains piece 3's
+  method lookup and method search.
+- 47 of 47 pass.
+
+**The gate run** (every gate but `fmt-fuzz`, on gmktec7, 9,426 s): 16 of 19
+passed, and the three failures were these:
+
+- `refine`: `checks/does-not-compile` quotes the `imports` hint's link. It
+  was re-recorded, and the only change is the link.
+- `run`: two failures.
+  - `reject/polymorphic-recursion`'s recording was shared with stock Gren,
+    whose hint is a URL into its repository. The recording now holds Geng's
+    wording alone. Stock is still held to refusing the case, and all 308
+    reject runs on stock and `geng-hs` pass.
+  - `geng-c-windows`: `wineboot --init` hung, as in §DC16. That is fixed on
+    another machine.
+- `scaling`: one timeout, `source/declarations` at 64,000 under the run's
+  load. Alone, its 14 counts pass.
+
+**Found, and left for a decision or a later piece.**
+
+- **The standard library's own documentation cites the design.**
+  - The 16 packages' `docs.json` hold 456 decision numbers, design-document
+    names and section marks: 210 in `core`, 98 in `beam`, 69 in `os`.
+  - `geng doc Debug` explains itself through `syntax.md` S8 and
+    `representation.md` R5. `--llm`'s index shows "(geng-lang
+    `m2-interop.md` D419, D422)" as a module's summary.
+  - Some summaries still say Gren: "Turn JSON values into Gren values".
+  - Dgmk53 covered `docs/user/`, not doc comments.
+- **S6 and S7, `exposing (..)`, are decided and not enforced**, as
+  `state-of-geng.md` §2.8 already records; `core` holds 39 of them. The
+  `imports` hint and the guide say so: Geng's rule, and a later compiler will
+  refuse it.
+- **`geng init` cannot finish outside this tree**: nothing first-party is
+  published (`state-of-geng.md` §2.9, §MF8.5). It also offers only `common`,
+  `browser` and `node`, not `beam` or `os`.
+- **`--output=/dev/null` skips the `Debug` refusal under `--optimize`**, as it
+  skips the target check (§DC13.4). The real build refuses.
+- **Only the toolchain's packages may declare an instance.** The `docs` hint
+  first said otherwise, and a compile corrected it.
 

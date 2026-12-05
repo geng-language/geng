@@ -598,6 +598,15 @@ and `--record-doc` writes them all. For every standard package, an application
 of its runtime depends on it, and `geng doc --json` on each module must give
 what `geng package docs` wrote, ownership facts aside.
 
+It holds `geng help` too (§DC18). `help/pages` checks that the fork's
+`src/Help/Pages.geng` is what its `help/` makes (`scripts/help-pages.js
+--check`, which also fails when an error message names a hint with no page).
+`help/examples` compiles every `geng` block of the language guide, `--llm`'s
+page and the hints, each wrapped in a module exposing its names and built
+under a `Main` to a file. `help/llm` holds `geng help --llm` to 48,000
+characters, outside a project and in one of every node package. A
+`corpus/doc/cases/` case with `command = "help"` runs `geng help`.
+
 ## The packages' own suites
 
 `./harness/suites.py` builds each ported package's own test suite with the fork

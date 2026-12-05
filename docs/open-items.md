@@ -11604,7 +11604,10 @@ below, as D439 put it, stays the bar for a release past alpha.
       `target` (`crypto` and `stream` do), and the diff makes a lost target
       MAJOR and a gained one MINOR. Piece 3, the `geng doc` reader, surveyed
       (§DC15), decided (Dgmk50–Dgmk52) and built (§DC16). Piece 4, `geng
-      help`, surveyed and decided (§DC17, Dgmk53–Dgmk56); being built.
+      help`, surveyed, decided (§DC17, Dgmk53–Dgmk56) and built (§DC18).
+      Found on the way: the standard library's doc comments cite the design
+      456 times (§DC18), and `exposing (..)` (S6, S7) is still not enforced.
+      Next is piece 3b (search by type) or piece 5 (checked examples).
 - [ ] **`geng make --output=/dev/null` skips the target check**
       (`geng-doc.md` §DC13.4, found 2026-12-04). A check-only build stops
       before code generation, where `Generate.checkTarget` runs, so it

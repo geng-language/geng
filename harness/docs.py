@@ -261,12 +261,13 @@ def fixture(case: Path) -> tuple[bool, str]:
 DOC = REPO / "corpus" / "doc"
 
 
-def doc(cwd: Path, args: list[str]) -> tuple[int, str]:
-    """`geng doc` in `cwd`, not on a terminal: its exit status and stdout."""
+def doc(cwd: Path, args: list[str], command: str = "doc") -> tuple[int, str]:
+    """`geng doc`, or `geng help`, in `cwd`, not on a terminal: its exit
+    status and stdout."""
     e = env()
     e["NO_COLOR"] = "1"
     p = subprocess.run(
-        ["node", str(FORK / "app"), "doc", *args],
+        ["node", str(FORK / "app"), command, *args],
         cwd=cwd,
         env=e,
         capture_output=True,
@@ -277,7 +278,7 @@ def doc(cwd: Path, args: list[str]) -> tuple[int, str]:
     return p.returncode, ANSI.sub("", p.stdout) + ("" if p.returncode in (0, 1, 2) else p.stderr)
 
 
-def doc_tty(cwd: Path, args: list[str]) -> tuple[int, str, bool]:
+def doc_tty(cwd: Path, args: list[str], command: str = "doc") -> tuple[int, str, bool]:
     """`geng doc` on a terminal (a pseudo-terminal here): its exit status, its
     output with the colours taken out, and whether it had any."""
     import os
@@ -289,7 +290,7 @@ def doc_tty(cwd: Path, args: list[str]) -> tuple[int, str, bool]:
     pid, fd = pty.fork()
     if pid == 0:
         os.chdir(cwd)
-        os.execvpe("node", ["node", str(FORK / "app"), "doc", *args], e)
+        os.execvpe("node", ["node", str(FORK / "app"), command, *args], e)
     chunks = []
     while True:
         try:
@@ -342,9 +343,11 @@ def drop_core(text: str, as_json: bool) -> str:
     return "".join(kept)
 
 
-def doc_case(case: Path) -> tuple[str, ...]:
-    """The case's answers, as `expected.md` and `expected.json` hold them, and
-    `expected.tty` for a case that asks for the terminal's too (`tty`)."""
+def doc_case(case: Path) -> dict[str, str]:
+    """The case's answers by the file that holds each: `expected.md` and
+    `expected.json`, and `expected.tty` for a case that asks for the
+    terminal's too (`tty`). A `geng help` case (`command = "help"`) has no
+    JSON."""
     spec = tomllib.loads((case / "case.toml").read_text())
     work = WORK / "doc" / case.name
     if spec.get("outside"):
@@ -356,9 +359,10 @@ def doc_case(case: Path) -> tuple[str, ...]:
         shutil.copytree(DOC / "packages" / spec["own"], work)
     else:
         doc_project(work, spec.get("deps", []))
-    answers = []
-    for as_json in (False, True):
-        status, out = doc(work, spec["args"] + (["--json"] if as_json else []))
+    command = spec.get("command", "doc")
+    answers = {}
+    for as_json in (False, True) if command == "doc" else (False,):
+        status, out = doc(work, spec["args"] + (["--json"] if as_json else []), command)
         if spec.get("drop_core") and status == 0:
             out = drop_core(out, as_json)
         if as_json:
@@ -366,13 +370,13 @@ def doc_case(case: Path) -> tuple[str, ...]:
                 out = json.dumps(json.loads(out), indent=2, sort_keys=True) + "\n"
             except json.JSONDecodeError:
                 pass
-        answers.append(f"exit {status}\n{out}")
+        answers["expected.json" if as_json else "expected.md"] = f"exit {status}\n{out}"
     if spec.get("tty"):
-        status, out, coloured = doc_tty(work, spec["args"])
-        answers.append(f"exit {status}{'' if coloured else ' (no colour)'}\n{out}")
+        status, out, coloured = doc_tty(work, spec["args"], command)
+        answers["expected.tty"] = f"exit {status}{'' if coloured else ' (no colour)'}\n{out}"
     if spec.get("outside"):
         shutil.rmtree(work, ignore_errors=True)
-    return tuple(answers)
+    return answers
 
 
 # A standard package's runtime, for the application that reads it.
@@ -405,6 +409,117 @@ def reader_checks(name: str, path: Path, written: dict, known: dict[str, Path]) 
     return problems
 
 
+HELP = FORK / "help"
+
+# `geng help --llm` is held to this many characters, about 12,000 tokens
+# (geng-doc.md §DC17.5): the syntax summary and the index of every package
+# the project can reach.
+LLM_BUDGET = 48_000
+
+# The node packages of the standard library: the project that reaches the most
+# of them, for the budget.
+NODE_STANDARD = ["node", "stream", "url", "log", "crypto", "protobuf", "test", "test-tasks", "test-runner-node", "test-tasks-node"]
+
+
+# The pages whose examples are whole declarations, compiled (Dgmk54): the
+# language guide, `--llm`'s summary and the hints. The pages moved from
+# geng-lang's docs/user/ show fragments too, and wait for piece 5 (§DC9, §DC18).
+GATED_PAGES = ["language.md", "llm.md"]
+
+
+def example_module(block: str, n: int) -> tuple[str, str]:
+    """A `geng` block of a help page as a module that compiles on its own: as
+    it is when it has a `module` line, and otherwise under a header that
+    exposes its top-level names, after its own imports. The module's name and
+    its source."""
+    m = re.match(r"module (\S+)", block)
+    if m:
+        return m.group(1), block
+    names = re.findall(r"^([a-z][A-Za-z0-9_]*) :", block, re.M)
+    names += [t + "(..)" for t in re.findall(r"^type ([A-Z][A-Za-z0-9_]*)", block, re.M) if not t == "alias"]
+    names += re.findall(r"^type alias ([A-Z][A-Za-z0-9_]*)", block, re.M)
+    name = f"Example{n}"
+    if not names:
+        # imports alone: a module exposes something
+        block += "\n\nexample : Int\nexample =\n    0\n"
+        names = ["example"]
+    return name, f"module {name} exposing ({', '.join(names)})\n\n{block}"
+
+
+def help_examples() -> list[str]:
+    """Every `geng` block of every help page compiles (Dgmk54), each in an
+    application of `core` alone, built to a file: `/dev/null` skips the
+    target check and `Debug`'s (§DC13.4, §DC18)."""
+    work = WORK / "help-examples"
+    problems = []
+    pages = [HELP / name for name in GATED_PAGES] + sorted((HELP / "hint").glob("*.md"))
+    n = 0
+    for page in pages:
+        blocks = re.findall(r"^```geng\n(.*?)^```", page.read_text(), re.M | re.S)
+        for index, block in enumerate(blocks, 1):
+            n += 1
+            # an indented block, inside a list item, is the same code
+            block = "\n".join(line[2:] if line.startswith("  ") and all(l.startswith("  ") or not l.strip() for l in block.splitlines()) else line for line in block.splitlines()) + "\n"
+            name, source = example_module(block, n)
+            doc_project(work, [])
+            target = work / "src" / (name.replace(".", "/") + ".geng")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(source)
+            if name != "Main":
+                # a library module builds to a file only under a program
+                (work / "src" / "Main.geng").write_text(
+                    f"module Main exposing (main)\n\nimport Console\nimport {name}\nimport Task exposing (Task)\n\n\nmain : Task Never {{}}\nmain =\n    Console.write \"\"\n"
+                )
+            p = subprocess.run(
+                ["node", str(FORK / "app"), "make", "Main", "--output=out.js"],
+                cwd=work, env=env(), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=900,
+            )
+            if p.returncode != 0:
+                where = page.relative_to(FORK)
+                problems.append(f"{where}, block {index} ({name}):\n" + ANSI.sub("", p.stdout + p.stderr)[-1500:])
+    return problems
+
+
+def help_budget(known: dict[str, Path]) -> list[str]:
+    """`geng help --llm` stays under `LLM_BUDGET`, outside a project and in
+    one that depends on every node package of the standard library."""
+    import tempfile
+
+    problems = []
+    outside = Path(tempfile.mkdtemp(prefix="geng-llm-"))
+    try:
+        status, out = doc(outside, ["--llm"], "help")
+    finally:
+        shutil.rmtree(outside, ignore_errors=True)
+    answers = [("outside a project", status, out)]
+    work = WORK / "llm"
+    extra = {}
+    for short in NODE_STANDARD:
+        path = STANDARD[short]
+        full = tomllib.loads((path / "geng.toml").read_text())["package"]["name"]
+        extra[full] = path
+        for d in dependencies(path, known, set()):
+            extra[d] = known[d]
+    doc_project(work, [], "node", extra)
+    status, out = doc(work, ["--llm"], "help")
+    answers.append(("in a project of every node package", status, out))
+    for where, status, out in answers:
+        if status != 0:
+            problems.append(f"geng help --llm {where}: exit {status}: {out[-800:]}")
+        elif len(out) > LLM_BUDGET:
+            problems.append(f"geng help --llm {where} is {len(out)} characters, over {LLM_BUDGET}")
+        else:
+            print(f"     geng help --llm {where}: {len(out)} characters of {LLM_BUDGET}")
+    return problems
+
+
+def help_pages_current() -> list[str]:
+    """The built-in pages are what `help/` makes, and every hint an error
+    message names has its page."""
+    p = subprocess.run(["node", "scripts/help-pages.js", "--check"], cwd=FORK, capture_output=True, text=True)
+    return [] if p.returncode == 0 else [p.stderr.strip()]
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("-f", "--filter", default="")
@@ -424,11 +539,11 @@ def main() -> None:
         return
 
     if a.show_doc:
-        sys.stdout.write("\n".join(doc_case(DOC / "cases" / a.show_doc)))
+        sys.stdout.write("\n".join(doc_case(DOC / "cases" / a.show_doc).values()))
         return
     if a.record_doc:
         for case in sorted((DOC / "cases").iterdir()):
-            for f, text in zip(("expected.md", "expected.json", "expected.tty"), doc_case(case)):
+            for f, text in doc_case(case).items():
                 (case / f).write_text(text)
             print(f"recorded {case.name}")
         return
@@ -475,7 +590,7 @@ def main() -> None:
             continue
         answers = doc_case(case)
         name = f"doc/{case.name}"
-        bad = [(f, want, got) for f, got in zip(("expected.md", "expected.json", "expected.tty"), answers) if (want := (case / f).read_text() if (case / f).exists() else "") != got]
+        bad = [(f, want, got) for f, got in answers.items() if (want := (case / f).read_text() if (case / f).exists() else "") != got]
         if not bad:
             passed += 1
             print(f"ok   {name}")
@@ -485,6 +600,19 @@ def main() -> None:
             if a.verbose:
                 for f, want, got in bad:
                     sys.stdout.write("".join(difflib.unified_diff(want.splitlines(True), got.splitlines(True), f, "this build")))
+
+    if not a.filter or "help" in a.filter:
+        known = packages_by_name()
+        for name, check in (("help/pages", help_pages_current), ("help/examples", help_examples), ("help/llm", lambda: help_budget(known))):
+            problems = check()
+            if problems:
+                failed += 1
+                print(f"FAIL {name}")
+                for prob in problems:
+                    print("     " + prob.replace("\n", "\n     "))
+            else:
+                passed += 1
+                print(f"ok   {name}")
 
     print(f"\n{passed} passed, {failed} failed")
     sys.exit(1 if failed else 0)
