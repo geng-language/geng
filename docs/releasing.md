@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, Dnene93–Dnene101).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene104); §RL14.12 is the plan as it stands.**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -1037,3 +1037,127 @@ after 1.0, if breaks then need a way around the promise.
 **Dnene101 · §RL14.9's split stands.** Items 1, 4 to 11 and 13 are made
 before 0.1.0, and items 2 and 3 are planned for 0.2. Refusing `Debug` in a
 package and enforcing `Source`'s single reader are still being discussed.
+
+### RL14.11 · Debug, Source, and one test framework (2026-12-05, on nene)
+
+**Dnene102 · `Debug` is refused inside a package** (`syntax.md` S8; until
+now only an optimized build refused it, and only in the application's own
+modules). Geng has no publish step, since packages come from git by
+version, so the refusal is placed where an author and a user each meet the
+package:
+- **For the author:** `geng package validate` and `geng package bump`
+  refuse it. Those are the commands run before tagging a version, which is
+  as close to publishing as Geng gets.
+- **For a user:** a dependency reached by version is refused when it is
+  built, and the error names the package.
+- **While working on a library:** a package reached through a `[sources]`
+  path may use it in a development build, so a library can be debugged
+  from an application, and an optimized build refuses it there too.
+
+Before the check lands, the packages that use `Debug` today (a few files
+in `test`, `crypto`, `test-runner-os`, `core` and the internal backends)
+are each looked at and changed. *The three places are proposed; Gilbert
+asked where, and this is the answer.*
+
+**Dnene103 · `Source`'s single reader will be enforced by the types, in
+0.2.** A source splits into a write end that may be shared and a read end
+held to one owner by the ownership checker, which already does this for
+`Array.Builder`. It comes with 0.2's structured concurrency (§RL14.9
+item 2), because two readers need two concurrent tasks. The 0.1.0 release
+notes list it as planned.
+
+**Dnene104 · One test framework: Gilbert's, as the standard `test`.**
+There were four: `test` (elm-test's `describe`/`test`/`fuzz`), `test-tasks`
+(the same, with tasks and deadlines), blaix's `gren-effectful-tests`, and
+`gren-unit-node`. Following Go and Python, the standard library has one,
+and other runners build on it rather than replacing it:
+- **The base is shared by everything:** `Expect`, `Fuzz`, and one test type
+  that is a task, as `unit`'s tests are. A pure test is `Task.succeed`.
+  `test-tasks`' deadline comes along.
+- **`unit`'s style is the surface:** suites, setup and teardown fixtures,
+  `runWith` and permissions, with `fuzz` beside `test`.
+- **One runner per platform** (node, native, BEAM), with `unit`'s command
+  line and report: timings, `-v`, name filters, JUnit XML.
+- **A machine-readable event stream**, one JSON line per event as
+  `go test -json` writes, for other runners, editors and CI to build on.
+- **`geng test`** (D461) finds the suites, so no one writes a `Main`.
+- **The elm-style suites are rewritten:** core, node, compiler-common,
+  own, refine, sat, url and explore. `test-tasks`, `test-tasks-node`, the
+  `test-runner-*` packages, `gren-effectful-tests` and the separate `unit`
+  package then go away. This amends Dnene97's `unit` repository.
+
+### RL14.12 · The plan, as it stands
+
+**What ships:**
+- **Standard, in the toolchain**, with no host in the name and versioned as
+  the toolchain is:
+  - `core`
+  - the platforms: `node`, `browser`, `beam`, `os`
+  - `stream`, `url`, `crypto`, `log`, `protobuf`
+  - `test`, with a runner per platform (Dnene104)
+  - `compiler-common` (Dnene93); `format` and `compiler-node` too, as
+    proposed in §RL14.7, after their exposed modules are reviewed
+  - `toml`, `civil-time` (Dnene99)
+- **Internal:** `beam-backend`, `c-backend`, `core-wire`, `own`, `refine`,
+  `sat`.
+- **Separate packages:** `argparse` and `explore` under `geng-language`,
+  and `i18next` and `diff` under `gilramir` as `geng-<name>` (§RL14.8's
+  test; still to be confirmed).
+- **Not carried over:** `gren-bignum`, `gren-format`, the old test packages
+  (Dnene104), and the coverage tool, which moves to `tools/`.
+
+**Repositories:**
+- `geng-language/geng` is this tree, with the seven forks folded in with
+  their history (Dnene96). It goes public with its full history after a
+  scan (Dnene94).
+- A new repository for each separate package, made from its `geng`
+  branch (Dnene97). The `gren-*` repositories stay Gren packages.
+- No more tracking of upstream Gren (Dnene98).
+
+**Names and versions:** everything starts at 0.1.0 (Dnene95), the `geng`
+field becomes `0.1.0 <= v`, and "Gren" becomes "Geng" wherever a user sees
+it (§RL14.4).
+
+**Breaks made before 0.1.0** (§RL14.9, Dnene101, Dnene102):
+- refuse `exposing (..)`
+- `port_` becomes `port`
+- delete `foldHost`
+- decide `Json.Value`'s `Ord`
+- `UInt8` exit codes
+- reserve the `Ext.*` and `Gren.Kernel.*` prefixes
+- the CLI renames
+- review the new standard APIs' exposed modules
+- rename `.gren/` and the cache directory
+- refuse `Debug` in packages
+- the names and versions above
+
+**Planned for 0.2:**
+- structured concurrency, with `Process.spawn` leaving `core` and
+  `Source`'s read end enforced by the types (Dnene103)
+- manifests with several runtimes (D519)
+- the full CLI review
+
+**The order:**
+1. **In this tree, gated at every step:**
+   1. the toolchain finds its standard library relative to itself, and the
+      standard names lose their host;
+   2. `toml` and `civil-time` move into the standard library;
+   3. the test framework is merged and the elm-style suites are rewritten;
+   4. the breaks listed above;
+   5. version 0.1.0 and the renames;
+   6. a binary tarball, and a gate that installs it into an empty
+      directory and builds from there.
+2. **The repositories** (Gilbert creates, transfers and pushes):
+   1. the history scan;
+   2. folding the forks in, the new layout, and the scripts;
+   3. the transfer to `geng-language/geng`;
+   4. the separate packages' new repositories, each tagged 0.1.0;
+   5. the `https://` resolver gate, and CI.
+3. **The applications:** puritty and the saloon drop every path into this
+   tree, take the separate packages by version, move their suites to the
+   one framework, and build with the installed tarball.
+4. **The release:**
+   1. release notes, with *Breaking* and *Planned for 0.2*;
+   2. the tag `v0.1.0`;
+   3. the site's download page;
+   4. the applications' READMEs and CI pointing at the release.
