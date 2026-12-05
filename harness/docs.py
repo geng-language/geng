@@ -36,6 +36,26 @@ A fixture's manifest is written here: `github.com/geng-language/docs-<case>`,
 exposing every module under its `src/`, with `runtime = "any"` for its
 `[platform]` unless the case has a `platform.txt`, whose lines replace it
 (Dgmk48's fixtures declare a `target`, or fail to).
+
+**`geng doc` answers lookups** (§DC16). `corpus/doc/packages/` holds small
+packages: classes and instances of every origin and a refined value
+(`shapes`), a module limited by another (`clock`), one written without its
+documentation (`rough`), two that expose the same module (`left`, `right`),
+and one reached only through another (`outer` over `inner`). Each
+`corpus/doc/cases/<case>/case.toml` names the packages an application depends
+on (`deps`), or a package to stand in (`own`), or no project at all
+(`outside`), and the arguments; `geng doc` runs there twice, and
+`expected.md` and `expected.json` hold its exit status and its answer, as
+markdown and as JSON; with `tty`, `expected.tty` holds it as a terminal shows
+it, run under a pseudo-terminal, with the colours taken out and noted.
+`drop_core` leaves `core` out of an index, so that the
+case does not move with every comment in `core`.
+
+**The reader shows what `docs.json` holds.** For every standard package, an
+application of its runtime depends on it, and `geng doc --json` on each of
+its modules must give the module `geng package docs` wrote, its `targets`
+and `limitedBy` included, and its ownership facts aside, which only
+`geng package docs` asks the checker for.
 """
 
 from __future__ import annotations
@@ -238,12 +258,161 @@ def fixture(case: Path) -> tuple[bool, str]:
     return status != 0, output.replace(str(work), "<case>")
 
 
+DOC = REPO / "corpus" / "doc"
+
+
+def doc(cwd: Path, args: list[str]) -> tuple[int, str]:
+    """`geng doc` in `cwd`, not on a terminal: its exit status and stdout."""
+    e = env()
+    e["NO_COLOR"] = "1"
+    p = subprocess.run(
+        ["node", str(FORK / "app"), "doc", *args],
+        cwd=cwd,
+        env=e,
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        timeout=900,
+    )
+    return p.returncode, ANSI.sub("", p.stdout) + ("" if p.returncode in (0, 1, 2) else p.stderr)
+
+
+def doc_tty(cwd: Path, args: list[str]) -> tuple[int, str, bool]:
+    """`geng doc` on a terminal (a pseudo-terminal here): its exit status, its
+    output with the colours taken out, and whether it had any."""
+    import os
+    import pty
+
+    e = env()
+    e.pop("NO_COLOR", None)
+    e["TERM"] = "xterm"
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.chdir(cwd)
+        os.execvpe("node", ["node", str(FORK / "app"), "doc", *args], e)
+    chunks = []
+    while True:
+        try:
+            chunk = os.read(fd, 65536)
+        except OSError:
+            break
+        if not chunk:
+            break
+        chunks.append(chunk)
+    _, status = os.waitpid(pid, 0)
+    raw = b"".join(chunks).decode("utf-8", "replace").replace("\r\n", "\n")
+    return os.waitstatus_to_exitcode(status), ANSI.sub("", raw), ANSI.search(raw) is not None
+
+
+def doc_project(work: Path, deps: list[str], runtime: str = "node", extra: dict[str, Path] | None = None) -> None:
+    """An application in `work` depending on these packages, each by its path."""
+    shutil.rmtree(work, ignore_errors=True)
+    (work / "src").mkdir(parents=True)
+    paths = dict(extra or {})
+    for short in deps:
+        paths[f"github.com/geng-language/doc-{short}"] = DOC / "packages" / short
+    if "github.com/geng-language/doc-outer" in paths:
+        paths["github.com/geng-language/doc-inner"] = DOC / "packages" / "inner"
+    direct = [n for n in paths if not n.endswith("doc-inner") or "inner" in deps]
+    target = {"beam": "beam", "os": "native"}.get(runtime, "js")
+
+    def version(name: str) -> str:
+        v = tomllib.loads((paths[name] / "geng.toml").read_text())["package"]["version"]
+        return f"{v} <= v < {int(v.split('.')[0]) + 1}.0.0"
+
+    (work / "geng.toml").write_text(
+        f'[application]\ngeng = "{GENG_RANGE}"\nruntime = "{runtime}"\ntarget = "{target}"\n\n[dependencies]\n'
+        + "".join(f"{json.dumps(n)} = {json.dumps(version(n))}\n" for n in sorted(direct))
+        + "\n[sources]\n"
+        + "".join(f"{json.dumps(n)} = {{ path = {json.dumps(str(p))} }}\n" for n, p in sorted(paths.items()))
+    )
+
+
+def drop_core(text: str, as_json: bool) -> str:
+    if as_json:
+        found = json.loads(text)
+        found["packages"] = [p for p in found["packages"] if p["name"] != "core"]
+        return json.dumps(found)
+    kept, skipping = [], False
+    for line in text.splitlines(True):
+        if line.startswith("## "):
+            skipping = line.startswith("## core ")
+        if not skipping:
+            kept.append(line)
+    return "".join(kept)
+
+
+def doc_case(case: Path) -> tuple[str, ...]:
+    """The case's answers, as `expected.md` and `expected.json` hold them, and
+    `expected.tty` for a case that asks for the terminal's too (`tty`)."""
+    spec = tomllib.loads((case / "case.toml").read_text())
+    work = WORK / "doc" / case.name
+    if spec.get("outside"):
+        import tempfile
+        shutil.rmtree(work, ignore_errors=True)
+        work = Path(tempfile.mkdtemp(prefix="geng-doc-case-"))
+    elif "own" in spec:
+        shutil.rmtree(work, ignore_errors=True)
+        shutil.copytree(DOC / "packages" / spec["own"], work)
+    else:
+        doc_project(work, spec.get("deps", []))
+    answers = []
+    for as_json in (False, True):
+        status, out = doc(work, spec["args"] + (["--json"] if as_json else []))
+        if spec.get("drop_core") and status == 0:
+            out = drop_core(out, as_json)
+        if as_json:
+            try:
+                out = json.dumps(json.loads(out), indent=2, sort_keys=True) + "\n"
+            except json.JSONDecodeError:
+                pass
+        answers.append(f"exit {status}\n{out}")
+    if spec.get("tty"):
+        status, out, coloured = doc_tty(work, spec["args"])
+        answers.append(f"exit {status}{'' if coloured else ' (no colour)'}\n{out}")
+    if spec.get("outside"):
+        shutil.rmtree(work, ignore_errors=True)
+    return tuple(answers)
+
+
+# A standard package's runtime, for the application that reads it.
+RUNTIME = {"node": "node", "test-runner-node": "node", "test-tasks-node": "node", "browser": "browser", "beam": "beam", "test-runner-beam": "beam", "os": "os", "test-runner-os": "os"}
+
+
+def reader_checks(name: str, path: Path, written: dict, known: dict[str, Path]) -> list[str]:
+    """`geng doc --json` on each module gives what `geng package docs` wrote."""
+    if name == "core":
+        return []  # every application reaches it: checked with each of the others
+    work = WORK / "reader" / name
+    full = tomllib.loads((path / "geng.toml").read_text())["package"]["name"]
+    extra = {full: path}
+    for d in dependencies(path, known, set()):
+        extra[d] = known[d]
+    doc_project(work, [], RUNTIME.get(name, "node"), extra)
+    problems = []
+    for module, want in sorted(written.items()):
+        status, out = doc(work, [full, module, "--json"])
+        if status != 0:
+            problems.append(f"geng doc {module}: exit {status}: {out[-500:]}")
+            continue
+        got = json.loads(out)["module"]
+        for m in (got, want):
+            for v in m.get("values", []):
+                v.pop("ownership", None)
+        if got != want:
+            keys = sorted(k for k in set(got) | set(want) if got.get(k) != want.get(k))
+            problems.append(f"geng doc {module} differs from docs.json in {keys}")
+    return problems
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("-f", "--filter", default="")
     p.add_argument("-v", "--verbose", action="store_true")
     p.add_argument("--show", metavar="CASE", help="print a fixture's output as it is now")
     p.add_argument("--no-standard", action="store_true", help="the fixtures only")
+    p.add_argument("--show-doc", metavar="CASE", help="print a geng doc case's two answers as they are now")
+    p.add_argument("--record-doc", action="store_true", help="write every geng doc case's expected files from this build")
     a = p.parse_args()
 
     if a.show:
@@ -252,6 +421,16 @@ def main() -> None:
             sys.exit(f"no fixture {a.show}")
         _, output = fixture(case)
         sys.stdout.write(output)
+        return
+
+    if a.show_doc:
+        sys.stdout.write("\n".join(doc_case(DOC / "cases" / a.show_doc)))
+        return
+    if a.record_doc:
+        for case in sorted((DOC / "cases").iterdir()):
+            for f, text in zip(("expected.md", "expected.json", "expected.tty"), doc_case(case)):
+                (case / f).write_text(text)
+            print(f"recorded {case.name}")
         return
 
     failed = 0
@@ -264,6 +443,8 @@ def main() -> None:
                 problems += core_checks(found)
             if name == "stream" and found is not None:
                 problems += stream_checks(found)
+            if found is not None:
+                problems += reader_checks(name, path, found, known)
             if problems:
                 failed += 1
                 print(f"FAIL standard/{name}")
@@ -288,6 +469,22 @@ def main() -> None:
             print(f"FAIL {name}{why}")
             if a.verbose:
                 sys.stdout.write("".join(difflib.unified_diff(want.splitlines(True), output.splitlines(True), "expected.txt", "this build")))
+
+    for case in sorted((DOC / "cases").iterdir()):
+        if a.filter not in case.name:
+            continue
+        answers = doc_case(case)
+        name = f"doc/{case.name}"
+        bad = [(f, want, got) for f, got in zip(("expected.md", "expected.json", "expected.tty"), answers) if (want := (case / f).read_text() if (case / f).exists() else "") != got]
+        if not bad:
+            passed += 1
+            print(f"ok   {name}")
+        else:
+            failed += 1
+            print(f"FAIL {name}")
+            if a.verbose:
+                for f, want, got in bad:
+                    sys.stdout.write("".join(difflib.unified_diff(want.splitlines(True), got.splitlines(True), f, "this build")))
 
     print(f"\n{passed} passed, {failed} failed")
     sys.exit(1 if failed else 0)

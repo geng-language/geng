@@ -1,0 +1,86 @@
+module Shapes exposing
+    ( Area
+    , Circle
+    , Id
+    , Shape(..)
+    , circle
+    , id
+    , largest
+    , above
+    )
+
+{-| Every way an instance comes to be, and a class.
+
+@docs Area, Circle, circle, Shape, Id, id, largest, above
+
+-}
+
+
+{-| Things with an area. -}
+class Area a where
+    area : a -> Float
+
+
+{-| A circle, by its radius. -}
+type Circle
+    = Circle Float
+
+
+{-| A circle of this radius. -}
+circle : Float -> Circle
+circle r =
+    Circle r
+
+
+{-| Circles are equal when their radii are. -}
+instance Eq Circle where
+    eq (Circle a) (Circle b) =
+        a == b
+
+
+{-| Pi times the radius squared. -}
+instance Area Circle where
+    area (Circle r) =
+        3.14159 * r * r
+
+
+{-| A square or a circle, by their sizes. -}
+type Shape
+    = Square Float
+    | Round Float
+
+
+{-| A number that names a shape.
+
+Ordering: smaller numbers are less.
+-}
+@derive(Eq, Ord, Inspect)
+type Id
+    = Id Int
+
+
+{-| The id with this number. -}
+id : Int -> Id
+id n =
+    Id n
+
+
+type Hidden
+    = Hidden Int
+
+
+instance Area Hidden where
+    area (Hidden n) =
+        toFloat n
+
+
+{-| The largest element, if there is one. -}
+largest : Ord a => Array a -> Maybe a
+largest array =
+    Array.maximum array
+
+
+{-| How far a number is above a floor it is known not to be under. -}
+above : (floor : Int) -> (x : Int where floor <= x) -> Int
+above floor x =
+    x - floor

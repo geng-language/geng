@@ -583,7 +583,20 @@ case's module targets, classes, instances (each with its origin,
 `implicit`, `derive` or `written`), contexts and operators must read exactly
 its `expected.txt`, and a `reject/` case must be refused with exactly its
 `expected.txt`. `--show CASE` prints either as it is now, and `--no-standard`
-runs the fixtures alone. It takes about two minutes, most of it `core`.
+runs the fixtures alone.
+
+It holds `geng doc`, the reader, too (§DC16). `corpus/doc/packages/` holds
+small packages: classes and instances of every origin and a refined value, a
+module limited by another, a package written without its documentation, two
+that expose the same module, and one reached only through another. Each
+`corpus/doc/cases/<case>/case.toml` names what an application depends on, or a
+package to stand in for the project, or no project at all, and the arguments.
+`geng doc` runs there as markdown and as JSON, and with `tty` on a
+pseudo-terminal too. `expected.md`, `expected.json` and `expected.tty` hold
+the exit status and the answer. `--show-doc CASE` prints them as they are now,
+and `--record-doc` writes them all. For every standard package, an application
+of its runtime depends on it, and `geng doc --json` on each module must give
+what `geng package docs` wrote, ownership facts aside.
 
 ## The packages' own suites
 

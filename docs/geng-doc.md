@@ -4,7 +4,7 @@ Status: **survey, 2026-12-04, on gmktec7; §DC10's three questions decided
 the same day (Dgmk43–Dgmk45), and Dgmk46 after. §DC9's piece 1 is built
 (§DC11), and Dgmk44's rename (§DC12). Piece 2, targets, is surveyed
 (§DC13), decided (Dgmk47–Dgmk49) and built (§DC14). Piece 3, the reader,
-is surveyed (§DC15) and decided (Dgmk50–Dgmk52).**
+is surveyed (§DC15), decided (Dgmk50–Dgmk52) and built (§DC16).**
 Gilbert asked for a help and documentation system that serves people and LLMs
 alike. An LLM writing Geng needs three things it cannot get today: the syntax,
 the list of standard packages and their modules, and a package's documentation
@@ -761,4 +761,114 @@ Gilbert took the three recommendations.
 - **Dgmk52 · §DC8's rules stand as written.** An unqualified name is looked up
   as the project imports it. Several matches are listed and never chosen
   between. Every listing names its package.
+
+## DC16 · Piece 3, built: `geng doc`
+
+Built 2026-12-04 on gmktec7, as §DC15.3 proposed, with Dgmk50–Dgmk52.
+
+**What it does.**
+
+- `geng doc` with no name gives the index. It lists every package the project
+  can reach (the project first, then direct, then indirect dependencies), each
+  module on one line with the first sentence of its comment, and its targets
+  when it does not serve every target.
+- `geng doc Stamp` shows a module: its comment, with each `@docs` line replaced
+  by the entries it names, in that order. Entries no `@docs` line names come
+  after, under "Not in the module's @docs".
+- `geng doc Shapes.above` shows one value, type, alias, class or operator:
+  - its signature, unqualified (`Array a`, not `Array.Array a`), with its
+    context;
+  - its comment;
+  - its refinements, by place (`argument 2 `x`: floor <= x`);
+  - the module's targets and what limits them;
+  - for a type or a class, its instances by origin (Dgmk46): implicit ones on
+    one line, derived ones as derived, written ones with their words.
+- `geng doc doc-clock` (a package by its full or its last name) lists its
+  modules.
+- `geng doc PACKAGE NAME` looks the name up in that package alone.
+- `--search WORD` lists every module and name containing the word, exact
+  matches first, each with its signature, module and package.
+- `--json` answers each of these as JSON.
+- On a terminal the output is coloured. Otherwise, or with `NO_COLOR`, it is
+  markdown.
+
+**Lookup rules (Dgmk52).**
+
+- A name is looked up first as a module, then as a module's entry.
+- One match in the project's own package or a direct dependency (`core`
+  counts) is shown.
+- Two or more such matches are listed with their packages, summaries and the
+  qualified command to pick one. The exit status is 2, and `--json` gives
+  `{"ambiguous": [...]}`.
+- A match in an indirect dependency alone is shown with the `geng package
+  install` that makes it direct.
+- Nothing found exits 1 and suggests `--search`.
+
+**Outside a project (Dgmk50).** `geng doc` makes an application with no
+dependencies in a temporary directory and reads `core`. A name not in `core`
+gets the answer that the rest of the standard library needs a project until
+the toolchain carries it.
+
+**How it is built.**
+
+- `Docs.fromModuleLenient` makes a module's documentation without refusing
+  anything:
+  - a missing comment is empty;
+  - an instance without its words is kept;
+  - `exposing (..)` documents what the module declares;
+  - a value with no annotation, which has no type to show, is left out.
+  `fromModule`, which `geng package docs` runs, keeps every refusal.
+- A dependency's documentation is made leniently as it compiles. It is kept in
+  its cache file as `docs.json`'s bytes (`DepArtifacts._docs`) and carried in
+  `Details.Artifacts`.
+- The `docs` command's new `lookup` output builds the project's own package, if
+  it is one, with `Build.KeepReadDocs`. It decodes each dependency's docs, adds
+  targets from every package's Core, and writes one JSON to a file the front
+  end names in a temporary directory.
+- `Terminal.Doc` in the front end decodes that JSON, finds the name and renders
+  it. A lookup takes about 0.5 s, as §DC15.2 measured.
+
+**Found on the way.** The docs decoder dropped a qualified type's module
+(`Src.TTypeQual _ _ name args -> Type name …`), so `Shapes.Circle` read back
+as `Circle`. Stock Gren has the same line. Nothing in stock or in the fork
+decoded `docs.json` until the lookup did, so the defect was invisible there and
+is not reported upstream. The fork keeps the module now.
+
+**Not built, and why.**
+
+- Ownership facts. Only `geng package docs` runs the ownership checker (§OW33).
+  A lookup shows facts when `docs.json` has them, which a dependency's does not.
+- Dgmk46's "says why a class is missing" for an implicit instance. The docs
+  record the instances a type has, not the ones it cannot have or the reason.
+- An application's own modules. An application exposes none, so the lookup
+  documents a package project's modules and an application's dependencies.
+- Search by type (Dgmk51, piece 3b).
+
+**Tests (the `docs` gate).**
+
+- `corpus/doc/packages/` holds seven small packages:
+  - `shapes`: a class, instances of every origin, and a refined value;
+  - `clock`: a `js`-only module and modules over it;
+  - `rough`: written without docs;
+  - `left` and `right`: they expose the same module;
+  - `outer` over `inner`.
+- `corpus/doc/cases/` holds 17 lookups, each with its exit status and its
+  answer as markdown and as JSON. Two also have the answer under a
+  pseudo-terminal, coloured, with the colours removed for comparison.
+  - The lookups cover a module, a value, a class, a type of each instance
+    origin, a module limited by another, an undocumented package, an ambiguous
+    name, a qualified one, an indirect one, a name not found, a search, a
+    package, the index, and outside a project.
+- For every standard package, an application of its runtime depends on it, and
+  `geng doc --json` on each module must give what `geng package docs` wrote,
+  ownership facts aside. A doctored `targets` fails it.
+- All 16 standard packages and 21 lookup and docs cases pass.
+
+**Gates.** Every gate but `fmt-fuzz` ran (Geng's syntax did not change), on
+2026-12-04 at load 25–33. 17 of 19 passed. Three things timed out:
+`accept/string-promoted` on `geng-c-gc`, which passes alone; the
+`source/declarations` `chain` series at 64000 under `native-make`, whose two
+series pass alone (14 counts); and two `geng-c-windows` cases, where
+`wineboot --init` hangs on this machine's Wine prefix. That is known and fixed
+on another machine, and the fix is not merged here yet.
 
