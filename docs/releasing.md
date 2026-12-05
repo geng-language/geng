@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, Dnene93–Dnene98).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, Dnene93–Dnene101).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -1007,7 +1007,7 @@ describe them, not tried against the compiler.
 | 9 | Review every command and flag; rename the "Core dump" variables | `open-items.md` (CLI review) | CLI | large | renames before, the rest 0.2 |
 | 10 | §RL14.4's names and versions | §RL14.4 | manifest, lock, output | large | before (planned) |
 | 11 | Review what `compiler-common`, `format` and `compiler-node` expose: `Cli.*`, `Compiler.Ast.Compare`, `Formatter.Audit.*` | §RL14.7 | the new standard APIs | medium | before |
-| 12 | The `[experimental]` table | §RL13.5 | manifest | small to medium | not wanted for 0.1.0 (§RL14.8) |
+| 12 | The `[experimental]` table | §RL13.5 | manifest | small to medium | not for 0.1.0 (Dnene100) |
 | 13 | `.gren/` (the build directory) and `~/.cache/geng/0.6.6/` take Geng's name and version | the fork's `Main.geng`; `packaging.md` | what users put in `.gitignore` | small | before |
 
 Unsure whether still planned: refusing `Debug` inside a package (S8; only
@@ -1015,3 +1015,25 @@ the `--optimize` check on an application's own modules is built), and
 enforcing `Source`'s single reader (`warts.md` X15, D245). Two items in
 `open-items.md` look done but are not ticked: "`Source`, `main : Task
 Never {}`, `core`'s shrink" and `Time.here`'s fixed offset.
+
+### RL14.10 · Decided (2026-12-05, on nene)
+
+**Dnene99 · One TOML: `toml` and `civil-time` are standard.** Gilbert
+left this choice to Claude. Two copies of one library, the toolchain's
+pinned one and a separate package, are exactly what §RL3.1's retirement of
+`gren-bignum` was meant to prevent. Only one arrangement leaves a single
+copy: a standard package (`compiler-node`) reads `geng.toml` with it, so it
+has to be standard too, and `civil-time` comes along because `toml`'s
+exposed API uses its types. The cost is §RL13.6's: a fix waits for a
+toolchain release. TOML 1.0 is a finished spec, so the API is the only
+thing that could still change. The separate packages are now `argparse`,
+`i18next`, `diff`, `unit` and `explore`.
+
+**Dnene100 · The `[experimental]` table is not built for 0.1.0**
+(§RL13.5, §RL14.9 item 12). The 0.x rule, under which a minor release may
+break, already covers everything still moving. The table can come back
+after 1.0, if breaks then need a way around the promise.
+
+**Dnene101 · §RL14.9's split stands.** Items 1, 4 to 11 and 13 are made
+before 0.1.0, and items 2 and 3 are planned for 0.2. Refusing `Debug` in a
+package and enforcing `Source`'s single reader are still being discussed.
