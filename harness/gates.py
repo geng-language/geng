@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every gate at once, each into a log of its own.
 
-    ./harness/gates.py                    # all nineteen, fmt-fuzz among them
+    ./harness/gates.py                    # all twenty, fmt-fuzz among them
     ./harness/gates.py --build            # `devbox run build` in the fork first
     ./harness/gates.py -g core-golden -g fmt
     ./harness/gates.py -j 4               # each job's own worker count (default 3)
@@ -94,6 +94,9 @@ GATES = {
     # corpus/browser/ in Playwright's Chromium, Firefox and WebKit (browser.md
     # §BR8, D1098).
     "browser": ["browser.py"],
+    # `geng package docs` on every standard package, and corpus/docs/ (geng-doc.md
+    # §DC11, Dgmk43-Dgmk46).
+    "docs": ["docs.py"],
     "suites": ["suites.py"],
     "beam": ["beam.py"],
     "embed": ["embed.py"],
@@ -118,7 +121,7 @@ def last_line(path: Path) -> str:
 FIRST_WALL = {
     "run": 5080, "optimize": 2229, "core-golden": 1699, "fmt": 2092, "native": 520,
     "wire": 1182, "cache": 1692, "proto": 16, "resolve": 62, "refine": 211,
-    "oracle": 214, "own": 207, "quad": 50, "browser": 310, "suites": 135,
+    "oracle": 214, "own": 207, "quad": 50, "browser": 310, "docs": 120, "suites": 135,
     "beam": 1080, "embed": 2137, "scaling": 2113, "fmt-fuzz": 2100,
 }  # fmt: skip
 

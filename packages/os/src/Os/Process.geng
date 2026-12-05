@@ -33,8 +33,7 @@ module Os.Process exposing
     , waitForExit
     )
 
-{-| Other programs, run to their end or started beside this one (geng-lang
-`portable-core.md` P5, `m3-os.md` §OS20).
+{-| Other programs, run to their end or started beside this one.
 
 A program is named as a shell would find it: a name with no `/` in it is
 looked for in the directories of `PATH`, and one with a `/` is a path. No shell
@@ -48,7 +47,7 @@ What the operating system takes as bytes, a program's name, its arguments and
 its environment variables, can be given as text, which is handed over as its
 UTF-8, or as the bytes themselves with [`runAsBytes`](#runAsBytes),
 [`spawnAsBytes`](#spawnAsBytes) and the `…AsBytes` variables, for a name or
-an argument in another encoding, such as EUC-KR (`m3-os.md` D546).
+an argument in another encoding, such as EUC-KR.
 
 @docs Permission, initialize
 
@@ -62,7 +61,11 @@ an argument in another encoding, such as EUC-KR (`m3-os.md` D546).
 
 ## A program on a terminal
 
-@docs TerminalOptions, terminal, Terminal, terminalHandle, resize, TerminalSize
+@docs TerminalOptions, terminal, Terminal, terminalHandle, resize, TerminalSize, foreground, foregroundAsBytes, directory
+
+## This process and others
+
+@docs currentId, isRunning
 
 -}
 
@@ -86,7 +89,7 @@ type Permission
 
 
 {-| The `Permission`. Only the application may call this, not a package it
-depends on (D258), as `ChildProcess.initialize` on `node`.
+depends on, as `ChildProcess.initialize` on `node`.
 -}
 @capability
 initialize : Task x Permission
@@ -542,10 +545,9 @@ kill (Child child) =
 
 
 {-| End a child, which it cannot catch or put off: on Linux `SIGKILL`, on
-Windows what [`kill`](#kill) does (geng-lang `m3-os.md` §OS43, Dnene76). A
-child that has ended is left alone, so a call after its end does not reach
-another process that has its id. [`run`](#run) asks first and forces a
-second later.
+Windows what [`kill`](#kill) does. A child that has ended is left alone, so a
+call after its end does not reach another process that has its id.
+[`run`](#run) asks first and forces a second later.
 -}
 killForcibly : Child -> Task x {}
 killForcibly (Child child) =
@@ -564,8 +566,8 @@ Each of `columns` and `rows` is 1 to 32,767, the most a Windows console
 can have, on every platform; a size outside that fails the
 [`spawn`](#spawn) before anything is started.
 
-On Windows the terminal is a pseudo console (geng-lang `m4-windows.md`
-§WN18). A pseudo console reads and writes UTF-8 whatever `utf8` says.
+On Windows the terminal is a pseudo console. A pseudo console reads and writes
+UTF-8 whatever `utf8` says.
 
 -}
 type alias TerminalOptions =
@@ -683,8 +685,7 @@ directory (TerminalOf (Handle.Handle handle)) =
 
 {-| A terminal's size held to what every platform can say, 1 to 32,767 each:
 Linux's `unsigned short` holds 65,535, but a Windows console's size is a
-signed `SHORT` (geng-lang `m4-windows.md` §WN25, Dnene6). Its pixels are
-Linux's alone, an `unsigned short` each (`m3-os.md` OS38, Dnene61).
+signed `SHORT`. Its pixels are Linux's alone, an `unsigned short` each.
 -}
 sizeChecked : String -> Maybe Path -> TerminalSize -> Task Error {}
 sizeChecked operation path given =

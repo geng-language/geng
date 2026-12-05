@@ -4,8 +4,7 @@ module Beam.Application exposing
     , getEnvOf
     )
 
-{-| An OTP application's configuration, read from Geng (geng-lang
-`m2-beam-toptier.md` §TT3, D440).
+{-| An OTP application's configuration, read from Geng.
 
 A release sets an application's environment in its `sys.config`, as
 `{Application, [{Key, Value}, ...]}`, and the application's `.app` can give
@@ -17,13 +16,16 @@ runs in, and [`getEnvOf`](#getEnvOf) a key of any application:
         Application.getEnv "port"
 
 **A value is checked against the type the program asks for**, as everything
-Erlang hands Geng is (D401, D419): a value that is not one is a boundary crash
-naming the key, so a misconfigured release stops where it reads the key, not
-somewhere later. A value is in D367's shape — a record is a map with atom keys,
-a custom type a tagged tuple — and **a `String` is a binary**: write
+Erlang hands Geng is: a value that is not one is a boundary crash naming the
+key, so a misconfigured release stops where it reads the key, not somewhere
+later. A value is in the shape Geng gives Erlang — a record is a map with atom
+keys, a custom type a tagged tuple — and **a `String` is a binary**: write
 `<<"text">>` in `sys.config`, since a quoted `"text"` there is an Erlang list.
 
 A key is an atom, and so a fixed name.
+
+@docs getEnv, getEnvOf, ConfigError
+
 -}
 
 import Extern exposing (Handle)

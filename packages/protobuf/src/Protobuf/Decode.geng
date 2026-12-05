@@ -31,17 +31,17 @@ module Protobuf.Decode exposing
 
 {-| Reading protobuf's binary format.
 
-`decode` is an ordinary proto3 reader (D175). Fields may come in any order; the
+`decode` is an ordinary proto3 reader. Fields may come in any order; the
 last value of a singular field wins, and a message field seen twice is merged;
 a repeated number is accepted packed or not; a field the schema does not name,
 or a known number with the wrong wire type, is kept as an unknown field; an
 enum number the schema does not name is kept too; and a varint in more bytes
 than it needs is read for its value.
 
-`canonical` is C10's profile, checked on top of that reader.
+`canonical` is a canonical profile, checked on top of that reader.
 
-Both say where and why they failed (D187): an `Error` is the byte offset of what
-broke a rule, and the `Protobuf.Rule.Rule` it broke.
+Both say where and why they failed: an `Error` is the byte offset of what broke
+a rule, and the `Protobuf.Rule.Rule` it broke.
 
 @docs Decoder, Error, decode, canonical
 
@@ -96,7 +96,7 @@ type Decoder a
 {-| `Conforming` is `decode`'s reader: proto3's, keeping what it does not know.
 
 `Diagnose` is `canonical`'s: an unknown field or an unrecognized enum number
-fails the decode, and each of C10's rules is checked as its field is read,
+fails the decode, and each canonical rule is checked as its field is read,
 knowing what the field is. The `Context` is the field being read.
 -}
 type Mode
@@ -155,9 +155,9 @@ decode decoder input =
 
 {-| Run a read under `Bytes.Decode`'s guard, the one thing it is still for: a
 message nested deeper than JavaScript's stack reaches answers `StackExhausted`
-at 0 (`m1b-protobuf.md` §Q14.2), where it would otherwise end the program. The
-read is a step of the decoder, so it runs inside the guard; a backend with a
-stack of its own runs it as it is.
+at 0, where it would otherwise end the program. The read is a step of the
+decoder, so it runs inside the guard; a backend with a stack of its own runs it
+as it is.
 -}
 run : (Bytes -> Res a) -> Bytes -> Result Error a
 run read input =
@@ -191,7 +191,7 @@ whole decoder mode input =
             d.body mode Nothing input 0 (Bytes.length input)
 
 
-{-| C10's canonical profile (D175): the value, if the bytes are exactly what
+{-| The canonical profile: the value, if the bytes are exactly what
 `Protobuf.Encode` writes for it, and the rule they break otherwise.
 
 It refuses unknown fields and unrecognized enum numbers, and it checks each of
@@ -199,13 +199,11 @@ It refuses unknown fields and unrecognized enum numbers, and it checks each of
 out of order, a singular field twice, a varint longer than it needs or wider
 than its type, a default written where it could be left out, repeated numbers
 not packed or packed empty, two members of one `oneof`, and a map's keys out of
-order or an entry incomplete. §Q2 of `m1b-protobuf.md` measured that the
-profile refuses everything the Haskell reader refuses for a protobuf reason.
+order or an entry incomplete.
 
 The rules are the profile, read in one pass, rather than a comparison of the
-input with its re-encoding (`m3-bytes-access.md` §BA16, D550): what
-`Protobuf.Encode` writes for a value is what they allow, and the corpus and a
-mutation check in `harness/wire.py` hold the two to the same answer.
+input with its re-encoding: what `Protobuf.Encode` writes for a value is what
+they allow, and tests hold the two to the same answer.
 
 -}
 canonical : Decoder a -> Bytes -> Result Error a
@@ -213,13 +211,13 @@ canonical decoder input =
     run (whole decoder (Diagnose { number = 0, tagStart = 0, kind = Explicit })) input
 
 
-{-| Fail with one of C10's rules at an offset. -}
+{-| Fail with one of the canonical rules at an offset. -}
 notCanonical : Int -> Canonical -> Res a
 notCanonical offset rule =
     Wire.bad offset (NotCanonical rule)
 
 
-{-| C10's rules for a varint value in `Diagnose`, the varint between `start`
+{-| The canonical rules for a varint value in `Diagnose`, the varint between `start`
 and `end`: as few bytes as it needs, no bits its type does not hold, and not a
 default where presence is implicit.
 -}
@@ -413,7 +411,7 @@ double =
     fixed 8 (\x -> Math.toBits x == 0) 0 (\data at -> Math.fromBits (Wire.word64 data at))
 
 
-{-| A `float` is a `Float32` (D2), read through its bits. -}
+{-| A `float` is a `Float32`, read through its bits. -}
 float : Decoder Float32
 float =
     fixed 4 (\x -> Float32.toBits x == 0) 0 (\data at -> Float32.fromBits (UInt32.fromIntWrap (Wire.word32 data at)))
@@ -455,7 +453,7 @@ bytes =
 
 
 {-| An enum: the constructor a number names, and the constructor that keeps a
-number the schema does not name (D176). The default is the constructor for `0`.
+number the schema does not name. The default is the constructor for `0`.
 
     decodeColor : Decoder Color
     decodeColor =
@@ -996,10 +994,10 @@ repeated decoder get set =
 {-| A run of a repeated field's elements, each after a tag the same as the
 first's and as short as it can be, read into one builder and added to the
 message at once. One element at a time, each copied the array before it, so a
-field of n elements cost n² (geng-lang `m3-sweep.md` D647). The run stops at the
-message's end and at any other tag, which the message's loop then reads as it
-would have, so an interleaved field is read run by run and every refusal is the
-one it was, at the offset it was.
+field of n elements cost n². The run stops at the message's end and at any
+other tag, which the message's loop then reads as it would have, so an
+interleaved field is read run by run and every refusal is the one it was, at the
+offset it was.
 -}
 repeatedRun : (Mode -> Int -> Res v) -> Mode -> Bytes -> Occurrence -> Int -> (taken built : Array.Builder.Builder v) -> Res (Array v)
 repeatedRun read mode data occurrence at built =

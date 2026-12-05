@@ -19,8 +19,7 @@ module Log exposing
     , withFields
     )
 
-{-| Diagnostics about a program, for whoever runs it (geng-lang
-`m2-beam-toptier.md` D441).
+{-| Diagnostics about a program, for whoever runs it.
 
 A log line is not the program's output, which is `Console.write`, and not a
 crash. It has a [`Level`](#Level), a message, and [fields](#Field):
@@ -128,7 +127,7 @@ line of any other task. A line's own field of the same key wins.
 
     Log.withFields [ Log.string "request" request.id ] (handle request)
 
-The fields travel as the task's context (`Task.Context`, D449), which is
+The fields travel as the task's context (`Task.Context`), which is
 strings, so a field set here reaches a line as a string even when it was an
 `Int`.
 -}
@@ -358,8 +357,7 @@ levelName level =
 it would not read back as one word. Inside the quotes a backslash, a quote and
 every control character are escaped, so that a value cannot end its quotes
 early or start a line of its own: a value `x\" admin=true` read back as a
-closed string and a second field before the backslash was escaped too (a
-security review's L8, geng-lang docs/security-review-2026-11-30.md).
+closed string and a second field before the backslash was escaped too.
 -}
 rendered : Field -> String
 rendered (Field field) =
@@ -400,9 +398,9 @@ no rendering: `logger:allow/2` on the BEAM, the threshold on JavaScript.
 enabledExtern : String -> Task x Bool
 
 
-{-| A kept line. The fields go to the BEAM through `Outbound` (D428), as their
-D367 shape, and to JavaScript and C rendered: a record does not cross to a
-JavaScript or a C row (`ffi.md` F2), and `outbound` is the value itself on
+{-| A kept line. The fields go to the BEAM through `Outbound`, as the terms
+Erlang sees, and to JavaScript and C rendered: a record does not cross to a
+JavaScript or a C row, and `outbound` is the value itself on
 JavaScript and a box holding it in C, which neither row reads.
 -}
 @extern(js, "Log", "log")

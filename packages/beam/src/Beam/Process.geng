@@ -16,24 +16,24 @@ module Beam.Process exposing
     , whereis
     )
 
-{-| Erlang processes, from Geng (geng-lang `m2-interop.md` D406, §EI17).
+{-| Erlang processes, from Geng.
 
 A [`Pid`](#Pid) names an Erlang process. Geng code gets one from
 [`self`](#self), from a [`Down`](#Down), or from Erlang, and can
 [`send`](#send) it a message and [`monitor`](#monitor) it. It cannot make one,
 or start a process: a Geng task is given a life of its own only as an OTP
-child (`Beam.Worker`, `Beam.Server`), which keeps its errors handled (D368).
+child (`Beam.Worker`, `Beam.Server`), which keeps its errors handled.
 
 **A message leaves as its Geng value, in the shape every `beam` package is
-promised (D367).** The `Outbound` constraint is what converts it there
-(D428), since the row takes a `Handle` and has no declared type to convert
-from: a `Dict` or a `Set` in a message is an Erlang map, as it is at every
+promised.** The `Outbound` constraint is what converts it there, since the
+row takes a `Handle` and has no declared type to convert from: a `Dict` or a
+`Set` in a message is an Erlang map, as it is at every
 other crossing. A record is a map keyed by its fields' names as atoms, and
 a custom type is a tuple headed by its constructor's name with the first
 letter lowered, or that bare atom when the constructor has no fields:
 `Tick` is `tick`, `Add 5` is `{add, 5}`, `Ok {}` is `{ok, #{}}`, and a `Pid`
 is `{pid, P}`. A constructor declared around a record is one flat tuple, the
-fields in alphabetical order (D443): `Put { key = "k", value = 1 }` is
+fields in alphabetical order: `Put { key = "k", value = 1 }` is
 `{put, <<"k">>, 1}`. An Erlang program that hands Geng a `Pid` hands it in that
 shape too.
 
@@ -41,10 +41,10 @@ shape too.
 process on this node, it is kept for as long as that process holds it and
 freed once nothing does, as any source is. Sent to a process on another node,
 where nothing on this one can see it held, it is kept until the process that
-runs the task that made it ends (D572). Erlang code on this node that is sent a
+runs the task that made it ends. Erlang code on this node that is sent a
 source and forwards it to another node is not seen, and the source may be
 closed while it is used there: Erlang code is meant to get a source through an
-`erlang` row, as a handle that keeps it open (D570).
+`erlang` row, as a handle that keeps it open.
 
 **A Geng process is not an address.** The process [`self`](#self) answers
 is the Erlang process that runs the whole tree, and what arrives there goes
@@ -52,23 +52,22 @@ to Geng code only when that process is a `Beam.Server`, whose `handleInfo` is
 handed each message checked against its declared type. A tree in a process
 of the runtime's own, a program's `main`, a `Beam.Worker` or a
 `Task.parallel` child, drops every message that is not the runtime's, so
-that nothing can pile up in a mailbox nothing reads (D404, D409). So a
+that nothing can pile up in a mailbox nothing reads. So a
 server is how Geng receives from Erlang. A monitor delivers into a
 [`Source`](Source), or, for a server, as a message to `handleInfo`
 ([`monitorMessage`](#monitorMessage)).
 
-**There is no link** (D431). To learn that a process has ended, monitor it:
+**There is no link**. To learn that a process has ended, monitor it:
 [`monitorMessage`](#monitorMessage) in a server, [`monitor`](#monitor) and a
 `Source` elsewhere. To have a process end with the Geng code that uses it, the
 `erlang` row that starts it links it, in Erlang, where the process is visible.
 A link from Geng would belong to whichever Erlang process runs the task, which
 in a `Task.parallel` child is the child's, gone when the child ends; and
-outside a server a linked process's crash ends the whole tree (D376).
+outside a server a linked process's crash ends the whole tree.
 
 This is sending to a foreign process, which the BEAM has and JavaScript does
-not. It is not `concurrency-native.md`'s Geng-to-Geng channel, which is still
-an open question (D370): a Geng server a message reaches checks it as it
-would any Erlang term.
+not. It is not a Geng-to-Geng channel, which Geng does not have yet: a Geng
+server a message reaches checks it as it would any Erlang term.
 
 ## Processes
 
@@ -102,6 +101,7 @@ type Pid
     = Pid Handle
 
 
+{-| Equal when the two name the same Erlang process. -}
 instance Eq Pid where
     eq =
         samePid
@@ -287,7 +287,7 @@ The timer is Erlang's and does not belong to the task that set it: it fires
 however many tasks later, and ends only if the process it sends to ends first.
 A pid on another node, which Erlang's timer does not take, gets a timer that
 is a process on this node, waiting and then sending, which also ends if that
-node goes away (D573).
+node goes away.
 In a `Beam.Server`, sending to [`self`](#self) is how a callback asks for a
 message to `handleInfo` later.
 

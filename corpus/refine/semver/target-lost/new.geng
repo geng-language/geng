@@ -1,0 +1,18 @@
+module Refined exposing (stamped)
+
+{-| The new version: `stamped` reads `Clock`, whose extern is JavaScript's
+alone, so a program that uses `Refined` no longer builds for `beam` or
+`native`, and the change is MAJOR (geng-lang `geng-doc.md` Dgmk49).
+
+@docs stamped
+
+-}
+
+import Clock
+import Task exposing (Task)
+
+
+{-| A line, marked with the time it was made. -}
+stamped : String -> Task x String
+stamped line =
+    Clock.now |> Task.map (\t -> String.fromInt t ++ " " ++ line)

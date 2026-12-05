@@ -1,0 +1,664 @@
+#!/usr/bin/env python3
+"""`geng package docs`, held to the standard library and to its corpus.
+`docs/geng-doc.md` §DC11.
+
+    ./harness/docs.py                  # the standard packages and corpus/docs/
+    ./harness/docs.py -f instance -v   # the fixtures whose name has "instance", with diffs
+    ./harness/docs.py --show CASE      # print a fixture's output as it is now
+
+Three things.
+
+**Every standard package generates its documentation** (Dgmk45, §DC2). The
+sixteen packages of `releasing.md` §RL3.1 are each copied out of the tree, their
+dependencies given as `[sources]` paths to the tree's checkouts, and `geng package docs`
+run on them. A package that cannot, because a name is not in its `@docs` lines,
+a written instance has no doc comment, or the compiler fails, fails the gate, so
+a gap is found by the change that makes it.
+
+**`core`'s documentation says what only `core` can show.** Only `core` declares
+operators, and most of its classes, so a few things are checked in its
+`docs.json`: `(+)` is `Basics.Num`'s `add` under `Num a` (§DC3), `Basics` lists
+its classes, `Dict`'s `Eq` is written and has words, `Time.Posix`'s `Ord` is
+derived and carries its `Ordering:` line (Dgmk46), `Array.sort` has its
+`Ord a` context (§DC4), and every module serves every target (Dgmk47); and in
+`stream`'s, that `Stream.Log` serves `js` and `wasm` because of `Stream`.
+
+**Fixtures** (Dgmk43, Dgmk46), each a first-party package (only one can declare
+a class or an instance, D144):
+
+    corpus/docs/accept/<case>/src/…      `geng package docs` must succeed
+    corpus/docs/accept/<case>/expected.txt   and its classes, instances and
+                                          contexts must read exactly this
+    corpus/docs/reject/<case>/src/…      `geng package docs` must fail
+    corpus/docs/reject/<case>/expected.txt   with exactly this report
+
+A fixture's manifest is written here: `github.com/geng-language/docs-<case>`,
+exposing every module under its `src/`, with `runtime = "any"` for its
+`[platform]` unless the case has a `platform.txt`, whose lines replace it
+(Dgmk48's fixtures declare a `target`, or fail to).
+
+**`geng doc` answers lookups** (§DC16). `corpus/doc/packages/` holds small
+packages: classes and instances of every origin and a refined value
+(`shapes`), a module limited by another (`clock`), one written without its
+documentation (`rough`), two that expose the same module (`left`, `right`),
+and one reached only through another (`outer` over `inner`). Each
+`corpus/doc/cases/<case>/case.toml` names the packages an application depends
+on (`deps`), or a package to stand in (`own`), or no project at all
+(`outside`), and the arguments; `geng doc` runs there twice, and
+`expected.md` and `expected.json` hold its exit status and its answer, as
+markdown and as JSON; with `tty`, `expected.tty` holds it as a terminal shows
+it, run under a pseudo-terminal, with the colours taken out and noted.
+`drop_core` leaves `core` out of an index, so that the
+case does not move with every comment in `core`.
+
+**The reader shows what `docs.json` holds.** For every standard package, an
+application of its runtime depends on it, and `geng doc --json` on each of
+its modules must give the module `geng package docs` wrote, its `targets`
+and `limitedBy` included, and its ownership facts aside, which only
+`geng package docs` asks the checker for.
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+CORPUS = REPO / "corpus" / "docs"
+FORK = REPO / "vendor" / "gren-lang" / "compiler"
+WORK = REPO / ".harness-work" / "docs"
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+sys.path.insert(0, str(HERE))
+import run  # noqa: E402
+
+# `releasing.md` §RL3.1's standard packages, by where their sources are.
+STANDARD = {
+    "core": REPO / "vendor/gren-lang/core",
+    "node": REPO / "vendor/gren-lang/node",
+    "browser": REPO / "packages/browser",
+    "beam": REPO / "packages/beam",
+    "os": REPO / "packages/os",
+    "stream": REPO / "packages/stream",
+    "url": REPO / "packages/url",
+    "log": REPO / "packages/log",
+    "crypto": REPO / "packages/crypto",
+    "protobuf": REPO / "packages/protobuf",
+    "test": REPO / "vendor/gren-lang/test",
+    "test-tasks": REPO / "packages/test-tasks",
+    "test-runner-node": REPO / "vendor/gren-lang/test-runner-node",
+    "test-runner-beam": REPO / "packages/test-runner-beam",
+    "test-runner-os": REPO / "packages/test-runner-os",
+    "test-tasks-node": REPO / "packages/test-tasks-node",
+}
+
+GENG_RANGE = "0.6.0 <= v < 0.7.0"
+
+
+def env() -> dict[str, str]:
+    return run.TARGETS["geng-hs"].env()
+
+
+def packages_by_name() -> dict[str, Path]:
+    """Every package checkout in the tree, by its manifest's name."""
+    found = {}
+    manifests = (
+        list(REPO.glob("packages/*/geng.toml"))
+        + list(REPO.glob("vendor/gren-lang/*/geng.toml"))
+        + list(REPO.glob("vendor/gilramir/*/geng.toml"))
+    )
+    for manifest in manifests:
+        t = tomllib.loads(manifest.read_text())
+        if "package" in t:
+            found[t["package"]["name"]] = manifest.parent
+    return found
+
+
+def dependencies(path: Path, known: dict[str, Path], seen: set[str]) -> set[str]:
+    t = tomllib.loads((path / "geng.toml").read_text())
+    for name in t.get("dependencies", {}):
+        if name in known and name not in seen:
+            seen.add(name)
+            dependencies(known[name], known, seen)
+    return seen
+
+
+def docs(work: Path) -> tuple[int, str, dict | None]:
+    """`geng package docs` in `work`: its exit status, its output, and the JSON."""
+    out = work / "docs.json"
+    out.unlink(missing_ok=True)
+    p = subprocess.run(
+        ["node", str(FORK / "app"), "package", "docs", f"--output={out}"],
+        cwd=work,
+        env=env(),
+        capture_output=True,
+        text=True,
+        timeout=1800,
+    )
+    text = ANSI.sub("", p.stdout + p.stderr)
+    return p.returncode, text, json.loads(out.read_text()) if p.returncode == 0 and out.exists() else None
+
+
+def standard(name: str, path: Path, known: dict[str, Path]) -> tuple[list[str], dict | None]:
+    work = WORK / "standard" / name
+    shutil.rmtree(work, ignore_errors=True)
+    shutil.copytree(path / "src", work / "src")
+    text = (path / "geng.toml").read_text()
+    deps = sorted(dependencies(path, known, set()))
+    if deps and "[sources]" not in text:
+        text += "\n[sources]\n" + "".join(f"{json.dumps(d)} = {{ path = {json.dumps(str(known[d]))} }}\n" for d in deps)
+    (work / "geng.toml").write_text(text)
+    status, output, found = docs(work)
+    if status != 0:
+        return [f"geng package docs failed:\n{output[-3000:]}"], None
+    return [], found
+
+
+def core_checks(found: dict) -> list[str]:
+    """What only `core` can show (§DC3, §DC4, Dgmk43, Dgmk46)."""
+    problems = []
+    basics = found["Basics"]
+    plus = next((b for b in basics["binops"] if b["name"] == "+"), None)
+    if plus is None or plus.get("method") != {"class": "Basics.Num", "name": "add"}:
+        problems.append(f"Basics.(+) is not Basics.Num's add: {plus}")
+    elif plus.get("context") != [{"class": "Basics.Num", "var": "a"}]:
+        problems.append(f"Basics.(+) has not Num a for its context: {plus.get('context')}")
+    classes = {c["name"] for c in basics.get("classes", [])}
+    if not {"Num", "Eq", "Ord"} <= classes:
+        problems.append(f"Basics lists the classes {sorted(classes)}")
+    dict_eq = [i for i in found["Dict"].get("instances", []) if i["class"] == "Basics.Eq"]
+    if not dict_eq or dict_eq[0]["origin"] != "written" or not dict_eq[0].get("comment", "").strip():
+        problems.append(f"Dict's Eq is not written with words: {dict_eq}")
+    posix = [i for i in found["Time"].get("instances", []) if i["class"] == "Basics.Ord" and i["type"] == "Time.Posix"]
+    if not posix or posix[0]["origin"] != "derive" or not posix[0].get("comment", "").startswith("Ordering:"):
+        problems.append(f"Time.Posix's Ord is not derived with its Ordering line: {posix}")
+    sort = next((v for v in found["Array"]["values"] if v["name"] == "sort"), None)
+    if sort is None or sort.get("context") != [{"class": "Basics.Ord", "var": "a"}]:
+        problems.append(f"Array.sort has not Ord a for its context: {sort and sort.get('context')}")
+    # every module of core builds for every target (Dgmk47)
+    narrow = sorted(name for name, m in found.items() if m.get("targets") != EVERY_TARGET)
+    if narrow:
+        problems.append(f"core's modules that do not serve every target: {narrow}")
+    return problems
+
+
+EVERY_TARGET = ["beam", "js", "native", "wasm"]
+
+
+def stream_checks(found: dict) -> list[str]:
+    """A module limited by another, as only a package of two can show (Dgmk47)."""
+    log = found.get("Stream.Log", {})
+    want = {"targets": ["js", "wasm"], "limitedBy": [{"package": "github.com/geng-language/stream", "module": "Stream"}]}
+    got = {"targets": log.get("targets"), "limitedBy": log.get("limitedBy")}
+    return [] if got == want else [f"Stream.Log's targets are {got}, not {want}"]
+
+
+def project(found: dict) -> str:
+    """A fixture's targets, classes, instances, contexts and operators, one per line."""
+    lines = []
+
+    def ctx(context: list) -> str:
+        return "".join(f"{c['class']} {c['var']} => " for c in context)
+
+    def words(comment: str | None) -> str:
+        return "" if comment is None else " -- " + " ".join(comment.split())
+
+    for name, module in sorted(found.items()):
+        if "targets" in module:
+            limited = "".join(f" limited by {m['module']}" for m in module.get("limitedBy", []))
+            lines.append(f"module {name} targets {', '.join(module['targets'])}{limited}")
+        for c in module.get("classes", []):
+            lines.append(f"class {name}.{c['name']} {c['param']}{words(c['comment'])}")
+            for m in c["methods"]:
+                lines.append(f"  {m['name']} : {m['type']}")
+        for i in module.get("instances", []):
+            lines.append(f"instance {i['origin']} {ctx(i.get('context', []))}{i['class']} ({i['type']}){words(i.get('comment'))}")
+        for v in module["values"]:
+            if v.get("context"):
+                lines.append(f"value {name}.{v['name']} : {ctx(v['context'])}{v['type']}")
+        for b in module["binops"]:
+            method = f" = {b['method']['class']}.{b['method']['name']}" if b.get("method") else ""
+            lines.append(f"binop {name}.({b['name']}) : {ctx(b.get('context', []))}{b['type']}{method}")
+    return "".join(line + "\n" for line in lines)
+
+
+def fixture(case: Path) -> tuple[bool, str]:
+    """Whether `geng package docs` did what the case's kind asks, and its output."""
+    work = WORK / "fixtures" / case.parent.name / case.name
+    shutil.rmtree(work, ignore_errors=True)
+    shutil.copytree(case / "src", work / "src")
+    modules = sorted(str(p.relative_to(case / "src").with_suffix("")).replace("/", ".") for p in (case / "src").rglob("*.geng"))
+    (work / "geng.toml").write_text(
+        "[package]\n"
+        f'name = "github.com/geng-language/docs-{case.name}"\n'
+        'version = "1.0.0"\n'
+        'summary = "A geng docs fixture"\n'
+        'license = "BSD-3-Clause"\n'
+        f'geng = "{GENG_RANGE}"\n\n'
+        "[platform]\n"
+        + ((case / "platform.txt").read_text() if (case / "platform.txt").exists() else 'runtime = "any"\n')
+        + "\n"
+
+        "[modules]\n"
+        f"exposed = {json.dumps(modules)}\n"
+    )
+    status, output, found = docs(work)
+    if case.parent.name == "accept":
+        if status != 0:
+            return False, output
+        return True, project(found)
+    return status != 0, output.replace(str(work), "<case>")
+
+
+DOC = REPO / "corpus" / "doc"
+
+
+def doc(cwd: Path, args: list[str], command: str = "doc") -> tuple[int, str]:
+    """`geng doc`, or `geng help`, in `cwd`, not on a terminal: its exit
+    status and stdout."""
+    e = env()
+    e["NO_COLOR"] = "1"
+    p = subprocess.run(
+        ["node", str(FORK / "app"), command, *args],
+        cwd=cwd,
+        env=e,
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        timeout=900,
+    )
+    return p.returncode, ANSI.sub("", p.stdout) + ("" if p.returncode in (0, 1, 2) else p.stderr)
+
+
+def doc_tty(cwd: Path, args: list[str], command: str = "doc") -> tuple[int, str, bool]:
+    """`geng doc` on a terminal (a pseudo-terminal here): its exit status, its
+    output with the colours taken out, and whether it had any."""
+    import os
+    import pty
+
+    e = env()
+    e.pop("NO_COLOR", None)
+    e["TERM"] = "xterm"
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.chdir(cwd)
+        os.execvpe("node", ["node", str(FORK / "app"), command, *args], e)
+    chunks = []
+    while True:
+        try:
+            chunk = os.read(fd, 65536)
+        except OSError:
+            break
+        if not chunk:
+            break
+        chunks.append(chunk)
+    _, status = os.waitpid(pid, 0)
+    raw = b"".join(chunks).decode("utf-8", "replace").replace("\r\n", "\n")
+    return os.waitstatus_to_exitcode(status), ANSI.sub("", raw), ANSI.search(raw) is not None
+
+
+def doc_project(work: Path, deps: list[str], runtime: str = "node", extra: dict[str, Path] | None = None) -> None:
+    """An application in `work` depending on these packages, each by its path."""
+    shutil.rmtree(work, ignore_errors=True)
+    (work / "src").mkdir(parents=True)
+    paths = dict(extra or {})
+    for short in deps:
+        paths[f"github.com/geng-language/doc-{short}"] = DOC / "packages" / short
+    if "github.com/geng-language/doc-outer" in paths:
+        paths["github.com/geng-language/doc-inner"] = DOC / "packages" / "inner"
+    direct = [n for n in paths if not n.endswith("doc-inner") or "inner" in deps]
+    target = {"beam": "beam", "os": "native"}.get(runtime, "js")
+
+    def version(name: str) -> str:
+        v = tomllib.loads((paths[name] / "geng.toml").read_text())["package"]["version"]
+        return f"{v} <= v < {int(v.split('.')[0]) + 1}.0.0"
+
+    (work / "geng.toml").write_text(
+        f'[application]\ngeng = "{GENG_RANGE}"\nruntime = "{runtime}"\ntarget = "{target}"\n\n[dependencies]\n'
+        + "".join(f"{json.dumps(n)} = {json.dumps(version(n))}\n" for n in sorted(direct))
+        + "\n[sources]\n"
+        + "".join(f"{json.dumps(n)} = {{ path = {json.dumps(str(p))} }}\n" for n, p in sorted(paths.items()))
+    )
+
+
+def drop_core(text: str, as_json: bool) -> str:
+    if as_json:
+        found = json.loads(text)
+        found["packages"] = [p for p in found["packages"] if p["name"] != "core"]
+        return json.dumps(found)
+    kept, skipping = [], False
+    for line in text.splitlines(True):
+        if line.startswith("## "):
+            skipping = line.startswith("## core ")
+        if not skipping:
+            kept.append(line)
+    return "".join(kept)
+
+
+def doc_case(case: Path) -> dict[str, str]:
+    """The case's answers by the file that holds each: `expected.md` and
+    `expected.json`, and `expected.tty` for a case that asks for the
+    terminal's too (`tty`). A `geng help` case (`command = "help"`) has no
+    JSON."""
+    spec = tomllib.loads((case / "case.toml").read_text())
+    work = WORK / "doc" / case.name
+    if spec.get("outside"):
+        import tempfile
+        shutil.rmtree(work, ignore_errors=True)
+        work = Path(tempfile.mkdtemp(prefix="geng-doc-case-"))
+    elif "own" in spec:
+        shutil.rmtree(work, ignore_errors=True)
+        shutil.copytree(DOC / "packages" / spec["own"], work)
+    else:
+        doc_project(work, spec.get("deps", []))
+    command = spec.get("command", "doc")
+    answers = {}
+    for as_json in (False, True) if command == "doc" else (False,):
+        status, out = doc(work, spec["args"] + (["--json"] if as_json else []), command)
+        if spec.get("drop_core") and status == 0:
+            out = drop_core(out, as_json)
+        if as_json:
+            try:
+                out = json.dumps(json.loads(out), indent=2, sort_keys=True) + "\n"
+            except json.JSONDecodeError:
+                pass
+        answers["expected.json" if as_json else "expected.md"] = f"exit {status}\n{out}"
+    if spec.get("tty"):
+        status, out, coloured = doc_tty(work, spec["args"], command)
+        answers["expected.tty"] = f"exit {status}{'' if coloured else ' (no colour)'}\n{out}"
+    if spec.get("outside"):
+        shutil.rmtree(work, ignore_errors=True)
+    return answers
+
+
+# A standard package's runtime, for the application that reads it.
+RUNTIME = {"node": "node", "test-runner-node": "node", "test-tasks-node": "node", "browser": "browser", "beam": "beam", "test-runner-beam": "beam", "os": "os", "test-runner-os": "os"}
+
+
+def reader_checks(name: str, path: Path, written: dict, known: dict[str, Path]) -> list[str]:
+    """`geng doc --json` on each module gives what `geng package docs` wrote."""
+    if name == "core":
+        return []  # every application reaches it: checked with each of the others
+    work = WORK / "reader" / name
+    full = tomllib.loads((path / "geng.toml").read_text())["package"]["name"]
+    extra = {full: path}
+    for d in dependencies(path, known, set()):
+        extra[d] = known[d]
+    doc_project(work, [], RUNTIME.get(name, "node"), extra)
+    problems = []
+    for module, want in sorted(written.items()):
+        status, out = doc(work, [full, module, "--json"])
+        if status != 0:
+            problems.append(f"geng doc {module}: exit {status}: {out[-500:]}")
+            continue
+        got = json.loads(out)["module"]
+        for m in (got, want):
+            for v in m.get("values", []):
+                v.pop("ownership", None)
+        if got != want:
+            keys = sorted(k for k in set(got) | set(want) if got.get(k) != want.get(k))
+            problems.append(f"geng doc {module} differs from docs.json in {keys}")
+    return problems
+
+
+HELP = FORK / "help"
+
+# `geng help --llm` is held to this many characters, about 12,000 tokens
+# (geng-doc.md §DC17.5): the syntax summary and the index of every package
+# the project can reach.
+LLM_BUDGET = 48_000
+
+# The node packages of the standard library: the project that reaches the most
+# of them, for the budget.
+NODE_STANDARD = ["node", "stream", "url", "log", "crypto", "protobuf", "test", "test-tasks", "test-runner-node", "test-tasks-node"]
+
+
+# The pages whose examples are whole declarations, compiled (Dgmk54): the
+# language guide, `--llm`'s summary and the hints. The pages moved from
+# geng-lang's docs/user/ show fragments too, and wait for piece 5 (§DC9, §DC18).
+GATED_PAGES = ["language.md", "llm.md"]
+
+
+def example_module(block: str, n: int) -> tuple[str, str]:
+    """A `geng` block of a help page as a module that compiles on its own: as
+    it is when it has a `module` line, and otherwise under a header that
+    exposes its top-level names, after its own imports. The module's name and
+    its source."""
+    m = re.match(r"module (\S+)", block)
+    if m:
+        return m.group(1), block
+    names = re.findall(r"^([a-z][A-Za-z0-9_]*) :", block, re.M)
+    names += [t + "(..)" for t in re.findall(r"^type ([A-Z][A-Za-z0-9_]*)", block, re.M) if not t == "alias"]
+    names += re.findall(r"^type alias ([A-Z][A-Za-z0-9_]*)", block, re.M)
+    name = f"Example{n}"
+    if not names:
+        # imports alone: a module exposes something
+        block += "\n\nexample : Int\nexample =\n    0\n"
+        names = ["example"]
+    return name, f"module {name} exposing ({', '.join(names)})\n\n{block}"
+
+
+def help_examples() -> list[str]:
+    """Every `geng` block of every help page compiles (Dgmk54), each in an
+    application of `core` alone, built to a file: `/dev/null` skips the
+    target check and `Debug`'s (§DC13.4, §DC18)."""
+    work = WORK / "help-examples"
+    problems = []
+    pages = [HELP / name for name in GATED_PAGES] + sorted((HELP / "hint").glob("*.md"))
+    n = 0
+    for page in pages:
+        blocks = re.findall(r"^```geng\n(.*?)^```", page.read_text(), re.M | re.S)
+        for index, block in enumerate(blocks, 1):
+            n += 1
+            # an indented block, inside a list item, is the same code
+            block = "\n".join(line[2:] if line.startswith("  ") and all(l.startswith("  ") or not l.strip() for l in block.splitlines()) else line for line in block.splitlines()) + "\n"
+            name, source = example_module(block, n)
+            doc_project(work, [])
+            target = work / "src" / (name.replace(".", "/") + ".geng")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(source)
+            if name != "Main":
+                # a library module builds to a file only under a program
+                (work / "src" / "Main.geng").write_text(
+                    f"module Main exposing (main)\n\nimport Console\nimport {name}\nimport Task exposing (Task)\n\n\nmain : Task Never {{}}\nmain =\n    Console.write \"\"\n"
+                )
+            p = subprocess.run(
+                ["node", str(FORK / "app"), "make", "Main", "--output=out.js"],
+                cwd=work, env=env(), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=900,
+            )
+            if p.returncode != 0:
+                where = page.relative_to(FORK)
+                problems.append(f"{where}, block {index} ({name}):\n" + ANSI.sub("", p.stdout + p.stderr)[-1500:])
+    return problems
+
+
+def help_budget(known: dict[str, Path]) -> list[str]:
+    """`geng help --llm` stays under `LLM_BUDGET`, outside a project and in
+    one that depends on every node package of the standard library."""
+    import tempfile
+
+    problems = []
+    outside = Path(tempfile.mkdtemp(prefix="geng-llm-"))
+    try:
+        status, out = doc(outside, ["--llm"], "help")
+    finally:
+        shutil.rmtree(outside, ignore_errors=True)
+    answers = [("outside a project", status, out)]
+    work = WORK / "llm"
+    extra = {}
+    for short in NODE_STANDARD:
+        path = STANDARD[short]
+        full = tomllib.loads((path / "geng.toml").read_text())["package"]["name"]
+        extra[full] = path
+        for d in dependencies(path, known, set()):
+            extra[d] = known[d]
+    doc_project(work, [], "node", extra)
+    status, out = doc(work, ["--llm"], "help")
+    answers.append(("in a project of every node package", status, out))
+    for where, status, out in answers:
+        if status != 0:
+            problems.append(f"geng help --llm {where}: exit {status}: {out[-800:]}")
+        elif len(out) > LLM_BUDGET:
+            problems.append(f"geng help --llm {where} is {len(out)} characters, over {LLM_BUDGET}")
+        else:
+            print(f"     geng help --llm {where}: {len(out)} characters of {LLM_BUDGET}")
+    return problems
+
+
+def help_found() -> list[str]:
+    """`geng help` finds its pages on disk (geng-doc.md §DC19, Dgmk57): beside
+    the front end through a link to it, as an install's `bin/` reaches it; in
+    the directory `GENG_HELP` names, with a page added there listed; and a
+    `GENG_HELP` that names nothing is refused with exit 1, saying where it
+    looked and what to set."""
+    import tempfile
+
+    problems = []
+    tmp = Path(tempfile.mkdtemp(prefix="geng-help-"))
+    try:
+        link = tmp / "linked-app"
+        link.symlink_to(FORK / "app")
+
+        def run(script: Path, extra: dict[str, str]) -> subprocess.CompletedProcess:
+            e = {**env(), "NO_COLOR": "1", **extra}
+            if "GENG_HELP" not in extra:
+                e.pop("GENG_HELP", None)
+            return subprocess.run(["node", str(script), "help"], cwd=tmp, env=e, capture_output=True, text=True,
+                                  stdin=subprocess.DEVNULL, timeout=300)
+
+        p = run(link, {})
+        if p.returncode != 0 or "`geng help TOPIC`" not in p.stdout:
+            problems.append(f"through a link to the front end: exit {p.returncode}: {(p.stdout + p.stderr)[-400:]}")
+        if not (FORK / "help").is_dir():
+            problems.append(f"{FORK / 'help'} is not there")
+            return problems
+        copy = tmp / "pages"
+        shutil.copytree(FORK / "help", copy)
+        (copy / "added.md").write_text("# Added\n\nA page added to the copy.\n")
+        p = run(FORK / "app", {"GENG_HELP": str(copy)})
+        if p.returncode != 0 or "- `added`: A page added to the copy." not in p.stdout:
+            problems.append(f"GENG_HELP naming a copy with a page added: exit {p.returncode}: {(p.stdout + p.stderr)[-400:]}")
+        missing = tmp / "not-there"
+        p = run(FORK / "app", {"GENG_HELP": str(missing)})
+        if p.returncode != 1 or str(missing) not in p.stderr or "GENG_HELP" not in p.stderr:
+            problems.append(f"GENG_HELP naming nothing: exit {p.returncode}: {(p.stdout + p.stderr)[-400:]}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return problems
+
+
+def help_pages_current() -> list[str]:
+    """Every hint an error message names has its page in `help/hint/`, and
+    `src/Help/Standard.geng` is what the standard packages' manifests make."""
+    p = subprocess.run(["node", "scripts/help-pages.js", "--check"], cwd=FORK, capture_output=True, text=True)
+    return [] if p.returncode == 0 else [p.stderr.strip()]
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("-f", "--filter", default="")
+    p.add_argument("-v", "--verbose", action="store_true")
+    p.add_argument("--show", metavar="CASE", help="print a fixture's output as it is now")
+    p.add_argument("--no-standard", action="store_true", help="the fixtures only")
+    p.add_argument("--show-doc", metavar="CASE", help="print a geng doc case's two answers as they are now")
+    p.add_argument("--record-doc", action="store_true", help="write every geng doc case's expected files from this build")
+    a = p.parse_args()
+
+    if a.show:
+        case = next(CORPUS.glob(f"*/{a.show}"), None)
+        if case is None:
+            sys.exit(f"no fixture {a.show}")
+        _, output = fixture(case)
+        sys.stdout.write(output)
+        return
+
+    if a.show_doc:
+        sys.stdout.write("\n".join(doc_case(DOC / "cases" / a.show_doc).values()))
+        return
+    if a.record_doc:
+        for case in sorted((DOC / "cases").iterdir()):
+            for f, text in doc_case(case).items():
+                (case / f).write_text(text)
+            print(f"recorded {case.name}")
+        return
+
+    failed = 0
+    passed = 0
+    if not a.no_standard and not a.filter:
+        known = packages_by_name()
+        for name, path in STANDARD.items():
+            problems, found = standard(name, path, known)
+            if name == "core" and found is not None:
+                problems += core_checks(found)
+            if name == "stream" and found is not None:
+                problems += stream_checks(found)
+            if found is not None:
+                problems += reader_checks(name, path, found, known)
+            if problems:
+                failed += 1
+                print(f"FAIL standard/{name}")
+                for problem in problems:
+                    print("  " + problem.replace("\n", "\n  "))
+            else:
+                passed += 1
+                print(f"ok   standard/{name}")
+
+    for case in sorted(CORPUS.glob("*/*")):
+        if a.filter not in case.name:
+            continue
+        ok, output = fixture(case)
+        want = (case / "expected.txt").read_text()
+        name = f"{case.parent.name}/{case.name}"
+        if ok and output == want:
+            passed += 1
+            print(f"ok   {name}")
+        else:
+            failed += 1
+            why = "" if ok else (" (geng package docs succeeded)" if case.parent.name == "reject" else " (geng package docs failed)")
+            print(f"FAIL {name}{why}")
+            if a.verbose:
+                sys.stdout.write("".join(difflib.unified_diff(want.splitlines(True), output.splitlines(True), "expected.txt", "this build")))
+
+    for case in sorted((DOC / "cases").iterdir()):
+        if a.filter not in case.name:
+            continue
+        answers = doc_case(case)
+        name = f"doc/{case.name}"
+        bad = [(f, want, got) for f, got in answers.items() if (want := (case / f).read_text() if (case / f).exists() else "") != got]
+        if not bad:
+            passed += 1
+            print(f"ok   {name}")
+        else:
+            failed += 1
+            print(f"FAIL {name}")
+            if a.verbose:
+                for f, want, got in bad:
+                    sys.stdout.write("".join(difflib.unified_diff(want.splitlines(True), got.splitlines(True), f, "this build")))
+
+    if not a.filter or "help" in a.filter:
+        known = packages_by_name()
+        for name, check in (("help/pages", help_pages_current), ("help/found", help_found), ("help/examples", help_examples), ("help/llm", lambda: help_budget(known))):
+            problems = check()
+            if problems:
+                failed += 1
+                print(f"FAIL {name}")
+                for prob in problems:
+                    print("     " + prob.replace("\n", "\n     "))
+            else:
+                passed += 1
+                print(f"ok   {name}")
+
+    print(f"\n{passed} passed, {failed} failed")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

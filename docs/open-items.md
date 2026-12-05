@@ -11690,6 +11690,37 @@ to it). Being an alpha, none of it has to be final: the standard library,
 the APIs and the command line may still change after it. The review
 below, as D439 put it, stays the bar for a release past alpha.
 
+- [ ] **Help and documentation for people and LLMs (`geng-doc.md`, Gilbert
+      2026-12-04).** A `geng doc` that reads documentation, `geng help` with a
+      language guide built in, and an index sized for an LLM. Surveyed
+      2026-12-04 (§DC1–§DC10): `geng docs` cannot generate `core`, `node`,
+      `os`, `beam` or `browser`. `core` crashes on `Basics`' operators that
+      name class methods (§DC3). Classes, instances and targets have no place in
+      `docs.json` (§DC4). Error links point at upstream Gren (§DC7). Pieces
+      in §DC9; three questions for Gilbert in §DC10, decided as
+      Dgmk43–Dgmk46. Piece 1 built 2026-12-04 (§DC11): every standard
+      package generates, with classes, instances by origin, and contexts,
+      held by the `docs` gate; `geng package diff` now sees a constraint
+      change. Dgmk44's rename built the same day (§DC12): `geng package docs`
+      writes. Piece 2, targets, surveyed (§DC13): per module, not per value;
+      `crypto` and `stream` say `runtime = "any"` and serve only `js`;
+      `package diff` ignores targets. Decided as Dgmk47–Dgmk49 and built
+      2026-12-04 (§DC14): `docs.json` gives each module's targets and what
+      limits them, a package serving less than its runtime must declare
+      `target` (`crypto` and `stream` do), and the diff makes a lost target
+      MAJOR and a gained one MINOR. Piece 3, the `geng doc` reader, surveyed
+      (§DC15), decided (Dgmk50–Dgmk52) and built (§DC16). Piece 4, `geng
+      help`, surveyed, decided (§DC17, Dgmk53–Dgmk56) and built (§DC18); its
+      pages are read from disk, `GENG_HELP` or `help/` beside the front end
+      (§DC19, Dgmk57).
+      The standard library's doc comments no longer cite the design (§DC20,
+      Dgmk58); `exposing (..)` (S6, S7) is still not enforced.
+      Next is piece 3b (search by type) or piece 5 (checked examples).
+- [ ] **`geng make --output=/dev/null` skips the target check**
+      (`geng-doc.md` §DC13.4, found 2026-12-04). A check-only build stops
+      before code generation, where `Generate.checkTarget` runs, so it
+      answers `Success!` for a program its target refuses. Run the check
+      when there is nothing to write as well.
 - [ ] **The command-line tool, as a person meets it.** Every command and flag
       of `geng` (`make`, `run`, `fmt`, `init`, the package commands,
       `protobuf`, and `release` once D437 is built), their names, defaults,

@@ -3,7 +3,7 @@ module Protobuf.Rule exposing
     , Rule(..)
     )
 
-{-| Why a decode failed (D187, `m1b-protobuf.md` §Q16).
+{-| Why a decode failed.
 
 `Protobuf.Decode.decode` and `Protobuf.Decode.canonical` fail with a `Rule` and
 the byte offset of what broke it. The offset is where the offending thing
@@ -22,10 +22,9 @@ inside a map entry the key is field 1 and the value field 2.
 {-| What a decode refused.
 
   - `InputEnded`: a read needed more bytes than the input has.
-  - `StackExhausted`: messages nested deeper than JavaScript's stack reaches
-    (`m1b-protobuf.md` §Q14.2), or groups nested more than 100 deep on any
-    backend, which a few bytes of input can do whatever the schema
-    (geng-lang `security-review-2026-11-30.md` L6).
+  - `StackExhausted`: messages nested deeper than JavaScript's stack reaches,
+    or groups nested more than 100 deep on any backend, which a few bytes of
+    input can do whatever the schema.
   - `NotUtf8`: a `string` holding bytes that are not UTF-8.
   - `VarintTooLong`: a varint with no end in ten bytes, or a tenth byte holding
     more than bit 63.
@@ -67,7 +66,7 @@ type Rule
     | NotCanonical Canonical
 
 
-{-| Which of C10's canonical rules (`m1b-protobuf.md` §Q2) the input breaks.
+{-| Which of the canonical profile's rules the input breaks.
 Each carries the number of the field that breaks it.
 
   - `FieldOutOfOrder`: a field numbered below the one before it.

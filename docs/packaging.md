@@ -69,7 +69,8 @@ license = "BSD-3-Clause"
 
 [platform]
 runtime = "any"          # required; not derivable
-# target = "any"         # optional; derived from @extern, verified if written
+# target = "any"         # derived from @extern, verified if written; required
+                         # when the externs serve less than the runtime (Dgmk48)
 
 [modules]
 exposed = ["Basics", "Array", "Dict", "..."]
@@ -111,6 +112,14 @@ Core, checks a package's declaration whenever its Core is in hand (D321), and
 checks an application's `target`, `js` unless written, against every module the
 build is made of before any backend runs (D320).*
 
+*Dgmk48, built 2026-12-04 (`geng-doc.md` §DC14). A package that declares no
+`target` is held to what its runtime implies: `any` every target, `browser`
+and `node` `js` and `wasm`, `beam` `beam`, and `os`, the systems under it and
+`host` `native`. A package whose externs serve less is refused (`TARGET NOT
+DECLARED`) until it writes `target`, so a manifest that says `runtime = "any"`
+is not read as portable when only JavaScript can build it. `crypto` and
+`stream` were the two in the standard library, and declare `["js", "wasm"]`.*
+
 ## K4 · The compiled package artifact — **DECIDED**
 
 A `.gengpkg` archive containing, per module:
@@ -123,7 +132,7 @@ A `.gengpkg` archive containing, per module:
 | **`@extern` declarations** | so an importer can check target compatibility without the implementation files |
 | **both platform axes** | K3 |
 | **serialized Core** | not optional — R4 makes specialization happen at final link, so Core *is* the artifact |
-| source | for `geng docs`, the LSP, and error messages that quote a dependency |
+| source | for `geng package docs`, the LSP, and error messages that quote a dependency |
 
 **`geng diff` and `geng bump` must compare class sets.** `classes.md` §2.4 makes
 the class set semver-relevant: adding a function field to a transparent record

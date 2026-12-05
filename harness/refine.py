@@ -271,8 +271,19 @@ def semver(
     shutil.rmtree(work, ignore_errors=True)
     repo = work / "repo"
     (repo / "src").mkdir(parents=True)
-    (repo / "geng.toml").write_text(PACKAGE)
+    package = PACKAGE
+    if (case / "platform.txt").exists():
+        # a case whose package declares its targets (geng-doc.md Dgmk48)
+        package = package.replace('runtime = "any"\n', (case / "platform.txt").read_text())
+    (repo / "geng.toml").write_text(package)
     (repo / ".gitignore").write_text(".gren/\ngeng.lock\n")
+    if (case / "src").is_dir():
+        # modules both versions have beside `Refined`, exposed too, since a
+        # package compiles only what its exposed modules reach
+        shutil.copytree(case / "src", repo / "src", dirs_exist_ok=True)
+        shared = sorted(p.stem for p in (case / "src").glob("*.geng"))
+        package = package.replace('exposed = ["Refined"]', "exposed = " + json.dumps(["Refined", *shared]))
+        (repo / "geng.toml").write_text(package)
     shutil.copy(case / "old.geng", repo / "src" / "Refined.geng")
     e = semver_env(work)
     e.update(inherited or {})

@@ -9,9 +9,9 @@ module Beam.StateMachine exposing
     , withRelease
     )
 
-{-| A `gen_statem` whose callbacks are Geng (geng-lang `m2-beam-toptier.md`
-D450, §TT4, §TT22), for a [`Beam.Supervisor`](Beam-Supervisor) tree to start
-as it starts a [`Server.Spec`](Beam-Server#Spec).
+{-| A `gen_statem` whose callbacks are Geng, for a
+[`Beam.Supervisor`](Beam-Supervisor) tree to start as it starts a
+[`Server.Spec`](Beam-Server#Spec).
 
 A state machine is a server whose state is a value it switches on. It is
 handed every event through one function, `handle`, with the state and the
@@ -54,7 +54,7 @@ twice to one, stops the machine with an error saying so.
 calls and casts a state machine as it does a server, and an Erlang caller uses
 either module's `call`.
 
-Every callback is a `Task Never` (D368), run to its answer in the machine's
+Every callback is a `Task Never`, run to its answer in the machine's
 own process, one callback at a time, and cancelled with its release handlers
 run when the machine's supervisor shuts it down in the middle of one. The
 machine traps exits for that alone: any other linked process's abnormal exit
@@ -71,7 +71,7 @@ less fires as soon as nothing else is waiting.
 
 **When the machine stops**, by `Stop`, a crash or its supervisor, what it
 held goes as a server's does (`Beam.Server`, "When a server stops"), and
-[`withRelease`](#withRelease) is its work on the way out (D464). `Stop` stops it with
+[`withRelease`](#withRelease) is its work on the way out. `Stop` stops it with
 reason `normal`, after the call being handled is answered if a `Reply` says
 so, so a `transient` child is not restarted; the other actions answered with
 `Stop` are not carried out.
@@ -79,7 +79,7 @@ so, so a `transient` child is not restarted; the other actions answered with
 **Across an upgrade** a machine is a server (`Beam.Server.spec`): its state
 and data, as the record `{ data : data, state : state }`, are kept when the
 new build's types hold them, made with [`withMigration`](#withMigration)
-when they do not, and started again otherwise (D452, D458).
+when they do not, and started again otherwise.
 
 @docs Spec, spec, withEnter, withRelease, withMigration, Event, Action, Next
 
@@ -165,10 +165,10 @@ state.
     lock =
         StateMachine.spec { init = Task.succeed { state = Locked, data = empty }, handle = handle }
 
-**What Erlang sends it is checked**, as a server's is (D401, D419): a call's
+**What Erlang sends it is checked**, as a server's is: a call's
 request against `call`, a cast against `cast`, and a message against `info`,
 and a reply leaves through `Outbound`, so a `Dict` in it goes out as an Erlang
-map (D427).
+map.
 -}
 spec :
     (Inbound call, Inbound cast, Inbound info, Outbound reply, Migrate state, Migrate data)
@@ -216,7 +216,7 @@ withEnter entered (Spec s) =
 
 {-| Run this with the machine's state and data when it stops, before its
 process exits, as [`Beam.Server.withRelease`](Beam-Server#withRelease) does
-for a server (D464): at every stop but a kill, within the child's shutdown
+for a server: at every stop but a kill, within the child's shutdown
 time, and not told why it stopped.
 -}
 withRelease : ({ data : data, state : state } -> Task Never {}) -> Spec state data -> Spec state data
@@ -225,12 +225,12 @@ withRelease finish (Spec s) =
 
 
 {-| How to make this build's state and data from what an earlier build left,
-when an upgrade finds they are not this build's (D454, `m2-beam-toptier.md`
-§TT28), as [`Beam.Server.withMigration`](Beam-Server#withMigration) does for a
-server. `old` is the record `{ data : OldData, state : OldState }`, the
-earlier build's two types declared again here. As there, it runs only when this
+when an upgrade finds they are not this build's, as
+[`Beam.Server.withMigration`](Beam-Server#withMigration) does for a server.
+`old` is the record `{ data : OldData, state : OldState }`, the earlier
+build's two types declared again here. As there, it runs only when this
 build's types cannot hold what the earlier build left, so a change of meaning
-is a change of type (D466).
+is a change of type.
 -}
 withMigration : Migrate old => (old -> Task Never { data : data, state : state }) -> Spec state data -> Spec state data
 withMigration make (Spec s) =

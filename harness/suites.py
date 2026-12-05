@@ -250,7 +250,9 @@ SUITES = [
     Suite(
         "compiler-node",
         "vendor/gren-lang/compiler-node/tests",
-        [Run("Main", {"passed": 75, "failed": 0})],
+        # 76 since 2026-12-04: a command under a prefix names the prefix in its
+        # help's usage line (geng-doc.md §DC12).
+        [Run("Main", {"passed": 76, "failed": 0})],
     ),
     # 11 since 2026-12-03: a stale lock is taken over after something has
     # read it, since staleness is its modification time (open-items.md, M7).

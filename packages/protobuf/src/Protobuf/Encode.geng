@@ -32,11 +32,11 @@ module Protobuf.Encode exposing
 {-| Writing protobuf's binary format.
 
 What this writes is canonical in the sense `canonical` in
-[Protobuf.Decode](Protobuf.Decode) checks (D175): fields in the order the
+[Protobuf.Decode](Protobuf.Decode) checks: fields in the order the
 message lists them, which generated code makes ascending; varints in as few
 bytes as they need; repeated numbers packed; and a field with implicit presence
 left out when it holds its default. For a schema without maps that is what
-every conforming writer produces, which is why the bytes of C10's profile are
+every conforming writer produces, which is why the bytes of the canonical profile are
 an ordinary proto3 writer's bytes.
 
 @docs Encoder, encode, encodeChecked
@@ -91,7 +91,7 @@ encode (Encoder encoder) value =
 
 {-| [`encode`](#encode), or `Nothing` where the bytes would be longer than
 2^31 − 1, which no `Bytes` can be and where `encode` ends the program
-(`Bytes.Encode.encodeChecked`, geng-lang `m4-refine.md` §RF32, D863). A nested
+(`Bytes.Encode.encodeChecked`). A nested
 message's length is past it then too, so no wrapped length is ever written.
 -}
 encodeChecked : Encoder a -> a -> Maybe Bytes
@@ -232,14 +232,14 @@ bool =
 
 {-| A `double`. Its default is `0.0` and not `-0.0`: the test is on the bits,
 because Go's and Python's implementations both write an implicit-presence
-`-0.0`, measured (`packaging.md` K5).
+`-0.0`, measured.
 -}
 double : Encoder Float
 double =
     fixed 8 (\x -> Math.toBits x == 0) (E.float64 LE)
 
 
-{-| A `float`, which is a `Float32` (D2), with `double`'s rule for its default. -}
+{-| A `float`, which is a `Float32`, with `double`'s rule for its default. -}
 float : Encoder Float32
 float =
     fixed 4 (\x -> Float32.toBits x == 0) (\x -> E.unsignedInt32 LE (Float32.toBits x))
@@ -406,8 +406,7 @@ repeated (Encoder e) number values =
 
 {-| A `map` field: one entry per key, in the order of the keys, each a message
 holding the key as field 1 and the value as field 2. Both are written even when
-they are defaults, which is what Go and Python write, measured (`packaging.md`
-K5).
+they are defaults, which is what Go and Python write, measured.
 -}
 dict : Encoder k -> Encoder v -> Int -> Dict k v -> Field
 dict (Encoder k) (Encoder v) number entries =

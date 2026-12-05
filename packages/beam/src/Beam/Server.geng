@@ -20,8 +20,7 @@ module Beam.Server exposing
     , withRelease
     )
 
-{-| A `gen_server` whose callbacks are Geng (geng-lang `m2-interop.md` D406,
-§EI16).
+{-| A `gen_server` whose callbacks are Geng.
 
 A Geng module is the callback module, as an Erlang module is for
 `gen_server`. It exposes these values, and an Erlang program starts the
@@ -40,12 +39,12 @@ application's `Counter`):
 
 Each is called with **only what Erlang hands in**, the argument, the
 request or the message, and that is checked against its declared type as
-every root's argument is (D401). The server's state is never handed back
+every root's argument is. The server's state is never handed back
 through a root. The wrapper keeps it and gives it to the function the
-callback answered, so a state of any size costs nothing to check (D407).
+callback answered, so a state of any size costs nothing to check.
 
 Every callback is a `Task Never`, as `main` is: the server has handled its
-own errors before they reach OTP (D368). A crash, or a term the declared type
+own errors before they reach OTP. A crash, or a term the declared type
 cannot hold, stops the server with that as its reason, and its supervisor
 decides what happens next.
 
@@ -60,7 +59,7 @@ server without one drops it. A server with one crashes on a message its
 type cannot hold, as an argument would: give `handleInfo` a type that holds
 every message the server can be sent.
 
-**A server stops when a callback says so** (D415, §EI21). Each callback has
+**A server stops when a callback says so**. Each callback has
 a form whose task answers [`Next`](#Next): `Continue` with the state, or
 `Stop`. From `initOrStop`, `Stop` is `gen_server`'s `ignore`: the server does
 not start, and its supervisor keeps the child without a process. Whoever
@@ -73,7 +72,7 @@ abnormal stop: a server that should end abnormally has crashed, and a crash
 is already how a `Task Never` says so.
 
 A module that exposes `init` answering `Init` is rooted by every `beam` build
-that reaches it, named or not, so OTP finds its callbacks (D414).
+that reaches it, named or not, so OTP finds its callbacks.
 
 **Who starts it decides how it is upgraded.** A server a
 [`Beam.Supervisor`](Beam-Supervisor) tree starts, from a [`Spec`](#Spec),
@@ -81,12 +80,11 @@ belongs to the Geng application, and an upgrade finds its callbacks again in
 the new build and keeps, migrates or restarts its state, as below. A
 module-based server an Erlang supervisor starts belongs to that supervisor's
 application: it follows its module's new code, and goes on with the old
-version's state unchecked (geng-lang `m2-otp-app.md` §OA5, §OA11). Prefer a
-tree for a server the application owns.
+version's state unchecked. Prefer a tree for a server the application owns.
 
-**Upgrade a Geng application with `geng release`** (D452, geng-lang
-`m2-beam-toptier.md` §TT28). Its upgrade loads every module whose code
-changed while every server, state machine and supervisor is suspended, finds
+**Upgrade a Geng application with `geng release`**. Its upgrade loads every
+module whose code changed while every server, state machine and supervisor is
+suspended, finds
 each one's callbacks again in the new build's tree, and keeps each server's
 state when the new build's type can hold it: see [`spec`](#spec) and
 [`withMigration`](#withMigration). A worker whose code changed, and a dynamic
@@ -96,21 +94,21 @@ not `geng release`'s does not work, since a server holds functions of the
 build that started it: an `update` of a Geng server is refused with that
 reason, and the node comes back on the old release, and a `load_module`
 alone, which asks nothing of the server, stops the application at the first
-restart after the old code is purged (D457, §TT25).
+restart after the old code is purged.
 
 **One callback at a time.** A call is answered when its callback's task
 completes, and the server runs no other callback meanwhile, so a slow call
 holds every caller behind it, a cheap one included: five callers of a call
 that waits 100 ms are answered 100 ms apart. There is no deferred reply
-(`gen_server:reply/2`) on purpose for now (D431): replying later only helps
-when the work runs somewhere else, and a callback cannot start a process
-(D368). Work that can be batched runs at once inside one callback with
+(`gen_server:reply/2`) on purpose for now: replying later only helps
+when the work runs somewhere else, and a callback cannot start a process.
+Work that can be batched runs at once inside one callback with
 `Task.parallel`; work that cannot belongs outside the server, in the caller or
 in a process a supervisor started, with the server keeping only the state.
 
 **When a server stops**, what its state held goes as follows. A `Source`
 ends with the server, open or not, and a `Time.every` timer delivering into
-one stops (D430). A monitor, a timer from `Beam.Process.sendAfter` and a
+one stops. A monitor, a timer from `Beam.Process.sendAfter` and a
 registered name are the process's and end with it. A callback's
 `Task.bracket` releases run if its supervisor stops the server in the middle
 of one. **A process an `erlang` row started for the server is not ended by
@@ -119,16 +117,15 @@ server crashes or is shut down. A link does not end it when the server stops
 normally, by `Stop`, since a normal exit does not take a linked process that
 does not trap exits; a row whose process must end then too has it monitor the
 server instead. When the application stops, every process it made ends,
-linked or not, since they share its group leader (geng-lang
-`m2-beam-toptier.md` §TT38).
+linked or not, since they share its group leader.
 
-**Work on the way out is a release** (D464): [`withRelease`](#withRelease)
+**Work on the way out is a release**: [`withRelease`](#withRelease)
 for a server a tree starts, or an exposed `release` for a module-based one,
 is handed the state when the server stops, by `Stop`, a crash, a linked
 process's abnormal exit or its supervisor's shutdown, the application's stop
 and an upgrade's restart among them, and runs to its end before the process
 exits. It is where a server hands on what its state holds and has not
-delivered. It is not told why the server stopped (D465): a `Stop` is the
+delivered. It is not told why the server stopped: a `Stop` is the
 server's own decision, and the callback that makes it can do what it needs
 first. It is **not a promise**: it runs within the child's shutdown time, and
 a kill, a `halt` or a node's death runs nothing, so a write that must not be
@@ -282,7 +279,7 @@ castOrStop next =
 
 
 {-| A server as a value: its callbacks, for a [`Beam.Supervisor`](Beam-Supervisor)
-tree to start (geng-lang `m2-otp-app.md` D436, §OA10), with no module named.
+tree to start, with no module named.
 
 A module-based server is started by Erlang, which names the module; a spec is
 started by a Geng supervisor, which has the callbacks themselves, so the
@@ -308,12 +305,12 @@ type Spec state
     store =
         Server.spec { init = Store.init config, handleCall = Store.handleCall }
 
-**What Erlang sends it is checked, as a root's argument is** (D401): a call's
+**What Erlang sends it is checked, as a root's argument is**: a call's
 request against `request`, through the `Inbound` constraint, so a term that
 is not one is a boundary crash naming the server, and the reply leaves through
-`Outbound`, so a `Dict` in it goes out as an Erlang map (D427).
+`Outbound`, so a `Dict` in it goes out as an Erlang map.
 
-**Its state is kept across an upgrade when it can be** (D452, D458): the
+**Its state is kept across an upgrade when it can be**: the
 state the old build left is read as this build's `state` through `Migrate`,
 and kept if it is one. A state the new type cannot hold, or one with a
 function or a `Task` in it, is not: [`withMigration`](#withMigration) says
@@ -353,18 +350,16 @@ withInfo handle (Spec s) =
 {-| Start the server's process with a heap of at least this many words, as
 `spawn_opt`'s `min_heap_size` does for an Erlang process; nought or less is
 the BEAM's default. A server that answers many small calls collects less
-often with a larger one, at the memory it takes whether it is busy or not
-(geng-lang `m2-beam-toptier.md` §TT18.1, D448). Nothing else starts a Geng
-process with more than the default.
+often with a larger one, at the memory it takes whether it is busy or not.
+Nothing else starts a Geng process with more than the default.
 -}
 withMinHeapSize : Int -> Spec state -> Spec state
 withMinHeapSize words (Spec s) =
     Spec { s | minHeapSize = words }
 
 
-{-| Run this with the server's state when it stops, before its process exits
-(D464, geng-lang `m2-beam-toptier.md` §TT39): a server that batches what it
-is sent hands the batch on here.
+{-| Run this with the server's state when it stops, before its process exits:
+a server that batches what it is sent hands the batch on here.
 
     buffer : Server.Spec State
     buffer =
@@ -412,8 +407,7 @@ release finish =
 
 
 {-| How to make this build's state from the state an earlier build left, when
-an upgrade finds that the old state is not one of this build's (D454,
-`m2-beam-toptier.md` §TT28).
+an upgrade finds that the old state is not one of this build's.
 
     type alias OldState =
         { count : Int, names : Dict String Int }
@@ -433,7 +427,7 @@ function in it, and a task that crashes, start the server again on this
 build, as a server without a migration is.
 
 The migration runs only when this build's type cannot hold the old state: an
-old state it can hold is kept as it is, and the migration is not run (D466).
+old state it can hold is kept as it is, and the migration is not run.
 So a change of what a value means is a change of its type. A count of seconds
 that becomes one of milliseconds is a new type, `Millis Int` where `Int` was,
 which the old state cannot pass, and not an `Int` read differently, which it

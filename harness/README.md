@@ -369,7 +369,11 @@ The cases in `corpus/refine/semver/` are two versions of a package's module
 to fetch the package's URL from a bare clone of it; `geng package diff 1.0.0`
 must print `expected.txt`, and `bump`, then `validate` with the working copy
 committed as 1.0.1, `versions.txt`. `--show semver/minor` and
-`--show-errors semver/minor` print the two.
+`--show-errors semver/minor` print the two. A case may also have a `src/` of modules
+both versions keep and expose beside `Refined`, and a `platform.txt` whose lines replace
+`runtime = "any"`: `semver/target-lost` and `target-gained` declare `target =
+["js", "wasm"]` and keep a `js`-only `Clock`, which `Refined` starts or stops
+naming, so the module's targets change while the package's do not (Dgmk49).
 
 The cases in `corpus/refine/package/` are a package and an application that
 lists it by path (§RF31, D858–D861). The package is committed, tagged and
@@ -459,7 +463,7 @@ as they are now, which is how each file is checked by hand before it is written.
 `corpus/own/semver/` holds the semver cases (§OW33, D970–D974): two versions of
 a package's one module, published and compared as `refine.py`'s are, by its own
 `semver`. `geng package diff 1.0.0` must print `expected.txt`, `bump` and then
-`validate` `versions.txt`, and `geng docs` in the new version must give its
+`validate` `versions.txt`, and `geng package docs` in the new version must give its
 values the `ownership` facts `docs.txt` holds. `--show-semver CASE` prints all
 three as they are now.
 
@@ -558,6 +562,54 @@ missing, to be read before it is committed. It takes about 12 s.
 ./harness/resolve.py
 ./harness/resolve.py -f moved-tag -v
 ```
+
+## The standard library's documentation: `docs.py`
+
+`geng package docs` on each of `releasing.md` §RL3.1's sixteen standard packages,
+copied out of the tree with their dependencies as `[sources]` paths: each must
+generate, so a name left out of a module's `@docs` lines, a written instance
+with no doc comment, or an abstract type deriving `Ord` with no `Ordering:`
+line is found by the change that makes it (`geng-doc.md` §DC11, Dgmk45,
+Dgmk46). Then what only `core` can show, read from its `docs.json`: `(+)` is
+`Basics.Num`'s `add` under `Num a` (§DC3), `Basics` lists its classes,
+`Dict`'s `Eq` is written and has words, `Time.Posix`'s `Ord` is derived with
+its `Ordering:` line, `Array.sort` has its `Ord a`, and every module serves
+every target (Dgmk47); and that `stream`'s `Stream.Log` serves `js` and `wasm`
+because of `Stream`.
+
+`corpus/docs/` holds fixtures, each a first-party package whose manifest the
+gate writes (`runtime = "any"`, or a case's `platform.txt`): an `accept/`
+case's module targets, classes, instances (each with its origin,
+`implicit`, `derive` or `written`), contexts and operators must read exactly
+its `expected.txt`, and a `reject/` case must be refused with exactly its
+`expected.txt`. `--show CASE` prints either as it is now, and `--no-standard`
+runs the fixtures alone.
+
+It holds `geng doc`, the reader, too (§DC16). `corpus/doc/packages/` holds
+small packages: classes and instances of every origin and a refined value, a
+module limited by another, a package written without its documentation, two
+that expose the same module, and one reached only through another. Each
+`corpus/doc/cases/<case>/case.toml` names what an application depends on, or a
+package to stand in for the project, or no project at all, and the arguments.
+`geng doc` runs there as markdown and as JSON, and with `tty` on a
+pseudo-terminal too. `expected.md`, `expected.json` and `expected.tty` hold
+the exit status and the answer. `--show-doc CASE` prints them as they are now,
+and `--record-doc` writes them all. For every standard package, an application
+of its runtime depends on it, and `geng doc --json` on each module must give
+what `geng package docs` wrote, ownership facts aside.
+
+It holds `geng help` too (§DC18, §DC19). `help/pages` runs
+`scripts/help-pages.js --check`, which fails when an error message names a
+hint with no page in `help/hint/` or the fork's `src/Help/Standard.geng` is
+not what the standard packages' manifests make. `help/found` checks that
+`geng help` finds its pages on disk: beside the front end through a link to
+it, in the directory `GENG_HELP` names (a page added there is listed), and
+refused with exit 1 when `GENG_HELP` names nothing.
+`help/examples` compiles every `geng` block of the language guide, `--llm`'s
+page and the hints, each wrapped in a module exposing its names and built
+under a `Main` to a file. `help/llm` holds `geng help --llm` to 48,000
+characters, outside a project and in one of every node package. A
+`corpus/doc/cases/` case with `command = "help"` runs `geng help`.
 
 ## The packages' own suites
 
@@ -888,7 +940,7 @@ Run it by itself: `suites.py`'s timing tests are among what it runs.
 
 `./harness/gates.py` runs `suites` alone first, since some of the packages'
 suites measure wall-clock time (`docs/m1b-test.md` §TS10.6), and then all the
-others at once (eighteen since `browser.py` joined on 2026-11-05 (`docs/browser.md` §BR8), seventeen since `quad.py` joined on 2026-11-04 (`docs/m4-quadratic.md` §QD12), sixteen since `own.py` joined on 2026-10-26 (`docs/m4-own.md` §OW27), fifteen since `oracle.py` joined on 2026-10-21 (`docs/m4-refine.md` §RF25), fourteen since `refine.py` joined the same day (§RF21), thirteen since `optimize`, `run.py --optimize`, joined on 2026-10-17 (D659), twelve since `scaling.py` did on 2026-10-15, eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
+others at once (nineteen since `docs.py` joined on 2026-12-04 (`docs/geng-doc.md` §DC11), eighteen since `browser.py` joined on 2026-11-05 (`docs/browser.md` §BR8), seventeen since `quad.py` joined on 2026-11-04 (`docs/m4-quadratic.md` §QD12), sixteen since `own.py` joined on 2026-10-26 (`docs/m4-own.md` §OW27), fifteen since `oracle.py` joined on 2026-10-21 (`docs/m4-refine.md` §RF25), fourteen since `refine.py` joined the same day (§RF21), thirteen since `optimize`, `run.py --optimize`, joined on 2026-10-17 (D659), twelve since `scaling.py` did on 2026-10-15, eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
 `beam.py` joined on 2026-09-20, ten since
 `suites.py` joined on
 2026-09-17, nine since `resolve.py` did the same day; the table below was measured with seven) and writes each one's output to
