@@ -4,7 +4,8 @@ Status: **survey, 2026-12-04, on gmktec7; §DC10's three questions decided
 the same day (Dgmk43–Dgmk45), and Dgmk46 after. §DC9's piece 1 is built
 (§DC11), and Dgmk44's rename (§DC12). Piece 2, targets, is surveyed
 (§DC13), decided (Dgmk47–Dgmk49) and built (§DC14). Piece 3, the reader,
-is surveyed (§DC15), decided (Dgmk50–Dgmk52) and built (§DC16).**
+is surveyed (§DC15), decided (Dgmk50–Dgmk52) and built (§DC16). Piece 4,
+`geng help`, is surveyed (§DC17).**
 Gilbert asked for a help and documentation system that serves people and LLMs
 alike. An LLM writing Geng needs three things it cannot get today: the syntax,
 the list of standard packages and their modules, and a package's documentation
@@ -871,4 +872,160 @@ is not reported upstream. The fork keeps the module now.
 series pass alone (14 counts); and two `geng-c-windows` cases, where
 `wineboot --init` hangs on this machine's Wine prefix. That is known and fixed
 on another machine, and the fix is not merged here yet.
+
+## DC17 · Piece 4, surveyed: `geng help` and `geng help --llm`
+
+Surveyed 2026-12-04 on gmktec7, against the fork at `5f0a1ef5`. §DC9 piece 4
+asks for a language guide built into the binary, written as what Geng changes
+from Elm and Gren. It takes in `docs/user/` and the hint pages (§DC7), and
+`--llm` prints a syntax summary, the package and module index, and how to use
+`geng doc`, under a size a gate holds.
+
+### DC17.1 · What a person meets today
+
+- **`geng help` does not exist.** It answers "I don't recognize this command:
+  help", exit 1. Each command's `--help` exists (`geng doc --help` was written
+  in piece 3).
+- **`geng --help` introduces Gren**: "Hi, thank you for trying out Gren
+  0.6.6", "working through <https://gren-lang.org/learn>", "Where it says
+  `gren`, this compiler is `geng`", and "ask on the Gren Discord". The text is
+  in `src/Terminal/Parser.geng`. The version is 0.6.6, where §RL4 makes it
+  0.1.0.
+- **Six more places send a Geng user to Gren's site:**
+  - `terminal/Main.hs`: gren-lang.org/install.
+  - `builder/src/Reporting.hs`: gren-lang.org/community.
+  - `builder/src/Reporting/Exit.hs`: packages.gren-lang.org twice,
+    gren-lang.org/community, gren-lang.org/learn.
+  - `src/Terminal/Parser.geng:847`: packages.gren-lang.org.
+
+  None of these sites knows Geng.
+
+### DC17.2 · The hint links, counted
+
+`D.link`, `D.reflowLink` and `D.makeLink` in the Haskell compiler, and
+`Terminal.Help.makeLink` in the front end, build
+`https://github.com/gren-lang/compiler/blob/0.6.6/hints/<name>.md`. There are
+32 link sites, and they name 12 pages:
+
+| name | links | the fork's `hints/` has it |
+|---|---|---|
+| `imports` | 7 | yes |
+| `custom-types` | 5 | **no** |
+| `bad-recursion` | 4 | yes |
+| `docs` | 3 | **no** |
+| `type-annotations` | 3 | yes |
+| `implicit-casts` | 3 | yes |
+| `recursive-alias` | 2 | yes |
+| `missing-patterns`, `shadowing`, `infinite-type`, `init`, `import-cycles` | 1 each | yes |
+
+- **8 of the 32 links lead nowhere**, even on Gren's site, which has no
+  `custom-types` or `docs` page.
+- **The other 24 lead to Gren's pages, at Gren's tag 0.6.6**, which describe
+  Gren. A mistake met while writing this survey showed it: `String.length`
+  does not exist in Geng, and its error ended "Read
+  <https://github.com/gren-lang/compiler/blob/0.6.6/hints/imports.md> to see
+  how `import` declarations work in Gren."
+- **Five of the fork's 15 hint pages are linked from nowhere:**
+  - `repl` and `port-modules` describe what Geng deleted (D410, D279).
+  - `comparing-custom-types` and `comparing-records` are Elm's answer to
+    comparing without classes, which Geng has (D10, D121).
+  - `optimize` explains `Debug` under `--optimize`, which §S8 changed.
+- **All 15 pages mention Gren or Elm** (3 to 16 times each), in 9,313 words.
+
+### DC17.3 · What there is to take in
+
+- **`docs/user/`** has eight pages, 34,327 words: `affine`, `checks`, `memory`,
+  `native`, `performance`, `profile`, `quadratic` and `refinements`. They are
+  written for a user, but they cite the design documents 116 times (`[…]:
+  ../m4-own.md`) and decision numbers 281 times (`affine.md` 91,
+  `refinements.md` 73). A binary carries neither, so a page printed from it
+  points at nothing. `refinements.md` alone is 11,695 words.
+- **No guide to the language exists.**
+  - The nearest is `state-of-geng.md` §2, "The language: Gren, and what
+    changed". It is a review written for the designer, last brought up to date
+    2026-10-20, and it predates refinements, ownership, `geng doc` and the
+    class documentation.
+  - `syntax.md` is the decision record, not a guide.
+  - Nothing tells an Elm or Gren programmer, in one place, what is new:
+    - `main : Task Never {}`, `Console`, permissions minted by `initialize`;
+    - classes, `@derive` and `instance`, sized integers, `BigInt`;
+    - `@extern`, `geng.toml`, targets;
+    - refinements and ownership;
+    - no `exposing (..)`, no user operators;
+    - `Debug` only in development.
+
+### DC17.4 · Measured
+
+- **The index for `--llm`.** `geng doc`'s index over the 16 standard packages
+  (the union of the reader check's projects) is 109 modules in 12,580
+  characters, 1,840 words: about 3,200 tokens, as §DC6 estimated.
+- **Building pages into the binary costs nothing that matters.** The 23 pages,
+  `docs/user/` and `hints/` together, are 254,280 characters. Made into one
+  Geng module of string literals and built on node, they took a program from
+  39,812 bytes to 339,546, built in 1.3 s, and needed one change: Geng writes
+  a `\u` escape with braces (`\u{00a7}`), so the generator writes UTF-8 as
+  it is. A string literal is portable, so this holds for a native front end
+  too (§RL4): no file to find beside the binary, which §RL8 step 2 has yet to
+  settle for `core`.
+- **The front end has a renderer already.** Piece 3's `Terminal.Doc` renders
+  headings, code, text and items as coloured text or markdown. A page of
+  markdown needs only those four.
+
+### DC17.5 · What is proposed
+
+1. **`geng help`** lists the topics, each with one line, and says how to
+   use `geng doc`. **`geng help <topic>`** prints a page from the binary,
+   coloured on a terminal and markdown otherwise, as `geng doc` does. A
+   topic not found lists the topics and exits 1.
+2. **The pages live in the fork, under `help/`**, as markdown. A generator
+   run by the build makes them a Geng module of strings, as measured. The
+   topics:
+   - `language`: **Geng for Elm and Gren programmers**, new, a few thousand
+     words. It is the list §DC17.3 says nothing has, each change with a short
+     example and the topic that says more.
+   - The eight pages of `docs/user/`, moved, and rewritten to cite no design
+     document and no decision number: a user cannot follow either.
+     `docs/user/` keeps a line saying where they went.
+   - `hint <name>`: the hint pages, rewritten for Geng. The 13 that are still
+     true about the language get rewritten. `repl`, `port-modules` and the two
+     `comparing-*` pages go. `custom-types` and `docs` are written, since links
+     already name them.
+3. **A link becomes a command.** `makeLink "imports"` prints
+   `geng help hint imports` in place of a URL to Gren's repository. That works
+   offline, matches the compiler's version, and needs no site.
+4. **`geng help --llm`** prints, in order:
+   - a syntax summary, the dense part of the `language` page;
+   - the index;
+   - how to use `geng doc` and `geng help`.
+
+   In a project, the index is what `geng doc` lists. Outside one, it is
+   `core` and the 16 standard packages' names and summaries, built in. A gate
+   holds the whole to a budget, proposed at 12,000 tokens (48,000
+   characters).
+5. **`geng --help` and the six links to Gren's sites** say Geng, `0.6.6`
+   stays until §RL4's renumbering, and each points at `geng help` or at
+   `github.com/geng-language/geng` (Dnene10) in place of gren-lang.org.
+6. **Tests:**
+   - Every name a report links has a page, and every page is linked or listed
+     as a topic. This is checked when the fork builds, so a dead link cannot
+     ship.
+   - `--llm` stays under its budget.
+   - Expected output for `geng help`, a topic and a missing topic, as
+     `corpus/doc/` holds for `geng doc`.
+   - The `language` page's code blocks compile. That is piece 5 brought
+     forward for this page alone, since a guide whose examples do not compile
+     teaches the wrong language.
+
+### DC17.6 · Questions for Gilbert
+
+1. **`docs/user/` moves into the binary, rewritten without decision numbers
+   or links to the design documents?** Or it stays here as it is, and the
+   binary carries only the language guide and the hints.
+2. **The language guide: I draft "Geng for Elm and Gren programmers" for
+   your review?** Its examples are compiled by a gate from the start.
+3. **The hint pages: rewrite the 13 and add `custom-types` and `docs`, with
+   links printing `geng help hint <name>`?** Or drop Gren's hints and link
+   only to pages written for Geng as they come.
+4. **Where `geng --help` sends a person for help.** No Geng site or forum
+   exists. The proposal is `geng help` and the repository's issues.
 
