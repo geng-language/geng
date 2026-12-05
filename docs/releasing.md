@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-three of its questions the same day (§RL14.7, Dnene93–Dnene95).**
+its questions the same day (§RL14.7, §RL14.8, Dnene93–Dnene98).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -925,3 +925,61 @@ so already; this decides it.
 
 **Still open:** Q2 (folding the forks into one repository), and Q4 (one new
 repository per separate package, and `gren-unit-node` renamed `unit`).
+
+### RL14.8 · More answers, and two proposals (2026-12-05, on nene)
+
+**Dnene96 · The seven forks fold into `geng-language/geng` with their
+history** (§RL14.3, Q2).
+
+**Dnene97 · Each separate package gets a new repository, created from its
+`geng` branch. The `gren-*` repositories stay Gren packages, and
+`gren-unit-node` becomes `unit`** (Q4). Where each new repository lives is
+proposed below.
+
+**Dnene98 · Geng stops following upstream Gren.** Once the forks are folded
+in, no one merges upstream's commits or decides on each of them.
+`scripts/upstream-drift.sh` and `scripts/upstream-seen.tsv` are retired with
+the fold, and so is `CLAUDE.md`'s "Upstream drift" section. If an upstream
+change matters later, someone reads its diff and checks the code by hand
+then. Reporting stock Gren's bugs (`docs/upstream/`) is a separate thing,
+and it stays.
+
+**Proposed: one TOML, made standard, with `civil-time`.** There are two
+copies today: the toolchain's pinned one and the separate package. They are
+needed because a standard package (`compiler-node`, which reads
+`geng.toml`) cannot depend on a separate package that has versions of its
+own, since an application could ask for a different version. The only way
+to have one copy is to make `toml` standard. `civil-time` comes with it,
+because `toml`'s exposed API uses its `Date`, `Time` and `DateTime`
+(`Toml.Ast`, `Toml.Decode`). This is what Gilbert wanted on 2026-11-06, and
+Go keeps `encoding/json` and `time` in its standard library too. The cost is
+§RL13.6's: a fix to either one waits for a toolchain release, and a break
+waits for a minor release. TOML 1.0 is a finished spec, so it is mostly the
+API that could still change.
+
+**Proposed: what belongs under `geng-language`, and what stays under
+`gilramir`.** A package goes under the organization when the project
+promises to maintain it as part of Geng: the site documents it and
+recommends it, it goes through the gates, and it would still be kept up if
+its author stepped away. That is what Go's `golang.org/x` means. Everything
+else is a library that one person wrote in Geng. It stays on that person's
+account, as `gilramir/geng-<name>`, which keeps the name apart from the
+`gren-<name>` it came from. The test, in order:
+1. The toolchain or the standard library needs it: standard (now `toml` and
+   `civil-time`, as above).
+2. The project points users to it as *the* way to do something the
+   standard library does not do: under the organization.
+3. Otherwise, under its author's account.
+
+By that test:
+
+| Package | Where | Why |
+|---|---|---|
+| `explore` | `geng-language/explore` | written for Geng's model checking (`m4-model-check.md`); it gets a user guide before release |
+| `argparse` | `geng-language/argparse` | the recommended way to write a command-line program; Go has `flag` in its standard library |
+| `unit` | `gilramir/geng-unit` | the standard library's test framework is `test`; `unit` is another style |
+| `i18next` | `gilramir/geng-i18next` | a port of a particular library's design |
+| `diff` | `gilramir/geng-diff` | a general utility; only the formatter's tests use it |
+
+Moving a package from a person's account to the organization later is a
+rename, which 0.x allows (§RL13.1).
