@@ -28,7 +28,7 @@ import Expect
 import Maybe exposing (Maybe(..))
 import String
 import Task
-import Test.Runner.UnitNode as U
+import Test
 import Toml.Ast as Ast exposing (FloatValue(..), Sign(..))
 import Toml.Number as Number
 
@@ -89,23 +89,23 @@ matches row =
 
 
 {-| -}
-numbersSuite : U.Suite
+numbersSuite : Test.Suite
 numbersSuite =
-    U.suite
+    Test.suite
         { name = "Numbers"
-        , setUpSuite = U.noSuiteFixture
-        , tearDownSuite = U.noTearDown
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
         , setUp = \_ -> Task.succeed {}
-        , tearDown = U.noTearDown
+        , tearDown = Test.noTearDown
         , tests =
             -- A generated table that came out empty would pass everything
             -- below it without checking anything.
-            [ U.test "the tables are the size toml-test says they are" <| \_ ->
+            [ Test.test "the tables are the size toml-test says they are" <| \_ ->
                 Task.succeed
                     (Expect.equal { good = {{ good | length }}, bad = {{ bad | length }} }
                         { good = Array.length good, bad = Array.length bad }
                     )
-            , U.test "every number toml-test accepts reads as the expected value" <| \_ ->
+            , Test.test "every number toml-test accepts reads as the expected value" <| \_ ->
                 Task.succeed
                     (Expect.equal []
                         (good
@@ -113,7 +113,7 @@ numbersSuite =
                             |> Array.map (\row -> row.file ++ ": " ++ row.text ++ ", wanted " ++ row.want)
                         )
                     )
-            , U.test "and every one it rejects is refused as both an integer and a float" <| \_ ->
+            , Test.test "and every one it rejects is refused as both an integer and a float" <| \_ ->
                 Task.succeed
                     (Expect.equal []
                         (bad

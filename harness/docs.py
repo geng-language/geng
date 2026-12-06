@@ -93,11 +93,9 @@ STANDARD = {
     "crypto": REPO / "packages/crypto",
     "protobuf": REPO / "packages/protobuf",
     "test": REPO / "vendor/gren-lang/test",
-    "test-tasks": REPO / "packages/test-tasks",
     "test-runner-node": REPO / "vendor/gren-lang/test-runner-node",
     "test-runner-beam": REPO / "packages/test-runner-beam",
     "test-runner-os": REPO / "packages/test-runner-os",
-    "test-tasks-node": REPO / "packages/test-tasks-node",
 }
 
 GENG_RANGE = "0.6.0 <= v < 0.7.0"
@@ -382,7 +380,7 @@ def doc_case(case: Path) -> dict[str, str]:
 
 
 # A standard package's runtime, for the application that reads it.
-RUNTIME = {"node": "node", "test-runner-node": "node", "test-tasks-node": "node", "browser": "browser", "beam": "beam", "test-runner-beam": "beam", "os": "os", "test-runner-os": "os"}
+RUNTIME = {"node": "node", "test-runner-node": "node", "browser": "browser", "beam": "beam", "test-runner-beam": "beam", "os": "os", "test-runner-os": "os"}
 
 
 def reader_checks(name: str, path: Path, written: dict, known: dict[str, Path]) -> list[str]:
@@ -420,13 +418,14 @@ LLM_BUDGET = 48_000
 
 # The node packages of the standard library: the project that reaches the most
 # of them, for the budget.
-NODE_STANDARD = ["node", "stream", "url", "log", "crypto", "protobuf", "test", "test-tasks", "test-runner-node", "test-tasks-node"]
+NODE_STANDARD = ["node", "stream", "url", "log", "crypto", "protobuf", "test", "test-runner-node"]
 
 
 # The pages whose examples are whole declarations, compiled (Dgmk54): the
-# language guide, `--llm`'s summary and the hints. The pages moved from
+# language guide, testing's (releasing.md §RL17.7), `--llm`'s summary and the
+# hints. The pages moved from
 # geng-lang's docs/user/ show fragments too, and wait for piece 5 (§DC9, §DC18).
-GATED_PAGES = ["language.md", "llm.md"]
+GATED_PAGES = ["language.md", "testing.md", "llm.md"]
 
 
 def example_module(block: str, n: int) -> tuple[str, str]:

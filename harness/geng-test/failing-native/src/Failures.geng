@@ -1,15 +1,15 @@
-module Failures exposing (taskTests)
+module Failures exposing (suites)
 
-{-| What D463's task tests say when they fail (geng-lang `m2-beam-toptier.md`
-§TT35.1): a task's error, a deadline passed, and an `awaitError` whose task
-succeeded, each written as its test ends. `suites.py` counts three failures and
-asks for each message.
+{-| What task tests say when they do not pass (geng-lang `m2-beam-toptier.md`
+§TT35.1, `releasing.md` §RL17): a task's error, a deadline passed, and a task
+that succeeded where it should have failed, each written in full when the run
+ends. `suites.py` counts three that did not pass and asks for each message.
 -}
 
 import Expect
 import Process
 import Task exposing (Task)
-import Test.Task exposing (Test, await, awaitError, describe, perform, test, within)
+import Test exposing (Suite)
 
 
 reason : Task String Int
@@ -22,18 +22,24 @@ one =
     Task.succeed 1
 
 
-taskTests : Test
-taskTests =
-    describe "failures"
-        [ await "a task that fails" reason <| \_ ->
-          test "is not made" <| \_ ->
-            Expect.pass
-        , within 100 <|
-            perform "a task past its deadline" (Process.sleep 5000) <| \_ ->
-            test "is not made" <| \_ ->
-                Expect.pass
-        , awaitError "a task that succeeds" one <| \_ ->
-          test "is not made" <| \_ ->
-            Expect.pass
-        , test "a test that passes" <| \_ -> Expect.pass
-        ]
+suites : Array Suite
+suites =
+    [ Test.suite
+        { name = "failures"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ Test.test "a task that fails" <| \_ ->
+                reason |> Task.map (\_ -> Expect.pass)
+            , Test.testWith { deadline = 100 } "a task past its deadline" <| \_ ->
+                Process.sleep 5000 |> Task.map (\_ -> Expect.pass)
+            , Test.test "a task that succeeds" <| \_ ->
+                one
+                    |> Task.map (\n -> Expect.fail ("it succeeded with " ++ String.fromInt n))
+                    |> Task.onError (\_ -> Task.succeed Expect.pass)
+            , Test.pure "a test that passes" <| \_ -> Expect.pass
+            ]
+        }
+    ]

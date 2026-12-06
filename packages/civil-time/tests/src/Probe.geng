@@ -24,8 +24,8 @@ import Maybe exposing (Maybe(..))
 import Node
 import String
 import Task exposing (Task)
-import Test.Runner.UnitNode as U
-import Test.Runner.UnitNode.Program as Program
+import Test
+import Test.Runner.Node
 import Time as CoreTime
 
 
@@ -34,24 +34,21 @@ main =
     Node.getEnvironment
         |> Task.andThen
             (\env ->
-                Program.run env
-                    { name = "gren-civil-time probe"
-                    , version = "1.0.0"
-                    , suites = [ probeSuite ]
-                    }
+                Test.Runner.Node.run env
+                    [ probeSuite ]
             )
 
 
-probeSuite : U.Suite
+probeSuite : Test.Suite
 probeSuite =
-    U.suite
+    Test.suite
         { name = "Probe"
-        , setUpSuite = U.noSuiteFixture
-        , tearDownSuite = U.noTearDown
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
         , setUp = \_ -> Task.succeed {}
-        , tearDown = U.noTearDown
+        , tearDown = Test.noTearDown
         , tests =
-            [ U.test "every day from 0000-01-01 to 9999-12-31 agrees with the walk" <| \_ ->
+            [ Test.test "every day from 0000-01-01 to 9999-12-31 agrees with the walk" <| \_ ->
                 Task.succeed
                     (Expect.equal Nothing
                         (walkDays
@@ -64,9 +61,9 @@ probeSuite =
                             }
                         )
                     )
-            , U.test "every second of a day goes through Posix and back" <| \_ ->
+            , Test.test "every second of a day goes through Posix and back" <| \_ ->
                 Task.succeed (Expect.equal Nothing (walkSeconds 0))
-            , U.test "every offset goes through text and back" <| \_ ->
+            , Test.test "every offset goes through text and back" <| \_ ->
                 Task.succeed (Expect.equal Nothing (walkOffsets -1439))
             ]
         }

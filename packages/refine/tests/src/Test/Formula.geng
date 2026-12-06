@@ -1,4 +1,4 @@
-module Test.Formula exposing (tests)
+module Test.Formula exposing (suites)
 
 {-| The solver (geng-lang `m4-refine.md` §RF19, piece 4a): the Omega test and
 the formula layer over it, on cases whose answers are known and on random
@@ -14,124 +14,132 @@ import Fuzz exposing (Fuzzer)
 import Geng.Refine.Formula as F exposing (Formula(..), Verdict(..))
 import Geng.Refine.Lin as Lin exposing (Lin, Model)
 import Geng.Refine.Omega exposing (Answer(..))
-import Test exposing (Test, describe, fuzzWith, test)
+import Test exposing (Test, fuzzWith, group, pure)
 
 
-tests : Test
-tests =
-    describe "Geng.Refine.Formula"
-        [ describe "known answers"
-            [ unsat "x >= 0 and x <= -1" [ F.ge x zero, F.le x (n -1) ]
-            , unsat "2x == 1" [ F.eq (times 2 x) (n 1) ]
-            , unsat "3 <= 2x <= 3" [ F.le (n 3) (times 2 x), F.le (times 2 x) (n 3) ]
-            , unsat "Pugh's: 27 <= 11x + 13y <= 45, -10 <= 7x - 9y <= 4"
-                [ F.le (n 27) (Lin.add (times 11 x) (times 13 y))
-                , F.le (Lin.add (times 11 x) (times 13 y)) (n 45)
-                , F.le (n -10) (Lin.sub (times 7 x) (times 9 y))
-                , F.le (Lin.sub (times 7 x) (times 9 y)) (n 4)
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Geng.Refine.Formula"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "known answers"
+                [ unsat "x >= 0 and x <= -1" [ F.ge x zero, F.le x (n -1) ]
+                , unsat "2x == 1" [ F.eq (times 2 x) (n 1) ]
+                , unsat "3 <= 2x <= 3" [ F.le (n 3) (times 2 x), F.le (times 2 x) (n 3) ]
+                , unsat "Pugh's: 27 <= 11x + 13y <= 45, -10 <= 7x - 9y <= 4"
+                    [ F.le (n 27) (Lin.add (times 11 x) (times 13 y))
+                    , F.le (Lin.add (times 11 x) (times 13 y)) (n 45)
+                    , F.le (n -10) (Lin.sub (times 7 x) (times 9 y))
+                    , F.le (Lin.sub (times 7 x) (times 9 y)) (n 4)
+                    ]
+                , sat "x + y == 3, x - y == 1" [ F.eq (Lin.add x y) (n 3), F.eq (Lin.sub x y) (n 1) ]
+                , unsat "x /= x" [ F.ne x x ]
+                , sat "x /= 0 or y < 0, x == 0" [ F.any [ F.ne x zero, F.lt y zero ], F.eq x zero ]
+                , unsat "not (x <= y || y <= x)" [ F.not (F.any [ F.le x y, F.le y x ]) ]
                 ]
-            , sat "x + y == 3, x - y == 1" [ F.eq (Lin.add x y) (n 3), F.eq (Lin.sub x y) (n 1) ]
-            , unsat "x /= x" [ F.ne x x ]
-            , sat "x /= 0 or y < 0, x == 0" [ F.any [ F.ne x zero, F.lt y zero ], F.eq x zero ]
-            , unsat "not (x <= y || y <= x)" [ F.not (F.any [ F.le x y, F.le y x ]) ]
-            ]
-        , describe "validity"
-            [ proves "the probe's read: 0 <= at <= len - 4 shows at + 3 < len"
-                [ F.le zero at, F.le at (Lin.sub len (n 4)) ]
-                (F.lt (Lin.add at (n 3)) len)
-            , proves "a refinement's sum is exact (D809): at + 4 <= len shows at + 3 < len"
-                [ F.le zero at, F.le (Lin.add at (n 4)) len ]
-                (F.lt (Lin.add at (n 3)) len)
-            , proves "a loop's step: index < count shows index + 1 <= count"
-                [ F.lt (v "index") (v "count") ]
-                (F.le (Lin.add (v "index") (n 1)) (v "count"))
-            , proves "the safe midpoint stays between: lo <= lo + (hi - lo) for lo <= hi"
-                [ F.le (v "lo") (v "hi") ]
-                (F.le (v "lo") (Lin.add (v "lo") (Lin.sub (v "hi") (v "lo"))))
-            , test "the formatter's loop is refuted with the value nearest 0 (§RF12.2)" <| \_ ->
-                when F.valid [ F.lt level len, F.ge len zero ] (F.le zero level) is
-                    Refuted model ->
-                        Expect.equal "level = -1, len = 0" (render model [ "level", "len" ])
+            , group "validity"
+                [ proves "the probe's read: 0 <= at <= len - 4 shows at + 3 < len"
+                    [ F.le zero at, F.le at (Lin.sub len (n 4)) ]
+                    (F.lt (Lin.add at (n 3)) len)
+                , proves "a refinement's sum is exact (D809): at + 4 <= len shows at + 3 < len"
+                    [ F.le zero at, F.le (Lin.add at (n 4)) len ]
+                    (F.lt (Lin.add at (n 3)) len)
+                , proves "a loop's step: index < count shows index + 1 <= count"
+                    [ F.lt (v "index") (v "count") ]
+                    (F.le (Lin.add (v "index") (n 1)) (v "count"))
+                , proves "the safe midpoint stays between: lo <= lo + (hi - lo) for lo <= hi"
+                    [ F.le (v "lo") (v "hi") ]
+                    (F.le (v "lo") (Lin.add (v "lo") (Lin.sub (v "hi") (v "lo"))))
+                , pure "the formatter's loop is refuted with the value nearest 0 (§RF12.2)" <| \_ ->
+                    when F.valid [ F.lt level len, F.ge len zero ] (F.le zero level) is
+                        Refuted model ->
+                            Expect.equal "level = -1, len = 0" (render model [ "level", "len" ])
 
-                    other ->
-                        Expect.fail ("expected a refutation, got " ++ verdictText other)
-            , test "an or's later branch is found after an earlier one fails" <| \_ ->
-                when F.satisfiable [ F.any [ F.lt x zero, F.gt x (n 5) ], F.ge x zero ] is
-                    Sat model ->
-                        Expect.equal "x = 6" (render model [ "x" ])
+                        other ->
+                            Expect.fail ("expected a refutation, got " ++ verdictText other)
+                , pure "an or's later branch is found after an earlier one fails" <| \_ ->
+                    when F.satisfiable [ F.any [ F.lt x zero, F.gt x (n 5) ], F.ge x zero ] is
+                        Sat model ->
+                            Expect.equal "x = 6" (render model [ "x" ])
 
-                    _ ->
-                        Expect.fail "expected a solution"
-            ]
-        , describe "the cone of influence (D827)"
-            [ test "a hypothesis sharing nothing with the goal is left out" <| \_ ->
-                Expect.equal [ 0, 2 ]
-                    (F.cone
-                        [ F.le zero at
-                        , F.gt (Lin.add (v "hash") (n 1)) zero
-                        , F.le at len
-                        ]
-                        (F.lt at len)
-                    )
-            , test "a hypothesis joins through another" <| \_ ->
-                Expect.equal [ 0, 1, 2 ]
-                    (F.cone
-                        [ F.le x y
-                        , F.le y (v "z")
-                        , F.le (v "z") (v "w")
-                        ]
-                        (F.le x zero)
-                    )
-            ]
-        , describe "what a split settles, settled once (m4-refine-wrap.md §WR18)"
-            [ test "a chain of 60 names, each an if of the one before, is proved in a few tests" <| \_ ->
-                let
-                    held =
-                        v "held"
-
-                    name i =
-                        v ("n" ++ String.fromInt i)
-
-                    link i =
-                        F.any
-                            [ F.all [ F.eq held (n 1), F.eq (name i) (name (i - 1)) ]
-                            , F.all [ F.ne held (n 1), F.eq (name i) x ]
+                        _ ->
+                            Expect.fail "expected a solution"
+                ]
+            , group "the cone of influence (D827)"
+                [ pure "a hypothesis sharing nothing with the goal is left out" <| \_ ->
+                    Expect.equal [ 0, 2 ]
+                        (F.cone
+                            [ F.le zero at
+                            , F.gt (Lin.add (v "hash") (n 1)) zero
+                            , F.le at len
                             ]
+                            (F.lt at len)
+                        )
+                , pure "a hypothesis joins through another" <| \_ ->
+                    Expect.equal [ 0, 1, 2 ]
+                        (F.cone
+                            [ F.le x y
+                            , F.le y (v "z")
+                            , F.le (v "z") (v "w")
+                            ]
+                            (F.le x zero)
+                        )
+                ]
+            , group "what a split settles, settled once (m4-refine-wrap.md §WR18)"
+                [ pure "a chain of 60 names, each an if of the one before, is proved in a few tests" <| \_ ->
+                    let
+                        held =
+                            v "held"
 
-                    hypotheses =
-                        [ F.ge x zero, F.eq (name 0) x ] ++ Array.map link (Array.range 1 59)
+                        name i =
+                            v ("n" ++ String.fromInt i)
 
-                    asked =
-                        F.validCounted hypotheses (F.ge (name 59) zero)
-                in
-                Expect.equal { verdict = "proved", few = True } { verdict = verdictText asked.verdict, few = asked.tests <= 4 }
-            , test "a name its own bounds alone hold takes the value nearest 0" <| \_ ->
-                when
-                    F.satisfiable
-                        [ F.ge (v "a") (n 3)
-                        , F.le (v "a") (n 9)
-                        , F.le (v "b") (n -2)
-                        , F.ge (v "b") (n -9)
-                        , F.ge (v "c") (n -5)
-                        , F.le x y
-                        , F.ge x (n 4)
-                        ]
-                is
-                    Sat model ->
-                        Expect.equal "a = 3, b = -2, c = 0, x = 4, y = 4" (render model [ "a", "b", "c", "x", "y" ])
+                        link i =
+                            F.any
+                                [ F.all [ F.eq held (n 1), F.eq (name i) (name (i - 1)) ]
+                                , F.all [ F.ne held (n 1), F.eq (name i) x ]
+                                ]
 
-                    _ ->
-                        Expect.fail "expected a solution"
+                        hypotheses =
+                            [ F.ge x zero, F.eq (name 0) x ] ++ Array.map link (Array.range 1 59)
+
+                        asked =
+                            F.validCounted hypotheses (F.ge (name 59) zero)
+                    in
+                    Expect.equal { verdict = "proved", few = True } { verdict = verdictText asked.verdict, few = asked.tests <= 4 }
+                , pure "a name its own bounds alone hold takes the value nearest 0" <| \_ ->
+                    when
+                        F.satisfiable
+                            [ F.ge (v "a") (n 3)
+                            , F.le (v "a") (n 9)
+                            , F.le (v "b") (n -2)
+                            , F.ge (v "b") (n -9)
+                            , F.ge (v "c") (n -5)
+                            , F.le x y
+                            , F.ge x (n 4)
+                            ]
+                    is
+                        Sat model ->
+                            Expect.equal "a = 3, b = -2, c = 0, x = 4, y = 4" (render model [ "a", "b", "c", "x", "y" ])
+
+                        _ ->
+                            Expect.fail "expected a solution"
+                ]
+            , fuzzWith { runs = 2000, distribution = Test.noDistribution }
+                problem
+                "random problems answer as a search of the box does, and every solution solves"
+                agreesWithSearch
+            , fuzzWith { runs = 2000, distribution = Test.noDistribution }
+                orsProblem
+                "random problems of several ors of ands answer as the search does (§WR18)"
+                (\fs -> agreesWithSearchOf (bounds ++ fs))
             ]
-        , fuzzWith { runs = 2000, distribution = Test.noDistribution }
-            problem
-            "random problems answer as a search of the box does, and every solution solves"
-            agreesWithSearch
-        , fuzzWith { runs = 2000, distribution = Test.noDistribution }
-            orsProblem
-            "random problems of several ors of ands answer as the search does (§WR18)"
-            (\fs -> agreesWithSearchOf (bounds ++ fs))
-        ]
+        }
+    ]
 
 
 -- CASES
@@ -182,9 +190,9 @@ times k =
     Lin.scale (BigInt.fromInt k)
 
 
-sat : String -> Array Formula -> Test
+sat : String -> Array Formula -> Test {}
 sat name fs =
-    test name <| \_ ->
+    pure name <| \_ ->
         when F.satisfiable fs is
             Sat model ->
                 if Array.all (holds model) fs then
@@ -200,9 +208,9 @@ sat name fs =
                 Expect.fail "answered unknown"
 
 
-unsat : String -> Array Formula -> Test
+unsat : String -> Array Formula -> Test {}
 unsat name fs =
-    test name <| \_ ->
+    pure name <| \_ ->
         when F.satisfiable fs is
             Unsat ->
                 Expect.pass
@@ -214,9 +222,9 @@ unsat name fs =
                 Expect.fail "answered unknown"
 
 
-proves : String -> Array Formula -> Formula -> Test
+proves : String -> Array Formula -> Formula -> Test {}
 proves name hypotheses goal =
-    test name <| \_ ->
+    pure name <| \_ ->
         when F.valid hypotheses goal is
             Proved ->
                 Expect.pass

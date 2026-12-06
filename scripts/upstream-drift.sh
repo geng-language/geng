@@ -56,7 +56,7 @@ done
 
 # The upstream checkouts are PINS' bare names, which are `gren-lang`'s, and any
 # owner/repo row with a backup column, which is someone else's project forked
-# (`blaix/gren-effectful-tests`). An owner/repo row without one is the user's
+# (none since `blaix/gren-effectful-tests` left, releasing.md §RL17). An owner/repo row without one is the user's
 # own repository and has no upstream to drift from.
 mapfile -t all_repos < <(grep -v '^#' "$pins" | awk -F'\t' '$1 !~ /\// || $3 != "" { print $1 }')
 if [ ${#repos[@]} -eq 0 ]; then

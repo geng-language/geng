@@ -31,7 +31,7 @@ import Expect
 import Maybe exposing (Maybe(..))
 import String
 import Task
-import Test.Runner.UnitNode as U
+import Test
 
 
 type alias Good =
@@ -202,24 +202,24 @@ readsAsSomething text =
 
 
 {-| -}
-conformanceSuite : U.Suite
+conformanceSuite : Test.Suite
 conformanceSuite =
-    U.suite
+    Test.suite
         { name = "Conformance"
-        , setUpSuite = U.noSuiteFixture
-        , tearDownSuite = U.noTearDown
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
         , setUp = \_ -> Task.succeed {}
-        , tearDown = U.noTearDown
+        , tearDown = Test.noTearDown
         , tests =
             -- A generated table that came out empty would pass every test
             -- below it without running anything. These are the counts the
             -- extractor reported; if they drift, the extractor changed.
-            [ U.test "the tables are the size toml-test says they are" <| \_ ->
+            [ Test.test "the tables are the size toml-test says they are" <| \_ ->
                 Task.succeed
                     (Expect.equal { good = 32, bad = 70 }
                         { good = Array.length good, bad = Array.length bad }
                     )
-            , U.test "every date-time toml-test accepts parses to the expected value" <| \_ ->
+            , Test.test "every date-time toml-test accepts parses to the expected value" <| \_ ->
                 Task.succeed
                     (Expect.equal []
                         (good
@@ -236,7 +236,7 @@ conformanceSuite =
                                 )
                         )
                     )
-            , U.test "and every one it rejects is rejected by all three modules" <| \_ ->
+            , Test.test "and every one it rejects is rejected by all three modules" <| \_ ->
                 Task.succeed
                     (Expect.equal []
                         (bad

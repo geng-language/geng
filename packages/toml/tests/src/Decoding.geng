@@ -21,7 +21,7 @@ import Maybe exposing (Maybe(..))
 import Result exposing (Result(..))
 import String
 import Task
-import Test.Runner.UnitNode as U
+import Test
 import Toml
 import Toml.Decode as Decode exposing (Decoder)
 import Toml.Edit as Edit
@@ -130,17 +130,17 @@ syntaxError text =
 
 
 {-| -}
-decodingSuite : U.Suite
+decodingSuite : Test.Suite
 decodingSuite =
-    U.suite
+    Test.suite
         { name = "Decoding"
-        , setUpSuite = U.noSuiteFixture
-        , tearDownSuite = U.noTearDown
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
         , setUp = \_ -> Task.succeed {}
-        , tearDown = U.noTearDown
+        , tearDown = Test.noTearDown
         , tests =
             -- THE ORDINARY CASE
-            [ U.test "primitives come out as themselves" <| \_ ->
+            [ Test.test "primitives come out as themselves" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { host = Ok "example.com"
@@ -154,7 +154,7 @@ decodingSuite =
                         , ratio = read (Decode.field "ratio" Decode.float)
                         }
                     )
-            , U.test "a path reaches into a table a header wrote" <| \_ ->
+            , Test.test "a path reaches into a table a header wrote" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { name = Ok "Tom", cpu = Ok 4, memory = Ok 512 }
@@ -163,7 +163,7 @@ decodingSuite =
                         , memory = read (Decode.field "limits" (Decode.field "memory" Decode.int))
                         }
                     )
-            , U.test "an array of tables decodes like any other array" <| \_ ->
+            , Test.test "an array of tables decodes like any other array" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Ok
@@ -173,7 +173,7 @@ decodingSuite =
                         )
                         (read (Decode.field "peer" (Decode.array peer)))
                     )
-            , U.test "dict reads a table whose keys are data" <| \_ ->
+            , Test.test "dict reads a table whose keys are data" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok [ { key = "cpu", value = 4 }, { key = "memory", value = 512 } ])
                         (read (Decode.field "limits" (Decode.dict Decode.int))
@@ -186,7 +186,7 @@ decodingSuite =
                                 )
                         )
                     )
-            , U.test "dates arrive as civil values, not instants" <| \_ ->
+            , Test.test "dates arrive as civil values, not instants" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "1979-05-27")
                         (read (Decode.at [ "owner", "dob" ] Decode.localDate)
@@ -194,29 +194,29 @@ decodingSuite =
                         )
                     )
             -- THE INTEGER WIDTH, WHICH IS THE POINT OF bigInt EXISTING
-            , U.test "int refuses a number it cannot hold exactly" <| \_ ->
+            , Test.test "int refuses a number it cannot hold exactly" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Err "at huge: 9223372036854775807 does not fit in an Int; use bigInt to read it exactly")
                         (read (Decode.field "huge" Decode.int))
                     )
-            , U.test "and bigInt reads the same number without losing a digit" <| \_ ->
+            , Test.test "and bigInt reads the same number without losing a digit" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "9223372036854775807")
                         (read (Decode.field "huge" Decode.bigInt)
                             |> Result.map BigInt.toString
                         )
                     )
-            , U.test "while a number that does fit comes through int" <| \_ ->
+            , Test.test "while a number that does fit comes through int" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok 8080) (read (Decode.field "port" Decode.int)))
             -- WHERE IT WENT WRONG
-            , U.test "a failure names the field it happened in" <| \_ ->
+            , Test.test "a failure names the field it happened in" <| \_ ->
                 Task.succeed
                     (Expect.equal (Err "at owner.name: expected an integer, found a string")
                         (read (Decode.at [ "owner", "name" ] Decode.int))
                     )
-            , U.test "and the index, inside an array" <| \_ ->
+            , Test.test "and the index, inside an array" <| \_ ->
                 Task.succeed
                     (Expect.equal (Err "at peer[1].port: expected a string, found an integer")
                         (read
@@ -225,35 +225,35 @@ decodingSuite =
                             )
                         )
                     )
-            , U.test "a missing key says so" <| \_ ->
+            , Test.test "a missing key says so" <| \_ ->
                 Task.succeed
                     (Expect.equal (Err "at nope: no such key")
                         (read (Decode.field "nope" Decode.string))
                     )
-            , U.test "asking for a field of something that is not a table" <| \_ ->
+            , Test.test "asking for a field of something that is not a table" <| \_ ->
                 Task.succeed
                     (Expect.equal (Err "at host: expected a table, found a string")
                         (read (Decode.at [ "host", "deeper" ] Decode.string))
                     )
             -- THE FORGIVING COMBINATORS, AND WHAT THEY DO NOT FORGIVE
-            , U.test "optionalField is Nothing for an absent key" <| \_ ->
+            , Test.test "optionalField is Nothing for an absent key" <| \_ ->
                 Task.succeed
                     (Expect.equal [ Ok (Just "example.com"), Ok Nothing ]
                         [ read (Decode.optionalField "host" Decode.string)
                         , read (Decode.optionalField "nope" Decode.string)
                         ]
                     )
-            , U.test "but still an error for a key of the wrong type" <| \_ ->
+            , Test.test "but still an error for a key of the wrong type" <| \_ ->
                 Task.succeed
                     (Expect.equal (Err "at port: expected a string, found an integer")
                         (read (Decode.optionalField "port" Decode.string))
                     )
-            , U.test "maybe forgives that too" <| \_ ->
+            , Test.test "maybe forgives that too" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok Nothing)
                         (read (Decode.maybe (Decode.field "port" Decode.string)))
                     )
-            , U.test "oneOf takes the first that works" <| \_ ->
+            , Test.test "oneOf takes the first that works" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "8080")
                         (read
@@ -266,7 +266,7 @@ decodingSuite =
                             )
                         )
                     )
-            , U.test "and reports all of them when none does" <| \_ ->
+            , Test.test "and reports all of them when none does" <| \_ ->
                 Task.succeed
                     (Expect.equal True
                         (when read (Decode.field "port" (Decode.oneOf [ Decode.string, Decode.map boolText Decode.bool ])) is
@@ -278,7 +278,7 @@ decodingSuite =
                         )
                     )
             -- BUILDING A RECORD
-            , U.test "andMap builds a record of any width" <| \_ ->
+            , Test.test "andMap builds a record of any width" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Ok { host = "example.com", port_ = 8080, debug = False })
@@ -291,7 +291,7 @@ decodingSuite =
                             )
                         )
                     )
-            , U.test "andThen decides what to read from what it read" <| \_ ->
+            , Test.test "andThen decides what to read from what it read" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "Tom")
                         (read
@@ -308,19 +308,19 @@ decodingSuite =
                         )
                     )
             -- DECODING A DOCUMENT THAT IS ALREADY PARSED
-            , U.test "fromDocument reads a document without parsing the file twice" <| \_ ->
+            , Test.test "fromDocument reads a document without parsing the file twice" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok 8080)
                         (readDocument (Decode.field "port" Decode.int) identity)
                     )
-            , U.test "so an edit can be read back before it is written out" <| \_ ->
+            , Test.test "so an edit can be read back before it is written out" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok 9090)
                         (readDocument (Decode.field "port" Decode.int)
                             (Edit.set [ "port" ] (Edit.int 9090))
                         )
                     )
-            , U.test "and it still rejects what the grammar cannot see" <| \_ ->
+            , Test.test "and it still rejects what the grammar cannot see" <| \_ ->
                 Task.succeed
                     (Expect.equal (Err "the key is defined twice: port")
                         (readDocument (Decode.field "port" Decode.int)
@@ -337,7 +337,7 @@ decodingSuite =
                         )
                     )
             -- A TABLE ANSWERS WHAT A DICT WOULD
-            , U.test "count, member and isEmpty, without building the values" <| \_ ->
+            , Test.test "count, member and isEmpty, without building the values" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { count = Ok 2
@@ -351,7 +351,7 @@ decodingSuite =
                         , isEmpty = Result.map Table.isEmpty limits
                         }
                     )
-            , U.test "and values comes out beside keys, in the same order" <| \_ ->
+            , Test.test "and values comes out beside keys, in the same order" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { keys = Ok [ "cpu", "memory" ]
@@ -361,7 +361,7 @@ decodingSuite =
                         , values = Result.map (Table.values >> Array.map intText) limits
                         }
                     )
-            , U.test "a header with nothing under it is a table, and it is empty" <| \_ ->
+            , Test.test "a header with nothing under it is a table, and it is empty" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok True)
                         (Decode.fromString (Decode.field "a" Decode.table) "[a]"
@@ -370,7 +370,7 @@ decodingSuite =
                         )
                     )
             -- THE FILE ITSELF FAILING
-            , U.test "a syntax error comes back through the decoder" <| \_ ->
+            , Test.test "a syntax error comes back through the decoder" <| \_ ->
                 Task.succeed
                     (Expect.equal True
                         (when Decode.fromString Decode.string "a = = 1" is
@@ -381,7 +381,7 @@ decodingSuite =
                                 False
                         )
                     )
-            , U.test "and so does a duplicate key" <| \_ ->
+            , Test.test "and so does a duplicate key" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Err "the key is defined twice: a")
@@ -390,7 +390,7 @@ decodingSuite =
                         )
                     )
             -- WHAT A SYNTAX ERROR SAYS
-            , U.test "a missing value is reported as one, not as a missing quote" <| \_ ->
+            , Test.test "a missing value is reported as one, not as a missing quote" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         [ "line 1, column 5: expected a value"
@@ -398,13 +398,13 @@ decodingSuite =
                         ]
                         [ syntaxError "a = @", syntaxError "a = " ]
                     )
-            , U.test "a line that starts with nothing a line can start with says so" <| \_ ->
+            , Test.test "a line that starts with nothing a line can start with says so" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         "line 1, column 1: expected a key, a table header, a comment or the end of the line"
                         (syntaxError "= 1")
                     )
-            , U.test "while something after a complete expression is the line ending" <| \_ ->
+            , Test.test "while something after a complete expression is the line ending" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         [ "line 1, column 7: expected the end of the line"
@@ -412,13 +412,13 @@ decodingSuite =
                         ]
                         [ syntaxError "a = 1 b = 2", syntaxError "a = 1979-05-27 08" ]
                     )
-            , U.test "an unterminated string wants its closing quote" <| \_ ->
+            , Test.test "an unterminated string wants its closing quote" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         "line 1, column 18: expected a closing quote for the string"
                         (syntaxError "a = \"unterminated")
                     )
-            , U.test "and a missing comma is a missing comma" <| \_ ->
+            , Test.test "and a missing comma is a missing comma" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         "line 1, column 8: expected a ',' between elements"

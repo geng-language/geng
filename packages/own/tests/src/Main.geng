@@ -5,13 +5,28 @@ corpus cannot hold, since no program reaches every primitive. -}
 
 import Expect
 import Geng.Own.Check as Check
+import Node
 import Task exposing (Task)
 import Test
-import Test.Runner.Node exposing (run)
+import Test.Runner.Node
 
 
 main : Task Never {}
 main =
-    run <|
-        Test.describe "own"
-            [ Test.test "every primitive of Geng.Core.Prim has a row, and every row is a primitive's" <| \_ -> Check.primitivesUndecided |> Expect.equal { noRow = [], notPrimitive = [] } ]
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Test.Runner.Node.run env
+                    [ Test.suite
+                        { name = "own"
+                        , setUpSuite = Test.noSuiteFixture
+                        , tearDownSuite = Test.noTearDown
+                        , setUp = Test.noFixture
+                        , tearDown = Test.noTearDown
+                        , tests =
+                            [ Test.pure "every primitive of Geng.Core.Prim has a row, and every row is a primitive's" <| \_ ->
+                                Check.primitivesUndecided |> Expect.equal { noRow = [], notPrimitive = [] }
+                            ]
+                        }
+                    ]
+            )

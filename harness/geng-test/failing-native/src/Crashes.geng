@@ -1,16 +1,16 @@
-module Crashes exposing (tests)
+module Crashes exposing (suites)
 
-{-| A test that crashes natively fails, saying why, and the run goes on
+{-| A test that crashes natively is an error, saying why, and the run goes on
 (geng-lang `m3-closeout.md` D764): a `Debug.todo`, and a recursion that
 exhausts the stack, whose work after the call is a call into the runtime so
 that no C compiler can make it a loop (`accept/os-stack-crash`). The test
-after them passes. `suites.py` counts the two failures and asks for each
+after them passes. `suites.py` counts the two errors and asks for each
 message.
 -}
 
 import Array exposing (Array)
 import Expect
-import Test exposing (Test, describe, test)
+import Test exposing (Suite)
 
 
 deeper : Int -> Array Int
@@ -22,7 +22,14 @@ deeper n =
         Array.pushLast n (deeper (n + 1))
 
 
-tests : Test
-tests =
-    describe "crashes"
-        [ test "reaches Debug.todo" <| \_ -> Debug.todo "a test that crashes", test "exhausts the stack" <| \_ -> Expect.equal 0 (Array.length (deeper 0)), test "passes after them" <| \_ -> Expect.equal 4 (2 + 2) ]
+suites : Array Suite
+suites =
+    [ Test.suite
+        { name = "crashes"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests = [ Test.pure "reaches Debug.todo" <| \_ -> Debug.todo "a test that crashes", Test.pure "exhausts the stack" <| \_ -> Expect.equal 0 (Array.length (deeper 0)), Test.pure "passes after them" <| \_ -> Expect.equal 4 (2 + 2) ]
+        }
+    ]

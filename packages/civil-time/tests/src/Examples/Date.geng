@@ -12,21 +12,21 @@ import Civil.Date as Date
 import Expect
 import Maybe exposing (Maybe(..))
 import Task
-import Test.Runner.UnitNode as U
+import Test
 import Time
 
 
 {-| -}
-suite : U.Suite
+suite : Test.Suite
 suite =
-    U.suite
+    Test.suite
         { name = "Examples.Date"
-        , setUpSuite = U.noSuiteFixture
-        , tearDownSuite = U.noTearDown
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
         , setUp = \_ -> Task.succeed {}
-        , tearDown = U.noTearDown
+        , tearDown = Test.noTearDown
         , tests =
-            [ U.test "fromParts: Date.fromParts { year = 2024, month = 2, day = 29 } |> Maybe.map Date.toString" <| \_ ->
+            [ Test.test "fromParts: Date.fromParts { year = 2024, month = 2, day = 29 } |> Maybe.map Date.toString" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just "2024-02-29")
@@ -34,70 +34,70 @@ suite =
                             |> Maybe.map Date.toString
                         )
                     )
-            , U.test "fromParts: Date.fromParts { year = 2100, month = 2, day = 29 }" <| \_ ->
+            , Test.test "fromParts: Date.fromParts { year = 2100, month = 2, day = 29 }" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Nothing)
                         (Date.fromParts { year = 2100, month = 2, day = 29 }
                         )
                     )
-            , U.test "fromRataDie: Date.fromRataDie 738945 |> Maybe.map Date.toString" <| \_ ->
+            , Test.test "fromRataDie: Date.fromRataDie 738945 |> Maybe.map Date.toString" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just "2024-02-29")
                         (Date.fromRataDie 738945 |> Maybe.map Date.toString
                         )
                     )
-            , U.test "monthOf: Date.fromString \"2024-02-29\" |> Maybe.map Date.monthOf" <| \_ ->
+            , Test.test "monthOf: Date.fromString \"2024-02-29\" |> Maybe.map Date.monthOf" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just Time.Feb)
                         (Date.fromString "2024-02-29" |> Maybe.map Date.monthOf
                         )
                     )
-            , U.test "weekday: Date.fromString \"2024-02-29\" |> Maybe.map Date.weekday" <| \_ ->
+            , Test.test "weekday: Date.fromString \"2024-02-29\" |> Maybe.map Date.weekday" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just Time.Thu)
                         (Date.fromString "2024-02-29" |> Maybe.map Date.weekday
                         )
                     )
-            , U.test "ordinalDay: Date.fromString \"2024-03-01\" |> Maybe.map Date.ordinalDay" <| \_ ->
+            , Test.test "ordinalDay: Date.fromString \"2024-03-01\" |> Maybe.map Date.ordinalDay" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just 61)
                         (Date.fromString "2024-03-01" |> Maybe.map Date.ordinalDay
                         )
                     )
-            , U.test "toRataDie: Date.fromString \"0001-01-01\" |> Maybe.map Date.toRataDie" <| \_ ->
+            , Test.test "toRataDie: Date.fromString \"0001-01-01\" |> Maybe.map Date.toRataDie" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just 1)
                         (Date.fromString "0001-01-01" |> Maybe.map Date.toRataDie
                         )
                     )
-            , U.test "isLeapYear: Date.isLeapYear 2000" <| \_ ->
+            , Test.test "isLeapYear: Date.isLeapYear 2000" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (True)
                         (Date.isLeapYear 2000
                         )
                     )
-            , U.test "isLeapYear: Date.isLeapYear 2100" <| \_ ->
+            , Test.test "isLeapYear: Date.isLeapYear 2100" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (False)
                         (Date.isLeapYear 2100
                         )
                     )
-            , U.test "daysInMonth: Date.daysInMonth { year = 2023, month = 2 }" <| \_ ->
+            , Test.test "daysInMonth: Date.daysInMonth { year = 2023, month = 2 }" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (28)
                         (Date.daysInMonth { year = 2023, month = 2 }
                         )
                     )
-            , U.test "addDays: Date.fromString \"2024-02-28\" |> Maybe.andThen (Date.addDays 1) |> Maybe.map Date.toString" <| \_ ->
+            , Test.test "addDays: Date.fromString \"2024-02-28\" |> Maybe.andThen (Date.addDays 1) |> Maybe.map Date.toString" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just "2024-02-29")
@@ -106,7 +106,7 @@ suite =
                             |> Maybe.map Date.toString
                         )
                     )
-            , U.test "difference: Maybe.map2 Date.difference (Date.fromString \"2024-02-28\") (Date.fromString \"2024-03-01\")" <| \_ ->
+            , Test.test "difference: Maybe.map2 Date.difference (Date.fromString \"2024-02-28\") (Date.fromString \"2024-03-01\")" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just 2)
@@ -115,42 +115,42 @@ suite =
                             (Date.fromString "2024-03-01")
                         )
                     )
-            , U.test "fromString: Date.fromString \"1979-05-27\" |> Maybe.map Date.ordinalDay" <| \_ ->
+            , Test.test "fromString: Date.fromString \"1979-05-27\" |> Maybe.map Date.ordinalDay" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just 147)
                         (Date.fromString "1979-05-27" |> Maybe.map Date.ordinalDay
                         )
                     )
-            , U.test "fromString: Date.fromString \"1979-5-27\"" <| \_ ->
+            , Test.test "fromString: Date.fromString \"1979-5-27\"" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Nothing)
                         (Date.fromString "1979-5-27"
                         )
                     )
-            , U.test "fromString: Date.fromString \"01979-05-27\"" <| \_ ->
+            , Test.test "fromString: Date.fromString \"01979-05-27\"" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Nothing)
                         (Date.fromString "01979-05-27"
                         )
                     )
-            , U.test "fromString: Date.fromString \"1979-05-27T00\"" <| \_ ->
+            , Test.test "fromString: Date.fromString \"1979-05-27T00\"" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Nothing)
                         (Date.fromString "1979-05-27T00"
                         )
                     )
-            , U.test "fromString: Date.fromString \"1979-02-30\"" <| \_ ->
+            , Test.test "fromString: Date.fromString \"1979-02-30\"" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Nothing)
                         (Date.fromString "1979-02-30"
                         )
                     )
-            , U.test "toString: Date.fromParts { year = 7, month = 1, day = 2 } |> Maybe.map Date.toString" <| \_ ->
+            , Test.test "toString: Date.fromParts { year = 7, month = 1, day = 2 } |> Maybe.map Date.toString" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just "0007-01-02")

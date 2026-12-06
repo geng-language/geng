@@ -23,7 +23,7 @@ import Maybe exposing (Maybe(..))
 import Result exposing (Result(..))
 import String
 import Task
-import Test.Runner.UnitNode as U
+import Test
 import Toml
 import Toml.Ast as Ast
 import Toml.Decode as Decode
@@ -273,30 +273,30 @@ portsTrivia doc =
 
 
 {-| -}
-examplesSuite : U.Suite
+examplesSuite : Test.Suite
 examplesSuite =
-    U.suite
+    Test.suite
         { name = "Examples"
-        , setUpSuite = U.noSuiteFixture
-        , tearDownSuite = U.noTearDown
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
         , setUp = \_ -> Task.succeed {}
-        , tearDown = U.noTearDown
+        , tearDown = Test.noTearDown
         , tests =
             -- Toml
-            [ U.test "the file comes back from the round trip" <| \_ ->
+            [ Test.test "the file comes back from the round trip" <| \_ ->
                 Task.succeed (Expect.equal (Ok source) (edit identity))
-            , U.test "Toml: the one-liner in the front door's docs" <| \_ ->
+            , Test.test "Toml: the one-liner in the front door's docs" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "10.0.0.1")
                         (decoded (Decode.at [ "servers", "alpha", "ip" ] Decode.string))
                     )
             -- Toml.Ast
-            , U.test "Ast: the file is twenty expressions" <| \_ ->
+            , Test.test "Ast: the file is twenty expressions" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok 20)
                         (Result.map (\doc -> Array.length doc.expressions) document)
                     )
-            , U.test "Ast: dob keeps its offset in the text beside the value" <| \_ ->
+            , Test.test "Ast: dob keeps its offset in the text beside the value" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok (Just "1979-05-27T07:32:00-08:00"))
                         (Result.map
@@ -311,7 +311,7 @@ examplesSuite =
                             document
                         )
                     )
-            , U.test "Ast: every space inside [ 8000, 8001, 8002 ] is in the tree" <| \_ ->
+            , Test.test "Ast: every space inside [ 8000, 8001, 8002 ] is in the tree" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Ok
@@ -324,7 +324,7 @@ examplesSuite =
                         )
                         (Result.map portsTrivia document)
                     )
-            , U.test "Ast: [servers.alpha] is a header whose key has a rest" <| \_ ->
+            , Test.test "Ast: [servers.alpha] is a header whose key has a rest" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok (Just [ "servers", "alpha" ]))
                         (Result.map
@@ -343,7 +343,7 @@ examplesSuite =
                             document
                         )
                     )
-            , U.test "Ast: paths resolves the headers away" <| \_ ->
+            , Test.test "Ast: paths resolves the headers away" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Ok
@@ -362,7 +362,7 @@ examplesSuite =
                         (Result.map Edit.paths document)
                     )
             -- Toml.Table
-            , U.test "Table: three keys, sorted rather than in file order" <| \_ ->
+            , Test.test "Table: three keys, sorted rather than in file order" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { keys = Ok [ "database", "owner", "servers" ]
@@ -372,63 +372,63 @@ examplesSuite =
                         , count = Result.map Table.count root
                         }
                     )
-            , U.test "Table: the walk down to servers.alpha.ip" <| \_ ->
+            , Test.test "Table: the walk down to servers.alpha.ip" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok (Just "10.0.0.1")) (Result.map ipOfAlpha root))
-            , U.test "Table: a second [servers] is refused" <| \_ ->
+            , Test.test "Table: a second [servers] is refused" <| \_ ->
                 Task.succeed
                     (Expect.equal "the table is defined twice: servers"
                         (rejected "[servers]\n[servers.alpha]\nip = \"1\"\n[servers]\n")
                     )
-            , U.test "Table: and so is a dotted key reaching into an inline table" <| \_ ->
+            , Test.test "Table: and so is a dotted key reaching into an inline table" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         "this table is already complete and cannot be added to: temp_targets"
                         (rejected "[database]\ntemp_targets = { cpu = 79.5 }\ntemp_targets.gpu = 60\n")
                     )
-            , U.test "Parse: arrays nest 256 deep" <| \_ ->
+            , Test.test "Parse: arrays nest 256 deep" <| \_ ->
                 Task.succeed
                     (Expect.equal "accepted"
                         (rejected ("a = " ++ String.repeat 256 "[" ++ String.repeat 256 "]" ++ "\n"))
                     )
-            , U.test "Parse: and no deeper, which is a parse error with its line" <| \_ ->
+            , Test.test "Parse: and no deeper, which is a parse error with its line" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         "syntax: line 1, column 262: expected arrays and inline tables nested no more than 256 deep"
                         (rejected ("a = " ++ String.repeat 257 "[" ++ String.repeat 257 "]" ++ "\n"))
                     )
-            , U.test "Parse: a hundred thousand of them is the same error, not a stack overflow" <| \_ ->
+            , Test.test "Parse: a hundred thousand of them is the same error, not a stack overflow" <| \_ ->
                 Task.succeed
                     (Expect.equal True
                         (String.startsWith "syntax: line 1, column 262:"
                             (rejected ("a = " ++ String.repeat 100000 "[" ++ "\n"))
                         )
                     )
-            , U.test "Parse: inline tables count with arrays" <| \_ ->
+            , Test.test "Parse: inline tables count with arrays" <| \_ ->
                 Task.succeed
                     (Expect.equal True
                         (String.endsWith "expected arrays and inline tables nested no more than 256 deep"
                             (rejected ("a = " ++ String.repeat 100000 "{b=" ++ "\n"))
                         )
                     )
-            , U.test "Parse: a run of 200,000 quotes is a parse error, not a stack overflow" <| \_ ->
+            , Test.test "Parse: a run of 200,000 quotes is a parse error, not a stack overflow" <| \_ ->
                 Task.succeed
                     (Expect.equal True
                         (String.startsWith "syntax:" (rejected ("a = \"\"\"" ++ String.repeat 200000 "\"" ++ "\n")))
                     )
-            , U.test "Table: year 0 is a date, as RFC 3339 allows any four digits" <| \_ ->
+            , Test.test "Table: year 0 is a date, as RFC 3339 allows any four digits" <| \_ ->
                 Task.succeed
                     (Expect.equal "accepted" (rejected "d = 0000-01-01\nt = 0000-02-29T00:00:00Z\n"))
-            , U.test "Table: a header for a table a dotted key wrote into is refused" <| \_ ->
+            , Test.test "Table: a header for a table a dotted key wrote into is refused" <| \_ ->
                 Task.succeed
                     (Expect.equal "the table is defined twice: a.b"
                         (rejected "[a.b.c]\n[a]\nb.x = 1\n[a.b]\n")
                     )
-            , U.test "Table: but a header for a table a header only passed through is not" <| \_ ->
+            , Test.test "Table: but a header for a table a header only passed through is not" <| \_ ->
                 Task.succeed
                     (Expect.equal "accepted" (rejected "[a.b.c]\n[a]\nx = 1\n[a.b]\ny = 2\n"))
             -- Toml.Decode
-            , U.test "Decode: one value at a time" <| \_ ->
+            , Test.test "Decode: one value at a time" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { name = Ok "Tom Preston-Werner"
@@ -440,7 +440,7 @@ examplesSuite =
                         , enabled = decoded (Decode.at [ "database", "enabled" ] Decode.bool)
                         }
                     )
-            , U.test "Decode: dict reads an inline table and three headers alike" <| \_ ->
+            , Test.test "Decode: dict reads an inline table and three headers alike" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { tempKeys = Ok [ "case", "cpu" ]
@@ -462,7 +462,7 @@ examplesSuite =
                                 |> Result.map Dict.values
                         }
                     )
-            , U.test "Decode: the whole file into a record" <| \_ ->
+            , Test.test "Decode: the whole file into a record" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Ok
@@ -486,7 +486,7 @@ examplesSuite =
                                 )
                         )
                     )
-            , U.test "Decode: oneOf is what reads an array of mixed types" <| \_ ->
+            , Test.test "Decode: oneOf is what reads an array of mixed types" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok [ [ "delta", "phi" ], [ "3.14" ] ])
                         (decoded
@@ -502,7 +502,7 @@ examplesSuite =
                             )
                         )
                     )
-            , U.test "Decode: the two error messages, word for word" <| \_ ->
+            , Test.test "Decode: the two error messages, word for word" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { missing = Err "at owner.email: no such key"
@@ -512,7 +512,7 @@ examplesSuite =
                         , wrongType = decoded (Decode.at [ "database", "enabled" ] Decode.int)
                         }
                     )
-            , U.test "Decode: fromDocument reads a document that is already parsed" <| \_ ->
+            , Test.test "Decode: fromDocument reads a document that is already parsed" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "10.0.0.1")
                         (document
@@ -526,13 +526,13 @@ examplesSuite =
                         )
                     )
             -- Toml.Edit
-            , U.test "Edit: setting one value moves nothing else" <| \_ ->
+            , Test.test "Edit: setting one value moves nothing else" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting [ { old = "ip = \"10.0.0.1\"", new = "ip = \"10.0.0.9\"" } ])
                         (edit (Edit.set [ "servers", "alpha", "ip" ] (Edit.string "10.0.0.9")))
                     )
-            , U.test "Edit: a fresh array is spelled by the library, not the file" <| \_ ->
+            , Test.test "Edit: a fresh array is spelled by the library, not the file" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting
@@ -544,7 +544,7 @@ examplesSuite =
                             )
                         )
                     )
-            , U.test "Edit: a new table arrives with its header" <| \_ ->
+            , Test.test "Edit: a new table arrives with its header" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Ok (source ++ "\n[servers.gamma]\nip = \"10.0.0.3\"\nrole = \"cache\"\n"))
@@ -554,7 +554,7 @@ examplesSuite =
                             )
                         )
                     )
-            , U.test "Edit: comments are written where the docs say" <| \_ ->
+            , Test.test "Edit: comments are written where the docs say" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting
@@ -572,7 +572,7 @@ examplesSuite =
                             )
                         )
                     )
-            , U.test "Edit: setTableComments explains a section" <| \_ ->
+            , Test.test "Edit: setTableComments explains a section" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting
@@ -584,7 +584,7 @@ examplesSuite =
                             )
                         )
                     )
-            , U.test "Edit: introduce explains the key it invents" <| \_ ->
+            , Test.test "Edit: introduce explains the key it invents" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting
@@ -603,7 +603,7 @@ examplesSuite =
                             )
                         )
                     )
-            , U.test "Edit: renaming a key and a table" <| \_ ->
+            , Test.test "Edit: renaming a key and a table" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting
@@ -617,17 +617,17 @@ examplesSuite =
                             )
                         )
                     )
-            , U.test "Edit: removing a table takes its blank line with it" <| \_ ->
+            , Test.test "Edit: removing a table takes its blank line with it" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Ok (String.join "\n" (Array.takeFirst 15 lines) ++ "\n"))
                         (edit (Edit.removeTable [ "servers", "beta" ]))
                     )
             -- Toml.Encode
-            , U.test "Encode: the same file, built from nothing" <| \_ ->
+            , Test.test "Encode: the same file, built from nothing" <| \_ ->
                 Task.succeed
                     (Expect.equal (String.join "\n" builtLines) built)
-            , U.test "Encode: commented writes the block and the blank line above it" <| \_ ->
+            , Test.test "Encode: commented writes the block and the blank line above it" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (String.join "\n"
@@ -643,7 +643,7 @@ examplesSuite =
                             ]
                         )
                     )
-            , U.test "Encode: and what it builds parses back to the same values" <| \_ ->
+            , Test.test "Encode: and what it builds parses back to the same values" <| \_ ->
                 Task.succeed
                     (Expect.equal (decoded config) (Decode.fromString config built |> Result.mapError Decode.errorToString))
             ]

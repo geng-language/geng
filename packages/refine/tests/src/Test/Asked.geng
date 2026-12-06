@@ -1,4 +1,4 @@
-module Test.Asked exposing (tests)
+module Test.Asked exposing (suites)
 
 {-| Where a call's walk asks a requirement of its callee's signature
 (review-2026-11-21 R20, geng-lang `m4-refine-wrap.md` §WR79): each place it
@@ -10,24 +10,32 @@ at those places today, so no program reaches them.
 import Expect
 import Geng.Core exposing (Step(..))
 import Geng.Refine.Check as Check
-import Test exposing (Test, describe, test)
+import Test exposing (Test, group, pure)
 
 
-asked : String -> Array Step -> String -> Test
+asked : String -> Array Step -> String -> Test {}
 asked name path want =
-    test name <| \_ -> Check.requirementAskedAt path |> Expect.equal want
+    pure name <| \_ -> Check.requirementAskedAt path |> Expect.equal want
 
 
-tests : Test
-tests =
-    describe "where a requirement is asked"
-        [ asked "an argument" [ StepArg 1 ] "argument"
-        , asked "an argument's elements" [ StepArg 0, StepElement ] "elements 0"
-        , asked "a Dict argument's keys" [ StepArg 2, StepKey ] "elements 2"
-        , asked "elements through a record's field" [ StepArg 1, StepField "items", StepElement ] "elements 1"
-        , asked "a callback's argument" [ StepArg 0, StepArg 0 ] "callback"
-        , asked "a callback's result" [ StepArg 0, StepResult ] "callback"
-        , asked "an argument's field" [ StepArg 0, StepField "x" ] "unasked"
-        , asked "an argument's field's field" [ StepArg 0, StepField "x", StepField "y" ] "unasked"
-        , asked "an argument's elements' elements" [ StepArg 0, StepElement, StepElement ] "unasked"
-        ]
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "where a requirement is asked"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ asked "an argument" [ StepArg 1 ] "argument"
+            , asked "an argument's elements" [ StepArg 0, StepElement ] "elements 0"
+            , asked "a Dict argument's keys" [ StepArg 2, StepKey ] "elements 2"
+            , asked "elements through a record's field" [ StepArg 1, StepField "items", StepElement ] "elements 1"
+            , asked "a callback's argument" [ StepArg 0, StepArg 0 ] "callback"
+            , asked "a callback's result" [ StepArg 0, StepResult ] "callback"
+            , asked "an argument's field" [ StepArg 0, StepField "x" ] "unasked"
+            , asked "an argument's field's field" [ StepArg 0, StepField "x", StepField "y" ] "unasked"
+            , asked "an argument's elements' elements" [ StepArg 0, StepElement, StepElement ] "unasked"
+            ]
+        }
+    ]

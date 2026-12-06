@@ -12,27 +12,27 @@ import Civil.Offset as Offset
 import Expect
 import Maybe exposing (Maybe(..))
 import Task
-import Test.Runner.UnitNode as U
+import Test
 
 
 {-| -}
-suite : U.Suite
+suite : Test.Suite
 suite =
-    U.suite
+    Test.suite
         { name = "Examples.Offset"
-        , setUpSuite = U.noSuiteFixture
-        , tearDownSuite = U.noTearDown
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
         , setUp = \_ -> Task.succeed {}
-        , tearDown = U.noTearDown
+        , tearDown = Test.noTearDown
         , tests =
-            [ U.test "zulu: Offset.toString Offset.zulu" <| \_ ->
+            [ Test.test "zulu: Offset.toString Offset.zulu" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         ("Z")
                         (Offset.toString Offset.zulu
                         )
                     )
-            , U.test "plus: Offset.plus { hours = 5, minutes = 30 } |> Maybe.map Offset.toString" <| \_ ->
+            , Test.test "plus: Offset.plus { hours = 5, minutes = 30 } |> Maybe.map Offset.toString" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just "+05:30")
@@ -40,7 +40,7 @@ suite =
                             |> Maybe.map Offset.toString
                         )
                     )
-            , U.test "minus: Offset.minus { hours = 7, minutes = 0 } |> Maybe.map Offset.toString" <| \_ ->
+            , Test.test "minus: Offset.minus { hours = 7, minutes = 0 } |> Maybe.map Offset.toString" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just "-07:00")
@@ -48,42 +48,42 @@ suite =
                             |> Maybe.map Offset.toString
                         )
                     )
-            , U.test "fromMinutes: Offset.fromMinutes -420 |> Maybe.map Offset.toString" <| \_ ->
+            , Test.test "fromMinutes: Offset.fromMinutes -420 |> Maybe.map Offset.toString" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just "-07:00")
                         (Offset.fromMinutes -420 |> Maybe.map Offset.toString
                         )
                     )
-            , U.test "toMinutes: Offset.fromString \"-07:00\" |> Maybe.map Offset.toMinutes" <| \_ ->
+            , Test.test "toMinutes: Offset.fromString \"-07:00\" |> Maybe.map Offset.toMinutes" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just -420)
                         (Offset.fromString "-07:00" |> Maybe.map Offset.toMinutes
                         )
                     )
-            , U.test "isZulu: Offset.isZulu Offset.zulu" <| \_ ->
+            , Test.test "isZulu: Offset.isZulu Offset.zulu" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (True)
                         (Offset.isZulu Offset.zulu
                         )
                     )
-            , U.test "isNegative: Offset.fromString \"-00:00\" |> Maybe.map Offset.isNegative" <| \_ ->
+            , Test.test "isNegative: Offset.fromString \"-00:00\" |> Maybe.map Offset.isNegative" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just True)
                         (Offset.fromString "-00:00" |> Maybe.map Offset.isNegative
                         )
                     )
-            , U.test "fromString: Offset.fromString \"+12:45\" |> Maybe.map Offset.toMinutes" <| \_ ->
+            , Test.test "fromString: Offset.fromString \"+12:45\" |> Maybe.map Offset.toMinutes" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just 765)
                         (Offset.fromString "+12:45" |> Maybe.map Offset.toMinutes
                         )
                     )
-            , U.test "toString: Offset.fromMinutes 765 |> Maybe.map Offset.toString" <| \_ ->
+            , Test.test "toString: Offset.fromMinutes 765 |> Maybe.map Offset.toString" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just "+12:45")

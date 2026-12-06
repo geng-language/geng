@@ -27,7 +27,7 @@ import Maybe exposing (Maybe(..))
 import Result exposing (Result(..))
 import String
 import Task
-import Test.Runner.UnitNode as U
+import Test
 import Toml
 import Toml.Ast as Ast
 import Toml.Decode as Decode
@@ -279,26 +279,26 @@ expectingList change =
 
 
 {-| -}
-editingSuite : U.Suite
+editingSuite : Test.Suite
 editingSuite =
-    U.suite
+    Test.suite
         { name = "Editing"
-        , setUpSuite = U.noSuiteFixture
-        , tearDownSuite = U.noTearDown
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
         , setUp = \_ -> Task.succeed {}
-        , tearDown = U.noTearDown
+        , tearDown = Test.noTearDown
         , tests =
             -- THE FILE COMES BACK
-            [ U.test "an untouched document is the file it came from" <| \_ ->
+            [ Test.test "an untouched document is the file it came from" <| \_ ->
                 Task.succeed (Expect.equal (Ok source) (edit identity))
             -- CHANGING A VALUE CHANGES ONLY THE VALUE
-            , U.test "changing a value keeps the alignment around it" <| \_ ->
+            , Test.test "changing a value keeps the alignment around it" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting (replaceLine "retries = 3" "retries = 5"))
                         (edit (Edit.set [ "retries" ] (Edit.int 5)))
                     )
-            , U.test "and the trailing comment on the line" <| \_ ->
+            , Test.test "and the trailing comment on the line" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting
@@ -309,19 +309,19 @@ editingSuite =
                         )
                         (edit (Edit.set [ "name" ] (Edit.string "gadget")))
                     )
-            , U.test "a key inside a table is found through its header" <| \_ ->
+            , Test.test "a key inside a table is found through its header" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting (replaceLine "\tport = 0x1F" "\tport = 9090"))
                         (edit (Edit.set [ "server", "port" ] (Edit.int 9090)))
                     )
-            , U.test "and one two levels down" <| \_ ->
+            , Test.test "and one two levels down" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting (replaceLine "enabled = true" "enabled = false"))
                         (edit (Edit.set [ "server", "tls", "enabled" ] (Edit.bool False)))
                     )
-            , U.test "a string is escaped on the way in" <| \_ ->
+            , Test.test "a string is escaped on the way in" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting
@@ -332,60 +332,60 @@ editingSuite =
                         )
                         (edit (Edit.set [ "name" ] (Edit.string "a\tb")))
                     )
-            , U.test "an empty path names no key, and set leaves the document alone" <| \_ ->
+            , Test.test "an empty path names no key, and set leaves the document alone" <| \_ ->
                 Task.succeed (Expect.equal (Ok source) (edit (Edit.set [] (Edit.int 5))))
-            , U.test "and so does respell" <| \_ ->
+            , Test.test "and so does respell" <| \_ ->
                 Task.succeed (Expect.equal (Ok source) (edit (Edit.respell [] (Edit.int 5))))
             -- ADDING A KEY
-            , U.test "a new key lands with the others in its table, indented to match" <| \_ ->
+            , Test.test "a new key lands with the others in its table, indented to match" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting (afterLine "\tport = 0x1F" "\tretries = 2"))
                         (edit (Edit.set [ "server", "retries" ] (Edit.int 2)))
                     )
-            , U.test "a new top-level key lands after the last top-level key" <| \_ ->
+            , Test.test "a new top-level key lands after the last top-level key" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting (afterLine "timeout = 30" "verbose = true"))
                         (edit (Edit.set [ "verbose" ] (Edit.bool True)))
                     )
-            , U.test "a key for a table that does not exist brings a header with it" <| \_ ->
+            , Test.test "a key for a table that does not exist brings a header with it" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Ok (source ++ "\n\n[metrics]\nenabled = true"))
                         (edit (Edit.set [ "metrics", "enabled" ] (Edit.bool True)))
                     )
-            , U.test "appending to a file that ends with a newline leaves it ending with one" <| \_ ->
+            , Test.test "appending to a file that ends with a newline leaves it ending with one" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "a = 1\n\n[b]\nc = 2\n")
                         (editing "a = 1\n" (Edit.set [ "b", "c" ] (Edit.int 2)))
                     )
-            , U.test "and one that does not, still not" <| \_ ->
+            , Test.test "and one that does not, still not" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "a = 1\n\n[b]\nc = 2")
                         (editing "a = 1" (Edit.set [ "b", "c" ] (Edit.int 2)))
                     )
-            , U.test "a section appended to an empty file gets no blank line above it" <| \_ ->
+            , Test.test "a section appended to an empty file gets no blank line above it" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "[b]\nc = 2\n")
                         (editing "" (Edit.set [ "b", "c" ] (Edit.int 2)))
                     )
-            , U.test "a top-level key in a file with none yet goes before the first header, not inside the last table" <| \_ ->
+            , Test.test "a top-level key in a file with none yet goes before the first header, not inside the last table" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "y = 2\n\n[a]\nx = 1\n")
                         (editing "[a]\nx = 1\n" (Edit.set [ "y" ] (Edit.int 2)))
                     )
-            , U.test "and above the comment block that belongs to that header" <| \_ ->
+            , Test.test "and above the comment block that belongs to that header" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "y = 2\n\n# about a\n[a]\nx = 1\n")
                         (editing "# about a\n[a]\nx = 1\n" (Edit.set [ "y" ] (Edit.int 2)))
                     )
-            , U.test "but below a comment the blank line under it gave to the document" <| \_ ->
+            , Test.test "but below a comment the blank line under it gave to the document" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "# title\n\ny = 2\n\n[a]\nx = 1\n")
                         (editing "# title\n\n[a]\nx = 1\n" (Edit.set [ "y" ] (Edit.int 2)))
                     )
-            , U.test "and it really is top-level: the table tree agrees" <| \_ ->
+            , Test.test "and it really is top-level: the table tree agrees" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok (Just 2))
                         (Toml.parse "# about a\n[a]\nx = 1"
@@ -396,17 +396,17 @@ editingSuite =
                         )
                     )
             -- ARRAYS OF TABLES
-            , U.test "a path into an array of tables names its last item, as TOML does" <| \_ ->
+            , Test.test "a path into an array of tables names its last item, as TOML does" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "[[p]]\nx = 1\n\n[[p]]\nx = 9\n")
                         (editing "[[p]]\nx = 1\n\n[[p]]\nx = 2\n" (Edit.set [ "p", "x" ] (Edit.int 9)))
                     )
-            , U.test "and a new key goes into that same item" <| \_ ->
+            , Test.test "and a new key goes into that same item" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "[[p]]\nx = 1\n\n[[p]]\nx = 2\ny = 9\n")
                         (editing "[[p]]\nx = 1\n\n[[p]]\nx = 2\n" (Edit.set [ "p", "y" ] (Edit.int 9)))
                     )
-            , U.test "so get reads what set would change" <| \_ ->
+            , Test.test "so get reads what set would change" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok (Just "2"))
                         (Toml.parse "[[p]]\nx = 1\n\n[[p]]\nx = 2\n"
@@ -414,7 +414,7 @@ editingSuite =
                             |> Result.map (Edit.get [ "p", "x" ] >> Maybe.map rawOf)
                         )
                     )
-            , U.test "a key only an earlier item has is not there in the last" <| \_ ->
+            , Test.test "a key only an earlier item has is not there in the last" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok Nothing)
                         (Toml.parse "[[peer]]\nx = 1\n[[peer]]\ny = 2\n"
@@ -422,23 +422,23 @@ editingSuite =
                             |> Result.map (Edit.get [ "peer", "x" ] >> Maybe.map rawOf)
                         )
                     )
-            , U.test "so set adds it to the last item rather than changing the first's" <| \_ ->
+            , Test.test "so set adds it to the last item rather than changing the first's" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "[[peer]]\nx = 1\n[[peer]]\ny = 2\nx = 3\n")
                         (editing "[[peer]]\nx = 1\n[[peer]]\ny = 2\n" (Edit.set [ "peer", "x" ] (Edit.int 3)))
                     )
-            , U.test "and remove leaves the earlier item's alone" <| \_ ->
+            , Test.test "and remove leaves the earlier item's alone" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "[[peer]]\nx = 1\n[[peer]]\ny = 2\n")
                         (editing "[[peer]]\nx = 1\n[[peer]]\ny = 2\n" (Edit.remove [ "peer", "x" ]))
                     )
-            , U.test "a sub-table only an earlier item has is added to the last" <| \_ ->
+            , Test.test "a sub-table only an earlier item has is added to the last" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "[[peer]]\n[peer.tls]\nk = 1\n[[peer]]\ny = 2\n\n[peer.tls]\nk = 2\n")
                         (editing "[[peer]]\n[peer.tls]\nk = 1\n[[peer]]\ny = 2\n" (Edit.set [ "peer", "tls", "k" ] (Edit.int 2)))
                     )
             -- REMOVING A KEY, AND ITS COMMENTS
-            , U.test "removing a key takes the comment block above it" <| \_ ->
+            , Test.test "removing a key takes the comment block above it" <| \_ ->
                 -- And the blank line above the block, since there is another
                 -- one below it: two empty lines around a block that goes are
                 -- one empty line once it has gone.
@@ -455,23 +455,23 @@ editingSuite =
                         )
                         (edit (Edit.remove [ "timeout" ]))
                     )
-            , U.test "and the trailing comment on its own line" <| \_ ->
+            , Test.test "and the trailing comment on its own line" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting (dropLines [ "name    = \"widget\"        # what it is called" ]))
                         (edit (Edit.remove [ "name" ]))
                     )
-            , U.test "a key with no comment above it takes nothing extra" <| \_ ->
+            , Test.test "a key with no comment above it takes nothing extra" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting (dropLines [ "retries = 3" ]))
                         (edit (Edit.remove [ "retries" ]))
                     )
-            , U.test "removing a key that is not there changes nothing" <| \_ ->
+            , Test.test "removing a key that is not there changes nothing" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok source) (edit (Edit.remove [ "nope" ])))
             -- WHAT INTRODUCE WROTE, REMOVE TAKES BACK
-            , U.test "writing a key with a blank line above it and taking it out again is the identity" <| \_ ->
+            , Test.test "writing a key with a blank line above it and taking it out again is the identity" <| \_ ->
                 -- The cycle a program runs when a setting goes back to its
                 -- default. If the blank line stays behind, the file grows an
                 -- empty line every time the setting is turned off.
@@ -482,7 +482,7 @@ editingSuite =
                         , thrice = editing "a = 1\n" (cycle True >> cycle True >> cycle True)
                         }
                     )
-            , U.test "and so is the same cycle with no blank line asked for" <| \_ ->
+            , Test.test "and so is the same cycle with no blank line asked for" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { once = Ok "a = 1\n", thrice = Ok "a = 1\n" }
@@ -490,21 +490,21 @@ editingSuite =
                         , thrice = editing "a = 1\n" (cycle False >> cycle False >> cycle False)
                         }
                     )
-            , U.test "a floating comment is left where it was by both halves of it" <| \_ ->
+            , Test.test "a floating comment is left where it was by both halves of it" <| \_ ->
                 let
                     floating =
                         "a = 1\n\n# a note of my own, floating\n"
                 in
                 Task.succeed
                     (Expect.equal (Ok floating) (editing floating (cycle True)))
-            , U.test "and removing a key under one takes no comment of anybody's" <| \_ ->
+            , Test.test "and removing a key under one takes no comment of anybody's" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "a = 1\n\n# a note of my own, floating\n")
                         (editing "a = 1\n\n# a note of my own, floating\n\n# why\nb = \"x\"\n"
                             (Edit.remove [ "b" ])
                         )
                     )
-            , U.test "the blank line that keeps a comment floating stays when a key follows" <| \_ ->
+            , Test.test "the blank line that keeps a comment floating stays when a key follows" <| \_ ->
                 -- Here the blank line above the block is the only thing saying
                 -- the note is nobody's. Taking it would hand it to `c`.
                 Task.succeed
@@ -513,13 +513,13 @@ editingSuite =
                             (Edit.remove [ "b" ])
                         )
                     )
-            , U.test "and so does a blank line that is the only separator left" <| \_ ->
+            , Test.test "and so does a blank line that is the only separator left" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "a = 1\n\nc = 3\n")
                         (editing "a = 1\n\nb = 2\nc = 3\n" (Edit.remove [ "b" ]))
                     )
             -- THE BLANK LINE IS THE ESCAPE HATCH
-            , U.test "a comment block with a blank line above it survives" <| \_ ->
+            , Test.test "a comment block with a blank line above it survives" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Ok
@@ -532,7 +532,7 @@ editingSuite =
                         (edit (Edit.removeTable [ "server" ]))
                     )
             -- A SECTION'S OWN BLANK LINES GO WITH IT
-            , U.test "removing a table takes the whitespace inside it too" <| \_ ->
+            , Test.test "removing a table takes the whitespace inside it too" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Ok
@@ -545,7 +545,7 @@ editingSuite =
                         (edit (Edit.removeTable [ "server", "tls" ]))
                     )
             -- THE NEXT TABLE'S COMMENTS ARE ITS OWN (puritty's code review LB1)
-            , U.test "removing a table keeps the comment block over the next header" <| \_ ->
+            , Test.test "removing a table keeps the comment block over the next header" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Ok "# my work machines\n[hosts.build]\nuser = \"me\"")
@@ -555,7 +555,7 @@ editingSuite =
                         )
                     )
             -- A TABLE WRITTEN WITH DOTTED KEYS (LB2)
-            , U.test "removing a table written with dotted keys under a header" <| \_ ->
+            , Test.test "removing a table written with dotted keys under a header" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Ok "[hosts]\nother.user = \"you\"")
@@ -564,7 +564,7 @@ editingSuite =
                             |> Result.map (Edit.removeTable [ "hosts", "build" ] >> Toml.toString)
                         )
                     )
-            , U.test "removing a table written with dotted keys at the top" <| \_ ->
+            , Test.test "removing a table written with dotted keys at the top" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Ok "hosts.other.user = \"you\"")
@@ -574,26 +574,26 @@ editingSuite =
                         )
                     )
             -- WHERE A REJECTION IS (LB3)
-            , U.test "a key defined twice says its keys and the second's line" <| \_ ->
+            , Test.test "a key defined twice says its keys and the second's line" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Err { path = "a", keys = [ "a" ], line = 5, reason = Table.KeyDefinedTwice })
                         (rejection "a = 1\n\n# c\nb = 2\na = 3")
                     )
-            , U.test "the line counts a multi-line string's lines" <| \_ ->
+            , Test.test "the line counts a multi-line string's lines" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Err { path = "k", keys = [ "k" ], line = 5, reason = Table.KeyDefinedTwice })
                         (rejection "s = \"\"\"\nx\ny\"\"\"\nk = 1\nk = 2")
                     )
-            , U.test "a quoted key with a dot is one key" <| \_ ->
+            , Test.test "a quoted key with a dot is one key" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Err { path = "a.b", keys = [ "a.b" ], line = 3, reason = Table.KeyDefinedTwice })
                         (rejection "\"a.b\" = 1\na.b = 2\n\"a.b\" = 3")
                     )
             -- LOOKING AROUND
-            , U.test "comments says which ones belong to a key" <| \_ ->
+            , Test.test "comments says which ones belong to a key" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { blankBefore = True
@@ -605,13 +605,13 @@ editingSuite =
                         }
                         (readComments [ "timeout" ])
                     )
-            , U.test "and which one is on the line" <| \_ ->
+            , Test.test "and which one is on the line" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { blankBefore = True, leading = [], trailing = Just " what it is called" }
                         (readComments [ "name" ])
                     )
-            , U.test "paths lists every key, headers resolved" <| \_ ->
+            , Test.test "paths lists every key, headers resolved" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Ok
@@ -630,7 +630,7 @@ editingSuite =
                         )
                     )
             -- EDITS COMPOSE
-            , U.test "several edits in a row are still only those edits" <| \_ ->
+            , Test.test "several edits in a row are still only those edits" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting
@@ -649,13 +649,13 @@ editingSuite =
                         )
                     )
             -- SETTING A COMPOSITE VALUE
-            , U.test "an array is written on one line, with a space after each comma" <| \_ ->
+            , Test.test "an array is written on one line, with a space after each comma" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting (afterLine "timeout = 30" "ports = [80, 443]"))
                         (edit (Edit.set [ "ports" ] (Edit.array [ Edit.int 80, Edit.int 443 ])))
                     )
-            , U.test "an inline table too, indented to match its neighbours" <| \_ ->
+            , Test.test "an inline table too, indented to match its neighbours" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting
@@ -673,7 +673,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "an empty one of each has no space inside it" <| \_ ->
+            , Test.test "an empty one of each has no space inside it" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting
@@ -687,7 +687,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "and they nest, which is the only way into an inline table" <| \_ ->
+            , Test.test "and they nest, which is the only way into an inline table" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting
@@ -712,23 +712,23 @@ editingSuite =
             -- a value the file already has, spelled differently, and the file
             -- has to come back byte for byte -- including the spelling, which
             -- is the part a caller would lose.
-            , U.test "setting a value to what it already is changes nothing" <| \_ ->
+            , Test.test "setting a value to what it already is changes nothing" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok source)
                         (edit (Edit.set [ "retries" ] (Edit.int 3)))
                     )
-            , U.test "and the file keeps its own spelling of the number" <| \_ ->
+            , Test.test "and the file keeps its own spelling of the number" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok source)
                         (edit (Edit.set [ "server", "port" ] (Edit.int 0x1F)))
                     )
-            , U.test "respell writes it anyway, and that is the whole difference" <| \_ ->
+            , Test.test "respell writes it anyway, and that is the whole difference" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting (replaceLine "\tport = 0x1F" "\tport = 31"))
                         (edit (Edit.respell [ "server", "port" ] (Edit.int 31)))
                     )
-            , U.test "the same value in another form is a change to respell and not to set" <| \_ ->
+            , Test.test "the same value in another form is a change to respell and not to set" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { set = Ok source
@@ -754,13 +754,13 @@ editingSuite =
                                 )
                         }
                     )
-            , U.test "on a key that is not there it is exactly set" <| \_ ->
+            , Test.test "on a key that is not there it is exactly set" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (edit (Edit.set [ "server", "backlog" ] (Edit.int 64)))
                         (edit (Edit.respell [ "server", "backlog" ] (Edit.int 64)))
                     )
-            , U.test "an array set to the same elements keeps the lines it was written on" <| \_ ->
+            , Test.test "an array set to the same elements keeps the lines it was written on" <| \_ ->
                 let
                     text =
                         "zones = [\n  \"Asia/Seoul\",     # them\n  \"America/Chicago\" # me\n]\n"
@@ -775,7 +775,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "but reordering it is a change, and is written as one" <| \_ ->
+            , Test.test "but reordering it is a change, and is written as one" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "zones = [\"America/Chicago\", \"Asia/Seoul\"]\n")
                         (editing "zones = [\n  \"Asia/Seoul\",\n  \"America/Chicago\"\n]\n"
@@ -786,22 +786,22 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "1.50 and 1.5 are the same number, so the file keeps 1.50" <| \_ ->
+            , Test.test "1.50 and 1.5 are the same number, so the file keeps 1.50" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "ratio = 1.50\n")
                         (editing "ratio = 1.50\n" (Edit.set [ "ratio" ] (Edit.float 1.5)))
                     )
-            , U.test "and a different number is written" <| \_ ->
+            , Test.test "and a different number is written" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "ratio = 1.6\n")
                         (editing "ratio = 1.50\n" (Edit.set [ "ratio" ] (Edit.float 1.6)))
                     )
-            , U.test "a literal string and a basic one with the same characters are equal" <| \_ ->
+            , Test.test "a literal string and a basic one with the same characters are equal" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "name = 'widget'\n")
                         (editing "name = 'widget'\n" (Edit.set [ "name" ] (Edit.string "widget")))
                     )
-            , U.test "an inline table with its entries in another order is a change" <| \_ ->
+            , Test.test "an inline table with its entries in another order is a change" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "limits = { hard = 4096, soft = 1024 }\n")
                         (editing "limits = { soft = 1024, hard = 4096 }\n"
@@ -814,13 +814,13 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "a value of another type is a change even when it reads the same" <| \_ ->
+            , Test.test "a value of another type is a change even when it reads the same" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "n = \"1\"\n")
                         (editing "n = 1\n" (Edit.set [ "n" ] (Edit.string "1")))
                     )
             -- IS IT THERE
-            , U.test "member says whether a key is in the file" <| \_ ->
+            , Test.test "member says whether a key is in the file" <| \_ ->
                 Task.succeed
                     (Expect.equal { there = True, absent = False }
                         (when Toml.parse source is
@@ -834,7 +834,7 @@ editingSuite =
                         )
                     )
             -- WRITING COMMENTS
-            , U.test "a comment added to a line that had none gets a space in front of it" <| \_ ->
+            , Test.test "a comment added to a line that had none gets a space in front of it" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting (replaceLine "retries = 3" "retries = 3 # why so few"))
@@ -844,7 +844,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "a comment with a line ending in it cannot start a key" <| \_ ->
+            , Test.test "a comment with a line ending in it cannot start a key" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "# one\n# x = 2\na = 1 # two x = 3\n")
                         (editing "a = 1\n"
@@ -853,7 +853,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "and one replacing another keeps the alignment that was there" <| \_ ->
+            , Test.test "and one replacing another keeps the alignment that was there" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting
@@ -868,7 +868,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "taking one off takes the whitespace before it too" <| \_ ->
+            , Test.test "taking one off takes the whitespace before it too" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting
@@ -883,7 +883,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "a leading block replaces the one that was above the key" <| \_ ->
+            , Test.test "a leading block replaces the one that was above the key" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting
@@ -902,7 +902,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "and a new block is indented to match the key it explains" <| \_ ->
+            , Test.test "and a new block is indented to match the key it explains" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting (beforeLine "\tport = 0x1F" "\t# The one to listen on."))
@@ -915,7 +915,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "the floating block above [server] is not the key's to replace" <| \_ ->
+            , Test.test "the floating block above [server] is not the key's to replace" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting (beforeLine "\thost = \"example.com\"" "\t# The host."))
@@ -928,7 +928,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "reading the comments and writing them back changes nothing" <| \_ ->
+            , Test.test "reading the comments and writing them back changes nothing" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok source)
                         (edit
@@ -943,7 +943,7 @@ editingSuite =
                         )
                     )
             -- A HEADER'S OWN COMMENTS
-            , U.test "tableComments reads the block over a header, and a floating one is not it" <| \_ ->
+            , Test.test "tableComments reads the block over a header, and a floating one is not it" <| \_ ->
                 -- The block above [server] has a blank line under it, so it is
                 -- nobody's; all the header owns is the blank.
                 Task.succeed
@@ -954,7 +954,7 @@ editingSuite =
                             |> Result.map (Edit.tableComments [ "server" ])
                         )
                     )
-            , U.test "setTableComments explains a section" <| \_ ->
+            , Test.test "setTableComments explains a section" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting
@@ -971,7 +971,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "reading a header's comments and writing them back changes nothing" <| \_ ->
+            , Test.test "reading a header's comments and writing them back changes nothing" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok source)
                         (edit
@@ -985,7 +985,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "for an array of tables it is the first header, where Encode puts them" <| \_ ->
+            , Test.test "for an array of tables it is the first header, where Encode puts them" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "# Everyone we talk to.\n[[peer]]\nn = 1\n\n[[peer]]\nn = 2\n")
                         (editing "[[peer]]\nn = 1\n\n[[peer]]\nn = 2\n"
@@ -997,7 +997,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "a table with no header line has nothing to read and nothing to write on" <| \_ ->
+            , Test.test "a table with no header line has nothing to read and nothing to write on" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { read = { blankBefore = False, leading = [], trailing = Nothing }
@@ -1014,7 +1014,7 @@ editingSuite =
                                 )
                         }
                     )
-            , U.test "a nested header directly under its parent may have its blank line, unlike a key" <| \_ ->
+            , Test.test "a nested header directly under its parent may have its blank line, unlike a key" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "[a]\n\n[a.b]\n")
                         (editing "[a]\n[a.b]\n"
@@ -1024,7 +1024,7 @@ editingSuite =
                         )
                     )
             -- THE BLANK LINE ABOVE A COMMENT BLOCK
-            , U.test "the first key of a file has no blank line above it" <| \_ ->
+            , Test.test "the first key of a file has no blank line above it" <| \_ ->
                 -- Array.get -1 is the last element in Gren, and the last
                 -- expression of a file that ends with a newline is blank.
                 Task.succeed
@@ -1034,7 +1034,7 @@ editingSuite =
                             |> Result.map (\document -> (Edit.comments [ "a" ] document).blankBefore)
                         )
                     )
-            , U.test "blankBefore puts an empty line above the block" <| \_ ->
+            , Test.test "blankBefore puts an empty line above the block" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting (beforeLine "retries = 3" ""))
@@ -1044,7 +1044,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "and False takes one away" <| \_ ->
+            , Test.test "and False takes one away" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting
@@ -1068,7 +1068,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "asking for one at the top of the file does nothing" <| \_ ->
+            , Test.test "asking for one at the top of the file does nothing" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "a = 1\n")
                         (editing "a = 1\n"
@@ -1077,7 +1077,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "nor directly under a header, where the key belongs against it" <| \_ ->
+            , Test.test "nor directly under a header, where the key belongs against it" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "[server]\n# The one to listen on.\nport = 1\n")
                         (editing "[server]\nport = 1\n"
@@ -1090,7 +1090,7 @@ editingSuite =
                         )
                     )
             -- INTRODUCE
-            , U.test "introduce explains a key it is the one to invent" <| \_ ->
+            , Test.test "introduce explains a key it is the one to invent" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "a = 1\n\n# Seconds.\ntimeout = 30\n")
                         (editing "a = 1\n"
@@ -1103,7 +1103,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "and says nothing about one that was already there" <| \_ ->
+            , Test.test "and says nothing about one that was already there" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "timeout = 45\n")
                         (editing "timeout = 30\n"
@@ -1116,7 +1116,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "not even when the explanation it would have written is gone" <| \_ ->
+            , Test.test "not even when the explanation it would have written is gone" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "timeout = 30\n")
                         (editing "timeout = 30\n"
@@ -1130,9 +1130,9 @@ editingSuite =
                         )
                     )
             -- THE FILE THAT IS NOT THERE YET
-            , U.test "an empty document writes as nothing at all" <| \_ ->
+            , Test.test "an empty document writes as nothing at all" <| \_ ->
                 Task.succeed (Expect.equal "" (Toml.toString Toml.empty))
-            , U.test "and creating a file is the same code as changing one" <| \_ ->
+            , Test.test "and creating a file is the same code as changing one" <| \_ ->
                 let
                     write document =
                         document
@@ -1164,7 +1164,7 @@ editingSuite =
                         )
                         (Toml.toString (write Toml.empty))
                     )
-            , U.test "and the second run over that file changes only what moved" <| \_ ->
+            , Test.test "and the second run over that file changes only what moved" <| \_ ->
                 let
                     once =
                         Toml.toString
@@ -1183,7 +1183,7 @@ editingSuite =
                             )
                         )
                     )
-            , U.test "a key that brings its own header is not held off it by its blank line" <| \_ ->
+            , Test.test "a key that brings its own header is not held off it by its blank line" <| \_ ->
                 -- The first run of a config program is exactly this: every
                 -- key asks for a blank above its explanation, and the first
                 -- key of each new table would otherwise land under an empty
@@ -1214,7 +1214,7 @@ editingSuite =
                             |> Toml.toString
                         )
                     )
-            , U.test "and the file it writes is the file Encode writes for the same shape" <| \_ ->
+            , Test.test "and the file it writes is the file Encode writes for the same shape" <| \_ ->
                 -- The two modules decide their blank lines in different
                 -- places -- `tidyBlanks` there, `spacedTo` here -- and this is
                 -- what keeps them deciding the same thing.
@@ -1246,28 +1246,28 @@ editingSuite =
                             ]
                 in
                 Task.succeed (Expect.equal encoded edited)
-            , U.test "an empty file parses to Toml.empty, so first run and empty file are one case" <| \_ ->
+            , Test.test "an empty file parses to Toml.empty, so first run and empty file are one case" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok Toml.empty)
                         (Toml.parse "" |> Result.mapError Toml.errorToString)
                     )
             -- RENAMING
-            , U.test "renaming a key changes the name and nothing else on the line" <| \_ ->
+            , Test.test "renaming a key changes the name and nothing else on the line" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting (replaceLine "\tport = 0x1F" "\tlisten = 0x1F"))
                         (edit (Edit.rename [ "server", "port" ] "listen"))
                     )
-            , U.test "a name the grammar will not take bare is quoted" <| \_ ->
+            , Test.test "a name the grammar will not take bare is quoted" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting (replaceLine "retries = 3" "\"max retries\" = 3"))
                         (edit (Edit.rename [ "retries" ] "max retries"))
                     )
-            , U.test "renaming a key that is not there changes nothing" <| \_ ->
+            , Test.test "renaming a key that is not there changes nothing" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok source) (edit (Edit.rename [ "nope" ] "x")))
-            , U.test "renaming a table takes its headers and the ones nested under it" <| \_ ->
+            , Test.test "renaming a table takes its headers and the ones nested under it" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting
@@ -1277,7 +1277,7 @@ editingSuite =
                         )
                         (edit (Edit.renameTable [ "server" ] "listener"))
                     )
-            , U.test "and a comment that talks about [server] is still a comment" <| \_ ->
+            , Test.test "and a comment that talks about [server] is still a comment" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok True)
                         (edit (Edit.renameTable [ "server" ] "listener")
@@ -1287,31 +1287,31 @@ editingSuite =
                                 )
                         )
                     )
-            , U.test "only the last part of the path is the new name" <| \_ ->
+            , Test.test "only the last part of the path is the new name" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expecting (replaceLine "[server.tls]" "[server.secure]"))
                         (edit (Edit.renameTable [ "server", "tls" ] "secure"))
                     )
-            , U.test "renameTable will not rename a key, since a key is not a table" <| \_ ->
+            , Test.test "renameTable will not rename a key, since a key is not a table" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok source)
                         (edit (Edit.renameTable [ "server", "port" ] "listen"))
                     )
-            , U.test "a table a dotted key wrote is renamed where the key spells it" <| \_ ->
+            , Test.test "a table a dotted key wrote is renamed where the key spells it" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "x.b = 1\nx.c = 2\nb = 3")
                         (editing "a.b = 1\na.c = 2\nb = 3"
                             (Edit.renameTable [ "a" ] "x")
                         )
                     )
-            , U.test "and the last part of a dotted key is the value, so it is left alone" <| \_ ->
+            , Test.test "and the last part of a dotted key is the value, so it is left alone" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "a.b = 1")
                         (editing "a.b = 1" (Edit.renameTable [ "a", "b" ] "z"))
                     )
             -- THE BYTES BACK
-            , U.test "toBytes is the file the document came from" <| \_ ->
+            , Test.test "toBytes is the file the document came from" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok (Just source))
                         (Toml.parse source
@@ -1319,7 +1319,7 @@ editingSuite =
                             |> Result.map (Toml.toBytes >> Bytes.toString)
                         )
                     )
-            , U.test "and it carries a byte order mark back, which a String cannot say" <| \_ ->
+            , Test.test "and it carries a byte order mark back, which a String cannot say" <| \_ ->
                 let
                     original =
                         Bytes.fromString ("\u{FEFF}" ++ source)
@@ -1331,7 +1331,7 @@ editingSuite =
                             |> Result.map (Toml.toBytes >> Bytes.length)
                         )
                     )
-            , U.test "bytes that are not UTF-8 are reported where they are" <| \_ ->
+            , Test.test "bytes that are not UTF-8 are reported where they are" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         [ "line 2, column 9: expected valid UTF-8"
@@ -1357,12 +1357,12 @@ editingSuite =
                             ]
                         )
                     )
-            , U.test "and a long file before the bad byte is no trouble" <| \_ ->
+            , Test.test "and a long file before the bad byte is no trouble" <| \_ ->
                 Task.succeed
                     (Expect.equal "line 200001, column 3: expected valid UTF-8"
                         (notUtf8At [ chars (String.repeat 200000 "a = 1\n"), chars "b=", byte 0xFF ])
                     )
-            , U.test "unless the String still has the mark, which parse then keeps too" <| \_ ->
+            , Test.test "unless the String still has the mark, which parse then keeps too" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok ("\u{FEFF}" ++ source))
                         (Toml.parse ("\u{FEFF}" ++ source)
@@ -1371,7 +1371,7 @@ editingSuite =
                         )
                     )
             -- AND THE RESULT IS STILL A TOML FILE
-            , U.test "what comes out parses again to what was asked for" <| \_ ->
+            , Test.test "what comes out parses again to what was asked for" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok (Just "9090"))
                         (edit (Edit.set [ "server", "port" ] (Edit.int 9090))
@@ -1388,9 +1388,9 @@ editingSuite =
                         )
                     )
             -- ONE ELEMENT OF AN ARRAY, AND NOTHING ELSE
-            , U.test "the file with the arrays in it comes back untouched too" <| \_ ->
+            , Test.test "the file with the arrays in it comes back untouched too" <| \_ ->
                 Task.succeed (Expect.equal (Ok lists) (editList identity))
-            , U.test "appending keeps the other elements' lines and notes" <| \_ ->
+            , Test.test "appending keeps the other elements' lines and notes" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList
@@ -1398,7 +1398,7 @@ editingSuite =
                         )
                         (editList (Edit.appendTo [ "zones" ] (Edit.string "Europe/Oslo")))
                     )
-            , U.test "and what it wrote says what it should" <| \_ ->
+            , Test.test "and what it wrote says what it should" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok [ "Asia/Seoul", "America/Chicago", "Europe/Oslo" ])
                         (editList (Edit.appendTo [ "zones" ] (Edit.string "Europe/Oslo"))
@@ -1411,19 +1411,19 @@ editingSuite =
                                 )
                         )
                     )
-            , U.test "an array on one line stays on one line" <| \_ ->
+            , Test.test "an array on one line stays on one line" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (replaceLine "flat = [1, 2, 3]" "flat = [1, 2, 3, 4]"))
                         (editList (Edit.appendTo [ "flat" ] (Edit.int 4)))
                     )
-            , U.test "and the spaces inside its brackets stay where they are" <| \_ ->
+            , Test.test "and the spaces inside its brackets stay where they are" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (replaceLine "spaced = [ 1, 2 ]" "spaced = [ 1, 2, 3 ]"))
                         (editList (Edit.appendTo [ "spaced" ] (Edit.int 3)))
                     )
-            , U.test "a hanging bracket keeps hanging" <| \_ ->
+            , Test.test "a hanging bracket keeps hanging" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList
@@ -1431,43 +1431,43 @@ editingSuite =
                         )
                         (editList (Edit.appendTo [ "hanging" ] (Edit.int 4)))
                     )
-            , U.test "an empty array is filled without gaining spaces" <| \_ ->
+            , Test.test "an empty array is filled without gaining spaces" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (replaceLine "empty = []" "empty = [1]"))
                         (editList (Edit.appendTo [ "empty" ] (Edit.int 1)))
                     )
-            , U.test "and one written with a space inside keeps it" <| \_ ->
+            , Test.test "and one written with a space inside keeps it" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (replaceLine "roomy = [ ]" "roomy = [ 1 ]"))
                         (editList (Edit.appendTo [ "roomy" ] (Edit.int 1)))
                     )
-            , U.test "a trailing comma is kept, since the file had one" <| \_ ->
+            , Test.test "a trailing comma is kept, since the file had one" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (afterLine "  \"b\"," "  \"c\","))
                         (editList (Edit.appendTo [ "plain" ] (Edit.string "c")))
                     )
-            , U.test "a key that is not there yet becomes a one-element array" <| \_ ->
+            , Test.test "a key that is not there yet becomes a one-element array" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (afterLine "notAList = 3" "brand = [1]"))
                         (editList (Edit.appendTo [ "brand" ] (Edit.int 1)))
                     )
-            , U.test "a key that is not an array is left alone" <| \_ ->
+            , Test.test "a key that is not an array is left alone" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok lists)
                         (editList (Edit.appendTo [ "notAList" ] (Edit.int 1)))
                     )
-            , U.test "an array whose last element carries the closing newline gains a line" <| \_ ->
+            , Test.test "an array whose last element carries the closing newline gains a line" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (replaceLine "  2" "  2,\n  3"))
                         (editList (Edit.appendTo [ "bare" ] (Edit.int 3)))
                     )
             -- PUTTING ONE IN THE MIDDLE
-            , U.test "inserting takes the line of the element it displaces" <| \_ ->
+            , Test.test "inserting takes the line of the element it displaces" <| \_ ->
                 -- And the note above it stays where it is, which is why the
                 -- whole file is what this compares.
                 Task.succeed
@@ -1477,7 +1477,7 @@ editingSuite =
                         )
                         (editList (Edit.insertAt [ "zones" ] 1 (Edit.string "Europe/Oslo")))
                     )
-            , U.test "inserting at the front pushes the first element down a line" <| \_ ->
+            , Test.test "inserting at the front pushes the first element down a line" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList
@@ -1485,7 +1485,7 @@ editingSuite =
                         )
                         (editList (Edit.insertAt [ "zones" ] 0 (Edit.string "Europe/Oslo")))
                     )
-            , U.test "an array on one line keeps the separator it writes between elements" <| \_ ->
+            , Test.test "an array on one line keeps the separator it writes between elements" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { atTheFront = expectingList (replaceLine "flat = [1, 2, 3]" "flat = [0, 1, 2, 3]")
@@ -1495,19 +1495,19 @@ editingSuite =
                         , inTheMiddle = editList (Edit.insertAt [ "flat" ] 2 (Edit.int 9))
                         }
                     )
-            , U.test "a hanging bracket keeps its column when a line is added to it" <| \_ ->
+            , Test.test "a hanging bracket keeps its column when a line is added to it" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (beforeLine "           2," "           9,"))
                         (editList (Edit.insertAt [ "hanging" ] 1 (Edit.int 9)))
                     )
-            , U.test "an index equal to the length is an append" <| \_ ->
+            , Test.test "an index equal to the length is an append" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (editList (Edit.appendTo [ "zones" ] (Edit.string "Europe/Oslo")))
                         (editList (Edit.insertAt [ "zones" ] 2 (Edit.string "Europe/Oslo")))
                     )
-            , U.test "an index past the end has no line to take, and neither has a negative one" <| \_ ->
+            , Test.test "an index past the end has no line to take, and neither has a negative one" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { past = Ok lists, negative = Ok lists }
@@ -1515,7 +1515,7 @@ editingSuite =
                         , negative = editList (Edit.insertAt [ "flat" ] -1 (Edit.int 0))
                         }
                     )
-            , U.test "a key that is not there yet becomes a one-element array at 0 and nothing anywhere else" <| \_ ->
+            , Test.test "a key that is not there yet becomes a one-element array at 0 and nothing anywhere else" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { atZero = expectingList (afterLine "notAList = 3" "brand = [1]")
@@ -1526,7 +1526,7 @@ editingSuite =
                         }
                     )
             -- MOVING ONE TAKES ITS NOTE ALONG
-            , U.test "moving an element writes its note against it in its new place" <| \_ ->
+            , Test.test "moving an element writes its note against it in its new place" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList
@@ -1536,7 +1536,7 @@ editingSuite =
                         )
                         (editList (Edit.moveAt [ "zones" ] 1 0))
                     )
-            , U.test "and what it wrote is the same list in the new order" <| \_ ->
+            , Test.test "and what it wrote is the same list in the new order" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok [ "America/Chicago", "Asia/Seoul" ])
                         (editList (Edit.moveAt [ "zones" ] 1 0)
@@ -1549,12 +1549,12 @@ editingSuite =
                                 )
                         )
                     )
-            , U.test "and moving it back is the file it started as" <| \_ ->
+            , Test.test "and moving it back is the file it started as" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok lists)
                         (editList (Edit.moveAt [ "zones" ] 1 0 >> Edit.moveAt [ "zones" ] 0 1))
                     )
-            , U.test "only the element that moved changes lines" <| \_ ->
+            , Test.test "only the element that moved changes lines" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Ok "z = [\n  \"C\", # c\n  \"A\", # a\n  \"B\", # b\n]\n")
@@ -1562,7 +1562,7 @@ editingSuite =
                             (Edit.moveAt [ "z" ] 2 0)
                         )
                     )
-            , U.test "and a move of one place is the two lines swapping" <| \_ ->
+            , Test.test "and a move of one place is the two lines swapping" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Ok "z = [\n  \"A\", # a\n  \"C\", # c\n  \"B\", # b\n]\n")
@@ -1570,7 +1570,7 @@ editingSuite =
                             (Edit.moveAt [ "z" ] 2 1)
                         )
                     )
-            , U.test "the indent and the comma are the destination's, note and all" <| \_ ->
+            , Test.test "the indent and the comma are the destination's, note and all" <| \_ ->
                 -- Into the last place, where the element carries the newline
                 -- the closing bracket needs and has no comma of its own.
                 Task.succeed
@@ -1582,13 +1582,13 @@ editingSuite =
                         )
                         (editList (Edit.moveAt [ "noted" ] 0 1))
                     )
-            , U.test "and out of the last place, which is the same swap the other way" <| \_ ->
+            , Test.test "and out of the last place, which is the same swap the other way" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (editList (Edit.moveAt [ "noted" ] 0 1))
                         (editList (Edit.moveAt [ "noted" ] 1 0))
                     )
-            , U.test "a hanging bracket keeps its column when an element moves" <| \_ ->
+            , Test.test "a hanging bracket keeps its column when an element moves" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList
@@ -1598,7 +1598,7 @@ editingSuite =
                         )
                         (editList (Edit.moveAt [ "hanging" ] 1 2))
                     )
-            , U.test "an element with a note will not move onto a line another element ends" <| \_ ->
+            , Test.test "an element with a note will not move onto a line another element ends" <| \_ ->
                 -- There is nowhere on the line `2` and `3` share to write
                 -- `# one`, and writing it against either of them would be a
                 -- note against a value nobody wrote it for.
@@ -1608,15 +1608,15 @@ editingSuite =
                 in
                 Task.succeed
                     (Expect.equal (Ok shared) (editing shared (Edit.moveAt [ "a" ] 0 1)))
-            , U.test "and without the note the same move is only the values changing places" <| \_ ->
+            , Test.test "and without the note the same move is only the values changing places" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "a = [\n  2, 1, 3,\n]\n")
                         (editing "a = [\n  1,\n  2, 3,\n]\n" (Edit.moveAt [ "a" ] 0 1))
                     )
-            , U.test "moving an element to where it already is changes nothing at all" <| \_ ->
+            , Test.test "moving an element to where it already is changes nothing at all" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok lists) (editList (Edit.moveAt [ "zones" ] 1 1)))
-            , U.test "and an index out of range at either end changes nothing either" <| \_ ->
+            , Test.test "and an index out of range at either end changes nothing either" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { from = Ok lists, to = Ok lists, negative = Ok lists }
@@ -1626,43 +1626,43 @@ editingSuite =
                         }
                     )
             -- TAKING ONE OUT TAKES ITS NOTE WITH IT
-            , U.test "removing the first element leaves the second where it was" <| \_ ->
+            , Test.test "removing the first element leaves the second where it was" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (dropLines [ "  \"Asia/Seoul\",      # them" ]))
                         (editList (Edit.removeAt [ "zones" ] 0))
                     )
-            , U.test "and removing the last one moves the closing bracket up, not the notes" <| \_ ->
+            , Test.test "and removing the last one moves the closing bracket up, not the notes" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (dropLines [ "  \"America/Chicago\", # me" ]))
                         (editList (Edit.removeAt [ "zones" ] 1))
                     )
-            , U.test "removing from the middle of a one-line array leaves one separator" <| \_ ->
+            , Test.test "removing from the middle of a one-line array leaves one separator" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (replaceLine "flat = [1, 2, 3]" "flat = [1, 3]"))
                         (editList (Edit.removeAt [ "flat" ] 1))
                     )
-            , U.test "removing the first leaves nothing against the bracket" <| \_ ->
+            , Test.test "removing the first leaves nothing against the bracket" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (replaceLine "flat = [1, 2, 3]" "flat = [2, 3]"))
                         (editList (Edit.removeAt [ "flat" ] 0))
                     )
-            , U.test "and removing the last leaves nothing against the closing one" <| \_ ->
+            , Test.test "and removing the last leaves nothing against the closing one" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (replaceLine "flat = [1, 2, 3]" "flat = [1, 2]"))
                         (editList (Edit.removeAt [ "flat" ] 2))
                     )
-            , U.test "the spaces inside the brackets survive that too" <| \_ ->
+            , Test.test "the spaces inside the brackets survive that too" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (replaceLine "spaced = [ 1, 2 ]" "spaced = [ 1 ]"))
                         (editList (Edit.removeAt [ "spaced" ] 1))
                     )
-            , U.test "a hanging bracket stays hanging when the last element goes" <| \_ ->
+            , Test.test "a hanging bracket stays hanging when the last element goes" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList
@@ -1672,35 +1672,35 @@ editingSuite =
                         )
                         (editList (Edit.removeAt [ "hanging" ] 2))
                     )
-            , U.test "the last element's trailing comma passes to the one before it" <| \_ ->
+            , Test.test "the last element's trailing comma passes to the one before it" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (dropLines [ "  \"b\"," ]))
                         (editList (Edit.removeAt [ "plain" ] 1))
                     )
-            , U.test "and loses one again, closing bracket and all, when it shrinks" <| \_ ->
+            , Test.test "and loses one again, closing bracket and all, when it shrinks" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (dropLines [ "  2" ] >> replaceLine "  1," "  1"))
                         (editList (Edit.removeAt [ "bare" ] 1))
                     )
-            , U.test "an index that is not in the array changes nothing" <| \_ ->
+            , Test.test "an index that is not in the array changes nothing" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok lists) (editList (Edit.removeAt [ "zones" ] 2)))
-            , U.test "and a negative one is out of range, not counted from the end" <| \_ ->
+            , Test.test "and a negative one is out of range, not counted from the end" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok lists) (editList (Edit.removeAt [ "zones" ] -1)))
-            , U.test "an empty array has nothing to take out of it" <| \_ ->
+            , Test.test "an empty array has nothing to take out of it" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok lists) (editList (Edit.removeAt [ "roomy" ] 0)))
             -- THE NOTE ON A BARE LAST ELEMENT IS IN ITS AFTER, NOT IN THE ARRAY
-            , U.test "appending after a bare last element keeps its note on it" <| \_ ->
+            , Test.test "appending after a bare last element keeps its note on it" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (replaceLine "  2 # two" "  2, # two\n  3"))
                         (editList (Edit.appendTo [ "noted" ] (Edit.int 3)))
                     )
-            , U.test "and removing it takes that note, not the one above" <| \_ ->
+            , Test.test "and removing it takes that note, not the one above" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList
@@ -1708,27 +1708,27 @@ editingSuite =
                         )
                         (editList (Edit.removeAt [ "noted" ] 1))
                     )
-            , U.test "removing the one above leaves the bare one as it was" <| \_ ->
+            , Test.test "removing the one above leaves the bare one as it was" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (dropLines [ "  1, # one" ]))
                         (editList (Edit.removeAt [ "noted" ] 0))
                     )
             -- A NOTE ON ITS OWN LINE ABOVE THE BRACKET STAYS THERE
-            , U.test "appending goes above an explanation that sits against the bracket" <| \_ ->
+            , Test.test "appending goes above an explanation that sits against the bracket" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (afterLine "  \"x\"," "  \"y\","))
                         (editList (Edit.appendTo [ "closed" ] (Edit.string "y")))
                     )
-            , U.test "and removing the last element leaves that explanation alone" <| \_ ->
+            , Test.test "and removing the last element leaves that explanation alone" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList (dropLines [ "  \"x\"," ]))
                         (editList (Edit.removeAt [ "closed" ] 0))
                     )
             -- REPLACING ONE ELEMENT TOUCHES ONE ELEMENT
-            , U.test "setting an element by position leaves its note and the alignment" <| \_ ->
+            , Test.test "setting an element by position leaves its note and the alignment" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (expectingList
@@ -1736,12 +1736,12 @@ editingSuite =
                         )
                         (editList (Edit.setAt [ "zones" ] 1 (Edit.string "America/Denver")))
                     )
-            , U.test "and setting it to what it already says changes nothing at all" <| \_ ->
+            , Test.test "and setting it to what it already says changes nothing at all" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok lists)
                         (editList (Edit.setAt [ "zones" ] 1 (Edit.string "America/Chicago")))
                     )
-            , U.test "respellAt writes the other spelling of the same value" <| \_ ->
+            , Test.test "respellAt writes the other spelling of the same value" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { setAt = Ok lists
@@ -1759,12 +1759,12 @@ editingSuite =
                                 (Edit.respellAt [ "zones" ] 1 (literally "America/Chicago"))
                         }
                     )
-            , U.test "and an index that is not there is nowhere to write one" <| \_ ->
+            , Test.test "and an index that is not there is nowhere to write one" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok lists)
                         (editList (Edit.respellAt [ "zones" ] 2 (literally "Europe/Oslo")))
                     )
-            , U.test "an index that is not there changes nothing either" <| \_ ->
+            , Test.test "an index that is not there changes nothing either" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok lists) (editList (Edit.setAt [ "flat" ] -1 (Edit.int 9))))
             ]

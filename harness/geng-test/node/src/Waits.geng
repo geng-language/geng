@@ -1,13 +1,13 @@
-module Waits exposing (taskTests)
+module Waits exposing (suites)
 
-{-| D463's task tests on node: an awaited value, an awaited error, and a task
-that cannot fail.
+{-| D463's task tests on node: an answered value, an error, and a task that
+cannot fail.
 -}
 
 import Expect
 import Process
 import Task exposing (Task)
-import Test.Task exposing (Test, await, awaitError, describe, perform, test)
+import Test exposing (Suite)
 
 
 two : Task String Int
@@ -20,16 +20,23 @@ wrong =
     Task.fail "wrong"
 
 
-taskTests : Test
-taskTests =
-    describe "waits"
-        [ await "a value" two <| \n ->
-          test "is two" <| \_ ->
-            Expect.equal 2 n
-        , awaitError "an error" wrong <| \why ->
-          test "is shown" <| \_ ->
-            Expect.equal "wrong" why
-        , perform "a short wait" (Process.sleep 10) <| \_ ->
-          test "ends" <| \_ ->
-            Expect.pass
-        ]
+suites : Array Suite
+suites =
+    [ Test.suite
+        { name = "waits"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ Test.test "a value is two" <| \_ ->
+                two |> Task.map (Expect.equal 2)
+            , Test.test "an error is shown" <| \_ ->
+                wrong
+                    |> Task.map (\n -> Expect.fail ("it succeeded with " ++ String.fromInt n))
+                    |> Task.onError (\why -> Task.succeed (Expect.equal "wrong" why))
+            , Test.test "a short wait ends" <| \_ ->
+                Process.sleep 10 |> Task.map (\_ -> Expect.pass)
+            ]
+        }
+    ]

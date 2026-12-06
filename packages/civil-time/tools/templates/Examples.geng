@@ -14,21 +14,21 @@ against the value it says it gives. An example is an indented block with a
 import Expect
 import Maybe exposing (Maybe(..))
 import Task
-import Test.Runner.UnitNode as U
+import Test
 
 
 {-| -}
-suite : U.Suite
+suite : Test.Suite
 suite =
-    U.suite
+    Test.suite
         { name = "{{ module }}"
-        , setUpSuite = U.noSuiteFixture
-        , tearDownSuite = U.noTearDown
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
         , setUp = \_ -> Task.succeed {}
-        , tearDown = U.noTearDown
+        , tearDown = Test.noTearDown
         , tests =
 {% for ex in examples %}
-            {{ "[" if loop.first else "," }} U.test "{{ ex.name | quoted }}" <| \_ ->
+            {{ "[" if loop.first else "," }} Test.test "{{ ex.name | quoted }}" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         ({{ ex.expected }})

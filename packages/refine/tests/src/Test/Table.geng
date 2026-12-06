@@ -1,4 +1,4 @@
-module Test.Table exposing (tests)
+module Test.Table exposing (suites)
 
 {-| The table of what `core`'s functions do with elements agrees with
 itself: every position a row's effect, callback or fold names is one of its
@@ -14,31 +14,39 @@ bound or read (review-2026-11-21 §8.8, §WR83).
 import Expect
 import Geng.Core as Core exposing (Node(..), Pattern(..))
 import Geng.Refine.Check as Check
-import Test exposing (Test, describe, test)
+import Test exposing (Test, group, pure)
 import UInt32
 
 
-tests : Test
-tests =
-    describe "the element table"
-        [ test "names each position in its row's role" <| \_ -> Check.elementTableMisused |> Expect.equal []
-        , test "the fold's names are all the checker's" <| \_ -> Array.length Check.foldNames |> Expect.equal 9
-        , named "a program's names are its own" (lam [ "x", "acc" ] (let_ "y" (var "x") (var "acc"))) []
-        , named "a variable with a space" (lam [ "x" ] (var "an element")) [ "an element" ]
-        , named "an unused lambda binder with a space" (lam [ "the folded value" ] (var "y")) [ "the folded value" ]
-        , named "a let's binder with a space" (let_ "the index" (var "x") (var "x")) [ "the index" ]
-        , named "a pattern's binder with a space" (case_ (var "m") (PVar (binder "a key")) (var "x")) [ "a key" ]
-        , named "an as-pattern's binder with a space" (case_ (var "m") (PAs { binder = binder "a value", pattern = PWild }) (var "x")) [ "a value" ]
-        , test "a length primitive is its measure: str_length is String.count, str_end none" <| \_ ->
-            [ "arr_length", "str_length", "str_end", "str_next" ]
-                |> Array.map Check.primMeasure
-                |> Expect.equal [ Just "Array.length", Just "String.count", Nothing, Nothing ]
-        ]
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "the element table"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ pure "names each position in its row's role" <| \_ -> Check.elementTableMisused |> Expect.equal []
+            , pure "the fold's names are all the checker's" <| \_ -> Array.length Check.foldNames |> Expect.equal 9
+            , named "a program's names are its own" (lam [ "x", "acc" ] (let_ "y" (var "x") (var "acc"))) []
+            , named "a variable with a space" (lam [ "x" ] (var "an element")) [ "an element" ]
+            , named "an unused lambda binder with a space" (lam [ "the folded value" ] (var "y")) [ "the folded value" ]
+            , named "a let's binder with a space" (let_ "the index" (var "x") (var "x")) [ "the index" ]
+            , named "a pattern's binder with a space" (case_ (var "m") (PVar (binder "a key")) (var "x")) [ "a key" ]
+            , named "an as-pattern's binder with a space" (case_ (var "m") (PAs { binder = binder "a value", pattern = PWild }) (var "x")) [ "a value" ]
+            , pure "a length primitive is its measure: str_length is String.count, str_end none" <| \_ ->
+                [ "arr_length", "str_length", "str_end", "str_next" ]
+                    |> Array.map Check.primMeasure
+                    |> Expect.equal [ Just "Array.length", Just "String.count", Nothing, Nothing ]
+            ]
+        }
+    ]
 
 
-named : String -> Core.Expr -> Array String -> Test
+named : String -> Core.Expr -> Array String -> Test {}
 named name e want =
-    test name <| \_ -> Check.namedLikeTheCheckers e |> Expect.equal want
+    pure name <| \_ -> Check.namedLikeTheCheckers e |> Expect.equal want
 
 
 span : Core.Span

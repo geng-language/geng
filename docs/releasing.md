@@ -1638,3 +1638,111 @@ elm-test's are, so shrinking never re-runs a task.
 5. The unit-style suites' imports (here, puritty, the saloon).
 6. `test-tasks`, `test-tasks-node`, `gren-effectful-tests` and
    `gren-unit-node` leave; the gates.
+
+### RL17.7 · Built (2026-12-05, on nene)
+
+**`test`** (the fork, `vendor/gren-lang/test`) is the one framework:
+
+- `Test`: `Suite`, `suite` with its four fixtures, `test` (a task, 60 s
+  deadline), `testWith { deadline }`, `pure`, `group`, `fuzz`, `fuzz2`,
+  `fuzz3`, `fuzzWith`, and the distribution functions. `Test.Tree`, not
+  exposed, holds the tree and runs a suite. It is `gren-unit-node`'s runner
+  from its commit f45e2e2, plus groups, pure and fuzz bodies, and per-test
+  fuzz seeds. Each pure or fuzz body runs through `runThunkWith`, so a crash
+  is an error and the run goes on. A blank name, or two tests with one
+  qualified name, is the suite's error.
+- `Test.Run`: option parsing (`-v`, `-l`, `--json`, `--junit-xml PATH`,
+  `--seed N`, `--fuzz N`, `--`, patterns), selection by glob, the report,
+  JUnit XML, and the `go test -json` events. The summary line is
+  `gren-unit-node`'s with the fuzz seed added: `Ran N tests in T ms, with
+  fuzz seed S`, then `OK — N passed` or `FAILED — P passed, F failed, E
+  errored`.
+- Each fuzz test's seed is FNV-1a of the run's seed and its qualified name.
+  A failing fuzz test therefore gets the same inputs alone as among the
+  others, which `SuiteTests` checks.
+- elm-test's `describe`, `concat`, `only`, `skip`, `todo`, its runner
+  surface (`Test.Runner.String`, `SeededRunners`, `isTodo`, the `TODO`
+  reason) and its seed program are gone. `Test.Runner` keeps what a test of
+  the engine needs: `fromTest`, `getFailureReason`, `fuzz`, `simplify`.
+
+**The runners.** Each takes the platform's environment and its `args`:
+`test-runner-node`, `test-runner-os` and `test-runner-beam`.
+`test-runner-beam` runs each test in a scope of its own (`ExUnit`'s
+semantics). They exit 1 when a test fails or errs, and 2 on bad arguments.
+
+**Dnene113 · `geng test` takes the runner's options and patterns**, and
+names no modules. It finds every module whose header exposes `suites`,
+writes `GengTest` over them, and passes `--verbose`, `--list`, `--json`,
+`--junit-xml`, `--seed`, `--fuzz` and the patterns to the runner, after
+`-extra` on the BEAM. `geng test Dict` used to name a module and now
+selects a suite.
+
+**Dnene114 · Tests that are named after a task answers are run as one test
+per scenario.** A suite names its tests before it runs: `--list`,
+selection and the duplicate check need the names. `gren-effectful-tests`
+named them inside `await`'s callback, after the task. So:
+
+- `argparse`'s seven awaits became suites whose `setUpSuite` runs the
+  example program once and whose pure tests look at what it did.
+- `core`'s integration tests keep their 3,600 lines as written. A local
+  `Effectful` module runs each await that is not under another as one
+  test, and its failure names every failed check by path. A shared
+  rewrite would have made every upstream change to `Test/Crypto.geng` a
+  hand port.
+- Their secure context and endianness are the suites' fixtures, with one
+  test for each kind of key: 1,022 checks in 23 tests. The checks' total
+  was measured (1,022, none failing), and a check made to fail fails its
+  test, naming its path and both values.
+
+**The suites, measured** (every count as before unless its row says why):
+
+| suite | tests | |
+|---|---|---|
+| `core`, `compiler-common`, `compiler-node`, `node`, `url`, `refine`, `sat`, `explore`, `beam-backend`, `own`, `diff`, `i18next` | 1056, 536, 76, 36, 105, 318, 37, 11, 15, 1, 12, 39 | `scripts/convert-elm-tests.py`, then `geng fmt` |
+| `test`'s own | 428, was 397 + 1 | the engine's 371 kept; the 26 tests of elm-test's runner and the seed program's 1 replaced by `gren-unit-node`'s 35 and 22 of groups, names, crashes, seeds, deadlines and arguments |
+| `core-integration` | 23, was 1,022 | Dnene114 |
+| `argparse` | 146 | by hand: the pure modules through the script, `Program` as run-once suites |
+| `toml`, `civil-time`, `bigint`, `bigint-native`, `format-cli` | 291, 103 (+3), 208, 208, 91 | imports only |
+| `harness/geng-test/*` | 9, 9, 11, 1+3, 2+5 | rewritten, with a `--list` run that selects one test |
+| the saloon's `shared/tests` | 52 | imports only |
+| puritty's unit gate | vt 253, tmux 167, app 946, ssh 10, 44, 49, 27, 12, 32, on node and Linux | imports only; Windows not run (`--no-windows`) |
+
+**What left.** `packages/test-tasks` and `test-tasks-node`, with their
+`std/` links and help entries. The `effectful-tests`, `unit-node` and
+`unit-node-native` suites. The `gilramir/gren-unit-node` and
+`blaix/gren-effectful-tests` pins, and their rows in `fmt.py` and the
+source tarball. The checkouts stay in `vendor/`, no longer read.
+`bench/beam-test` (§TT30's survey) builds against that framework, and
+says so.
+
+**Found on the way.** `--list` listed every test whatever the patterns said.
+It now lists the selected ones, and `geng-test-node` holds it. Also,
+civil-time's `tools/templates/Dates.geng` is behind `tests/src/Dates.geng`:
+the year-0 tests were written into the generated file only, so
+regenerating would drop them. Every other template regenerates its file
+byte for byte. This predates step 1.3, and it is left for civil-time's own
+next change.
+
+**The gates.** Seventeen of nineteen passed beside each other (fmt-fuzz
+left out: no syntax moved). `fmt` failed on five files of this step's,
+now formatted. That reformatting moved `Crashes`' `Debug.todo` to line 33,
+which `suites.py` now expects. `scaling` failed on `canary/fmt-wide`:
+`sweep.fmt_std` keeps a standard library per pinned commit and reused one
+made while `test-tasks` was still in `std/`. A copy whose entries differ
+from `std/`'s is now made again.
+
+Run again, `scaling` fails on two other series: `source/modules
+SHAPE=chain` and `SHAPE=star` `native-make` instructions at 256, ×6.1 to
+×7.1 a step against a bound of 6. They are not this step's:
+
+- The full run at 20:39, with every change of this step in place, judged
+  both series and failed neither.
+- Alone, pinned to two CPUs, and with `test-tasks` put back in `std/`,
+  they measure the same ×6.1 to ×7.1.
+- Above the build's fixed cost (about 48 billion instructions at 2
+  modules), the work grows ×6.1 from 256 to 1,024 modules and ×12.7 from
+  1,024 to 4,096. A native build is quadratic in its module count past
+  about 1,000, and at 256 it is on the bound.
+
+Step 1.1 (Dnene106, Dnene108) made a build read every module's imports, and
+that is where to look first. It is in the register (`open-items.md`, M7) and not yet measured.

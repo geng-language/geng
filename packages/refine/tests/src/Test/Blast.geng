@@ -1,4 +1,4 @@
-module Test.Blast exposing (tests)
+module Test.Blast exposing (suites)
 
 {-| A problem as bits, answered by `Geng.Sat` (geng-lang
 `m4-refine-wrap.md` §WR25): each of `Bitwise`'s methods between values, at
@@ -21,146 +21,154 @@ import Geng.Refine.Lin as Lin exposing (Lin)
 import Geng.Refine.Omega exposing (Answer(..), Cause(..))
 import Geng.Refine.Width as Width
 import Int8
-import Test exposing (Test, describe, test)
+import Test exposing (Test, group, pure)
 import UInt8
 
 
-tests : Test
-tests =
-    describe "Geng.Refine.Blast"
-        [ describe "each method between values, against Bitwise"
-            [ test "at Int8" <| \_ -> methods "Int8" |> Expect.equal []
-            , test "at UInt8" <| \_ -> methods "UInt8" |> Expect.equal []
-            , test "no other value, at Int8" <| \_ -> onlyValue "Int8" |> Expect.equal []
-            , test "no other value, at UInt8" <| \_ -> onlyValue "UInt8" |> Expect.equal []
-            , test "a call is known by its name" <| \_ ->
-                Expect.equal
-                    [ Blast.isBitCall (call "Int" "and" [ x, y ])
-                    , Blast.isBitCall (call "UInt8" "popCount" [ x ])
-                    , Blast.isBitCall (Atom.callKey "u" "core:Basics.max" [ "i" ++ Atom.encodeLin x ])
-                    , Blast.isBitCall "x"
-                    , Blast.isBitCall (Atom.callKey "u" "mine:Bitwise.$i$Bits$Int$and" [ "i" ++ Atom.encodeLin x, "i" ++ Atom.encodeLin y ])
-                    ]
-                    [ True, True, False, False, False ]
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Geng.Refine.Blast"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "each method between values, against Bitwise"
+                [ pure "at Int8" <| \_ -> methods "Int8" |> Expect.equal []
+                , pure "at UInt8" <| \_ -> methods "UInt8" |> Expect.equal []
+                , pure "no other value, at Int8" <| \_ -> onlyValue "Int8" |> Expect.equal []
+                , pure "no other value, at UInt8" <| \_ -> onlyValue "UInt8" |> Expect.equal []
+                , pure "a call is known by its name" <| \_ ->
+                    Expect.equal
+                        [ Blast.isBitCall (call "Int" "and" [ x, y ])
+                        , Blast.isBitCall (call "UInt8" "popCount" [ x ])
+                        , Blast.isBitCall (Atom.callKey "u" "core:Basics.max" [ "i" ++ Atom.encodeLin x ])
+                        , Blast.isBitCall "x"
+                        , Blast.isBitCall (Atom.callKey "u" "mine:Bitwise.$i$Bits$Int$and" [ "i" ++ Atom.encodeLin x, "i" ++ Atom.encodeLin y ])
+                        ]
+                        [ True, True, False, False, False ]
+                ]
+            , group "the probe's goals, at Int"
+                [ pure "undo: xor by a key twice is the value" <| \_ ->
+                    proves [] (F.eq (atom (call "Int" "xor" [ atom (call "Int" "xor" [ x, k ]), k ])) x)
+                , pure "removeFlags: and f (complement g) <= f, of f >= 0" <| \_ ->
+                    proves [ F.ge x zero ] (F.le (atom (call "Int" "and" [ x, atom (call "Int" "complement" [ y ]) ])) x)
+                , pure "addFlag: or of two bytes is a byte" <| \_ ->
+                    proves (bytes [ x, y ]) (F.le (atom (call "Int" "or" [ x, y ])) (Lin.fromInt 255))
+                , pure "mixByte: xor of two bytes is a byte" <| \_ ->
+                    proves (bytes [ x, y ]) (F.all [ F.ge (atom (call "Int" "xor" [ x, y ])) zero, F.le (atom (call "Int" "xor" [ x, y ])) (Lin.fromInt 255) ])
+                , pure "pack: three bytes in 24 bits" <| \_ ->
+                    let
+                        packed =
+                            atom (call "Int" "or" [ atom (call "Int" "or" [ atom (call "Int" "shiftLeftBy" [ Lin.fromInt 16, x ]), atom (call "Int" "shiftLeftBy" [ Lin.fromInt 8, y ]) ]), k ])
+                    in
+                    proves (bytes [ x, y, k ]) (F.all [ F.ge packed zero, F.lt packed (Lin.fromInt 16777216) ])
+                , pure "unpackGreen: the green byte comes back" <| \_ ->
+                    let
+                        packed =
+                            atom (call "Int" "or" [ atom (call "Int" "or" [ atom (call "Int" "shiftLeftBy" [ Lin.fromInt 16, x ]), atom (call "Int" "shiftLeftBy" [ Lin.fromInt 8, y ]) ]), k ])
+                    in
+                    proves (bytes [ x, y, k ]) (F.eq (atom (call "Int" "and" [ Lin.fromInt 255, atom (call "Int" "shiftRightBy" [ Lin.fromInt 8, packed ]) ])) y)
+                , pure "bitAbove: a shift of 1 by a value has one bit set" <| \_ ->
+                    let
+                        p =
+                            atom (call "Int" "shiftLeftBy" [ k, Lin.fromInt 1 ])
+                    in
+                    proves [ F.ge k zero, F.lt k (Lin.fromInt 31) ] (F.all [ F.ge p (Lin.fromInt 1), F.eq (atom (call "Int" "and" [ p, Lin.sub p (Lin.fromInt 1) ])) zero ])
+                , pure "shiftedTop: shiftLeftBy k 1 >= 1 is false at k = 31" <| \_ ->
+                    refutes [ F.ge k zero, F.lt k (Lin.fromInt 32) ] (F.ge (atom (call "Int" "shiftLeftBy" [ k, Lin.fromInt 1 ])) (Lin.fromInt 1)) [ { name = "k", value = 31 } ]
+                , pure "unpackLeaky: blue not masked is not a byte" <| \_ ->
+                    refutesAny [ F.ge x zero, F.le x (Lin.fromInt 16777215) ] (F.le (atom (call "Int" "shiftRightBy" [ Lin.fromInt 8, x ])) (Lin.fromInt 255))
+                , pure "clearLowest at UInt16: one fewer bit set" <| \_ ->
+                    let
+                        s =
+                            Lin.variable "s^UInt16"
+
+                        lower =
+                            atom (call "UInt16" "and" [ s, Lin.sub s (Lin.fromInt 1) ])
+                    in
+                    proves [ F.ne s zero ] (F.eq (atom (call "UInt16" "popCount" [ lower ])) (Lin.sub (atom (call "UInt16" "popCount" [ s ])) (Lin.fromInt 1)))
+                , pure "lowestWrong: and s (-s) == 1 is false" <| \_ ->
+                    refutesAny [] (F.eq (atom (call "Int" "and" [ x, Lin.negate x ])) (Lin.fromInt 1))
+                ]
+            , group "a model's values made small"
+                [ pure "two values whose and is negative are -1" <| \_ ->
+                    when (Blast.satisfiable budget [ F.lt (atom (call "Int" "and" [ atom "a", atom "b" ])) (Lin.fromInt 0) ]).answer is
+                        Sat m ->
+                            Expect.equal { a = Dict.get "a" m, b = Dict.get "b" m } { a = Just (BigInt.fromInt -1), b = Just (BigInt.fromInt -1) }
+
+                        other ->
+                            Expect.fail (answerText other)
+                , pure "a count apart: 0, and the other held above 5 with a count that is not 0" <| \_ ->
+                    when (Blast.satisfiable budget [ F.ne (atom (call "Int" "popCount" [ atom "x" ])) (atom (call "Int" "popCount" [ atom "y" ])), F.ge (atom "y") (Lin.fromInt 5) ]).answer is
+                        Sat m ->
+                            let
+                                yValue =
+                                    Dict.get "y" m |> Maybe.withDefault BigInt.zero
+                            in
+                            Expect.equal
+                                { x = Dict.get "x" m, yAbove = BigInt.compare yValue (BigInt.fromInt 5) /= LT, counts = BigInt.compare (BigInt.fromInt 0) (BigInt.fromInt (Bitwise.popCount (BigInt.toInt yValue |> Maybe.withDefault 0))) /= EQ }
+                                { x = Just BigInt.zero, yAbove = True, counts = True }
+
+                        other ->
+                            Expect.fail (answerText other)
+                ]
+            , group "products and wide forms"
+                [ pure "a product's factor found" <| \_ ->
+                    when (Blast.satisfiable budget [ F.eq x8 (Lin.fromInt 5), F.eq (product "x^Int8" "y^Int8") (Lin.fromInt 30) ]).answer is
+                        Sat m ->
+                            Expect.equal (Dict.get "y^Int8" m) (Just (BigInt.fromInt 6))
+
+                        other ->
+                            Expect.fail (answerText other)
+                , pure "a product of two non-negative values is not negative" <| \_ ->
+                    proves [ F.ge x zero, F.ge y zero ] (F.ge (product "x" "y") zero)
+                , pure "a product is exact past Int" <| \_ ->
+                    proves [ F.eq x (Lin.fromInt 50000), F.eq y (Lin.fromInt 50000) ] (F.eq (product "x" "y") (Lin.constant (BigInt.mul (BigInt.fromInt 50000) (BigInt.fromInt 50000))))
+                , pure "an atom of no fixed width, inside a call or a product, or a product that does not read, has no word" <| \_ ->
+                    let
+                        n =
+                            atom "n^BigInt"
+
+                        asked f =
+                            when (Blast.satisfiable budget [ f ]).answer is
+                                Unknown Unbounded ->
+                                    "unknown"
+
+                                other ->
+                                    "not unbounded, " ++ answerText other
+                    in
+                    Expect.equal
+                        [ asked (F.lt (atom (call "Int" "and" [ n, x ])) zero)
+                        , asked (F.lt (product "n^BigInt" "x") zero)
+                        , asked (F.lt (atom "p[a*b*c]") zero)
+                        ]
+                        [ "unknown", "unknown", "unknown" ]
+                , pure "a form past 64 bits does not wrap" <| \_ ->
+                    let
+                        big =
+                            BigInt.shiftLeftBy 40 BigInt.one
+                    in
+                    -- x * 2^40 > 0 for x >= 1, which wraps at 64 bits for x near 2^31
+                    proves [ F.ge x (Lin.fromInt 1) ] (F.gt (Lin.scale big x) zero)
+                ]
+            , group "linear problems, against the Omega test"
+                [ pure "150 random problems over typed atoms, both satisfiable and not" <| \_ ->
+                    let
+                        results =
+                            Array.range 1 150 |> Array.map againstOmega
+
+                        failures =
+                            Array.mapAndKeepJust .failure results
+                    in
+                    Expect.equal
+                        { failures = failures, sat = Array.any .sat results, unsat = Array.any .unsat results }
+                        { failures = [], sat = True, unsat = True }
+                ]
             ]
-        , describe "the probe's goals, at Int"
-            [ test "undo: xor by a key twice is the value" <| \_ ->
-                proves [] (F.eq (atom (call "Int" "xor" [ atom (call "Int" "xor" [ x, k ]), k ])) x)
-            , test "removeFlags: and f (complement g) <= f, of f >= 0" <| \_ ->
-                proves [ F.ge x zero ] (F.le (atom (call "Int" "and" [ x, atom (call "Int" "complement" [ y ]) ])) x)
-            , test "addFlag: or of two bytes is a byte" <| \_ ->
-                proves (bytes [ x, y ]) (F.le (atom (call "Int" "or" [ x, y ])) (Lin.fromInt 255))
-            , test "mixByte: xor of two bytes is a byte" <| \_ ->
-                proves (bytes [ x, y ]) (F.all [ F.ge (atom (call "Int" "xor" [ x, y ])) zero, F.le (atom (call "Int" "xor" [ x, y ])) (Lin.fromInt 255) ])
-            , test "pack: three bytes in 24 bits" <| \_ ->
-                let
-                    packed =
-                        atom (call "Int" "or" [ atom (call "Int" "or" [ atom (call "Int" "shiftLeftBy" [ Lin.fromInt 16, x ]), atom (call "Int" "shiftLeftBy" [ Lin.fromInt 8, y ]) ]), k ])
-                in
-                proves (bytes [ x, y, k ]) (F.all [ F.ge packed zero, F.lt packed (Lin.fromInt 16777216) ])
-            , test "unpackGreen: the green byte comes back" <| \_ ->
-                let
-                    packed =
-                        atom (call "Int" "or" [ atom (call "Int" "or" [ atom (call "Int" "shiftLeftBy" [ Lin.fromInt 16, x ]), atom (call "Int" "shiftLeftBy" [ Lin.fromInt 8, y ]) ]), k ])
-                in
-                proves (bytes [ x, y, k ]) (F.eq (atom (call "Int" "and" [ Lin.fromInt 255, atom (call "Int" "shiftRightBy" [ Lin.fromInt 8, packed ]) ])) y)
-            , test "bitAbove: a shift of 1 by a value has one bit set" <| \_ ->
-                let
-                    p =
-                        atom (call "Int" "shiftLeftBy" [ k, Lin.fromInt 1 ])
-                in
-                proves [ F.ge k zero, F.lt k (Lin.fromInt 31) ] (F.all [ F.ge p (Lin.fromInt 1), F.eq (atom (call "Int" "and" [ p, Lin.sub p (Lin.fromInt 1) ])) zero ])
-            , test "shiftedTop: shiftLeftBy k 1 >= 1 is false at k = 31" <| \_ ->
-                refutes [ F.ge k zero, F.lt k (Lin.fromInt 32) ] (F.ge (atom (call "Int" "shiftLeftBy" [ k, Lin.fromInt 1 ])) (Lin.fromInt 1)) [ { name = "k", value = 31 } ]
-            , test "unpackLeaky: blue not masked is not a byte" <| \_ ->
-                refutesAny [ F.ge x zero, F.le x (Lin.fromInt 16777215) ] (F.le (atom (call "Int" "shiftRightBy" [ Lin.fromInt 8, x ])) (Lin.fromInt 255))
-            , test "clearLowest at UInt16: one fewer bit set" <| \_ ->
-                let
-                    s =
-                        Lin.variable "s^UInt16"
-
-                    lower =
-                        atom (call "UInt16" "and" [ s, Lin.sub s (Lin.fromInt 1) ])
-                in
-                proves [ F.ne s zero ] (F.eq (atom (call "UInt16" "popCount" [ lower ])) (Lin.sub (atom (call "UInt16" "popCount" [ s ])) (Lin.fromInt 1)))
-            , test "lowestWrong: and s (-s) == 1 is false" <| \_ ->
-                refutesAny [] (F.eq (atom (call "Int" "and" [ x, Lin.negate x ])) (Lin.fromInt 1))
-            ]
-        , describe "a model's values made small"
-            [ test "two values whose and is negative are -1" <| \_ ->
-                when (Blast.satisfiable budget [ F.lt (atom (call "Int" "and" [ atom "a", atom "b" ])) (Lin.fromInt 0) ]).answer is
-                    Sat m ->
-                        Expect.equal { a = Dict.get "a" m, b = Dict.get "b" m } { a = Just (BigInt.fromInt -1), b = Just (BigInt.fromInt -1) }
-
-                    other ->
-                        Expect.fail (answerText other)
-            , test "a count apart: 0, and the other held above 5 with a count that is not 0" <| \_ ->
-                when (Blast.satisfiable budget [ F.ne (atom (call "Int" "popCount" [ atom "x" ])) (atom (call "Int" "popCount" [ atom "y" ])), F.ge (atom "y") (Lin.fromInt 5) ]).answer is
-                    Sat m ->
-                        let
-                            yValue =
-                                Dict.get "y" m |> Maybe.withDefault BigInt.zero
-                        in
-                        Expect.equal
-                            { x = Dict.get "x" m, yAbove = BigInt.compare yValue (BigInt.fromInt 5) /= LT, counts = BigInt.compare (BigInt.fromInt 0) (BigInt.fromInt (Bitwise.popCount (BigInt.toInt yValue |> Maybe.withDefault 0))) /= EQ }
-                            { x = Just BigInt.zero, yAbove = True, counts = True }
-
-                    other ->
-                        Expect.fail (answerText other)
-            ]
-        , describe "products and wide forms"
-            [ test "a product's factor found" <| \_ ->
-                when (Blast.satisfiable budget [ F.eq x8 (Lin.fromInt 5), F.eq (product "x^Int8" "y^Int8") (Lin.fromInt 30) ]).answer is
-                    Sat m ->
-                        Expect.equal (Dict.get "y^Int8" m) (Just (BigInt.fromInt 6))
-
-                    other ->
-                        Expect.fail (answerText other)
-            , test "a product of two non-negative values is not negative" <| \_ ->
-                proves [ F.ge x zero, F.ge y zero ] (F.ge (product "x" "y") zero)
-            , test "a product is exact past Int" <| \_ ->
-                proves [ F.eq x (Lin.fromInt 50000), F.eq y (Lin.fromInt 50000) ] (F.eq (product "x" "y") (Lin.constant (BigInt.mul (BigInt.fromInt 50000) (BigInt.fromInt 50000))))
-            , test "an atom of no fixed width, inside a call or a product, or a product that does not read, has no word" <| \_ ->
-                let
-                    n =
-                        atom "n^BigInt"
-
-                    asked f =
-                        when (Blast.satisfiable budget [ f ]).answer is
-                            Unknown Unbounded ->
-                                "unknown"
-
-                            other ->
-                                "not unbounded, " ++ answerText other
-                in
-                Expect.equal
-                    [ asked (F.lt (atom (call "Int" "and" [ n, x ])) zero)
-                    , asked (F.lt (product "n^BigInt" "x") zero)
-                    , asked (F.lt (atom "p[a*b*c]") zero)
-                    ]
-                    [ "unknown", "unknown", "unknown" ]
-            , test "a form past 64 bits does not wrap" <| \_ ->
-                let
-                    big =
-                        BigInt.shiftLeftBy 40 BigInt.one
-                in
-                -- x * 2^40 > 0 for x >= 1, which wraps at 64 bits for x near 2^31
-                proves [ F.ge x (Lin.fromInt 1) ] (F.gt (Lin.scale big x) zero)
-            ]
-        , describe "linear problems, against the Omega test"
-            [ test "150 random problems over typed atoms, both satisfiable and not" <| \_ ->
-                let
-                    results =
-                        Array.range 1 150 |> Array.map againstOmega
-
-                    failures =
-                        Array.mapAndKeepJust .failure results
-                in
-                Expect.equal
-                    { failures = failures, sat = Array.any .sat results, unsat = Array.any .unsat results }
-                    { failures = [], sat = True, unsat = True }
-            ]
-        ]
+        }
+    ]
 
 
 budget : Int

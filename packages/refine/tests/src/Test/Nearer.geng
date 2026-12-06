@@ -1,4 +1,4 @@
-module Test.Nearer exposing (tests)
+module Test.Nearer exposing (suites)
 
 {-| A goal past the search's budget asked again of the facts nearest it
 (`Check.Goals.nearer`, geng-lang `m4-refine-wrap.md` §WR65), held at its
@@ -16,33 +16,41 @@ import Geng.Refine.Check as Check
 import Geng.Refine.Formula as F exposing (Formula, Verdict(..))
 import Geng.Refine.Lin as Lin exposing (Lin)
 import Geng.Refine.Omega as Omega
-import Test exposing (Test, describe, test)
+import Test exposing (Test, group, pure)
 
 
-tests : Test
-tests =
-    describe "nearer"
-        [ test "a goal the nearest facts refute and all of them prove is proved" <| \_ ->
-            Check.nearer Omega.Splits [ xOrY, wOrX, yOrW ] goal
-                |> .verdict
-                |> expectVerdict "proved"
-        , test "a goal the nearest facts refute and all of them do not prove stays undecided, with the question's cause" <| \_ ->
-            Check.nearer Omega.Splinters [ xOrY, wOrX ] goal
-                |> .verdict
-                |> expectVerdict "undecided Splinters"
-        , test "a goal that facts without an or refute stays undecided" <| \_ ->
-            Check.nearer Omega.Steps [ F.le x (n 0) ] goal
-                |> .verdict
-                |> expectVerdict "undecided Steps"
-        , test "a goal refuted under every fact, the far one too, stays undecided" <| \_ ->
-            Check.nearer Omega.Conflicts [ xOrY, yOrW, F.eq x (n 0) ] goal
-                |> .verdict
-                |> expectVerdict "undecided Conflicts"
-        , test "the far fact taken does not prove a goal it does not imply" <| \_ ->
-            Check.nearer Omega.Splits [ xOrY, wOrX, yOrW ] (F.ge x (n 2))
-                |> .verdict
-                |> expectVerdict "undecided Splits"
-        ]
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "nearer"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ pure "a goal the nearest facts refute and all of them prove is proved" <| \_ ->
+                Check.nearer Omega.Splits [ xOrY, wOrX, yOrW ] goal
+                    |> .verdict
+                    |> expectVerdict "proved"
+            , pure "a goal the nearest facts refute and all of them do not prove stays undecided, with the question's cause" <| \_ ->
+                Check.nearer Omega.Splinters [ xOrY, wOrX ] goal
+                    |> .verdict
+                    |> expectVerdict "undecided Splinters"
+            , pure "a goal that facts without an or refute stays undecided" <| \_ ->
+                Check.nearer Omega.Steps [ F.le x (n 0) ] goal
+                    |> .verdict
+                    |> expectVerdict "undecided Steps"
+            , pure "a goal refuted under every fact, the far one too, stays undecided" <| \_ ->
+                Check.nearer Omega.Conflicts [ xOrY, yOrW, F.eq x (n 0) ] goal
+                    |> .verdict
+                    |> expectVerdict "undecided Conflicts"
+            , pure "the far fact taken does not prove a goal it does not imply" <| \_ ->
+                Check.nearer Omega.Splits [ xOrY, wOrX, yOrW ] (F.ge x (n 2))
+                    |> .verdict
+                    |> expectVerdict "undecided Splits"
+            ]
+        }
+    ]
 
 
 goal : Formula

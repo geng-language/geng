@@ -1,15 +1,19 @@
 module Test.Runner.Node exposing (run)
 
-{-| `suites.py`'s stand-in for `test-runner-node` in a suite built as a native
-executable (geng-lang `m3-closeout.md` D759): a suite's own `main` calls
-`Test.Runner.Node.run`, and this hands its tests to `Test.Runner.Os`.
+{-| `suites.py`'s stand-in for `test-runner-node` in a suite built as a
+native executable (geng-lang `m3-closeout.md` D759): a suite's own `main` calls
+`Test.Runner.Node.run` with what `Node.getEnvironment` answered, which here
+is the stand-in's `{}`, and this hands its suites to `Test.Runner.Os` with
+the platform's environment.
 -}
 
+import Os.Env
 import Task exposing (Task)
-import Test exposing (Test)
+import Test exposing (Suite)
 import Test.Runner.Os
 
 
-run : Test -> Task Never {}
-run =
-    Test.Runner.Os.run
+run : {} -> Array Suite -> Task Never {}
+run _ suites =
+    Os.Env.getEnvironment
+        |> Task.andThen (\env -> Test.Runner.Os.run env suites)

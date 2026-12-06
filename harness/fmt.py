@@ -141,11 +141,9 @@ PACKAGE_SRCS = {
     "beam-backend": "packages/beam-backend/src",
     "beam": "packages/beam/src",
     "os": "packages/os/src",
-    "effectful-tests": "vendor/blaix/gren-effectful-tests/src",
     "gren-argparse": "vendor/gilramir/gren-argparse/src",
     "civil-time": "packages/civil-time/src",
     "toml": "packages/toml/src",
-    "gren-unit-node": "vendor/gilramir/gren-unit-node/src",
     "gren-format-lib": "vendor/gilramir/gren-format-lib/src",
     "gren-coverage-node": "vendor/gilramir/gren-coverage-node/src",
 }

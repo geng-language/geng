@@ -1,4 +1,4 @@
-module Test.Explore exposing (tests)
+module Test.Explore exposing (suites)
 
 {-| `Geng.Explore` on machines whose answers are known: two processes
 adding to a counter, with and without a lock, the counter in a value and in
@@ -11,32 +11,40 @@ a node is counted when it is new and not ended.
 import Array.Builder as Builder exposing (Builder)
 import Expect
 import Geng.Explore as Explore
-import Test exposing (Test, describe, test)
+import Test exposing (Test, group, pure)
 
 
-tests : Test
-tests =
-    describe "Geng.Explore"
-        [ eventuallyTests
-        , test "a lost update is found, by the fewest steps" <| \_ ->
-            Expect.equal
-                { broken = Just { steps = [ "p1 reads 0", "p2 reads 0", "p1 writes 1", "p2 writes 1" ], what = "the counter is 1, not 2" }, states = 17 }
-                (Explore.breadthFirst (counter False) (begun {}))
-        , test "with a lock, every order adds both" <| \_ ->
-            Expect.equal { broken = Nothing, states = 11 } (Explore.breadthFirst (counter True) (begun {}))
-        , test "a node of builders, copied, is searched as a value is" <| \_ ->
-            Expect.equal
-                { lost = Explore.breadthFirst (counter False) (begun {})
-                , locked = Explore.breadthFirst (counter True) (begun {})
-                }
-                { lost = Explore.breadthFirst (built False) (builtBegun {})
-                , locked = Explore.breadthFirst (built True) (builtBegun {})
-                }
-        , test "a search past its limit says so" <| \_ ->
-            Expect.equal
-                { broken = Just { steps = [], what = "more than 3 states; not explored to the end" }, states = 5 }
-                (Explore.breadthFirst (limited 3 (counter True)) (begun {}))
-        ]
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Geng.Explore"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ eventuallyTests
+            , pure "a lost update is found, by the fewest steps" <| \_ ->
+                Expect.equal
+                    { broken = Just { steps = [ "p1 reads 0", "p2 reads 0", "p1 writes 1", "p2 writes 1" ], what = "the counter is 1, not 2" }, states = 17 }
+                    (Explore.breadthFirst (counter False) (begun {}))
+            , pure "with a lock, every order adds both" <| \_ ->
+                Expect.equal { broken = Nothing, states = 11 } (Explore.breadthFirst (counter True) (begun {}))
+            , pure "a node of builders, copied, is searched as a value is" <| \_ ->
+                Expect.equal
+                    { lost = Explore.breadthFirst (counter False) (begun {})
+                    , locked = Explore.breadthFirst (counter True) (begun {})
+                    }
+                    { lost = Explore.breadthFirst (built False) (builtBegun {})
+                    , locked = Explore.breadthFirst (built True) (builtBegun {})
+                    }
+            , pure "a search past its limit says so" <| \_ ->
+                Expect.equal
+                    { broken = Just { steps = [], what = "more than 3 states; not explored to the end" }, states = 5 }
+                    (Explore.breadthFirst (limited 3 (counter True)) (begun {}))
+            ]
+        }
+    ]
 
 
 limited : Int -> Explore.Machine node choice -> Explore.Machine node choice
@@ -388,29 +396,29 @@ options =
     { hang = False, giveUp = Nothing, block = False, fair = True }
 
 
-eventuallyTests : Test
+eventuallyTests : Test {}
 eventuallyTests =
-    describe "Geng.Explore.eventually"
-        [ test "a spin lock: each process finishes, the holder being weakly fair" <| \_ ->
+    group "Geng.Explore.eventually"
+        [ pure "a spin lock: each process finishes, the holder being weakly fair" <| \_ ->
             Expect.equal { broken = Nothing, states = 7 } (spinFound options)
-        , test "with no fairness, a process may spin for ever" <| \_ ->
+        , pure "with no fairness, a process may spin for ever" <| \_ ->
             Expect.equal
                 { broken = Just { steps = [ "p1 takes the lock", "(then, round and round:)", "p2 tries, the lock is held" ], what = "\"p1 finishes\" is owed for ever: 1 state goes round without it, every actor that can move moving" }, states = 7 }
                 (spinFound { options | fair = False })
-        , test "a holder hung, the other spins for ever" <| \_ ->
+        , pure "a holder hung, the other spins for ever" <| \_ ->
             Expect.equal
                 { broken = Just { steps = [ "p2 takes the lock", "p2 hangs", "(then, round and round:)", "p1 tries, the lock is held" ], what = "\"p1 finishes\" is owed for ever: 1 state goes round without it, every actor that can move moving" }, states = 11 }
                 (spinFound { options | hang = True })
-        , test "a holder hung, and a give-up that is strongly fair: each finishes" <| \_ ->
+        , pure "a holder hung, and a give-up that is strongly fair: each finishes" <| \_ ->
             Expect.equal { broken = Nothing, states = 15 } (spinFound { options | hang = True, giveUp = Just True })
-        , test "a holder hung, and a give-up only weakly fair: spinning is a move, so it may never come" <| \_ ->
+        , pure "a holder hung, and a give-up only weakly fair: spinning is a move, so it may never come" <| \_ ->
             Expect.equal
                 { broken = Just { steps = [ "p2 takes the lock", "p2 hangs", "(then, round and round:)", "p1 tries, the lock is held" ], what = "\"p1 finishes\" is owed for ever: 1 state goes round without it, every actor that can move moving" }, states = 15 }
                 (spinFound { options | hang = True, giveUp = Just False })
-        , test "a wait that blocks: a hung holder leaves the other with nothing to choose" <| \_ ->
+        , pure "a wait that blocks: a hung holder leaves the other with nothing to choose" <| \_ ->
             Expect.equal
                 { broken = Just { steps = [ "p2 takes the lock", "p2 hangs" ], what = "\"p1 finishes\" is owed where the steps end" }, states = 11 }
                 (spinFound { options | hang = True, block = True })
-        , test "breadthFirst of the same machine counts the states eventually does, the first not met again" <| \_ ->
+        , pure "breadthFirst of the same machine counts the states eventually does, the first not met again" <| \_ ->
             Expect.equal { broken = Nothing, states = 7 } (Explore.breadthFirst (spin options).machine (spinBegun {}))
         ]

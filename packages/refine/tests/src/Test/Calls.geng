@@ -1,4 +1,4 @@
-module Test.Calls exposing (tests)
+module Test.Calls exposing (suites)
 
 {-| What `Check.Calls` reads off a call or a loop without walking it
 (review-2026-11-21 §8.7): the parameter a loop answers unchanged
@@ -15,67 +15,75 @@ import Geng.Refine.Atom as Atom
 import Geng.Refine.Check as Check
 import Geng.Refine.Formula as F
 import Geng.Refine.Lin as Lin
-import Test exposing (Test, describe, test)
+import Test exposing (Test, group, pure)
 import UInt32
 
 
-tests : Test
-tests =
-    describe "Check.Calls"
-        [ describe "answersParam"
-            [ test "the parameter every way out answers" <| \_ ->
-                loop [ var "acc", recur ] |> Check.answersParam |> Expect.equal (Just 0)
-            , test "the second parameter, by its place" <| \_ ->
-                loop [ var "n", recur ] |> Check.answersParam |> Expect.equal (Just 1)
-            , test "through a let" <| \_ ->
-                loop [ let_ "k" (var "n") (var "acc"), recur ] |> Check.answersParam |> Expect.equal (Just 0)
-            , test "nothing when two ways out answer different parameters" <| \_ ->
-                loop [ var "acc", var "n" ] |> Check.answersParam |> Expect.equal Nothing
-            , test "nothing when a way out answers a local" <| \_ ->
-                loop [ let_ "k" (var "n") (var "k"), recur ] |> Check.answersParam |> Expect.equal Nothing
-            , test "nothing when a way out calls another function" <| \_ ->
-                loop [ var "acc", at (EApp { fn = var "other", args = [ var "acc" ] }) ] |> Check.answersParam |> Expect.equal Nothing
-            , test "nothing when every way out is the loop again" <| \_ ->
-                loop [ recur, recur ] |> Check.answersParam |> Expect.equal Nothing
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Check.Calls"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "answersParam"
+                [ pure "the parameter every way out answers" <| \_ ->
+                    loop [ var "acc", recur ] |> Check.answersParam |> Expect.equal (Just 0)
+                , pure "the second parameter, by its place" <| \_ ->
+                    loop [ var "n", recur ] |> Check.answersParam |> Expect.equal (Just 1)
+                , pure "through a let" <| \_ ->
+                    loop [ let_ "k" (var "n") (var "acc"), recur ] |> Check.answersParam |> Expect.equal (Just 0)
+                , pure "nothing when two ways out answer different parameters" <| \_ ->
+                    loop [ var "acc", var "n" ] |> Check.answersParam |> Expect.equal Nothing
+                , pure "nothing when a way out answers a local" <| \_ ->
+                    loop [ let_ "k" (var "n") (var "k"), recur ] |> Check.answersParam |> Expect.equal Nothing
+                , pure "nothing when a way out calls another function" <| \_ ->
+                    loop [ var "acc", at (EApp { fn = var "other", args = [ var "acc" ] }) ] |> Check.answersParam |> Expect.equal Nothing
+                , pure "nothing when every way out is the loop again" <| \_ ->
+                    loop [ recur, recur ] |> Check.answersParam |> Expect.equal Nothing
+                ]
+            , group "piped"
+                [ pure "x |> f is f x" <| \_ ->
+                    Check.piped (basics "apR") [ var "x", var "f" ] hole |> Expect.equal (Just (at (EApp { fn = var "f", args = [ var "x" ] })))
+                , pure "f <| x is f x" <| \_ ->
+                    Check.piped (basics "apL") [ var "f", var "x" ] hole |> Expect.equal (Just (at (EApp { fn = var "f", args = [ var "x" ] })))
+                , pure "x |> f a is f a x" <| \_ ->
+                    Check.piped (basics "apR") [ var "x", at (EApp { fn = var "f", args = [ var "a" ] }) ] hole
+                        |> Expect.equal (Just (at (EApp { fn = var "f", args = [ var "a", var "x" ] })))
+                , pure "nothing for another function of Basics" <| \_ ->
+                    Check.piped (basics "add") [ var "x", var "f" ] hole |> Expect.equal Nothing
+                , pure "nothing for a pipe given one argument" <| \_ ->
+                    Check.piped (basics "apR") [ var "x" ] hole |> Expect.equal Nothing
+                ]
+            , group "constructorCall"
+                [ pure "the constructor given its arguments in place" <| \_ ->
+                    Check.constructorCall (lam [ "v" ] (just [ var "v" ])) [ var "x" ] hole |> Expect.equal (Just (just [ var "x" ]))
+                , pure "nothing when the lambda reorders its parameters" <| \_ ->
+                    Check.constructorCall (lam [ "a", "b" ] (pair [ var "b", var "a" ])) [ var "x", var "y" ] hole |> Expect.equal Nothing
+                , pure "nothing when it is given too few" <| \_ ->
+                    Check.constructorCall (lam [ "a", "b" ] (pair [ var "a", var "b" ])) [ var "x" ] hole |> Expect.equal Nothing
+                , pure "nothing when the lambda's body is not a constructor" <| \_ ->
+                    Check.constructorCall (lam [ "v" ] (var "v")) [ var "x" ] hole |> Expect.equal Nothing
+                ]
+            , group "substitute"
+                [ pure "a parameter alone is the argument" <| \_ ->
+                    Check.substituteInts [ Lin.variable "n" ] [ Lin.variable "m" ] (F.ge (Lin.variable "n") (Lin.fromInt 0))
+                        |> Expect.equal (Just (F.ge (Lin.variable "m") (Lin.fromInt 0)))
+                , pure "nothing when a product names a parameter" <| \_ ->
+                    Check.substituteInts [ Lin.variable "n" ] [ Lin.variable "m" ] (F.ge (Lin.variable (Atom.productKey "n" "k")) (Lin.fromInt 0))
+                        |> Expect.equal Nothing
+                , pure "nothing when a remainder names a parameter" <| \_ ->
+                    Check.substituteInts [ Lin.variable "n" ] [ Lin.variable "m" ] (F.ge (Lin.variable (Atom.remainderKey "modBy" (Lin.fromInt 3) (Lin.variable "n"))) (Lin.fromInt 0))
+                        |> Expect.equal Nothing
+                , pure "a product of another name is left alone" <| \_ ->
+                    Check.substituteInts [ Lin.variable "n" ] [ Lin.variable "m" ] (F.ge (Lin.variable (Atom.productKey "n2" "k")) (Lin.variable "n"))
+                        |> Expect.equal (Just (F.ge (Lin.variable (Atom.productKey "n2" "k")) (Lin.variable "m")))
+                ]
             ]
-        , describe "piped"
-            [ test "x |> f is f x" <| \_ ->
-                Check.piped (basics "apR") [ var "x", var "f" ] hole |> Expect.equal (Just (at (EApp { fn = var "f", args = [ var "x" ] })))
-            , test "f <| x is f x" <| \_ ->
-                Check.piped (basics "apL") [ var "f", var "x" ] hole |> Expect.equal (Just (at (EApp { fn = var "f", args = [ var "x" ] })))
-            , test "x |> f a is f a x" <| \_ ->
-                Check.piped (basics "apR") [ var "x", at (EApp { fn = var "f", args = [ var "a" ] }) ] hole
-                    |> Expect.equal (Just (at (EApp { fn = var "f", args = [ var "a", var "x" ] })))
-            , test "nothing for another function of Basics" <| \_ ->
-                Check.piped (basics "add") [ var "x", var "f" ] hole |> Expect.equal Nothing
-            , test "nothing for a pipe given one argument" <| \_ ->
-                Check.piped (basics "apR") [ var "x" ] hole |> Expect.equal Nothing
-            ]
-        , describe "constructorCall"
-            [ test "the constructor given its arguments in place" <| \_ ->
-                Check.constructorCall (lam [ "v" ] (just [ var "v" ])) [ var "x" ] hole |> Expect.equal (Just (just [ var "x" ]))
-            , test "nothing when the lambda reorders its parameters" <| \_ ->
-                Check.constructorCall (lam [ "a", "b" ] (pair [ var "b", var "a" ])) [ var "x", var "y" ] hole |> Expect.equal Nothing
-            , test "nothing when it is given too few" <| \_ ->
-                Check.constructorCall (lam [ "a", "b" ] (pair [ var "a", var "b" ])) [ var "x" ] hole |> Expect.equal Nothing
-            , test "nothing when the lambda's body is not a constructor" <| \_ ->
-                Check.constructorCall (lam [ "v" ] (var "v")) [ var "x" ] hole |> Expect.equal Nothing
-            ]
-        , describe "substitute"
-            [ test "a parameter alone is the argument" <| \_ ->
-                Check.substituteInts [ Lin.variable "n" ] [ Lin.variable "m" ] (F.ge (Lin.variable "n") (Lin.fromInt 0))
-                    |> Expect.equal (Just (F.ge (Lin.variable "m") (Lin.fromInt 0)))
-            , test "nothing when a product names a parameter" <| \_ ->
-                Check.substituteInts [ Lin.variable "n" ] [ Lin.variable "m" ] (F.ge (Lin.variable (Atom.productKey "n" "k")) (Lin.fromInt 0))
-                    |> Expect.equal Nothing
-            , test "nothing when a remainder names a parameter" <| \_ ->
-                Check.substituteInts [ Lin.variable "n" ] [ Lin.variable "m" ] (F.ge (Lin.variable (Atom.remainderKey "modBy" (Lin.fromInt 3) (Lin.variable "n"))) (Lin.fromInt 0))
-                    |> Expect.equal Nothing
-            , test "a product of another name is left alone" <| \_ ->
-                Check.substituteInts [ Lin.variable "n" ] [ Lin.variable "m" ] (F.ge (Lin.variable (Atom.productKey "n2" "k")) (Lin.variable "n"))
-                    |> Expect.equal (Just (F.ge (Lin.variable (Atom.productKey "n2" "k")) (Lin.variable "m")))
-            ]
-        ]
+        }
+    ]
 
 
 -- BUILDING CORE

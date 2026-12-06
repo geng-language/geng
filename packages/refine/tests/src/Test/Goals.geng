@@ -1,4 +1,4 @@
-module Test.Goals exposing (tests)
+module Test.Goals exposing (suites)
 
 {-| A product's bound from its factors' (`Check.Goals.productBounds`,
 geng-lang `m4-refine-wrap.md` §WR65, §WR80), held at its negative cases
@@ -20,53 +20,61 @@ import Geng.Refine.Atom as Atom
 import Geng.Refine.Check as Check
 import Geng.Refine.Formula as F exposing (Formula, Verdict(..))
 import Geng.Refine.Lin as Lin exposing (Lin)
-import Test exposing (Test, describe, test)
+import Test exposing (Test, group, pure)
 
 
-tests : Test
-tests =
-    describe "Check.Goals"
-        [ productBoundsTests
-        , productsHoldTests
-        ]
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Check.Goals"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ productBoundsTests
+            , productsHoldTests
+            ]
+        }
+    ]
 
 
-productBoundsTests : Test
+productBoundsTests : Test {}
 productBoundsTests =
-    describe "productBounds"
-        [ test "bounds a product by its factors' powers of two" <| \_ ->
+    group "productBounds"
+        [ pure "bounds a product by its factors' powers of two" <| \_ ->
             Check.productBounds [ within x 3, within y 5 ] [ xy ] []
                 |> .bounds
                 |> proves (within xy 32)
                 |> Expect.equal True
-        , test "a bound of powers of two, not the tightest" <| \_ ->
+        , pure "a bound of powers of two, not the tightest" <| \_ ->
             Check.productBounds [ within x 3, within y 5 ] [ xy ] []
                 |> .bounds
                 |> proves (F.le (Lin.variable xy) (n 31))
                 |> Expect.equal False
-        , test "no bound when a factor has none" <| \_ ->
+        , pure "no bound when a factor has none" <| \_ ->
             Check.productBounds [ within x 3 ] [ xy ] []
                 |> .bounds
                 |> Expect.equal []
-        , test "no bound past Int" <| \_ ->
+        , pure "no bound past Int" <| \_ ->
             Check.productBounds [ within x 1048576, within y 1048576 ] [ xy ] []
                 |> .bounds
                 |> Expect.equal []
-        , test "a product whose factor is a product the problem has, from that one's bound" <| \_ ->
+        , pure "a product whose factor is a product the problem has, from that one's bound" <| \_ ->
             Check.productBounds [ within x 3, within y 5, within z 3 ] [ xyz ] [ xy, xyz ]
                 |> .bounds
                 |> proves (within xyz 128)
                 |> Expect.equal True
-        , test "no bound for that product when the problem does not have its factor" <| \_ ->
+        , pure "no bound for that product when the problem does not have its factor" <| \_ ->
             Check.productBounds [ within x 3, within y 5, within z 3 ] [ xyz ] [ xyz ]
                 |> .bounds
                 |> Expect.equal []
-        , test "the problem's other products are bounded too, first" <| \_ ->
+        , pure "the problem's other products are bounded too, first" <| \_ ->
             Check.productBounds [ within x 3, within y 5, within z 3 ] [ xz ] [ xy, xz ]
                 |> .bounds
                 |> proves (within xy 32)
                 |> Expect.equal True
-        , test "every question asked is kept, with its verdict" <| \_ ->
+        , pure "every question asked is kept, with its verdict" <| \_ ->
             let
                 asked =
                     Check.productBounds [ within x 3, within y 5 ] [ xy ] [] |> .asked
@@ -130,20 +138,20 @@ xyz =
     Atom.productKey xy z
 
 
-productsHoldTests : Test
+productsHoldTests : Test {}
 productsHoldTests =
     let
         model pairs =
             Dict.fromStringPairs (Array.map (\p -> { key = p.name, value = BigInt.fromInt p.value }) pairs)
     in
-    describe "productsHold"
-        [ test "a product that is its factors' holds" <| \_ ->
+    group "productsHold"
+        [ pure "a product that is its factors' holds" <| \_ ->
             Check.productsHold (model [ { name = x, value = 2 }, { name = y, value = 3 }, { name = xy, value = 6 } ]) [ x, y, xy ]
                 |> Expect.equal True
-        , test "a product that is not its factors' does not" <| \_ ->
+        , pure "a product that is not its factors' does not" <| \_ ->
             Check.productsHold (model [ { name = x, value = 2 }, { name = y, value = 3 }, { name = xy, value = 7 } ]) [ x, y, xy ]
                 |> Expect.equal False
-        , test "a product whose name does not read as two factors does not" <| \_ ->
+        , pure "a product whose name does not read as two factors does not" <| \_ ->
             Check.productsHold (model [ { name = "p[a*b*c]", value = 0 } ]) [ "p[a*b*c]" ]
                 |> Expect.equal False
         ]

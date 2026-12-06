@@ -24,7 +24,7 @@ import Maybe exposing (Maybe(..))
 import Result exposing (Result(..))
 import String
 import Task
-import Test.Runner.UnitNode as U
+import Test
 import Toml
 import Toml.Decode as Decode
 import Toml.Encode as Encode exposing (field)
@@ -70,17 +70,17 @@ readBack fields decoder =
 
 
 {-| -}
-encodingSuite : U.Suite
+encodingSuite : Test.Suite
 encodingSuite =
-    U.suite
+    Test.suite
         { name = "Encoding"
-        , setUpSuite = U.noSuiteFixture
-        , tearDownSuite = U.noTearDown
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
         , setUp = \_ -> Task.succeed {}
-        , tearDown = U.noTearDown
+        , tearDown = Test.noTearDown
         , tests =
             -- THE STYLE, EXACTLY
-            [ U.test "a whole document comes out in the documented style" <| \_ ->
+            [ Test.test "a whole document comes out in the documented style" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines
@@ -107,9 +107,9 @@ encodingSuite =
                         )
                         (Encode.toString sample)
                     )
-            , U.test "no fields is an empty file" <| \_ ->
+            , Test.test "no fields is an empty file" <| \_ ->
                 Task.succeed (Expect.equal "" (Encode.toString []))
-            , U.test "empty structures keep their braces and brackets" <| \_ ->
+            , Test.test "empty structures keep their braces and brackets" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines [ "a = []", "b = {}", "" ])
@@ -120,7 +120,7 @@ encodingSuite =
                         )
                     )
             -- THE ORDER THAT IS NOT A PREFERENCE
-            , U.test "keys are written before sections, whatever order they were given in" <| \_ ->
+            , Test.test "keys are written before sections, whatever order they were given in" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines
@@ -137,7 +137,7 @@ encodingSuite =
                             ]
                         )
                     )
-            , U.test "and that is not cosmetic: `after` really is a top-level key" <| \_ ->
+            , Test.test "and that is not cosmetic: `after` really is a top-level key" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok 2)
                         (readBack
@@ -148,7 +148,7 @@ encodingSuite =
                         )
                     )
             -- INSIDE AN ARRAY THERE IS NO HEADER TO BE HAD
-            , U.test "a table inside an array is written inline" <| \_ ->
+            , Test.test "a table inside an array is written inline" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines [ "a = [{ x = 1 }, { x = 2 }]", "" ])
@@ -163,7 +163,7 @@ encodingSuite =
                         )
                     )
             -- SPELLING VALUES THAT HAVE NO SOURCE TEXT YET
-            , U.test "a float always gets a decimal point, or it would be an integer" <| \_ ->
+            , Test.test "a float always gets a decimal point, or it would be an integer" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines [ "a = 1.0", "b = 0.5", "c = -2.0", "" ])
@@ -174,31 +174,31 @@ encodingSuite =
                             ]
                         )
                     )
-            , U.test "and it reads back as a float rather than an integer" <| \_ ->
+            , Test.test "and it reads back as a float rather than an integer" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok 1.0)
                         (readBack [ field "a" (Encode.float 1.0) ]
                             (Decode.field "a" Decode.float)
                         )
                     )
-            , U.test "an empty array of tables is written as an empty array, so the key does not vanish" <| \_ ->
+            , Test.test "an empty array of tables is written as an empty array, so the key does not vanish" <| \_ ->
                 Task.succeed
                     (Expect.equal "peer = []\nb = 1\n"
                         (Encode.toString [ field "peer" (Encode.tableArray []), field "b" (Encode.int 1) ])
                     )
-            , U.test "and it reads back as an empty array" <| \_ ->
+            , Test.test "and it reads back as an empty array" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok [])
                         (readBack [ field "peer" (Encode.tableArray []) ]
                             (Decode.field "peer" (Decode.array Decode.int))
                         )
                     )
-            , U.test "negative zero keeps its sign" <| \_ ->
+            , Test.test "negative zero keeps its sign" <| \_ ->
                 Task.succeed
                     (Expect.equal "z = -0.0\n"
                         (Encode.toString [ field "z" (Encode.float (Basics.negate 0.0)) ])
                     )
-            , U.test "every shape String.fromFloat writes is a TOML float and reads back" <| \_ ->
+            , Test.test "every shape String.fromFloat writes is a TOML float and reads back" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok [ 1.0e21, 1.0e-7, 1.0e300, 123456.789, 5.0e-324 ])
                         (readBack
@@ -210,7 +210,7 @@ encodingSuite =
                             (Decode.field "n" (Decode.array Decode.float))
                         )
                     )
-            , U.test "inf and nan are written as those words" <| \_ ->
+            , Test.test "inf and nan are written as those words" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines [ "a = inf", "b = -inf", "c = nan", "" ])
@@ -221,7 +221,7 @@ encodingSuite =
                             ]
                         )
                     )
-            , U.test "a big integer keeps every digit" <| \_ ->
+            , Test.test "a big integer keeps every digit" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Ok "9223372036854775807")
@@ -236,7 +236,7 @@ encodingSuite =
                             (Decode.field "a" Decode.bigInt |> Decode.map BigInt.toString)
                         )
                     )
-            , U.test "a key that cannot be bare is quoted" <| \_ ->
+            , Test.test "a key that cannot be bare is quoted" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines [ "\"a.b\" = 1", "\"\" = 2", "", "[\"has space\"]", "x = 3", "" ])
@@ -247,7 +247,7 @@ encodingSuite =
                             ]
                         )
                     )
-            , U.test "and a string that needs escaping gets it" <| \_ ->
+            , Test.test "and a string that needs escaping gets it" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines [ "a = \"line\\nbreak\"", "b = \"quote\\\" and \\\\\"", "c = \"日本語\"", "" ])
@@ -259,7 +259,7 @@ encodingSuite =
                         )
                     )
             -- WHAT IT WROTE IS WHAT IT MEANT
-            , U.test "the whole sample reads back as the values it was built from" <| \_ ->
+            , Test.test "the whole sample reads back as the values it was built from" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { name = Ok "widget"
@@ -283,14 +283,14 @@ encodingSuite =
                         , tags = readBack sample (Decode.field "tags" (Decode.array Decode.string))
                         }
                     )
-            , U.test "a key that had to be quoted still reads back under its own name" <| \_ ->
+            , Test.test "a key that had to be quoted still reads back under its own name" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok 1)
                         (readBack [ field "a.b" (Encode.int 1) ]
                             (Decode.field "a.b" Decode.int)
                         )
                     )
-            , U.test "a string with a newline in it survives the round trip" <| \_ ->
+            , Test.test "a string with a newline in it survives the round trip" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok "line\nbreak\tand tab")
                         (readBack [ field "a" (Encode.string "line\nbreak\tand tab") ]
@@ -298,7 +298,7 @@ encodingSuite =
                         )
                     )
             -- COMMENTS
-            , U.test "a commented field gets its block, and a blank line above it" <| \_ ->
+            , Test.test "a commented field gets its block, and a blank line above it" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines
@@ -319,7 +319,7 @@ encodingSuite =
                             ]
                         )
                     )
-            , U.test "a comment with line endings in it is a comment line for each" <| \_ ->
+            , Test.test "a comment with line endings in it is a comment line for each" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines [ "# What to listen on,", "# and why.", "port = 8080 # http or https", "" ])
@@ -330,7 +330,7 @@ encodingSuite =
                             ]
                         )
                     )
-            , U.test "and the characters a comment cannot hold are left out" <| \_ ->
+            , Test.test "and the characters a comment cannot hold are left out" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines [ "# bell and delete", "port = 8080", "" ])
@@ -341,7 +341,7 @@ encodingSuite =
                             ]
                         )
                     )
-            , U.test "and no blank line when it is the first thing in the file" <| \_ ->
+            , Test.test "and no blank line when it is the first thing in the file" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines [ "# What to listen on.", "port = 8080", "" ])
@@ -352,7 +352,7 @@ encodingSuite =
                             ]
                         )
                     )
-            , U.test "a commented table puts them over its header" <| \_ ->
+            , Test.test "a commented table puts them over its header" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines
@@ -370,7 +370,7 @@ encodingSuite =
                             ]
                         )
                     )
-            , U.test "and a commented table array explains the key once, not once per item" <| \_ ->
+            , Test.test "and a commented table array explains the key once, not once per item" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines
@@ -395,7 +395,7 @@ encodingSuite =
                             ]
                         )
                     )
-            , U.test "and its trailing comment is on the first header alone, for the same reason" <| \_ ->
+            , Test.test "and its trailing comment is on the first header alone, for the same reason" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines
@@ -419,7 +419,7 @@ encodingSuite =
                             ]
                         )
                     )
-            , U.test "a commented nested header keeps the blank line that separates two sections" <| \_ ->
+            , Test.test "a commented nested header keeps the blank line that separates two sections" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines
@@ -443,7 +443,7 @@ encodingSuite =
                             ]
                         )
                     )
-            , U.test "the first key under a header is not pushed away from it" <| \_ ->
+            , Test.test "the first key under a header is not pushed away from it" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines
@@ -466,7 +466,7 @@ encodingSuite =
                             ]
                         )
                     )
-            , U.test "a comment inside braces has no line to be on and is dropped" <| \_ ->
+            , Test.test "a comment inside braces has no line to be on and is dropped" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines [ "point = { x = 1 }", "" ])
@@ -481,7 +481,7 @@ encodingSuite =
                             ]
                         )
                     )
-            , U.test "what it wrote parses back, comments and all" <| \_ ->
+            , Test.test "what it wrote parses back, comments and all" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok 8080)
                         (readBack
@@ -493,7 +493,7 @@ encodingSuite =
                         )
                     )
             -- AND THE RESULT IS SOMETHING Toml.Edit CAN GO ON WORKING WITH
-            , U.test "what comes out is a document, not just text" <| \_ ->
+            , Test.test "what comes out is a document, not just text" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (lines [ "a = 1", "" ])

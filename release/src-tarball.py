@@ -48,7 +48,6 @@ CHECKOUTS: list[tuple[str, list[str] | None]] = [
     ("vendor/gilramir/gren-argparse", None),
     ("vendor/gilramir/gren-diff", None),
     ("vendor/gilramir/gren-i18next", None),
-    ("vendor/gilramir/gren-unit-node", None),
 ]
 
 HACKAGE_CACHE = Path.home() / ".cache/cabal/packages/hackage.haskell.org"

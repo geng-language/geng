@@ -1,4 +1,4 @@
-module Scaling exposing (taskTests)
+module Scaling exposing (suites)
 
 {-| D755's `Test.Scaling` measured on this target (geng-lang `m3-cost.md`
 §CO13): a loop over the size is linear, a membership scan inside one is
@@ -6,13 +6,16 @@ quadratic and not linear.
 
 The same module as node's fixture's, where the first size is measured twice so
 that the JIT has warmed; natively there is no JIT, and the repeat is harmless.
+
+The scan is measured once, by its suite's `setUpSuite`, and each test is given
+the points.
 -}
 
 import Expect
 import Task exposing (Task)
+import Test exposing (Suite)
 import Test.Runner
 import Test.Scaling as Scaling
-import Test.Task exposing (Test, await, describe, test)
 
 
 linear : Int -> Int
@@ -49,30 +52,44 @@ quadratic n =
         items
 
 
-{-| A measurement whose error is a `String`, which `await` can show: the
-function cannot fail, so nothing else says what its error type is.
+{-| A measurement whose error is a `String`, as a test's is: the function
+cannot fail, so nothing else says what its error type is.
 -}
 measured : Array Int -> (Int -> Int) -> Task String (Array Scaling.Point)
 measured sizes f =
     Scaling.measure sizes (Scaling.pure f)
 
 
-taskTests : Test
-taskTests =
-    describe "scaling"
-        [ await "a loop" (measured [ 400000, 400000, 1600000, 6400000 ] linear) <| \points ->
-          test "is linear" <| \_ ->
-            Scaling.expect Scaling.Linear points
-        , await "a scan in a loop" (measured [ 1000, 1000, 4000, 16000 ] quadratic) <| \points ->
-            describe "judged"
-                [ test "is quadratic" <| \_ ->
-                    Scaling.expect Scaling.Quadratic points
-                , test "is not linear" <| \_ ->
-                    when Test.Runner.getFailureReason (Scaling.expect Scaling.Linear points) is
-                        Just _ ->
-                            Expect.pass
+suites : Array Suite
+suites =
+    [ Test.suite
+        { name = "a loop's scaling"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ Test.test "is linear" <| \_ ->
+                measured [ 400000, 400000, 1600000, 6400000 ] linear
+                    |> Task.map (Scaling.expect Scaling.Linear)
+            ]
+        }
+    , Test.suite
+        { name = "a scan in a loop's scaling"
+        , setUpSuite = measured [ 1000, 1000, 4000, 16000 ] quadratic
+        , tearDownSuite = Test.noTearDown
+        , setUp = Task.succeed
+        , tearDown = Test.noTearDown
+        , tests =
+            [ Test.pure "is quadratic" <| \points ->
+                Scaling.expect Scaling.Quadratic points
+            , Test.pure "is not linear" <| \points ->
+                when Test.Runner.getFailureReason (Scaling.expect Scaling.Linear points) is
+                    Just _ ->
+                        Expect.pass
 
-                        Nothing ->
-                            Expect.fail "a quadratic scan passed as linear"
-                ]
-        ]
+                    Nothing ->
+                        Expect.fail "a quadratic scan passed as linear"
+            ]
+        }
+    ]

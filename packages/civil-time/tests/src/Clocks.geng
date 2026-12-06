@@ -20,22 +20,22 @@ import Civil.Time as Time
 import Expect
 import Maybe exposing (Maybe(..))
 import Task
-import Test.Runner.UnitNode as U
+import Test
 import Time as CoreTime
 
 
 {-| -}
-clocksSuite : U.Suite
+clocksSuite : Test.Suite
 clocksSuite =
-    U.suite
+    Test.suite
         { name = "Clocks"
-        , setUpSuite = U.noSuiteFixture
-        , tearDownSuite = U.noTearDown
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
         , setUp = \_ -> Task.succeed {}
-        , tearDown = U.noTearDown
+        , tearDown = Test.noTearDown
         , tests =
             -- THE THREE ZEROES
-            [ U.test "Z, +00:00 and -00:00 are all zero minutes from UTC" <| \_ ->
+            [ Test.test "Z, +00:00 and -00:00 are all zero minutes from UTC" <| \_ ->
                 Task.succeed
                     (Expect.equal [ Just 0, Just 0, Just 0 ]
                         [ Maybe.map Offset.toMinutes (Offset.fromString "Z")
@@ -43,7 +43,7 @@ clocksSuite =
                         , Maybe.map Offset.toMinutes (Offset.fromString "-00:00")
                         ]
                     )
-            , U.test "but they are three different values, and stay that way" <| \_ ->
+            , Test.test "but they are three different values, and stay that way" <| \_ ->
                 Task.succeed
                     (Expect.equal [ Just "Z", Just "+00:00", Just "-00:00" ]
                         [ Maybe.map Offset.toString (Offset.fromString "Z")
@@ -51,7 +51,7 @@ clocksSuite =
                         , Maybe.map Offset.toString (Offset.fromString "-00:00")
                         ]
                     )
-            , U.test "so == tells them apart, where toMinutes does not" <| \_ ->
+            , Test.test "so == tells them apart, where toMinutes does not" <| \_ ->
                 Task.succeed
                     (Expect.equal [ False, False, True ]
                         [ Offset.fromString "Z" == Offset.fromString "+00:00"
@@ -59,7 +59,7 @@ clocksSuite =
                         , Offset.fromString "+05:30" == Offset.fromMinutes 330
                         ]
                     )
-            , U.test "and only Z answers to isZulu, only the minus to isNegative" <| \_ ->
+            , Test.test "and only Z answers to isZulu, only the minus to isNegative" <| \_ ->
                 Task.succeed
                     (Expect.equal [ Just True, Just False, Just False, Just True ]
                         [ Maybe.map Offset.isZulu (Offset.fromString "z")
@@ -68,14 +68,14 @@ clocksSuite =
                         , Maybe.map Offset.isNegative (Offset.fromString "-00:00")
                         ]
                     )
-            , U.test "fromMinutes lands on +00:00, since the other two need asking for" <| \_ ->
+            , Test.test "fromMinutes lands on +00:00, since the other two need asking for" <| \_ ->
                 Task.succeed
                     (Expect.equal [ Just "+00:00", Just "-07:00", Just "+12:45", Nothing, Nothing ]
                         (Array.map (\m -> Maybe.map Offset.toString (Offset.fromMinutes m))
                             [ 0, -420, 765, 1440, -1440 ]
                         )
                     )
-            , U.test "offsets need the colon and both digit pairs" <| \_ ->
+            , Test.test "offsets need the colon and both digit pairs" <| \_ ->
                 Task.succeed
                     (Expect.equal (Array.repeat 6 Nothing)
                         (Array.map (\s -> Maybe.map Offset.toString (Offset.fromString s))
@@ -83,7 +83,7 @@ clocksSuite =
                         )
                     )
             -- THE FRACTION
-            , U.test "trailing zeroes come off, so == is equality of the time" <| \_ ->
+            , Test.test "trailing zeroes come off, so == is equality of the time" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { same = [ True, True ]
@@ -99,12 +99,12 @@ clocksSuite =
                             ]
                         }
                     )
-            , U.test "but the digits that are left are kept, however many" <| \_ ->
+            , Test.test "but the digits that are left are kept, however many" <| \_ ->
                 Task.succeed
                     (Expect.equal (Just "10:32:00.123456789012345")
                         (Maybe.map Time.toString (Time.fromString "10:32:00.123456789012345"))
                     )
-            , U.test "millisecond and nanosecond truncate rather than round" <| \_ ->
+            , Test.test "millisecond and nanosecond truncate rather than round" <| \_ ->
                 Task.succeed
                     (Expect.equal [ Just 555, Just 555555555, Just 500, Just 500000000, Just 0 ]
                         [ Maybe.map Time.millisecond (Time.fromString "10:32:00.5559")
@@ -114,7 +114,7 @@ clocksSuite =
                         , Maybe.map Time.millisecond (Time.fromString "10:32:00")
                         ]
                     )
-            , U.test "toStringWithPlaces pads and truncates to a fixed width" <| \_ ->
+            , Test.test "toStringWithPlaces pads and truncates to a fixed width" <| \_ ->
                 Task.succeed
                     (Expect.equal [ Just "13:37:00.000", Just "10:32:00.500", Just "10:32:00.5559", Just "10:32:00" ]
                         [ Maybe.map (Time.toStringWithPlaces 3) (Time.fromString "13:37")
@@ -123,7 +123,7 @@ clocksSuite =
                         , Maybe.map (Time.toStringWithPlaces 0) (Time.fromString "10:32:00.5")
                         ]
                     )
-            , U.test "a fraction needs a seconds field to hang off" <| \_ ->
+            , Test.test "a fraction needs a seconds field to hang off" <| \_ ->
                 Task.succeed
                     (Expect.equal [ Nothing, Nothing, Nothing ]
                         (Array.map (\s -> Maybe.map Time.toString (Time.fromString s))
@@ -131,7 +131,7 @@ clocksSuite =
                         )
                     )
             -- LEAP SECONDS
-            , U.test "second 60 is a time, second 61 is not" <| \_ ->
+            , Test.test "second 60 is a time, second 61 is not" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { sixty = Just "23:59:60"
@@ -143,7 +143,7 @@ clocksSuite =
                         , ofDay = Maybe.map Time.secondOfDay (Time.fromString "23:59:60")
                         }
                     )
-            , U.test "second 60 is a field on its own, not a rule about 23:59" <| \_ ->
+            , Test.test "second 60 is a field on its own, not a rule about 23:59" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { text = [ Just "00:00:60", Just "12:30:60" ]
@@ -164,7 +164,7 @@ clocksSuite =
                         }
                     )
             -- LOCAL IS NOT A MOMENT
-            , U.test "only an offset date-time has a Posix" <| \_ ->
+            , Test.test "only an offset date-time has a Posix" <| \_ ->
                 Task.succeed
                     (Expect.equal [ Nothing, Just 0 ]
                         [ DateTime.fromString "1970-01-01T00:00:00"
@@ -175,7 +175,7 @@ clocksSuite =
                             |> Maybe.map CoreTime.posixToMillis
                         ]
                     )
-            , U.test "the offset is applied, not discarded" <| \_ ->
+            , Test.test "the offset is applied, not discarded" <| \_ ->
                 Task.succeed
                     (Expect.equal [ Just 25200000, Just -25200000, Just 0 ]
                         [ DateTime.fromString "1970-01-01T00:00:00-07:00"
@@ -189,7 +189,7 @@ clocksSuite =
                             |> Maybe.map CoreTime.posixToMillis
                         ]
                     )
-            , U.test "fromPosix and toPosix undo each other, before 1970 too" <| \_ ->
+            , Test.test "fromPosix and toPosix undo each other, before 1970 too" <| \_ ->
                 Task.succeed
                     (Expect.equal (Array.map Just millis)
                         (Array.map
@@ -202,7 +202,7 @@ clocksSuite =
                             millis
                         )
                     )
-            , U.test "and fromPosix writes UTC, with the fraction it has" <| \_ ->
+            , Test.test "and fromPosix writes UTC, with the fraction it has" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         [ Just "1970-01-01T00:00:00Z"
@@ -220,7 +220,7 @@ clocksSuite =
                             [ 0, -1000, -1, 1709210096078, -62135596800000 ]
                         )
                     )
-            , U.test "the Posix range stops where the calendar does" <| \_ ->
+            , Test.test "the Posix range stops where the calendar does" <| \_ ->
                 Task.succeed
                     (Expect.equal [ Nothing, Just "0000-01-01T00:00:00Z", Nothing ]
                         (Array.map
@@ -233,7 +233,7 @@ clocksSuite =
                         )
                     )
             -- THE SEPARATOR AND THE SPELLINGS
-            , U.test "T, t and a space all separate the date from the time" <| \_ ->
+            , Test.test "T, t and a space all separate the date from the time" <| \_ ->
                 Task.succeed
                     (Expect.equal (Array.repeat 3 (Just "1987-07-05T17:45:00Z"))
                         (Array.map (\s -> Maybe.map DateTime.toString (DateTime.fromString s))
@@ -243,7 +243,7 @@ clocksSuite =
                             ]
                         )
                     )
-            , U.test "and nothing else does" <| \_ ->
+            , Test.test "and nothing else does" <| \_ ->
                 Task.succeed
                     (Expect.equal (Array.repeat 4 Nothing)
                         (Array.map (\s -> Maybe.map DateTime.toString (DateTime.fromString s))
@@ -254,7 +254,7 @@ clocksSuite =
                             ]
                         )
                     )
-            , U.test "the offset follows the time directly, with nothing between or after" <| \_ ->
+            , Test.test "the offset follows the time directly, with nothing between or after" <| \_ ->
                 Task.succeed
                     (Expect.equal (Array.repeat 3 Nothing)
                         (Array.map (\s -> Maybe.map DateTime.toString (DateTime.fromString s))
@@ -265,7 +265,7 @@ clocksSuite =
                         )
                     )
             -- THE CONSTRUCTORS, CALLED DIRECTLY
-            , U.test "plus and minus check their parts, and minus keeps its sign at zero" <| \_ ->
+            , Test.test "plus and minus check their parts, and minus keeps its sign at zero" <| \_ ->
                 Task.succeed
                     (Expect.equal [ Just "+05:30", Just "-00:00", Nothing, Nothing, Nothing ]
                         [ Maybe.map Offset.toString (Offset.plus { hours = 5, minutes = 30 })
@@ -275,7 +275,7 @@ clocksSuite =
                         , Maybe.map Offset.toString (Offset.plus { hours = -1, minutes = 0 })
                         ]
                     )
-            , U.test "hours and minutes read the parts back without the sign" <| \_ ->
+            , Test.test "hours and minutes read the parts back without the sign" <| \_ ->
                 Task.succeed
                     (Expect.equal [ Just { h = 5, m = 30 }, Just { h = 7, m = 0 }, Just { h = 0, m = 0 } ]
                         (Array.map
@@ -283,7 +283,7 @@ clocksSuite =
                             [ "+05:30", "-07:00", "Z" ]
                         )
                     )
-            , U.test "Time.fromParts checks each field and trims the fraction it is given" <| \_ ->
+            , Test.test "Time.fromParts checks each field and trims the fraction it is given" <| \_ ->
                 Task.succeed
                     (Expect.equal [ Just "10:32:00", Just "10:32:00.05", Just "23:59:60", Nothing, Nothing, Nothing, Nothing, Nothing ]
                         (Array.map (\p -> Maybe.map Time.toString (Time.fromParts p))
@@ -298,7 +298,7 @@ clocksSuite =
                             ]
                         )
                     )
-            , U.test "so a time from parts and one from text are the same value" <| \_ ->
+            , Test.test "so a time from parts and one from text are the same value" <| \_ ->
                 Task.succeed
                     (Expect.equal (Just True)
                         (Maybe.map2 (==)
@@ -306,7 +306,7 @@ clocksSuite =
                             (Time.fromParts { hour = 10, minute = 32, second = 0, fraction = "50" })
                         )
                     )
-            , U.test "hour, minute and second read back what went in, and midnight is all zeroes" <| \_ ->
+            , Test.test "hour, minute and second read back what went in, and midnight is all zeroes" <| \_ ->
                 Task.succeed
                     (Expect.equal [ Just { h = 23, m = 59, s = 60 }, Just { h = 0, m = 0, s = 0 } ]
                         [ Maybe.map clockParts (Time.fromString "23:59:60")
@@ -314,7 +314,7 @@ clocksSuite =
                         ]
                     )
             -- A DIGIT IS AN ASCII DIGIT, AND A SIGN IS NOT ONE
-            , U.test "a sign is refused even where String.toInt would take it" <| \_ ->
+            , Test.test "a sign is refused even where String.toInt would take it" <| \_ ->
                 Task.succeed
                     (Expect.equal (Array.repeat 4 Nothing)
                         [ Maybe.map Time.toString (Time.fromString "-1:00:00")
@@ -323,7 +323,7 @@ clocksSuite =
                         , Maybe.map Offset.toString (Offset.fromString "+-1:00")
                         ]
                     )
-            , U.test "and so are digits from other scripts, and a dash that is not a hyphen" <| \_ ->
+            , Test.test "and so are digits from other scripts, and a dash that is not a hyphen" <| \_ ->
                 Task.succeed
                     (Expect.equal (Array.repeat 4 Nothing)
                         [ Maybe.map Time.toString (Time.fromString "10:32:00.٥")
@@ -333,7 +333,7 @@ clocksSuite =
                         ]
                     )
             -- THE PIECES AND THE WHOLE
-            , U.test "local and offset build a date-time from its pieces" <| \_ ->
+            , Test.test "local and offset build a date-time from its pieces" <| \_ ->
                 Task.succeed
                     (Expect.equal [ Just "1979-05-27T07:32:00", Just "1979-05-27T07:32:00-07:00" ]
                         [ Maybe.map2 DateTime.local (Date.fromString "1979-05-27") (Time.fromString "07:32")
@@ -342,7 +342,7 @@ clocksSuite =
                             |> Maybe.map DateTime.toString
                         ]
                     )
-            , U.test "and date, time, offsetOf and isLocal take one apart" <| \_ ->
+            , Test.test "and date, time, offsetOf and isLocal take one apart" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         [ Just { date = "1979-05-27", time = "07:32:00", offset = Just "-07:00", isLocal = False }
@@ -352,7 +352,7 @@ clocksSuite =
                             [ "1979-05-27T07:32:00-07:00", "1979-05-27T07:32:00.5" ]
                         )
                     )
-            , U.test "== is equality of the spelling; the same moment is a toPosix question" <| \_ ->
+            , Test.test "== is equality of the spelling; the same moment is a toPosix question" <| \_ ->
                 Task.succeed
                     (Expect.equal { spelling = False, local = False, moment = Just True }
                         { spelling = DateTime.fromString "1979-05-27T07:32:00Z" == DateTime.fromString "1979-05-27T07:32:00+00:00"
@@ -364,7 +364,7 @@ clocksSuite =
                         }
                     )
             -- TOPOSIX, AGAINST PYTHON
-            , U.test "toPosix agrees with Python on real dates, offsets and fractions" <| \_ ->
+            , Test.test "toPosix agrees with Python on real dates, offsets and fractions" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         [ Just 296638320999
@@ -384,7 +384,7 @@ clocksSuite =
                             ]
                         )
                     )
-            , U.test "toPosix can leave the calendar, and fromPosix then refuses to come back" <| \_ ->
+            , Test.test "toPosix can leave the calendar, and fromPosix then refuses to come back" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         { millis = [ Just -62167237200000, Just 253402300800000 ]

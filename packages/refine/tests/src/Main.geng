@@ -1,7 +1,7 @@
 module Main exposing (main)
 
+import Node
 import Task exposing (Task)
-import Test
 import Test.Aig
 import Test.Asked
 import Test.Atom
@@ -12,13 +12,28 @@ import Test.Formula
 import Test.Goals
 import Test.Nearer
 import Test.Report
-import Test.Runner.Node exposing (run)
+import Test.Runner.Node
 import Test.Table
 import Test.Width
 
 
 main : Task Never {}
 main =
-    run <|
-        Test.describe "refine"
-            [ Test.Formula.tests, Test.Atom.tests, Test.Bits.tests, Test.Report.tests, Test.Width.tests, Test.Aig.tests, Test.Blast.tests, Test.Table.tests, Test.Asked.tests, Test.Nearer.tests, Test.Goals.tests, Test.Calls.tests ]
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Test.Runner.Node.run env
+                    (Test.Formula.suites
+                        ++ Test.Atom.suites
+                        ++ Test.Bits.suites
+                        ++ Test.Report.suites
+                        ++ Test.Width.suites
+                        ++ Test.Aig.suites
+                        ++ Test.Blast.suites
+                        ++ Test.Table.suites
+                        ++ Test.Asked.suites
+                        ++ Test.Nearer.suites
+                        ++ Test.Goals.suites
+                        ++ Test.Calls.suites
+                    )
+            )

@@ -25,7 +25,7 @@ import Expect
 import Maybe exposing (Maybe(..))
 import String
 import Task
-import Test.Runner.UnitNode as U
+import Test
 import Toml.Strings as Strings
 
 
@@ -54,23 +54,23 @@ bad =
 
 
 {-| -}
-literalsSuite : U.Suite
+literalsSuite : Test.Suite
 literalsSuite =
-    U.suite
+    Test.suite
         { name = "Literals"
-        , setUpSuite = U.noSuiteFixture
-        , tearDownSuite = U.noTearDown
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
         , setUp = \_ -> Task.succeed {}
-        , tearDown = U.noTearDown
+        , tearDown = Test.noTearDown
         , tests =
             -- A generated table that came out empty would pass everything
             -- below it without checking anything.
-            [ U.test "the tables are the size toml-test says they are" <| \_ ->
+            [ Test.test "the tables are the size toml-test says they are" <| \_ ->
                 Task.succeed
                     (Expect.equal { good = {{ good | length }}, bad = {{ bad | length }} }
                         { good = Array.length good, bad = Array.length bad }
                     )
-            , U.test "every literal toml-test accepts reads as the expected string" <| \_ ->
+            , Test.test "every literal toml-test accepts reads as the expected string" <| \_ ->
                 Task.succeed
                     (Expect.equal []
                         (good
@@ -87,7 +87,7 @@ literalsSuite =
                                 )
                         )
                     )
-            , U.test "and every one it rejects reads as nothing" <| \_ ->
+            , Test.test "and every one it rejects reads as nothing" <| \_ ->
                 Task.succeed
                     (Expect.equal []
                         (bad

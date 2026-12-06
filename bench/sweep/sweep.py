@@ -527,6 +527,10 @@ def fmt_std(probe: Probe) -> Path:
     if not pins:
         return REPO / "std"
     std = WORK / "_std" / "-".join(f"{k}-{v}" for k, v in sorted(pins.items()))
+    # A copy made before a package joined or left `std/` (as `test-tasks` left,
+    # releasing.md §RL17.7) is made again: its name says only the pins.
+    if std.exists() and {e.name for e in std.iterdir()} != {e.name for e in (REPO / "std").iterdir()} | set(pins):
+        shutil.rmtree(std)
     if not std.exists():
         tmp = std.with_name(std.name + ".tmp")
         shutil.rmtree(tmp, ignore_errors=True)

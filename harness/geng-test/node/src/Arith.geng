@@ -1,10 +1,17 @@
-module Arith exposing (tests)
+module Arith exposing (suites)
 
 import Expect
-import Test exposing (Test, describe, test)
+import Test exposing (Suite)
 
 
-tests : Test
-tests =
-    describe "arithmetic"
-        [ test "adds" <| \_ -> Expect.equal 4 (2 + 2), test "multiplies" <| \_ -> Expect.equal 6 (2 * 3) ]
+suites : Array Suite
+suites =
+    [ Test.suite
+        { name = "arithmetic"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests = [ Test.pure "adds" <| \_ -> Expect.equal 4 (2 + 2), Test.pure "multiplies" <| \_ -> Expect.equal 6 (2 * 3) ]
+        }
+    ]

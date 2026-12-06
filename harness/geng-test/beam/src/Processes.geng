@@ -1,7 +1,7 @@
-module Processes exposing (taskTests)
+module Processes exposing (suites)
 
 {-| D462's processes (geng-lang `m2-beam-toptier.md` §TT35.2): a server a test
-starts is stopped when its scope ends, and a mailbox receives what a server
+starts is stopped when its test ends, and a mailbox receives what a server
 sends it, checked against its type.
 -}
 
@@ -12,8 +12,8 @@ import Counter
 import Expect
 import Process
 import Task exposing (Task)
+import Test exposing (Suite)
 import Test.Beam
-import Test.Task exposing (Test, await, awaitError, describe, perform, test)
 
 
 call : Pid -> Counter.Request -> Task String Int
@@ -31,28 +31,50 @@ counter =
     Test.Beam.start (Supervisor.server "counter" Counter.spec) |> Task.mapError inspect
 
 
-taskTests : Test
-taskTests =
-    describe "processes"
-        [ await "start a counter" counter <| \pid ->
-          await "increment it" (call pid Counter.Incr) <| \n ->
-          test "answers one" <| \_ ->
-            Expect.equal 1 n
-        , await "start it again, in the next scope" counter <| \pid ->
-          await "increment it" (call pid Counter.Incr) <| \n ->
-          test "answers one again: the first was stopped with its scope" <| \_ ->
-            Expect.equal 1 n
-        , perform "a mailbox" Test.Beam.mailbox <| \box ->
-          await "a counter" counter <| \pid ->
-          await "that tells the mailbox its count" (call pid (Counter.Tell (Test.Beam.pid box)) |> Task.andThen (\_ -> receiveCount box)) <| \count ->
-          test "which it receives" <| \_ ->
-            Expect.equal 0 count
-        , perform "a mailbox" Test.Beam.mailbox <| \box ->
-          await "a counter" counter <| \pid ->
-          awaitError "that tells it something that is not a count" (call pid (Counter.TellWrong (Test.Beam.pid box)) |> Task.andThen (\_ -> receiveCount box)) <| \why ->
-          test "which it refuses, saying what it was" <| \_ ->
-            Expect.equal True (String.contains "not a count" why)
-        , perform "a short wait" (Process.sleep 10) <| \_ ->
-          test "ends" <| \_ ->
-            Expect.pass
-        ]
+mailbox : Task String (Test.Beam.Mailbox Int)
+mailbox =
+    Test.Beam.mailbox |> Task.mapError never
+
+
+incremented : Task String Int
+incremented =
+    counter |> Task.andThen (\pid -> call pid Counter.Incr)
+
+
+suites : Array Suite
+suites =
+    [ Test.suite
+        { name = "processes"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ Test.test "a counter it starts answers one" <| \_ ->
+                incremented |> Task.map (Expect.equal 1)
+            , Test.test "started again by the next test, it answers one again: the first was stopped with its test" <| \_ ->
+                incremented |> Task.map (Expect.equal 1)
+            , Test.test "a mailbox receives the count a counter tells it" <| \_ ->
+                mailbox
+                    |> Task.andThen
+                        (\box ->
+                            counter
+                                |> Task.andThen (\pid -> call pid (Counter.Tell (Test.Beam.pid box)))
+                                |> Task.andThen (\_ -> receiveCount box)
+                        )
+                    |> Task.map (Expect.equal 0)
+            , Test.test "a mailbox refuses what is not a count, saying what it was" <| \_ ->
+                mailbox
+                    |> Task.andThen
+                        (\box ->
+                            counter
+                                |> Task.andThen (\pid -> call pid (Counter.TellWrong (Test.Beam.pid box)))
+                                |> Task.andThen (\_ -> receiveCount box)
+                        )
+                    |> Task.map (\n -> Expect.fail ("it received " ++ String.fromInt n))
+                    |> Task.onError (\why -> Task.succeed (Expect.equal True (String.contains "not a count" why)))
+            , Test.test "a short wait ends" <| \_ ->
+                Process.sleep 10 |> Task.map (\_ -> Expect.pass)
+            ]
+        }
+    ]

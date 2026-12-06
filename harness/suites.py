@@ -101,6 +101,9 @@ class Run:
     # The reachable bindings the specializer leaves a witness node in, as
     # `GENG_SPECIALIZE_REPORT` writes them (§G54.6).
     unspecialized: list[str] = field(default_factory=list)
+    # For a `geng-test` run with `--list`: the names it must write, in order,
+    # and nothing else, where `expected` is empty.
+    listed: list[str] | None = None
 
 
 @dataclass
@@ -125,9 +128,10 @@ class Suite:
     said: list[str] = field(default_factory=list)
 
 
-# `test-runner-node` ends with "Passed: N" and "Failed: N"; `gren-unit-node`,
-# on node or natively (`unit-node-native`), with "OK — N passed" or "FAILED — N passed, N failed, N errored"; toml-test
-# with a line per kind; `node --test` with "# pass N" and "# fail N".
+# A `test` runner, on any platform, ends with "OK — N passed" or "FAILED — N
+# passed, N failed, N errored" (releasing.md §RL17), an error counted as a
+# failure; toml-test with a line per kind; `node --test` with "# pass N" and
+# "# fail N".
 SUITES = [
     # 806 since 2026-09-24: `Dict.update` in one descent brought a test that
     # runs it over many keys against `get` with `set` and `remove`
@@ -180,8 +184,13 @@ SUITES = [
             # beside the one running out of stack (m3-closeout.md D764).
             # 397 since 2026-10-20: Fuzz.frequency over weights that sum past
             # the largest Int, three tests (m4-refine.md §RF15).
-            Run("TestsMain", {"passed": 397, "failed": 0}),
-            Run("SeedTestsMain", {"passed": 1, "failed": 0}),
+            # 428 since 2026-12-05 (releasing.md §RL17, Dnene111): elm-test's
+            # runner went, and with it 26 tests of what it did (describe's and
+            # test's names, only, skip, todo, its seeds) and SeedTestsMain's
+            # one; the engine's 371 are kept, and 57 are of the runner that
+            # replaced it, gren-unit-node's 35 and 22 of groups, names, crashes,
+            # seeds, deadlines and arguments.
+            Run("TestsMain", {"passed": 428, "failed": 0}),
         ],
         beam=True,
         native=True,
@@ -356,12 +365,13 @@ SUITES = [
     Suite(
         "core-integration",
         "vendor/gren-lang/core/integration_tests",
-        [Run("Main", {"passed": 1022, "failed": 0})],
-    ),
-    Suite(
-        "effectful-tests",
-        "vendor/blaix/gren-effectful-tests/example",
-        [Run("Main", {"passed": 7, "failed": 0})],
+        # 23 since 2026-12-05 (releasing.md §RL17): a suite names its tests
+        # before it runs, and these name theirs after an awaited task has
+        # answered, so each await that is not under another is one test of
+        # the 1,022 checks it held before, which it runs in order and names
+        # by path when they fail (its local `Effectful`): 10 of Task's, one
+        # for each of Crypto's 12 kinds of key or value, and the random values.
+        [Run("Main", {"passed": 23, "failed": 0})],
     ),
     Suite(
         "argparse",
@@ -379,20 +389,6 @@ SUITES = [
             ("vendor/gilramir/gren-argparse/examples/manual", "Main", "app"),
             ("vendor/gilramir/gren-argparse/examples/os-no-subcommand", "Main", "app"),
         ],
-    ),
-    Suite(
-        "unit-node",
-        "vendor/gilramir/gren-unit-node/tests",
-        [Run("Main", {"passed": 35, "failed": 0})],
-        kind="unit-node",
-    ),
-    # The same suite as a native program on `os`, run by gren-unit-node/os
-    # (gren-unit-node 2.0.0, m1b-test.md §TS11, Dnene54).
-    Suite(
-        "unit-node-native",
-        "vendor/gilramir/gren-unit-node/tests/os",
-        [Run("Native", {"passed": 35, "failed": 0})],
-        kind="unit-node-native",
     ),
     # `gren-bignum`'s suite, moved into `core` with its two modules
     # (m4-refine-wrap.md Dgmk30): the same 208 checks of `core`'s `BigInt`
@@ -486,13 +482,14 @@ SUITES = [
     ),
 ]
 
-# `geng test` itself (D461, `m2-beam-toptier.md` §TT33): each fixture is a
-# project whose modules expose `tests` or `taskTests`, run by the command,
+# `geng test` itself (D461, `m2-beam-toptier.md` §TT33; `releasing.md` §RL17):
+# each fixture is a project whose modules expose `suites`, run by the command,
 # which finds them, writes the `main` and runs it. `Quiet` exposes `(..)` and
 # fails, so a run that picks it up fails too; on the BEAM the project has a
 # tree, whose worker announces itself before the first test's result, and its
 # task tests start servers and receive from them (D462, D463, §TT35). `failing`
-# is held to its failures: a run that fails ends with status 1, and says why.
+# is held to what did not pass: a run that fails ends with status 1, and says
+# why.
 SUITES += [
     Suite(
         "geng-test-beam",
@@ -506,7 +503,12 @@ SUITES += [
         "geng-test-node",
         "harness/geng-test/node",
         # 9 since 2026-10-16: D755's Test.Scaling measured on node (m3-cost.md §CO13).
-        [Run("geng test", {"passed": 9, "failed": 0})],
+        [
+            Run("geng test", {"passed": 9, "failed": 0}),
+            # A pattern selects what is listed as it does what is run
+            # (releasing.md §RL17): a test inside a suite, by its qualified name.
+            Run("geng test --list", {}, args=["--list", "arithmetic / m*"], listed=["arithmetic / multiplies"]),
+        ],
         kind="geng-test",
     ),
     Suite(
@@ -515,9 +517,9 @@ SUITES += [
         [Run("geng test", {"passed": 1, "failed": 3})],
         kind="geng-test",
         said=[
-            'The task failed: "the reason"',
-            "The task failed: it did not finish within 100 ms, and was stopped",
-            "The task failed: it succeeded with 1",
+            "=== ERROR: failures / a task that fails ===\nthe reason",
+            "the test did not finish within 100 ms, and was stopped",
+            "it succeeded with 1",
         ],
     ),
     # Natively (D759): node's modules, and the failures with two crashes
@@ -534,11 +536,11 @@ SUITES += [
         [Run("geng test", {"passed": 2, "failed": 5})],
         kind="geng-test",
         said=[
-            'The task failed: "the reason"',
-            "The task failed: it did not finish within 100 ms, and was stopped",
-            "The task failed: it succeeded with 1",
-            'This test failed because it threw an exception: "TODO in module `Crashes` on line 28: a test that crashes"',
-            'This test failed because it threw an exception: "stack exhausted: the program recursed deeper than its 1 GiB stack"',
+            "=== ERROR: failures / a task that fails ===\nthe reason",
+            "the test did not finish within 100 ms, and was stopped",
+            "it succeeded with 1",
+            "it crashed: TODO in module `Crashes` on line 33: a test that crashes",
+            "it crashed: stack exhausted: the program recursed deeper than its 1 GiB stack",
         ],
     ),
 ]
@@ -685,12 +687,7 @@ def counts(kind: str, output: str) -> dict[str, int]:
     """The counts a run reported, by the names `Run.expected` uses."""
     found: dict[str, int] = {}
     output = re.sub(r"\x1b\[[0-9;]*m", "", output)
-    if kind in ("test-runner-node", "beam", "native"):
-        for key in ("passed", "failed"):
-            m = re.findall(rf"^{key.capitalize()}: (\d+)$", output, re.M)
-            if m:
-                found[key] = int(m[-1])
-    elif kind in ("unit-node", "unit-node-native"):
+    if kind in ("test-runner-node", "beam", "native", "unit-node", "unit-node-native"):
         # An errored test is counted as failed: either way it did not pass.
         m = re.findall(r"^OK — (\d+) passed$", output, re.M)
         if m:
@@ -840,10 +837,21 @@ def run_geng_test(suite: Suite, project: Path, verbose: bool, start: float) -> t
             cmd = ["systemd-run", "--user", "--scope", "-q", "-p", f"MemoryMax={BEAM_MEMORY}", "-p", "MemorySwapMax=0", *cmd]
         result = subprocess.run(cmd, cwd=project, env=env(), capture_output=True, text=True, timeout=900)
         output = result.stdout + result.stderr
+        if run.listed is not None:
+            names = result.stdout.splitlines()
+            if names != run.listed or result.returncode != 0:
+                ok = False
+                lines.append(f"{run.module}: listed {names} (exit {result.returncode}; expected {run.listed})")
+                lines += ["    " + l for l in result.stderr.splitlines()[-20:]]
+            else:
+                lines.append(f"{run.module}: listed {len(names)}")
+            continue
         found = counts("test-runner-node", output)
         wrong = {k: (v, found.get(k)) for k, v in run.expected.items() if found.get(k) != v}
         shown = ", ".join(f"{k} {found.get(k)}" for k in run.expected)
-        first = min((output.find(m) for m in ("TEST RUN", "\u2193 ", "\u2717 ") if m in output), default=len(output))
+        # The first result is the first suite's line, which ends with its time.
+        result_line = re.search(r"^\S.* (ok|FAIL|ERROR) .*\(\d+ ms\)$", output, re.M)
+        first = result_line.start() if result_line else len(output)
         missing = [a for a in suite.announced if a not in output[:first]]
         unsaid = [t for t in suite.said if t not in output]
         status = 1 if run.expected.get("failed") else 0

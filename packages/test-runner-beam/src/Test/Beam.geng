@@ -8,17 +8,19 @@ module Test.Beam exposing
     , start
     )
 
-{-| What a [`Test.Task`](Test-Task) test on the BEAM does with processes: start
-one that is stopped when its test ends, and receive what one sends.
+{-| What a test on the BEAM does with processes: start one that is stopped when
+its test ends, and receive what one sends.
 
-Each `await` of a run by [`Test.Runner.Beam.runTasks`](Test-Runner-Beam#runTasks)
-and the tests under it are a scope with a supervisor of its own. What
-[`start`](#start) starts is its child, stopped with it when the scope ends, as
-ExUnit's `start_supervised` is:
+Each test that [`Test.Runner.Beam`](Test-Runner-Beam) runs, with its set-up and
+tear-down, has a supervisor of its own. What [`start`](#start) starts is its
+child, stopped with it when the test has ended, as ExUnit's `start_supervised`
+is:
 
-    await "a counter" (Test.Beam.start (Supervisor.server "counter" Counter.spec)) <| \counter ->
-        await "incremented" (Client.call counter Counter.Incr) <| \n ->
-            test "is one" <| \_ -> Expect.equal 1 n
+    Test.test "a counter counts" <| \_ ->
+        Test.Beam.start (Supervisor.server "counter" Counter.spec)
+            |> Task.mapError inspect
+            |> Task.andThen (\counter -> Client.call counter Counter.Incr)
+            |> Task.map (\n -> Expect.equal 1 n)
 
 A test's own process drops what it is sent, as `main`'s does, so a
 test that expects a message makes a [`Mailbox`](#Mailbox), hands its
@@ -40,7 +42,7 @@ import Task exposing (Task)
 import Task.Context
 
 
-{-| The key of the task context where `runTasks` keeps the name of the scope's
+{-| The key of the task context where the runner keeps the name of the test's
 supervisor.
 -}
 scopeKey : String
@@ -49,15 +51,15 @@ scopeKey =
 
 
 {-| Why [`start`](#start) did not start the child: it was not asked from inside
-a test that `runTasks` runs, or the supervisor refused it.
+a test that `Test.Runner.Beam` runs, or the supervisor refused it.
 -}
 type StartError
     = NotInATest
     | StartFailed Supervisor.StartError
 
 
-{-| Start a child under the scope's supervisor: it runs until the `await` it
-was started in, and the tests under that, have ended.
+{-| Start a child under the test's supervisor: it runs until the test it was
+started in has ended, its tear-down too.
 -}
 start : Child -> Task StartError Pid
 start child =
@@ -75,7 +77,7 @@ start child =
 
 
 {-| A process that keeps what it is sent for a test to receive, checked against
-`msg` as it is received. It ends with the scope it was made in.
+`msg` as it is received. It ends with the test it was made in.
 -}
 type Mailbox msg
     = Mailbox { pid : Pid, messages : Source Handle }

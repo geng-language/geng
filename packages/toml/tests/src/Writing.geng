@@ -26,7 +26,7 @@ import Maybe exposing (Maybe(..))
 import Result exposing (Result(..))
 import String
 import Task
-import Test.Runner.UnitNode as U
+import Test
 import Toml
 import Toml.Decode as Decode
 import Toml.Edit as Edit
@@ -152,24 +152,24 @@ escaped text =
 
 
 {-| -}
-writingSuite : U.Suite
+writingSuite : Test.Suite
 writingSuite =
-    U.suite
+    Test.suite
         { name = "Writing"
-        , setUpSuite = U.noSuiteFixture
-        , tearDownSuite = U.noTearDown
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
         , setUp = \_ -> Task.succeed {}
-        , tearDown = U.noTearDown
+        , tearDown = Test.noTearDown
         , tests =
             -- A table that came out empty would pass everything below it.
-            [ U.test "there are bodies to write" <| \_ ->
+            [ Test.test "there are bodies to write" <| \_ ->
                 Task.succeed (Expect.equal 26 (Array.length bodies))
             -- THE FOUR FORMS, EACH ONE WRITTEN AND READ BACK
-            , U.test "every body survives being written as a basic string" <| \_ ->
+            , Test.test "every body survives being written as a basic string" <| \_ ->
                 Task.succeed (Expect.equal [] (failures (survives Encode.string)))
-            , U.test "every body survives being written as a multi-line basic string" <| \_ ->
+            , Test.test "every body survives being written as a multi-line basic string" <| \_ ->
                 Task.succeed (Expect.equal [] (failures (survives Encode.multilineString)))
-            , U.test "a literal string holds what it can hold and refuses the rest" <| \_ ->
+            , Test.test "a literal string holds what it can hold and refuses the rest" <| \_ ->
                 Task.succeed
                     (Expect.equal []
                         (failures
@@ -189,7 +189,7 @@ writingSuite =
                             )
                         )
                     )
-            , U.test "a multi-line literal string, likewise" <| \_ ->
+            , Test.test "a multi-line literal string, likewise" <| \_ ->
                 Task.succeed
                     (Expect.equal []
                         (failures
@@ -210,48 +210,48 @@ writingSuite =
                         )
                     )
             -- THE SPELLINGS, PINNED
-            , U.test "a multi-line string opens with a newline, which the reader trims" <| \_ ->
+            , Test.test "a multi-line string opens with a newline, which the reader trims" <| \_ ->
                 Task.succeed
                     (Expect.equal "a = \"\"\"\nOne line.\nAnd another.\n\"\"\"\n"
                         (written (Encode.multilineString "One line.\nAnd another.\n"))
                     )
-            , U.test "a newline and a tab go in as themselves, and a backslash does not" <| \_ ->
+            , Test.test "a newline and a tab go in as themselves, and a backslash does not" <| \_ ->
                 Task.succeed
                     (Expect.equal "a = \"\"\"\nleft\tright\nC:\\\\Users\n\"\"\"\n"
                         (written (Encode.multilineString "left\tright\nC:\\Users\n"))
                     )
-            , U.test "one or two quotes are content; the third of a run is escaped" <| \_ ->
+            , Test.test "one or two quotes are content; the third of a run is escaped" <| \_ ->
                 Task.succeed
                     (Expect.equal "a = \"\"\"\none \" two \"\" three \"\"\\\"\n\"\"\"\n"
                         (written (Encode.multilineString "one \" two \"\" three \"\"\"\n"))
                     )
-            , U.test "and so is one that would land against the closing delimiter" <| \_ ->
+            , Test.test "and so is one that would land against the closing delimiter" <| \_ ->
                 Task.succeed
                     (Expect.equal "a = \"\"\"\nends with \\\"\"\"\"\n"
                         (written (Encode.multilineString "ends with \""))
                     )
-            , U.test "a carriage return stays an escape, so a newline in the file is always \\n" <| \_ ->
+            , Test.test "a carriage return stays an escape, so a newline in the file is always \\n" <| \_ ->
                 Task.succeed
                     (Expect.equal "a = \"\"\"\nleft\\r\nright\"\"\"\n"
                         (written (Encode.multilineString "left\r\nright"))
                     )
-            , U.test "a literal string is the text, untouched, between apostrophes" <| \_ ->
+            , Test.test "a literal string is the text, untouched, between apostrophes" <| \_ ->
                 Task.succeed
                     (Expect.equal (Just "a = 'C:\\Users\\note\t\"quoted\"'\n")
                         (Maybe.map written (Encode.literalString "C:\\Users\\note\t\"quoted\""))
                     )
-            , U.test "and a multi-line literal one opens with a newline too" <| \_ ->
+            , Test.test "and a multi-line literal one opens with a newline too" <| \_ ->
                 Task.succeed
                     (Expect.equal (Just "a = '''\nit's \\n, verbatim\n'''\n")
                         (Maybe.map written (Encode.multilineLiteralString "it's \\n, verbatim\n"))
                     )
-            , U.test "the basic form has not changed and is still one line" <| \_ ->
+            , Test.test "the basic form has not changed and is still one line" <| \_ ->
                 Task.succeed
                     (Expect.equal "a = \"one\\ttwo\\nthree\"\n"
                         (written (Encode.string "one\ttwo\nthree"))
                     )
             -- WHERE Toml.Encode PUTS A BLOCK
-            , U.test "a block under a header, in an array and in an inline table all read back" <| \_ ->
+            , Test.test "a block under a header, in an array and in an inline table all read back" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok [ "one\ntwo\n", "in an array\n", "in a table\n" ])
                         (Decode.fromString
@@ -277,7 +277,7 @@ writingSuite =
                             |> Result.mapError Decode.errorToString
                         )
                     )
-            , U.test "and the block a header holds is laid out the way a person would type it" <| \_ ->
+            , Test.test "and the block a header holds is laid out the way a person would type it" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (String.join "\n"
@@ -296,7 +296,7 @@ writingSuite =
                         )
                     )
             -- AND WHAT Toml.Edit DOES WITH ONE
-            , U.test "setting a multi-line string on a new key writes the block" <| \_ ->
+            , Test.test "setting a multi-line string on a new key writes the block" <| \_ ->
                 Task.succeed
                     (Expect.equal "a = 1\nnote = \"\"\"\none\ntwo\n\"\"\"\n"
                         (Toml.parse "a = 1\n"
@@ -305,7 +305,7 @@ writingSuite =
                             |> Result.withDefault "did not parse"
                         )
                     )
-            , U.test "but a value the file already means is not re-spelled" <| \_ ->
+            , Test.test "but a value the file already means is not re-spelled" <| \_ ->
                 Task.succeed
                     (Expect.equal "note = \"one\\ntwo\\n\"\n"
                         (Toml.parse "note = \"one\\ntwo\\n\"\n"
@@ -314,7 +314,7 @@ writingSuite =
                             |> Result.withDefault "did not parse"
                         )
                     )
-            , U.test "and respell is how a program changes its mind about the form" <| \_ ->
+            , Test.test "and respell is how a program changes its mind about the form" <| \_ ->
                 Task.succeed
                     (Expect.equal "note = \"\"\"\none\ntwo\n\"\"\"\n"
                         (Toml.parse "note = \"one\\ntwo\\n\"\n"

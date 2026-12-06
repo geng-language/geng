@@ -1,13 +1,21 @@
 module Quiet exposing (..)
 
-{-| Exposes `(..)`, so `geng test` without module names leaves it out: its
-failing `tests` must not run.
+{-| Exposes `(..)`, so `geng test` leaves it out: its failing `suites` must not
+run.
 -}
 
 import Expect
-import Test exposing (Test, test)
+import Test exposing (Suite)
 
 
-tests : Test
-tests =
-    test "never run" <| \_ -> Expect.fail "a module exposing (..) was run"
+suites : Array Suite
+suites =
+    [ Test.suite
+        { name = "quiet"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests = [ Test.pure "never run" <| \_ -> Expect.fail "a module exposing (..) was run" ]
+        }
+    ]

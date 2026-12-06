@@ -1,181 +1,138 @@
-module Test.Runner.Beam exposing (Options, run, runTasks, runTasksWithOptions, runWithOptions)
+module Test.Runner.Beam exposing (Options, run, runWith, runWithOptions)
 
-{-| Run your tests on the BEAM and write the results to the console.
-
-A run whose tests fail ends with exit status 1, as `test-runner-node`'s does,
-and what it writes is the same summary, without colour.
+{-| Run test suites on the BEAM and write the results to the console.
 
     main : Task Never {}
     main =
-        Test.Runner.Beam.run tests
+        Beam.getEnvironment
+            |> Task.andThen (\env -> Test.Runner.Beam.run env (Test.Dict.suites ++ Test.Array.suites))
 
-Each test runs in an Erlang process of its own whose heap is bounded, since a
-BEAM process has no stack limit and a recursion that does not end would
-otherwise grow until the machine has no memory. A test that passes the limit
-fails, saying so.
+The program takes [`Test.Run`](Test-Run)'s arguments: `-v`, `-l`, `--json`,
+`--seed N`, `--fuzz N` and patterns that select tests by name. It ends with
+status 0 when every selected test passed, 1 when one did not, and 2 when the
+arguments were wrong. It writes without color. `--junit-xml` stops the run,
+saying so, since the `beam` runtime has no file system yet.
 
-@docs run
+A `pure` or fuzz test runs in an Erlang process of its own whose heap is
+bounded, since a BEAM process has no stack limit and a recursion that does not
+end would otherwise grow until the machine has no memory. A test that passes the
+limit is an error, saying so.
 
+Each test, with its set-up and tear-down, has a supervisor of its own, which
+[`Test.Beam.start`](Test-Beam#start) starts processes under, and which is
+stopped, with them, when the test has ended.
 
-## Customization
-
-@docs Options, runWithOptions
-
-
-## Task tests
-
-@docs runTasks, runTasksWithOptions
+@docs run, runWith, Options, runWithOptions
 
 -}
 
 import Beam
 import Console
 import Dict
-import Random
 import Task exposing (Task)
 import Task.Context
-import Test exposing (Test)
-import Test.Runner.String
-import Test.Task
-import Test.Task.Runner
-import Time
-import UInt32
+import Test exposing (Suite)
+import Test.Run
 
 
-{-| Run a test suite with default options: a hundred runs per fuzz test, a
-seed taken from the clock, and a heap of 256 MB for each test.
+{-| Run suites, with a heap of 256 MB for each test.
 -}
-run : Test -> Task Never {}
-run test =
-    Time.now
-        |> Task.andThen
-            (\time ->
-                runWithOptions
-                    { runs = 100
-                    , seed = Random.initialSeed (UInt32.fromInt64Wrap (Time.posixToMillis time))
-                    , heapLimit = 256
-                    }
-                    test
-            )
+run : Beam.Environment -> Array Suite -> Task Never {}
+run env suites =
+    runWith env
+        { init = Task.succeed {}
+        , globalSetUp = \_ -> Task.succeed {}
+        , globalTearDown = \_ -> Task.succeed {}
+        , suites = \_ -> suites
+        }
 
 
-{-| What a run can be given.
+{-| Run suites that need what `init` answers, with a global set-up before the
+first suite and a global tear-down after the last.
+-}
+runWith :
+    Beam.Environment
+    ->
+        { init : Task Never perms
+        , globalSetUp : perms -> Task String {}
+        , globalTearDown : perms -> Task String {}
+        , suites : perms -> Array Suite
+        }
+    -> Task Never {}
+runWith =
+    runWithOptions { heapLimit = 256 }
 
-  - `runs` is how many times a `fuzz` test is run with different inputs.
-  - `seed` generates the inputs of `fuzz` tests: a run with the same seed
-    generates the same values.
-  - `heapLimit` is the most memory, in megabytes, the process a test runs in
-    may hold, its stack included. A suite whose tests need more raises it.
+
+{-| What a run can be given besides its arguments.
+
+  - `heapLimit` is the most memory, in megabytes, the process a `pure` or fuzz
+    test runs in may hold, its stack included. A suite whose tests need more
+    raises it.
 
 -}
 type alias Options =
-    { runs : Int
-    , seed : Random.Seed
-    , heapLimit : Int
-    }
+    { heapLimit : Int }
 
 
-{-| Run a test suite with the options given.
+{-| [`runWith`](#runWith), with the options given.
 -}
-runWithOptions : Options -> Test -> Task Never {}
-runWithOptions options test =
-    setHeapLimit (max 1 options.heapLimit)
-        |> Task.andThen (\_ -> report (Test.Runner.String.runWithOptions options.runs options.seed test))
+runWithOptions :
+    Options
+    -> Beam.Environment
+    ->
+        { init : Task Never perms
+        , globalSetUp : perms -> Task String {}
+        , globalTearDown : perms -> Task String {}
+        , suites : perms -> Array Suite
+        }
+    -> Task Never {}
+runWithOptions options env config =
+    when Test.Run.parse env.args is
+        Err problem ->
+            Console.writeErr (problem ++ "\n")
+                |> Task.andThen (\_ -> Beam.setExitCode 2)
+
+        Ok parsed ->
+            setHeapLimit (max 1 options.heapLimit)
+                |> Task.andThen (\_ -> config.init)
+                |> Task.mapError never
+                |> Task.andThen
+                    (\perms ->
+                        Test.Run.execute
+                            { useColor = False
+                            , writeFile = Nothing
+                            , scope = scope
+                            }
+                            { suites = config.suites perms
+                            , globalSetUp = config.globalSetUp perms
+                            , globalTearDown = config.globalTearDown perms
+                            }
+                            parsed
+                    )
+                |> Task.onError ending
 
 
-{-| Write the summary, to standard output when the run passed and to standard
-error when it did not, and set the exit status the program ends with.
+ending : Test.Run.Ending -> Task Never {}
+ending e =
+    when e is
+        Test.Run.TestsFailed ->
+            Beam.setExitCode 1
+
+        Test.Run.Stopped message ->
+            Console.writeErr (message ++ "\n")
+                |> Task.andThen (\_ -> Beam.setExitCode 1)
+
+
+{-| A test, with a dynamic supervisor of its own named in the task context
+(`Test.Beam`'s key), stopped when the test has ended.
 -}
-report : Test.Runner.String.Summary -> Task Never {}
-report { output, passed, failed, autoFail } =
-    let
-        headline =
-            if failed > 0 then
-                "TEST RUN FAILED"
-
-            else
-                when autoFail is
-                    Nothing ->
-                        "TEST RUN PASSED"
-
-                    Just reason ->
-                        "TEST RUN FAILED because " ++ reason
-
-        text =
-            String.join "\n"
-                [ output
-                , headline ++ "\n"
-                , "Passed: " ++ String.fromInt passed
-                , "Failed: " ++ String.fromInt failed
-                ]
-                ++ "\n"
-    in
-    if failed > 0 || autoFail /= Nothing then
-        Console.writeErr text
-            |> Task.andThen (\_ -> Beam.setExitCode 1)
-
-    else
-        Console.write text
-
-
-{-| Run [`Test.Task`](Test-Task) tests with default options, writing each
-failure as its test ends.
-
-Each `await` and the tests under it run with a supervisor of their own, which
-[`Test.Beam.start`](Test-Beam#start) starts processes under and which is stopped,
-with them, when those tests have ended.
--}
-runTasks : Test.Task.Test -> Task Never {}
-runTasks tests =
-    Time.now
-        |> Task.andThen
-            (\time ->
-                runTasksWithOptions
-                    { runs = 100
-                    , seed = Random.initialSeed (UInt32.fromInt64Wrap (Time.posixToMillis time))
-                    , heapLimit = 256
-                    }
-                    tests
-            )
-
-
-{-| Run [`Test.Task`](Test-Task) tests with the options given.
--}
-runTasksWithOptions : Options -> Test.Task.Test -> Task Never {}
-runTasksWithOptions options tests =
-    setHeapLimit (max 1 options.heapLimit)
-        |> Task.andThen
-            (\_ ->
-                Test.Task.Runner.run
-                    { write = \text -> Console.writeErr (text ++ "\n"), scope = scope }
-                    { runs = options.runs, seed = options.seed }
-                    tests
-            )
-        |> Task.andThen
-            (\tally ->
-                let
-                    ending =
-                        Test.Task.Runner.report tally
-                in
-                if ending.failed then
-                    Console.writeErr ending.text
-                        |> Task.andThen (\_ -> Beam.setExitCode 1)
-
-                else
-                    Console.write ending.text
-            )
-
-
-{-| An `await` and the tests under it, with a dynamic supervisor of their own
-named in the task context, stopped when they have ended.
--}
-scope : Task Never Test.Task.Runner.Tally -> Task Never Test.Task.Runner.Tally
+scope : Task Never Test.Run.TestResult -> Task Never Test.Run.TestResult
 scope inner =
     startScope
         |> Task.andThen
             (\name ->
                 Task.Context.with (Dict.singleton "geng.test.supervisor" name) inner
-                    |> Task.andThen (\tally -> stopScope name |> Task.map (\_ -> tally))
+                    |> Task.andThen (\result -> stopScope name |> Task.map (\_ -> result))
             )
 
 

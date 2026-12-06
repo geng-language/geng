@@ -1,8 +1,8 @@
 module Main exposing (main)
 
+import Node
 import Task exposing (Task)
-import Test
-import Test.Runner.Node exposing (run)
+import Test.Runner.Node
 import Test.Url
 import Test.Url.Builder
 import Test.Url.Parser
@@ -10,9 +10,12 @@ import Test.Url.Parser
 
 main : Task Never {}
 main =
-    run <|
-        Test.describe "url"
-            [ Test.Url.tests
-            , Test.Url.Builder.tests
-            , Test.Url.Parser.tests
-            ]
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Test.Runner.Node.run env
+                    (Test.Url.suites
+                        ++ Test.Url.Builder.suites
+                        ++ Test.Url.Parser.suites
+                    )
+            )

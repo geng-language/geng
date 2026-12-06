@@ -1,4 +1,4 @@
-module Test.Aig exposing (tests)
+module Test.Aig exposing (suites)
 
 {-| The graph the bit-blaster writes a question as (geng-lang
 `m4-refine-wrap.md` §WR25): each word operation tried at every value of its
@@ -13,125 +13,133 @@ import Bitwise
 import Expect exposing (Expectation)
 import Geng.Refine.Aig as Aig exposing (Aig, Shift(..))
 import Geng.Sat as Sat
-import Test exposing (Test, describe, test)
+import Test exposing (Test, group, pure)
 
 
-tests : Test
-tests =
-    describe "Geng.Refine.Aig"
-        [ describe "every value at small widths"
-            [ test "add at 5 bits wraps" <| \_ ->
-                binary 5 (\a b g -> Aig.add Aig.false a b g) (\x y -> wrap 5 (x + y)) |> Expect.equal []
-            , test "add with a carry in at 4 bits" <| \_ ->
-                binary 4 (\a b g -> Aig.add Aig.true a b g) (\x y -> wrap 4 (x + y + 1)) |> Expect.equal []
-            , test "sub at 5 bits" <| \_ ->
-                binary 5 Aig.sub (\x y -> wrap 5 (x - y)) |> Expect.equal []
-            , test "negate at 6 bits, the least value its own negation" <| \_ ->
-                unary 6 Aig.negateWord (\x -> wrap 6 (0 - x)) |> Expect.equal []
-            , test "mul at 4 bits, signed, wraps" <| \_ ->
-                binary 4 Aig.mul (\x y -> wrap 4 (x * y)) |> Expect.equal []
-            , test "mul at twice the width is exact" <| \_ ->
-                binary 3 (\a b g -> Aig.mul (Aig.resize 6 a) (Aig.resize 6 b) g) (\x y -> x * y) |> Expect.equal []
-            , test "mulConstant at 6 bits, -9 to 9" <| \_ ->
-                Array.range -9 9
-                    |> Array.mapAndFlatten (\k -> unary 6 (Aig.mulConstant (BigInt.fromInt k)) (\x -> wrap 6 (k * x)) |> Array.map (\f -> "by " ++ String.fromInt k ++ ": " ++ f))
-                    |> Expect.equal []
-            , test "and, or and xor at 4 bits" <| \_ ->
-                (binary 4 (bitwise Aig.and2) Bitwise.and
-                    ++ binary 4 (bitwise Aig.or2) Bitwise.or
-                    ++ binary 4 (bitwise Aig.xor2) Bitwise.xor
-                )
-                    |> Expect.equal []
-            , test "popCount at 6 bits" <| \_ ->
-                unary 6 Aig.popCount (\x -> ones 6 x) |> Expect.equal []
-            , test "isZero and sign at 5 bits" <| \_ ->
-                (predicate 5 Aig.isZero (\x -> x == 0) ++ predicate 5 (\w g -> { g = g, lit = Aig.sign w }) (\x -> x < 0))
-                    |> Expect.equal []
-            , test "resize keeps a value, and wraps one too wide" <| \_ ->
-                (unary 4 (\w g -> { g = g, word = Aig.resize 6 w }) (\x -> x)
-                    ++ unary 6 (\w g -> { g = g, word = Aig.resize 4 w }) (\x -> wrap 4 x)
-                )
-                    |> Expect.equal []
-            , test "a constant is its value" <| \_ ->
-                Array.range -40 40
-                    |> Array.keepIf (\k -> Aig.wordValue (\_ -> False) (Aig.constant 6 (BigInt.fromInt k)) /= BigInt.fromInt (wrap 6 k))
-                    |> Expect.equal []
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Geng.Refine.Aig"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "every value at small widths"
+                [ pure "add at 5 bits wraps" <| \_ ->
+                    binary 5 (\a b g -> Aig.add Aig.false a b g) (\x y -> wrap 5 (x + y)) |> Expect.equal []
+                , pure "add with a carry in at 4 bits" <| \_ ->
+                    binary 4 (\a b g -> Aig.add Aig.true a b g) (\x y -> wrap 4 (x + y + 1)) |> Expect.equal []
+                , pure "sub at 5 bits" <| \_ ->
+                    binary 5 Aig.sub (\x y -> wrap 5 (x - y)) |> Expect.equal []
+                , pure "negate at 6 bits, the least value its own negation" <| \_ ->
+                    unary 6 Aig.negateWord (\x -> wrap 6 (0 - x)) |> Expect.equal []
+                , pure "mul at 4 bits, signed, wraps" <| \_ ->
+                    binary 4 Aig.mul (\x y -> wrap 4 (x * y)) |> Expect.equal []
+                , pure "mul at twice the width is exact" <| \_ ->
+                    binary 3 (\a b g -> Aig.mul (Aig.resize 6 a) (Aig.resize 6 b) g) (\x y -> x * y) |> Expect.equal []
+                , pure "mulConstant at 6 bits, -9 to 9" <| \_ ->
+                    Array.range -9 9
+                        |> Array.mapAndFlatten (\k -> unary 6 (Aig.mulConstant (BigInt.fromInt k)) (\x -> wrap 6 (k * x)) |> Array.map (\f -> "by " ++ String.fromInt k ++ ": " ++ f))
+                        |> Expect.equal []
+                , pure "and, or and xor at 4 bits" <| \_ ->
+                    (binary 4 (bitwise Aig.and2) Bitwise.and
+                        ++ binary 4 (bitwise Aig.or2) Bitwise.or
+                        ++ binary 4 (bitwise Aig.xor2) Bitwise.xor
+                    )
+                        |> Expect.equal []
+                , pure "popCount at 6 bits" <| \_ ->
+                    unary 6 Aig.popCount (\x -> ones 6 x) |> Expect.equal []
+                , pure "isZero and sign at 5 bits" <| \_ ->
+                    (predicate 5 Aig.isZero (\x -> x == 0) ++ predicate 5 (\w g -> { g = g, lit = Aig.sign w }) (\x -> x < 0))
+                        |> Expect.equal []
+                , pure "resize keeps a value, and wraps one too wide" <| \_ ->
+                    (unary 4 (\w g -> { g = g, word = Aig.resize 6 w }) (\x -> x)
+                        ++ unary 6 (\w g -> { g = g, word = Aig.resize 4 w }) (\x -> wrap 4 x)
+                    )
+                        |> Expect.equal []
+                , pure "a constant is its value" <| \_ ->
+                    Array.range -40 40
+                        |> Array.keepIf (\k -> Aig.wordValue (\_ -> False) (Aig.constant 6 (BigInt.fromInt k)) /= BigInt.fromInt (wrap 6 k))
+                        |> Expect.equal []
+                ]
+            , group "shifts by a value"
+                [ pure "left, of 4 bits by every count of 6" <| \_ ->
+                    shifts 4 Left |> Expect.equal []
+                , pure "right with the sign, of 4 bits" <| \_ ->
+                    shifts 4 Right |> Expect.equal []
+                , pure "right with zeros, of 4 bits" <| \_ ->
+                    shifts 4 RightZeros |> Expect.equal []
+                , pure "each way, of 8 bits by every count of 5" <| \_ ->
+                    (shiftsAt 8 5 Left ++ shiftsAt 8 5 Right ++ shiftsAt 8 5 RightZeros) |> Expect.equal []
+                ]
+            , group "gates"
+                [ pure "the same and twice is one node" <| \_ ->
+                    let
+                        a =
+                            Aig.input (Aig.empty {})
+
+                        b =
+                            Aig.input a.g
+
+                        one =
+                            Aig.and2 a.lit b.lit b.g
+
+                        other =
+                            Aig.and2 b.lit a.lit one.g
+                    in
+                    Expect.equal { lit = other.lit, size = Aig.size other.g } { lit = one.lit, size = 4 }
+                , pure "an xor is one node, its inputs' negations taken out to its result" <| \_ ->
+                    let
+                        a =
+                            Aig.input (Aig.empty {})
+
+                        b =
+                            Aig.input a.g
+
+                        one =
+                            Aig.xor2 a.lit b.lit b.g
+
+                        other =
+                            Aig.xor2 (Aig.negate b.lit) a.lit one.g
+
+                        both =
+                            Aig.xor2 (Aig.negate a.lit) (Aig.negate b.lit) other.g
+                    in
+                    Expect.equal
+                        { other = other.lit, both = both.lit, size = Aig.size both.g }
+                        { other = Aig.negate one.lit, both = one.lit, size = 4 }
+                , pure "constants and opposites fold" <| \_ ->
+                    let
+                        a =
+                            Aig.input (Aig.empty {})
+
+                        x =
+                            a.lit
+
+                        g =
+                            a.g
+
+                        results =
+                            [ (Aig.and2 x Aig.false g).lit
+                            , (Aig.and2 x Aig.true (Aig.empty {})).lit
+                            , (Aig.and2 x (Aig.negate x) (Aig.empty {})).lit
+                            , (Aig.or2 x (Aig.negate x) (Aig.empty {})).lit
+                            , (Aig.xor2 x x (Aig.empty {})).lit
+                            , (Aig.mux Aig.true x Aig.false (Aig.empty {})).lit
+                            ]
+                    in
+                    Expect.equal results [ Aig.false, x, Aig.false, Aig.true, Aig.false, x ]
+                ]
+            , group "as clauses"
+                [ pure "the solver's answer is every assignment's, 300 random graphs" <| \_ ->
+                    Array.range 1 300
+                        |> Array.mapAndKeepJust randomCircuit
+                        |> Expect.equal []
+                ]
             ]
-        , describe "shifts by a value"
-            [ test "left, of 4 bits by every count of 6" <| \_ ->
-                shifts 4 Left |> Expect.equal []
-            , test "right with the sign, of 4 bits" <| \_ ->
-                shifts 4 Right |> Expect.equal []
-            , test "right with zeros, of 4 bits" <| \_ ->
-                shifts 4 RightZeros |> Expect.equal []
-            , test "each way, of 8 bits by every count of 5" <| \_ ->
-                (shiftsAt 8 5 Left ++ shiftsAt 8 5 Right ++ shiftsAt 8 5 RightZeros) |> Expect.equal []
-            ]
-        , describe "gates"
-            [ test "the same and twice is one node" <| \_ ->
-                let
-                    a =
-                        Aig.input (Aig.empty {})
-
-                    b =
-                        Aig.input a.g
-
-                    one =
-                        Aig.and2 a.lit b.lit b.g
-
-                    other =
-                        Aig.and2 b.lit a.lit one.g
-                in
-                Expect.equal { lit = other.lit, size = Aig.size other.g } { lit = one.lit, size = 4 }
-            , test "an xor is one node, its inputs' negations taken out to its result" <| \_ ->
-                let
-                    a =
-                        Aig.input (Aig.empty {})
-
-                    b =
-                        Aig.input a.g
-
-                    one =
-                        Aig.xor2 a.lit b.lit b.g
-
-                    other =
-                        Aig.xor2 (Aig.negate b.lit) a.lit one.g
-
-                    both =
-                        Aig.xor2 (Aig.negate a.lit) (Aig.negate b.lit) other.g
-                in
-                Expect.equal
-                    { other = other.lit, both = both.lit, size = Aig.size both.g }
-                    { other = Aig.negate one.lit, both = one.lit, size = 4 }
-            , test "constants and opposites fold" <| \_ ->
-                let
-                    a =
-                        Aig.input (Aig.empty {})
-
-                    x =
-                        a.lit
-
-                    g =
-                        a.g
-
-                    results =
-                        [ (Aig.and2 x Aig.false g).lit
-                        , (Aig.and2 x Aig.true (Aig.empty {})).lit
-                        , (Aig.and2 x (Aig.negate x) (Aig.empty {})).lit
-                        , (Aig.or2 x (Aig.negate x) (Aig.empty {})).lit
-                        , (Aig.xor2 x x (Aig.empty {})).lit
-                        , (Aig.mux Aig.true x Aig.false (Aig.empty {})).lit
-                        ]
-                in
-                Expect.equal results [ Aig.false, x, Aig.false, Aig.true, Aig.false, x ]
-            ]
-        , describe "as clauses"
-            [ test "the solver's answer is every assignment's, 300 random graphs" <| \_ ->
-                Array.range 1 300
-                    |> Array.mapAndKeepJust randomCircuit
-                    |> Expect.equal []
-            ]
-        ]
+        }
+    ]
 
 
 -- EVERY VALUE

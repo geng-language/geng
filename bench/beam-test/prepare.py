@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""m2-beam-toptier.md §TT30: the projects the survey builds, derived into
+"""m2-beam-toptier.md §TT30: the projects the survey builds, as they were before
+releasing.md §RL17, which replaced the elm-style framework and took
+gren-effectful-tests out of the tree: it builds them from a checkout of that
+time, and not from today's. The projects the survey builds, derived into
 .harness-work/beam-test from the vendored packages, with nothing vendored
 copied into the repository.
 

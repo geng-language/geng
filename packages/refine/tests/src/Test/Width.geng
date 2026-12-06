@@ -1,4 +1,4 @@
-module Test.Width exposing (tests)
+module Test.Width exposing (suites)
 
 {-| The nine integer types (geng-lang `m4-refine-wrap.md` §WR15, Dgmk15;
 `BigInt`, §WR36): each fixed one's range is its width's, an atom's name
@@ -14,92 +14,100 @@ import Geng.Refine.Atom as Atom
 import Geng.Refine.Formula as F
 import Geng.Refine.Lin as Lin
 import Geng.Refine.Width as Width exposing (Width)
-import Test exposing (Test, describe, test)
+import Test exposing (Test, group, pure)
 
 
-tests : Test
-tests =
-    describe "Geng.Refine.Width"
-        [ test "Int's ends are where Int wraps" <| \_ ->
-            [ Width.intHi + 1, Width.intLo - 1 ]
-                |> Expect.equal [ Width.intLo, Width.intHi ]
-        , test "each range is its width's" <| \_ ->
-            Width.all
-                |> Array.map
-                    (\w ->
-                        when w.fixed is
-                            Just fixed ->
-                                { name = w.name, lo = BigInt.toString fixed.lo, hi = BigInt.toString fixed.hi }
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Geng.Refine.Width"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ pure "Int's ends are where Int wraps" <| \_ ->
+                [ Width.intHi + 1, Width.intLo - 1 ]
+                    |> Expect.equal [ Width.intLo, Width.intHi ]
+            , pure "each range is its width's" <| \_ ->
+                Width.all
+                    |> Array.map
+                        (\w ->
+                            when w.fixed is
+                                Just fixed ->
+                                    { name = w.name, lo = BigInt.toString fixed.lo, hi = BigInt.toString fixed.hi }
 
-                            Nothing ->
-                                { name = w.name, lo = "none", hi = "none" }
-                    )
-                |> Expect.equal
-                    [ { name = "Int", lo = "-2147483648", hi = "2147483647" }
-                    , { name = "Int8", lo = "-128", hi = "127" }
-                    , { name = "UInt8", lo = "0", hi = "255" }
-                    , { name = "Int16", lo = "-32768", hi = "32767" }
-                    , { name = "UInt16", lo = "0", hi = "65535" }
-                    , { name = "UInt32", lo = "0", hi = "4294967295" }
-                    , { name = "Int64", lo = "-9223372036854775808", hi = "9223372036854775807" }
-                    , { name = "UInt64", lo = "0", hi = "18446744073709551615" }
-                    , { name = "BigInt", lo = "none", hi = "none" }
-                    ]
-        , test "a name carries its type and gives it back" <| \_ ->
-            Width.all
-                |> Array.keepIf (\w -> (Width.ofAtom (Width.typed w "v3")).name /= w.name || Width.strip (Width.typed w "v3") /= "v3")
-                |> Array.map .name
-                |> Expect.equal []
-        , test "an Int's name is unchanged, and a name with no type is an Int" <| \_ ->
-            [ Width.typed Width.int "v3", (Width.ofAtom "v3").name, Width.strip "v3" ]
-                |> Expect.equal [ "v3", "Int", "v3" ]
-        , test "Int8 is not UInt8, nor typed twice" <| \_ ->
-            [ (Width.ofAtom "v3^UInt8").name, (Width.ofAtom "v3^Int8").name, Width.typed (byName "UInt8") "v3^UInt8" ]
-                |> Expect.equal [ "UInt8", "Int8", "v3^UInt8" ]
-        , test "a call or a remainder of a typed value is the type its own name says" <| \_ ->
-            [ (Width.ofAtom "r[m/16/0;1:v3^UInt8]").name, (Width.ofAtom "r[m/16/0;1:v3^UInt8]^UInt8").name ]
-                |> Expect.equal [ "Int", "UInt8" ]
-        , test "a type's bounds hold at its ends and not past them" <| \_ ->
-            Width.all
-                |> Array.keepIf
-                    (\w ->
-                        let
-                            holds n =
-                                F.holdsAt (Dict.set "a" n Dict.empty) (Width.within w (Lin.variable "a"))
-                        in
-                        when w.fixed is
-                            Just fixed ->
-                                Basics.not (holds fixed.lo && holds fixed.hi) || holds (BigInt.subBy BigInt.one fixed.lo) || holds (BigInt.add fixed.hi BigInt.one)
+                                Nothing ->
+                                    { name = w.name, lo = "none", hi = "none" }
+                        )
+                    |> Expect.equal
+                        [ { name = "Int", lo = "-2147483648", hi = "2147483647" }
+                        , { name = "Int8", lo = "-128", hi = "127" }
+                        , { name = "UInt8", lo = "0", hi = "255" }
+                        , { name = "Int16", lo = "-32768", hi = "32767" }
+                        , { name = "UInt16", lo = "0", hi = "65535" }
+                        , { name = "UInt32", lo = "0", hi = "4294967295" }
+                        , { name = "Int64", lo = "-9223372036854775808", hi = "9223372036854775807" }
+                        , { name = "UInt64", lo = "0", hi = "18446744073709551615" }
+                        , { name = "BigInt", lo = "none", hi = "none" }
+                        ]
+            , pure "a name carries its type and gives it back" <| \_ ->
+                Width.all
+                    |> Array.keepIf (\w -> (Width.ofAtom (Width.typed w "v3")).name /= w.name || Width.strip (Width.typed w "v3") /= "v3")
+                    |> Array.map .name
+                    |> Expect.equal []
+            , pure "an Int's name is unchanged, and a name with no type is an Int" <| \_ ->
+                [ Width.typed Width.int "v3", (Width.ofAtom "v3").name, Width.strip "v3" ]
+                    |> Expect.equal [ "v3", "Int", "v3" ]
+            , pure "Int8 is not UInt8, nor typed twice" <| \_ ->
+                [ (Width.ofAtom "v3^UInt8").name, (Width.ofAtom "v3^Int8").name, Width.typed (byName "UInt8") "v3^UInt8" ]
+                    |> Expect.equal [ "UInt8", "Int8", "v3^UInt8" ]
+            , pure "a call or a remainder of a typed value is the type its own name says" <| \_ ->
+                [ (Width.ofAtom "r[m/16/0;1:v3^UInt8]").name, (Width.ofAtom "r[m/16/0;1:v3^UInt8]^UInt8").name ]
+                    |> Expect.equal [ "Int", "UInt8" ]
+            , pure "a type's bounds hold at its ends and not past them" <| \_ ->
+                Width.all
+                    |> Array.keepIf
+                        (\w ->
+                            let
+                                holds n =
+                                    F.holdsAt (Dict.set "a" n Dict.empty) (Width.within w (Lin.variable "a"))
+                            in
+                            when w.fixed is
+                                Just fixed ->
+                                    Basics.not (holds fixed.lo && holds fixed.hi) || holds (BigInt.subBy BigInt.one fixed.lo) || holds (BigInt.add fixed.hi BigInt.one)
 
-                            Nothing ->
-                                Basics.not (holds (BigInt.shiftLeftBy 300 BigInt.one) && holds (BigInt.negate (BigInt.shiftLeftBy 300 BigInt.one)))
-                    )
-                |> Array.map .name
-                |> Expect.equal []
-        , test "popCount is bounded by its type's width" <| \_ ->
-            Width.all
-                |> Array.keepIf
-                    (\w ->
-                        when Width.bits w is
-                            Just n ->
-                                Basics.not (popCountBound w n && Basics.not (popCountBound w (n + 1)))
+                                Nothing ->
+                                    Basics.not (holds (BigInt.shiftLeftBy 300 BigInt.one) && holds (BigInt.negate (BigInt.shiftLeftBy 300 BigInt.one)))
+                        )
+                    |> Array.map .name
+                    |> Expect.equal []
+            , pure "popCount is bounded by its type's width" <| \_ ->
+                Width.all
+                    |> Array.keepIf
+                        (\w ->
+                            when Width.bits w is
+                                Just n ->
+                                    Basics.not (popCountBound w n && Basics.not (popCountBound w (n + 1)))
 
-                            Nothing ->
-                                False
-                    )
-                |> Array.map .name
-                |> Expect.equal []
-        , test "a remainder's partner is of the remainder's type" <| \_ ->
-            let
-                atom =
-                    Width.typed (byName "UInt64") (Atom.remainderKey "m" (Lin.fromInt 16) (Lin.variable "v3^UInt64"))
-            in
-            Atom.remainderLemmas [ atom ]
-                |> Array.mapAndFlatten F.atoms
-                |> Array.keepIf (\a -> String.startsWith "r[f/" a)
-                |> Array.map (\a -> (Width.ofAtom a).name)
-                |> Expect.equal [ "UInt64" ]
-        ]
+                                Nothing ->
+                                    False
+                        )
+                    |> Array.map .name
+                    |> Expect.equal []
+            , pure "a remainder's partner is of the remainder's type" <| \_ ->
+                let
+                    atom =
+                        Width.typed (byName "UInt64") (Atom.remainderKey "m" (Lin.fromInt 16) (Lin.variable "v3^UInt64"))
+                in
+                Atom.remainderLemmas [ atom ]
+                    |> Array.mapAndFlatten F.atoms
+                    |> Array.keepIf (\a -> String.startsWith "r[f/" a)
+                    |> Array.map (\a -> (Width.ofAtom a).name)
+                    |> Expect.equal [ "UInt64" ]
+            ]
+        }
+    ]
 
 
 byName : String -> Width

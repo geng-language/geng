@@ -1,4 +1,4 @@
-module Test.Range exposing (tests)
+module Test.Range exposing (suites)
 
 {-| `Geng.Beam.Range` (D475, `m2-beam-toptier.md` §TT44.2, §TT45): when the
 wrap after an `i32_add`, `i32_sub` or `i32_mul` may be left out, which is
@@ -11,70 +11,78 @@ import Expect
 import Geng.Beam.Range as Range
 import Geng.Core as Core exposing (Node(..))
 import Geng.Core.Prim as CorePrim
-import Test exposing (Test, describe, test)
+import Test exposing (Test, group, pure)
 import UInt32
 
 
-tests : Test
-tests =
-    describe "Geng.Beam.Range"
-        [ test "two literals whose sum fits: no wrap" <| \_ ->
-            Range.unwrapped Dict.empty Range.empty "i32_add" [ int 1, int 2 ]
-                |> Expect.equal True
-        , test "two literals whose sum is past Int: wraps" <| \_ ->
-            Range.unwrapped Dict.empty Range.empty "i32_add" [ int 2147483647, int 1 ]
-                |> Expect.equal False
-        , test "a literal product past Int's least: wraps" <| \_ ->
-            Range.unwrapped Dict.empty Range.empty "i32_mul" [ int -65536, int 65537 ]
-                |> Expect.equal False
-        , test "a parameter, of which nothing is known: wraps" <| \_ ->
-            Range.unwrapped Dict.empty Range.empty "i32_add" [ var "n", int 1 ]
-                |> Expect.equal False
-        , test "a variable bound to a literal: no wrap" <| \_ ->
-            Range.unwrapped vars1 (Range.bind vars1 Range.empty "N" (int 5)) "i32_mul" [ var "n", int 1000 ]
-                |> Expect.equal True
-        , test "a variable bound to a sum that may wrap: wraps" <| \_ ->
-            Range.unwrapped vars1 (Range.bind vars1 Range.empty "N" (prim "i32_add" [ var "p", int 1 ])) "i32_add" [ var "n", int 1 ]
-                |> Expect.equal False
-        , test "in the True branch of n < 100, n + 1: no wrap" <| \_ ->
-            Range.unwrapped vars1 (Range.branch vars1 Range.empty (prim "i32_lt" [ var "n", int 100 ]) yes) "i32_add" [ var "n", int 1 ]
-                |> Expect.equal True
-        , test "in the True branch of n < 100, n - 1: wraps, since n may be Int's least" <| \_ ->
-            Range.unwrapped vars1 (Range.branch vars1 Range.empty (prim "i32_lt" [ var "n", int 100 ]) yes) "i32_sub" [ var "n", int 1 ]
-                |> Expect.equal False
-        , test "in the False branch of n < 100, n + 1: wraps" <| \_ ->
-            Range.unwrapped vars1 (Range.branch vars1 Range.empty (prim "i32_lt" [ var "n", int 100 ]) no) "i32_add" [ var "n", int 1 ]
-                |> Expect.equal False
-        , test "in the False branch of n < 100, n - 1: no wrap" <| \_ ->
-            Range.unwrapped vars1 (Range.branch vars1 Range.empty (prim "i32_lt" [ var "n", int 100 ]) no) "i32_sub" [ var "n", int 1 ]
-                |> Expect.equal True
-        , test "a comparison bound by a let first, then cased on: narrows as written in place" <| \_ ->
-            let
-                vars =
-                    Dict.singleton "n" "N" |> Dict.set "c" "C"
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Geng.Beam.Range"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ pure "two literals whose sum fits: no wrap" <| \_ ->
+                Range.unwrapped Dict.empty Range.empty "i32_add" [ int 1, int 2 ]
+                    |> Expect.equal True
+            , pure "two literals whose sum is past Int: wraps" <| \_ ->
+                Range.unwrapped Dict.empty Range.empty "i32_add" [ int 2147483647, int 1 ]
+                    |> Expect.equal False
+            , pure "a literal product past Int's least: wraps" <| \_ ->
+                Range.unwrapped Dict.empty Range.empty "i32_mul" [ int -65536, int 65537 ]
+                    |> Expect.equal False
+            , pure "a parameter, of which nothing is known: wraps" <| \_ ->
+                Range.unwrapped Dict.empty Range.empty "i32_add" [ var "n", int 1 ]
+                    |> Expect.equal False
+            , pure "a variable bound to a literal: no wrap" <| \_ ->
+                Range.unwrapped vars1 (Range.bind vars1 Range.empty "N" (int 5)) "i32_mul" [ var "n", int 1000 ]
+                    |> Expect.equal True
+            , pure "a variable bound to a sum that may wrap: wraps" <| \_ ->
+                Range.unwrapped vars1 (Range.bind vars1 Range.empty "N" (prim "i32_add" [ var "p", int 1 ])) "i32_add" [ var "n", int 1 ]
+                    |> Expect.equal False
+            , pure "in the True branch of n < 100, n + 1: no wrap" <| \_ ->
+                Range.unwrapped vars1 (Range.branch vars1 Range.empty (prim "i32_lt" [ var "n", int 100 ]) yes) "i32_add" [ var "n", int 1 ]
+                    |> Expect.equal True
+            , pure "in the True branch of n < 100, n - 1: wraps, since n may be Int's least" <| \_ ->
+                Range.unwrapped vars1 (Range.branch vars1 Range.empty (prim "i32_lt" [ var "n", int 100 ]) yes) "i32_sub" [ var "n", int 1 ]
+                    |> Expect.equal False
+            , pure "in the False branch of n < 100, n + 1: wraps" <| \_ ->
+                Range.unwrapped vars1 (Range.branch vars1 Range.empty (prim "i32_lt" [ var "n", int 100 ]) no) "i32_add" [ var "n", int 1 ]
+                    |> Expect.equal False
+            , pure "in the False branch of n < 100, n - 1: no wrap" <| \_ ->
+                Range.unwrapped vars1 (Range.branch vars1 Range.empty (prim "i32_lt" [ var "n", int 100 ]) no) "i32_sub" [ var "n", int 1 ]
+                    |> Expect.equal True
+            , pure "a comparison bound by a let first, then cased on: narrows as written in place" <| \_ ->
+                let
+                    vars =
+                        Dict.singleton "n" "N" |> Dict.set "c" "C"
 
-                facts =
-                    Range.bind vars Range.empty "C" (prim "i32_lt" [ var "n", int 100 ])
-            in
-            Range.unwrapped vars (Range.branch vars facts (var "c") yes) "i32_add" [ var "n", int 1 ]
-                |> Expect.equal True
-        , test "a literal pattern: n is that literal" <| \_ ->
-            Range.unwrapped vars1 (Range.branch vars1 Range.empty (var "n") (Core.PLit (Core.LInt 7))) "i32_mul" [ var "n", int 300000000 ]
-                |> Expect.equal True
-        , test "a literal pattern, the product past Int: wraps" <| \_ ->
-            Range.unwrapped vars1 (Range.branch vars1 Range.empty (var "n") (Core.PLit (Core.LInt 8))) "i32_mul" [ var "n", int 300000000 ]
-                |> Expect.equal False
-        , test "a let inside an operand, walked without emitting" <| \_ ->
-            let
-                inner =
-                    at (ELet { binds = [ { binder = binder "k", value = int 10 } ], body = prim "i32_mul" [ var "k", var "k" ] })
-            in
-            Range.unwrapped Dict.empty Range.empty "i32_add" [ inner, int 1 ]
-                |> Expect.equal True
-        , test "not an arithmetic primitive: never unwrapped" <| \_ ->
-            Range.unwrapped Dict.empty Range.empty "i32_div" [ int 1, int 2 ]
-                |> Expect.equal False
-        ]
+                    facts =
+                        Range.bind vars Range.empty "C" (prim "i32_lt" [ var "n", int 100 ])
+                in
+                Range.unwrapped vars (Range.branch vars facts (var "c") yes) "i32_add" [ var "n", int 1 ]
+                    |> Expect.equal True
+            , pure "a literal pattern: n is that literal" <| \_ ->
+                Range.unwrapped vars1 (Range.branch vars1 Range.empty (var "n") (Core.PLit (Core.LInt 7))) "i32_mul" [ var "n", int 300000000 ]
+                    |> Expect.equal True
+            , pure "a literal pattern, the product past Int: wraps" <| \_ ->
+                Range.unwrapped vars1 (Range.branch vars1 Range.empty (var "n") (Core.PLit (Core.LInt 8))) "i32_mul" [ var "n", int 300000000 ]
+                    |> Expect.equal False
+            , pure "a let inside an operand, walked without emitting" <| \_ ->
+                let
+                    inner =
+                        at (ELet { binds = [ { binder = binder "k", value = int 10 } ], body = prim "i32_mul" [ var "k", var "k" ] })
+                in
+                Range.unwrapped Dict.empty Range.empty "i32_add" [ inner, int 1 ]
+                    |> Expect.equal True
+            , pure "not an arithmetic primitive: never unwrapped" <| \_ ->
+                Range.unwrapped Dict.empty Range.empty "i32_div" [ int 1, int 2 ]
+                    |> Expect.equal False
+            ]
+        }
+    ]
 
 
 vars1 : Dict String String

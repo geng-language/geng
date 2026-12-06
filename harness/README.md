@@ -617,7 +617,7 @@ characters, outside a project and in one of every node package. A
 and runs it (`docs/m1b-test.md` §TS5, §TS7, §TS8): `core`'s, `gren-lang/test`'s,
 `compiler-common`'s and `compiler-node`'s, `compiler-node`'s CLI integration
 tests, `node`'s unit suite and its six integration suites, `core`'s integration
-tests, `gren-argparse`'s (§TS10), `gren-unit-node`'s, `core`'s `BigInt` suite
+tests, `gren-argparse`'s (§TS10), `core`'s `BigInt` suite
 (`docs/m4-refine-wrap.md` §WR35, on node and natively as `bigint-native`),
 `civil-time`'s with its slow probe, `toml`'s, `gren-diff`'s, the `gren-format` CLI's (`docs/m1a-fmt.md`
 §F18, with the CLI built into its checkout first, since the suite spawns it),
@@ -635,16 +635,19 @@ The same five are built as native executables and run as `NAME-native`
 the runner `test-runner-os` through `harness/os-runner/`, and the program is
 compiled as `run.py`'s `geng-c` compiles the corpus, clang under UBSan with
 `-Werror` and `GENG_MONO_STRICT=1`, and run capped at 4 GB.
-`gren-unit-node`'s suite is also built as its own native program,
-`unit-node-native` (`docs/m1b-test.md` §TS11, Dnene54): `tests/os/`'s
-`Native` runs the same suites on `gren-unit-node/os`'s runner, compiled the
-same way and held to the same 35.
 `geng test` is held here too (D461, `docs/m2-beam-toptier.md` §TT34): the
 `geng-test` kind runs the command in `harness/geng-test/beam` and
 `harness/geng-test/node`, each held to its count, and the `beam` fixture's tree
 to announcing itself before the first result; their task tests (D462, D463,
 §TT36) start servers, receive from them and wait; and `harness/geng-test/failing`
 is held to three failures, exit status 1, and the reason each one gives.
+`geng-test-node` also runs `geng test --list` with a pattern, held to the one
+name it selects (`docs/releasing.md` §RL17.7).
+Every suite is on the one framework, `test` (`docs/releasing.md` §RL17,
+Dnene104): each `Main` runs its suites with its platform's runner, and each
+report ends with `OK — N passed` or `FAILED — P passed, F failed, E errored`,
+which is what the count is read from. `core`'s integration tests are 23 tests
+of 1,022 checks (Dnene114).
 Natively (D759), `harness/geng-test/native` runs `node`'s fixture's modules,
 and `harness/geng-test/failing-native` the three failures and two crashes, a
 `Debug.todo` and the stack exhausted, each a failure saying why while the run

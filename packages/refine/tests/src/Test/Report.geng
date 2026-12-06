@@ -1,4 +1,4 @@
-module Test.Report exposing (tests)
+module Test.Report exposing (suites)
 
 {-| The checker's report as JSON (geng-lang `m4-refine-wrap.md` §WR10,
 Dgmk10): its version, a goal's fields read back with a JSON decoder, and
@@ -11,125 +11,133 @@ import Geng.Core as Core
 import Geng.Refine.Goal exposing (About(..), Goal, Outcome(..))
 import Geng.Refine.Report as Report
 import Json.Decode as D
-import Test exposing (Test, describe, test)
+import Test exposing (Test, group, pure)
 import UInt32
 
 
-tests : Test
-tests =
-    describe "Geng.Refine.Report"
-        [ test "no goals" <| \_ -> Report.json (\_ -> Nothing) [] |> Expect.equal "{ \"version\": 1, \"goals\": [] }\n"
-        , test "a refuted argument, read back" <| \_ ->
-            Report.json (\_ -> Just "src/Ring.geng") [ refutedArgument ]
-                |> D.decodeString
-                    (D.field "goals"
-                        (D.array
-                            (D.map6 (\file kind verdict names refuses line -> { file = file, kind = kind, verdict = verdict, names = names, refuses = refuses, line = line })
-                                (D.field "file" D.string)
-                                (D.at [ "about", "kind" ] D.string)
-                                (D.field "verdict" D.string)
-                                (D.field "model" (D.array (D.field "name" D.string)))
-                                (D.field "refuses" D.bool)
-                                (D.at [ "span", "start", "row" ] D.int)
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Geng.Refine.Report"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ pure "no goals" <| \_ -> Report.json (\_ -> Nothing) [] |> Expect.equal "{ \"version\": 1, \"goals\": [] }\n"
+            , pure "a refuted argument, read back" <| \_ ->
+                Report.json (\_ -> Just "src/Ring.geng") [ refutedArgument ]
+                    |> D.decodeString
+                        (D.field "goals"
+                            (D.array
+                                (D.map6 (\file kind verdict names refuses line -> { file = file, kind = kind, verdict = verdict, names = names, refuses = refuses, line = line })
+                                    (D.field "file" D.string)
+                                    (D.at [ "about", "kind" ] D.string)
+                                    (D.field "verdict" D.string)
+                                    (D.field "model" (D.array (D.field "name" D.string)))
+                                    (D.field "refuses" D.bool)
+                                    (D.at [ "span", "start", "row" ] D.int)
+                                )
                             )
                         )
-                    )
-                |> Expect.equal (Ok [ { file = "src/Ring.geng", kind = "argument", verdict = "refuted", names = [ "ready", "r.size" ], refuses = True, line = 11 } ])
-        , test "the version is in the document" <| \_ ->
-            Report.json (\_ -> Nothing) [ refutedArgument ]
-                |> D.decodeString (D.field "version" D.int)
-                |> Expect.equal (Ok Report.version)
-        , test "a proved goal does not refuse; a file the build had none of is null" <| \_ ->
-            Report.json (\_ -> Nothing) [ { refutedArgument | outcome = Proved } ]
-                |> D.decodeString (D.field "goals" (D.array (D.map2 (\r f -> { refuses = r, file = f }) (D.field "refuses" D.bool) (D.field "file" (D.nullable D.string)))))
-                |> Expect.equal (Ok [ { refuses = False, file = Nothing } ])
-        , test "a fallback that can run does not refuse" <| \_ ->
-            Report.json (\_ -> Nothing) [ { refutedArgument | about = Fallback { kind = "case", text = "_", meantReason = "", meantWords = "" } } ]
-                |> D.decodeString (D.field "goals" (D.array (D.field "refuses" D.bool)))
-                |> Expect.equal (Ok [ False ])
-        , test "arithmetic names its type when it is not Int (m4-refine-wrap.md §WR15)" <| \_ ->
-            Report.json (\_ -> Nothing)
-                [ { refutedArgument | about = Obligation { kind = "the sum", text = "b + 1", width = "UInt8" } }
-                , { refutedArgument | about = Obligation { kind = "the sum", text = "a + 1", width = "Int" } }
-                ]
-                |> D.decodeString (D.field "goals" (D.array (D.maybe (D.at [ "about", "type" ] D.string))))
-                |> Expect.equal (Ok [ Just "UInt8", Nothing ])
-        , test "every about kind's name" <| \_ ->
-            Report.json (\_ -> Nothing) (Array.map (\a -> { refutedArgument | about = a }) everyAbout)
-                |> D.decodeString (D.field "goals" (D.array (D.at [ "about", "kind" ] D.string)))
-                |> Expect.equal
-                    (Ok
-                        [ "argument"
-                        , "result"
-                        , "callback-result"
-                        , "callback"
-                        , "refinements"
-                        , "own-refinements"
-                        , "loop-invariant"
-                        , "type-invariant"
-                        , "arithmetic"
-                        , "invariant-lost"
-                        , "invariant-lost"
-                        , "fallback"
-                        , "not-a-fallback"
-                        , "unused-reason"
-                        , "reason-without-words"
-                        ]
-                    )
-        , describe "read back by decode (m4-refine-wrap.md §WR17)"
-            [ test "every about kind with every verdict" <| \_ ->
-                let
-                    goals =
-                        everyAbout
-                            |> Array.mapAndFlatten (\a -> Array.map (\o -> { refutedArgument | about = a, outcome = o }) everyOutcome)
-                in
-                Report.json (\_ -> Just "src/Ring.geng") goals
-                    |> Report.decode
-                    |> Expect.equal (Ok goals)
-            , test "the optional fields, set and not" <| \_ ->
-                let
-                    goals =
-                        [ { refutedArgument | requirement = "", here = "", facts = [], candidate = True }
-                        , { refutedArgument | exact = Just "256", rewrite = Just "a < 255", notes = [ "first", "second" ] }
-                        , { refutedArgument | about = Obligation { kind = "the product", text = "a * b", width = "UInt16" }, exact = Just "" }
-                        ]
-                in
-                Report.json (\_ -> Nothing) goals
-                    |> Report.decode
-                    |> Expect.equal (Ok goals)
-            , test "no goals" <| \_ -> Report.json (\_ -> Nothing) [] |> Report.decode |> Expect.equal (Ok [])
-            , test "a span's file reads back as 0" <| \_ ->
-                Report.json (\_ -> Nothing) [ { refutedArgument | span = { file = UInt32.fromInt 7, startRow = UInt32.fromInt 1, startCol = UInt32.fromInt 2, endRow = UInt32.fromInt 3, endCol = UInt32.fromInt 4 } } ]
-                    |> Report.decode
-                    |> Expect.equal (Ok [ { refutedArgument | span = span 1 2 3 4 } ])
-            , test "another version is refused" <| \_ ->
-                "{ \"version\": 2, \"goals\": [] }"
-                    |> Report.decode
-                    |> Result.mapError (String.contains "version 2")
-                    |> Expect.equal (Err True)
-            , test "an about of no kind it knows is refused" <| \_ ->
+                    |> Expect.equal (Ok [ { file = "src/Ring.geng", kind = "argument", verdict = "refuted", names = [ "ready", "r.size" ], refuses = True, line = 11 } ])
+            , pure "the version is in the document" <| \_ ->
                 Report.json (\_ -> Nothing) [ refutedArgument ]
-                    |> String.replace "\"argument\"" "\"argued\""
-                    |> Report.decode
-                    |> Result.mapError (String.contains "argued")
-                    |> Expect.equal (Err True)
-            ]
-        , test "each verdict's name and reason" <| \_ ->
-            Report.json (\_ -> Nothing)
-                (Array.map (\o -> { refutedArgument | outcome = o })
-                    [ Proved, Refuted [], Undecided "too many splits", NotChecked "a callback", Inferred "" ]
-                )
-                |> D.decodeString (D.field "goals" (D.array (D.map2 (\v r -> { verdict = v, reason = r }) (D.field "verdict" D.string) (D.field "reason" (D.nullable D.string)))))
-                |> Expect.equal
-                    (Ok
-                        [ { verdict = "proved", reason = Nothing }
-                        , { verdict = "refuted", reason = Nothing }
-                        , { verdict = "undecided", reason = Just "too many splits" }
-                        , { verdict = "not-checked", reason = Just "a callback" }
-                        , { verdict = "inferred", reason = Just "" }
-                        ]
+                    |> D.decodeString (D.field "version" D.int)
+                    |> Expect.equal (Ok Report.version)
+            , pure "a proved goal does not refuse; a file the build had none of is null" <| \_ ->
+                Report.json (\_ -> Nothing) [ { refutedArgument | outcome = Proved } ]
+                    |> D.decodeString (D.field "goals" (D.array (D.map2 (\r f -> { refuses = r, file = f }) (D.field "refuses" D.bool) (D.field "file" (D.nullable D.string)))))
+                    |> Expect.equal (Ok [ { refuses = False, file = Nothing } ])
+            , pure "a fallback that can run does not refuse" <| \_ ->
+                Report.json (\_ -> Nothing) [ { refutedArgument | about = Fallback { kind = "case", text = "_", meantReason = "", meantWords = "" } } ]
+                    |> D.decodeString (D.field "goals" (D.array (D.field "refuses" D.bool)))
+                    |> Expect.equal (Ok [ False ])
+            , pure "arithmetic names its type when it is not Int (m4-refine-wrap.md §WR15)" <| \_ ->
+                Report.json (\_ -> Nothing)
+                    [ { refutedArgument | about = Obligation { kind = "the sum", text = "b + 1", width = "UInt8" } }
+                    , { refutedArgument | about = Obligation { kind = "the sum", text = "a + 1", width = "Int" } }
+                    ]
+                    |> D.decodeString (D.field "goals" (D.array (D.maybe (D.at [ "about", "type" ] D.string))))
+                    |> Expect.equal (Ok [ Just "UInt8", Nothing ])
+            , pure "every about kind's name" <| \_ ->
+                Report.json (\_ -> Nothing) (Array.map (\a -> { refutedArgument | about = a }) everyAbout)
+                    |> D.decodeString (D.field "goals" (D.array (D.at [ "about", "kind" ] D.string)))
+                    |> Expect.equal
+                        (Ok
+                            [ "argument"
+                            , "result"
+                            , "callback-result"
+                            , "callback"
+                            , "refinements"
+                            , "own-refinements"
+                            , "loop-invariant"
+                            , "type-invariant"
+                            , "arithmetic"
+                            , "invariant-lost"
+                            , "invariant-lost"
+                            , "fallback"
+                            , "not-a-fallback"
+                            , "unused-reason"
+                            , "reason-without-words"
+                            ]
+                        )
+            , group "read back by decode (m4-refine-wrap.md §WR17)"
+                [ pure "every about kind with every verdict" <| \_ ->
+                    let
+                        goals =
+                            everyAbout
+                                |> Array.mapAndFlatten (\a -> Array.map (\o -> { refutedArgument | about = a, outcome = o }) everyOutcome)
+                    in
+                    Report.json (\_ -> Just "src/Ring.geng") goals
+                        |> Report.decode
+                        |> Expect.equal (Ok goals)
+                , pure "the optional fields, set and not" <| \_ ->
+                    let
+                        goals =
+                            [ { refutedArgument | requirement = "", here = "", facts = [], candidate = True }
+                            , { refutedArgument | exact = Just "256", rewrite = Just "a < 255", notes = [ "first", "second" ] }
+                            , { refutedArgument | about = Obligation { kind = "the product", text = "a * b", width = "UInt16" }, exact = Just "" }
+                            ]
+                    in
+                    Report.json (\_ -> Nothing) goals
+                        |> Report.decode
+                        |> Expect.equal (Ok goals)
+                , pure "no goals" <| \_ -> Report.json (\_ -> Nothing) [] |> Report.decode |> Expect.equal (Ok [])
+                , pure "a span's file reads back as 0" <| \_ ->
+                    Report.json (\_ -> Nothing) [ { refutedArgument | span = { file = UInt32.fromInt 7, startRow = UInt32.fromInt 1, startCol = UInt32.fromInt 2, endRow = UInt32.fromInt 3, endCol = UInt32.fromInt 4 } } ]
+                        |> Report.decode
+                        |> Expect.equal (Ok [ { refutedArgument | span = span 1 2 3 4 } ])
+                , pure "another version is refused" <| \_ ->
+                    "{ \"version\": 2, \"goals\": [] }"
+                        |> Report.decode
+                        |> Result.mapError (String.contains "version 2")
+                        |> Expect.equal (Err True)
+                , pure "an about of no kind it knows is refused" <| \_ ->
+                    Report.json (\_ -> Nothing) [ refutedArgument ]
+                        |> String.replace "\"argument\"" "\"argued\""
+                        |> Report.decode
+                        |> Result.mapError (String.contains "argued")
+                        |> Expect.equal (Err True)
+                ]
+            , pure "each verdict's name and reason" <| \_ ->
+                Report.json (\_ -> Nothing)
+                    (Array.map (\o -> { refutedArgument | outcome = o })
+                        [ Proved, Refuted [], Undecided "too many splits", NotChecked "a callback", Inferred "" ]
                     )
-        ]
+                    |> D.decodeString (D.field "goals" (D.array (D.map2 (\v r -> { verdict = v, reason = r }) (D.field "verdict" D.string) (D.field "reason" (D.nullable D.string)))))
+                    |> Expect.equal
+                        (Ok
+                            [ { verdict = "proved", reason = Nothing }
+                            , { verdict = "refuted", reason = Nothing }
+                            , { verdict = "undecided", reason = Just "too many splits" }
+                            , { verdict = "not-checked", reason = Just "a callback" }
+                            , { verdict = "inferred", reason = Just "" }
+                            ]
+                        )
+            ]
+        }
+    ]
 
 
 refutedArgument : Goal

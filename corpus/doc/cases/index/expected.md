@@ -130,31 +130,18 @@ Write unit and fuzz tests for Geng code.
 
 - Expect: A library to create `Expectation`s, which describe a claim to be tested.
 - Fuzz: This is a library of _fuzzers_ you can use to supply values to your fuzz tests.
-- Test: A module containing functions for creating and managing tests.
+- Test: Suites of tests: unit tests, tests that are tasks, and fuzz tests.
 - Test.Distribution: ## Distribution
-- Test.Runner: This is an "experts only" module that exposes functions needed to run and display tests.
+- Test.Run: What a test runner is made of.
+- Test.Runner: This is an "experts only" module, for a test of a test framework: running a test's expectations without a runner, and fuzzers outside a fuzz test.
 - Test.Runner.Failure: The reason a test failed.
-- Test.Runner.String: String Runner
 - Test.Scaling: Hold a function to how its work grows: linear, n log n or quadratic.
 
 ## test-runner-node 7.0.0  (standard)
 
 For running geng-language/test suites on Node
 
-- Test.Runner.Node [js, wasm]: Run your tests and write the results to the terminal.
-
-## test-tasks 0.1.0  (standard)
-
-Tests that await tasks, each reported as it ends
-
-- Test.Task: Tests that await tasks.
-- Test.Task.Runner: The walk every platform's runner of [`Test.Task`](Test-Task) tests makes: each `await`'s task run when the walk reach...
-
-## test-tasks-node 0.1.0  (standard)
-
-For running test-tasks tests on Node
-
-- Test.Task.Node [js, wasm]: Run `test-tasks`' tests on Node, writing each failure as its test ends and ending with the summary `test-runner-node`...
+- Test.Runner.Node [js, wasm]: Run test suites on Node and write the results to the terminal.
 
 ## toml 1.1.0  (standard)
 

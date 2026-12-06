@@ -64,7 +64,8 @@ while IFS=$'\t' read -r slug commit backup; do
     # backup in the third column.
     # A fork is a `gren-lang` repository, or any other row with a backup
     # column: someone else's project, whose `geng` lives in Gilbert's fork of it
-    # (`blaix/gren-effectful-tests` is the first that is not `gren-lang`'s).
+    # (there is none since `blaix/gren-effectful-tests` left, releasing.md
+    # §RL17).
     if [ "$owner" = "gren-lang" ] || [ -n "$backup" ]; then
         origin_url="https://github.com/$owner/$repo.git"
     else

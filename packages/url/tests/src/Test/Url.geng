@@ -1,4 +1,4 @@
-module Test.Url exposing (tests)
+module Test.Url exposing (suites)
 
 {-| `Url`'s own documented examples, as tests. Upstream `gren-lang/url` has no
 suite, and `harness/coverage.py` found 9 of its 52 functions run by anything
@@ -6,72 +6,80 @@ suite, and `harness/coverage.py` found 9 of its 52 functions run by anything
 -}
 
 import Expect
-import Test exposing (Test, describe, test)
+import Test exposing (Test, group, pure)
 import Url exposing (Protocol(..), Url)
 
 
-tests : Test
-tests =
-    describe "Url"
-        [ describe "fromString"
-            [ reads "https://example.com:443" { protocol = Https, host = "example.com", port_ = Just 443, path = "/", query = Nothing, fragment = Nothing }
-            , reads "https://example.com/hats?q=top%20hat" { protocol = Https, host = "example.com", port_ = Nothing, path = "/hats", query = Just "q=top%20hat", fragment = Nothing }
-            , reads "http://example.com/core/List/#map" { protocol = Http, host = "example.com", port_ = Nothing, path = "/core/List/", query = Nothing, fragment = Just "map" }
-            , reads "http://example.com?a=1#b" { protocol = Http, host = "example.com", port_ = Nothing, path = "/", query = Just "a=1", fragment = Just "b" }
-            , refuses "example.com:443" "no protocol"
-            , refuses "http://tom@example.com" "userinfo"
-            , refuses "http://#cats" "no host"
-            , refuses "http://example.com:port" "a port that is not a number"
-            , refuses "ftp://example.com" "a protocol other than http and https"
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Url"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "fromString"
+                [ reads "https://example.com:443" { protocol = Https, host = "example.com", port_ = Just 443, path = "/", query = Nothing, fragment = Nothing }
+                , reads "https://example.com/hats?q=top%20hat" { protocol = Https, host = "example.com", port_ = Nothing, path = "/hats", query = Just "q=top%20hat", fragment = Nothing }
+                , reads "http://example.com/core/List/#map" { protocol = Http, host = "example.com", port_ = Nothing, path = "/core/List/", query = Nothing, fragment = Just "map" }
+                , reads "http://example.com?a=1#b" { protocol = Http, host = "example.com", port_ = Nothing, path = "/", query = Just "a=1", fragment = Just "b" }
+                , refuses "example.com:443" "no protocol"
+                , refuses "http://tom@example.com" "userinfo"
+                , refuses "http://#cats" "no host"
+                , refuses "http://example.com:port" "a port that is not a number"
+                , refuses "ftp://example.com" "a protocol other than http and https"
+                ]
+            , group "toString"
+                [ roundTrip "https://example.com:8042/over/there?name=ferret#nose"
+                , roundTrip "http://example.com/"
+                , roundTrip "http://example.com/a/b?c"
+                ]
+            , group "percentEncode"
+                [ encodes "hat" "hat"
+                , encodes "to be" "to%20be"
+                , encodes "99%" "99%25"
+                , encodes "$" "%24"
+                , encodes "¢" "%C2%A2"
+                , encodes "€" "%E2%82%AC"
+                ]
+            , group "percentDecode"
+                [ decodes "hat" (Just "hat")
+                , decodes "to%20be" (Just "to be")
+                , decodes "99%25" (Just "99%")
+                , decodes "%24" (Just "$")
+                , decodes "%C2%A2" (Just "¢")
+                , decodes "%E2%82%AC" (Just "€")
+                , decodes "%" Nothing
+                , decodes "%XY" Nothing
+                , decodes "%C2" Nothing
+                ]
             ]
-        , describe "toString"
-            [ roundTrip "https://example.com:8042/over/there?name=ferret#nose"
-            , roundTrip "http://example.com/"
-            , roundTrip "http://example.com/a/b?c"
-            ]
-        , describe "percentEncode"
-            [ encodes "hat" "hat"
-            , encodes "to be" "to%20be"
-            , encodes "99%" "99%25"
-            , encodes "$" "%24"
-            , encodes "¢" "%C2%A2"
-            , encodes "€" "%E2%82%AC"
-            ]
-        , describe "percentDecode"
-            [ decodes "hat" (Just "hat")
-            , decodes "to%20be" (Just "to be")
-            , decodes "99%25" (Just "99%")
-            , decodes "%24" (Just "$")
-            , decodes "%C2%A2" (Just "¢")
-            , decodes "%E2%82%AC" (Just "€")
-            , decodes "%" Nothing
-            , decodes "%XY" Nothing
-            , decodes "%C2" Nothing
-            ]
-        ]
+        }
+    ]
 
 
-reads : String -> Url -> Test
+reads : String -> Url -> Test {}
 reads source url =
-    test ("reads " ++ source) <| \{} -> Expect.equal (Just url) (Url.fromString source)
+    pure ("reads " ++ source) <| \{} -> Expect.equal (Just url) (Url.fromString source)
 
 
-refuses : String -> String -> Test
+refuses : String -> String -> Test {}
 refuses source why =
-    test ("refuses " ++ why) <| \{} -> Expect.equal Nothing (Url.fromString source)
+    pure ("refuses " ++ why) <| \{} -> Expect.equal Nothing (Url.fromString source)
 
 
-roundTrip : String -> Test
+roundTrip : String -> Test {}
 roundTrip source =
-    test ("toString of fromString " ++ source) <| \{} ->
+    pure ("toString of fromString " ++ source) <| \{} ->
         Expect.equal (Just source) (Maybe.map Url.toString (Url.fromString source))
 
 
-encodes : String -> String -> Test
+encodes : String -> String -> Test {}
 encodes raw encoded =
-    test ("encodes " ++ raw) <| \{} -> Expect.equal encoded (Url.percentEncode raw)
+    pure ("encodes " ++ raw) <| \{} -> Expect.equal encoded (Url.percentEncode raw)
 
 
-decodes : String -> Maybe String -> Test
+decodes : String -> Maybe String -> Test {}
 decodes encoded raw =
-    test ("decodes " ++ encoded) <| \{} -> Expect.equal raw (Url.percentDecode encoded)
+    pure ("decodes " ++ encoded) <| \{} -> Expect.equal raw (Url.percentDecode encoded)

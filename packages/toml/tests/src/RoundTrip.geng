@@ -43,28 +43,28 @@ import Maybe exposing (Maybe(..))
 import Result exposing (Result(..))
 import String
 import Task
-import Test.Runner.UnitNode as U
+import Test
 import Toml
 
 
 {-| -}
-roundTripSuite : { fs : FileSystem.Permission } -> U.Suite
+roundTripSuite : { fs : FileSystem.Permission } -> Test.Suite
 roundTripSuite perms =
-    U.suite
+    Test.suite
         { name = "RoundTrip"
         , setUpSuite = Corpus.load perms.fs
-        , tearDownSuite = U.noTearDown
+        , tearDownSuite = Test.noTearDown
         , setUp = \corpus -> Task.succeed corpus
-        , tearDown = U.noTearDown
+        , tearDown = Test.noTearDown
         , tests =
-            [ U.test "the corpus is the size the manifest says it is" <| \corpus ->
+            [ Test.test "the corpus is the size the manifest says it is" <| \corpus ->
                 Task.succeed
                     (Expect.equal { valid = 220, invalid = 485 }
                         { valid = Array.length (Array.keepIf .valid corpus)
                         , invalid = Array.length (Array.keepIf (\f -> not f.valid) corpus)
                         }
                     )
-            , U.test "every valid file parses" <| \corpus ->
+            , Test.test "every valid file parses" <| \corpus ->
                 Task.succeed
                     (Expect.equal []
                         (corpus
@@ -80,7 +80,7 @@ roundTripSuite perms =
                                 )
                         )
                     )
-            , U.test "and comes back out of the writer byte for byte" <| \corpus ->
+            , Test.test "and comes back out of the writer byte for byte" <| \corpus ->
                 Task.succeed
                     (Expect.equal []
                         (corpus
@@ -88,7 +88,7 @@ roundTripSuite perms =
                             |> Array.mapAndKeepJust roundTrip
                         )
                     )
-            , U.test "so does every invalid file whose syntax is fine" <| \corpus ->
+            , Test.test "so does every invalid file whose syntax is fine" <| \corpus ->
                 Task.succeed
                     (Expect.equal []
                         (corpus

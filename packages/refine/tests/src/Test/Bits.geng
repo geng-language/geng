@@ -1,4 +1,4 @@
-module Test.Bits exposing (tests)
+module Test.Bits exposing (suites)
 
 {-| `Bitwise` by a constant, read as linear forms over remainders
 (geng-lang `m4-refine-wrap.md` §WR12, Dgmk12, and at every integer type,
@@ -24,67 +24,75 @@ import Geng.Refine.Width as Width exposing (Width)
 import Int16
 import Int64
 import Int8
-import Test exposing (Test, describe, fuzz, test)
+import Test exposing (Test, fuzz, group, pure)
 import UInt16
 import UInt32
 import UInt64
 import UInt8
 
 
-tests : Test
-tests =
-    describe "Geng.Refine.Bits"
-        [ describe "by a constant, against Bitwise"
-            [ test "and" <| \_ -> agrees "and" Bitwise.and masks True
-            , test "or" <| \_ -> agrees "or" Bitwise.or masks True
-            , test "xor" <| \_ -> agrees "xor" Bitwise.xor masks True
-            , test "shiftLeftBy" <| \_ -> agrees "shiftLeftBy" Bitwise.shiftLeftBy counts False
-            , test "shiftRightBy" <| \_ -> agrees "shiftRightBy" Bitwise.shiftRightBy counts False
-            , test "shiftRightZfBy" <| \_ -> agrees "shiftRightZfBy" Bitwise.shiftRightZfBy counts False
-            , test "complement" <| \_ ->
-                Array.keepIf (\v -> evaluate v (Bits.read Width.int "complement" [ x ] |> Maybe.withDefault x) /= Just (BigInt.fromInt (Bitwise.complement v))) values
-                    |> Expect.equal []
-            ]
-        , fuzz (Fuzz.pair Fuzz.int Fuzz.int) "and, or and xor by any mask, of any value" <| \p ->
-            Array.mapAndKeepJust
-                (\op ->
-                    if readAt op.name [ Lin.fromInt p.first, x ] p.second == Just (BigInt.fromInt (op.f p.first p.second)) then
-                        Nothing
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Geng.Refine.Bits"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "by a constant, against Bitwise"
+                [ pure "and" <| \_ -> agrees "and" Bitwise.and masks True
+                , pure "or" <| \_ -> agrees "or" Bitwise.or masks True
+                , pure "xor" <| \_ -> agrees "xor" Bitwise.xor masks True
+                , pure "shiftLeftBy" <| \_ -> agrees "shiftLeftBy" Bitwise.shiftLeftBy counts False
+                , pure "shiftRightBy" <| \_ -> agrees "shiftRightBy" Bitwise.shiftRightBy counts False
+                , pure "shiftRightZfBy" <| \_ -> agrees "shiftRightZfBy" Bitwise.shiftRightZfBy counts False
+                , pure "complement" <| \_ ->
+                    Array.keepIf (\v -> evaluate v (Bits.read Width.int "complement" [ x ] |> Maybe.withDefault x) /= Just (BigInt.fromInt (Bitwise.complement v))) values
+                        |> Expect.equal []
+                ]
+            , fuzz (Fuzz.pair Fuzz.int Fuzz.int) "and, or and xor by any mask, of any value" <| \p ->
+                Array.mapAndKeepJust
+                    (\op ->
+                        if readAt op.name [ Lin.fromInt p.first, x ] p.second == Just (BigInt.fromInt (op.f p.first p.second)) then
+                            Nothing
 
-                    else
-                        Just op.name
-                )
-                [ { name = "and", f = Bitwise.and }, { name = "or", f = Bitwise.or }, { name = "xor", f = Bitwise.xor } ]
-                |> Expect.equal []
-        , test "a mask of low ones is the remainder" <| \_ ->
-            Bits.read Width.int "and" [ Lin.fromInt 255, x ]
-                |> Expect.equal (Just (Lin.variable (Atom.remainderKey "m" (Lin.fromInt 256) x)))
-        , test "constants alone: Bitwise's own answer" <| \_ ->
-            Bits.read Width.int "shiftRightZfBy" [ Lin.fromInt 1, Lin.fromInt -32 ]
-                |> Expect.equal (Just (Lin.fromInt 2147483632))
-        , test "popCount of a constant: Bitwise's own answer" <| \_ ->
-            Array.map (\v -> Bits.read Width.int "popCount" [ Lin.fromInt v ]) [ 0, -1, 255, -2147483648 ]
-                |> Expect.equal (Array.map (\v -> Just (Lin.fromInt v)) [ 0, 32, 8, 1 ])
-        , test "popCount of a value: not read here, a call bounded by Atom" <| \_ ->
-            Bits.read Width.int "popCount" [ x ] |> Expect.equal Nothing
-        , test "two values: not read" <| \_ ->
-            Bits.read Width.int "and" [ x, Lin.variable "y" ] |> Expect.equal Nothing
-        , test "a shift by a value: not read" <| \_ ->
-            Bits.read Width.int "shiftLeftBy" [ Lin.variable "y", x ] |> Expect.equal Nothing
-        , test "a constant past Int: not read" <| \_ ->
-            Bits.read Width.int "and" [ Lin.constant (BigInt.shiftLeftBy 40 BigInt.one), x ] |> Expect.equal Nothing
-        , describe "at every type, against Bitwise at that type" (Array.map typeTests types)
-        , test "a mask of a byte's high bits at UInt8 reads the value itself, not its remainder by 256" <| \_ ->
-            Bits.read (at "UInt8") "and" [ Lin.fromInt 0xF0, xAt (at "UInt8") ]
-                |> Expect.equal (Just (Lin.sub (xAt (at "UInt8")) (Lin.variable (Atom.remainderKey "m" (Lin.fromInt 16) (xAt (at "UInt8"))))))
-        , test "the low 40 bits of an Int64 are an Int64 atom" <| \_ ->
-            Bits.read (at "Int64") "and" [ Lin.constant (BigInt.subBy BigInt.one (BigInt.shiftLeftBy 40 BigInt.one)), xAt (at "Int64") ]
-                |> Maybe.map Lin.variables
-                |> Expect.equal (Just [ Width.typed (at "Int64") (Atom.remainderKey "m" (Lin.constant (BigInt.shiftLeftBy 40 BigInt.one)) (xAt (at "Int64"))) ])
-        , test "a UInt8 constant past 255: not read" <| \_ ->
-            Bits.read (at "UInt8") "and" [ Lin.fromInt 256, xAt (at "UInt8") ] |> Expect.equal Nothing
-        , bigIntTests
-        ]
+                        else
+                            Just op.name
+                    )
+                    [ { name = "and", f = Bitwise.and }, { name = "or", f = Bitwise.or }, { name = "xor", f = Bitwise.xor } ]
+                    |> Expect.equal []
+            , pure "a mask of low ones is the remainder" <| \_ ->
+                Bits.read Width.int "and" [ Lin.fromInt 255, x ]
+                    |> Expect.equal (Just (Lin.variable (Atom.remainderKey "m" (Lin.fromInt 256) x)))
+            , pure "constants alone: Bitwise's own answer" <| \_ ->
+                Bits.read Width.int "shiftRightZfBy" [ Lin.fromInt 1, Lin.fromInt -32 ]
+                    |> Expect.equal (Just (Lin.fromInt 2147483632))
+            , pure "popCount of a constant: Bitwise's own answer" <| \_ ->
+                Array.map (\v -> Bits.read Width.int "popCount" [ Lin.fromInt v ]) [ 0, -1, 255, -2147483648 ]
+                    |> Expect.equal (Array.map (\v -> Just (Lin.fromInt v)) [ 0, 32, 8, 1 ])
+            , pure "popCount of a value: not read here, a call bounded by Atom" <| \_ ->
+                Bits.read Width.int "popCount" [ x ] |> Expect.equal Nothing
+            , pure "two values: not read" <| \_ ->
+                Bits.read Width.int "and" [ x, Lin.variable "y" ] |> Expect.equal Nothing
+            , pure "a shift by a value: not read" <| \_ ->
+                Bits.read Width.int "shiftLeftBy" [ Lin.variable "y", x ] |> Expect.equal Nothing
+            , pure "a constant past Int: not read" <| \_ ->
+                Bits.read Width.int "and" [ Lin.constant (BigInt.shiftLeftBy 40 BigInt.one), x ] |> Expect.equal Nothing
+            , group "at every type, against Bitwise at that type" (Array.map typeTests types)
+            , pure "a mask of a byte's high bits at UInt8 reads the value itself, not its remainder by 256" <| \_ ->
+                Bits.read (at "UInt8") "and" [ Lin.fromInt 0xF0, xAt (at "UInt8") ]
+                    |> Expect.equal (Just (Lin.sub (xAt (at "UInt8")) (Lin.variable (Atom.remainderKey "m" (Lin.fromInt 16) (xAt (at "UInt8"))))))
+            , pure "the low 40 bits of an Int64 are an Int64 atom" <| \_ ->
+                Bits.read (at "Int64") "and" [ Lin.constant (BigInt.subBy BigInt.one (BigInt.shiftLeftBy 40 BigInt.one)), xAt (at "Int64") ]
+                    |> Maybe.map Lin.variables
+                    |> Expect.equal (Just [ Width.typed (at "Int64") (Atom.remainderKey "m" (Lin.constant (BigInt.shiftLeftBy 40 BigInt.one)) (xAt (at "Int64"))) ])
+            , pure "a UInt8 constant past 255: not read" <| \_ ->
+                Bits.read (at "UInt8") "and" [ Lin.fromInt 256, xAt (at "UInt8") ] |> Expect.equal Nothing
+            , bigIntTests
+            ]
+        }
+    ]
 
 
 {-| `BigInt`'s by a constant (§WR36): each reading against the `BigInt`
@@ -92,7 +100,7 @@ module's own answer, at values to 2^200 on both sides of zero, with masks
 of every sign and size, counts both ways past 128 and widths to 130, and
 every remainder by `2^h` within its type, which past 64 bits is a `BigInt`
 and bounded only by the lemmas. -}
-bigIntTests : Test
+bigIntTests : Test {}
 bigIntTests =
     let
         width =
@@ -162,26 +170,26 @@ bigIntTests =
         widths =
             Array.range -1 9 ++ [ 31, 32, 63, 64, 65, 127, 128, 129, 130 ]
     in
-    describe "BigInt, unbounded, against the BigInt module"
-        [ test "and" <| \_ -> logical "and" BigInt.and |> Expect.equal []
-        , test "or" <| \_ -> logical "or" BigInt.or |> Expect.equal []
-        , test "xor" <| \_ -> logical "xor" BigInt.xor |> Expect.equal []
-        , test "complement" <| \_ -> check "complement" (Bits.read width "complement" [ xw ]) BigInt.complement [] |> Expect.equal []
-        , test "shiftLeftBy" <| \_ -> counted "shiftLeftBy" BigInt.shiftLeftBy shiftCounts |> Expect.equal []
-        , test "shiftRightBy" <| \_ -> counted "shiftRightBy" BigInt.shiftRightBy shiftCounts |> Expect.equal []
-        , test "maskTo" <| \_ -> counted "maskTo" BigInt.maskTo widths |> Expect.equal []
-        , test "toSigned" <| \_ -> counted "toSigned" BigInt.toSigned widths |> Expect.equal []
-        , test "no constant is outside the type" <| \_ ->
+    group "BigInt, unbounded, against the BigInt module"
+        [ pure "and" <| \_ -> logical "and" BigInt.and |> Expect.equal []
+        , pure "or" <| \_ -> logical "or" BigInt.or |> Expect.equal []
+        , pure "xor" <| \_ -> logical "xor" BigInt.xor |> Expect.equal []
+        , pure "complement" <| \_ -> check "complement" (Bits.read width "complement" [ xw ]) BigInt.complement [] |> Expect.equal []
+        , pure "shiftLeftBy" <| \_ -> counted "shiftLeftBy" BigInt.shiftLeftBy shiftCounts |> Expect.equal []
+        , pure "shiftRightBy" <| \_ -> counted "shiftRightBy" BigInt.shiftRightBy shiftCounts |> Expect.equal []
+        , pure "maskTo" <| \_ -> counted "maskTo" BigInt.maskTo widths |> Expect.equal []
+        , pure "toSigned" <| \_ -> counted "toSigned" BigInt.toSigned widths |> Expect.equal []
+        , pure "no constant is outside the type" <| \_ ->
             Bits.read width "and" [ Lin.constant (two 300), xw ] |> Expect.notEqual Nothing
-        , test "a remainder past 64 bits is a BigInt, one at 64 a UInt64" <| \_ ->
+        , pure "a remainder past 64 bits is a BigInt, one at 64 a UInt64" <| \_ ->
             [ Bits.read width "maskTo" [ Lin.fromInt 128, xw ], Bits.read width "maskTo" [ Lin.fromInt 64, xw ] ]
                 |> Array.map (Maybe.map (\l -> Array.map (\a -> (Width.ofAtom a).name) (Lin.variables l)))
                 |> Expect.equal [ Just [ "BigInt" ], Just [ "UInt64" ] ]
-        , test "shiftRightBy is a quotient that is a BigInt" <| \_ ->
+        , pure "shiftRightBy is a quotient that is a BigInt" <| \_ ->
             Bits.read width "shiftRightBy" [ Lin.fromInt 64, xw ]
                 |> Maybe.map (\l -> Array.map (\a -> (Width.ofAtom a).name) (Lin.variables l))
                 |> Expect.equal (Just [ "BigInt" ])
-        , test "Bitwise's names alone are not BigInt's: popCount and shiftRightZfBy are not read" <| \_ ->
+        , pure "Bitwise's names alone are not BigInt's: popCount and shiftRightZfBy are not read" <| \_ ->
             [ Bits.read width "popCount" [ Lin.fromInt 5 ], Bits.read width "shiftRightZfBy" [ Lin.fromInt 1, xw ] ]
                 |> Expect.equal [ Nothing, Nothing ]
         ]
@@ -343,7 +351,7 @@ masksOf width =
 {-| Each of the type's methods by a constant, read and evaluated at each
 value, against the type's own answer; and every atom of each reading within
 its type. -}
-typeTests : Type -> Test
+typeTests : Type -> Test {}
 typeTests t =
     let
         width =
@@ -408,15 +416,15 @@ typeTests t =
                 []
                 countsAt
     in
-    describe width.name
-        [ test "and" <| \_ -> logical "and" t.and |> Expect.equal []
-        , test "or" <| \_ -> logical "or" t.or |> Expect.equal []
-        , test "xor" <| \_ -> logical "xor" t.xor |> Expect.equal []
-        , test "complement" <| \_ -> check "complement" (Bits.read width "complement" [ xw ]) t.complement [] |> Expect.equal []
-        , test "shiftLeftBy" <| \_ -> shift "shiftLeftBy" t.shiftLeftBy |> Expect.equal []
-        , test "shiftRightBy" <| \_ -> shift "shiftRightBy" t.shiftRightBy |> Expect.equal []
-        , test "shiftRightZfBy" <| \_ -> shift "shiftRightZfBy" t.shiftRightZfBy |> Expect.equal []
-        , test "constants alone, and popCount of one" <| \_ ->
+    group width.name
+        [ pure "and" <| \_ -> logical "and" t.and |> Expect.equal []
+        , pure "or" <| \_ -> logical "or" t.or |> Expect.equal []
+        , pure "xor" <| \_ -> logical "xor" t.xor |> Expect.equal []
+        , pure "complement" <| \_ -> check "complement" (Bits.read width "complement" [ xw ]) t.complement [] |> Expect.equal []
+        , pure "shiftLeftBy" <| \_ -> shift "shiftLeftBy" t.shiftLeftBy |> Expect.equal []
+        , pure "shiftRightBy" <| \_ -> shift "shiftRightBy" t.shiftRightBy |> Expect.equal []
+        , pure "shiftRightZfBy" <| \_ -> shift "shiftRightZfBy" t.shiftRightZfBy |> Expect.equal []
+        , pure "constants alone, and popCount of one" <| \_ ->
             Array.mapAndKeepJust
                 (\v ->
                     let

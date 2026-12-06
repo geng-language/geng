@@ -1,4 +1,4 @@
-module Test.Sat exposing (tests)
+module Test.Sat exposing (suites)
 
 {-| `Geng.Sat` (geng-lang `m4-refine-wrap.md` §WR23, Dgmk21): its answer to
 every small random problem is brute force's, every model it gives satisfies
@@ -17,205 +17,213 @@ import Bitwise
 import Expect exposing (Expectation)
 import Geng.Sat as Sat
 import Geng.Sat.Rup as Rup
-import Test exposing (Test, describe, test)
+import Test exposing (Test, group, pure)
 
 
-tests : Test
-tests =
-    describe "Geng.Sat"
-        [ describe "small problems"
-            [ test "no clauses: satisfiable" <| \_ ->
-                answerOf 3 [] |> Expect.equal "sat"
-            , test "an empty clause: unsatisfiable" <| \_ ->
-                answerOf 3 [ [ 1, 2 ], [] ] |> Expect.equal "unsat"
-            , test "a variable and its negation: unsatisfiable" <| \_ ->
-                answerOf 1 [ [ 1 ], [ -1 ] ] |> Expect.equal "unsat"
-            , test "a tautology alone: satisfiable" <| \_ ->
-                answerOf 2 [ [ 1, -1 ] ] |> Expect.equal "sat"
-            , test "a repeated literal is the literal once" <| \_ ->
-                answerOf 2 [ [ 1, 1, 1 ], [ -1, -1 ] ] |> Expect.equal "unsat"
-            , test "a chain of implications forces its end" <| \_ ->
-                modelOf 4 [ [ 1 ], [ -1, 2 ], [ -2, 3 ], [ -3, 4 ] ] |> Expect.equal (Just [ True, True, True, True ])
-            , test "all four clauses over two variables: unsatisfiable" <| \_ ->
-                answerOf 2 [ [ 1, 2 ], [ 1, -2 ], [ -1, 2 ], [ -1, -2 ] ] |> Expect.equal "unsat"
-            , test "three of them: the one model left" <| \_ ->
-                modelOf 2 [ [ 1, 2 ], [ 1, -2 ], [ -1, 2 ] ] |> Expect.equal (Just [ True, True ])
-            , test "a 0 is ignored, and a variable past the variables is one of them" <| \_ ->
-                -- dropping 5 would leave the first clause empty: unsatisfiable
-                -- (review-2026-11-21 R19e)
-                { answer = answerOf 1 [ [ 5, 0 ], [ 1 ] ]
-                , ends = modelOf 1 [ [ 1 ], [ -1, -5 ], [ 5, 0, 1 ] ] |> Maybe.map (\m -> [ Array.get 0 m, Array.get 4 m ])
-                , contradicted = answerOf 1 [ [ 1 ], [ -1, -5 ], [ 5 ] ]
-                }
-                    |> Expect.equal { answer = "sat", ends = Just [ Just True, Just False ], contradicted = "unsat" }
-            ]
-        , describe "random problems against brute force"
-            [ test "500 problems of 1 to 10 variables, every answer brute force's" <| \_ ->
-                disagreements bounded (problems 500 1) |> Expect.equal []
-            , test "... and with learnt clauses reduced every few conflicts" <| \_ ->
-                disagreements often (problems 500 2) |> Expect.equal []
-            , test "each satisfiable answer's model satisfies every clause" <| \_ ->
-                problems 500 3
-                    |> Array.keepIf (\p -> Basics.not (modelHolds bounded p))
-                    |> Array.length
-                    |> Expect.equal 0
-            , test "the 500 are both: some satisfiable, some not" <| \_ ->
-                let
-                    answers =
-                        problems 500 1 |> Array.map (\p -> answer (Sat.solve bounded p.vars p.clauses).answer)
-                in
-                [ Array.any (\a -> a == "sat") answers, Array.any (\a -> a == "unsat") answers ]
-                    |> Expect.equal [ True, True ]
-            ]
-        , describe "formulas that need search"
-            [ test "100 problems of 30 to 80 variables at 4.26 clauses a variable, each made to hold of a hidden assignment: every one satisfiable, and its model right" <| \_ ->
-                planted 100 5
-                    |> Array.keepIf (\p -> Basics.not (holdsAll p.vars p.clauses (Sat.solve bounded p.vars p.clauses).answer))
-                    |> Array.length
-                    |> Expect.equal 0
-            , test "... and with learnt clauses reduced every few conflicts" <| \_ ->
-                planted 100 6
-                    |> Array.keepIf (\p -> Basics.not (holdsAll p.vars p.clauses (Sat.solve often p.vars p.clauses).answer))
-                    |> Array.length
-                    |> Expect.equal 0
-            , test "pigeonhole: 2 to 6 holes, one pigeon more, unsatisfiable" <| \_ ->
-                Array.range 2 6
-                    |> Array.map (\h -> answer (Sat.solve bounded (h * (h + 1)) (pigeonhole h)).answer)
-                    |> Expect.equal [ "unsat", "unsat", "unsat", "unsat", "unsat" ]
-            , test "pigeonhole with as many pigeons as holes: satisfiable, the model one-to-one" <| \_ ->
-                Array.range 2 6
-                    |> Array.map (\h -> holdsAll (h * h) (pigeons h h) (Sat.solve bounded (h * h) (pigeons h h)).answer)
-                    |> Expect.equal [ True, True, True, True, True ]
-            , test "parity: 12 variables made both odd and even, unsatisfiable" <| \_ ->
-                answerOf 23 (parity 12) |> Expect.equal "unsat"
-            , test "parity with one side dropped: satisfiable" <| \_ ->
-                answerOf 23 (Array.dropLast 1 (parity 12)) |> Expect.equal "sat"
-            ]
-        , describe "a solver asked again under assumptions"
-            [ test "500 problems, each one solver asked four times under random literals: every answer brute force's with the literals as clauses, every model holding both" <| \_ ->
-                assumedDisagreements bounded (problems 500 7) 8 |> Expect.equal []
-            , test "... and with learnt clauses reduced every few conflicts" <| \_ ->
-                assumedDisagreements often (problems 500 9) 10 |> Expect.equal []
-            , test "no assumptions: the answer solve gives" <| \_ ->
-                problems 200 11
-                    |> Array.keepIf (\p -> answer (Sat.solveUnder 100000 [] (Sat.start bounded p.vars p.clauses)).result.answer /= answerOf p.vars p.clauses)
-                    |> Array.length
-                    |> Expect.equal 0
-            , test "a contradiction found once is every answer after" <| \_ ->
-                let
-                    first =
-                        Sat.solveUnder 1000 [ 3 ] (Sat.start bounded 3 [ [ 1, 2 ], [ 1, -2 ], [ -1, 2 ], [ -1, -2 ] ])
-
-                    second =
-                        Sat.solveUnder 1000 [] first.solver
-                in
-                [ answer first.result.answer, answer second.result.answer ]
-                    |> Expect.equal [ "unsat", "unsat" ]
-            , test "an assumption and its negation: unsatisfiable, and the next question answered" <| \_ ->
-                let
-                    first =
-                        Sat.solveUnder 1000 [ 1, -1 ] (Sat.start bounded 2 [ [ 1, 2 ] ])
-
-                    second =
-                        Sat.solveUnder 1000 [ -1 ] first.solver
-                in
-                [ answer first.result.answer, answer second.result.answer ]
-                    |> Expect.equal [ "unsat", "sat" ]
-            , test "an empty clause read: every question unsatisfiable" <| \_ ->
-                answer (Sat.solveUnder 1000 [] (Sat.start bounded 2 [ [ 1 ], [] ])).result.answer
-                    |> Expect.equal "unsat"
-            ]
-        , describe "every refutation checked by Geng.Sat.Rup"
-            [ test "each unsatisfiable answer of 500 small problems: its lemmas refute it" <| \_ ->
-                problems 500 12
-                    |> Array.keepIf (\p -> Basics.not (refutationHolds bounded p.vars p.clauses))
-                    |> Array.length
-                    |> Expect.equal 0
-            , test "... and with learnt clauses reduced every few conflicts" <| \_ ->
-                problems 500 13
-                    |> Array.keepIf (\p -> Basics.not (refutationHolds often p.vars p.clauses))
-                    |> Array.length
-                    |> Expect.equal 0
-            , test "pigeonhole, 2 to 5 holes, and parity at 8: refuted, and the refutation checks" <| \_ ->
-                (Array.map (\h -> { vars = h * (h + 1), clauses = pigeonhole h }) (Array.range 2 5) ++ [ { vars = 15, clauses = parity 8 } ])
-                    |> Array.map (\p -> checked often p.vars p.clauses)
-                    |> Expect.equal [ "refuted", "refuted", "refuted", "refuted", "refuted" ]
-            , test "500 problems, each one solver asked four times under random literals: every unsatisfiable answer's lemmas refute the problem with the literals as clauses" <| \_ ->
-                uncheckedUnderAssumptions bounded (problems 500 14) 15 |> Expect.equal 0
-            , test "... under assumptions, with learnt clauses reduced every few conflicts" <| \_ ->
-                uncheckedUnderAssumptions often (problems 500 16) 17 |> Expect.equal 0
-            , test "pigeonhole 4 opened by a variable, asked with it false: refuted under the assumption, and the refutation checks" <| \_ ->
-                let
-                    -- each "some hole" clause, the all-positive ones, gains
-                    -- z = 21: satisfiable with z, pigeonhole 4 without it
-                    opened =
-                        pigeonhole 4
-                            |> Array.map
-                                (\c ->
-                                    if Array.all (\l -> l > 0) c then
-                                        Array.pushLast 21 c
-
-                                    else
-                                        c
-                                )
-
-                    ran =
-                        Sat.solveUnderWithLemmas 100000 [ -21 ] (Sat.start often 21 opened)
-                in
-                [ answer ran.result.answer
-                , if Rup.refutes (Array.pushLast [ -21 ] opened) ran.lemmas then
-                    "checks"
-
-                  else
-                    "does not check"
-                , answer (Sat.solve bounded 21 opened).answer
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Geng.Sat"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "small problems"
+                [ pure "no clauses: satisfiable" <| \_ ->
+                    answerOf 3 [] |> Expect.equal "sat"
+                , pure "an empty clause: unsatisfiable" <| \_ ->
+                    answerOf 3 [ [ 1, 2 ], [] ] |> Expect.equal "unsat"
+                , pure "a variable and its negation: unsatisfiable" <| \_ ->
+                    answerOf 1 [ [ 1 ], [ -1 ] ] |> Expect.equal "unsat"
+                , pure "a tautology alone: satisfiable" <| \_ ->
+                    answerOf 2 [ [ 1, -1 ] ] |> Expect.equal "sat"
+                , pure "a repeated literal is the literal once" <| \_ ->
+                    answerOf 2 [ [ 1, 1, 1 ], [ -1, -1 ] ] |> Expect.equal "unsat"
+                , pure "a chain of implications forces its end" <| \_ ->
+                    modelOf 4 [ [ 1 ], [ -1, 2 ], [ -2, 3 ], [ -3, 4 ] ] |> Expect.equal (Just [ True, True, True, True ])
+                , pure "all four clauses over two variables: unsatisfiable" <| \_ ->
+                    answerOf 2 [ [ 1, 2 ], [ 1, -2 ], [ -1, 2 ], [ -1, -2 ] ] |> Expect.equal "unsat"
+                , pure "three of them: the one model left" <| \_ ->
+                    modelOf 2 [ [ 1, 2 ], [ 1, -2 ], [ -1, 2 ] ] |> Expect.equal (Just [ True, True ])
+                , pure "a 0 is ignored, and a variable past the variables is one of them" <| \_ ->
+                    -- dropping 5 would leave the first clause empty: unsatisfiable
+                    -- (review-2026-11-21 R19e)
+                    { answer = answerOf 1 [ [ 5, 0 ], [ 1 ] ]
+                    , ends = modelOf 1 [ [ 1 ], [ -1, -5 ], [ 5, 0, 1 ] ] |> Maybe.map (\m -> [ Array.get 0 m, Array.get 4 m ])
+                    , contradicted = answerOf 1 [ [ 1 ], [ -1, -5 ], [ 5 ] ]
+                    }
+                        |> Expect.equal { answer = "sat", ends = Just [ Just True, Just False ], contradicted = "unsat" }
                 ]
-                    |> Expect.equal [ "unsat", "checks", "sat" ]
-            , test "the checker is not a yes: pigeonhole 4 without its lemmas is not refuted by propagation alone" <| \_ ->
-                Rup.refutes (pigeonhole 4) []
-                    |> Expect.equal False
-            , test "... nor with a lemma that does not follow, put first" <| \_ ->
-                let
-                    lemmas =
-                        (Sat.solveWithLemmas bounded 20 (pigeonhole 4)).lemmas
-                in
-                Rup.refutes (pigeonhole 4) (Array.pushFirst [ 1 ] lemmas)
-                    |> Expect.equal False
-            , test "... nor a satisfiable problem with the lemmas its search learnt" <| \_ ->
-                let
-                    clauses =
-                        Array.dropLast 1 (parity 8)
-                in
-                Rup.refutes clauses (Sat.solveWithLemmas bounded 15 clauses).lemmas
-                    |> Expect.equal False
-            ]
-        , describe "budget and reduction"
-            [ test "past its budget the answer is Unknown" <| \_ ->
-                (Sat.solve { budget = 3, firstReduce = 2000, reduceStep = 300 } 42 (pigeonhole 6)).answer
-                    |> answer
-                    |> Expect.equal "unknown"
-            , test "reduced every few conflicts, clauses are deleted and the answer stands" <| \_ ->
-                let
-                    result =
-                        Sat.solve often 42 (pigeonhole 6)
-                in
-                [ answer result.answer
-                , if result.deleted > 0 then
-                    "deleted"
-
-                  else
-                    "none deleted"
+            , group "random problems against brute force"
+                [ pure "500 problems of 1 to 10 variables, every answer brute force's" <| \_ ->
+                    disagreements bounded (problems 500 1) |> Expect.equal []
+                , pure "... and with learnt clauses reduced every few conflicts" <| \_ ->
+                    disagreements often (problems 500 2) |> Expect.equal []
+                , pure "each satisfiable answer's model satisfies every clause" <| \_ ->
+                    problems 500 3
+                        |> Array.keepIf (\p -> Basics.not (modelHolds bounded p))
+                        |> Array.length
+                        |> Expect.equal 0
+                , pure "the 500 are both: some satisfiable, some not" <| \_ ->
+                    let
+                        answers =
+                            problems 500 1 |> Array.map (\p -> answer (Sat.solve bounded p.vars p.clauses).answer)
+                    in
+                    [ Array.any (\a -> a == "sat") answers, Array.any (\a -> a == "unsat") answers ]
+                        |> Expect.equal [ True, True ]
                 ]
-                    |> Expect.equal [ "unsat", "deleted" ]
-            , test "on the default schedule nothing is deleted before 2,000 conflicts" <| \_ ->
-                let
-                    result =
-                        Sat.solve Sat.defaults 20 (pigeonhole 4)
-                in
-                [ result.conflicts < 2000, result.deleted == 0 ]
-                    |> Expect.equal [ True, True ]
+            , group "formulas that need search"
+                [ pure "100 problems of 30 to 80 variables at 4.26 clauses a variable, each made to hold of a hidden assignment: every one satisfiable, and its model right" <| \_ ->
+                    planted 100 5
+                        |> Array.keepIf (\p -> Basics.not (holdsAll p.vars p.clauses (Sat.solve bounded p.vars p.clauses).answer))
+                        |> Array.length
+                        |> Expect.equal 0
+                , pure "... and with learnt clauses reduced every few conflicts" <| \_ ->
+                    planted 100 6
+                        |> Array.keepIf (\p -> Basics.not (holdsAll p.vars p.clauses (Sat.solve often p.vars p.clauses).answer))
+                        |> Array.length
+                        |> Expect.equal 0
+                , pure "pigeonhole: 2 to 6 holes, one pigeon more, unsatisfiable" <| \_ ->
+                    Array.range 2 6
+                        |> Array.map (\h -> answer (Sat.solve bounded (h * (h + 1)) (pigeonhole h)).answer)
+                        |> Expect.equal [ "unsat", "unsat", "unsat", "unsat", "unsat" ]
+                , pure "pigeonhole with as many pigeons as holes: satisfiable, the model one-to-one" <| \_ ->
+                    Array.range 2 6
+                        |> Array.map (\h -> holdsAll (h * h) (pigeons h h) (Sat.solve bounded (h * h) (pigeons h h)).answer)
+                        |> Expect.equal [ True, True, True, True, True ]
+                , pure "parity: 12 variables made both odd and even, unsatisfiable" <| \_ ->
+                    answerOf 23 (parity 12) |> Expect.equal "unsat"
+                , pure "parity with one side dropped: satisfiable" <| \_ ->
+                    answerOf 23 (Array.dropLast 1 (parity 12)) |> Expect.equal "sat"
+                ]
+            , group "a solver asked again under assumptions"
+                [ pure "500 problems, each one solver asked four times under random literals: every answer brute force's with the literals as clauses, every model holding both" <| \_ ->
+                    assumedDisagreements bounded (problems 500 7) 8 |> Expect.equal []
+                , pure "... and with learnt clauses reduced every few conflicts" <| \_ ->
+                    assumedDisagreements often (problems 500 9) 10 |> Expect.equal []
+                , pure "no assumptions: the answer solve gives" <| \_ ->
+                    problems 200 11
+                        |> Array.keepIf (\p -> answer (Sat.solveUnder 100000 [] (Sat.start bounded p.vars p.clauses)).result.answer /= answerOf p.vars p.clauses)
+                        |> Array.length
+                        |> Expect.equal 0
+                , pure "a contradiction found once is every answer after" <| \_ ->
+                    let
+                        first =
+                            Sat.solveUnder 1000 [ 3 ] (Sat.start bounded 3 [ [ 1, 2 ], [ 1, -2 ], [ -1, 2 ], [ -1, -2 ] ])
+
+                        second =
+                            Sat.solveUnder 1000 [] first.solver
+                    in
+                    [ answer first.result.answer, answer second.result.answer ]
+                        |> Expect.equal [ "unsat", "unsat" ]
+                , pure "an assumption and its negation: unsatisfiable, and the next question answered" <| \_ ->
+                    let
+                        first =
+                            Sat.solveUnder 1000 [ 1, -1 ] (Sat.start bounded 2 [ [ 1, 2 ] ])
+
+                        second =
+                            Sat.solveUnder 1000 [ -1 ] first.solver
+                    in
+                    [ answer first.result.answer, answer second.result.answer ]
+                        |> Expect.equal [ "unsat", "sat" ]
+                , pure "an empty clause read: every question unsatisfiable" <| \_ ->
+                    answer (Sat.solveUnder 1000 [] (Sat.start bounded 2 [ [ 1 ], [] ])).result.answer
+                        |> Expect.equal "unsat"
+                ]
+            , group "every refutation checked by Geng.Sat.Rup"
+                [ pure "each unsatisfiable answer of 500 small problems: its lemmas refute it" <| \_ ->
+                    problems 500 12
+                        |> Array.keepIf (\p -> Basics.not (refutationHolds bounded p.vars p.clauses))
+                        |> Array.length
+                        |> Expect.equal 0
+                , pure "... and with learnt clauses reduced every few conflicts" <| \_ ->
+                    problems 500 13
+                        |> Array.keepIf (\p -> Basics.not (refutationHolds often p.vars p.clauses))
+                        |> Array.length
+                        |> Expect.equal 0
+                , pure "pigeonhole, 2 to 5 holes, and parity at 8: refuted, and the refutation checks" <| \_ ->
+                    (Array.map (\h -> { vars = h * (h + 1), clauses = pigeonhole h }) (Array.range 2 5) ++ [ { vars = 15, clauses = parity 8 } ])
+                        |> Array.map (\p -> checked often p.vars p.clauses)
+                        |> Expect.equal [ "refuted", "refuted", "refuted", "refuted", "refuted" ]
+                , pure "500 problems, each one solver asked four times under random literals: every unsatisfiable answer's lemmas refute the problem with the literals as clauses" <| \_ ->
+                    uncheckedUnderAssumptions bounded (problems 500 14) 15 |> Expect.equal 0
+                , pure "... under assumptions, with learnt clauses reduced every few conflicts" <| \_ ->
+                    uncheckedUnderAssumptions often (problems 500 16) 17 |> Expect.equal 0
+                , pure "pigeonhole 4 opened by a variable, asked with it false: refuted under the assumption, and the refutation checks" <| \_ ->
+                    let
+                        -- each "some hole" clause, the all-positive ones, gains
+                        -- z = 21: satisfiable with z, pigeonhole 4 without it
+                        opened =
+                            pigeonhole 4
+                                |> Array.map
+                                    (\c ->
+                                        if Array.all (\l -> l > 0) c then
+                                            Array.pushLast 21 c
+
+                                        else
+                                            c
+                                    )
+
+                        ran =
+                            Sat.solveUnderWithLemmas 100000 [ -21 ] (Sat.start often 21 opened)
+                    in
+                    [ answer ran.result.answer
+                    , if Rup.refutes (Array.pushLast [ -21 ] opened) ran.lemmas then
+                        "checks"
+
+                      else
+                        "does not check"
+                    , answer (Sat.solve bounded 21 opened).answer
+                    ]
+                        |> Expect.equal [ "unsat", "checks", "sat" ]
+                , pure "the checker is not a yes: pigeonhole 4 without its lemmas is not refuted by propagation alone" <| \_ ->
+                    Rup.refutes (pigeonhole 4) []
+                        |> Expect.equal False
+                , pure "... nor with a lemma that does not follow, put first" <| \_ ->
+                    let
+                        lemmas =
+                            (Sat.solveWithLemmas bounded 20 (pigeonhole 4)).lemmas
+                    in
+                    Rup.refutes (pigeonhole 4) (Array.pushFirst [ 1 ] lemmas)
+                        |> Expect.equal False
+                , pure "... nor a satisfiable problem with the lemmas its search learnt" <| \_ ->
+                    let
+                        clauses =
+                            Array.dropLast 1 (parity 8)
+                    in
+                    Rup.refutes clauses (Sat.solveWithLemmas bounded 15 clauses).lemmas
+                        |> Expect.equal False
+                ]
+            , group "budget and reduction"
+                [ pure "past its budget the answer is Unknown" <| \_ ->
+                    (Sat.solve { budget = 3, firstReduce = 2000, reduceStep = 300 } 42 (pigeonhole 6)).answer
+                        |> answer
+                        |> Expect.equal "unknown"
+                , pure "reduced every few conflicts, clauses are deleted and the answer stands" <| \_ ->
+                    let
+                        result =
+                            Sat.solve often 42 (pigeonhole 6)
+                    in
+                    [ answer result.answer
+                    , if result.deleted > 0 then
+                        "deleted"
+
+                      else
+                        "none deleted"
+                    ]
+                        |> Expect.equal [ "unsat", "deleted" ]
+                , pure "on the default schedule nothing is deleted before 2,000 conflicts" <| \_ ->
+                    let
+                        result =
+                            Sat.solve Sat.defaults 20 (pigeonhole 4)
+                    in
+                    [ result.conflicts < 2000, result.deleted == 0 ]
+                        |> Expect.equal [ True, True ]
+                ]
             ]
-        ]
+        }
+    ]
 
 
 {-| Whether `solveWithLemmas`' answer, when it is `Unsatisfiable`, is

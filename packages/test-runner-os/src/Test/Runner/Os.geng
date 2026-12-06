@@ -1,145 +1,121 @@
-module Test.Runner.Os exposing (Options, run, runTasks, runTasksWithOptions, runWithOptions)
+module Test.Runner.Os exposing (run, runWith)
 
-{-| Run your tests as a native executable and write the results to the
-console.
-
-A run whose tests fail ends with exit status 1, as `test-runner-node`'s does,
-and what it writes is the same summary, without colour.
+{-| Run test suites as a native program and write the results to the terminal.
 
     main : Task Never {}
     main =
-        Test.Runner.Os.run tests
+        Os.Env.getEnvironment
+            |> Task.andThen (\env -> Test.Runner.Os.run env (Test.Dict.suites ++ Test.Array.suites))
 
-A test that crashes, by `Debug.todo`, an incomplete match or a recursion that
-exhausts the stack, fails, saying why, and the run goes on.
+The program takes [`Test.Run`](Test-Run)'s arguments: `-v`, `-l`,
+`--junit-xml PATH`, `--json`, `--seed N`, `--fuzz N` and patterns that select
+tests by name. It ends with status 0 when every selected test passed, 1 when one
+did not, and 2 when the arguments were wrong. Colors are used when standard
+output is a terminal and `NO_COLOR` is not set.
 
-@docs run
-
-
-## Customization
-
-@docs Options, runWithOptions
-
-
-## Task tests
-
-@docs runTasks, runTasksWithOptions
+@docs run, runWith
 
 -}
 
+import Bytes
 import Console
+import Dict
 import Os.Env
-import Random
+import Os.Error
+import Os.File
+import Os.Path
 import Task exposing (Task)
-import Test exposing (Test)
-import Test.Runner.String
-import Test.Task
-import Test.Task.Runner
-import Time
-import UInt32
+import Test exposing (Suite)
+import Test.Run
 
 
-{-| Run a test suite with default options: a hundred runs per fuzz test, and a
-seed taken from the clock.
+{-| Run suites that need no permission, with the program's arguments.
+`--junit-xml` needs one: [`runWith`](#runWith) gives it.
 -}
-run : Test -> Task Never {}
-run test =
-    defaults |> Task.andThen (\options -> runWithOptions options test)
+run : Os.Env.Environment -> Array Suite -> Task Never {}
+run env suites =
+    runWith env
+        { init = Task.succeed {}
+        , fileSystem = \_ -> Nothing
+        , globalSetUp = \_ -> Task.succeed {}
+        , globalTearDown = \_ -> Task.succeed {}
+        , suites = \_ -> suites
+        }
 
 
-{-| What a run can be given.
+{-| Run suites that need permissions.
 
-  - `runs` is how many times a `fuzz` test is run with different inputs.
-  - `seed` generates the inputs of `fuzz` tests: a run with the same seed
-    generates the same values.
+`init` answers the permissions the tests need. It is written in the
+application, which is where a permission may be acquired: a package may not
+acquire one (geng-lang `m1b-source.md` D258).
 
+    Test.Runner.Os.runWith env
+        { init = Os.File.initialize |> Task.map (\file -> { file = file })
+        , fileSystem = \perms -> Just perms.file
+        , globalSetUp = \_ -> Task.succeed {}
+        , globalTearDown = \_ -> Task.succeed {}
+        , suites = \perms -> [ Files.suite perms.file ]
+        }
+
+`fileSystem` picks the permission `--junit-xml` writes with, or `Nothing`, when
+`--junit-xml` stops the run, saying so. `globalSetUp` runs before the first
+suite and `globalTearDown` after the last.
 -}
-type alias Options =
-    { runs : Int
-    , seed : Random.Seed
-    }
+runWith :
+    Os.Env.Environment
+    ->
+        { init : Task Never perms
+        , fileSystem : perms -> Maybe Os.File.Permission
+        , globalSetUp : perms -> Task String {}
+        , globalTearDown : perms -> Task String {}
+        , suites : perms -> Array Suite
+        }
+    -> Task Never {}
+runWith env config =
+    when Test.Run.parse env.args is
+        Err problem ->
+            Console.writeErr (problem ++ "\n")
+                |> Task.andThen (\_ -> Os.Env.setExitCode 2)
+
+        Ok options ->
+            config.init
+                |> Task.mapError never
+                |> Task.andThen
+                    (\perms ->
+                        Task.map2
+                            (\terminal variables ->
+                                { useColor = terminal /= Nothing && not (Dict.member "NO_COLOR" variables)
+                                , writeFile = Maybe.map writeWith (config.fileSystem perms)
+                                , scope = identity
+                                }
+                            )
+                            Os.Env.standardOutputTerminal
+                            Os.Env.getEnvironmentVariables
+                            |> Task.andThen
+                                (\platform ->
+                                    Test.Run.execute platform
+                                        { suites = config.suites perms
+                                        , globalSetUp = config.globalSetUp perms
+                                        , globalTearDown = config.globalTearDown perms
+                                        }
+                                        options
+                                )
+                    )
+                |> Task.onError ending
 
 
-defaults : Task x Options
-defaults =
-    Time.now
-        |> Task.map
-            (\time ->
-                { runs = 100
-                , seed = Random.initialSeed (UInt32.fromInt64Wrap (Time.posixToMillis time))
-                }
-            )
+ending : Test.Run.Ending -> Task Never {}
+ending e =
+    when e is
+        Test.Run.TestsFailed ->
+            Os.Env.setExitCode 1
+
+        Test.Run.Stopped message ->
+            Console.writeErr (message ++ "\n")
+                |> Task.andThen (\_ -> Os.Env.setExitCode 1)
 
 
-{-| Run a test suite with the options given.
--}
-runWithOptions : Options -> Test -> Task Never {}
-runWithOptions options test =
-    report (Test.Runner.String.runWithOptions options.runs options.seed test)
-
-
-{-| Write the summary, to standard output when the run passed and to standard
-error when it did not, and set the exit status the program ends with.
--}
-report : Test.Runner.String.Summary -> Task Never {}
-report { output, passed, failed, autoFail } =
-    let
-        headline =
-            if failed > 0 then
-                "TEST RUN FAILED"
-
-            else
-                when autoFail is
-                    Nothing ->
-                        "TEST RUN PASSED"
-
-                    Just reason ->
-                        "TEST RUN FAILED because " ++ reason
-
-        text =
-            String.join "\n"
-                [ output
-                , headline ++ "\n"
-                , "Passed: " ++ String.fromInt passed
-                , "Failed: " ++ String.fromInt failed
-                ]
-                ++ "\n"
-    in
-    if failed > 0 || autoFail /= Nothing then
-        Console.writeErr text
-            |> Task.andThen (\_ -> Os.Env.setExitCode 1)
-
-    else
-        Console.write text
-
-
-{-| Run [`Test.Task`](Test-Task) tests with default options, writing each
-failure as its test ends. A native program has no scope of its own for an
-`await`, so what a test starts it stops itself.
--}
-runTasks : Test.Task.Test -> Task Never {}
-runTasks tests =
-    defaults |> Task.andThen (\options -> runTasksWithOptions options tests)
-
-
-{-| Run [`Test.Task`](Test-Task) tests with the options given.
--}
-runTasksWithOptions : Options -> Test.Task.Test -> Task Never {}
-runTasksWithOptions options tests =
-    Test.Task.Runner.run
-        { write = \text -> Console.writeErr (text ++ "\n"), scope = identity }
-        { runs = options.runs, seed = options.seed }
-        tests
-        |> Task.andThen
-            (\tally ->
-                let
-                    ending =
-                        Test.Task.Runner.report tally
-                in
-                if ending.failed then
-                    Console.writeErr ending.text
-                        |> Task.andThen (\_ -> Os.Env.setExitCode 1)
-
-                else
-                    Console.write ending.text
-            )
+writeWith : Os.File.Permission -> String -> String -> Task String {}
+writeWith file path text =
+    Os.File.writeFile file (Bytes.fromString text) (Os.Path.fromString path)
+        |> Task.mapError Os.Error.toString

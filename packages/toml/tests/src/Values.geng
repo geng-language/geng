@@ -48,7 +48,7 @@ import Maybe exposing (Maybe(..))
 import Result exposing (Result(..))
 import String
 import Task exposing (Task)
-import Test.Runner.UnitNode as U
+import Test
 import Toml
 import Toml.Ast as Ast
 import Toml.Table as Table
@@ -70,18 +70,18 @@ type alias Case =
 
 
 {-| -}
-valuesSuite : { fs : FileSystem.Permission } -> U.Suite
+valuesSuite : { fs : FileSystem.Permission } -> Test.Suite
 valuesSuite perms =
-    U.suite
+    Test.suite
         { name = "Values"
         , setUpSuite = loadCases perms.fs
-        , tearDownSuite = U.noTearDown
+        , tearDownSuite = Test.noTearDown
         , setUp = \cases -> Task.succeed cases
-        , tearDown = U.noTearDown
+        , tearDown = Test.noTearDown
         , tests =
-            [ U.test "there is a case for every valid file in the manifest" <| \cases ->
+            [ Test.test "there is a case for every valid file in the manifest" <| \cases ->
                 Task.succeed (Expect.equal 220 (Array.length cases))
-            , U.test "every valid file reads as the values toml-test expects" <| \cases ->
+            , Test.test "every valid file reads as the values toml-test expects" <| \cases ->
                 Task.succeed
                     (Expect.equal []
                         (cases

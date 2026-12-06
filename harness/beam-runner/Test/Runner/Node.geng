@@ -2,14 +2,18 @@ module Test.Runner.Node exposing (run)
 
 {-| `suites.py`'s stand-in for `test-runner-node` in a suite built for the
 BEAM (geng-lang `m2-beam-toptier.md` D459): a suite's own `main` calls
-`Test.Runner.Node.run`, and this hands its tests to `Test.Runner.Beam`.
+`Test.Runner.Node.run` with what `Node.getEnvironment` answered, which here
+is the stand-in's `{}`, and this hands its suites to `Test.Runner.Beam` with
+the platform's environment.
 -}
 
+import Beam
 import Task exposing (Task)
-import Test exposing (Test)
+import Test exposing (Suite)
 import Test.Runner.Beam
 
 
-run : Test -> Task Never {}
-run =
-    Test.Runner.Beam.run
+run : {} -> Array Suite -> Task Never {}
+run _ suites =
+    Beam.getEnvironment
+        |> Task.andThen (\env -> Test.Runner.Beam.run env suites)

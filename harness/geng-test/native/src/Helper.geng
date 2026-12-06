@@ -1,12 +1,11 @@
-module Helper exposing (helper, tests)
+module Helper exposing (helper, suites)
 
-{-| A module that exposes `tests` beside other values, and a second module's
-tests with a `describe` of the same name as `Arith`'s, which `geng test`
-separates by module.
+{-| A module that exposes `suites` beside other values, with a suite of the same
+name as `Arith`'s: its tests' qualified names are still their own.
 -}
 
 import Expect
-import Test exposing (Test, describe, test)
+import Test exposing (Suite)
 
 
 helper : Int
@@ -14,7 +13,14 @@ helper =
     1
 
 
-tests : Test
-tests =
-    describe "arithmetic"
-        [ test "helper is one" <| \_ -> Expect.equal 1 helper ]
+suites : Array Suite
+suites =
+    [ Test.suite
+        { name = "arithmetic"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests = [ Test.pure "helper is one" <| \_ -> Expect.equal 1 helper ]
+        }
+    ]

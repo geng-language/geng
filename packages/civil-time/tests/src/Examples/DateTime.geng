@@ -15,21 +15,21 @@ import Civil.Time as Time
 import Expect
 import Maybe exposing (Maybe(..))
 import Task
-import Test.Runner.UnitNode as U
+import Test
 import Time as CoreTime
 
 
 {-| -}
-suite : U.Suite
+suite : Test.Suite
 suite =
-    U.suite
+    Test.suite
         { name = "Examples.DateTime"
-        , setUpSuite = U.noSuiteFixture
-        , tearDownSuite = U.noTearDown
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
         , setUp = \_ -> Task.succeed {}
-        , tearDown = U.noTearDown
+        , tearDown = Test.noTearDown
         , tests =
-            [ U.test "local: Maybe.map2 DateTime.local (Date.fromString \"1979-05-27\") (Time.fromString \"07:32\") |> Maybe.map DateTime.toString" <| \_ ->
+            [ Test.test "local: Maybe.map2 DateTime.local (Date.fromString \"1979-05-27\") (Time.fromString \"07:32\") |> Maybe.map DateTime.toString" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just "1979-05-27T07:32:00")
@@ -39,7 +39,7 @@ suite =
                             |> Maybe.map DateTime.toString
                         )
                     )
-            , U.test "offset: Maybe.map3 DateTime.offset (Date.fromString \"1979-05-27\") (Time.fromString \"07:32\") (Offset.fromString \"-07:00\") |> Maybe.map DateTime.toString" <| \_ ->
+            , Test.test "offset: Maybe.map3 DateTime.offset (Date.fromString \"1979-05-27\") (Time.fromString \"07:32\") (Offset.fromString \"-07:00\") |> Maybe.map DateTime.toString" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just "1979-05-27T07:32:00-07:00")
@@ -50,7 +50,7 @@ suite =
                             |> Maybe.map DateTime.toString
                         )
                     )
-            , U.test "offsetOf: DateTime.fromString \"1979-05-27T07:32:00\" |> Maybe.map DateTime.offsetOf" <| \_ ->
+            , Test.test "offsetOf: DateTime.fromString \"1979-05-27T07:32:00\" |> Maybe.map DateTime.offsetOf" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just Nothing)
@@ -58,7 +58,7 @@ suite =
                             |> Maybe.map DateTime.offsetOf
                         )
                     )
-            , U.test "toPosix: DateTime.fromString \"1970-01-01T00:00:00Z\" |> Maybe.andThen DateTime.toPosix |> Maybe.map CoreTime.posixToMillis" <| \_ ->
+            , Test.test "toPosix: DateTime.fromString \"1970-01-01T00:00:00Z\" |> Maybe.andThen DateTime.toPosix |> Maybe.map CoreTime.posixToMillis" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just 0)
@@ -67,7 +67,7 @@ suite =
                             |> Maybe.map CoreTime.posixToMillis
                         )
                     )
-            , U.test "fromPosix: CoreTime.millisToPosix 0 |> DateTime.fromPosix |> Maybe.map DateTime.toString" <| \_ ->
+            , Test.test "fromPosix: CoreTime.millisToPosix 0 |> DateTime.fromPosix |> Maybe.map DateTime.toString" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just "1970-01-01T00:00:00Z")
@@ -76,7 +76,7 @@ suite =
                             |> Maybe.map DateTime.toString
                         )
                     )
-            , U.test "fromString: DateTime.fromString \"1979-05-27 07:32Z\" |> Maybe.map DateTime.toString" <| \_ ->
+            , Test.test "fromString: DateTime.fromString \"1979-05-27 07:32Z\" |> Maybe.map DateTime.toString" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just "1979-05-27T07:32:00Z")
@@ -84,7 +84,7 @@ suite =
                             |> Maybe.map DateTime.toString
                         )
                     )
-            , U.test "toString: DateTime.fromString \"1987-07-05t17:45:00z\" |> Maybe.map DateTime.toString" <| \_ ->
+            , Test.test "toString: DateTime.fromString \"1987-07-05t17:45:00z\" |> Maybe.map DateTime.toString" <| \_ ->
                 Task.succeed
                     (Expect.equal
                         (Just "1987-07-05T17:45:00Z")
