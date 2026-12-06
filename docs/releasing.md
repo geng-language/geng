@@ -1490,5 +1490,121 @@ pushing it there. The history scan (Dnene94, step 2.1) covers what comes in.
   run. Those entries are gone, and `app/build-windows.sh` builds
   `puritty.exe` with the locks as written.
 - The `gilramir/gren-toml` and `gren-civil-time` checkouts stay in
-  `vendor/`, untouched and no longer read. Whether their `geng` branches get
-  a last commit pointing here, or are deleted, is Gilbert's choice (§RL14.3).
+  `vendor/`, untouched and no longer read. Their `geng` branches get nothing
+  more, not even a pointer here (Gilbert, 2026-12-05).
+
+## RL17 · Step 1.3: one test framework — **survey and design**
+
+§RL14.12's third step (Dnene104), started 2026-12-05 on nene.
+
+### RL17.1 · What exists, measured
+
+**Four frameworks and six runners.**
+
+| package | what it is | lines of source |
+|---|---|---|
+| `test` (`vendor/gren-lang/test`) | elm-test's port: `Test` (`describe`, `test`, `fuzz`), `Expect`, `Fuzz`, `Test.Runner`, `Test.Distribution`, `Test.Scaling` | 8,609 |
+| `test-tasks` (+ `test-tasks-node`) | `Test.Task`: elm-style tests that are tasks, with a deadline | 379 + 51 |
+| `gren-effectful-tests` (blaix) | `Test.Runner.Effectful` | 521 |
+| `gren-unit-node` (+ `/node`, `/os`) | Gilbert's: suites, `setUpSuite`/`tearDownSuite`/`setUp`/`tearDown`, tests that are `Task String Expectation`, name and glob selection, `-v` timings, `-l`, JUnit XML | 1,552 + 140 + 141 |
+| `test-runner-node`, `-os`, `-beam` | run `test`'s and `test-tasks`' suites on each platform | 189, 145, 354 |
+
+**Who uses which.** The unit style is used by puritty's six suites (vt,
+tmux, app, ssh, ssh-crypto, native), the saloon's, and in this tree by
+`toml`, `civil-time`, `core`'s `bigint_tests`, `gren-bignum`,
+`gren-format-lib` and the `gren-format` CLI. The elm style is used by
+the suites Dnene104 names and a few more:
+
+| suite | files | lines | `test` | `fuzz` | `describe` |
+|---|---|---|---|---|---|
+| `core` | 24 | 4,270 | 762 | 27 | 175 |
+| `test`'s own | 11 | 3,774 | 109 | 58 | 131 |
+| `compiler-common` | 22 | 9,021 | 483 | 4 | 92 |
+| `compiler-node` | 3 | 788 | 76 | 0 | 15 |
+| `refine` | 13 | 3,822 | 187 | 20 | 47 |
+| `node` | 2 | 305 | 36 | 0 | 8 |
+| `sat` | 2 | 778 | 37 | 0 | 8 |
+| `url` | 4 | 326 | (a helper) | 0 | 23 |
+| `explore` | 2 | 429 | 11 | 0 | 3 |
+| `beam-backend` | 2 | 152 | 15 | 0 | 2 |
+| `own` | 1 | 17 | 1 | 0 | 1 |
+| `diff`, `i18next` (separate) | 5 | 693 | 49 | 3 | 15 |
+| `argparse` (separate, effectful) | 4 | 1,520 | 138 | 0 | 23 |
+| `core`'s integration tests (effectful, `test-tasks`) | 4 | 3,736 | 121 | 1 | 5 |
+
+That is about 2,000 elm-style tests in 29,000 lines. `harness/geng-test/`
+holds `geng test`'s fixtures, in both elm styles. No corpus case imports a
+test module.
+
+**`geng test` today** (D461, D463) finds the modules that expose `tests`
+or `taskTests`, writes `GengTest`, which wraps them in `Test.describe` and
+`Test.Task.describe`, and runs it with the runtime's `test-runner-*`.
+
+**The unit framework depends on `gren-argparse`**, a separate package, for
+the runner's command line: four options (`-v`, `-l`, `--junit-xml PATH`,
+name patterns). A standard package may depend on standard packages only
+(`StandardLibrary.DependsOutside`).
+
+### RL17.2 · Where Dnene104 meets what is measured
+
+1. **The runner packages cannot all go.** A manifest has one runtime until
+   D519 (0.2), and a runner uses its platform: the file system for JUnit
+   XML, the process for the exit code and arguments. `gren-unit-node`
+   already has a runner per runtime (`/node`, `/os`) for this reason. So
+   `test` stays `runtime = "any"`, and there is one runner package per
+   platform: `test-runner-node`, `test-runner-os`, `test-runner-beam`,
+   each rewritten as the unit runner for its platform. What goes away is
+   `test-tasks`, `test-tasks-node`, `gren-effectful-tests`,
+   `gren-unit-node` and elm-test's `Test.Runner` surface.
+2. **Nesting.** A unit suite is flat. The elm-style suites nest
+   `describe` up to four deep (`core` has 175 `describe`s for 762 tests),
+   and the nesting carries meaning in the test names. A rewrite by hand of
+   2,000 tests would take weeks and would be read by nobody. A script can
+   do it if the unit surface gains a **group**: a named array of tests
+   inside a suite, named `Suite / group / test` in reports, selection and
+   JUnit. Go has the same thing as subtests (`t.Run`).
+3. **`argparse`.** The runner parses its four options itself, which needs
+   no dependency. `argparse` stays a separate package.
+
+### RL17.3 · The design, proposed
+
+- **`test` is the merged framework**, `runtime = "any"`:
+  - `Expect` and `Fuzz` as they are, and elm-test's fuzzing engine
+    (generation, shrinking, distributions) behind them.
+  - `Test`: `Suite`, `Test`, `suite` (unit's record with its four
+    fixtures), `test` (`a -> Task String Expectation`), `group`
+    (§RL17.2 item 2), `fuzz` and `fuzz2`/`fuzz3`/`fuzzWith`, whose bodies
+    are pure (`a -> Expectation`), as elm-test's are, so shrinking does
+    not re-run tasks, and `testWith { deadline }` from `test-tasks`.
+    `noFixture`, `noSuiteFixture`, `noTearDown`, and `pure` for a test
+    whose body is an `Expectation`.
+  - `Test.Run`: what a runner needs, selection, the session, the report,
+    JUnit XML, and the **event stream**: one JSON object a line, as
+    `go test -json` writes (`{"time","action","suite","test","elapsed",
+    "output"}`, with `action` one of `start`, `run`, `pass`, `fail`,
+    `error`, `skip`, `output`).
+- **The runners**, one per platform, each a `Program` with `run` and
+  `runWith`, taking `-v`, `-l`, `--junit-xml PATH`, `--json` and name
+  patterns: `test-runner-node` and `test-runner-os` from
+  `gren-unit-node`'s, and `test-runner-beam` written to match.
+- **`geng test`** finds the modules that expose `suites : Array Suite`,
+  writes `GengTest` over them, and passes its own arguments to the runner.
+- **The rewrite:** a script turns each elm-style suite into the new
+  surface (top-level `describe` → `suite` with no fixtures, inner
+  `describe` → `group`, `test` → `pure`, `fuzz` kept), and each suite is
+  held to the count it had. `test-tasks` and effectful suites are done by
+  hand: `core`'s integration tests and `argparse`'s. The unit-style
+  suites change their imports only.
+- **Where `gren-unit-node`'s code comes from.** It is copied into `test`
+  with a commit naming the source commit. Its history stays in
+  `gilramir/gren-unit-node`, which remains a Gren package, as gren-toml
+  does.
+
+### RL17.4 · Questions for Gilbert
+
+1. **Runner packages:** §RL17.2 item 1, three `test-runner-*` packages
+   until a manifest can have several runtimes. Agreed?
+2. **Groups:** §RL17.2 item 2, a `group` inside a suite so that the
+   rewrite is scripted and the nesting kept. Or flatten every `describe`
+   into its suite's test names instead?
+3. **Fuzz bodies pure** in 0.1.0, as elm-test's are?
