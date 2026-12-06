@@ -1,0 +1,3037 @@
+module Toml.Edit exposing
+    ( Comments
+    , Value
+    , appendTo
+    , array
+    , bigDecimal
+    , bigInt
+    , bool
+    , comments
+    , float
+    , get
+    , inlineTable
+    , insertAt
+    , int
+    , introduce
+    , literalString
+    , localDate
+    , localDateTime
+    , localTime
+    , member
+    , moveAt
+    , multilineLiteralString
+    , multilineString
+    , offsetDateTime
+    , paths
+    , remove
+    , removeAt
+    , removeTable
+    , rename
+    , renameTable
+    , respell
+    , respellAt
+    , set
+    , setAt
+    , setComments
+    , setTableComments
+    , string
+    , tableComments
+    )
+
+{-| Changing a TOML file and leaving the rest of it alone.
+
+    Toml.parseBytes source
+        |> Result.map (Toml.Edit.set [ "server", "port" ] (Toml.Edit.int 9090))
+        |> Result.map Toml.toString
+
+Every byte the edit did not touch comes back as it was: the blank lines, the
+alignment, the comments, and the `0x1F` you wrote instead of `31`. That is what
+this module is for, and it is why the AST underneath it stores whitespace as
+text -- see [`Toml.Ast`](Toml-Ast).
+
+**And an edit that changes nothing touches nothing.** Setting a value that is
+already what the file says leaves the line exactly as it is written -- see
+[`set`](#set), where the reason it has to work that way is spelled out. It is
+what makes "write my whole configuration back" a safe thing for a program to
+do on every save.
+
+
+## The functions, in short
+
+Most of them come in pairs: the same thing for a key and for a table, or for a
+whole value and for one element of an array.
+
+| Function | What it is for |
+| --- | --- |
+| [`get`](#get) | The value at a path, if a key there holds one |
+| [`member`](#member) | Whether a key is in the file at all |
+| [`paths`](#paths) | Every key, in the order the file writes them |
+| [`set`](#set) | Put a value at a path, adding the key if it is missing |
+| [`respell`](#respell) | Rewrite a value the file already means, to change its spelling |
+| [`introduce`](#introduce) | `set`, and comments too when this call invented the key |
+| [`remove`](#remove) | Take a key out, with the comments that belong to it |
+| [`removeTable`](#removeTable) | Take a `[header]` out, with everything under it |
+| [`appendTo`](#appendTo) | One more element on the end of an array |
+| [`insertAt`](#insertAt) | One more element at a position |
+| [`setAt`](#setAt) | Replace one element |
+| [`respellAt`](#respellAt) | Rewrite one element, to change its spelling |
+| [`removeAt`](#removeAt) | Take one element out, with the note against it |
+| [`moveAt`](#moveAt) | Move one element, its note with it |
+| [`rename`](#rename) | Rename a key, keeping its value and its comments |
+| [`renameTable`](#renameTable) | Rename a table, and the headers nested under it |
+| [`comments`](#comments) | The comments that belong to a key |
+| [`setComments`](#setComments) | Write those back |
+| [`tableComments`](#tableComments) | The comments that belong to a `[header]` line |
+| [`setTableComments`](#setTableComments) | Write those back |
+
+The rest of the module is the values to put in -- [`string`](#string),
+[`int`](#int) and the others at the bottom -- which build the text for a value
+as well as the value itself.
+
+
+## Which comments belong to a key
+
+Deleting a key should delete the comment that explains it and leave alone the
+one that explains the file. Nothing in TOML says which is which, so this is a
+convention, and here it is:
+
+  - **Leading.** Own-line comments directly above a key, with no blank line
+    between, belong to it. They go when it goes.
+  - **Trailing.** A comment on the same line, after the value, belongs to it.
+  - **Floating.** Anything after a blank line belongs to nobody and survives.
+  - **Header.** Comments before the first key belong to the document.
+
+The blank line is the escape hatch, and it is worth knowing about. A comment
+block that introduces a whole section rather than the one key under it should
+have a blank line beneath it, or deleting that key will take the section heading
+with it.
+
+A `[header]` line owns comments the same way a key does: the block directly
+above it and the comment beside it are the header's. [`removeTable`](#removeTable)
+takes them with the table, [`tableComments`](#tableComments) reads them and
+[`setTableComments`](#setTableComments) writes them.
+
+
+## What a path means here
+
+A path is the key as the *table tree* sees it: `[ "server", "port" ]` finds
+`port` under `[server]`, and finds it equally whether the file wrote it as a
+header and a key, as `server.port = 9090`, or as a header and a dotted key.
+
+It does not reach inside an inline table or an array. `a = {b = 1}` has the path
+`[ "a" ]` and nothing under it; to change `b`, replace the whole inline table.
+That boundary is where the round trip stops being obvious -- an inline table has
+no lines to insert into -- so it is drawn here rather than guessed at.
+
+A path into an array of tables names its **last** item. That is what TOML
+itself means by the path: a `[peer.tls]` header or a `peer.x = 1` key after
+the second `[[peer]]` belongs to the second one. So `[ "peer", "x" ]` reads,
+changes or removes the `x` of the last `[[peer]]`, and a key that is not there
+yet is added to the last one too. The earlier items are reached by walking the
+AST, which is what it is there for.
+
+
+## What this module does not check
+
+Only syntax. Whether the file still *means* something afterwards is decided by
+[`Toml.Table.fromDocument`](Toml-Table#fromDocument), as it is for a file
+someone typed, and an edit can produce one it rejects. The ways that happen are
+the ways a path can point at something a key cannot be added beside:
+
+  - `set [ "a", "b" ]` when `a` is an inline table. The path does not reach in,
+    so a `[a]` header is added for `b`, and `a` is now defined twice.
+  - `set [ "a", "b", "c" ]` when `a.b = 1` wrote `b` as a dotted key. A `[a.b]`
+    header is added, and a header may not land on a table a dotted key built.
+  - `set [ "a" ]` when `[a]` is a header. The key and the table collide.
+
+None of those are refused here, because the rule that refuses them is a rule
+about what the document means and lives in the layer that decides that. After
+editing, read the result back through
+[`Toml.Decode.fromDocument`](Toml-Decode#fromDocument) or
+[`Toml.Table.fromDocument`](Toml-Table#fromDocument) before writing it out, if
+the paths were not yours to begin with.
+
+
+## A real example
+
+The file from <https://toml.io>. Everything below starts from it, and only the
+lines that change are shown -- every other byte of the file comes back as it was,
+which is the point:
+
+    [owner]
+    name = "Tom Preston-Werner"
+    dob = 1979-05-27T07:32:00-08:00
+
+    [database]
+    enabled = true
+    ports = [ 8000, 8001, 8002 ]
+    data = [ ["delta", "phi"], [3.14] ]
+    temp_targets = { cpu = 79.5, case = 72.0 }
+
+    [servers]
+
+    [servers.alpha]
+    ip = "10.0.0.1"
+    role = "frontend"
+
+    [servers.beta]
+    ip = "10.0.0.2"
+    role = "backend"
+
+**Change one value.** The key, the equals sign and everything around them are
+untouched:
+
+    Toml.Edit.set [ "servers", "alpha", "ip" ] (Toml.Edit.string "10.0.0.9")
+
+    -->  [servers.alpha]
+    -->  ip = "10.0.0.9"
+    -->  role = "frontend"
+
+**Change an array.** A value written fresh is spelled by this module rather than
+by the file, so the author's spaces inside the brackets are not preserved --
+there is nothing left of the old array to preserve them from:
+
+    Toml.Edit.set [ "database", "ports" ]
+        (Toml.Edit.array [ Toml.Edit.int 9000, Toml.Edit.int 9001 ])
+
+    -->  ports = [9000, 9001]
+
+**Add a table.** Neither `[servers.gamma]` nor the keys under it exist, so the
+header comes with the first key and the second lands beside it:
+
+    Toml.Edit.set [ "servers", "gamma", "ip" ] (Toml.Edit.string "10.0.0.3")
+        >> Toml.Edit.set [ "servers", "gamma", "role" ] (Toml.Edit.string "cache")
+
+    -->  [servers.beta]
+    -->  ip = "10.0.0.2"
+    -->  role = "backend"
+    -->
+    -->  [servers.gamma]
+    -->  ip = "10.0.0.3"
+    -->  role = "cache"
+
+**Write comments.** `blankBefore` is how a block gets an empty line above it,
+which is the only way to ask for one -- a document is a list of expressions and
+has no lines to insert between:
+
+    Toml.Edit.setComments [ "database", "enabled" ]
+        { blankBefore = False
+        , leading = [ " Turn this off to go quiet." ]
+        , trailing = Just " on by default"
+        }
+
+    -->  [database]
+    -->  # Turn this off to go quiet.
+    -->  enabled = true # on by default
+
+**Explain a section.** A header owns the block above it the way a key does, and
+[`setTableComments`](#setTableComments) writes it:
+
+    Toml.Edit.setTableComments [ "servers", "alpha" ]
+        { blankBefore = True, leading = [ " The primary." ], trailing = Nothing }
+
+    -->  # The primary.
+    -->  [servers.alpha]
+    -->  ip = "10.0.0.1"
+
+**Write a value and explain it, but only the first time.**
+[`introduce`](#introduce) is [`set`](#set) plus the comments a key gets when
+this is the call that invented it, and nothing at all to a key already in the
+file:
+
+    Toml.Edit.introduce [ "database", "timeout" ]
+        { blankBefore = True, leading = [ " Seconds." ], trailing = Nothing }
+        (Toml.Edit.int 30)
+
+    -->  ports = [ 8000, 8001, 8002 ]
+    -->  ...
+    -->
+    -->  # Seconds.
+    -->  timeout = 30
+
+**Rename.** A key by [`rename`](#rename) and a table by
+[`renameTable`](#renameTable), which takes the headers nested under it too:
+
+    Toml.Edit.rename [ "servers", "alpha", "role" ] "job"
+        >> Toml.Edit.renameTable [ "database" ] "db"
+
+    -->  [db]
+    -->  enabled = true
+    -->  ...
+    -->  [servers.alpha]
+    -->  ip = "10.0.0.1"
+    -->  job = "frontend"
+
+**Remove a table**, and its blank line goes with it:
+
+    Toml.Edit.removeTable [ "servers", "beta" ]
+
+    -->  [servers.alpha]
+    -->  ip = "10.0.0.1"
+    -->  role = "frontend"
+    -->  <end of file>
+
+Put together, an edit is a pipeline from `Toml.parseBytes` to `Toml.toString`:
+
+    Toml.parseBytes source
+        |> Result.map
+            (Toml.Edit.set [ "database", "ports" ] (Toml.Edit.array [ Toml.Edit.int 9000 ])
+                >> Toml.Edit.set [ "servers", "gamma", "ip" ] (Toml.Edit.string "10.0.0.3")
+                >> Toml.Edit.renameTable [ "database" ] "db"
+            )
+        |> Result.map Toml.toString
+
+To read the edited file back without writing it out and parsing it again, hand
+the document to [`Toml.Decode.fromDocument`](Toml-Decode#fromDocument).
+
+
+## The file that is not there yet
+
+A program that keeps a config file has to handle its first run, and the tidy
+way to do that is not to handle it: [`Toml.empty`](Toml#empty) is a document
+with nothing in it, every key is missing from it, and [`set`](#set) adds a key
+that is missing. So
+
+    (when found is
+        Nothing ->
+            Ok Toml.empty
+
+        Just bytes ->
+            Toml.parseBytes bytes
+    )
+        |> Result.map (Toml.Edit.introduce [ "theme" ] note (Toml.Edit.string "dark"))
+
+creates the file and updates it with the same code, and there is no second
+description of the file's shape to drift out of step with the first. The
+`when` is not decoration: `Toml.empty` stands in for a file that is *not there*,
+and a file that is there and fails to parse has to stay an `Err`, or the next
+save writes an empty document over it -- see [`Toml.empty`](Toml#empty).
+
+[`Toml.Encode`](Toml-Encode) is the other way to build a file from nothing, and
+it is the better one when the shape of the file comes from the shape of the
+data -- nested tables, arrays of tables, a section per item. This module is the
+better one when the file has a fixed set of keys and the same code has to cope
+with the file already existing.
+
+@docs get, member, set, respell, introduce, remove, removeTable
+
+
+## One element of an array
+
+@docs appendTo, insertAt, setAt, removeAt, respellAt, moveAt
+
+
+## Renaming
+
+@docs rename, renameTable
+
+
+## Comments
+
+@docs Comments, comments, setComments, tableComments, setTableComments
+
+
+## Looking around
+
+@docs paths
+
+
+## The type a value has
+
+@docs Value
+
+
+## Values to put in
+
+Each of these builds the value *and* the text for it, since a value that was not
+read from a file has no text of its own yet. They are
+[`Toml.Literal`](Toml-Literal)'s, offered here so that an edit needs one import
+rather than two, and shared with [`Toml.Encode`](Toml-Encode) so that the two
+cannot disagree about how to spell a float.
+
+@docs string, multilineString, literalString, multilineLiteralString
+@docs int, bigInt, float, bigDecimal, bool
+@docs offsetDateTime, localDateTime, localDate, localTime
+@docs array, inlineTable
+
+-}
+
+import Array exposing (Array)
+import Basics exposing (..)
+import BigDecimal exposing (BigDecimal)
+import BigInt
+import Civil.Date as Date exposing (Date)
+import Civil.DateTime as DateTime exposing (DateTime)
+import Civil.Time as CivilTime exposing (Time)
+import Maybe exposing (Maybe(..))
+import String
+import Toml.Ast as Ast exposing
+    ( ArrayElement
+    , ArrayLit
+    , Comment
+    , Content(..)
+    , Document
+    , Expression
+    , Key
+    , Newline(..)
+    , SimpleKey
+    , TableKind(..)
+    , Trivia
+    )
+import Toml.Literal as Literal
+import Toml.Reason as Reason
+import Toml.Slot as Slot exposing (Slot(..))
+import Toml.Strings as Strings
+
+
+{-| A value on its way into a document, built by one of the functions at the
+bottom of this module.
+
+The same type as [`Toml.Ast.Value`](Toml-Ast#Value), named here so that an edit
+needs one import rather than two. The constructors are in `Toml.Ast`, for
+reading a value apart; nothing here needs them, because a value is built by
+[`string`](#string), [`int`](#int) and the rest.
+
+-}
+type alias Value =
+    Ast.Value
+
+
+{-| The comments that belong to one key.
+
+    { blankBefore = True
+    , leading = [ " How long to wait." ]
+    , trailing = Just " seconds"
+    }
+
+    -->  <a blank line>
+    -->  # How long to wait.
+    -->  timeout = 30 # seconds
+
+`leading` and `trailing` are the text *after* the `#`, the leading space
+included, because `# note` and `#note` are different files and neither is this
+module's to choose.
+
+A comment is one line, so text with line endings in it is written as one
+comment line for each of its lines, and a `trailing` comment, which has only the
+rest of its line, gets them joined by spaces. The characters a comment cannot
+hold, the control characters but tab, and DEL, are left out, as nothing can
+escape them there.
+
+`blankBefore` is whether an empty line sits above the block. It is here rather
+than left to whoever is writing the file because there is no other way to ask
+for one -- a document has no lines to insert, only expressions -- and because a
+comment block hard against the line above it reads as a continuation of that
+line. It is always `False` at the very top of a document, where a file does not
+begin with a blank line, and for the first key directly under its `[header]`,
+which belongs against the header rather than held off it.
+
+-}
+type alias Comments =
+    { blankBefore : Bool
+    , leading : Array String
+    , trailing : Maybe String
+    }
+
+
+-- LOOKING AROUND
+
+
+{-| The value at a path, if a key there holds one.
+-}
+get : Array String -> Document -> Maybe Value
+get path document =
+    lookup path document
+        |> Maybe.map .value
+
+
+{-| The key at a path: which expression holds it, and the value it holds.
+-}
+lookup : Array String -> Document -> Maybe { at : Int, value : Value }
+lookup path document =
+    when indexOf path document is
+        Just index ->
+            when (Array.getProven index document.expressions).content is
+                Pair fields ->
+                    Just { at = index, value = fields.keyval.value }
+
+                _ ->
+                    Nothing
+
+        Nothing ->
+            meant Reason.NotKnown Nothing
+
+
+{-| Whether a key is in the document at all.
+
+[`get`](#get) answers this too, but answering it with `get` means holding a
+`Toml.Ast.Value` in order to throw it away, and the question a program writing
+a config file asks is usually this one: **is this key already here, or am I the
+one putting it there?** That is what decides whether it needs an explanation
+written above it -- see [`introduce`](#introduce).
+
+-}
+member : Array String -> Document -> Bool
+member path document =
+    indexOf path document /= Nothing
+
+
+{-| Every key in the document, in the order the file writes them.
+
+Table headers are not keys and are not here; the path of a key written under
+`[server]` begins with `server` all the same.
+
+-}
+paths : Document -> Array (Array String)
+paths document =
+    Array.map2
+        (\expression header ->
+            when expression.content is
+                Pair fields ->
+                    Just (Array.prepend header (Literal.path fields.keyval.key))
+
+                _ ->
+                    Nothing
+        )
+        document.expressions
+        (headers document.expressions)
+        |> Array.mapAndKeepJust identity
+
+
+{-| The comments that belong to a key, by the convention above.
+
+    { blankBefore = True
+    , leading = [ " how long to wait" ]
+    , trailing = Just " seconds"
+    }
+
+This and [`setComments`](#setComments) are inverses: what one reads, the other
+writes back unchanged. A key that is not in the document has no comments and
+reads as `{ blankBefore = False, leading = [], trailing = Nothing }`.
+
+-}
+comments : Array String -> Document -> Comments
+comments path document =
+    when indexOf path document is
+        Nothing ->
+            meant Reason.NotKnown noComments
+
+        Just index ->
+            commentsAt index document
+
+
+{-| The comments that belong to a table's `[header]` line: the block directly
+above it and the comment beside it, by the same convention as a key's, and the
+same ones [`removeTable`](#removeTable) takes with the table.
+
+    Toml.Edit.tableComments [ "servers", "alpha" ]
+
+    -->  { blankBefore = True, leading = [ " The primary." ], trailing = Nothing }
+
+For an array of tables the path means the **first** `[[header]]`, which is the
+other way round from every other path in this module. A path into an array of
+tables names its last item when it names a *value*, because that is the item
+TOML means by it. A comment over a header explains the key -- the whole array --
+and the first header is where [`Toml.Encode`](Toml-Encode#commented) writes it.
+The other items are reached through the AST.
+
+A table with no header line of its own -- one that only `[a.b]` implied, or one
+a dotted key built -- has no line for a comment to be on, and reads as
+`{ blankBefore = False, leading = [], trailing = Nothing }`. So does a table that
+is not there.
+
+-}
+tableComments : Array String -> Document -> Comments
+tableComments path document =
+    when headerIndexOf path document is
+        Nothing ->
+            meant Reason.NotKnown noComments
+
+        Just index ->
+            commentsAt index document
+
+
+noComments : Comments
+noComments =
+    { blankBefore = False, leading = [], trailing = Nothing }
+
+
+{-| The comments owned by the expression at `index`, a key or a header.
+-}
+commentsAt : (index : Int where 0 <= index && index < Array.length document.expressions) -> (document : Document) -> Comments
+commentsAt index document =
+    let
+        start =
+            firstOwned index document.expressions
+    in
+    { blankBefore = isBlank (start - 1) document.expressions
+    , leading =
+        Array.slice start index document.expressions
+            |> Array.mapAndKeepJust ownComment
+    , trailing = trailingCommentOf (Array.getProven index document.expressions)
+    }
+
+
+trailingCommentOf : Expression -> Maybe String
+trailingCommentOf expression =
+    when expression.content is
+        Pair fields ->
+            Maybe.map .text fields.comment
+
+        Header fields ->
+            Maybe.map .text fields.comment
+
+        Empty _ ->
+            Nothing
+
+
+ownComment : Expression -> Maybe String
+ownComment expression =
+    when expression.content is
+        Empty fields ->
+            Maybe.map .text fields.comment
+
+        _ ->
+            Nothing
+
+
+isHeader : (index : Int where 0 <= index && index < Array.length expressions) -> (expressions : Array Expression) -> Bool
+isHeader index expressions =
+    when (Array.getProven index expressions).content is
+        Header _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| Whether the expression at `index` is an empty line with no comment on it.
+
+`False` for an index off either end, which is what makes the top of the file
+answer "no blank line above": there is nothing above it to be blank. The guard
+on a negative index is not defensive -- `Array.get -1` in Gren is the *last*
+element, and without it the first key of a file was asked whether the line
+after the final newline was blank, and it was.
+
+-}
+isBlank : (index : Int where -1 <= index && index < Array.length expressions) -> (expressions : Array Expression) -> Bool
+isBlank index expressions =
+    if index < 0 then
+        False
+
+    else
+        when (Array.getProven index expressions).content is
+            Empty fields ->
+                fields.comment == Nothing
+
+            _ ->
+                False
+
+
+{-| Set the comments that belong to a key, by the same convention
+[`comments`](#comments) reads them by.
+
+    Toml.Edit.setComments [ "timeout" ]
+        { blankBefore = True
+        , leading = [ " How long to wait." ]
+        , trailing = Just " seconds"
+        }
+
+    -->  <a blank line>
+    -->  # How long to wait.
+    -->  timeout = 30 # seconds
+
+`comments` and this are inverses, so what one reads the other writes back
+unchanged -- including the blank line, which is why [`Comments`](#Comments) has
+a field for it.
+
+`leading = []` takes the block above the key away and `trailing = Nothing` takes
+the comment off the line. Anything separated from the key by a blank line is not
+the key's and is left alone, which is the same blank line that protects it from
+[`remove`](#remove). A key that is not there is left alone too.
+
+`blankBefore = True` puts a blank line above the block if there is not one
+already, and `False` takes one away if there is. Asking for one does nothing at
+the top of the document, where there is no line above to be blank, and does
+nothing directly under a `[header]`, where the key is the first of its table and
+a blank would hold it off the header it belongs to -- the same rule
+[`Toml.Encode`](Toml-Encode) writes by. Taking one away is the
+one thing here that reaches past the key's own lines, so it is worth knowing
+what it does: the blank line is what separates a floating comment from an owned
+one, and removing it makes the block above join this key's -- which is to say
+it will go when this key goes.
+
+-}
+setComments : Array String -> Comments -> Document -> Document
+setComments path wanted document =
+    when indexOf path document is
+        Nothing ->
+            meant Reason.NotKnown document
+
+        Just index ->
+            setCommentsAt AKey index wanted document
+
+
+{-| Set the comments that belong to a table's `[header]` line, by the same
+convention [`tableComments`](#tableComments) reads them by.
+
+    Toml.Edit.setTableComments [ "servers", "alpha" ]
+        { blankBefore = True, leading = [ " The primary." ], trailing = Nothing }
+
+    -->  <a blank line>
+    -->  # The primary.
+    -->  [servers.alpha]
+
+The two are inverses, as [`comments`](#comments) and
+[`setComments`](#setComments) are, and for an array of tables the path means
+the first `[[header]]` for the reason given there.
+
+This is how a program explains a section it created. [`introduce`](#introduce)
+explains a key, and the header it brought with that key has nothing over it
+until this is called; calling it only when [`member`](#member) said the first
+key was not there yet keeps the explanation to the run that invented the
+section, which is the same rule `introduce` keeps for a key.
+
+One difference from `setComments`: `blankBefore = True` directly under another
+header *is* honoured. The first key of a table belongs against its header, but a
+nested header directly under its parent is two sections meeting, and the blank
+between them is the one [`Toml.Encode`](Toml-Encode) keeps. At the top of the
+file it is still a no-op.
+
+A table with no header line, or none at all, is left alone.
+
+-}
+setTableComments : Array String -> Comments -> Document -> Document
+setTableComments path wanted document =
+    when headerIndexOf path document is
+        Nothing ->
+            meant Reason.NotKnown document
+
+        Just index ->
+            setCommentsAt ATable index wanted document
+
+
+{-| What a comment block is being written above. A key directly under its
+`[header]` is not held off it by a blank line; a nested header directly under
+its parent is two sections meeting, and may be.
+-}
+type Owner
+    = AKey
+    | ATable
+
+
+setCommentsAt : Owner -> (index : Int where 0 <= index && index < Array.length document.expressions) -> Comments -> (document : Document) -> Document
+setCommentsAt owner index wanted document =
+    let
+        indent =
+            (Array.getProven index document.expressions).indent
+
+        block =
+            Array.map
+                (\text ->
+                    { indent = indent
+                    , content = Empty { comment = Just { text = text } }
+                    , newline = Just (styleOf document)
+                    }
+                )
+                (Array.mapAndFlatten Strings.commentLines wanted.leading)
+
+        start =
+            firstOwned index document.expressions
+    in
+    rebuild document
+        (Array.prepend
+            (Array.prepend
+                (spacedTo owner
+                    wanted.blankBefore
+                    (styleOf document)
+                    (Array.takeFirst start document.expressions)
+                )
+                block
+            )
+            (Array.dropFirst index document.expressions
+                |> Array.update 0 (setTrailingComment wanted.trailing)
+            )
+        )
+
+
+{-| Everything above a comment block, with a blank line at the end of it or
+without one, as asked.
+
+A blank is not added in two places. At the top of the document there is no
+line above to be blank. Directly under a `[header]`, when what is being
+explained is a key, there is one, but the key is the first of its table and a
+blank there would push it away from the header it belongs to -- the same rule
+[`Toml.Encode`](Toml-Encode) writes by, and the case [`introduce`](#introduce)
+lands in every time it is the call that brought the header with it. A nested
+header under its parent is the other way: two sections meeting, and the blank
+is wanted. Taking a blank away works everywhere.
+
+-}
+spacedTo : Owner -> Bool -> Newline -> Array Expression -> Array Expression
+spacedTo owner wanted newline before =
+    when { wanted = wanted, has = isBlank (Array.length before - 1) before } is
+        { wanted = True, has = False } ->
+            if Array.length before == 0 || (owner == AKey && isHeader (Array.length before - 1) before) then
+                before
+
+            else
+                Array.pushLast
+                    { indent = "", content = Empty { comment = Nothing }, newline = Just newline }
+                    before
+
+        { wanted = False, has = True } ->
+            Array.dropLast 1 before
+
+        _ ->
+            before
+
+
+{-| The comment on the key's own line, or on the header's.
+
+The whitespace before it is the line's and is kept, except that a comment being
+added to a line that had none gets a space put in front of it -- `x = 1# note`
+is legal and nobody writes it -- and a comment being taken off takes that
+whitespace with it, rather than leaving the line ending in spaces.
+
+-}
+setTrailingComment : Maybe String -> Expression -> Expression
+setTrailingComment text expression =
+    let
+        spaced current =
+            when text is
+                Just _ ->
+                    if current == "" then
+                        " "
+
+                    else
+                        current
+
+                Nothing ->
+                    meant Reason.NotGiven ""
+
+        comment =
+            Maybe.map (\it -> { text = Strings.commentLine it }) text
+    in
+    when expression.content is
+        Pair fields ->
+            { expression | content = Pair { fields | trailing = spaced fields.trailing, comment = comment } }
+
+        Header fields ->
+            { expression | content = Header { fields | trailing = spaced fields.trailing, comment = comment } }
+
+        Empty _ ->
+            expression
+
+
+-- CHANGING
+
+
+{-| Put a value at a path.
+
+If a key is already there, only its value changes: the key keeps its spelling,
+the equals sign keeps the whitespace around it, and the comment on the line stays
+where it was. Nothing else in the file moves.
+
+If there is no such key, one is added. It goes at the end of the table it belongs
+to, after the last key already in it, indented to match. If the table does not
+exist either, a `[header]` for it is appended to the end of the file with the key
+beneath and a blank line above, and a file that ended with a newline still does.
+
+A top-level key added to a file that has no top-level keys yet goes *before* the
+first `[header]`, with a blank line between, since anything written after a
+header belongs to that header's table. It goes above the comment block directly
+over that header too, because that block is the header's by the convention
+above; a comment with a blank line under it stays where it is.
+
+**A value that is already what you are setting it to is left exactly as it is
+written.** This is not thrift, it is the difference between an editor and an
+encoder, and it is the one thing about this module worth reading twice.
+
+Setting a value replaces the whitespace inside it, because the whitespace was
+part of the old value and the new one has none of its own. So a list somebody
+arranged by hand:
+
+    ports = [
+      8000,  # http
+      8001   # https
+    ]
+
+written back with `set [ "ports" ] (array [ int 8000, int 8001 ])` would come
+out as `ports = [8000, 8001]`. That is right for a list that *changed* -- there
+is no old formatting to keep for a new value -- and it is destructive for one
+that did not.
+
+Which is the case that actually happens. A program that writes its whole
+configuration out on every save touches every key, so the key the user
+hand-arranged gets flattened by a save about some *other* key. Comparing first
+is what stops that, and doing it here rather than leaving it to every caller is
+the only way it gets done: the caller would have to hold the old document, take
+it apart, and know that `1.50` and `1.5` are the same number and `0x1F` and
+`31` are the same integer.
+
+The comparison is by value and not by text. A string is its characters after
+escapes, an integer or float is its number whatever base or spelling it was
+written in, a date-time is the instant and the offset, an array is its elements
+in order, and an inline table is its entries in order. So `set` over `0x1F` with
+`int 31` changes nothing and the file keeps saying `0x1F`. To change how a
+value is written rather than what it means, use [`respell`](#respell).
+
+An edit that gives the file a meaning it cannot have -- a key under an inline
+table, say -- is not refused here. See [what this module does not
+check](#what-this-module-does-not-check).
+
+An empty path names no key, so `set []` answers the document unchanged; the
+top-level key `""` is the path `[ "" ]`.
+
+-}
+set : Array String -> Value -> Document -> Document
+set path content document =
+    when Slot.fromMaybe (lookup path document) is
+        Present found ->
+            if sameValue content found.value then
+                document
+
+            else
+                rebuild document
+                    (Array.update found.at (replaceValue content) document.expressions)
+
+        Absent ->
+            (insert path content document)
+
+
+{-| Write a value even when the file already means it, so that how the value
+is *written* changes.
+
+    Toml.Edit.respell [ "server", "port" ] (Toml.Edit.int 31)
+
+    -->  port = 31          # was: port = 0x1F
+
+[`set`](#set) leaves a value alone when it already means what it is being set
+to. That rule is what makes it safe to write a whole configuration back on
+every save, but it also means `set` can never change how a value is spelled.
+`respell` is `set` without that rule.
+
+The key keeps everything except its value: its comments, the whitespace around
+the equals sign, and its place in the file. Before this function existed the
+only way to change a spelling was [`remove`](#remove) followed by `set`, which
+loses the key's comments along with the line.
+
+Use it on the one key whose spelling you mean to change, not in the code that
+saves everything. The usual case is a program that used to write a value with
+[`string`](#string) and now writes it with
+[`multilineString`](#multilineString): `set` sees no change and leaves older
+files spelled the old way, and `respell` updates them. Calling it on every key
+on every save would undo the user's own choices, turning their `'C:\Users'`
+back into a basic string each time.
+
+On a key that is not in the document this is the same as `set`, and like
+`set` it leaves the document unchanged on an empty path.
+
+-}
+respell : Array String -> Value -> Document -> Document
+respell path content document =
+    when Slot.fromMaybe (lookup path document) is
+        Present found ->
+            rebuild document
+                (Array.update found.at (replaceValue content) document.expressions)
+
+        Absent ->
+            (insert path content document)
+
+
+{-| Set a value, and explain the key if this is the call that put it there.
+
+    Toml.Edit.introduce [ "theme" ]
+        { blankBefore = True
+        , leading = [ " Which colour scheme to open in." ]
+        , trailing = Nothing
+        }
+        (Toml.Edit.string "dark")
+
+[`set`](#set) and [`setComments`](#setComments) together, except that the
+comments are written **only when the key was not already in the document**.
+
+That condition is the whole reason this exists, and it is a rule about the
+person on the other end of the file rather than about TOML. A program that
+keeps a config file wants every key it invents to arrive with a sentence saying
+what the key is for, because a config file whose fields are undocumented is one
+nobody opens. It does not want to write that sentence again on every save: the
+user who deleted it meant to delete it, and the user who rewrote it in their own
+language has not made a mistake for the next save to correct.
+
+On a document with the key already in it this is exactly `set`, comments and
+all left alone. On [`Toml.empty`](Toml#empty) it writes the key and the
+explanation together, which is how a file that has never existed comes out
+documented.
+
+-}
+introduce : Array String -> Comments -> Value -> Document -> Document
+introduce path note content document =
+    if member path document then
+        set path content document
+
+    else
+        set path content document
+            |> setComments path note
+
+
+{-| Add one element to the end of the array a key holds. The elements already
+in it are left exactly as they are written.
+
+    Toml.Edit.appendTo [ "zones" ] (Toml.Edit.string "Europe/Oslo")
+
+    -->  zones = [
+    -->    "Asia/Seoul",      # them
+    -->    "America/Chicago", # me
+    -->    "Europe/Oslo",
+    -->  ]
+
+[`set`](#set) can write a whole array, and that is fine for a list where every
+element is new. But a new array has no formatting, so `set` throws away the
+line breaks, indentation and comments of a list somebody arranged by hand.
+`appendTo`, [`setAt`](#setAt) and [`removeAt`](#removeAt) change one element
+and leave the rest of the text alone.
+
+The new element is laid out like the one before it: on its own line with the
+same indent if the array is written that way, or after a space if the array is
+on one line. It gets a trailing comma if the last element had one, and no comma
+if it did not.
+
+If the key is not there yet, it is written as a one-element array, so "add this
+to my list" works on a file that does not have the list yet. If the key holds
+something other than an array, the document is returned unchanged.
+
+An array inside an inline table counts as not there, because a path stops at
+the brace. `appendTo [ "a", "b" ]` over `a = { b = [1] }` does not reach `b`;
+it writes an `[a]` header with a new `b` under it, and
+[`Toml.Table.fromDocument`](Toml-Table#fromDocument) then rejects the file for
+defining `a` twice. `set` has the same limit, and the fix is the same: replace
+the whole inline table with [`inlineTable`](#inlineTable).
+
+-}
+appendTo : Array String -> Value -> Document -> Document
+appendTo path content document =
+    when Slot.fromMaybe (lookup path document) is
+        Present found ->
+            when found.value is
+                Ast.ArrayVal lit ->
+                    setArrayAt found.at (appended content lit) document
+
+                _ ->
+                    document
+
+        Absent ->
+            (set path (array [ content ]) document)
+
+
+{-| Add one element to the array a key holds, at a position. The elements
+already in it are left exactly as they are written.
+
+    Toml.Edit.insertAt [ "zones" ] 1 (Toml.Edit.string "Europe/Oslo")
+
+    -->  zones = [
+    -->    "Asia/Seoul",      # them
+    -->    "Europe/Oslo",
+    -->    "America/Chicago", # me
+    -->  ]
+
+The new element takes the line of the one it displaces: the same indent, and a
+comma, since something follows it now. The element it pushed down gets the same
+separator with nothing written on it, because the note that was on that line was
+written against the value above and stays where it is.
+
+**The new element has no note of its own**, which is the only honest default: a
+note is written against a value, and this value is new. Nothing here writes one
+either -- a note against an element is the file's, and the one function that
+moves one is [`moveAt`](#moveAt), which takes an element's own along with it.
+
+An index equal to the length of the array appends, which is the one case where
+this and [`appendTo`](#appendTo) do the same thing -- including writing a
+one-element array for a key that is not there yet. Any other index that is not
+in the array leaves the document unchanged, as does a key that holds something
+other than an array.
+
+-}
+insertAt : Array String -> Int -> Value -> Document -> Document
+insertAt path index content document =
+    when Slot.fromMaybe (lookup path document) is
+        Present found ->
+            when found.value is
+                Ast.ArrayVal lit ->
+                    when insertedAt index content lit is
+                        Just longer ->
+                            setArrayAt found.at longer document
+
+                        Nothing ->
+                            meant Reason.OutOfRange document
+
+                _ ->
+                    document
+
+        Absent ->
+            (if index == 0 then
+                set path (array [ content ]) document
+
+             else
+                document
+            )
+
+
+{-| Replace one element of the array a key holds, by position. Nothing else
+changes: not the elements around it, not the whitespace, not the comments.
+
+    Toml.Edit.setAt [ "zones" ] 1 (Toml.Edit.string "America/Denver")
+
+    -->  zones = [
+    -->    "Asia/Seoul",     # them
+    -->    "America/Denver", # me
+    -->  ]
+
+The document comes back unchanged if the index is out of range, the key is
+missing, or the key is not an array.
+
+Like [`set`](#set), this leaves an element alone when it already means the new
+value. Rewriting it would replace the whitespace inside it, and a program that
+writes its whole configuration back on every save would then flatten an array
+it was not changing. To rewrite the element anyway, use
+[`respellAt`](#respellAt).
+
+-}
+setAt : Array String -> Int -> Value -> Document -> Document
+setAt path index content document =
+    when elementOf path index document is
+        Just found ->
+            if sameValue content found.element.value then
+                document
+
+            else
+                setArrayAt found.at (withValueAt index content found.lit) document
+
+        Nothing ->
+            meant Reason.NotKnown document
+
+
+{-| Replace one element of an array even when it already means the new value,
+so that how the element is *written* changes.
+
+    Toml.Edit.respellAt [ "zones" ] 1
+        (Maybe.withDefault (Toml.Edit.string "America/Chicago")
+            (Toml.Edit.literalString "America/Chicago")
+        )
+
+    -->  zones = [
+    -->    "Asia/Seoul",      # them
+    -->    'America/Chicago', # me
+    -->  ]
+
+This is to [`setAt`](#setAt) what [`respell`](#respell) is to [`set`](#set).
+`setAt` skips an element that already means the new value, which is the right
+default but makes it unable to change a spelling. The element keeps its line,
+its indent and the comment written against it; only the value is rewritten.
+
+Unlike `respell`, this never creates anything. An index out of range, a missing
+key, or a key that is not an array all leave the document unchanged.
+
+-}
+respellAt : Array String -> Int -> Value -> Document -> Document
+respellAt path index content document =
+    when elementOf path index document is
+        Just found ->
+            setArrayAt found.at (withValueAt index content found.lit) document
+
+        Nothing ->
+            meant Reason.NotKnown document
+
+
+{-| The array a key holds and one element of it. `setAt` and `respellAt` both
+start by looking these up.
+-}
+elementOf :
+    Array String
+    -> Int
+    -> Document
+    -> Maybe { at : Int, lit : ArrayLit, element : ArrayElement }
+elementOf path index document =
+    when lookup path document is
+        Just found ->
+            when found.value is
+                Ast.ArrayVal lit ->
+                    elementAt index lit
+                        |> Maybe.map (\element -> { at = found.at, lit = lit, element = element })
+
+                _ ->
+                    Nothing
+
+        Nothing ->
+            meant Reason.NotKnown Nothing
+
+
+{-| The array with the value at one index replaced. Everything else about that
+element -- its line, its indent, its comma -- stays as it was.
+-}
+withValueAt : Int -> Value -> ArrayLit -> ArrayLit
+withValueAt index content lit =
+    { lit | elements = Array.update index (\element -> { element | value = content }) lit.elements }
+
+
+{-| Remove one element from the array a key holds, by position, along with the
+comment that belongs to it.
+
+    Toml.Edit.removeAt [ "zones" ] 0
+
+    -->  zones = [
+    -->    "America/Chicago", # me
+    -->  ]
+
+Which comment belongs to which element is a convention, as it is for keys:
+**the comment after an element's comma, up to the end of that line, belongs to
+that element.** It is the note a person writes against the value, so it goes
+when the value goes. Everything after that line ending is the next element's
+indent and stays put.
+
+Removing the last element takes a little more care, because the trailing comma
+and the position of the `]` are both written against it. The element before it
+inherits both.
+
+The document comes back unchanged if the index is out of range, the key is
+missing, or the key is not an array. A negative index is out of range; it does
+not count from the end.
+
+-}
+removeAt : Array String -> Int -> Document -> Document
+removeAt path index document =
+    when lookup path document is
+        Just found ->
+            when found.value is
+                Ast.ArrayVal lit ->
+                    when removedFrom index lit is
+                        Just shorter ->
+                            setArrayAt found.at shorter document
+
+                        Nothing ->
+                            meant Reason.OutOfRange document
+
+                _ ->
+                    document
+
+        Nothing ->
+            meant Reason.NotKnown document
+
+
+{-| Move one element of the array a key holds from one position to another, and
+take the note written against it along.
+
+    Toml.Edit.moveAt [ "zones" ] 1 0
+
+    -->  zones = [
+    -->    "America/Chicago", # me
+    -->    "Asia/Seoul",      # them
+    -->  ]
+
+`to` is the index the element ends up at, so a **Move Up** button is
+`moveAt path index (index - 1)` and a **Move Down** is `moveAt path index
+(index + 1)`.
+
+This is a function of its own rather than a [`removeAt`](#removeAt) followed by
+an [`insertAt`](#insertAt) because that pair cannot carry the note: `removeAt`
+takes it away with the element, which is right, and `insertAt` writes an element
+that has none. Walking the new order down the list with [`setAt`](#setAt)
+instead keeps every note, but keeps it against the *position*, so a move leaves
+`# me` written against somebody else's city, silently, which is worse than
+losing it. A note belongs to the value it was written for, and here it goes
+where that value goes.
+
+Only the value and its note move. The indent and the trailing comma are the
+destination's, because those describe a place in the list rather than the thing
+in it, and the last position's are the ones that keep the closing bracket where
+the file put it.
+
+The document comes back unchanged if either index is out of range, if the key is
+missing, or if the key is not an array. Moving an element to where it already is
+changes nothing at all. There is one more: an element with a note cannot move
+onto a line that another element also ends, since there is nowhere on it to
+write the note. Below, `# one` has nowhere to go on the line `2` and `3` share,
+so `moveAt [ "a" ] 0 1` leaves the file alone.
+
+    a = [
+      1, # one
+      2, 3,
+    ]
+
+-}
+moveAt : Array String -> Int -> Int -> Document -> Document
+moveAt path from to document =
+    when lookup path document is
+        Just found ->
+            when found.value is
+                Ast.ArrayVal lit ->
+                    when movedIn from to lit is
+                        Just moved ->
+                            setArrayAt found.at moved document
+
+                        Nothing ->
+                            meant Reason.OutOfRange document
+
+                _ ->
+                    document
+
+        Nothing ->
+            meant Reason.NotKnown document
+
+
+{-| Put an edited array back into the document, at the expression
+[`lookup`](#lookup) found it in. The callers above have all checked that the
+value changed, so this does not ask [`sameValue`](#sameValue) again.
+-}
+setArrayAt : Int -> ArrayLit -> Document -> Document
+setArrayAt at lit document =
+    rebuild document
+        (Array.update at (replaceValue (Ast.ArrayVal lit)) document.expressions)
+
+
+{-| The element at an index, if there is one. `Array.get -1` in Gren returns
+the last element, which is not what an out-of-range index should do here.
+-}
+elementAt : Int -> ArrayLit -> Maybe ArrayElement
+elementAt index lit =
+    if index < 0 then
+        Nothing
+
+    else
+        Array.get index lit.elements
+
+
+{-| The array with one more element on the end.
+
+Getting this right depends on where an array's whitespace and comments are
+kept, which is not under the element they seem to belong to:
+
+    zones = [
+      "Asia/Seoul",   # them
+      "Europe/Oslo",  # me
+    ]
+
+    [0].before   "\n  "            the break after `[`, then the indent
+    [0].value    "Asia/Seoul"
+    [0].after    ""
+    [0].comma    True
+    [1].before   "   # them\n  "   element 0's note, then element 1's indent
+    [1].value    "Europe/Oslo"
+    [1].after    ""
+    [1].comma    True
+    trailing     "  # me\n"        element 1's note, then the indent of the `]`
+
+An element's note comes after its comma, so it is stored in the `before` of the
+element *below* it, and the last element's note is stored in the array's
+`trailing`. Take the last comma away and things move again: `trailing` becomes
+empty, and everything between the last value and the `]` is in that element's
+own `after`.
+
+    zones = [
+      "Asia/Seoul",   # them
+      "Europe/Oslo"   # me
+    ]
+
+    [1].after    "   # me\n"
+    [1].comma    False
+    trailing     ""
+
+The trivia is shown here as text. It is really an array of `Spaces` and `Break`
+pieces, and a comment is kept on a `Break`, which is why the code below works
+in terms of the first line ending rather than characters.
+
+The new element goes into the boundary between the old last value and the
+closing bracket. Which field holds that boundary depends on the comma: after
+`2,` it is `trailing`, after a bare `2` it is that element's `after`, note and
+newline included. This function joins the two and treats them as one boundary,
+so the last element's note is handled the same way on both paths.
+
+The new element's `before` is the boundary up to the end of its first line,
+which is where the old last element's note lives, followed by the old last
+element's indent. So the note stays on its line, and the new value lines up
+with the one above it. Anything after that first line stays in front of the
+bracket: a comment on a line of its own above the `]` is not the last element's
+note, and it should still come last. When the boundary has no line ending at
+all, the new element copies the old last element's `before` instead, which puts
+it on a new line in an array with a hanging bracket and on the same line in a
+flat one.
+
+What remains in front of the bracket goes back into whichever field the comma
+says it belongs in, minus any comment that moved up, so no comment is left
+pointing at a value that is no longer there. The old last element's `after` is
+emptied, because a comma is about to be written where that space was, and
+`[ 1, 2 ]` would otherwise become `[ 1, 2 , 3 ]`.
+
+-}
+appended : Value -> ArrayLit -> ArrayLit
+appended content lit =
+    if Array.length lit.elements == 0 then
+        -- `[]`: the one element, alone between the brackets
+        { elements =
+            [ { before = upToFirstBreak lit.trailing
+              , value = content
+              , after = closingOf lit.trailing
+              , comma = False
+              }
+            ]
+        , trailing = []
+        }
+
+    else
+        let
+            last =
+                Array.getProven (Array.length lit.elements - 1) lit.elements
+
+            initial =
+                Array.dropLast 1 lit.elements
+
+            boundary =
+                Array.prepend last.after lit.trailing
+
+            closing =
+                closingOf boundary
+        in
+        { elements =
+            initial
+                |> Array.pushLast { last | comma = True, after = [] }
+                |> Array.pushLast
+                    { before =
+                        if hasBreak boundary then
+                            Array.prepend (upToFirstBreak boundary) (indentOf last.before)
+
+                        else
+                            last.before
+                    , value = content
+                    , after =
+                        if last.comma then
+                            []
+
+                        else
+                            closing
+                    , comma = last.comma
+                    }
+        , trailing =
+            if last.comma then
+                closing
+
+            else
+                []
+        }
+
+
+{-| The array with one more element at an index, or on the end when the index is
+the length. The element that was there moves down and keeps everything about
+itself but the separator in front of it: that separator holds the note of the
+element *above*, the note belongs to the line it is on, and the new element is
+on that line now. So the new element takes it as it stands and the displaced one
+gets a copy with no note in it.
+
+Index 0 is the one that cannot take its separator from where it is going. The
+trivia in front of the first element is whatever follows the `[`, which in an
+array on one line is nothing at all, so the displaced element takes its
+separator from in front of the element *after* it instead: the space after a
+comma in `[1, 2]`, the line ending and the indent in a list written over several
+lines. An array of one element has no such neighbour and falls back to what
+follows the `[`, which is right for every shape but a flat `[1]` -- and that one
+becomes `[2,1]`, exactly as appending to it makes `[1,2]`.
+
+-}
+insertedAt : Int -> Value -> ArrayLit -> Maybe ArrayLit
+insertedAt index content lit =
+    if index < 0 || index > Array.length lit.elements then
+        Nothing
+
+    else if index == Array.length lit.elements then
+        Just (appended content lit)
+
+    else
+        let
+            displaced =
+                Array.getProven index lit.elements
+
+            separator =
+                separatorFor index lit
+        in
+        Just
+            { lit
+                | elements =
+                    Array.prepend
+                        (Array.takeFirst index lit.elements
+                            |> Array.pushLast
+                                { before = displaced.before
+                                , value = content
+                                , after = []
+                                , comma = True
+                                }
+                        )
+                        (Array.dropFirst index lit.elements
+                            |> Array.update
+                                0
+                                (\element ->
+                                    { element | before = separator }
+                                )
+                        )
+            }
+
+
+{-| What goes in front of the element at an index once something has been
+written above it: the separator it already had, or, when it was the first
+element, the one in front of whatever follows it. Any note in there stays with
+the line it was written on, which is now the new element's.
+-}
+separatorFor : (index : Int where 0 <= index && index < Array.length lit.elements) -> (lit : ArrayLit) -> Trivia
+separatorFor index lit =
+    if index == 0 && Array.length lit.elements > 1 then
+        closingOf (Array.getProven 1 lit.elements).before
+
+    else
+        closingOf (Array.getProven index lit.elements).before
+
+
+{-| The array with one element gone and the whitespace on either side of it
+joined back together.
+
+For any element but the last, what survives is the removed element's own
+`before` up to the end of its first line, which carries the *previous*
+element's note, followed by the next element's indent. In a one-line array
+neither has a line ending, so what survives is just the separator that was in
+front of the removed element, which is what a person would leave there.
+
+The last element is the special case. Its note comes after it, in its own
+`after` if it had no comma and in the array's `trailing` if it did, and the two
+are joined and treated as one boundary here for the same reason
+[`appended`](#appended) joins them. That note goes with the element. What
+survives in front of the bracket is the previous element's note line, taken
+from the removed element's `before`, followed by whatever sat below the removed
+element's line: a comment on a line of its own above the `]`, or the bracket's
+indent. An array that ends `2 ]` has no line ending in any of that, and keeps
+just the space.
+
+The element before the removed one inherits its comma. If there is no comma,
+the surviving whitespace goes into that element's `after`, where a bare last
+element keeps it; if there is one, it goes into `trailing`.
+
+-}
+removedFrom : Int -> ArrayLit -> Maybe ArrayLit
+removedFrom index lit =
+    if index < 0 || index >= Array.length lit.elements then
+        Nothing
+
+    else
+        let
+            gone =
+                Array.getProven index lit.elements
+        in
+        if index == Array.length lit.elements - 1 then
+            let
+                survivors =
+                    afterLast gone.before (Array.prepend gone.after lit.trailing)
+            in
+            Just
+                { elements =
+                    Array.dropLast 1 lit.elements
+                        |> Array.update
+                            (index - 1)
+                            (\previous ->
+                                { previous
+                                    | comma = gone.comma
+                                    , after =
+                                        if gone.comma then
+                                            previous.after
+
+                                        else
+                                            survivors
+                                }
+                            )
+                , trailing =
+                    if gone.comma || Array.length lit.elements == 1 then
+                        survivors
+
+                    else
+                        []
+                }
+
+        else
+            Just
+                { lit
+                    | elements =
+                        Array.remove index lit.elements
+                            |> Array.update
+                                index
+                                (\next ->
+                                    { next
+                                        | before =
+                                            Array.prepend (upToFirstBreak gone.before)
+                                                (afterFirstBreak next.before)
+                                    }
+                                )
+                }
+
+
+{-| The array with the element at one index at another, its note with it.
+
+It is [`removedFrom`](#removedFrom) and then [`insertedAt`](#insertedAt), which
+between them already know where an element's line, comma and closing bracket
+are kept. What those two cannot do is the note, so it is read before the element
+leaves and written after it lands. `Nothing` from any of the three leaves the
+document alone: an index out of range, or a note with nowhere to go.
+
+-}
+movedIn : Int -> Int -> ArrayLit -> Maybe ArrayLit
+movedIn from to lit =
+    let
+        last =
+            Array.length lit.elements - 1
+    in
+    if from < 0 || to < 0 || from > last || to > last then
+        Nothing
+
+    else if from == to then
+        Just lit
+
+    else
+        removedFrom from lit
+            |> Maybe.andThen (insertedAt to (Array.getProven from lit.elements).value)
+            |> Maybe.andThen (withNoteAfter to (noteAfter from lit))
+
+
+{-| A note written against a value: the comment, and the spaces that held it off
+the text before it. The two travel together so that a note keeps the alignment
+it was given.
+-}
+type alias Note =
+    { spaces : Trivia
+    , comment : Comment
+    }
+
+
+{-| The note on the line an element's value ends, if there is one. It is the
+same convention [`removeAt`](#removeAt) removes by -- the comment after the
+element, up to the end of that line -- and the trivia holding it is whichever
+comes first: the element's own `after`, where a comment before the comma lives
+and where a bare last element keeps everything, then the next element's
+`before`, or the array's `trailing` for a last element with a comma. Joining the
+two and reading the first line ending finds it wherever it is.
+-}
+noteAfter : (index : Int where 0 <= index && index < Array.length lit.elements) -> (lit : ArrayLit) -> Maybe Note
+noteAfter index lit =
+    noteOn (Array.prepend (Array.getProven index lit.elements).after (nextTrivia index lit))
+
+
+{-| The trivia after an element's comma: the following element's indent, or what
+is in front of the closing bracket when there is no following element.
+-}
+nextTrivia : (index : Int where 0 <= index && index < Array.length lit.elements) -> (lit : ArrayLit) -> Trivia
+nextTrivia index lit =
+    if index + 1 < Array.length lit.elements then
+        (Array.getProven (index + 1) lit.elements).before
+
+    else
+        lit.trailing
+
+
+{-| The note on the first line of a boundary, if that line ends with one.
+-}
+noteOn : Trivia -> Maybe Note
+noteOn pieces =
+    when firstBreak pieces is
+        Nothing ->
+            meant Reason.NotGiven Nothing
+
+        Just at ->
+            when Array.getProven at pieces is
+                Ast.Break fields ->
+                    Maybe.map
+                        (\comment -> { spaces = spacesBefore at pieces, comment = comment })
+                        fields.comment
+
+                _ ->
+                    Nothing
+
+
+{-| The spaces that held a comment off the text before it, if any did.
+`Array.get -1` in Gren is the *last* piece, so a comment at the very start of a
+boundary is answered before the lookup rather than by it.
+-}
+spacesBefore : (at : Int where 0 <= at && at < Array.length pieces) -> (pieces : Trivia) -> Trivia
+spacesBefore at pieces =
+    if at <= 0 then
+        []
+
+    else
+        when Array.getProven (at - 1) pieces is
+            Ast.Spaces text ->
+                [ Ast.Spaces text ]
+
+            _ ->
+                []
+
+
+{-| The array with a note written on the line the element at an index ends,
+which is the line [`noteAfter`](#noteAfter) reads one from. Nothing to write is
+not a failure and gives the array back as it is; nowhere to write it is, and the
+caller leaves the whole document alone rather than dropping the note or leaving
+it against a value it was not written for.
+-}
+withNoteAfter : Int -> Maybe Note -> ArrayLit -> Maybe ArrayLit
+withNoteAfter index note lit =
+    when note is
+        Nothing ->
+            meant Reason.NotGiven (Just lit)
+
+        Just written ->
+            if index < 0 || index >= Array.length lit.elements then
+                Nothing
+
+            else
+                let
+                    element =
+                        Array.getProven index lit.elements
+                in
+                if hasBreak element.after then
+                    placeNote written element.after
+                        |> Maybe.map
+                            (\filled ->
+                                { lit
+                                    | elements =
+                                        Array.update index
+                                            (\one -> { one | after = filled })
+                                            lit.elements
+                                }
+                            )
+
+                else if index + 1 < Array.length lit.elements then
+                    placeNote written (nextTrivia index lit)
+                        |> Maybe.map
+                            (\filled ->
+                                { lit
+                                    | elements =
+                                        Array.update (index + 1)
+                                            (\next -> { next | before = filled })
+                                            lit.elements
+                                }
+                            )
+
+                else
+                    placeNote written lit.trailing
+                        |> Maybe.map (\filled -> { lit | trailing = filled })
+
+
+{-| The boundary with a note written on its first line: the spaces the note
+brought with it, then the comment, on the line ending that is already there.
+
+`Nothing` when the boundary has no line ending, since a comment inside an array
+has to be followed by one and there is no line here to put it on. `Nothing` too
+when that line already ends with a comment, since two notes cannot share a line
+and the one that is there was written against the value on it.
+
+-}
+placeNote : Note -> Trivia -> Maybe Trivia
+placeNote note pieces =
+    when firstBreak pieces is
+        Nothing ->
+            meant Reason.NoRoom Nothing
+
+        Just at ->
+            when Array.getProven at pieces is
+                Ast.Break fields ->
+                    if fields.comment /= Nothing then
+                        Nothing
+
+                    else
+                        Just
+                            (Array.prepend
+                                (Array.prepend (Array.takeFirst at pieces) note.spaces
+                                    |> Array.pushLast
+                                        (Ast.Break { fields | comment = Just note.comment })
+                                )
+                                (Array.dropFirst (at + 1) pieces)
+                            )
+
+                _ ->
+                    Nothing
+
+
+{-| What sits in front of the closing bracket once the last element is gone,
+given the whitespace that was before that element and the whitespace that was
+after it.
+
+A boundary with no line ending is kept as it is, since it is only the space in
+`[ 1, 2 ]`. Otherwise the removed element's note line goes, and what remains is
+the previous element's note line (the part of `before` up to its first line
+ending) followed by whatever was written below the removed element. When
+`before` has no line ending either, the array was on one line up to its last
+element, and [`closingOf`](#closingOf) keeps the bracket on the line it was on.
+
+-}
+afterLast : Trivia -> Trivia -> Trivia
+afterLast before boundary =
+    if not (hasBreak boundary) then
+        boundary
+
+    else if hasBreak before then
+        Array.prepend (upToFirstBreak before) (afterFirstBreak boundary)
+
+    else
+        closingOf boundary
+
+
+{-| What stays in front of the closing bracket after the note on the first line
+of its boundary has moved onto an element.
+
+The first line keeps its line ending but loses the note and the spaces that
+held the note off the value. Everything below that line is kept as it was: a
+comment on a line of its own, the bracket's indent, or nothing. The line ending
+stays even though the note took one with it, because the element the note moved
+to now ends that line and the bracket still needs one of its own. A boundary
+with no line ending is only spaces, and is returned as it is.
+-}
+closingOf : Trivia -> Trivia
+closingOf boundary =
+    Array.prepend (withoutComments (upToFirstBreak boundary)) (afterFirstBreak boundary)
+
+
+{-| The pieces of a boundary up to and including its first line ending. This is
+the part that belongs to whatever was written above the boundary.
+-}
+upToFirstBreak : Trivia -> Trivia
+upToFirstBreak pieces =
+    when firstBreak pieces is
+        Just at ->
+            Array.takeFirst (at + 1) pieces
+
+        Nothing ->
+            meant Reason.NotGiven pieces
+
+
+{-| The pieces of a boundary after its first line ending: the indent of whatever
+comes next.
+-}
+afterFirstBreak : Trivia -> Trivia
+afterFirstBreak pieces =
+    when firstBreak pieces is
+        Just at ->
+            Array.dropFirst (at + 1) pieces
+
+        Nothing ->
+            meant Reason.NotGiven []
+
+
+{-| The indent a line starts with: whatever follows the last line ending.
+-}
+indentOf : Trivia -> Trivia
+indentOf pieces =
+    when lastBreak pieces is
+        Just at ->
+            Array.dropFirst (at + 1) pieces
+
+        Nothing ->
+            meant Reason.NotGiven []
+
+
+firstBreak : (pieces : Trivia) -> Maybe (b : Int where 0 <= b && b < Array.length pieces)
+firstBreak pieces =
+    firstIndexWhere isBreak pieces
+
+
+lastBreak : (pieces : Trivia) -> Maybe (b : Int where 0 <= b && b < Array.length pieces)
+lastBreak pieces =
+    lastIndexWhere isBreak pieces
+
+
+isBreak : Ast.TriviaPiece -> Bool
+isBreak piece =
+    when piece is
+        Ast.Break _ ->
+            True
+
+        _ ->
+            False
+
+
+hasBreak : Trivia -> Bool
+hasBreak pieces =
+    firstBreak pieces /= Nothing
+
+
+{-| The same trivia with every comment removed, along with the spaces that held
+each comment off the text before it. Nothing is left pointing at a value that is
+no longer there.
+-}
+withoutComments : Trivia -> Trivia
+withoutComments pieces =
+    Array.foldl
+        (\piece kept ->
+            when piece is
+                Ast.Break fields ->
+                    if fields.comment == Nothing then
+                        Array.pushLast piece kept
+
+                    else
+                        Array.pushLast (Ast.Break { fields | comment = Nothing })
+                            (dropTrailingSpaces kept)
+
+                _ ->
+                    Array.pushLast piece kept
+        )
+        []
+        pieces
+
+
+dropTrailingSpaces : Trivia -> Trivia
+dropTrailingSpaces pieces =
+    if Array.length pieces == 0 then
+        pieces
+
+    else
+        when Array.getProven (Array.length pieces - 1) pieces is
+            Ast.Spaces _ ->
+                Array.dropLast 1 pieces
+
+            _ ->
+                pieces
+
+
+{-| Whether two values mean the same thing, whatever they were written as.
+
+Formatting is not part of the answer, which is the point: this is what lets
+[`set`](#set) leave a value alone that is already what it is being set to, and
+formatting is precisely what would be lost if it did not. So `0x1F` equals `31`,
+`1.50` equals `1.5`, `'a'` equals `"a"`, and an array equals one with the same
+elements however the brackets were spaced.
+
+Order counts inside an array, which is a fact about TOML, and inside an inline
+table, which is not -- `{ a = 1, b = 2 }` and `{ b = 2, a = 1 }` mean the same
+table and are not equal here. The looser answer would be the correct one and it
+is not the useful one: a program that reorders an inline table wrote the entries
+in the order it wants them, and this function exists to decide whether to leave
+the file alone, not to settle what TOML means.
+
+-}
+sameValue : Value -> Value -> Bool
+sameValue left right =
+    when { left = left, right = right } is
+        { left = Ast.StringVal a, right = Ast.StringVal b } ->
+            a.value == b.value
+
+        { left = Ast.IntegerVal a, right = Ast.IntegerVal b } ->
+            BigInt.compare a.value b.value == EQ
+
+        { left = Ast.FloatVal a, right = Ast.FloatVal b } ->
+            sameFloat a.value b.value
+
+        { left = Ast.BooleanVal a, right = Ast.BooleanVal b } ->
+            a.value == b.value
+
+        { left = Ast.OffsetDateTimeVal a, right = Ast.OffsetDateTimeVal b } ->
+            a.value == b.value
+
+        { left = Ast.LocalDateTimeVal a, right = Ast.LocalDateTimeVal b } ->
+            a.value == b.value
+
+        { left = Ast.LocalDateVal a, right = Ast.LocalDateVal b } ->
+            a.value == b.value
+
+        { left = Ast.LocalTimeVal a, right = Ast.LocalTimeVal b } ->
+            a.value == b.value
+
+        { left = Ast.ArrayVal a, right = Ast.ArrayVal b } ->
+            sameSequence (Array.map .value a.elements) (Array.map .value b.elements)
+
+        { left = Ast.InlineTableVal a, right = Ast.InlineTableVal b } ->
+            (Array.length a.entries == Array.length b.entries)
+                && (Array.map2
+                        (\one other ->
+                            Literal.path one.keyval.key == Literal.path other.keyval.key
+                                && sameValue one.keyval.value other.keyval.value
+                        )
+                        a.entries
+                        b.entries
+                        |> Array.all identity
+                   )
+
+        _ ->
+            False
+
+
+{-| `BigDecimal.compare` for the finite ones, which is what makes `1.50` and
+`1.5` equal. The other two are not numbers and compare as themselves, sign
+included, since `+nan` and `-nan` are different text and TOML says nothing
+about what the difference means.
+-}
+sameFloat : Ast.FloatValue -> Ast.FloatValue -> Bool
+sameFloat left right =
+    when { left = left, right = right } is
+        { left = Ast.Finite a, right = Ast.Finite b } ->
+            BigDecimal.compare a b == EQ
+
+        { left = Ast.Infinite a, right = Ast.Infinite b } ->
+            a == b
+
+        { left = Ast.NotANumber a, right = Ast.NotANumber b } ->
+            a == b
+
+        _ ->
+            False
+
+
+sameSequence : Array Value -> Array Value -> Bool
+sameSequence left right =
+    Array.length left == Array.length right
+        && (Array.map2 sameValue left right |> Array.all identity)
+
+
+{-| Only the value. The key keeps its spelling, the equals sign keeps the
+whitespace around it, and the comment on the line stays where it was.
+-}
+replaceValue : Value -> Expression -> Expression
+replaceValue content expression =
+    when expression.content is
+        Pair fields ->
+            let
+                pair =
+                    fields.keyval
+            in
+            { expression | content = Pair { fields | keyval = { pair | value = content } } }
+
+        _ ->
+            expression
+
+
+{-| Take a key out, and the comments that belong to it with it.
+
+The line goes, its leading comment block goes, and its trailing comment goes with
+the line it was on. A floating comment -- one with a blank line above it -- stays,
+which is the whole point of the blank line.
+
+The blank line above the block goes too, but only when the block leaves a blank
+line or the end of the file below it. This is what makes `remove` the inverse of
+[`introduce`](#introduce): `blankBefore` is a field of the key's own
+[`Comments`](#Comments), so a program that writes a key when a setting is on and
+removes it when the setting goes off would otherwise leave one empty line behind
+per cycle. A block with a blank on one side only keeps it, because that blank is
+what separates what is above the key from what is below it, and both are staying.
+
+Nothing else changes. Removing the last key of a table leaves the `[header]`
+behind, because an empty table is still a table and saying otherwise would be
+this module deciding something the file did not.
+
+-}
+remove : Array String -> Document -> Document
+remove path document =
+    when indexOf path document is
+        Nothing ->
+            meant Reason.NotKnown document
+
+        Just index ->
+            let
+                block =
+                    firstOwned index document.expressions
+            in
+            rebuild document
+                (cut
+                    (if closesUp block (index + 1) document.expressions then
+                        block - 1
+
+                     else
+                        block
+                    )
+                    (index + 1)
+                    document.expressions
+                )
+
+
+{-| Whether the blank line above the lines being taken out should go with them:
+there is one, and what is left below them is blank too, or is the end of the
+file. Two blank lines around a block become one when the block goes, which is
+the file as it would have been written had the key never been there.
+-}
+closesUp : (block : Int where 0 <= block && block <= Array.length expressions) -> (after : Int where 0 <= after) -> (expressions : Array Expression) -> Bool
+closesUp block after expressions =
+    isBlank (block - 1) expressions
+        && (after >= Array.length expressions || isBlank after expressions)
+
+
+{-| Give a key a new name and change nothing else.
+
+    Toml.Edit.rename [ "server", "port" ] "listen"
+
+    -->  [server]
+    -->  listen = 8443       # was: port = 8443
+
+The value stays as it was written, the whitespace around the equals sign stays,
+and the comments stay with the line. The new name is spelled bare where the
+grammar allows it and quoted where it does not.
+
+Only the last part of the path is the name: this renames the key `port`, not the
+table `server`. For a table see [`renameTable`](#renameTable).
+
+Whether the new name is already taken is not asked here. It is not a question
+about syntax, so the answer comes from
+[`Toml.Table.fromDocument`](Toml-Table#fromDocument), like every other question
+of its kind -- see the two layers in [`Toml.Table`](Toml-Table).
+
+-}
+rename : Array String -> String -> Document -> Document
+rename path name document =
+    when indexOf path document is
+        Nothing ->
+            meant Reason.NotKnown document
+
+        Just index ->
+            let
+                at =
+                    Array.length path - Array.length (headerAt index document) - 1
+            in
+            rebuild document
+                (Array.update index (renameKeyPart at name) document.expressions)
+
+
+{-| Give a table a new name: its own `[header]`, every header nested under it,
+and every dotted key that spells the name out itself.
+
+    Toml.Edit.renameTable [ "server" ] "listener"
+
+    -->  [listener]
+    -->  [listener.tls]
+
+Only the last part of the path is the name, as with [`rename`](#rename), so a
+table's ancestors never move and nothing has to be lifted into a different
+section for the result to mean what it says.
+
+A dotted key changes only where the renamed part is a table it passes *through*:
+`renameTable [ "a" ] "x"` turns `a.b = 1` into `x.b = 1` and leaves `b` alone,
+because `b` names the value rather than a table. By the same rule this does
+nothing to a path that names a key: `[ "server", "port" ]` is not a table, and
+[`rename`](#rename) is the one that renames it.
+
+-}
+renameTable : Array String -> String -> Document -> Document
+renameTable path name document =
+    let
+        at =
+            Array.length path - 1
+    in
+    rebuild document
+        (Array.map2
+            (\expression header ->
+                when expression.content is
+                    Header fields ->
+                        if prefixOf path (Literal.path fields.header.key) then
+                            renameHeaderPart at name expression
+
+                        else
+                            expression
+
+                    Pair fields ->
+                        let
+                            own =
+                                Literal.path fields.keyval.key
+
+                            inKey =
+                                at - Array.length header
+
+                            -- Above zero, the renamed part is in the header
+                            -- rather than in the key. At the end of the key it
+                            -- names the value, and a value is not a table.
+                            namesATable =
+                                inKey >= 0 && inKey < Array.length own - 1
+                        in
+                        if namesATable && prefixOf path (Array.prepend header own) then
+                            renameKeyPart inKey name expression
+
+                        else
+                            expression
+
+                    Empty _ ->
+                        expression
+            )
+            document.expressions
+            (headers document.expressions)
+        )
+
+
+{-| The path of the table header in effect at an expression.
+-}
+headerAt : (index : Int where 0 <= index && index < Array.length document.expressions) -> (document : Document) -> Array String
+headerAt index document =
+    Array.getProven index (headers document.expressions)
+
+
+renameKeyPart : Int -> String -> Expression -> Expression
+renameKeyPart at name expression =
+    when expression.content is
+        Pair fields ->
+            let
+                pair =
+                    fields.keyval
+            in
+            { expression | content = Pair { fields | keyval = { pair | key = replacePart at name pair.key } } }
+
+        _ ->
+            expression
+
+
+renameHeaderPart : Int -> String -> Expression -> Expression
+renameHeaderPart at name expression =
+    when expression.content is
+        Header fields ->
+            let
+                head =
+                    fields.header
+            in
+            { expression | content = Header { fields | header = { head | key = replacePart at name head.key } } }
+
+        _ ->
+            expression
+
+
+{-| One part of a key, by its position along the dots. Out of range is left
+alone, which is what makes the callers above able to say "the part at this
+depth" without checking first.
+-}
+replacePart : Int -> String -> Key -> Key
+replacePart at name whole =
+    if at == 0 then
+        { whole | first = Literal.simpleKey name }
+
+    else
+        { whole
+            | rest =
+                Array.update (at - 1)
+                    (\part -> { part | key = Literal.simpleKey name })
+                    whole.rest
+        }
+
+
+{-| Take a whole table out: its `[header]`, everything under it, and the comments
+that belong to the header.
+
+Sub-tables go too, since `[a.b]` is under `[a]`. An array of tables named by the
+path goes entirely, every item of it. So do keys whose dotted name puts them in
+the table, `build.user = "me"` under `[hosts]` or `hosts.build.user = "me"` at
+the top, as [`renameTable`](#renameTable) renames them.
+
+The comment block directly above the next header is that header's, and stays,
+though it sits below the removed table's last line. A comment after a blank line
+inside the removed table goes with it.
+
+-}
+removeTable : Array String -> Document -> Document
+removeTable path document =
+    let
+        inside =
+            Array.map2 (under path)
+                (headers document.expressions)
+                document.expressions
+
+        -- the comment block over a header that stays is that header's
+        -- (puritty's code review LB1)
+        owned =
+            Array.map2 (\i keep -> i && not keep) inside (leadsKeptHeader inside document.expressions)
+
+        dropped =
+            Array.map2 (||) owned (ownedBlockLeads owned document.expressions)
+    in
+    rebuild document
+        (Array.map2
+            (\expression drop ->
+                if drop then
+                    Nothing
+
+                else
+                    Just expression
+            )
+            document.expressions
+            dropped
+            |> Array.mapAndKeepJust identity
+        )
+
+
+{-| For each expression, whether it is part of the comment block leading a table
+that is being removed: a run of comment lines just before the first expression
+of a run of removed ones.
+
+A table may appear in more than one place -- `[a]`, then `[c]`, then `[a.b]` --
+so every run of removed expressions has its own. It is one pass from the end,
+since an expression leads a block when it is a comment line and the next one
+starts a block or leads one; looking for the start of every run from each
+expression was quadratic in the document's lines.
+
+-}
+ownedBlockLeads : Array Bool -> Array Expression -> Array Bool
+ownedBlockLeads owned expressions =
+    let
+        isOwned at =
+            -- Past the last expression nothing is owned.
+            Maybe.withDefault (meant Reason.NoMore False) (Array.get at owned)
+
+        isComment expression =
+            when expression.content is
+                Empty fields ->
+                    when fields.comment is
+                        Just _ ->
+                            True
+
+                        Nothing ->
+                            meant Reason.NotGiven False
+
+                _ ->
+                    False
+    in
+    Array.indexedFoldr
+        (\index expression acc ->
+            let
+                leads =
+                    isComment expression
+                        && ((isOwned (index + 1) && not (isOwned index)) || acc.next)
+            in
+            { next = leads, out = Array.pushLast leads acc.out }
+        )
+        { next = False, out = [] }
+        expressions
+        |> .out
+        |> Array.reverse
+
+
+{-| Whether an expression belongs to the table at `path`: the header itself,
+anything the header is in effect for, any table nested under it, or a key
+whose dotted name puts it there (the code review's LB2).
+-}
+under : Array String -> Array String -> Expression -> Bool
+under path header expression =
+    when expression.content is
+        Header fields ->
+            prefixOf path (Literal.path fields.header.key)
+
+        Pair fields ->
+            prefixOf path header || prefixOf path (Array.prepend header (Literal.path fields.keyval.key))
+
+        Empty _ ->
+            prefixOf path header
+
+
+{-| For each expression, whether it is a comment line of the block directly
+above a header that is not being removed: one pass from the end, as
+`ownedBlockLeads` is.
+-}
+leadsKeptHeader : Array Bool -> Array Expression -> Array Bool
+leadsKeptHeader removed expressions =
+    Array.indexedFoldr
+        (\index expression acc ->
+            let
+                leads =
+                    when expression.content is
+                        Empty fields ->
+                            fields.comment /= Nothing && acc.next
+
+                        _ ->
+                            False
+
+                -- what the line above sees: this is a header that stays, or a
+                -- comment that leads one
+                next =
+                    when expression.content is
+                        Header _ ->
+                            not (Maybe.withDefault (meant Reason.NoMore False) (Array.get index removed))
+
+                        _ ->
+                            leads
+            in
+            { next = next, out = Array.pushLast leads acc.out }
+        )
+        { next = False, out = [] }
+        expressions
+        |> .out
+        |> Array.reverse
+
+
+prefixOf : Array String -> Array String -> Bool
+prefixOf path candidate =
+    Array.length candidate >= Array.length path
+        && Array.takeFirst (Array.length path) candidate == path
+
+
+{-| Put an edited expression list back into its document, with the two
+line-ending invariants restored.
+
+Both of them are easy to break and invisible when broken until the file is
+written: every expression but the last needs a newline, and whether the *last*
+one has one is what says if the file ends with a newline. An edit that removes
+the final line, or adds one after it, changes that without meaning to.
+
+-}
+rebuild : Document -> Array Expression -> Document
+rebuild original expressions =
+    { original
+        | expressions =
+            expressions
+                |> withInteriorNewlines (styleOf original)
+                |> nonEmptyLines
+                |> endedLike original.expressions
+    }
+
+
+{-| A document's lines, at least one: an edit that took away its only line
+leaves the empty file's one empty line, as reading an empty file does. -}
+nonEmptyLines : Array Expression -> (r : Array Expression where 1 <= Array.length r)
+nonEmptyLines expressions =
+    if Array.length expressions == 0 then
+        [ { indent = "", content = Empty { comment = Nothing }, newline = Nothing } ]
+
+    else
+        expressions
+
+
+withInteriorNewlines : Newline -> Array Expression -> Array Expression
+withInteriorNewlines style expressions =
+    let
+        lastIndex =
+            Array.length expressions - 1
+    in
+    Array.indexedMap
+        (\index expression ->
+            if index == lastIndex || expression.newline /= Nothing then
+                expression
+
+            else
+                { expression | newline = Just style }
+        )
+        expressions
+
+
+{-| Give the result the same ending the original had.
+-}
+endedLike : Array Expression -> (result : Array Expression where 1 <= Array.length result) -> (r : Array Expression where 1 <= Array.length r)
+endedLike original result =
+    when { was = lastNewline original, now = lastNewline result } is
+        { was = Nothing, now = Just style } ->
+            setLastNewline Nothing result
+
+        { was = Just style, now = Nothing } ->
+            setLastNewline (Just style) result
+
+        _ ->
+            result
+
+
+lastNewline : Array Expression -> Maybe Newline
+lastNewline expressions =
+    Array.last expressions
+        |> Maybe.andThen .newline
+
+
+setLastNewline : Maybe Newline -> (expressions : Array Expression where 1 <= Array.length expressions) -> (r : Array Expression where Array.length r == Array.length expressions)
+setLastNewline ending expressions =
+    let
+        at =
+            Array.length expressions - 1
+
+        last =
+            Array.getProven at expressions
+    in
+    Array.set at { last | newline = ending } expressions
+
+
+-- FINDING
+
+
+{-| The index of the expression holding the key at `path`.
+
+The *last* one, if there are several. In a document that means anything there
+are several only when the path runs through an array of tables, and then the
+last item is the one TOML itself means by the path -- see [what a path means
+here](#what-a-path-means-here). It is also the item a new key is added to, so
+reading and writing agree about which `[[peer]]` a path names.
+
+-}
+indexOf : Array String -> (document : Document) -> Maybe (i : Int where 0 <= i && i < Array.length document.expressions)
+indexOf path document =
+    let
+        owners =
+            headers document.expressions
+
+        start =
+            itemStart path document.expressions
+
+        flags =
+            Array.indexedMap
+                (\index expression ->
+                    when expression.content is
+                        Pair fields ->
+                            index >= start
+                                && Array.prepend (Array.getProven index owners) (Literal.path fields.keyval.key) == path
+
+                        _ ->
+                            False
+                )
+                document.expressions
+    in
+    lastIndexWhere identity flags
+
+
+{-| Where the item of an array of tables that `path` runs through begins: the
+last `[[header]]` whose path `path` starts with, or the start of the document
+when it runs through none. A path names the last item ([what a path means
+here](#what-a-path-means-here)), so [`indexOf`](#indexOf) and
+[`lastOf`](#lastOf) look no earlier than this: after `[[peer]]` `x = 1`
+`[[peer]]` `y = 2`, the path `[ "peer", "x" ]` names no key, rather than the
+first item's.
+-}
+itemStart : Array String -> Array Expression -> Int
+itemStart path expressions =
+    let
+        opens expression =
+            when expression.content is
+                Header fields ->
+                    fields.header.kind == ArrayOfTables
+                        && prefixOf (Literal.path fields.header.key) path
+
+                _ ->
+                    False
+    in
+    when lastIndexWhere opens expressions is
+        Just at ->
+            at
+
+        Nothing ->
+            meant Reason.NoMore 0
+
+
+lastIndexWhere : (a -> Bool) -> (items : Array a) -> Maybe (i : Int where 0 <= i && i < Array.length items)
+lastIndexWhere test items =
+    let
+        scan : (at : Int where at < Array.length items) -> Maybe (found : Int where 0 <= found && found < Array.length items)
+        scan at =
+            if at < 0 then
+                Nothing
+
+            else if test (Array.getProven at items) then
+                Just at
+
+            else
+                scan (at - 1)
+    in
+    scan (Array.length items - 1)
+
+
+{-| The index of the first item that passes, scanning from the start.
+-}
+firstIndexWhere : (a -> Bool) -> (items : Array a) -> Maybe (i : Int where 0 <= i && i < Array.length items)
+firstIndexWhere test items =
+    let
+        scan : (at : Int where 0 <= at) -> Maybe (found : Int where 0 <= found && found < Array.length items)
+        scan at =
+            if at >= Array.length items then
+                Nothing
+
+            else if test (Array.getProven at items) then
+                Just at
+
+            else
+                scan (at + 1)
+    in
+    scan 0
+
+
+{-| The index of the `[header]` line for the table at `path`.
+
+The *first* one, if there are several, which for an array of tables is its
+first `[[item]]`. That is the opposite choice from [`indexOf`](#indexOf), and it
+is deliberate rather than an oversight: a path into an array of tables means
+the last item when it names a value, because that is the item TOML means, but
+the comment block over a header explains the key -- the whole array -- and the
+first header is where `Toml.Encode` writes it. The two live in separate
+functions so that neither choice can leak into the other.
+
+-}
+headerIndexOf : Array String -> (document : Document) -> Maybe (i : Int where 0 <= i && i < Array.length document.expressions)
+headerIndexOf path document =
+    firstIndexWhere
+        (\expression ->
+            when expression.content is
+                Header fields ->
+                    Literal.path fields.header.key == path
+
+                _ ->
+                    False
+        )
+        document.expressions
+
+
+{-| The table header in effect at each expression, in file order.
+
+For a header expression this is its own path, so that `[a]` counts as being in
+`a` -- which is what makes a key inserted into `a` land after the header rather
+than before it.
+
+-}
+headers : (expressions : Array Expression) -> (owners : Array (Array String) where Array.length owners == Array.length expressions)
+headers expressions =
+    let
+        go : (at : Int where 0 <= at && at <= Array.length expressions) -> Array String -> (found : Array (Array String) where Array.length found == at) -> (built : Array (Array String) where Array.length built == Array.length expressions)
+        go at current found =
+            if at == Array.length expressions then
+                found
+
+            else
+                let
+                    next =
+                        when (Array.getProven at expressions).content is
+                            Header fields ->
+                                Literal.path fields.header.key
+
+                            _ ->
+                                current
+                in
+                go (at + 1) next (Array.pushLast next found)
+    in
+    go 0 [] []
+
+
+{-| The first expression that belongs to the key at `index`: the start of the
+comment block directly above it, or the key itself if there is none.
+
+A blank line ends the block, and so does anything that is not an own-line
+comment.
+
+-}
+firstOwned : (index : Int where 0 <= index && index < Array.length expressions) -> (expressions : Array Expression) -> (blockStart : Int where 0 <= blockStart && blockStart <= index)
+firstOwned index expressions =
+    let
+        walk : (at : Int where 0 <= at && at <= index) -> (walked : Int where 0 <= walked && walked <= index)
+        walk at =
+            if at <= 0 then
+                at
+
+            else
+                when (Array.getProven (at - 1) expressions).content is
+                    Empty fields ->
+                        when fields.comment is
+                            Just _ ->
+                                walk (at - 1)
+
+                            Nothing ->
+                                -- A blank line ends the block.
+                                meant Reason.NotGiven at
+
+                    _ ->
+                        at
+    in
+    walk index
+
+
+cut : Int -> Int -> Array Expression -> Array Expression
+cut from to expressions =
+    Array.prepend
+        (Array.takeFirst from expressions)
+        (Array.dropFirst to expressions)
+
+
+-- INSERTING
+
+
+insert : Array String -> Value -> Document -> Document
+insert path content document =
+    if Array.length path == 0 then
+        document
+
+    else
+        let
+            tablePath =
+                Array.dropLast 1 path
+
+            leaf =
+                Array.getProven (Array.length path - 1) path
+
+            pair =
+                { key = Literal.key [ leaf ]
+                , wsBeforeEq = " "
+                , wsAfterEq = " "
+                , value = content
+                }
+        in
+        when lastOf tablePath document is
+            Just index ->
+                insertAfter index pair document
+
+            Nothing ->
+                -- the table is not in the document yet
+                meant Reason.NotKnown
+                    (if Array.length tablePath == 0 then
+                        -- No top-level key to go after. Anything appended now would land
+                        -- inside the last table, so the key goes ahead of the first header
+                        -- instead, if there is one.
+                        when firstHeader document is
+                            Just index ->
+                                insertBefore index pair document
+
+                            Nothing ->
+                                -- no header: the key goes at the end
+                                meant Reason.NotKnown (append tablePath pair document)
+
+                     else
+                        append tablePath pair document
+                    )
+
+
+{-| The first `[header]` in the file, which is where the top-level keys end.
+-}
+firstHeader : (document : Document) -> Maybe (i : Int where 0 <= i && i < Array.length document.expressions)
+firstHeader document =
+    firstIndexWhere
+        (\expression ->
+            when expression.content is
+                Header _ ->
+                    True
+
+                _ ->
+                    False
+        )
+        document.expressions
+
+
+{-| A top-level key ahead of the first header, above the comment block that
+belongs to the header, with a blank line between the key and what it was put
+in front of. The blank line is the same one [`Toml.Encode`](Toml-Encode) puts
+before a header, and here it keeps the new key out of the header's block.
+-}
+insertBefore : (index : Int where 0 <= index && index < Array.length document.expressions) -> Ast.KeyVal -> (document : Document) -> Document
+insertBefore index pair document =
+    let
+        at =
+            firstOwned index document.expressions
+
+        style =
+            styleOf document
+
+        added =
+            [ { indent = ""
+              , content = Pair { keyval = pair, trailing = "", comment = Nothing }
+              , newline = Just style
+              }
+            , { indent = "", content = Empty { comment = Nothing }, newline = Just style }
+            ]
+    in
+    rebuild document
+        (Array.prepend
+            (Array.takeFirst at document.expressions)
+            (Array.prepend added (Array.dropFirst at document.expressions))
+        )
+
+
+{-| The last header or key belonging to `tablePath`, which is where a new key
+goes. Trailing blank lines and floating comments are deliberately skipped: a new
+key belongs beside the keys, not after the gap. For an array of tables this is
+in the last item, which is the item [`indexOf`](#indexOf) finds too.
+-}
+lastOf : Array String -> (document : Document) -> Maybe (i : Int where 0 <= i && i < Array.length document.expressions)
+lastOf tablePath document =
+    let
+        owners =
+            headers document.expressions
+
+        start =
+            itemStart tablePath document.expressions
+
+        flags =
+            Array.indexedMap
+                (\index expression ->
+                    index >= start
+                        && Array.getProven index owners == tablePath
+                        && (when expression.content is
+                                Empty _ ->
+                                    False
+
+                                _ ->
+                                    True
+                           )
+                )
+                document.expressions
+    in
+    lastIndexWhere identity flags
+
+
+insertAfter : (index : Int where 0 <= index && index < Array.length document.expressions) -> Ast.KeyVal -> (document : Document) -> Document
+insertAfter index pair document =
+    rebuild document
+        (Array.insert (index + 1)
+            { indent = (Array.getProven index document.expressions).indent
+            , content = Pair { keyval = pair, trailing = "", comment = Nothing }
+            , newline = Just (styleOf document)
+            }
+            document.expressions
+        )
+
+
+{-| No table for this key yet, so the file grows a `[header]` and the key under
+it. Both go at the end of what the file already says, with a blank line above
+the header the way [`Toml.Encode`](Toml-Encode) writes one -- unless the file is
+empty, where there is nothing above to be separated from.
+-}
+append : Array String -> Ast.KeyVal -> Document -> Document
+append tablePath pair document =
+    let
+        style =
+            styleOf document
+
+        keyLine =
+            { indent = ""
+            , content = Pair { keyval = pair, trailing = "", comment = Nothing }
+            , newline = Just style
+            }
+
+        -- the table's header, made only where it has a name
+        headerOf path =
+            { indent = ""
+            , content =
+                Header
+                    { header =
+                        { kind = Std
+                        , wsBefore = ""
+                        , key = Literal.key path
+                        , wsAfter = ""
+                        }
+                    , trailing = ""
+                    , comment = Nothing
+                    }
+            , newline = Just style
+            }
+
+        separator =
+            if saysAnything document.expressions then
+                [ { indent = "", content = Empty { comment = Nothing }, newline = Just style } ]
+
+            else
+                []
+
+        added =
+            if Array.length tablePath == 0 then
+                [ keyLine ]
+
+            else
+                Array.prepend separator [ headerOf tablePath, keyLine ]
+    in
+    rebuild document (beforeTerminator added document.expressions)
+
+
+{-| Put new expressions at the end of the file, but *before* the empty
+expression that sits after the final newline when there is one.
+
+That expression is how the AST says the file ended with a newline: it holds
+nothing and has no newline of its own, and being last is the whole of its job.
+Appending past it would make it an interior expression, which `rebuild` would
+then give a newline of its own -- and the file, which used to end with one,
+would not any more.
+
+-}
+beforeTerminator : Array Expression -> (expressions : Array Expression where 1 <= Array.length expressions) -> Array Expression
+beforeTerminator added expressions =
+    let
+        last =
+            Array.getProven (Array.length expressions - 1) expressions
+    in
+    if isTerminator last then
+        Array.pushLast last (Array.prepend (Array.dropLast 1 expressions) added)
+
+    else
+        Array.prepend expressions added
+
+
+{-| Whether this is the empty expression a file that ends with a newline ends
+with. A comment with no newline after it is a line of the file and is not one.
+-}
+isTerminator : Expression -> Bool
+isTerminator expression =
+    when expression.content is
+        Empty fields ->
+            fields.comment == Nothing && expression.newline == Nothing
+
+        _ ->
+            False
+
+
+{-| Whether the file has anything in it but blank lines, which is what decides
+if an appended section needs a blank line above it.
+-}
+saysAnything : Array Expression -> Bool
+saysAnything expressions =
+    Array.any
+        (\expression ->
+            when expression.content is
+                Empty fields ->
+                    fields.comment /= Nothing
+
+                _ ->
+                    True
+        )
+        expressions
+
+
+{-| Which line ending this file uses, so that a line added to it matches. The
+first one wins; a file that mixes them is already odd and this does not make it
+odder.
+-}
+styleOf : Document -> Newline
+styleOf document =
+    Array.mapAndKeepJust .newline document.expressions
+        |> Array.first
+        |> Maybe.withDefault (meant Reason.NotGiven Lf)
+
+
+-- VALUES
+
+
+{-| A string, written in the basic form: `"..."` on one line, with `\n` for a
+newline.
+-}
+string : String -> Value
+string =
+    Literal.string
+
+
+{-| A string, written in the multi-line form: `"""..."""`, with the newlines in
+it written as real line breaks rather than as `\n`.
+
+This is the form to use for text a person will read: a note, a query, a block
+of help text. Every string can be written this way, so this never fails.
+
+**A value the file already means is not rewritten**, even if it is spelled
+differently. See [`set`](#set). A key that already holds this text as a basic
+string keeps the basic string; the form is chosen when the key is first
+written. Use [`respell`](#respell) to change it.
+
+-}
+multilineString : String -> Value
+multilineString =
+    Literal.multilineString
+
+
+{-| A string, written in the literal form: `'...'`, with no escapes at all.
+
+Returns `Nothing` if the string contains an apostrophe, a newline, or a control
+character other than tab, because a literal string has no way to write those.
+It does not fall back to another form: the form a key is written in should not
+depend on what the value happens to contain.
+
+-}
+literalString : String -> Maybe Value
+literalString =
+    Literal.literalString
+
+
+{-| A string, written in the multi-line literal form: `'''...'''`, with no
+escapes and with the newlines written as real line breaks.
+
+Returns `Nothing` if the string cannot be written that way: three apostrophes
+in a row, an apostrophe at the very end, a lone carriage return, or a control
+character other than tab and newline.
+
+-}
+multilineLiteralString : String -> Maybe Value
+multilineLiteralString =
+    Literal.multilineLiteralString
+
+
+{-| An integer that fits in a Gren `Int`.
+-}
+int : Int -> Value
+int =
+    Literal.int
+
+
+{-| An integer of any size.
+-}
+bigInt : BigInt -> Value
+bigInt =
+    Literal.bigInt
+
+
+{-| A float. `inf` and `nan` are written as those words; everything else gets a
+decimal point even when it does not need one, since `1` without one is an
+integer in TOML.
+-}
+float : Float -> Value
+float =
+    Literal.float
+
+
+{-| An exact decimal.
+-}
+bigDecimal : BigDecimal -> Value
+bigDecimal =
+    Literal.bigDecimal
+
+
+{-| A boolean.
+-}
+bool : Bool -> Value
+bool =
+    Literal.bool
+
+
+{-| A date and time with an offset.
+-}
+offsetDateTime : DateTime -> Value
+offsetDateTime =
+    Literal.offsetDateTime
+
+
+{-| A date and time with no offset.
+-}
+localDateTime : DateTime -> Value
+localDateTime =
+    Literal.localDateTime
+
+
+{-| A date.
+-}
+localDate : Date -> Value
+localDate =
+    Literal.localDate
+
+
+{-| A time of day.
+-}
+localTime : Time -> Value
+localTime =
+    Literal.localTime
+
+
+{-| An array, on one line: `[1, 2, 3]`.
+
+    Toml.Edit.set [ "ports" ]
+        (Toml.Edit.array [ Toml.Edit.int 80, Toml.Edit.int 443 ])
+
+An array already in the file keeps every character of itself for as long as
+nothing is set over it, newlines and comments inside the brackets included.
+This is the spelling for one that is being written fresh.
+
+-}
+array : Array Value -> Value
+array =
+    Literal.array
+
+
+{-| An inline table, on one line: `{ a = 1, b = 2 }`.
+
+    Toml.Edit.set [ "limits" ]
+        (Toml.Edit.inlineTable
+            [ { key = "soft", value = Toml.Edit.int 1024 }
+            , { key = "hard", value = Toml.Edit.int 4096 }
+            ]
+        )
+
+This is also how to change something *inside* an inline table, since a path does
+not reach in -- see [what a path means](#what-a-path-means-here). Build the table
+you want and set the whole of it.
+
+There is no builder here for a `[header]` table, because a header is a line
+rather than a value and `set` puts values on lines. A key under a header that
+does not exist yet already brings one with it.
+
+-}
+inlineTable : Array { key : String, value : Value } -> Value
+inlineTable =
+    Literal.inlineTable
