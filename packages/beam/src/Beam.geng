@@ -39,6 +39,7 @@ program starts, as a `gen_server` or as a child of a supervisor.
 import Bytes exposing (Bytes)
 import Dict exposing (Dict)
 import Task exposing (Task)
+import UInt8
 
 
 {-| How the program was started.
@@ -118,14 +119,21 @@ The task never completes. What the program has written to standard output and
 standard error is written through first, as it is when `main` completes, but
 nothing else still running is waited for.
 
+The status is a `UInt8`, 0 to 255, which is what every platform's parent can
+read: POSIX keeps a status's low eight bits. A literal needs no annotation,
+`exitWithCode 2`. An `Int` becomes one through
+[UInt8.fromIntChecked](UInt8#fromIntChecked), which answers `Nothing` out of
+range; [UInt8.fromInt](UInt8#fromInt) saturates, so a negative `Int` would
+end the program with 0, which reads as success.
+
 **This ends the Erlang node**, which for an escript is the program. In an OTP
 release it is the release's, and the node stops in order instead: every
 application's supervisors shut down, and then it exits with the status. A
 library that an Erlang program loads should not call it: the node is the host's.
 -}
-exitWithCode : Int -> Task x a
+exitWithCode : UInt8 -> Task x a
 exitWithCode code =
-    exitWithCodeExtern code
+    exitWithCodeExtern (UInt8.toInt code)
 
 
 {-| Set the status the program exits with once `main` completes.
@@ -133,9 +141,9 @@ exitWithCode code =
 This does not end the program. The last status set wins, from whichever
 process of the program sets it.
 -}
-setExitCode : Int -> Task x {}
+setExitCode : UInt8 -> Task x {}
 setExitCode code =
-    setExitCodeExtern code
+    setExitCodeExtern (UInt8.toInt code)
 
 
 -- EXTERNS

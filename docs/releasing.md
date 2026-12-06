@@ -2074,3 +2074,33 @@ is in the register.
   `std` beside `vendor/gren-lang/compiler` since §RL15 moved it.
   - `fmt-fuzz.py` now sets `GENG_STD`, and the CLI builds.
   - The fuzzers weren't run, since the syntax didn't change.
+
+**Exit codes are `UInt8`** (Dnene116, item 7).
+- **The signatures:** `exitWithCode : UInt8 -> Task x a` and
+  `setExitCode : UInt8 -> Task x {}` in `os`'s `Os.Env`, `node`'s `Node`
+  and `beam`'s `Beam`. Each passes `UInt8.toInt` to the extern it had,
+  so no host code changed.
+- **Literals need no annotation.** Every caller that passes a literal
+  compiles unchanged: the test runners, `node`'s integration tests,
+  `corpus/` and `bench/`.
+- **The docs point at `UInt8.fromIntChecked`.** `UInt8.fromInt`
+  saturates, so a negative `Int` would end a program with 0, which reads
+  as success.
+- **`argparse`'s `ExitValue` and `ExitMessageValue` carry a `UInt8`.**
+- **Two programs pass a status through,** and each now has an
+  `exitStatus : Int -> UInt8` that keeps 0 to 255 and makes anything
+  else 1:
+  - the fork's front end, for a command's status, a child's among them;
+  - puritty, for its shell's and the SSH remote's statuses (SSH's is 32
+    bits). Its checks list marks the fallback `meant`.
+- **The Windows-only 32-bit call stays registered** in `open-items.md`
+  M7. Nothing needs it yet.
+- **What the checks showed:**
+  - `node-process`, `os-env`, `os-exit`, `os-process-terminal` and
+    `platform` pass on every target.
+  - puritty builds, and its 21 unit runs pass on node, Linux and
+    Windows.
+  - **The gates:** 17 of 19 passed at first. `core-golden` and `fmt`
+    moved only where `node.Node`'s hash changed, and where
+    `node-process`'s link gained a binding, `UInt8.toInt`. Rerecorded,
+    both pass. The wire report's counts move with the same calls.
