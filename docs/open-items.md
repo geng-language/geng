@@ -11955,7 +11955,7 @@ below, as D439 put it, stays the bar for a release past alpha.
       counts. `corpus/resolve/missing-module` holds `make`, `checks` and
       `run` to MODULE DOES NOT EXIST.*
 
-- [ ] **A native build is quadratic in its module count past about 1,000
+- [x] **A native build is quadratic in its module count past about 1,000
       modules** (`releasing.md` §RL17.7, 2026-12-05). The scaling gate's
       `source/modules` `native-make` series, `SHAPE=chain` and `SHAPE=star`,
       grow ×6.1 to ×7.1 from 256 to 1,024 modules against a bound of 6, and
@@ -11963,6 +11963,11 @@ below, as D439 put it, stays the bar for a release past alpha.
       instructions. They passed in a full gate run that day and fail alone.
       Step 1.1's reading of every module's imports (Dnene106, Dnene108) is
       the first suspect. Not yet measured.
+      *Fixed 2026-12-06 (`releasing.md` §RL17.8): it was step 1.1's.
+      `Terminal.StandardLibrary.include` rebuilt the set of every module
+      the project provides once per module. Built once, 4,096 modules
+      take 91.9 billion instructions where they took 370.7, and the
+      steps are ×3.7 to ×3.9.*
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

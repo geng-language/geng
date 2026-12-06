@@ -1746,3 +1746,30 @@ SHAPE=chain` and `SHAPE=star` `native-make` instructions at 256, ×6.1 to
 
 Step 1.1 (Dnene106, Dnene108) made a build read every module's imports, and
 that is where to look first. It is in the register (`open-items.md`, M7) and not yet measured.
+
+### RL17.8 · After: the scaling finding and the Dates template (2026-12-06, on nene)
+
+**The quadratic build was step 1.1's.** A profile of the 4,096-module
+`chain` build put the extra work in node, not the Haskell binary: 93% of
+the front-end driver's time was in `Terminal.StandardLibrary.include`.
+For each of the project's modules, `include` asked `needsModules` for the
+standard modules it imports, and `needsModules` rebuilt the set of every
+module the project and its listed dependencies provide, n modules each
+time. That set is now built once (`provided`) and each module's imports
+are checked against it (`importedFrom`). What a build includes is
+unchanged.
+
+| `native-make`, instructions | 256 | 1,024 | 4,096 |
+|---|---|---|---|
+| before, `chain` | 52.5 G | 73.8 G | 370.7 G |
+| after, `chain` | 51.2 G | 59.3 G | 91.9 G |
+| before, `star` | 51.6 G | 74.0 G | 375.3 G |
+| after, `star` | 51.4 G | 60.6 G | 96.3 G |
+
+Above the fixed cost of about 48 billion instructions, the two steps
+went from ×6.0–8.1 and ×12.6 to ×3.7–3.8 and ×3.9, so the gate passes
+both series again. The 4,096-module build went from 16.5 s to 6.6 s.
+
+**The Dates template.** `tools/templates/Dates.geng` now carries the
+year-0 tests that were only in the generated file, and `gen-dates.py`
+writes `tests/src/Dates.geng` byte for byte.
