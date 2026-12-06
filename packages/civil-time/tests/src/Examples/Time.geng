@@ -1,0 +1,129 @@
+module Examples.Time exposing (suite)
+
+{-| The examples in the doc comments of `src/Civil/Time.geng`, each checked
+against the value it says it gives. An example is an indented block with a
+`-->` in it, and this file is generated from those by `tools/gen-examples.py`.
+
+@docs suite
+
+-}
+
+import Civil.Time as Time
+import Expect
+import Maybe exposing (Maybe(..))
+import Task
+import Test.Runner.UnitNode as U
+
+
+{-| -}
+suite : U.Suite
+suite =
+    U.suite
+        { name = "Examples.Time"
+        , setUpSuite = U.noSuiteFixture
+        , tearDownSuite = U.noTearDown
+        , setUp = \_ -> Task.succeed {}
+        , tearDown = U.noTearDown
+        , tests =
+            [ U.test "fromParts: Time.fromParts { hour = 10, minute = 32, second = 0, fraction = \"555\" } |> Maybe.map Time.toString" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        (Just "10:32:00.555")
+                        (Time.fromParts { hour = 10, minute = 32, second = 0, fraction = "555" }
+                            |> Maybe.map Time.toString
+                        )
+                    )
+            , U.test "fromParts: Time.fromParts { hour = 10, minute = 32, second = 0, fraction = \"05\" } |> Maybe.map Time.toString" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        (Just "10:32:00.05")
+                        (Time.fromParts { hour = 10, minute = 32, second = 0, fraction = "05" }
+                            |> Maybe.map Time.toString
+                        )
+                    )
+            , U.test "fraction: Time.fromString \"10:32:00.5500\" |> Maybe.map Time.fraction" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        (Just "55")
+                        (Time.fromString "10:32:00.5500" |> Maybe.map Time.fraction
+                        )
+                    )
+            , U.test "millisecond: Time.fromString \"10:32:00.5559\" |> Maybe.map Time.millisecond" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        (Just 555)
+                        (Time.fromString "10:32:00.5559" |> Maybe.map Time.millisecond
+                        )
+                    )
+            , U.test "nanosecond: Time.fromString \"10:32:00.5\" |> Maybe.map Time.nanosecond" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        (Just 500000000)
+                        (Time.fromString "10:32:00.5" |> Maybe.map Time.nanosecond
+                        )
+                    )
+            , U.test "secondOfDay: Time.fromString \"01:00:00\" |> Maybe.map Time.secondOfDay" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        (Just 3600)
+                        (Time.fromString "01:00:00" |> Maybe.map Time.secondOfDay
+                        )
+                    )
+            , U.test "fromString: Time.fromString \"13:37\" |> Maybe.map Time.toString" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        (Just "13:37:00")
+                        (Time.fromString "13:37" |> Maybe.map Time.toString
+                        )
+                    )
+            , U.test "fromString: Time.fromString \"1:37:00\"" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        (Nothing)
+                        (Time.fromString "1:37:00"
+                        )
+                    )
+            , U.test "fromString: Time.fromString \"13:37:00.\"" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        (Nothing)
+                        (Time.fromString "13:37:00."
+                        )
+                    )
+            , U.test "fromString: Time.fromString \"133700\"" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        (Nothing)
+                        (Time.fromString "133700"
+                        )
+                    )
+            , U.test "fromString: Time.fromString \"13:37:00Z\"" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        (Nothing)
+                        (Time.fromString "13:37:00Z"
+                        )
+                    )
+            , U.test "toString: Time.fromString \"13:37\" |> Maybe.map Time.toString" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        (Just "13:37:00")
+                        (Time.fromString "13:37" |> Maybe.map Time.toString
+                        )
+                    )
+            , U.test "toStringWithPlaces: Time.fromString \"13:37\" |> Maybe.map (Time.toStringWithPlaces 3)" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        (Just "13:37:00.000")
+                        (Time.fromString "13:37" |> Maybe.map (Time.toStringWithPlaces 3)
+                        )
+                    )
+            , U.test "toStringWithPlaces: Time.fromString \"10:32:00.5\" |> Maybe.map (Time.toStringWithPlaces 3)" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        (Just "10:32:00.500")
+                        (Time.fromString "10:32:00.5" |> Maybe.map (Time.toStringWithPlaces 3)
+                        )
+                    )
+            ]
+        }

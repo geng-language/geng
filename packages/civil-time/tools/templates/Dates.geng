@@ -1,0 +1,252 @@
+module Dates exposing (datesSuite)
+
+{-| The calendar: Rata Die, weekdays, day of year, and what is not a date.
+
+The expected values come from Python's `datetime.date`, whose `toordinal` is
+Rata Die under another name -- `date(1, 1, 1).toordinal()` is `1`, the same
+epoch this module uses. Forty dates, ten of them chosen because something
+usually breaks there and thirty drawn at random across the whole range, are
+checked in both directions.
+
+The dates that break things: the first and last representable days; 1582-10-15,
+the first day of the Gregorian calendar, which this module treats as an
+ordinary day because a proleptic calendar has to; 1900 and 2100 around the end
+of February, where the century rule bites; 2000-02-29, where the exception to
+the century rule bites; and 1970-01-01, in case anything has quietly picked up
+a Unix epoch.
+
+@docs datesSuite
+
+-}
+
+import Array exposing (Array)
+import Civil.Date as Date exposing (Date)
+import Expect
+import Maybe exposing (Maybe(..))
+import Task
+import Test.Runner.UnitNode as U
+import Time
+
+
+type alias Row =
+    { iso : String, rd : Int, wd : Time.Weekday, yd : Int }
+
+
+rows : Array Row
+rows =
+{% for row in rows %}
+    {{ "[" if loop.first else "," }} { iso = "{{ row.iso }}", rd = {{ row.rd }}, wd = Time.{{ row.wd }}, yd = {{ row.yd }} }
+{% endfor %}
+    ]
+
+
+{-| -}
+datesSuite : U.Suite
+datesSuite =
+    U.suite
+        { name = "Dates"
+        , setUpSuite = U.noSuiteFixture
+        , tearDownSuite = U.noTearDown
+        , setUp = \_ -> Task.succeed {}
+        , tearDown = U.noTearDown
+        , tests =
+            -- READING A DATE AND WRITING IT BACK
+            [ U.test "fromString and toString are inverses on every row" <| \_ ->
+                Task.succeed
+                    (Expect.equal []
+                        (rows
+                            |> Array.keepIf
+                                (\row ->
+                                    (Date.fromString row.iso |> Maybe.map Date.toString)
+                                        /= Just row.iso
+                                )
+                            |> Array.map .iso
+                        )
+                    )
+            -- RATA DIE, AGAINST PYTHON
+            , U.test "toRataDie agrees with Python's toordinal" <| \_ ->
+                Task.succeed
+                    (Expect.equal []
+                        (rows
+                            |> Array.keepIf
+                                (\row ->
+                                    (Date.fromString row.iso |> Maybe.map Date.toRataDie)
+                                        /= Just row.rd
+                                )
+                            |> Array.map .iso
+                        )
+                    )
+            , U.test "fromRataDie undoes it" <| \_ ->
+                Task.succeed
+                    (Expect.equal []
+                        (rows
+                            |> Array.keepIf
+                                (\row ->
+                                    (Date.fromRataDie row.rd |> Maybe.map Date.toString)
+                                        /= Just row.iso
+                                )
+                            |> Array.map .iso
+                        )
+                    )
+            -- WHAT THE DAY NUMBER IS GOOD FOR
+            , U.test "weekday agrees with Python" <| \_ ->
+                Task.succeed
+                    (Expect.equal []
+                        (rows
+                            |> Array.keepIf
+                                (\row ->
+                                    (Date.fromString row.iso |> Maybe.map Date.weekday)
+                                        /= Just row.wd
+                                )
+                            |> Array.map .iso
+                        )
+                    )
+            , U.test "ordinalDay agrees with Python's tm_yday" <| \_ ->
+                Task.succeed
+                    (Expect.equal []
+                        (rows
+                            |> Array.keepIf
+                                (\row ->
+                                    (Date.fromString row.iso |> Maybe.map Date.ordinalDay)
+                                        /= Just row.yd
+                                )
+                            |> Array.map .iso
+                        )
+                    )
+            -- THE ENDS OF THE RANGE
+            , U.test "the range stops at year 1 and year 9999" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ Nothing, Nothing, Just 1, Just 3652059 ]
+                        [ Date.fromRataDie 0 |> Maybe.map Date.toRataDie
+                        , Date.fromRataDie 3652060 |> Maybe.map Date.toRataDie
+                        , Date.fromString "0001-01-01" |> Maybe.map Date.toRataDie
+                        , Date.fromString "9999-12-31" |> Maybe.map Date.toRataDie
+                        ]
+                    )
+            , U.test "and addDays refuses to leave it" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ Nothing, Nothing, Just "9999-12-31" ]
+                        [ Date.fromString "0001-01-01"
+                            |> Maybe.andThen (Date.addDays -1)
+                            |> Maybe.map Date.toString
+                        , Date.fromString "9999-12-31"
+                            |> Maybe.andThen (Date.addDays 1)
+                            |> Maybe.map Date.toString
+                        , Date.fromString "9999-12-30"
+                            |> Maybe.andThen (Date.addDays 1)
+                            |> Maybe.map Date.toString
+                        ]
+                    )
+            -- THE LEAP YEAR RULE, WHICH IS THE POINT OF VALIDATING AT ALL
+            , U.test "February gets its 29th only in a leap year" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ True, False, True, False, True ]
+                        [ Date.isLeapYear 2000
+                        , Date.isLeapYear 2100
+                        , Date.isLeapYear 2024
+                        , Date.isLeapYear 2023
+                        , Date.isLeapYear 1600
+                        ]
+                    )
+            , U.test "so 2024-02-29 is a date and 2100-02-29 is not" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ True, False, True, False ]
+                        [ Date.fromString "2024-02-29" /= Nothing
+                        , Date.fromString "2100-02-29" /= Nothing
+                        , Date.fromString "2000-02-29" /= Nothing
+                        , Date.fromString "2023-02-29" /= Nothing
+                        ]
+                    )
+            , U.test "daysInMonth covers every month and refuses the rest" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        [ 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31, 0, 0 ]
+                        (Array.map
+                            (\m -> Date.daysInMonth { year = 2023, month = m })
+                            [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0, 13 ]
+                        )
+                    )
+            -- THE SPELLINGS TOML REJECTS, WHICH ARE THE SAME ONES RFC 3339 DOES
+            , U.test "fromString wants exactly 4-2-2 digits and nothing else" <| \_ ->
+                Task.succeed
+                    (Expect.equal (Array.repeat 8 Nothing)
+                        [ Date.fromString "1979-5-05"
+                        , Date.fromString "1979-05-5"
+                        , Date.fromString "979-05-05"
+                        , Date.fromString "01979-05-05"
+                        , Date.fromString "1979-05-05T00:00:00"
+                        , Date.fromString "1979-05-05 "
+                        , Date.fromString "+979-05-05"
+                        , Date.fromString ""
+                        ]
+                    )
+            , U.test "and a month or day outside the calendar" <| \_ ->
+                Task.succeed
+                    (Expect.equal (Array.repeat 6 Nothing)
+                        [ Date.fromString "2006-13-01"
+                        , Date.fromString "2007-00-01"
+                        , Date.fromString "2006-01-32"
+                        , Date.fromString "2006-01-00"
+                        , Date.fromString "1988-02-30"
+                        , Date.fromString "2006-04-31"
+                        ]
+                    )
+            -- ARITHMETIC
+            , U.test "addDays and difference undo each other" <| \_ ->
+                Task.succeed
+                    (Expect.equal (Just 738945)
+                        (Date.fromString "2024-02-29"
+                            |> Maybe.andThen (Date.addDays 10000)
+                            |> Maybe.andThen (Date.addDays -10000)
+                            |> Maybe.map Date.toRataDie
+                        )
+                    )
+            , U.test "difference counts the days between, signed" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ Just 2, Just -2, Just 0 ]
+                        [ Maybe.map2 Date.difference (date "2024-02-28") (date "2024-03-01")
+                        , Maybe.map2 Date.difference (date "2024-03-01") (date "2024-02-28")
+                        , Maybe.map2 Date.difference (date "2024-03-01") (date "2024-03-01")
+                        ]
+                    )
+            -- THE PARTS, WITHOUT GOING THROUGH TEXT
+            , U.test "fromParts checks the year, the month and the day against the calendar" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        [ Just "2024-02-29", Just "0001-01-01", Just "9999-12-31", Nothing, Nothing, Nothing, Nothing, Nothing, Nothing ]
+                        (Array.map (\p -> Maybe.map Date.toString (Date.fromParts p))
+                            [ { year = 2024, month = 2, day = 29 }
+                            , { year = 1, month = 1, day = 1 }
+                            , { year = 9999, month = 12, day = 31 }
+                            , { year = 0, month = 1, day = 1 }
+                            , { year = 10000, month = 1, day = 1 }
+                            , { year = 2024, month = 13, day = 1 }
+                            , { year = 2024, month = 0, day = 1 }
+                            , { year = 2023, month = 2, day = 29 }
+                            , { year = 2024, month = 4, day = 31 }
+                            ]
+                        )
+                    )
+            , U.test "year, month and day read back what went in" <| \_ ->
+                Task.succeed
+                    (Expect.equal (Just { y = 2024, m = 2, d = 29 })
+                        (Date.fromParts { year = 2024, month = 2, day = 29 }
+                            |> Maybe.map (\d -> { y = Date.year d, m = Date.month d, d = Date.day d })
+                        )
+                    )
+            , U.test "monthOf names all twelve months, in order" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        (Array.map Just [ Time.Jan, Time.Feb, Time.Mar, Time.Apr, Time.May, Time.Jun, Time.Jul, Time.Aug, Time.Sep, Time.Oct, Time.Nov, Time.Dec ])
+                        (Array.map
+                            (\m -> Maybe.map Date.monthOf (Date.fromParts { year = 2024, month = m, day = 1 }))
+                            [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 ]
+                        )
+                    )
+            ]
+        }
+
+
+date : String -> Maybe Date
+date =
+    Date.fromString

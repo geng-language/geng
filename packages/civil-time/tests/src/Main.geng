@@ -1,0 +1,49 @@
+module Main exposing (main)
+
+{-| The test suite.
+
+  - `Dates` is the calendar, checked against Python's `datetime.date` in both
+    directions across the whole representable range.
+  - `Clocks` is the promises the two clock modules make past what TOML
+    exercises: the three zero offsets, the fraction, and the Posix round trip.
+  - `Conformance` is every date and time in the official TOML test suite, the
+    ones that must parse and the ones that must not.
+  - `Examples.*` are the examples in the doc comments of each module, checked
+    against the values they claim.
+
+Run with `./run.sh`.
+
+-}
+
+import Clocks exposing (clocksSuite)
+import Conformance exposing (conformanceSuite)
+import Dates exposing (datesSuite)
+import Examples.Date
+import Examples.DateTime
+import Examples.Offset
+import Examples.Time
+import Node
+import Task exposing (Task)
+import Test.Runner.UnitNode as U
+import Test.Runner.UnitNode.Program as Program
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Program.run env
+                    { name = "gren-civil-time"
+                    , version = "1.0.0"
+                    , suites =
+                        [ datesSuite
+                        , clocksSuite
+                        , conformanceSuite
+                        , Examples.Date.suite
+                        , Examples.Time.suite
+                        , Examples.Offset.suite
+                        , Examples.DateTime.suite
+                        ]
+                    }
+            )

@@ -1,0 +1,387 @@
+module Civil.DateTime exposing
+    ( DateTime
+    , date
+    , fromPosix
+    , fromString
+    , isLocal
+    , local
+    , offset
+    , offsetOf
+    , time
+    , toPosix
+    , toString
+    )
+
+{-| A date and a time of day, with or without an offset from UTC.
+
+This type holds two kinds of value, and the difference between them is the
+reason the module exists:
+
+  - A **local** date-time, `1979-05-27T07:32:00`, is a reading from a wall
+    clock and a calendar. It is not a moment in time. Nobody can say when it
+    happened without knowing where it happened.
+  - An **offset** date-time, `1979-05-27T07:32:00-07:00`, is a moment. The
+    offset says how far the clock was from UTC, which is enough to pin the
+    reading to one instant. [`toPosix`](#toPosix) works on offset date-times
+    and not on local ones.
+
+RFC 3339 and TOML both make this distinction, and both keep the offset as it
+was written rather than converting everything to UTC. So does this module: an
+offset date-time remembers `-07:00`, and `Z`, `+00:00` and `-00:00` stay
+distinct (see [`Civil.Offset`](Civil-Offset)).
+
+
+## What is not here
+
+Turning a local date-time into a moment. That needs a time zone, and a time
+zone needs the IANA time zone database, which is far larger than this package
+and belongs in one of its own. [`toPosix`](#toPosix) works on offset date-times
+only and returns `Nothing` for local ones.
+
+
+## The examples
+
+The examples below assume that `Civil.Date`, `Civil.Time` and `Civil.Offset`
+are imported as `Date`, `Time` and `Offset`, and that core's `Time` is imported
+as `CoreTime`. That is how this module itself imports them.
+
+@docs DateTime
+
+
+## Creating
+
+@docs local, offset
+
+
+## Reading
+
+@docs date, time, offsetOf, isLocal
+
+
+## Instants
+
+@docs toPosix, fromPosix
+
+
+## Strings
+
+@docs fromString, toString
+
+-}
+
+import Basics exposing (..)
+import Civil.Date as Date exposing (Date)
+import Civil.Offset as Offset exposing (Offset)
+import Civil.Reason as Reason
+import Civil.Time as Time exposing (Time)
+import Int64
+import Maybe exposing (Maybe(..))
+import String
+import Time as CoreTime
+
+
+{-| A date and a time, with or without an offset.
+
+`==` compares the values as written, not the moments they name. A local
+date-time never equals an offset one, and `07:32:00Z` and `07:32:00+00:00` are
+two different values, just as `Z` and `+00:00` are in
+[`Civil.Offset`](Civil-Offset). To ask whether two offset date-times name the
+same moment, compare the results of [`toPosix`](#toPosix).
+
+-}
+@derive(Eq, Inspect)
+type DateTime
+    = Local { date : Date, time : Time }
+    | Offset { date : Date, time : Time, offset : Offset }
+
+
+-- CREATING
+
+
+{-| A date-time with no offset: a wall clock reading, not a moment.
+
+    Maybe.map2 DateTime.local
+        (Date.fromString "1979-05-27")
+        (Time.fromString "07:32")
+        |> Maybe.map DateTime.toString
+    --> Just "1979-05-27T07:32:00"
+
+-}
+local : Date -> Time -> DateTime
+local d t =
+    Local { date = d, time = t }
+
+
+{-| A date-time with an offset: a moment.
+
+    Maybe.map3 DateTime.offset
+        (Date.fromString "1979-05-27")
+        (Time.fromString "07:32")
+        (Offset.fromString "-07:00")
+        |> Maybe.map DateTime.toString
+    --> Just "1979-05-27T07:32:00-07:00"
+
+-}
+offset : Date -> Time -> Offset -> DateTime
+offset d t o =
+    Offset { date = d, time = t, offset = o }
+
+
+-- READING
+
+
+{-| The date part.
+-}
+date : DateTime -> Date
+date dateTime =
+    when dateTime is
+        Local parts ->
+            parts.date
+
+        Offset parts ->
+            parts.date
+
+
+{-| The time part.
+-}
+time : DateTime -> Time
+time dateTime =
+    when dateTime is
+        Local parts ->
+            parts.time
+
+        Offset parts ->
+            parts.time
+
+
+{-| The offset, if there is one.
+
+    DateTime.fromString "1979-05-27T07:32:00"
+        |> Maybe.map DateTime.offsetOf
+    --> Just Nothing
+
+-}
+offsetOf : DateTime -> Maybe Offset
+offsetOf dateTime =
+    when dateTime is
+        Local _ ->
+            Nothing
+
+        Offset parts ->
+            Just parts.offset
+
+
+{-| Whether this is a local date-time, one with no offset.
+-}
+isLocal : DateTime -> Bool
+isLocal dateTime =
+    when dateTime is
+        Local _ ->
+            True
+
+        Offset _ ->
+            False
+
+
+-- INSTANTS
+
+
+{-| The moment an offset date-time names, as a `Posix` from Gren's core `Time`
+module.
+
+    DateTime.fromString "1970-01-01T00:00:00Z"
+        |> Maybe.andThen DateTime.toPosix
+        |> Maybe.map CoreTime.posixToMillis
+    --> Just 0
+
+`Nothing` for a local date-time, which does not name a moment. The fraction is
+truncated to whole milliseconds, which is all a `Posix` can hold.
+
+A leap second is counted as the following second, since `Posix` has no way to
+represent one. Because of that, and because an offset on the first or last day
+of the calendar can reach past it, the result can be a moment outside years 0
+to 9999. `Posix` has no such limit, so the moment is returned, but
+[`fromPosix`](#fromPosix) returns `Nothing` for it.
+
+-}
+toPosix : DateTime -> Maybe CoreTime.Posix
+toPosix dateTime =
+    when dateTime is
+        Local _ ->
+            Nothing
+
+        Offset parts ->
+            let
+                -- In `Int64`, since a count of milliseconds since 1970 passes
+                -- 2^31 twenty-five days in.
+                days =
+                    Int64.fromInt (Date.toRataDie parts.date - 719163)
+
+                seconds =
+                    days * 86400 + Int64.fromInt (Time.secondOfDay parts.time - Offset.toMinutes parts.offset * 60)
+            in
+            Just (CoreTime.millisToPosix (seconds * 1000 + Int64.fromInt (Time.millisecond parts.time)))
+
+
+{-| The UTC date-time of a moment, written with a `Z` offset.
+
+    CoreTime.millisToPosix 0
+        |> DateTime.fromPosix
+        |> Maybe.map DateTime.toString
+    --> Just "1970-01-01T00:00:00Z"
+
+`Nothing` for a moment outside years 0 to 9999. The result is always in UTC.
+Showing a moment in some other time zone needs the time zone database, which
+this package does not include.
+
+-}
+fromPosix : CoreTime.Posix -> Maybe DateTime
+fromPosix posix =
+    let
+        millis =
+            CoreTime.posixToMillis posix
+
+        -- floorDiv, so that moments before 1970 land on the right day rather
+        -- than being truncated towards it.
+        totalSeconds =
+            floorDiv millis 1000
+
+        millisPart =
+            Int64.toInt (millis - totalSeconds * 1000)
+
+        days =
+            floorDiv totalSeconds 86400
+
+        secondsPart =
+            Int64.toInt (totalSeconds - days * 86400)
+    in
+    Maybe.map2
+        (\d t -> Offset { date = d, time = t, offset = Offset.zulu })
+        -- A day count past an `Int` is past year 9999 too, so saturating it
+        -- still gives `Nothing`.
+        (Date.fromRataDie (Int64.toInt (days + 719163)))
+        (Time.fromParts
+            { hour = secondsPart // 3600
+            , minute = secondsPart // 60 - (secondsPart // 3600) * 60
+            , second = secondsPart - (secondsPart // 60) * 60
+            , fraction =
+                if millisPart == 0 then
+                    ""
+
+                else
+                    String.padLeft 3 '0' (String.fromInt millisPart)
+            }
+        )
+
+
+floorDiv : Int64 -> Int64 -> Int64
+floorDiv a b =
+    (a - modBy b a) // b
+
+
+-- STRINGS
+
+
+{-| Read an RFC 3339 date-time, with or without an offset.
+
+    DateTime.fromString "1979-05-27 07:32Z"
+        |> Maybe.map DateTime.toString
+    --> Just "1979-05-27T07:32:00Z"
+
+The date and the time may be separated by `T`, `t`, or a space, and the offset
+may be `Z`, `z`, or signed hours and minutes. Everything else is as strict as
+[`Civil.Date.fromString`](Civil-Date#fromString) and
+[`Civil.Time.fromString`](Civil-Time#fromString): every field has exactly the
+number of digits shown, and nothing may follow the time or the offset.
+
+-}
+fromString : String -> Maybe DateTime
+fromString str =
+    -- The separator is the 11th character, after a fixed-width YYYY-MM-DD.
+    -- Splitting on "T" would be wrong: the offset has no T but a malformed
+    -- string might. Positions here are code points, which is what slice,
+    -- takeFirst, dropFirst and String.count all count in on Geng. (Stock
+    -- Gren's slice counted UTF-16 units, and its String.unitLength with it.)
+    if String.count str < 11 then
+        Nothing
+
+    else
+        let
+            dateText =
+                String.takeFirst 10 str
+
+            separator =
+                String.slice 10 11 str
+
+            rest =
+                String.dropFirst 11 str
+        in
+        if separator /= "T" && separator /= "t" && separator /= " " then
+            Nothing
+
+        else
+            when Date.fromString dateText is
+                Nothing ->
+                    meant Reason.FromOutside Nothing
+
+                Just d ->
+                    when splitOffset rest is
+                        Nothing ->
+                            meant Reason.NotGiven (Maybe.map (\t -> Local { date = d, time = t }) (Time.fromString rest))
+
+                        Just parts ->
+                            Maybe.map2
+                                (\t o -> Offset { date = d, time = t, offset = o })
+                                (Time.fromString parts.time)
+                                (Offset.fromString parts.offset)
+
+
+{-| Split a `full-time` into its `partial-time` and its `time-offset`, or say
+there is no offset. The offset starts at the last `Z`, `z`, `+` or `-`, none of
+which can appear inside a `partial-time`.
+-}
+splitOffset : String -> Maybe { time : String, offset : String }
+splitOffset str =
+    let
+        at index =
+            let
+                unit =
+                    String.slice index (index + 1) str
+            in
+            unit == "Z" || unit == "z" || unit == "+" || unit == "-"
+
+        search index =
+            if index < 0 then
+                Nothing
+
+            else if at index then
+                Just
+                    { time = String.takeFirst index str
+                    , offset = String.dropFirst index str
+                    }
+
+            else
+                search (index - 1)
+    in
+    search (String.count str - 1)
+
+
+{-| Write an RFC 3339 date-time: `T` between the date and the time, seconds
+always present, and the offset as it was written, if there is one.
+
+    DateTime.fromString "1987-07-05t17:45:00z"
+        |> Maybe.map DateTime.toString
+    --> Just "1987-07-05T17:45:00Z"
+
+-}
+toString : DateTime -> String
+toString dateTime =
+    when dateTime is
+        Local parts ->
+            Date.toString parts.date ++ "T" ++ Time.toString parts.time
+
+        Offset parts ->
+            Date.toString parts.date
+                ++ "T"
+                ++ Time.toString parts.time
+                ++ Offset.toString parts.offset
