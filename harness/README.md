@@ -619,9 +619,9 @@ and runs it (`docs/m1b-test.md` §TS5, §TS7, §TS8): `core`'s, `gren-lang/test`
 tests, `node`'s unit suite and its six integration suites, `core`'s integration
 tests, `gren-argparse`'s (§TS10), `gren-unit-node`'s, `core`'s `BigInt` suite
 (`docs/m4-refine-wrap.md` §WR35, on node and natively as `bigint-native`),
-`gren-civil-time`'s with its slow probe, `gren-toml`'s, `gren-diff`'s, the `gren-format` CLI's (`docs/m1a-fmt.md`
+`civil-time`'s with its slow probe, `toml`'s, `gren-diff`'s, the `gren-format` CLI's (`docs/m1a-fmt.md`
 §F18, with the CLI built into its checkout first, since the suite spawns it),
-and the official toml-test runner against `gren-toml`.
+and the official toml-test runner against `toml`.
 Five of them, `core`'s, `gren-lang/test`'s, `compiler-common`'s, `url`'s and
 `gren-diff`'s, are built for the BEAM too and run there as `NAME-beam`, held to
 the same count (`docs/m2-beam-toptier.md` D459): each is a project derived into
@@ -666,7 +666,7 @@ passing, because no corpus case had a record deep enough to show it.
 nothing noticed until `m1b-str.md` §T21.4 happened to try it, which is why this
 is a gate and not a script. Builds go to
 `.harness-work/suites/`. The toml-test binary is the one
-`vendor/gilramir/gren-toml/toml-test/conformance.sh` installs with `go install`,
+`packages/toml/toml-test/conformance.sh` installs with `go install`,
 and the gate fails, saying so, when it is missing. It takes about 16 s on its
 own with warm caches, and took 55 s beside the other nine gates.
 

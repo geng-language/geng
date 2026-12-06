@@ -58,8 +58,8 @@ clang under UBSan with every warning an error and `GENG_MONO_STRICT=1`, run in
 the same 4 GB scope, and not held to a specializer report, which a native
 build does not write either.
 
-`toml-conformance` runs toml-test v2.2.0 against `gren-toml`'s two interfaces.
-Its binary is `vendor/gilramir/gren-toml/toml-test/.bin/toml-test`, which
+`toml-conformance` runs toml-test v2.2.0 against `toml`'s two interfaces.
+Its binary is `packages/toml/toml-test/.bin/toml-test`, which
 `toml-test/conformance.sh` installs with `go install` the first time; the gate
 fails, saying so, when it is not there.
 """
@@ -83,7 +83,7 @@ REPO = HERE.parent
 FORK = REPO / "vendor" / "gren-lang" / "compiler"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 WORK = REPO / ".harness-work" / "suites"
-TOML_TEST = REPO / "vendor" / "gilramir" / "gren-toml" / "toml-test" / ".bin" / "toml-test"
+TOML_TEST = REPO / "packages" / "toml" / "toml-test" / ".bin" / "toml-test"
 
 
 @dataclass
@@ -412,7 +412,7 @@ SUITES = [
     ),
     Suite(
         "civil-time",
-        "vendor/gilramir/gren-civil-time/tests",
+        "packages/civil-time/tests",
         # 103 since 2026-11-30: year 0 is a date (puritty's LB11), and the
         # probe walks from 0000-01-01.
         [
@@ -423,7 +423,7 @@ SUITES = [
     ),
     Suite(
         "toml",
-        "vendor/gilramir/gren-toml/tests",
+        "packages/toml/tests",
         # 268 since 2026-10-20: set and respell on an empty path (D818).
         # 271 since 2026-11-28: removeTable keeps the next header's comments
         # and takes a table written with dotted keys (puritty's LB1, LB2);
@@ -468,7 +468,7 @@ SUITES = [
     ),
     Suite(
         "toml-conformance",
-        "vendor/gilramir/gren-toml/toml-test",
+        "packages/toml/toml-test",
         [
             Run(
                 "Main",
@@ -787,7 +787,7 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
                 continue
             wrappers = []
             for word in ("decode", "encode"):
-                wrapper = work / f"gren-toml-{word}"
+                wrapper = work / f"toml-{word}"
                 wrapper.write_text(f'#!/bin/sh\nexec "{DEVBOX_BIN / "node"}" "{exe}" {word} "$@"\n')
                 wrapper.chmod(0o755)
                 wrappers.append(wrapper)

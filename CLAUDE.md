@@ -14,11 +14,11 @@ what was pushed (fast-forward only; a dirty or diverged checkout is reported).
 `scripts/fetch.sh` fetches the same checkouts and only reports: behind,
 ahead or diverged, with nothing moved.
 `devbox run build` inside the fork checkout builds it, which the `geng-*`
-harness targets need — and it reads vendored working trees, not one: the
-fork's `geng.toml` takes `core`, `node`, `compiler-common`, `compiler-node`,
-`gren-format-lib`, `gren-toml` and `gren-toml`'s two dependencies as `[sources]`
-paths (`docs/m1a-fmt.md` §F9, §F10; `m1b-int.md` §I19.5; `m1b-manifest.md`
-§MF8), so a checkout sitting on `main` silently builds the wrong thing.
+harness targets need — and it reads vendored working trees, not one: it
+builds against `std/`, whose links point into `vendor/gren-lang/` (`core`,
+`node`, `compiler-common`, `compiler-node`, `test`, `test-runner-node`),
+`vendor/gilramir/gren-format-lib` and `packages/` (`releasing.md` §RL15,
+§RL16), so a checkout sitting on `main` silently builds the wrong thing.
 
 **When a dependency will not build, set `GENG_DEP_ERRORS=1`.** A dependency
 whose modules cannot be found (an import nothing provides, a header naming

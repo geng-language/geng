@@ -143,8 +143,8 @@ PACKAGE_SRCS = {
     "os": "packages/os/src",
     "effectful-tests": "vendor/blaix/gren-effectful-tests/src",
     "gren-argparse": "vendor/gilramir/gren-argparse/src",
-    "gren-civil-time": "vendor/gilramir/gren-civil-time/src",
-    "gren-toml": "vendor/gilramir/gren-toml/src",
+    "civil-time": "packages/civil-time/src",
+    "toml": "packages/toml/src",
     "gren-unit-node": "vendor/gilramir/gren-unit-node/src",
     "gren-format-lib": "vendor/gilramir/gren-format-lib/src",
     "gren-coverage-node": "vendor/gilramir/gren-coverage-node/src",
@@ -417,12 +417,20 @@ def fixtures(
 
 
 def own_sources(fmt: Formatter, only: str | None) -> list[str]:
-    """Check 6: the tracked `.geng` files outside `corpus/` that
+    """Check 6: the tracked `.geng` files outside `corpus/` and templates that
     `geng fmt --check` says are not formatted, read back off its report."""
     listed = subprocess.run(
         ["git", "ls-files", "*.geng"], cwd=REPO, capture_output=True, text=True, check=True
     ).stdout.split()
-    files = [f for f in listed if not f.startswith("corpus/") and (only is None or only in f)]
+    # A package's `tools/templates/` holds Jinja2 templates of the test modules
+    # its generators write, which are not Geng until rendered: the rendered
+    # modules are held here, the templates never (`packages/civil-time`'s and
+    # `packages/toml`'s, releasing.md §RL16).
+    files = [
+        f
+        for f in listed
+        if not f.startswith("corpus/") and "/tools/templates/" not in f and (only is None or only in f)
+    ]
     if not files:
         return []
     proc = subprocess.run(

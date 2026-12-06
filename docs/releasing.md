@@ -1416,9 +1416,11 @@ committed (geng-lang 6d81ad6c).
 | `gren-format-lib` | 1,167 | 73 | 916: `tests` 835, `docs` 33, `src` 34 |
 
 - Both TOML checkouts carry the submodule `vendor/toml-test` (toml-lang's
-  corpus, at `bc8f2c2`). Only the generators read it (`tools/gen-*.py`), and
-  what they write is checked in. The conformance gate runs toml-test's Go
-  binary, which `toml-test/conformance.sh` installs into `toml-test/.bin`.
+  corpus, at `bc8f2c2`). `civil-time`'s generators read it, and so does
+  `toml`'s suite while it runs (`tests/src/Corpus.geng` reads
+  `files-toml-1.1.0`; the first gate run here failed on it, which corrected
+  this line). The conformance gate runs toml-test's Go binary, which
+  `toml-test/conformance.sh` installs into `toml-test/.bin`.
 - Their test projects reach `gren-unit-node` and `gren-argparse` as
   `../../gren-…`, which is one level too shallow from `packages/<name>/tests`.
 - What names the checkouts and is live: `harness/suites.py` (the `toml`,
@@ -1451,7 +1453,11 @@ pushing it there. The history scan (Dnene94, step 2.1) covers what comes in.
 `format` waits, for §RL16.2's reason.
 
 - The `toml-test` submodule is registered in this tree's `.gitmodules` at
-  both new paths.
+  both new paths, and `scripts/vendor.sh` ends by initializing it.
+- `tools/templates/` holds Jinja2 templates of generated test modules, which
+  are not Geng until rendered (`civil-time`'s `CLAUDE.md` already said never
+  to format them). `fmt`'s check of this tree's own sources leaves them out,
+  and holds the rendered modules.
 - The test projects' paths to the hosted packages are rewritten to
   `../../../vendor/gilramir/…` (step 1.3 replaces `gren-unit-node` with the
   merged `test` anyway).
@@ -1464,3 +1470,25 @@ pushing it there. The history scan (Dnene94, step 2.1) covers what comes in.
 1. The two subtrees, `.gitmodules`, the `std/` links and the test paths.
 2. The harness, release and scripts references, and `CLAUDE.md`.
 3. The gates that read them (`suites`, `fmt`, `docs`, `run`), then all of them.
+
+### RL16.5 · Built (2026-12-05, on nene)
+
+- `packages/toml` and `packages/civil-time` came in by `git subtree add`,
+  unsquashed (67838404 and 18b95867), and `std/` links to them. Their
+  submodules are registered here and checked out. Their test projects reach
+  `gren-unit-node` and `gren-argparse` in `vendor/gilramir/`. Their
+  `CLAUDE.md` files begin with where they live now. Their pins left
+  `vendor-pins.tsv`, and the source tarball takes them from `packages/`.
+- The front end rebuilt byte for byte (7,737,730 bytes): it reads TOML
+  through `std/toml` as before, and only the path behind the link moved.
+- No corpus case or sweep probe imports `Toml` or `Civil`, so the gates that
+  could move were `suites`, `fmt` and `docs`. All three pass: `toml` 291,
+  `civil-time` 103 and its probe, `toml-conformance` 214, 214 and 467, as
+  before.
+- puritty's Windows locks still named `os`, `test`, `toml` and `civil-time`
+  by their old identifiers; step 1.1 left them, since no Windows build had
+  run. Those entries are gone, and `app/build-windows.sh` builds
+  `puritty.exe` with the locks as written.
+- The `gilramir/gren-toml` and `gren-civil-time` checkouts stay in
+  `vendor/`, untouched and no longer read. Whether their `geng` branches get
+  a last commit pointing here, or are deleted, is Gilbert's choice (§RL14.3).

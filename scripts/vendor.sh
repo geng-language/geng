@@ -168,3 +168,8 @@ if [ "$off_branch" = 1 ]; then
     echo "!!! A checkout above is not on geng. Builds read the working tree, so"
     echo "!!! that checkout's edits and its build output are not Geng's."
 fi
+
+# This tree's own submodules: toml-test's corpus, which `toml`'s suite reads
+# while it runs and the generators of `toml` and `civil-time` read
+# (releasing.md §RL16).
+git -C "$root" submodule update --init

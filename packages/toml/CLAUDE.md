@@ -1,3 +1,12 @@
+> **This package now lives in geng-lang's tree, as `packages/toml`** (geng-lang
+> `docs/releasing.md` §RL16, Dnene109). It is the standard package `toml`, which
+> no manifest lists and `std/toml` links to. Commit to geng-lang's `main`, and
+> follow geng-lang's `CLAUDE.md`. The gate is geng-lang's `harness/suites.py`
+> (`toml`, `toml-conformance`); `harness/fmt.py` formats `src/` and holds its Core unchanged. What follows was
+> written for the Gren package `gilramir/gren-toml`, whose `geng` branch ended
+> where this history continues. Its devbox and `gren` commands are that
+> package's.
+
 # CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with
