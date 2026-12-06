@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 surveys step 1.4, the breaks, with five questions.**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -1773,3 +1773,209 @@ both series again. The 4,096-module build went from 16.5 s to 6.6 s.
 **The Dates template.** `tools/templates/Dates.geng` now carries the
 year-0 tests that were only in the generated file, and `gen-dates.py`
 writes `tests/src/Dates.geng` byte for byte.
+
+## RL18 · Step 1.4: the breaks before 0.1.0 — **survey**
+
+§RL14.12's fourth step, started 2026-12-06 on nene. It makes the breaks
+Dnene101 and Dnene102 put before the release: §RL14.9's items 1, 4 to 9,
+11 and 13, and refusing `Debug` in a package. Item 10, the names and
+versions, is step 1.5. Every count below was taken with grep over this
+tree, `~/prj/puritty` and `~/prj/story-point-saloon` on 2026-12-06.
+
+### RL18.1 · What each break touches, measured
+
+**Item 1 · Refuse `exposing (..)`** (`syntax.md` S6, S7). `Type(..)`
+stays, and so does the implicit preamble.
+
+| where | `import X exposing (..)` | `module X exposing (..)` |
+|---|---|---|
+| standard packages, `core` and `test` among them | 98 | 0 |
+| `packages/` (`toml`'s tests and tools, mostly) | 27 | 0 |
+| `vendor/gilramir/` | 39 | 0 compiled |
+| `harness/`, `bench/` | 1 | 5 |
+| puritty | 188 | 1 |
+| the saloon, `corpus/` | 0 | 0 |
+
+- **Most of these lines carry nothing.** 121 of the import lines are
+  `import Basics exposing (..)`, which the preamble already does. S6 said
+  that in `core` "those lines simply delete", and the same holds
+  elsewhere.
+- **puritty's are its own.** 186 of its lines are in `vt/src`, importing
+  `Vt.*` modules from the same package: `Vt.Cell` 24 times, `Vt.Term` 22,
+  `Vt.Style` 20, and so on.
+- **`vendor/gilramir/`'s are dead.** 27 are in the old `gren-toml` and
+  `gren-civil-time` checkouts, which step 1.2 replaced with `packages/`.
+  The 74 module headers there are `gren-format-lib`'s formatter fixtures,
+  which are parsed but never compiled.
+- **The module headers left:**
+  - `harness/geng-test/*/src/Quiet.geng`, three of them;
+  - two of `bench/memory/transient`'s probes;
+  - puritty's `tmux/tests/src/Fixtures.geng`.
+- **Nothing in `corpus/` uses either form**, so no golden moves. The
+  refusal needs a new reject case of its own.
+- **Since step 1.3, a test module exposes one name, `suites`.** That was
+  S7's precondition for refusing the module form.
+
+**Item 4 · `port_` becomes `port`** (D279; `corpus/accept/port-is-a-name`
+holds `port` as an ordinary name). `node`'s `HttpServer` (5 lines) and
+`WebSocketServer` (4), and their integration tests (11 lines) and
+`corpus/accept/node-http-server` (21). The survey found one the table
+missed: **`url`'s `Url` record has a `port_` field** (10 lines in
+`Url.geng`, 5 in its tests). `url` is standard now, so it belongs in the
+same change. `toml`'s two lines are a record in a doc example and change
+with it. puritty and the saloon use none of these.
+
+**Item 5 · Delete `Json.Value.foldHost`.** Its definition and its line in
+the exposing list are its only occurrences in Geng, JavaScript, C, Erlang
+and Haskell. Nothing else changes.
+
+**Item 6 · `Json.Value`'s `Ord`** (`open-items.md`; `m1b-test.md`
+§TS6.5).
+- **What it does now:** D293 made `Ord Value` derive. The derived
+  `compare` recurses on the host's stack, where the written `==` keeps a
+  stack of its own. Its depth has not been measured.
+- **Why it can't simply be removed:** Geng has no way to say a type is
+  not ordered, because derivation stops only where an instance is
+  written. So of the two ways out, only a written `compare` with its own
+  stack can be built today.
+- **What else is ordered because of it:** `Json.Decode.Error` holds a
+  `Value`, so it derives `Ord` too.
+
+**Item 7 · Exit codes as `UInt8`** (D509, D534). Three platforms have the
+same three functions, `exit`, `exitWithCode : Int -> Task x a` and
+`setExitCode : Int -> Task x {}`: `os`'s `Os.Env`, `node`'s `Node` and
+`beam`'s `Beam`. The table named `os` alone. Their callers:
+
+| where | calls |
+|---|---|
+| `argparse`'s two `Program` modules | 14 |
+| the three test runners | 9 |
+| `node`'s integration tests | 14 |
+| `corpus/` | 8 |
+| `bench/` | 10 |
+| the fork's `Terminal.Run` and `Main` | 2 |
+| puritty: its app, `ssh`'s and `ssh-crypto`'s tests, the pixel harness | 16 |
+
+- **What `UInt8` costs on Windows:** Windows keeps a 32-bit exit code,
+  where POSIX keeps the low 8 bits. A program that wants to exit with an
+  `NTSTATUS` could no longer say it, and puritty's Windows build is the
+  only Windows program in the tree today.
+
+**Item 8 · Reserve `Ext.*` and `Gren.Kernel.*`** (`m1b-extern.md` §H15).
+- **What sits under those prefixes:** across the standard packages,
+  `packages/`, the corpus, puritty and the saloon, 332 extern
+  implementations: 178 `.c`, 59 `.js`, 61 `.erl` and 34 `.h`.
+- **No Geng module does.** Refusing a `.geng` module under either prefix
+  breaks nothing in the tree, and it ends the silent replacement §H15
+  found.
+
+**Item 9 · The command line.** `geng --help` lists 13 commands, and their
+`--help` pages show 57 flags. Each platform added its own:
+`--erlc`/`--escript` appear on `make`, `release`, `run` and `test`.
+- **What §RL14.9 names for before the release:** only the "Core dump"
+  names (`open-items.md`, Gilbert 2026-11-10):
+  - the fork's `GENG_DUMP_CORE`, `GENG_DUMP_PROGRAM_CORE` and
+    `Core.Dump`;
+  - the `core-golden` gate;
+  - puritty's `harness/dump/core-dump`.
+
+  The fork reads 75 `GENG_*` variables, ten of them `GENG_DUMP_*`.
+- **One more name to change:** `make`'s help still offers
+  `--output=assets/gren.js` as its example.
+
+**Item 11 · What the new standard APIs expose** (§RL14.7):
+- **`compiler-common`:** 22 modules, the syntax tree and the parsers,
+  decided by Dnene93.
+- **`compiler-node`:** 9 modules:
+  - `Cli.Parser`, `Cli.PrettyPrinter` and `Cli.Report`, which §RL14.7
+    says are the command's own;
+  - `Compiler.Backend`, `Compiler.Lock`, `Compiler.Outline`,
+    `Compiler.Package` and `Compiler.Paths`;
+  - `FileSystem.Lock`.
+- **`format`:** 12 modules:
+  - `Formatter`, `Formatter.Render`, `Formatter.RenderTree` and
+    `Formatter.Logical`;
+  - four `*.Json` encoders: `Compiler.Ast.Source.Json`,
+    `Compiler.Parse.Context.Json`, `Formatter.Logical.LPTJson` and
+    `Formatter.RenderTree.Json`;
+  - `Formatter.Logical.LiteralFormat`;
+  - `Compiler.Ast.Compare`;
+  - `Formatter.Audit.DecisionTrace` and
+    `Formatter.Audit.PredicateAgreement`, which serve the formatter's own
+    audits.
+- **Not yet measured:** §RL14.7's question, whether a program can use
+  `compiler-node` beside the hosted `toml` when both have a module named
+  `Toml`.
+
+**Item 13 · `.gren/` and the cache.**
+- **`.gren/`:**
+  - The fork names it in 21 places: `Directories.hs`, `Reporting/Exit`'s
+    advice, `Terminal.Run`, `Terminal.Test`, `Terminal.Beam` and
+    `Main`'s `.gren/release`.
+  - Scripts name it in 10 more, here and in puritty.
+  - 155 `.gitignore` files here, in puritty and in the saloon list it.
+- **The cache:**
+  - It is `$XDG_CACHE_HOME/geng/<version>/`, or `GENG_HOME`, and each
+    compiler build adds its own key, `0.6.6-geng.<hash>`.
+  - On nene it holds 750 such directories, 72 GB in all.
+  - Nothing removes an old build's directory.
+
+**`Debug` in a package** (Dnene102). Only two real uses are left.
+`crypto`'s `Crypto.geng` imports `Debug` and never uses it. `test`'s
+`Simplify` has two logging helpers, `logRun` and `logState`, and one
+commented-out `Debug.log`. Every other mention, in `core`, `test`,
+`core-wire` and the backends, is in a doc comment or a string of C or
+Erlang. The work is the check, in the three places Dnene102 names:
+- `package validate` and `bump`;
+- a dependency reached by version;
+- an optimized build.
+
+### RL18.2 · Questions for Gilbert
+
+1. **`Json.Value`'s `Ord`.** I recommend writing `compare` with its own
+   stack, as `==` has. A type can't be marked unordered today, so taking
+   `Ord` away would mean building a way to say so first, just for one
+   type. If an ordered JSON value is unwanted, that mechanism is the
+   alternative, and it is the larger job.
+2. **Exit codes.** I recommend `UInt8` on `os` and `beam`, and on `node`
+   too, so one portable call has one type. Windows's wider codes would
+   then wait for a Windows-only function, if a program ever needs one.
+   The alternative keeps `Int` everywhere and documents that POSIX keeps
+   the low 8 bits.
+3. **The command line before 0.1.0.** I recommend making only §RL14.9's
+   renames now. `GENG_DUMP_CORE` and the other dump names would become
+   `GENG_DUMP_IR`, `GENG_DUMP_PROGRAM_IR` and so on, and the `make` help
+   example would lose `gren.js`. Commands, flags and `--erlc`/`--escript`
+   would wait for 0.2's review, as Dnene101 placed it. If you want a
+   command or flag renamed before the release, name it here.
+4. **What `compiler-node` and `format` expose.** I recommend hiding
+   `Cli.*`, which moves into the fork as the command's own. I'd also hide
+   `FileSystem.Lock` and `Compiler.Backend`, which belong to the
+   compiler's driver. In `format`, I'd hide `Formatter.Audit.*`,
+   `Compiler.Ast.Compare`, the four JSON encoders and
+   `Formatter.Logical.*`. That keeps `Formatter`, `Formatter.Render` and
+   `Formatter.RenderTree` as the API that prints Geng the way `geng fmt`
+   does.
+5. **The build directory's name.** I recommend `.geng/`, which sits
+   beside `geng.toml` and `geng.lock`. The cache would keep its place,
+   with `0.1.0` as the version key. A development build's key would keep
+   its hash, and `geng paths --cache` would say where it is. Clearing a
+   development machine's 72 GB is a cleanup step, not a break, and goes
+   in the register.
+
+### RL18.3 · Steps, once the answers are in
+
+- **Small changes first, each gated on its own:**
+  1. delete `foldHost`;
+  2. `port_` becomes `port`, `url` included;
+  3. reserve `Ext.*` and `Gren.Kernel.*`, with a reject case;
+  4. the "Core dump" names.
+- **Next, the user-facing ones that need the answers:** exit codes,
+  `Json.Value`'s `Ord`, the exposed modules, and `.gren/`.
+- **Then `exposing (..)`:**
+  - the 121 `Basics` lines go away;
+  - the rest are written out, puritty's `vt` among them;
+  - the six module headers get their lists;
+  - the refusal lands with an error that lists the names the module
+    uses.
+- **Last, the `Debug` check,** after `crypto` and `test` are cleaned.
