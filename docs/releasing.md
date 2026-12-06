@@ -1608,3 +1608,33 @@ name patterns). A standard package may depend on standard packages only
    rewrite is scripted and the nesting kept. Or flatten every `describe`
    into its suite's test names instead?
 3. **Fuzz bodies pure** in 0.1.0, as elm-test's are?
+
+### RL17.5 · Gilbert's answers (2026-12-05, on nene)
+
+**Dnene110 · Three runner packages stay** until a manifest can have several
+runtimes (D519): `test-runner-node`, `test-runner-os` and
+`test-runner-beam`, each the unit runner for its platform. This amends
+Dnene104, which had them go away.
+
+**Dnene111 · A suite's tests may be grouped.** `Test.group name tests` is a
+named array of tests inside a suite, reported, selected and written to
+JUnit as `Suite / group / test`. The rewrite turns a top-level `describe`
+into a suite and an inner one into a group, so the nesting and every
+suite's count are kept. A group is a value, so one built once can be used
+in several places, which flattening the names would not allow.
+
+**Dnene112 · Fuzz bodies are pure in 0.1.0** (`a -> Expectation`), as
+elm-test's are, so shrinking never re-runs a task.
+
+### RL17.6 · Steps
+
+1. `test`'s new surface: `Test` (`suite`, `group`, `test`, `pure`,
+   `fuzz`…, `testWith`), with elm-test's `Expect`, `Fuzz` and engine
+   kept, and `Test.Run` (selection, session, report, JUnit, events).
+2. The three runners, with their own option parsing.
+3. `geng test` over `suites`, and `harness/geng-test/` rewritten.
+4. The converter script, and the elm-style suites through it, each held
+   to its count; `core`'s integration tests and `argparse`'s by hand.
+5. The unit-style suites' imports (here, puritty, the saloon).
+6. `test-tasks`, `test-tasks-node`, `gren-effectful-tests` and
+   `gren-unit-node` leave; the gates.
