@@ -3,7 +3,7 @@
 #
 # The work is spread over several git repositories that are not submodules and
 # do not know about each other: this one, the vendored forks under `vendor/`,
-# and puritty.
+# puritty and the Story Point Saloon.
 # `~/prj/gren-bug-reports`, the standalone upstream reproductions, is pushed by
 # hand and is not listed here. `scripts/vendor.sh` can rebuild a
 # vendored checkout from its backup remote, but only if the backup has the
@@ -29,9 +29,9 @@ backup_remote="gilramir"
 
 # Repositories outside this checkout that are part of the same work. They are
 # ordinary clones with an `origin` the user owns, so the branch they are on is
-# what gets pushed. puritty, whose app is built against this repository's
-# compiler; `scripts/pull.sh` pulls the same list.
-siblings=("$HOME/prj/puritty")
+# what gets pushed. puritty and the Story Point Saloon, whose apps are built
+# against this repository's compiler; `scripts/pull.sh` pulls the same list.
+siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon")
 
 dry_run=0
 do_siblings=1
