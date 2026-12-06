@@ -52,7 +52,7 @@ flags and sets `NIX_HARDENING_ENABLE=""` (§NA20), and a warning is an error:
 a warning in emitted C is a finding about `Geng.C.Print`.
 
 **`geng run` is held last** (§NA28): it builds the same program as `geng make`,
-at `-O0`, into `.gren/`, and runs the executable, so over `RUN_CASES` the bytes
+at `-O0`, into `.geng/`, and runs the executable, so over `RUN_CASES` the bytes
 on its standard output and its status must be what `geng make` and `./app`
 give. Its compile is headless, so a build that printed progress to standard
 output would be caught here.
@@ -591,7 +591,7 @@ def check_profile() -> str | None:
     runs = report.get("runs", {}).get(lines[0][0], {})
     if not any(abs(int(times) - 200000) <= 2 for times in runs):
         return f"the profile's runs of Main.geng:{PROFILE_ROW} have no instructions run once a write: {runs}"
-    build = project / ".gren" / "app.native-build"
+    build = project / ".geng" / "app.native-build"
     # An `else if`'s test is on its own row, not the chain's first `if`'s.
     c = (build / "program.c").read_text().split("\n")
     rows = [c[k - 1].strip() for k, text in enumerate(c) if "geng_prim_i32_lt(" in text and "INT32_C(0))" in text and k > 0]

@@ -255,7 +255,7 @@ byte**, not answer for answer, for C10's reason: a cache that returned a program
 with two bindings swapped would compute the same answers and would still be a
 bug.
 
-There are two caches. `.gren/` holds what **this project** compiled;
+There are two caches. `.geng/` holds what **this project** compiled;
 `$GENG_HOME/<artifact key>/artifacts/` holds the **dependencies'**, one file per
 package version, shared by every project on the machine (D101). This gate runs
 against a `GENG_HOME` of its own — `run.geng_home`, with the downloaded package
@@ -275,7 +275,7 @@ output, exit status and the first line of standard error, since V8 does not
 print a crash's stack trace the same way twice (`m1b-manifest.md` §MF7.5); that `touch` is not a reason to recompile and a
 changed byte is; and that a damaged project cache is a slow build and not a
 wrong one, once with a single `.grenc` deleted and once with every file under
-`.gren/` overwritten.
+`.geng/` overwritten.
 
 Then three authored scenarios, each a *sequence of builds*, or a shape of
 project, rather than a program. **The module nobody rebuilt**: two entrypoints,
@@ -779,7 +779,7 @@ the directory, the half an `erl -pa`, a release and a `gen_server` host use,
 entered by nothing. So `geng make` builds `prim-coverage` and it is run
 **three ways**: from a directory holding nothing but the escript, with
 `erl -pa` over the `.ebin` beside it, and with `geng run`, which builds its
-own copy under `.gren/` and runs that. Same bytes, same status, or it fails
+own copy under `.geng/` and runs that. Same bytes, same status, or it fails
 (`m2-beam.md` §BM22.5, §BM24.5, §BM25.3). The third way also pins what
 `geng run` prints: its compile is headless, so standard output is the
 program's and nothing else. Then the same project is built again with a type
@@ -1006,7 +1006,7 @@ built, and `devbox run build-dev` builds the `-O0` one.
 - **A `GENG_HOME` per worker where a gate deletes caches.** `core-golden.py`
   empties its home's artifacts before every compile that dumps Core
   (`Runner.cold`), so each worker's pair of workspaces has `home<k>`.
-  `cache.py`'s per-case checks touch only their own project's `.gren/`, so its
+  `cache.py`'s per-case checks touch only their own project's `.geng/`, so its
   workers share one home; its three whole-cache checks, which delete that home's
   artifacts, run after every case has finished.
 - **Rename for what is shared.** `run.py` and `wire.py` use the real

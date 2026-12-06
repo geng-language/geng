@@ -197,7 +197,7 @@ def compile_survey(args) -> None:
                             # own cache would otherwise serve every one after
                             # the first. `passes` reads the front's stage.
                             if stage == "front":
-                                shutil.rmtree(project / ".gren", ignore_errors=True)
+                                shutil.rmtree(project / ".geng", ignore_errors=True)
                                 shutil.rmtree(project / "stage-front", ignore_errors=True)
                             r = one(t.gren() + ["make", "Main"], probe.cap, args.limit, False, project, {**t.env(), **stages[stage], "GHCRTS": ""})
                             put(probe.id, sname, stage, size, rep, r)
@@ -214,7 +214,7 @@ def compile_survey(args) -> None:
                         t = sweep.run.TARGETS[sweep.TARGETS["native"]]
                         env = sweep.native_env(project / "cc.log")
                         for rep in range(args.reps):
-                            shutil.rmtree(project / ".gren", ignore_errors=True)
+                            shutil.rmtree(project / ".geng", ignore_errors=True)
                             r = one(t.gren() + ["make", "Main", "--output=program"], probe.cap, args.limit, False, project, {**env, "GHCRTS": ""})
                             put(probe.id, sname, "native-make", size, rep, r)
                             if r["state"] != "ok" or r["seconds"] > args.stop:

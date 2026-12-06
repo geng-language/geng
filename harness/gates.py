@@ -178,7 +178,7 @@ LOCAL_ONLY = {"suites", "scaling", "wire", "browser"}
 # a package added here is there too and nothing of the remote's own
 # checkout is used or changed (Dnene33).
 SYNC_INCLUDES = ["/.git"]
-SYNC_EXCLUDES = [".git", ".gren", "dist-newstyle", ".harness-work", ".devbox", "__pycache__", "erl_crash.dump"]
+SYNC_EXCLUDES = [".git", ".gren", ".geng", "dist-newstyle", ".harness-work", ".devbox", "__pycache__", "erl_crash.dump"]
 
 
 def remote_host(name: str) -> sched.Host:

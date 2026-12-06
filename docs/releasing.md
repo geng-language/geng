@@ -2240,3 +2240,48 @@ is in the register.
 
   The suites keep `cli` at 76 and `format-cli` at 91, and
   `compiler-node-cli` holds its 5 on `geng.toml`.
+
+**The build directory is `.geng/`** (Dnene119, item 13).
+- **In the fork:** `Directories.projectCache`, the advice in
+  `Reporting.Exit`, `geng run`'s program, `geng test`'s generated main and
+  `geng release`'s staging, with their comments. "CORRUPT CACHE"'s note
+  lost its "your the".
+- **In the harness and benches:** the paths `native.py`, `wire.py`,
+  `core-golden.py`, `cache.py`, `refine.py` and `bench/scaling/survey.py`
+  build, and the prose. `fmt.py`'s and `gates.py`'s skip lists keep
+  `.gren` and add `.geng`.
+- **Elsewhere:** puritty's `fmt.sh` and the format library's
+  `corpus-check.py` skip both.
+- **`.gitignore`:** 61 files mention the directory, not §RL18.1's 155.
+  Each gained a `.geng/` line beside its `.gren/` line: here, in the 13
+  vendored checkouts on `geng` that the tree builds from, and in
+  puritty. The saloon had both already.
+  - `.gren/` stays ignored, since the `stock-gren` target and the
+    format library's stock tools still write it.
+  - The retired checkouts (`gren-bignum`, `gren-civil-time`, `gren-toml`,
+    `gren-unit-node`) and blaix's `gren-effectful-tests` are left alone.
+- **Not changed:**
+  - The history documents keep `.gren/`.
+  - The cache's key becomes `0.1.0` with the version itself (step 1.6).
+  - Old `.gren/` directories on disk are build output, and nothing
+    deletes them.
+- **The gates:** 18 of 19 passed. `run` failed once, on
+  `accept/os-write-some` on `geng-c`: "a full terminal: …, then 3584"
+  where 0 is expected.
+  - It passed three runs in three alone, which I first took for a load
+    flake. Gilbert asked for a second look.
+  - **CPU load doesn't do it:** 200 of 200 runs pass with 64 busy loops,
+    at a load of 36.
+  - **Many terminals at once do:** 7 of 256 runs, 32 at a time, every
+    one at 3,584.
+  - **So does a C program** that writes to a terminal's master with
+    `write` until EAGAIN and then writes once more: 1 in 256, also
+    3,584.
+  - **The cause is the kernel, not Geng's runtime.** A write to the
+    master is handed to the line discipline by a worker that can make
+    room after the refusal, so the row raced the kernel. After a 20 ms
+    pause, a write took more in 511 of 512 runs.
+  - **The fix:** the case already had `settled` for this, found for its
+    raced row on `geng-c-gc`. The full-terminal row now uses it too.
+    512 of 512 runs pass, 32 at a time, as do all four targets that run
+    the case.

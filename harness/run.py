@@ -53,7 +53,7 @@ def geng_home(where: Path) -> Path:
     (`docs/m1a-cache.md` D101): they are in `$GENG_HOME/<artifact key>/artifacts/`
     and are shared by every project on the machine. That is the point of them,
     and it is also why a gate that has to make a build *cold* can no longer do
-    it by deleting `.gren/`. Deleting a directory under the user's real cache
+    it by deleting `.geng/`. Deleting a directory under the user's real cache
     instead would be reaching outside the harness; leaving it alone would make
     the gate's result depend on whatever the user last compiled.
 

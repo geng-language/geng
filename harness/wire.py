@@ -2109,7 +2109,7 @@ def main() -> int:
             # Nothing is generated, so `GENG_DUMP_WIRE` writes nothing: the
             # module's Core is its `.grenc`, the same bytes (D98).
             out.mkdir(parents=True, exist_ok=True)
-            for grenc in compiler.dir.glob(f".gren/*/{probe.entry_module}.grenc"):
+            for grenc in compiler.dir.glob(f".geng/*/{probe.entry_module}.grenc"):
                 shutil.copyfile(grenc, out / f"{probe.entry_module}.corepb")
         except RuntimeError as exc:
             failures.append(str(exc))

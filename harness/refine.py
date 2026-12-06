@@ -278,7 +278,7 @@ def semver(
         # a case whose package declares its targets (geng-doc.md Dgmk48)
         package = package.replace('runtime = "any"\n', (case / "platform.txt").read_text())
     (repo / "geng.toml").write_text(package)
-    (repo / ".gitignore").write_text(".gren/\ngeng.lock\n")
+    (repo / ".gitignore").write_text(".geng/\ngeng.lock\n")
     if (case / "src").is_dir():
         # modules both versions have beside `Refined`, exposed too, since a
         # package compiles only what its exposed modules reach
@@ -352,7 +352,7 @@ def unproved_core() -> str | None:
     # A standard library of its own, holding the broken copy of `core` alone
     # (`releasing.md` §RL15).
     copy = work / "std" / "core"
-    shutil.copytree(FORK.parent / "core", copy, ignore=shutil.ignore_patterns(".git", ".gren", ".devbox"))
+    shutil.copytree(FORK.parent / "core", copy, ignore=shutil.ignore_patterns(".git", ".gren", ".geng", ".devbox"))
     array = copy / "src" / "Array.geng"
     text = array.read_text()
     if text.count(BROKEN_FIND_INDEX[0]) != 1:
@@ -437,7 +437,7 @@ def package(case: Path, queries: Path | None = None, root: Path = WORK) -> tuple
     (repo / "src").mkdir(parents=True)
     (app / "src").mkdir(parents=True)
     (repo / "geng.toml").write_text(PACKAGE.replace('"A semver case"', '"A package case"'))
-    (repo / ".gitignore").write_text(".gren/\ngeng.lock\n")
+    (repo / ".gitignore").write_text(".geng/\ngeng.lock\n")
     (repo / "README.md").write_text("# Refined\n\n" + "A package case of the refinement checker's gate. " * 8 + "\n")
     (repo / "LICENSE").write_text("BSD-3-Clause\n")
     shutil.copy(case / "Refined.geng", repo / "src" / "Refined.geng")

@@ -947,7 +947,7 @@ def run_build_outputs(verbose: bool) -> int:
     So this builds one program with **`geng make`**, the way a person would,
     and runs it three ways: the escript from a directory holding nothing but
     itself, `erl -pa` over the `<output>.otp/ebin` the same build left, and
-    **`geng run`**, which builds the same program again into `.gren/` and runs
+    **`geng run`**, which builds the same program again into `.geng/` and runs
     the escript it wrote. Same bytes, same status, all three.
     `accept/prim-coverage`, the largest program the corpus has.
 
@@ -1016,7 +1016,7 @@ def run_build_outputs(verbose: bool) -> int:
     )
     # One command that builds and runs, which is what a person reaches for
     # before there is anything to hand anyone (§BM25). It writes its own
-    # program under `.gren/`, so it shares nothing with the two artifacts
+    # program under `.geng/`, so it shares nothing with the two artifacts
     # above but the source.
     ran = ws.sh(target.gren() + ["run", case.entry_module], 900)
 

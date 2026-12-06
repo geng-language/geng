@@ -15,7 +15,7 @@ two bindings swapped would compute the same answers and would still be a bug,
 because `docs/core.md` C6 went to the trouble of specifying every order that
 could move.
 
-**There are two caches and they answer different questions** (D101). `.gren/`
+**There are two caches and they answer different questions** (D101). `.geng/`
 holds what *this project* compiled; `$GENG_HOME/<artifact key>/artifacts/` holds
 the *dependencies'*, one file per package version, shared by every project on
 the machine. Checks 1 to 7 are about the first and check 8 is about the second,
@@ -24,7 +24,7 @@ it can arrange without touching the user's cache — see `run.geng_home`.
 
 **What a build recompiled is observable, and that is what makes this testable
 at all.** `GENG_DUMP_IR` is written by `Compile`, one file per module, as each
-module is lowered — so a module that came out of `.gren/` leaves no file, and
+module is lowered — so a module that came out of `.geng/` leaves no file, and
 the dump's contents are exactly the set of modules that were *not* reused. Every
 check below that says "nothing was recompiled" or "these three were" is reading
 that set. Without it a cache gate can only say the answers match, which is what
@@ -59,9 +59,9 @@ Six checks per corpus accept case:
 
 6. **A damaged project cache is a slow build and not a wrong one.** Twice: one
    `.grenc` deleted with the rest of the cache intact, and then every file
-   under `.gren/` overwritten with garbage. Both must produce the cold build's
+   under `.geng/` overwritten with garbage. Both must produce the cold build's
    bytes. This is what decides whether the cache is safe to leave switched on --
-   `.gren/` is an ordinary directory that an editor, a `git clean`, a full disk
+   `.geng/` is an ordinary directory that an editor, a `git clean`, a full disk
    or another compiler can scribble in -- and the first half is the narrower
    check: a module recompiled because *its own* artifact went missing, while
    every module it imports is still cached, is the one recompile that has to go
@@ -143,7 +143,7 @@ def load_run():
 
 
 class Project:
-    """A project shell that keeps its `.gren/` between builds, on purpose."""
+    """A project shell that keeps its `.geng/` between builds, on purpose."""
 
     def __init__(self, harness, name: str, packages: dict[str, Path] | None = None) -> None:
         self.harness = harness
@@ -161,7 +161,7 @@ class Project:
 
     @property
     def cache(self) -> Path:
-        return self.dir / ".gren"
+        return self.dir / ".geng"
 
     def stage_case(self, case) -> None:
         shutil.rmtree(self.src, ignore_errors=True)
@@ -472,7 +472,7 @@ def check_interrupted_build(harness, verbose: bool) -> list[str]:
         return ["the fixture is wrong: AppA did not see Square"]
     details = sorted(project.cache.rglob("d.dat"))
     if len(details) != 1:
-        return [f"the fixture is wrong: {len(details)} d.dat files under .gren/"]
+        return [f"the fixture is wrong: {len(details)} d.dat files under .geng/"]
     before = details[0].read_bytes()
 
     project.write("Lib", LIB.format(extra="", first="Triangle\n    | "))
@@ -490,7 +490,7 @@ def check_interrupted_build(harness, verbose: bool) -> list[str]:
 
     grencs = sorted(project.cache.rglob("AppA.grenc"))
     if len(grencs) != 1:
-        return problems + [f"the fixture is wrong: {len(grencs)} AppA.grenc files under .gren/"]
+        return problems + [f"the fixture is wrong: {len(grencs)} AppA.grenc files under .geng/"]
     whole = grencs[0].read_bytes()
     grencs[0].write_bytes(whole[: len(whole) // 2])
     third = project.build("AppA", "appA")
@@ -520,13 +520,13 @@ main =
 def check_shared_across_projects(harness, verbose: bool) -> list[str]:
     """Three projects, three builds, one compile of the dependencies (D101).
 
-    This is what moving the dependency artifacts out of `.gren/` was for, and
+    This is what moving the dependency artifacts out of `.geng/` was for, and
     the only check here that says anything about it: the second project must not
     lower a single dependency module, because a compiled package does not depend
     on the project that asked for it. `harness/cache.py` can ask that question
     at all because `GENG_DUMP_IR` is written by `Compile`, which is what
     `Gren.Details` compiles a dependency with -- so a dependency served from the
-    shared cache leaves no file exactly as a project module served from `.gren/`
+    shared cache leaves no file exactly as a project module served from `.geng/`
     leaves none.
 
     The third project is the damage check the shared cache needs and the
@@ -555,7 +555,7 @@ def check_shared_across_projects(harness, verbose: bool) -> list[str]:
     if answer != "shared":
         return [f"the fixture is wrong: it printed {answer!r}"]
 
-    # A different project, its own empty `.gren/`, the same packages.
+    # A different project, its own empty `.geng/`, the same packages.
     second = project("shared-b")
     again = second.build("Sharer", "app")
     if dependencies(again):
@@ -712,7 +712,7 @@ def main() -> int:
             continue
         todo.append(case)
 
-    # A case's checks use only its own project's `.gren/`. The dependencies'
+    # A case's checks use only its own project's `.geng/`. The dependencies'
     # artifacts are shared by every worker, which is D101's situation on any
     # machine and why the compiler writes them by rename; nothing below deletes
     # them until the three whole-cache checks, which run after every case.

@@ -302,7 +302,7 @@ class Runner:
         cache started working (D96--D99), and it did again the day the
         dependencies' artifacts moved out of the project (D101).
 
-        Two caches, because there are two: `.gren/` holds what this project
+        Two caches, because there are two: `.geng/` holds what this project
         compiled, and `$GENG_HOME/<key>/artifacts/` holds the dependencies',
         which is why `Runner` sets a `GENG_HOME` of the harness's own rather
         than deleting anything of the user's.
@@ -312,7 +312,7 @@ class Runner:
         is that a cached module equals the lowered one; that is
         `harness/cache.py`, which is the gate written for it.
         """
-        for cache in [self.dir / ".gren", *self.home.glob("*-geng.*/artifacts")]:
+        for cache in [self.dir / ".geng", *self.home.glob("*-geng.*/artifacts")]:
             if cache.exists():
                 shutil.rmtree(cache)
 

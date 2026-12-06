@@ -119,6 +119,7 @@ full cp =
             (\t ->
                 readUntil "R" Bytes.empty t.handle
                     |> Task.andThen (\_ -> fill content 0 t.handle)
+                    |> Task.andThen (\took -> settled t.handle |> Task.map (\_ -> took))
                     |> Task.andThen
                         (\took ->
                             File.writeSome content t.handle
@@ -219,7 +220,10 @@ verdict got expected =
 moves what a write left in the terminal's buffer on to the program's side
 after the write answers, which can make room again. `writable` won on
 `geng-c-gc` a third of the time without the pause, its collections making
-the room before the race began. -}
+the room before the race began. A full terminal's next `writeSome` took
+3,584 bytes without it in 7 of 256 runs, 32 at once, and a C program doing
+the same with `write` did too, in 1 of 256 (geng-lang `releasing.md`
+§RL18.5). -}
 settled : File.Handle -> Task Error Int
 settled h =
     Sleep.sleep 50

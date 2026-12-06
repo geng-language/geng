@@ -251,7 +251,7 @@ def mirror(dest: Path) -> dict[str, Path]:
     # an older `core` kept beside it for comparison (`bench/beam-json`'s
     # `ref-core`), are in no commit and in no later syntax's keeping.
     by_pattern = shutil.ignore_patterns(
-        "gren_packages", ".gren", "app", "out*",
+        "gren_packages", ".gren", ".geng", "app", "out*",
         "_build", "_checkouts", "deps", "deploy", "*.otp", "*.ebin",
     )
     ignored = git_ignored("bench")
@@ -274,7 +274,7 @@ def mirror(dest: Path) -> dict[str, Path]:
 def sources(roots: dict[str, Path]) -> list[tuple[str, Path]]:
     """Every `.geng` *file* under the mirrors.
 
-    `is_file` is not a formality: a bench directory has a `.gren/` build cache
+    `is_file` is not a formality: a bench directory has a `.geng/` build cache
     in it, which `rglob("*.geng")` matches as happily as a module.
     """
     found = []
