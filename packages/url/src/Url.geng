@@ -52,7 +52,7 @@ addresses like `tom@example.com`.
 type alias Url =
     { protocol : Protocol
     , host : String
-    , port_ : Maybe Int
+    , port : Maybe Int
     , path : String
     , query : Maybe String
     , fragment : Maybe String
@@ -73,7 +73,7 @@ what to show on screen.
     -- Just
     --   { protocol = Https
     --   , host = "example.com"
-    --   , port_ = Just 443
+    --   , port = Just 443
     --   , path = "/"
     --   , query = Nothing
     --   , fragment = Nothing
@@ -83,7 +83,7 @@ what to show on screen.
     -- Just
     --   { protocol = Https
     --   , host = "example.com"
-    --   , port_ = Nothing
+    --   , port = Nothing
     --   , path = "/hats"
     --   , query = Just "q=top%20hat"
     --   , fragment = Nothing
@@ -93,7 +93,7 @@ what to show on screen.
     -- Just
     --   { protocol = Http
     --   , host = "example.com"
-    --   , port_ = Nothing
+    --   , port = Nothing
     --   , path = "/core/List/"
     --   , query = Nothing
     --   , fragment = Just "map"
@@ -175,7 +175,7 @@ chompBeforePath protocol path params frag str =
                 Just <|
                     { protocol = protocol
                     , host = str
-                    , port_ = Nothing
+                    , port = Nothing
                     , path = path
                     , query = params
                     , fragment = frag
@@ -186,11 +186,11 @@ chompBeforePath protocol path params frag str =
                     Nothing ->
                         Nothing
 
-                    port_ ->
+                    port ->
                         Just <|
                             { protocol = protocol
                             , host = (String.takeFirst i str)
-                            , port_ = port_
+                            , port = port
                             , path = path
                             , query = params
                             , fragment = frag
@@ -213,7 +213,7 @@ toString url =
                 Https ->
                     "https://"
     in
-    addPort url.port_ (http ++ url.host) ++ url.path
+    addPort url.port (http ++ url.host) ++ url.path
         |> addPrefixed "?" url.query
         |> addPrefixed "#" url.fragment
 
@@ -224,8 +224,8 @@ addPort maybePort starter =
         Nothing ->
             starter
 
-        Just port_ ->
-            starter ++ ":" ++ String.fromInt port_
+        Just port ->
+            starter ++ ":" ++ String.fromInt port
 
 
 addPrefixed : String -> Maybe String -> String -> String

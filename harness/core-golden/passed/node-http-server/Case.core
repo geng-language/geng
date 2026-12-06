@@ -21,7 +21,7 @@ module Case
   afterRemove
 
 data Case.Msg
-  | 0 Case.Got { request : { body : Bytes.Bytes, headers : Dict.Dict String.String String.String, method : HttpServer.Method, url : { fragment : Maybe.Maybe String.String, host : String.String, path : String.String, port_ : Maybe.Maybe Basics.Int, protocol : Url.Protocol, query : Maybe.Maybe String.String } }, response : Internal.Response.Response }
+  | 0 Case.Got { request : { body : Bytes.Bytes, headers : Dict.Dict String.String String.String, method : HttpServer.Method, url : { fragment : Maybe.Maybe String.String, host : String.String, path : String.String, port : Maybe.Maybe Basics.Int, protocol : Url.Protocol, query : Maybe.Maybe String.String } }, response : Internal.Response.Response }
 
 
 extern finish : (Extern.Handle -> Task.Internal.Task x (Array.Array String.String))
@@ -39,7 +39,7 @@ extern start : (String.String, Basics.Int, String.String, String.String, Basics.
 
 afterRemove : (Basics.Int, Source.Source Case.Msg, HttpServer.Listener -> Task.Internal.Task x String.String)
 afterRemove =
-  \port_, requests, listener ->
+  \port, requests, listener ->
     app
       Task.andThen
       \client ->
@@ -92,7 +92,7 @@ afterRemove =
             app
               Case.start
               "GET"
-              port_
+              port
               "/unheard"
               ""
               300i32
@@ -106,7 +106,7 @@ afterRemove =
               HttpServer.removeListener
               listener
 
-describe : ({ body : Bytes.Bytes, headers : Dict.Dict String.String String.String, method : HttpServer.Method, url : { fragment : Maybe.Maybe String.String, host : String.String, path : String.String, port_ : Maybe.Maybe Basics.Int, protocol : Url.Protocol, query : Maybe.Maybe String.String } } -> String.String)
+describe : ({ body : Bytes.Bytes, headers : Dict.Dict String.String String.String, method : HttpServer.Method, url : { fragment : Maybe.Maybe String.String, host : String.String, path : String.String, port : Maybe.Maybe Basics.Int, protocol : Url.Protocol, query : Maybe.Maybe String.String } } -> String.String)
 describe =
   \request ->
     let
@@ -247,7 +247,7 @@ describe =
 
 exchange : (Basics.Int, Source.Source Case.Msg, String.String, String.String, String.String, (Internal.Response.Response -> Internal.Response.Response) -> Task.Internal.Task x String.String)
 exchange =
-  \port_, requests, method, path, body, respond ->
+  \port, requests, method, path, body, respond ->
     app
       Task.andThen
       \answer ->
@@ -311,14 +311,14 @@ exchange =
       app
         Case.start
         method
-        port_
+        port
         path
         body
         5000i32
 
 headers : (Basics.Int, Source.Source Case.Msg -> Task.Internal.Task x String.String)
 headers =
-  \port_, requests ->
+  \port, requests ->
     app
       Task.andThen
       \answer ->
@@ -429,7 +429,7 @@ headers =
               requests
       app
         Case.rawStart
-        port_
+        port
         "GET /headers HTTP/1.1
 Host: 127.0.0.1
 Host: elsewhere
@@ -441,9 +441,9 @@ Connection: close
 
 "
 
-listen : (HttpServer.Permission, Basics.Int -> Task.Internal.Task HttpServer.ServerError { port_ : Basics.Int, server : HttpServer.Server })
+listen : (HttpServer.Permission, Basics.Int -> Task.Internal.Task HttpServer.ServerError { port : Basics.Int, server : HttpServer.Server })
 listen =
-  \http, port_ ->
+  \http, port ->
     app
       Task.onError
       \$0 ->
@@ -465,7 +465,7 @@ listen =
                   of
                     Basics.True#0 ->
                       prim i32_lt
-                        port_
+                        port
                         39199i32
                     Basics.False#1 ->
                       Basics.False#1
@@ -479,7 +479,7 @@ listen =
                     Case.listen
                     http
                     prim i32_add
-                      port_
+                      port
                       1i32
                 Basics.False#1 ->
                   app
@@ -496,12 +496,12 @@ listen =
               server
           in
             let
-              $fport_ =
-                port_
+              $fport =
+                port
             in
               record
-                .port_ =
-                  $fport_
+                .port =
+                  $fport
                 .server =
                   $fserver
         app
@@ -512,8 +512,8 @@ listen =
               "127.0.0.1"
             .maxBodyBytes =
               1048576i32
-            .port_ =
-              port_
+            .port =
+              port
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }), HttpServer.Permission -> Task.Internal.Task Basics.Never {  })
 run =
@@ -566,7 +566,7 @@ run =
               case
                 $0
               of
-                { port_ = port_, server = server } ->
+                { port = port, server = server } ->
                   app
                     Task.andThen
                     \requests ->
@@ -578,7 +578,7 @@ run =
                             array
                               app
                                 Case.exchange
-                                port_
+                                port
                                 requests
                                 "POST"
                                 "/echo?q=1"
@@ -599,7 +599,7 @@ run =
                                       "hi"
                               app
                                 Case.exchange
-                                port_
+                                port
                                 requests
                                 "GET"
                                 "/bytes"
@@ -617,7 +617,7 @@ run =
                                     line
                                 app
                                   Case.raw
-                                  port_
+                                  port
                                   "GET / HTTP/1.1
 Host: [
 Connection: close
@@ -625,7 +625,7 @@ Connection: close
 "
                               app
                                 Case.exchange
-                                port_
+                                port
                                 requests
                                 "GET"
                                 "/header"
@@ -642,7 +642,7 @@ set-cookie: x"
                                     "not sent"
                               app
                                 Case.headers
-                                port_
+                                port
                                 requests
                               app
                                 Task.map
@@ -652,7 +652,7 @@ set-cookie: x"
                                     line
                                 app
                                   Case.raw
-                                  port_
+                                  port
                                   "POST /big HTTP/1.1
 Host: x
 Content-Length: 2000000
@@ -667,7 +667,7 @@ Connection: close
                                     line
                                 app
                                   Case.raw
-                                  port_
+                                  port
                                   let
                                     $n2 =
                                       app
@@ -692,7 +692,7 @@ Connection: close
                                       $n3
                               app
                                 Case.afterRemove
-                                port_
+                                port
                                 requests
                                 listener
                         app

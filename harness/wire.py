@@ -1760,7 +1760,7 @@ class Compiler:
 
         env = dict(self.env)
         env["GENG_DUMP_WIRE"] = str(out)
-        env["GENG_DUMP_PROGRAM_CORE"] = str(out)
+        env["GENG_DUMP_PROGRAM_IR"] = str(out)
         # The same program after `Core.Pass`, which is what a backend reads and
         # the only place join points and jumps occur (X19).
         env["GENG_DUMP_PASSED"] = str(out / PASSED)

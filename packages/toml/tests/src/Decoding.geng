@@ -63,12 +63,12 @@ sample =
 
 
 type alias Peer =
-    { name : String, port_ : Int }
+    { name : String, port : Int }
 
 
 peer : Decoder Peer
 peer =
-    Decode.map2 (\name p -> { name = name, port_ = p })
+    Decode.map2 (\name p -> { name = name, port = p })
         (Decode.field "name" Decode.string)
         (Decode.field "port" Decode.int)
 
@@ -144,12 +144,12 @@ decodingSuite =
                 Task.succeed
                     (Expect.equal
                         { host = Ok "example.com"
-                        , port_ = Ok 8080
+                        , port = Ok 8080
                         , debug = Ok False
                         , ratio = Ok 0.25
                         }
                         { host = read (Decode.field "host" Decode.string)
-                        , port_ = read (Decode.field "port" Decode.int)
+                        , port = read (Decode.field "port" Decode.int)
                         , debug = read (Decode.field "debug" Decode.bool)
                         , ratio = read (Decode.field "ratio" Decode.float)
                         }
@@ -167,8 +167,8 @@ decodingSuite =
                 Task.succeed
                     (Expect.equal
                         (Ok
-                            [ { name = "alpha", port_ = 9001 }
-                            , { name = "beta", port_ = 9002 }
+                            [ { name = "alpha", port = 9001 }
+                            , { name = "beta", port = 9002 }
                             ]
                         )
                         (read (Decode.field "peer" (Decode.array peer)))
@@ -281,10 +281,10 @@ decodingSuite =
             , Test.test "andMap builds a record of any width" <| \_ ->
                 Task.succeed
                     (Expect.equal
-                        (Ok { host = "example.com", port_ = 8080, debug = False })
+                        (Ok { host = "example.com", port = 8080, debug = False })
                         (read
                             (Decode.succeed
-                                (\host p debug -> { host = host, port_ = p, debug = debug })
+                                (\host p debug -> { host = host, port = p, debug = debug })
                                 |> Decode.andMap (Decode.field "host" Decode.string)
                                 |> Decode.andMap (Decode.field "port" Decode.int)
                                 |> Decode.andMap (Decode.field "debug" Decode.bool)

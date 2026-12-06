@@ -44,34 +44,34 @@ run : (String -> Task Never {}) -> HttpServer.Permission -> Task Never {}
 run write http =
     listen http 39100
         |> Task.andThen
-            (\{ server, port_ } ->
+            (\{ server, port } ->
                 Source.new
                     |> Task.andThen
                         (\requests ->
                             HttpServer.onRequest server requests (\request response -> Got { request = request, response = response })
                                 |> Task.andThen
                                     (\listener ->
-                                        [ exchange port_ requests "POST" "/echo?q=1" "hello" (Response.setStatus 201 >> Response.setHeader "content-type" "text/plain" >> Response.setBody "hi")
-                                        , exchange port_ requests "GET" "/bytes" "" (Response.setBodyAsBytes (Bytes.fromString "as bytes"))
+                                        [ exchange port requests "POST" "/echo?q=1" "hello" (Response.setStatus 201 >> Response.setHeader "content-type" "text/plain" >> Response.setBody "hi")
+                                        , exchange port requests "GET" "/bytes" "" (Response.setBodyAsBytes (Bytes.fromString "as bytes"))
                                         -- a Host that is no host is answered 400 and
                                         -- delivers nothing, where it ended the server
-                                        , raw port_ "GET / HTTP/1.1\r\nHost: [\r\nConnection: close\r\n\r\n"
+                                        , raw port "GET / HTTP/1.1\r\nHost: [\r\nConnection: close\r\n\r\n"
                                             |> Task.map (\line -> "Host: [ -> " ++ line)
                                         -- a header node refuses is a 500, where it
                                         -- ended the server
-                                        , exchange port_ requests "GET" "/header" "" (Response.setHeader "x-name" "line\r\nset-cookie: x" >> Response.setBody "not sent")
+                                        , exchange port requests "GET" "/header" "" (Response.setHeader "x-name" "line\r\nset-cookie: x" >> Response.setBody "not sent")
                                         -- header names in lowercase, and a repeated
                                         -- one as node reads it: the first Host and
                                         -- Authorization, other values joined
-                                        , headers port_ requests
+                                        , headers port requests
                                         -- a body past the limit is a 413 and
                                         -- delivers nothing, whether declared or
                                         -- grown to it
-                                        , raw port_ "POST /big HTTP/1.1\r\nHost: x\r\nContent-Length: 2000000\r\nConnection: close\r\n\r\n"
+                                        , raw port "POST /big HTTP/1.1\r\nHost: x\r\nContent-Length: 2000000\r\nConnection: close\r\n\r\n"
                                             |> Task.map (\line -> "a declared body past the limit -> " ++ line)
-                                        , raw port_ ("POST /big HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n100001\r\n" ++ String.repeat 1048577 "x" ++ "\r\n")
+                                        , raw port ("POST /big HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n100001\r\n" ++ String.repeat 1048577 "x" ++ "\r\n")
                                             |> Task.map (\line -> "a chunked body past the limit -> " ++ line)
-                                        , afterRemove port_ requests listener
+                                        , afterRemove port requests listener
                                         ]
                                             |> Task.sequence
                                     )
@@ -82,14 +82,14 @@ run write http =
         |> Task.map (\_ -> {})
 
 
-listen : HttpServer.Permission -> Int -> Task ServerError { server : HttpServer.Server, port_ : Int }
-listen http port_ =
-    HttpServer.createServer http { host = "127.0.0.1", port_ = port_ }
-        |> Task.map (\server -> { server = server, port_ = port_ })
+listen : HttpServer.Permission -> Int -> Task ServerError { server : HttpServer.Server, port : Int }
+listen http port =
+    HttpServer.createServer http { host = "127.0.0.1", port = port }
+        |> Task.map (\server -> { server = server, port = port })
         |> Task.onError
             (\(ServerError e) ->
-                if e.code == "EADDRINUSE" && port_ < 39199 then
-                    listen http (port_ + 1)
+                if e.code == "EADDRINUSE" && port < 39199 then
+                    listen http (port + 1)
 
                 else
                     Task.fail (ServerError e)
@@ -97,8 +97,8 @@ listen http port_ =
 
 
 exchange : Int -> Source Msg -> String -> String -> String -> (Response -> Response) -> Task x String
-exchange port_ requests method path body respond =
-    start method port_ path body 5000
+exchange port requests method path body respond =
+    start method port path body 5000
         |> Task.andThen
             (\answer ->
                 Source.next requests
@@ -131,8 +131,8 @@ describe request =
 {-| A request with its headers in the client's case and some repeated, on a
 raw socket; what the server reads of them. -}
 headers : Int -> Source Msg -> Task x String
-headers port_ requests =
-    rawStart port_ "GET /headers HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: elsewhere\r\nAuthorization: first\r\nAuthorization: second\r\nX-GENG: one\r\nX-Geng: two\r\nConnection: close\r\n\r\n"
+headers port requests =
+    rawStart port "GET /headers HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: elsewhere\r\nAuthorization: first\r\nAuthorization: second\r\nX-GENG: one\r\nX-Geng: two\r\nConnection: close\r\n\r\n"
         |> Task.andThen
             (\answer ->
                 Source.next requests
@@ -163,10 +163,10 @@ headers port_ requests =
 {-| With the listener removed nothing answers the request, so the client gives
 up; the source is closed then, and must hold nothing. -}
 afterRemove : Int -> Source Msg -> HttpServer.Listener -> Task x String
-afterRemove port_ requests listener =
+afterRemove port requests listener =
     HttpServer.removeListener listener
         |> Task.andThen (\_ -> HttpServer.removeListener listener)
-        |> Task.andThen (\_ -> start "GET" port_ "/unheard" "" 300)
+        |> Task.andThen (\_ -> start "GET" port "/unheard" "" 300)
         |> Task.andThen finish
         |> Task.andThen
             (\client ->

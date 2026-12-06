@@ -295,7 +295,7 @@ class Runner:
     def cold(self) -> None:
         """Throw both artifact caches away before a compile that dumps Core.
 
-        `GENG_DUMP_CORE` writes a module as `Core.Lower.Module` produces it, and
+        `GENG_DUMP_IR` writes a module as `Core.Lower.Module` produces it, and
         a module that came out of a cache was never lowered — so a warm build
         dumps a *subset*, and this gate would compare it against everything the
         backend was handed and call the difference a failure. It did, the day the
@@ -340,9 +340,9 @@ class Runner:
             env["GENG_DUMP_PRIMS"] = str(prims)
         if dump is not None:
             self.cold()
-            env["GENG_DUMP_CORE"] = str(dump)
+            env["GENG_DUMP_IR"] = str(dump)
         if program is not None:
-            env["GENG_DUMP_PROGRAM_CORE"] = str(program)
+            env["GENG_DUMP_PROGRAM_IR"] = str(program)
         if link is not None:
             env["GENG_DUMP_LINK"] = str(link)
         proc = subprocess.run(

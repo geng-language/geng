@@ -23,7 +23,7 @@ and this gate runs against a `GENG_HOME` of its own so that "cold" is something
 it can arrange without touching the user's cache — see `run.geng_home`.
 
 **What a build recompiled is observable, and that is what makes this testable
-at all.** `GENG_DUMP_CORE` is written by `Compile`, one file per module, as each
+at all.** `GENG_DUMP_IR` is written by `Compile`, one file per module, as each
 module is lowered — so a module that came out of `.gren/` leaves no file, and
 the dump's contents are exactly the set of modules that were *not* reused. Every
 check below that says "nothing was recompiled" or "these three were" is reading
@@ -37,7 +37,7 @@ Six checks per corpus accept case:
    bytes, and the second build must have recompiled **nothing at all**.
 
 2. **The Core the backend was handed is the same Core.** The same two builds
-   with `GENG_DUMP_PROGRAM_CORE` on, compared as directories. This is the check
+   with `GENG_DUMP_PROGRAM_IR` on, compared as directories. This is the check
    that says the round-trip through `.grenc` and the shared cache — which is
    C10's wire format, encoded by `Core.Wire` and decoded by it a build later —
    gives back the module that went in. Check 1 would pass if the backend were
@@ -207,16 +207,16 @@ class Project:
     def build(self, root: str, output: str, program_core: Path | None = None) -> set[str]:
         """Compile, and return the set of modules that were recompiled.
 
-        `GENG_DUMP_CORE` goes to a fresh directory every time, so what is in it
+        `GENG_DUMP_IR` goes to a fresh directory every time, so what is in it
         afterwards is this build's lowering and no other's.
         """
         lowered = self.dir / ".lowered"
         shutil.rmtree(lowered, ignore_errors=True)
         env = dict(self.env)
-        env["GENG_DUMP_CORE"] = str(lowered)
+        env["GENG_DUMP_IR"] = str(lowered)
         if program_core is not None:
             shutil.rmtree(program_core, ignore_errors=True)
-            env["GENG_DUMP_PROGRAM_CORE"] = str(program_core)
+            env["GENG_DUMP_PROGRAM_IR"] = str(program_core)
         proc = subprocess.run(
             self.target.compile_cmd(root, output),
             cwd=self.dir,
@@ -524,7 +524,7 @@ def check_shared_across_projects(harness, verbose: bool) -> list[str]:
     the only check here that says anything about it: the second project must not
     lower a single dependency module, because a compiled package does not depend
     on the project that asked for it. `harness/cache.py` can ask that question
-    at all because `GENG_DUMP_CORE` is written by `Compile`, which is what
+    at all because `GENG_DUMP_IR` is written by `Compile`, which is what
     `Gren.Details` compiles a dependency with -- so a dependency served from the
     shared cache leaves no file exactly as a project module served from `.gren/`
     leaves none.

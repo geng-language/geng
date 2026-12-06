@@ -653,6 +653,11 @@ class GengHaskell(GrenJsTarget):
                 # there is no rejection to check.
                 "bidi-controls-refused",
                 "ascii-module-names",
+                # Dnene101 (releasing.md §RL18): a Geng module under the `Ext`
+                # or `Gren.Kernel` prefix is refused, since an extern's
+                # implementation file is named there (m1b-extern.md §H15).
+                # Stock compiles one, so there is no rejection to check.
+                "reserved-module-prefixes",
                 "constrained-binding-monomorphic",
                 "protobuf-runtime",
                 "bytes-decode-reason",

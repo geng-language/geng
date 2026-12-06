@@ -6,7 +6,7 @@ own tests, an invariant inferred for the loop around the read, or neither
     loops.py --z3 Z3 DIR [DIR ...]          # the tables
     loops.py --z3 Z3 --show N DIR ...       # and N reads of each verdict
 
-DIR is a GENG_DUMP_CORE directory. A *read* is a call that indexes a
+DIR is a GENG_DUMP_IR directory. A *read* is a call that indexes a
 container at an `Int`: `Array.get i a`, `Bytes.get i b`, and `core`'s
 unchecked `arr_get`, `bytes_get_u8` and `tr_get` (directly or through a
 one-primitive wrapper). Its goal is `0 <= i < length c`, which is what a

@@ -4466,11 +4466,14 @@ referenced rather than repeated.
       same time, so it is how this shape's allocation meets V8's collector.
       No program in the tree nests scopes like this. Worth another look if a
       real program does.
-- [ ] **The `Ext` and `Gren.Kernel` module prefixes are reserved in fact and
+- [x] **The `Ext` and `Gren.Kernel` module prefixes are reserved in fact and
       not in any rule** (`m1b-extern.md` §H15). A package with `src/Ext/Time.gren`
       and `src/Ext/Time.js` hands the backend two sources named `Ext.Time`, and
       one replaces the other without a word. Refuse a Gren module under either
       prefix, or key an implementation file by its path.
+      *Refused since `releasing.md` §RL18.5: a module named under either
+      prefix is a "RESERVED MODULE NAME", held by
+      `corpus/reject/module-under-ext`.*
 - [ ] **`Source`, `main : Task Never {}`, and `core`'s shrink** (D71, D72,
       D35, D34). `Cmd`, `Sub`, `Platform.worker` and the three `effect module`s
       leave; `Console` arrives; `Crypto`, `Stream` and `Process` leave `core`.
@@ -4517,12 +4520,14 @@ referenced rather than repeated.
       update are helpers the backend emits, and `Scheduler.js`, `Platform.js`,
       `Sqlite` and `node`'s last kernel files are gone. **Item 4 is built.**
       Over the link goldens, bindings fall from 15,593 to 13,620.*
-- [ ] **`node`'s `port_` fields can be `port`** (D279, `m1b-source.md` §SO20).
+- [x] **`node`'s `port_` fields can be `port`** (D279, `m1b-source.md` §SO20).
       `HttpServer.createServer` and `WebSocketServer.createServer` take
       `{ host, port_ }` because `port` was reserved, and it is not any more.
       Renaming them is an API change in six places and one corpus case
       (`accept/node-http-server`), so it is registered here rather than made in
       passing.
+      *Renamed in `releasing.md` §RL18.5, with `url`'s `Url.port_` and
+      `toml`'s use of it.*
 - [x] **Upstream's own test runners are `Program`s on published packages**
       (D276, `m1b-source.md` §SO19). `core/integration_tests`,
       `node/integration-tests/*`, `compiler-common/tests`, `compiler-node/tests`,
@@ -4803,6 +4808,8 @@ to the corpus, and these are what it found that a test does not answer.
       and its only callers, `Platform.js` and `Sqlite.js`, are gone (§SO19,
       §SO24). `Maybe.isJust` is private and nothing calls it. The deletion moves
       `core-golden`'s dependency Core, so it is a checkpoint of its own.
+      *`foldHost` and what stood behind it are gone (`releasing.md` §RL18.5);
+      `Maybe.isJust` is left.*
 - [x] **`url.percentEncode` has no Geng body.** It is `@externPure(js, …)` and
       nothing else, so the BEAM backend owes it an implementation, or `url`
       owes it a body that `geng-hs-bodies` would then hold to the host's.
@@ -11734,7 +11741,7 @@ below, as D439 put it, stays the bar for a release past alpha.
       --enable-source-maps` names `Crash:9:8`, the module without its
       directory or extension, for a bundle 3.0× the size; `geng run` asks for
       neither.*
-- [ ] **"Core dump" reads as a crash (Gilbert, 2026-11-10).** A tool or
+- [x] **"Core dump" reads as a crash (Gilbert, 2026-11-10).** A tool or
       variable that says it dumps Core sounds to a developer like a
       segfault's core file, which is alarming. Either such tools are renamed
       (`coreir-dump`, say) or the IR itself is. Where the name shows today:
@@ -11743,6 +11750,10 @@ below, as D439 put it, stays the bar for a release past alpha.
       (`core-dump.exe` on Windows), whose "core" is the terminal core and
       not the IR, but which reads the same. Decided with the command-line
       review above, as part of naming what a person meets.
+      *The variables are `GENG_DUMP_IR` and `GENG_DUMP_PROGRAM_IR` since
+      `releasing.md` §RL18.5. `Core.Dump`, the `core-golden` gate and
+      puritty's `core-dump` stay as they are: Gilbert, 2026-12-06, "the
+      haskell-based compiler will disappear later anyway".*
 - [ ] **The standard library's shape.** Gilbert's direction: **one large,
       varied collection of packages that comes with the language**, as Go's
       standard library, Python's and OTP's applications do, rather than a

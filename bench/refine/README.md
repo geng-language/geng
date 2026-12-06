@@ -6,7 +6,7 @@
   `Maybe`: a bounds test guarding two reads, and a loop that tests before it
   reads (§RF2).
 - `lowered/Case.core` is the Core the front end lowers it to, before any pass,
-  as `GENG_DUMP_CORE` writes it.
+  as `GENG_DUMP_IR` writes it.
 - `lowered.sh` rebuilds that file from a cold compile in a scratch workspace;
   `lowered.sh --check` fails if it would change. It needs the fork built
   (`devbox run build` in `vendor/gren-lang/compiler`).
@@ -18,7 +18,7 @@
   `corpus/accept/bytes-decode-length-wrap/` with a `case.json` when it is
   fixed.
 - `wrap/` is §RF8. `compares.py DIR…` counts the comparisons at `Int` in a
-  `GENG_DUMP_CORE` directory by the shape of their operands. `models.py`
+  `GENG_DUMP_IR` directory by the shape of their operands. `models.py`
   writes the census's bounds facts as SMT-LIB under four models of `Int` and
   runs them through Z3 and cvc5 (`--z3`, `--cvc5` name the binaries; `nix
   build nixpkgs#z3 nixpkgs#cvc5` fetches both; `--cap` sets M3's largest
@@ -30,7 +30,7 @@
   under `--model` (§RF12). `fuzz.py LIA Z3 -n N --seed S` compares it with Z3
   on random problems and has Z3 check every model.
 - `loops/` is §RF10. `loops.py --z3 Z3 DIR…` finds every indexed read in a
-  `GENG_DUMP_CORE` directory, infers each loop's invariant over a fixed set
+  `GENG_DUMP_IR` directory, infers each loop's invariant over a fixed set
   of candidate facts (Houdini's method), and says which reads the path, the
   invariant or neither proves; `--unchecked` lists `core`'s unchecked reads
   left open, `--only NAME` prints one function's facts.

@@ -294,7 +294,7 @@ the six builds is there to stop one specific wrong answer (`docs/m1a-cache.md`
 §A8).
 
 What makes any of it testable is that a build says what it recompiled:
-`GENG_DUMP_CORE` is written by `Compile` as each module is *lowered*, so a module
+`GENG_DUMP_IR` is written by `Compile` as each module is *lowered*, so a module
 served from either cache leaves no file and the dump is exactly the set that was
 not reused. `Gren.Details` compiles a dependency with the same function, so this
 works for dependencies too, which is what lets the eighth check exist at all.

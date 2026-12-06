@@ -2018,3 +2018,59 @@ is in the register.
   - the refusal lands with an error that lists the names the module
     uses.
 - **Last, the `Debug` check,** after `crypto` and `test` are cleaned.
+
+### RL18.5 · Progress (2026-12-06, on nene)
+
+**The four small changes are done** (RL18.3's first list):
+
+1. `Json.Value.foldHost` is deleted, with `Visit`, `Built`, `foldLoop`,
+   `take` and `toArray` behind it. `Maybe.isJust` is left.
+2. `port_` is `port` in `node`'s `HttpServer` and `WebSocketServer`, in
+   `url`'s `Url` record and in the code that names them:
+   - `node`'s integration tests;
+   - `url`'s and `toml`'s sources and tests;
+   - `corpus/accept/node-http-server`.
+
+   `corpus/refine/widths` and `accept/port-is-a-name` keep theirs, since
+   they are about the name.
+3. A `.geng` module named under `Ext.` or `Gren.Kernel.` is refused as a
+   "RESERVED MODULE NAME".
+   - The check is in the builder's `crawlFile`, after the name-mismatch
+     check.
+   - `corpus/reject/module-under-ext` holds it, under the harness feature
+     `reserved-module-prefixes`.
+4. The dump variables and one help example:
+   - `GENG_DUMP_CORE` is `GENG_DUMP_IR`, and `GENG_DUMP_PROGRAM_CORE` is
+     `GENG_DUMP_PROGRAM_IR`, in the fork, `bench/` and `harness/`.
+   - The history documents and `.patch` files keep the old names.
+   - `make`'s help offers `--output=assets/main.js`.
+   - **Two names stay, by Gilbert's choice:** `Core.Dump` and puritty's
+     `harness/dump/core-dump`. In his words, "the haskell-based compiler
+     will disappear later anyway".
+
+**What the gates showed.** Everything that moved has a reason:
+- **`core-golden`:** 15 items moved, all from the first two changes.
+  - Deleting `foldHost` renumbers the fresh names that come after it
+    (`foldlHelp$q396` became `$q364`, for example), and moves the
+    dependency hashes of `core`'s modules.
+  - Renaming `port_` changes `node-http-server`'s Core and the hashes of
+    `HttpServer`, `WebSocketServer`, `Url` and `Url.Parser`.
+  - Once the `$qN` numbers are normalized, nothing else differs. The
+    goldens were rerecorded.
+- **`fmt` and `beam`:** they compare against the same goldens (`beam`
+  through `one-constructor-untagged`'s link golden), and failed only
+  because of it.
+- **Two `run` cases failed under the full run's load and pass alone,
+  three times in three:**
+  - `os-process-terminal` on `geng-c-gc`, which didn't match its spec;
+  - `os-signal-windows` on `geng-c-windows`, which timed out.
+- **`scaling`:** `source/module-mesh` reached its front-end point limit
+  at 1,024 modules. That limit is wall-clock time, and the run used 36
+  core-hours.
+- **Rerun together, `beam`, `fmt` and `scaling` pass:** 3 of 3 in 1,128 s,
+  and `scaling` has no failures. The other 14 gates passed in the full
+  run.
+- **`fmt-fuzz` couldn't build the formatter's CLI.** It has looked for
+  `std` beside `vendor/gren-lang/compiler` since §RL15 moved it.
+  - `fmt-fuzz.py` now sets `GENG_STD`, and the CLI builds.
+  - The fuzzers weren't run, since the syntax didn't change.

@@ -72,6 +72,7 @@ def env() -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
     e["GREN_FORMAT_NODE"] = str(DEVBOX_BIN / "node")
+    e["GENG_STD"] = str(REPO / "std")  # the CLI looks beside vendor/gren-lang/compiler otherwise
     return e
 
 

@@ -6,7 +6,7 @@
     ./census.py report -v   # and every group, with where each call between members is
 
 The pre-M3 gate's survey (`docs/open-items.md`, "Pre-M3 gate"). Three sources
-are dumped, each as the wire Core `GENG_DUMP_PROGRAM_CORE` writes for every
+are dumped, each as the wire Core `GENG_DUMP_PROGRAM_IR` writes for every
 module a build holds, before the passes and after them:
 
   corpus    every accept case, as `harness/wire.py` builds it on `geng-hs`,
@@ -74,7 +74,7 @@ def dump_env(out: Path) -> dict[str, str]:
     env["GENG_BIN"] = str(FORK / "geng")
     env["GENG_DEP_ERRORS"] = "1"
     env["GENG_DUMP_WIRE"] = str(out)
-    env["GENG_DUMP_PROGRAM_CORE"] = str(out)
+    env["GENG_DUMP_PROGRAM_IR"] = str(out)
     env["GENG_DUMP_PASSED"] = str(out / "passed")
     return env
 

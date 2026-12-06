@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Every comparison at Int in a GENG_DUMP_CORE directory, by the shape of its
+"""Every comparison at Int in a GENG_DUMP_IR directory, by the shape of its
 operands (docs/m4-refine.md §RF8).
 
     compares.py DIR [DIR ...]          # the table
