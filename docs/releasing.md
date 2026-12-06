@@ -1131,6 +1131,10 @@ it (§RL14.4).
 - refuse `Debug` in packages
 - the names and versions above
 
+**Fixed before 0.1.0** (Dnene120, §RL14.13):
+- a race loses nothing a reader took, when the reading branch does more
+  than pure work after the read, or the read is in a nested race
+
 **Planned for 0.2:**
 - structured concurrency, with `Process.spawn` leaving `core` and
   `Source`'s read end enforced by the types (Dnene103)
@@ -1144,8 +1148,9 @@ it (§RL14.4).
    2. `toml` and `civil-time` move into the standard library;
    3. the test framework is merged and the elm-style suites are rewritten;
    4. the breaks listed above;
-   5. version 0.1.0 and the renames;
-   6. a binary tarball, and a gate that installs it into an empty
+   5. a race keeps what its readers took (§RL14.13), surveyed first;
+   6. version 0.1.0 and the renames;
+   7. a binary tarball, and a gate that installs it into an empty
       directory and builds from there.
 2. **The repositories** (Gilbert creates, transfers and pushes):
    1. the history scan;
@@ -1165,6 +1170,55 @@ it (§RL14.4).
 **Dnene105 · The separate packages' homes are confirmed** (Gilbert,
 2026-12-05): `geng-language/argparse` and `geng-language/explore`;
 `gilramir/geng-i18next` and `gilramir/geng-diff`.
+
+### RL14.13 · A race drops what a reader took (2026-12-06, on nene)
+
+**Where it came from.** puritty's window froze over VDI (puritty
+`ssh-client.md` SC49, commit c1a944ba). Gilbert's write-up is puritty
+`docs/upstream/geng-lang-race-drops-a-reader-at-work.md`.
+- **What D377 and D1045 promise:** a process a race kills hands back a
+  reader's answer it has not yet stepped.
+- **What they don't cover:** once a branch has stepped the answer, the
+  item is read. A branch that does anything after its read but pure work
+  waits a round, and a sibling that settles in that round kills it with
+  the item in it. That includes a branch that emits, as puritty's read
+  did.
+- **A nested race loses the same way.** The inner race answers the outer
+  one with a plain value, with no give-back.
+- **What it cost:** puritty's test lost about half of 8 MB this way. In
+  use, one lost tmux `%end` froze the window.
+
+**Why it is worth doing before 0.1.0:**
+- D1045's name is the promise, "a race loses nothing a branch took", and
+  the common shape breaks it with nothing said.
+- The loss is silent data loss, and correctness comes first.
+- It is on every backend, since `Source`'s give-back (D377) is.
+
+**What to survey,** each measured against puritty's two shapes, a read
+followed by an emit and a race nested in a race:
+1. **Document the rule** where `Task.race`, `Source.next` and `File.read`
+   are documented: a branch that reads should do only the read and pure
+   work, and act on the item after the race answers. This is cheap, and
+   it is done in any case.
+2. **Carry the give-back through a race.** A race whose winning child
+   answered straight from a reader, with only pure frames after it, gives
+   that answer back when it is killed itself. This covers nested races.
+3. **Report the shape** in `geng checks`: a task given to `Task.race` in
+   which a reader's answer is followed by a binding. It can't be a
+   compiler warning, which Gilbert rules out, but it can be a checks row.
+4. **Let the first branch to take something win** (not in the
+   write-up). Once a branch has stepped a reader's answer, its siblings
+   are cancelled and the race waits for that branch. This would cover
+   both shapes with no check. The cost to measure is a race that answers
+   later than its quickest branch, because a reader settled it first.
+5. **Give back from a process at work** (the write-up's fourth option).
+   It needs the answer kept until the process settles, and the effects
+   already done undone, such as the emit. It is the hardest, and it goes
+   to the register unless the survey finds it cheap.
+
+**Dnene120 · It goes on the plan** (Gilbert, 2026-12-06: "if worthwhile,
+put it on the pre-0.1.0 plan"). It is step 1.5, after the breaks. 1 is
+done in any case; the survey chooses among 2 to 4.
 
 ## RL15 · Step 1.1: the standard library beside the toolchain — **survey and design**
 
