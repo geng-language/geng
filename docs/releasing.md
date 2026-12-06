@@ -1388,3 +1388,79 @@ the commit that makes it.
   pins both to older commits, gets a standard library of its own with the
   two exported at those commits and their manifests renamed
   (`sweep.fmt_std`).
+
+## RL16 · Step 1.2: `toml` and `civil-time` move into this tree — **survey and design**
+
+§RL14.12's second step, started 2026-12-05 on nene, after step 1.1 was
+committed (geng-lang 6d81ad6c).
+
+### RL16.1 · What step 1.1 already did, and what is left
+
+- **Standard already.** `std/toml` and `std/civil-time` are links, the
+  packages have bare names, no manifest lists them, and `compiler-node`,
+  puritty and the saloon all read TOML through the one in `std/`. Dnene99's
+  "one TOML" holds today.
+- **Left: where the source lives.** The links point into
+  `vendor/gilramir/gren-toml` and `vendor/gilramir/gren-civil-time`, which are
+  checkouts of Gilbert's Gren packages on a `geng` branch. Dnene97 keeps the
+  `gren-*` repositories as Gren packages, and the fold (Dnene96, step 2.2)
+  covers only the seven `gren-lang` forks. Nothing in the plan brings these
+  two into `geng-language/geng`, so this step does.
+
+### RL16.2 · Measured
+
+| checkout | commits on `geng` | past `origin/main` | tracked files |
+|---|---|---|---|
+| `gren-toml` | 52 | 14 | 52: `src` 13, `tests` 15, `toml-test` 10, `tools` 4 |
+| `gren-civil-time` | 20 | 10 | 34: `src` 5, `tests` 13, `tools` 6 |
+| `gren-format-lib` | 1,167 | 73 | 916: `tests` 835, `docs` 33, `src` 34 |
+
+- Both TOML checkouts carry the submodule `vendor/toml-test` (toml-lang's
+  corpus, at `bc8f2c2`). Only the generators read it (`tools/gen-*.py`), and
+  what they write is checked in. The conformance gate runs toml-test's Go
+  binary, which `toml-test/conformance.sh` installs into `toml-test/.bin`.
+- Their test projects reach `gren-unit-node` and `gren-argparse` as
+  `../../gren-…`, which is one level too shallow from `packages/<name>/tests`.
+- What names the checkouts and is live: `harness/suites.py` (the `toml`,
+  `civil-time` and `toml-conformance` suites and the toml-test binary),
+  `harness/fmt.py`'s source list, `release/src-tarball.py`,
+  `scripts/vendor-pins.tsv` and `vendor.sh`, `CLAUDE.md`, `harness/README.md`
+  and `std/`. Everything else that names them is a record (milestone
+  documents, past benches, a corpus comment).
+- **`format` (`gren-format-lib`) is in the same place** and was made standard
+  in step 1.1. It is not ready to move: its own gates run the `gren-format`
+  CLI through `../../gren-format` (the fuzzers, the corpus check, the audit
+  scripts), and `fmt-fuzz` reads its tests in place. §RL14.12 retires that CLI,
+  so `format` moves once its tests no longer need it.
+- **Precedent.** The packages this tree already holds were copied in without
+  history (`packages/url` begins at checkpoint 5b). The fold keeps history
+  (Dnene96).
+
+### RL16.3 · The design
+
+**Dnene109 · `toml` and `civil-time` come into this tree with their history,
+as `packages/toml` and `packages/civil-time`.** `git subtree add` of each
+`geng` branch, without `--squash`, so blame and the log reach back through
+Gilbert's Gren work, as the fold keeps the forks'. They sit in `packages/`
+beside the other standard packages this tree holds, and `std/` links to them.
+§RL14.3's layout moves all of `packages/` at the fold. The `gren-*` repositories
+stay Gren packages, and their `geng` branches stop here. Their rows leave
+`vendor-pins.tsv`, so `vendor.sh` and `push.sh` no longer carry them. Today's
+manifest commit on each comes in with the subtree, so nothing is lost by not
+pushing it there. The history scan (Dnene94, step 2.1) covers what comes in.
+`format` waits, for §RL16.2's reason.
+
+- The `toml-test` submodule is registered in this tree's `.gitmodules` at
+  both new paths.
+- The test projects' paths to the hosted packages are rewritten to
+  `../../../vendor/gilramir/…` (step 1.3 replaces `gren-unit-node` with the
+  merged `test` anyway).
+- The libraries' own `CLAUDE.md` files come in. Each gets a note at the top:
+  the package lives here now, commits go to this tree's `main`, and
+  `harness/suites.py` is its gate.
+
+### RL16.4 · Steps
+
+1. The two subtrees, `.gitmodules`, the `std/` links and the test paths.
+2. The harness, release and scripts references, and `CLAUDE.md`.
+3. The gates that read them (`suites`, `fmt`, `docs`, `run`), then all of them.
