@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 surveys step 1.4, the breaks, with five questions.**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -1962,6 +1962,45 @@ Erlang. The work is the check, in the three places Dnene102 names:
    its hash, and `geng paths --cache` would say where it is. Clearing a
    development machine's 72 GB is a cleanup step, not a break, and goes
    in the register.
+
+### RL18.4 · Gilbert's answers (2026-12-06, on nene)
+
+Gilbert agreed with all five recommendations. He asked about Windows
+first, which is answered under Dnene116.
+
+**Dnene115 · `Json.Value`'s `compare` gets a stack of its own**, as its
+`==` has. `Ord Value` stays.
+
+**Dnene116 · Exit codes are `UInt8` on every platform:** `os`, `node` and
+`beam`.
+- **Why one type everywhere:** today each runtime passes an `Int` to the
+  system as it is. Linux keeps the low 8 bits, so `256` exits as 0, a
+  failure reported as success. Windows keeps all 32 bits. `UInt8` makes
+  the codes 0 to 255 mean the same thing everywhere, and they reach
+  Windows unchanged. Every literal exit code in this tree, puritty and
+  the saloon is between 0 and 102.
+- **Windows's wider codes come later:** installers use 3010 and 1641, and
+  some tools return a Win32 error number. A program that needs one will
+  get a Windows-only call that takes the full code, in a module only a
+  Windows build can import. It is registered and not built.
+
+**Dnene117 · Only the "Core dump" names change before 0.1.0.**
+`GENG_DUMP_CORE` becomes `GENG_DUMP_IR`, its siblings follow, and `make`'s
+help loses `gren.js`. Commands and flags wait for 0.2's review.
+
+**Dnene118 · `compiler-node` and `format` expose less.** Hidden:
+- in `compiler-node`: `Cli.*`, which moves into the fork,
+  `FileSystem.Lock` and `Compiler.Backend`;
+- in `format`: `Formatter.Audit.*`, `Compiler.Ast.Compare`, the four JSON
+  encoders and `Formatter.Logical.*`.
+
+`format` keeps `Formatter`, `Formatter.Render` and
+`Formatter.RenderTree`.
+
+**Dnene119 · The build directory is `.geng/`.** The cache stays where it
+is, under the version key `0.1.0`. A development build keeps its
+hash-keyed directory. Clearing the old directories is a cleanup step and
+is in the register.
 
 ### RL18.3 · Steps, once the answers are in
 

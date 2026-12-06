@@ -11968,6 +11968,18 @@ below, as D439 put it, stays the bar for a release past alpha.
       the project provides once per module. Built once, 4,096 modules
       take 91.9 billion instructions where they took 370.7, and the
       steps are ×3.7 to ×3.9.*
+- [ ] **A Windows-only exit call that takes the full 32-bit code**
+      (`releasing.md` Dnene116, 2026-12-06). The portable `exitWithCode`
+      and `setExitCode` take `UInt8`. A Windows program that has to
+      report an installer's 3010 or 1641, or a Win32 error number,
+      needs a call in a module only a Windows build can import, as
+      puritty's `packages/win32` is. Nothing needs it yet.
+- [ ] **Nothing removes an old compiler build's cache directory**
+      (`releasing.md` §RL18.1, 2026-12-06). Every development build of
+      the fork adds `~/.cache/geng/0.6.6-geng.<hash>/`, and on nene they
+      came to 750 directories and 72 GB. A release has one key per
+      version, so this is the developers' cost: a cleanup step, or a
+      `geng paths --cache` that says how much is there.
 
 ### Standing constraint — keeping the JVM reachable (D173)
 
