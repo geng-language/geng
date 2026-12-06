@@ -571,7 +571,11 @@ def build_fmt(probe: Probe, target: str) -> list[str]:
     t = run.TARGETS[TARGETS[target]]
     std = fmt_std(probe)
     driver = "native" if target == "native" else "node"
-    sources = sorted((FMT / "src").rglob("*.geng")) + [FMT / driver / "Main.geng"]
+    # The formatter's library from its sources, its std's copy, since the AST
+    # comparison and the logical tree the driver uses are not exposed
+    # (releasing.md Dnene118).
+    library = std / "format" / "src"
+    sources = sorted((FMT / "src").rglob("*.geng")) + [FMT / driver / "Main.geng"] + sorted(library.rglob("*.geng"))
     key = hashlib.sha256("\0".join([TOOLCHAIN, target, str(std), *(p.read_text() for p in sources), probe.runtime_patch]).encode()).hexdigest()[:16]
     where = WORK / "_fmt" / f"{target}-{key}"
     stamp = where / "built"
@@ -579,6 +583,7 @@ def build_fmt(probe: Probe, target: str) -> list[str]:
         shutil.rmtree(where, ignore_errors=True)
         shutil.copytree(FMT / "src", where / "src")
         shutil.copyfile(FMT / driver / "Main.geng", where / "src" / "Main.geng")
+        shutil.copytree(library, where / "src", dirs_exist_ok=True)
         t.write_manifest(where, {})
         # Every build is checked (m4-own.md D977): a builder is written in
         # place, and a program the checker refuses may answer wrong.

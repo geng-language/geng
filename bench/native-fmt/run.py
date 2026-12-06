@@ -63,6 +63,10 @@ def project(name: str, driver: str, target: run.Target) -> Path:
     shutil.rmtree(where, ignore_errors=True)
     shutil.copytree(HERE / "src", where / "src")
     shutil.copyfile(HERE / driver / "Main.geng", where / "src" / "Main.geng")
+    # The formatter's library from its sources, since the AST comparison and
+    # the logical tree the benchmark drives are not exposed (releasing.md
+    # Dnene118).
+    shutil.copytree(REPO / "vendor" / "gilramir" / "gren-format-lib" / "src", where / "src", dirs_exist_ok=True)
     target.write_manifest(where, PACKAGES)
     return where
 

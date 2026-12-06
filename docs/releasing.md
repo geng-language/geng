@@ -1996,6 +1996,9 @@ help loses `gren.js`. Commands and flags wait for 0.2's review.
 
 `format` keeps `Formatter`, `Formatter.Render` and
 `Formatter.RenderTree`.
+*Amended by Gilbert on 2026-12-06, while it was built (§RL18.5):
+`FileSystem.Lock` is deleted, since nothing called it, and `format` keeps
+`Formatter` alone, since nothing outside it could build `Render`'s input.*
 
 **Dnene119 · The build directory is `.geng/`.** The cache stays where it
 is, under the version key `0.1.0`. A development build keeps its
@@ -2138,3 +2141,48 @@ is in the register.
   `json-instances`, had new rows whose links reach `Json.Decode.Error`'s
   and `Array`'s `compare`. Rerecorded, all three pass. The wire counts
   move with the new code. The fork's `core-proved` follows core.
+
+**`compiler-node` and `format` expose less** (Dnene118, item 11).
+- **`compiler-node`** exposes `Compiler.Lock`, `Compiler.Outline`,
+  `Compiler.Package` and `Compiler.Paths`.
+  - `Cli.Parser`, `Cli.PrettyPrinter` and `Cli.Report` move into the
+    fork's new `cli/` directory, with their 76 tests as `cli-tests/`;
+    `suites.py` calls the suite `cli`. They have a directory of their own
+    so that `cli-tests` and `gren-format` can compile them without the
+    fork's `Main`.
+  - `Compiler.Backend` moves to the fork's `src/`, since only the fork
+    used it. `Compiler.Paths` imported it without using it.
+  - **`FileSystem.Lock` is deleted, with its six integration tests**
+    (Gilbert, 2026-12-06). Nothing in the tree called it, so hidden it
+    would have been code only its own tests reached. The integration
+    tests keep their five on `geng.toml`.
+- **`format` exposes `Formatter` alone.** `Formatter.Render` and
+  `Formatter.RenderTree` were to stay, but `Render` takes a Logical
+  Printing Tree that only the hidden `Formatter.Logical` builds. So
+  Gilbert hid both (2026-12-06). Eleven modules are hidden in all:
+  - `Compiler.Ast.Compare`;
+  - the four JSON encoders;
+  - both audits;
+  - `Formatter.Logical` and `Formatter.Logical.LiteralFormat`;
+  - `Formatter.Render` and `Formatter.RenderTree`.
+- **Projects that need a hidden module compile its package's sources as
+  their own,** through `source-directories`:
+  - the fork, which re-parses and compares every file it formats;
+  - `gren-format`, for its dumps and audits, with the fork's `cli/`;
+  - `format`'s tests;
+  - `bench/native-fmt`, which copies the library's `src/` into the
+    project it writes.
+
+  Measured before anything was hidden: a local module takes the place of
+  a standard package's module with the same name. `gren-format` built
+  all 39 modules with the library's `src/` among its own.
+- **The gates:** 17 of 19 passed at first. `docs` and `scaling` failed
+  only on what was hidden, and pass after these fixes:
+  - `doc/index` listed the hidden modules. It was rerecorded, and only
+    their lines went.
+  - `scaling`'s formatter drivers, built by `bench/sweep`, imported them.
+    They now compile the library from their std's `src/`, which is also
+    in the build's key.
+
+  The suites keep `cli` at 76 and `format-cli` at 91, and
+  `compiler-node-cli` holds its 5 on `geng.toml`.

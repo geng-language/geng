@@ -259,18 +259,20 @@ SUITES = [
         native=True,
     ),
     Suite(
-        "compiler-node",
-        "vendor/gren-lang/compiler-node/tests",
+        "cli",
+        "vendor/gren-lang/compiler/cli-tests",
         # 76 since 2026-12-04: a command under a prefix names the prefix in its
-        # help's usage line (geng-doc.md §DC12).
+        # help's usage line (geng-doc.md §DC12). The fork's own since
+        # releasing.md Dnene118 moved Cli.* out of compiler-node, whose tests
+        # they were.
         [Run("Main", {"passed": 76, "failed": 0})],
     ),
-    # 11 since 2026-12-03: a stale lock is taken over after something has
-    # read it, since staleness is its modification time (open-items.md, M7).
+    # 5 since releasing.md Dnene118 deleted FileSystem.Lock and its six
+    # tests: geng.toml found and parsed.
     Suite(
         "compiler-node-cli",
         "vendor/gren-lang/compiler-node/integration-tests",
-        [Run("Main", {"passed": 11, "failed": 0}, output="bin/app", script="test/commands.mjs")],
+        [Run("Main", {"passed": 5, "failed": 0}, output="bin/app", script="test/commands.mjs")],
         kind="node-test",
     ),
     Suite("url", "packages/url/tests", [Run("Main", {"passed": 105, "failed": 0})], beam=True, native=True),

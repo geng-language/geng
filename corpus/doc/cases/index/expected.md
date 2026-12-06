@@ -53,15 +53,10 @@ Common functionality of the Gren compiler
 
 Node specific functionality of the Gren compiler
 
-- Cli.Parser [js, wasm]: A module for parsing arguments from the command line.
-- Cli.PrettyPrinter: This module lets you define how text should be formatted before printing it to the terminal.
-- Cli.Report: This module is an abstraction on top of Cli.PrettyPrinter with a default layout and some standard options that we lik...
-- Compiler.Backend [js, wasm]: Functions for working with the Haskell-based Gren compiler backend.
 - Compiler.Lock [js, wasm]: `geng.lock`: the versions a project was built with, and where each came from (Geng's `packaging.md` K8 and K9).
 - Compiler.Outline [js, wasm]: Module for working with `geng.toml` files.
 - Compiler.Package [js, wasm]: A module for loading and saving the outline and source code of packages (projects whose `geng.toml` has a `[package]`...
 - Compiler.Paths [js, wasm]: Paths commonly used by the compiler.
-- FileSystem.Lock [js, wasm]: Lockfiles.
 
 ## crypto 0.1.0  (standard)
 
@@ -73,18 +68,7 @@ Keys, encryption, signatures, key derivation and digests over WebCrypto
 
 The Gren Formatter Library
 
-- Compiler.Ast.Compare: Position-independent AST comparison for two parsed Gren modules.
-- Compiler.Ast.Source.Json: JSON encoding for the Gren source AST.
-- Compiler.Parse.Context.Json: JSON encoding for the parse `Context`.
 - Formatter: The Formatter package takes a parsed Gren source file and produces a canonically formatted string.
-- Formatter.Audit.DecisionTrace: Which layout decisions the formatter made, and whether it makes the same ones again.
-- Formatter.Audit.PredicateAgreement: A render-truth audit of the "will this break?" predicates in `Formatter.Render.NodeClassify`.
-- Formatter.Logical: The logical stage's entry point: build the Logical Printing Tree from a parsed module.
-- Formatter.Logical.LPTJson: Serialise the Logical Printing Tree to JSON for debugging.
-- Formatter.Logical.LiteralFormat: Source-text handling of literals.
-- Formatter.Render: Render a Logical Printing Tree to its final formatted source string.
-- Formatter.RenderTree: The render tree: an `LPNode` with the source positions taken off it.
-- Formatter.RenderTree.Json: Serialise the render tree to JSON for debugging.
 
 ## log 0.1.0  (standard)
 

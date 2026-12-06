@@ -11955,6 +11955,8 @@ below, as D439 put it, stays the bar for a release past alpha.
       holder's process id, or the OS's own file locks, would notice a dead
       holder at once rather than after five seconds; neither is needed
       while nothing in the compiler takes the lock.*
+      *`FileSystem.Lock` is deleted, with its tests (`releasing.md`
+      Dnene118, §RL18.5): nothing in the tree took the lock.*
 
 - [x] **`geng checks` on a module that is not there is an internal error**
       (found 2026-12-03, `stdlib-refinements.md` §SR5). `geng checks Nope`

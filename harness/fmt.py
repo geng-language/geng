@@ -132,6 +132,9 @@ PACKAGE_SRCS = {
     "test-runner-node": "vendor/gren-lang/test-runner-node/src",
     "compiler-common": "vendor/gren-lang/compiler-common/src",
     "compiler-node": "vendor/gren-lang/compiler-node/src",
+    # The command line's parser, printer and reports, in the fork since
+    # releasing.md Dnene118.
+    "cli": "vendor/gren-lang/compiler/cli",
     "url": "packages/url/src",
     "stream": "packages/stream/src",
     "crypto": "packages/crypto/src",
