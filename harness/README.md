@@ -96,10 +96,10 @@ it needs the front-end built:
 
 A fifth check runs before the Core comparison: `gren-format-lib`'s 371 fixture
 pairs, each `.dirty.geng` formatted and compared byte for byte with its
-`.formatted.geng`, and each `.formatted.geng` passing `--check`. The library's
-own runner is a stock application and can read neither the fixtures nor the
-parser `geng fmt` reads them with, so this is where they are held
-(`docs/m1b-manifest.md` §MF10.7). `-f` narrows it too, by
+`.formatted.geng`, and each `.formatted.geng` passing `--check`. This is where
+they are held to `geng fmt` (`docs/m1b-manifest.md` §MF10.7). The library's own
+runner was a stock application then; it is a `geng.toml` one now, and its 400
+tests are the `format` suite in `suites.py`. `-f` narrows it too, by
 `fixtures/<Suite>/<Name>`.
 
 A sixth runs first: every tracked `.geng` file outside `corpus/` — the

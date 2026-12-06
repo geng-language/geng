@@ -8,6 +8,12 @@ The first size is measured twice, so that the JIT has warmed before the
 steps that are judged; each point is milliseconds of work at least, since
 node's CPU time counts its compiler's and collector's threads too.
 
+The scan warms at its largest size instead. Two runs at 1,000 left node still
+optimizing it at 4,000, about 3 ns a comparison against 1.1 at 16,000. So the
+last step measured about 6, which is the linear bound, where quadratic is 16,
+and "is not linear" failed in 7 of 12 runs (2026-12-06). A first step that
+falls is never past a bound.
+
 The scan is measured once, by its suite's `setUpSuite`, and each test is given
 the points.
 -}
@@ -77,7 +83,7 @@ suites =
         }
     , Test.suite
         { name = "a scan in a loop's scaling"
-        , setUpSuite = measured [ 1000, 1000, 4000, 16000 ] quadratic
+        , setUpSuite = measured [ 16000, 1000, 4000, 16000 ] quadratic
         , tearDownSuite = Test.noTearDown
         , setUp = Task.succeed
         , tearDown = Test.noTearDown
@@ -90,7 +96,7 @@ suites =
                         Expect.pass
 
                     Nothing ->
-                        Expect.fail "a quadratic scan passed as linear"
+                        Expect.fail ("a quadratic scan passed as linear: " ++ inspect points)
             ]
         }
     ]

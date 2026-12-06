@@ -449,6 +449,15 @@ SUITES = [
         beam=True,
         native=True,
     ),
+    # The formatter library's own suite (releasing.md §RL18.5): the fixture
+    # pairs as unit tests, the literal escapes, the AST comparison and the
+    # divergence catalogue. 400 when it joined, on 2026-12-06. fmt.py's check 5
+    # held only the pairs, while this runner was a stock gren.json program.
+    Suite(
+        "format",
+        "vendor/gilramir/gren-format-lib/tests",
+        [Run("Main", {"passed": 400, "failed": 0})],
+    ),
     # The formatter's CLI, whose suite spawns the built app as `../app`: the
     # modes that write files, `--diff`, `--show`, `--remove-unused-imports`
     # (m1a-fmt.md §F18). 90 where it was 92: an import starts at column 1

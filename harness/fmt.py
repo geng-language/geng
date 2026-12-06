@@ -49,11 +49,11 @@ formatter's own fixtures, and a sixth over this repository's own sources:
    `tests/testfiles/` are pairs of a `.dirty.geng` and the `.formatted.geng` it
    must become, and they are Geng source (D325). Every dirty file is formatted
    and compared byte for byte with its pair, and every formatted file must pass
-   `--check`. The library's own runner asks the same of them but is a stock
-   `gren.json` application, and stock reads neither `.geng` nor the parser
-   `geng fmt` reads with, so this is the check that holds the fixtures to the
-   formatter that ships (`docs/m1b-manifest.md` §MF10.7). It runs before check
-   4, which it does not need.
+   `--check`. The library's own runner asks the same of them, through the
+   library rather than `geng fmt`, and is the `format` suite in `suites.py`
+   since it became a `geng.toml` application; this is the check that holds the
+   fixtures to the formatter that ships (`docs/m1b-manifest.md` §MF10.7). It
+   runs before check 4, which it does not need.
 
 6. **This repository's own Geng is formatted.** Every tracked `.geng` file
    outside `corpus/` — the packages, the benches, the harness's own programs
