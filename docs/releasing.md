@@ -2104,3 +2104,37 @@ is in the register.
     moved only where `node.Node`'s hash changed, and where
     `node-process`'s link gained a binding, `UInt8.toInt`. Rerecorded,
     both pass. The wire report's counts move with the same calls.
+
+**`Json.Value`'s `compare` keeps a stack of its own** (Dnene115, item 6).
+- **It answers what the derived instance did.** `accept/json-instances`
+  gained 41 order rows covering:
+  - every pair of kinds;
+  - NaN, `-0` and the infinities;
+  - strings past the BMP, prefixes, arrays and objects;
+  - `<`, `max` and `Array.sort`;
+  - `Json.Decode.Error`'s derived order through it.
+
+  They were recorded under the derived instance, where all 21 targets
+  agreed. The written instance gives the same output on all 21.
+- **How it works:**
+  - A written `instance Ord Value` walks the `Pending` stack that `==`
+    already used, in one self-recursive function, `order`.
+  - Constructors are compared by their rank in the declaration.
+  - An object's member compares its key before its value, as a derived
+    record's alphabetical fields did.
+- **What it buys: `accept/json-deep-order`.** It orders `json-deep`'s
+  100,000-level values four ways.
+  - Under the derived instance it runs out of stack on node; native's
+    larger stack got through.
+  - With the written one it passes everywhere it can run.
+  - `geng-hs-nopasses` and `geng-hs-spec` diverge, as in `json-deep`,
+    since they leave out the tail-call pass.
+  - `geng-c-gc` skips it, as it skips `json-deep`: under stress
+    collection it takes four and a half minutes.
+  - Stock Gren can't compare a JSON value, so the case requires
+    `classes`.
+- **The gates:** 16 of 19 passed at first. `core-golden`, `fmt` and
+  `beam` failed only on goldens for the two cases. One was new; the other,
+  `json-instances`, had new rows whose links reach `Json.Decode.Error`'s
+  and `Array`'s `compare`. Rerecorded, all three pass. The wire counts
+  move with the new code. The fork's `core-proved` follows core.

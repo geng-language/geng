@@ -10,6 +10,7 @@ module Case
   parsed
   failure
   pair
+  ordRow
   eqRow
   results
 
@@ -48,6 +49,20 @@ failure =
       (Result.Err#1 e) ->
         e
 
+
+ordRow : (String.String, Json.Value.Value, Json.Value.Value -> { name : String.String, value : String.String })
+ordRow =
+  \name, a, b ->
+    record
+      .name =
+        name
+      .value =
+        app
+          Inspect.$i$Inspect$Order$inspect
+          app
+            Json.Value.$i$Ord$Value$compare
+            a
+            b
 
 pair : (String.String, Json.Value.Value -> { key : String.String, value : Json.Value.Value })
 pair =
@@ -962,6 +977,509 @@ results =
           Case.failure
           Json.Decode.value
           "[1,,]"
+    app
+      Case.ordRow
+      "null, false"
+      Json.Encode.null
+      app
+        Json.Encode.bool
+        Basics.False#1
+    app
+      Case.ordRow
+      "false, true"
+      app
+        Json.Encode.bool
+        Basics.False#1
+      app
+        Json.Encode.bool
+        Basics.True#0
+    app
+      Case.ordRow
+      "true, 0"
+      app
+        Json.Encode.bool
+        Basics.True#0
+      app
+        Json.Encode.int
+        0i32
+    app
+      Case.ordRow
+      "1, 2"
+      app
+        Json.Encode.int
+        1i32
+      app
+        Json.Encode.int
+        2i32
+    app
+      Case.ordRow
+      "2, 1"
+      app
+        Json.Encode.int
+        2i32
+      app
+        Json.Encode.int
+        1i32
+    app
+      Case.ordRow
+      "1, 1.0"
+      app
+        Json.Encode.int
+        1i32
+      app
+        Json.Encode.float
+        1.0f64
+    app
+      Case.ordRow
+      "nan, 1"
+      app
+        Json.Encode.float
+        app
+          Basics.$i$Fractional$Float$fdiv
+          0.0f64
+          0.0f64
+      app
+        Json.Encode.int
+        1i32
+    app
+      Case.ordRow
+      "nan, infinity"
+      app
+        Json.Encode.float
+        app
+          Basics.$i$Fractional$Float$fdiv
+          0.0f64
+          0.0f64
+      app
+        Json.Encode.float
+        app
+          Basics.$i$Fractional$Float$fdiv
+          1.0f64
+          0.0f64
+    app
+      Case.ordRow
+      "nan, nan"
+      app
+        Json.Encode.float
+        app
+          Basics.$i$Fractional$Float$fdiv
+          0.0f64
+          0.0f64
+      app
+        Json.Encode.float
+        app
+          Basics.$i$Fractional$Float$fdiv
+          0.0f64
+          0.0f64
+    app
+      Case.ordRow
+      "-0, 0"
+      app
+        Json.Encode.float
+        app
+          Basics.$i$Num$Float$negate
+          0.0f64
+      app
+        Json.Encode.int
+        0i32
+    app
+      Case.ordRow
+      "-infinity, -1"
+      app
+        Json.Encode.float
+        app
+          Basics.$i$Fractional$Float$fdiv
+          -1.0f64
+          0.0f64
+      app
+        Json.Encode.int
+        -1i32
+    app
+      Case.ordRow
+      "1e400, string"
+      app
+        Case.parsed
+        "1e400"
+      app
+        Json.Encode.string
+        ""
+    app
+      Case.ordRow
+      "string a, string b"
+      app
+        Json.Encode.string
+        "a"
+      app
+        Json.Encode.string
+        "b"
+    app
+      Case.ordRow
+      "string é, string z"
+      app
+        Json.Encode.string
+        "é"
+      app
+        Json.Encode.string
+        "z"
+    app
+      Case.ordRow
+      "string a, string ab"
+      app
+        Json.Encode.string
+        "a"
+      app
+        Json.Encode.string
+        "ab"
+    app
+      Case.ordRow
+      "string empty, string a"
+      app
+        Json.Encode.string
+        ""
+      app
+        Json.Encode.string
+        "a"
+    app
+      Case.ordRow
+      "string U+FFFF, string U+1F600"
+      app
+        Json.Encode.string
+        "￿"
+      app
+        Json.Encode.string
+        "😀"
+    app
+      Case.ordRow
+      "string, []"
+      app
+        Json.Encode.string
+        "z"
+      app
+        Json.Encode.array
+        Basics.identity
+        array
+    app
+      Case.ordRow
+      "[], [1]"
+      app
+        Json.Encode.array
+        Basics.identity
+        array
+      app
+        Json.Encode.array
+        Json.Encode.int
+        array
+          1i32
+    app
+      Case.ordRow
+      "[1,2], [1,3]"
+      app
+        Json.Encode.array
+        Json.Encode.int
+        array
+          1i32
+          2i32
+      app
+        Json.Encode.array
+        Json.Encode.int
+        array
+          1i32
+          3i32
+    app
+      Case.ordRow
+      "[2], [1,5]"
+      app
+        Json.Encode.array
+        Json.Encode.int
+        array
+          2i32
+      app
+        Json.Encode.array
+        Json.Encode.int
+        array
+          1i32
+          5i32
+    app
+      Case.ordRow
+      "[1,2], parsed [1, 2]"
+      app
+        Json.Encode.array
+        Json.Encode.int
+        array
+          1i32
+          2i32
+      app
+        Case.parsed
+        "[1, 2]"
+    app
+      Case.ordRow
+      "[[1]], [[1],[]]"
+      app
+        Case.parsed
+        "[[1]]"
+      app
+        Case.parsed
+        "[[1],[]]"
+    app
+      Case.ordRow
+      "[null], [false]"
+      app
+        Case.parsed
+        "[null]"
+      app
+        Case.parsed
+        "[false]"
+    app
+      Case.ordRow
+      "[{}], [[]]"
+      app
+        Case.parsed
+        "[{}]"
+      app
+        Case.parsed
+        "[[]]"
+    app
+      Case.ordRow
+      "[], {}"
+      app
+        Json.Encode.array
+        Basics.identity
+        array
+      app
+        Json.Encode.object
+        array
+    app
+      Case.ordRow
+      "{}, {a:1}"
+      app
+        Json.Encode.object
+        array
+      app
+        Case.parsed
+        "{"a":1}"
+    app
+      Case.ordRow
+      "{a:2}, {b:1}"
+      app
+        Case.parsed
+        "{"a":2}"
+      app
+        Case.parsed
+        "{"b":1}"
+    app
+      Case.ordRow
+      "{a:1}, {a:2}"
+      app
+        Case.parsed
+        "{"a":1}"
+      app
+        Case.parsed
+        "{"a":2}"
+    app
+      Case.ordRow
+      "{b:1}, {a:1,c:1}"
+      app
+        Case.parsed
+        "{"b":1}"
+      app
+        Case.parsed
+        "{"a":1,"c":1}"
+    app
+      Case.ordRow
+      "{a:1,b:2}, {b:2,a:1}"
+      app
+        Case.parsed
+        "{"a":1,"b":2}"
+      app
+        Case.parsed
+        "{"b":2,"a":1}"
+    app
+      Case.ordRow
+      "{a:1}, {a:1,b:2}"
+      app
+        Case.parsed
+        "{"a":1}"
+      app
+        Case.parsed
+        "{"a":1,"b":2}"
+    app
+      Case.ordRow
+      "{a:[1,{b:null}]}, {a:[1,{b:false}]}"
+      app
+        Case.parsed
+        "{"a":[1,{"b":null}]}"
+      app
+        Case.parsed
+        "{"a":[1,{"b":false}]}"
+    app
+      Case.ordRow
+      "{a:[1,{b:2}]}, parsed the same"
+      app
+        Case.parsed
+        "{"a":[1,{"b":2}]}"
+      app
+        Json.Encode.object
+        array
+          app
+            Case.pair
+            "a"
+            app
+              Json.Encode.array
+              Basics.identity
+              array
+                app
+                  Json.Encode.int
+                  1i32
+                app
+                  Json.Encode.object
+                  array
+                    app
+                      Case.pair
+                      "b"
+                      app
+                        Json.Encode.int
+                        2i32
+    app
+      Case.eqRow
+      "1 < 2"
+      app
+        witapp
+          Basics.lt
+          Json.Value.$i$Ord$Value
+        app
+          Json.Encode.int
+          1i32
+        app
+          Json.Encode.int
+          2i32
+    app
+      Case.eqRow
+      "{} <= []"
+      app
+        witapp
+          Basics.le
+          Json.Value.$i$Ord$Value
+        app
+          Json.Encode.object
+          array
+        app
+          Json.Encode.array
+          Basics.identity
+          array
+    record
+      .name =
+        "max of [1] and {}"
+      .value =
+        app
+          Json.Value.$i$Inspect$Value$inspect
+          app
+            witapp
+              Basics.max
+              Json.Value.$i$Ord$Value
+            app
+              Case.parsed
+              "[1]"
+            app
+              Json.Encode.object
+              array
+    record
+      .name =
+        "compare Just values"
+      .value =
+        app
+          Inspect.$i$Inspect$Order$inspect
+          app
+            witapp
+              Maybe.$i$Ord$Maybe$compare
+              Json.Value.$i$Ord$Value
+            Maybe.Just#0
+              app
+                Json.Encode.int
+                2i32
+            Maybe.Just#0
+              Json.Encode.null
+    record
+      .name =
+        "sorted values"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Json.Value.$i$Inspect$Value
+          app
+            witapp
+              Array.sort
+              Json.Value.$i$Ord$Value
+            array
+              app
+                Case.parsed
+                "{}"
+              app
+                Json.Encode.string
+                "b"
+              app
+                Json.Encode.int
+                3i32
+              app
+                Case.parsed
+                "[2]"
+              Json.Encode.null
+              app
+                Json.Encode.bool
+                Basics.True#0
+              app
+                Json.Encode.float
+                app
+                  Basics.$i$Fractional$Float$fdiv
+                  0.0f64
+                  0.0f64
+              app
+                Json.Encode.string
+                "a"
+              app
+                Case.parsed
+                "[1,9]"
+              app
+                Json.Encode.int
+                -1i32
+              app
+                Json.Encode.bool
+                Basics.False#1
+              app
+                Case.parsed
+                "{"a":null}"
+    record
+      .name =
+        "compare Failures, other value"
+      .value =
+        app
+          Inspect.$i$Inspect$Order$inspect
+          app
+            Json.Decode.$i$Ord$Error$compare
+            app
+              Case.failure
+              Json.Decode.int
+              "true"
+            app
+              Case.failure
+              Json.Decode.int
+              "false"
+    record
+      .name =
+        "compare Failures, other message"
+      .value =
+        app
+          Inspect.$i$Inspect$Order$inspect
+          app
+            Json.Decode.$i$Ord$Error$compare
+            app
+              Case.failure
+              Json.Decode.int
+              "true"
+            app
+              Case.failure
+              Json.Decode.string
+              "true"
     record
       .name =
         "inspect null"

@@ -4439,7 +4439,7 @@ referenced rather than repeated.
       *Deleted, with `Utils.js` itself, by D333 (`m1b-classes.md` §G51):
       `Generate/CoreJS/Expression.hs` carries a comment where the rows were,
       saying nothing reached them. Found closed 2026-09-22.*
-- [ ] **`Json.Value.Value` has a derived `Ord` nobody decided on**
+- [x] **`Json.Value.Value` has a derived `Ord` nobody decided on**
       (`m1b-test.md` §TS6.5, D293). D218 and `m1b-json.md` §O13 gave `Value` a
       written `Eq` and `Inspect`, and no `Ord`. §O13.2 writes the `Eq` for two
       reasons: implicit derivation refused `Obj`'s `Array` of records, and a
@@ -4450,6 +4450,10 @@ referenced rather than repeated.
       meant to be ordered, and `compare` gets a stack of its own like `==`, or
       it is not, and nothing can currently say so, since derivation stops only
       where an instance is written.
+      *Decided and built (`releasing.md` Dnene115, §RL18.5): `Value` is
+      ordered, by a written `compare` over `==`'s stack that answers what the
+      derived one did. `accept/json-deep-order` compares at 100,000 levels;
+      under the derived instance it ran out of stack on node.*
 - [ ] **The fork reports some dependency failures with no reason**
       (`m1b-test.md` §TS1.6). A dependency that imports a module it does not
       depend on (`gren-argparse` importing `Stream.Log` and the deleted `Init`)

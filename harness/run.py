@@ -1494,6 +1494,7 @@ class GengCGc(GengC):
     # thousand allocations makes quadratic: it does not finish in the timeout.
     SLOW = {
         "accept/json-deep": "a 100,000-level document is live throughout, and collecting it every thousand allocations does not finish",
+        "accept/json-deep-order": "json-deep's 100,000-level values, two live at once; collecting them every thousand allocations takes four minutes",
         "accept/gc-leftover-words": "102,400 rows are live throughout, and collecting them every thousand allocations does not finish; this build's Boehm objects are typed, so no leftover word is read as a pointer in it anyway",
     }
 

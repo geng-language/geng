@@ -1,0 +1,9 @@
+# targets: geng-hs-nopasses, geng-hs-spec
+# why: each runs out of stack, as in accept/json-deep. `compare` walks a
+# stack of its own in one self-recursive function (Dnene115), and a self tail
+# call becomes a loop only in `Core.Pass.TailCall`, which these two targets
+# leave out on purpose (D169). Both exit 1, as every fork target does from a
+# crash since D257, and print nothing.
+# resolved-by: never, by what the two targets are
+# exit: geng-hs-nopasses=1, geng-hs-spec=1
+# stderr-first-line: RangeError: Maximum call stack size exceeded

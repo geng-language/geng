@@ -1,0 +1,59 @@
+module Case exposing (results)
+
+{-| Dnene115: `Json.Value`'s `compare` keeps a stack of its own, as its `==` does
+(D218), so a value nests as deep in an order as it does in the parser (D216).
+
+The values are `accept/json-deep`'s: 100,000 levels of an object holding an
+array holding the next level. Stock Gren cannot compare a JSON value at all,
+which is why this is a case of its own.
+
+-}
+
+import Json.Decode as D
+import Json.Encode as E
+
+
+depth : Int
+depth =
+    100000
+
+
+built : Int -> E.Value -> E.Value
+built n v =
+    if n <= 0 then
+        v
+
+    else
+        built (n - 1) (E.object [ { key = "k", value = E.array identity [ v ] } ])
+
+
+reparsed : E.Value -> E.Value
+reparsed v =
+    when D.decodeString D.value (E.encode 0 v) is
+        Ok again ->
+            again
+
+        Err _ ->
+            E.string "did not parse"
+
+
+ordered : Order -> String
+ordered o =
+    when o is
+        LT ->
+            "LT"
+
+        EQ ->
+            "EQ"
+
+        GT ->
+            "GT"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "against itself parsed back", value = ordered (compare (built depth E.null) (reparsed (built depth E.null))) }
+    , { name = "against one differing at the bottom", value = ordered (compare (built depth E.null) (built depth (E.int 1))) }
+    , { name = "against one a level shallower", value = ordered (compare (built depth E.null) (built (depth - 1) E.null)) }
+    , { name = "against one with a key differing at the bottom", value = ordered (compare (built depth (E.object [ { key = "b", value = E.null } ])) (built depth (E.object [ { key = "a", value = E.int 1 } ]))) }
+    ]

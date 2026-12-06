@@ -12,7 +12,13 @@ parsed value and a built one compare by what D213 made of each.
 `inspect` of a value is `Json.Encode.encode 0` of it. JSON's compact text has no
 space outside a string, so a value inside a constructor is never parenthesized.
 
-How deep `==` goes is `accept/json-deep`'s business.
+`compare` is the order a derived instance answers (`releasing.md` Dnene115):
+the constructors in their order, null, then booleans, numbers, strings, arrays
+and objects; a number by `Float`'s `compare`, so a NaN is after every other
+number and `-0` is `0`; a string by code points; an array lexicographically; and
+an object's members in order, each by its key and then its value.
+
+How deep `==` and `compare` go is `accept/json-deep`'s business.
 
 -}
 
@@ -44,6 +50,11 @@ failure decoder text =
 pair : String -> E.Value -> { key : String, value : E.Value }
 pair key value =
     { key = key, value = value }
+
+
+ordRow : String -> E.Value -> E.Value -> { name : String, value : String }
+ordRow name a b =
+    { name = name, value = inspect (compare a b) }
 
 
 eqRow : String -> Bool -> { name : String, value : String }
@@ -125,6 +136,55 @@ results =
     , eqRow "OneOf, reordered" (failure (D.oneOf [ D.int, D.map String.count D.string ]) "null" == failure (D.oneOf [ D.map String.count D.string, D.int ]) "null")
     , eqRow "parse error == parse error" (failure D.value "[1,]" == failure D.value "[1,]")
     , eqRow "parse error == other parse error" (failure D.value "[1,]" == failure D.value "[1,,]")
+
+    -- ORD, SCALARS
+    , ordRow "null, false" E.null (E.bool False)
+    , ordRow "false, true" (E.bool False) (E.bool True)
+    , ordRow "true, 0" (E.bool True) (E.int 0)
+    , ordRow "1, 2" (E.int 1) (E.int 2)
+    , ordRow "2, 1" (E.int 2) (E.int 1)
+    , ordRow "1, 1.0" (E.int 1) (E.float 1.0)
+    , ordRow "nan, 1" (E.float (0 / 0)) (E.int 1)
+    , ordRow "nan, infinity" (E.float (0 / 0)) (E.float (1 / 0))
+    , ordRow "nan, nan" (E.float (0 / 0)) (E.float (0 / 0))
+    , ordRow "-0, 0" (E.float -0.0) (E.int 0)
+    , ordRow "-infinity, -1" (E.float (-1 / 0)) (E.int -1)
+    , ordRow "1e400, string" (parsed "1e400") (E.string "")
+    , ordRow "string a, string b" (E.string "a") (E.string "b")
+    , ordRow "string é, string z" (E.string "é") (E.string "z")
+    , ordRow "string a, string ab" (E.string "a") (E.string "ab")
+    , ordRow "string empty, string a" (E.string "") (E.string "a")
+    , ordRow "string U+FFFF, string U+1F600" (E.string "\u{FFFF}") (E.string "😀")
+    , ordRow "string, []" (E.string "z") (E.array identity [])
+
+    -- ORD, ARRAYS
+    , ordRow "[], [1]" (E.array identity []) (E.array E.int [ 1 ])
+    , ordRow "[1,2], [1,3]" (E.array E.int [ 1, 2 ]) (E.array E.int [ 1, 3 ])
+    , ordRow "[2], [1,5]" (E.array E.int [ 2 ]) (E.array E.int [ 1, 5 ])
+    , ordRow "[1,2], parsed [1, 2]" (E.array E.int [ 1, 2 ]) (parsed "[1, 2]")
+    , ordRow "[[1]], [[1],[]]" (parsed "[[1]]") (parsed "[[1],[]]")
+    , ordRow "[null], [false]" (parsed "[null]") (parsed "[false]")
+    , ordRow "[{}], [[]]" (parsed "[{}]") (parsed "[[]]")
+    , ordRow "[], {}" (E.array identity []) (E.object [])
+
+    -- ORD, OBJECTS
+    , ordRow "{}, {a:1}" (E.object []) (parsed "{\"a\":1}")
+    , ordRow "{a:2}, {b:1}" (parsed "{\"a\":2}") (parsed "{\"b\":1}")
+    , ordRow "{a:1}, {a:2}" (parsed "{\"a\":1}") (parsed "{\"a\":2}")
+    , ordRow "{b:1}, {a:1,c:1}" (parsed "{\"b\":1}") (parsed "{\"a\":1,\"c\":1}")
+    , ordRow "{a:1,b:2}, {b:2,a:1}" (parsed "{\"a\":1,\"b\":2}") (parsed "{\"b\":2,\"a\":1}")
+    , ordRow "{a:1}, {a:1,b:2}" (parsed "{\"a\":1}") (parsed "{\"a\":1,\"b\":2}")
+    , ordRow "{a:[1,{b:null}]}, {a:[1,{b:false}]}" (parsed "{\"a\":[1,{\"b\":null}]}") (parsed "{\"a\":[1,{\"b\":false}]}")
+    , ordRow "{a:[1,{b:2}]}, parsed the same" (parsed "{\"a\":[1,{\"b\":2}]}") (E.object [ pair "a" (E.array identity [ E.int 1, E.object [ pair "b" (E.int 2) ] ]) ])
+
+    -- ORD, THROUGH OTHER TYPES
+    , eqRow "1 < 2" (E.int 1 < E.int 2)
+    , eqRow "{} <= []" (E.object [] <= E.array identity [])
+    , { name = "max of [1] and {}", value = inspect (max (parsed "[1]") (E.object [])) }
+    , { name = "compare Just values", value = inspect (compare (Just (E.int 2)) (Just (E.null))) }
+    , { name = "sorted values", value = inspect (Array.sort [ parsed "{}", E.string "b", E.int 3, parsed "[2]", E.null, E.bool True, E.float (0 / 0), E.string "a", parsed "[1,9]", E.int -1, E.bool False, parsed "{\"a\":null}" ]) }
+    , { name = "compare Failures, other value", value = inspect (compare (failure D.int "true") (failure D.int "false")) }
+    , { name = "compare Failures, other message", value = inspect (compare (failure D.int "true") (failure D.string "true")) }
 
     -- INSPECT, VALUES
     , { name = "inspect null", value = inspect E.null }

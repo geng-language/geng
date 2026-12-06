@@ -1,0 +1,388 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Json.Encode
+  4 Json.Value
+
+-- typed
+  depth
+  built
+  reparsed
+  ordered
+  results
+
+built : (Basics.Int, Json.Value.Value -> Json.Value.Value)
+built =
+  \n, v ->
+    join
+      $t0 =
+        \n, v ->
+          let
+            $m0 =
+              prim i32_lt
+                0i32
+                n
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_sub
+                    n
+                    1i32
+                  let
+                    $n9 =
+                      array
+                        record
+                          .key =
+                            "k"
+                          .value =
+                            let
+                              $n5 =
+                                Basics.identity
+                            in
+                              let
+                                $n6 =
+                                  array
+                                    v
+                              in
+                                Json.Value.Arr#4
+                                  let
+                                    $n7 =
+                                      prim arr_length
+                                        $n6
+                                  in
+                                    let
+                                      $n8 =
+                                        app
+                                          Array.mapHelp
+                                          $n5
+                                          $n6
+                                          0i32
+                                          $n7
+                                          prim tr_new
+                                            $n7
+                                    in
+                                      prim tr_to_array
+                                        $n8
+                  in
+                    Json.Value.Obj#5
+                      app
+                        Json.Value.members
+                        $n9
+              Basics.False#1 ->
+                v
+
+    in
+      jump $t0
+        n
+        v
+
+depth : Basics.Int
+depth =
+  100000i32
+
+ordered : (Basics.Order -> String.String)
+ordered =
+  \o ->
+    case
+      o
+    of
+      Basics.LT#0 ->
+        "LT"
+      Basics.EQ#1 ->
+        "EQ"
+      Basics.GT#2 ->
+        "GT"
+
+
+reparsed : (Json.Value.Value -> Json.Value.Value)
+reparsed =
+  \v ->
+    let
+      $m0 =
+        app
+          Json.Decode.decodeString
+          Json.Decode.value
+          app
+            Json.Encode.encode
+            0i32
+            v
+    in
+      case
+        $m0
+      of
+        (Result.Ok#0 _) ->
+          case
+            $m0
+          of
+            (Result.Ok#0 again) ->
+              again
+
+        (Result.Err#1 _) ->
+          Json.Value.Str#3
+            "did not parse"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "against itself parsed back"
+      .value =
+        let
+          $n2 =
+            app
+              Case.built
+              100000i32
+              Json.Value.Null#0
+        in
+          let
+            $n0 =
+              app
+                Case.built
+                100000i32
+                Json.Value.Null#0
+            $n3 =
+              let
+                $m0 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    app
+                      Json.Encode.encode
+                      0i32
+                      $n0
+              in
+                case
+                  $m0
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m0
+                    of
+                      (Result.Ok#0 $n1) ->
+                        $n1
+
+                  (Result.Err#1 _) ->
+                    Json.Value.Str#3
+                      "did not parse"
+
+          in
+            let
+              $m1 =
+                app
+                  Json.Value.order
+                  Json.Value.Compare#1
+                    let
+                      $n4 =
+                        $n2
+                    in
+                      let
+                        $n5 =
+                          $n3
+                      in
+                        record
+                          .left =
+                            $n4
+                          .rest =
+                            Json.Value.Equal#0
+                          .right =
+                            $n5
+            in
+              case
+                $m1
+              of
+                Basics.LT#0 ->
+                  "LT"
+                Basics.EQ#1 ->
+                  "EQ"
+                Basics.GT#2 ->
+                  "GT"
+
+    record
+      .name =
+        "against one differing at the bottom"
+      .value =
+        let
+          $n7 =
+            app
+              Case.built
+              100000i32
+              Json.Value.Null#0
+        in
+          let
+            $n8 =
+              app
+                Case.built
+                100000i32
+                Json.Value.Number#2
+                  app
+                    Basics.toFloat
+                    1i32
+          in
+            let
+              $m2 =
+                app
+                  Json.Value.order
+                  Json.Value.Compare#1
+                    let
+                      $n9 =
+                        $n7
+                    in
+                      let
+                        $n10 =
+                          $n8
+                      in
+                        record
+                          .left =
+                            $n9
+                          .rest =
+                            Json.Value.Equal#0
+                          .right =
+                            $n10
+            in
+              case
+                $m2
+              of
+                Basics.LT#0 ->
+                  "LT"
+                Basics.EQ#1 ->
+                  "EQ"
+                Basics.GT#2 ->
+                  "GT"
+
+    record
+      .name =
+        "against one a level shallower"
+      .value =
+        let
+          $n12 =
+            app
+              Case.built
+              100000i32
+              Json.Value.Null#0
+        in
+          let
+            $n13 =
+              app
+                Case.built
+                99999i32
+                Json.Value.Null#0
+          in
+            let
+              $m3 =
+                app
+                  Json.Value.order
+                  Json.Value.Compare#1
+                    let
+                      $n14 =
+                        $n12
+                    in
+                      let
+                        $n15 =
+                          $n13
+                      in
+                        record
+                          .left =
+                            $n14
+                          .rest =
+                            Json.Value.Equal#0
+                          .right =
+                            $n15
+            in
+              case
+                $m3
+              of
+                Basics.LT#0 ->
+                  "LT"
+                Basics.EQ#1 ->
+                  "EQ"
+                Basics.GT#2 ->
+                  "GT"
+
+    record
+      .name =
+        "against one with a key differing at the bottom"
+      .value =
+        let
+          $n19 =
+            app
+              Case.built
+              100000i32
+              let
+                $n17 =
+                  array
+                    record
+                      .key =
+                        "b"
+                      .value =
+                        Json.Value.Null#0
+              in
+                Json.Value.Obj#5
+                  app
+                    Json.Value.members
+                    $n17
+        in
+          let
+            $n20 =
+              app
+                Case.built
+                100000i32
+                let
+                  $n18 =
+                    array
+                      record
+                        .key =
+                          "a"
+                        .value =
+                          Json.Value.Number#2
+                            app
+                              Basics.toFloat
+                              1i32
+                in
+                  Json.Value.Obj#5
+                    app
+                      Json.Value.members
+                      $n18
+          in
+            let
+              $m4 =
+                app
+                  Json.Value.order
+                  Json.Value.Compare#1
+                    let
+                      $n21 =
+                        $n19
+                    in
+                      let
+                        $n22 =
+                          $n20
+                      in
+                        record
+                          .left =
+                            $n21
+                          .rest =
+                            Json.Value.Equal#0
+                          .right =
+                            $n22
+            in
+              case
+                $m4
+              of
+                Basics.LT#0 ->
+                  "LT"
+                Basics.EQ#1 ->
+                  "EQ"
+                Basics.GT#2 ->
+                  "GT"
+
+
