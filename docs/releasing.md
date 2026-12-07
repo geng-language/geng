@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5's survey, a race that keeps what its readers took.**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -2424,3 +2424,160 @@ steps; `syntax.md` S8).
   - `oracle` goes from 111 programs to 112, since it runs the semver
     cases too.
   - puritty's app builds.
+
+## RL19 · Step 1.5: a race keeps what its readers took — **survey**
+
+§RL14.13's survey, made 2026-12-07 on nene, of the options Dnene120 put on
+the plan. The probe is `bench/race-give-back/`: a case that reads three
+sources of 3,000 items each through a loop of `Task.race` in eight shapes,
+and a script that patches two of the options into its JavaScript.
+
+### RL19.1 · Where the item goes
+
+The three schedulers keep one rule, D377's, and they keep it the same way:
+
+- **A kill gives back only an answer that has not been stepped.** It is the
+  process's root, and the process is not waiting: `raw_kill` (C),
+  `_TaskPrim_rawKill` (JavaScript), `rawkill` (BEAM). Stepping it clears
+  the give-back (`step_in`, `_TaskPrim_stepIn`; on the BEAM, `step`'s
+  `source_answer` clause).
+- **A race answers its waiter with a plain value.** C's `child_succeeded`
+  settles with `geng_task_succeed(value)`, JavaScript's `_TaskPrim_race`
+  with `_TaskPrim_succeed(res)`, and the BEAM's `scope` the same way. So an
+  outer race that kills an inner one has nothing to give back, even when
+  the inner race's answer came straight from a reader.
+- **The readers with a give-back** are `Source.next` on every backend, and
+  natively the rows that call `geng_succeed_giving_back`: `os`'s
+  `File.read` and `Net.accept`, on Linux and Windows.
+
+### RL19.2 · puritty's two shapes, counted
+
+Items that arrived, of 3,000 from each source, in the order the sources
+were listed:
+
+| shape | `geng-hs` | `geng-beam` | `geng-c` |
+|---|---|---|---|
+| `plain`, `map` | all | all | all |
+| `emit` | 3000 0 0 | 2751 277 2092 | 3000 0 0 |
+| `nested` | all | 2905 2981 3000 | all |
+| `nested-emit` | 0 0 3000 | 81 1912 3000 | 0 0 3000 |
+| `nested-d1` | 0 3000 3000 | 2429 2935 3000 | 0 3000 3000 |
+| `nested-d2` | all | 2512 2922 3000 | all |
+| `nested-d3` | all | 2400 2932 3000 | all |
+
+- **`emit`, on JavaScript and C:** each branch takes its item in one round
+  and waits a round for its emit. The first back settles the race and
+  kills the other two, each with an item in it. So two items in three are
+  lost, every round, and always from the same two sources.
+- **`nested`:** an item is lost only when the outer race's other branch
+  settles after the inner race has answered and before the outer branch
+  has stepped that answer. That takes the right rounds. On JavaScript and C,
+  `nested-d1` has them every time. The BEAM's order differs from run to run
+  (a second run: `emit` 2777 255 2073, `nested` 2908 2970 3000), and it
+  loses in every nested variant.
+
+### RL19.3 · Each option, measured
+
+1. **Document the rule.** This is not done yet, and it is done in any
+   case.
+2. **Carry the give-back through a race.** Prototyped in the JavaScript
+   (`patch.py carry`): a process keeps the give-back of the last reader's
+   answer it stepped until it next waits, and a race answers with its
+   winner's.
+   - **Results:** `nested` and `nested-d1` to `-d3` lose nothing. `emit`
+     and `nested-emit` lose what they did before.
+   - **What it changes:** no race answers anything different. Only an answer
+     that would have been dropped goes back.
+   - **Cost:** one field per process and a store per stepped answer. The C
+     and BEAM schedulers have the same three places: the step, the race's
+     success, and the kill. Not built in either yet.
+3. **Report the shape in `geng checks`.** Not prototyped, because it is
+   the most expensive of the four:
+   - **Tracking:** the branches of a race are task values built anywhere.
+     puritty's loop joins six arrays of them (`Main.geng` 1793), made in
+     helpers. A check would have to follow task values through functions
+     and arrays in Core, and the refinement checker does not do that: it
+     asks about fallbacks.
+   - **Harmless matches:** it would flag `Os.Process.run`'s `givenUp`,
+     which reads `stopped` and then sleeps, and whose loss is harmless, so
+     it needs a list of meant ones.
+4. **Let the first branch to take something win.** It comes in two forms:
+   - **4a, through every race around the take** (the form in §RL14.13).
+     It would break `Os.Process.run`. That is read from the code, not run,
+     since `os` is native and the prototype is JavaScript.
+     - **The output limit:** reaching it runs `stop`, which sends
+       `SIGTERM` and emits `stopped`. Meanwhile `finished` reads the pipes
+       to their end and answers with what they gave.
+     - **What 4a does to it:** `givenUp`'s read of `stopped` would commit
+       the outer race (`finished` against `givenUp`) to `givenUp`. That
+       kills `finished` with its bytes, and `givenUp` fails with empty
+       output a second later.
+     - **What fails:** `accept/os-process-run`'s rows "output limit"
+       (`stdout more`) and "a duration, a grandchild holding the output it
+       wrote to" (`stdout early, stderr late`).
+   - **4b, the race directly around the take only.** Prototyped in the
+     JavaScript (`patch.py commit`): a reader's answer stepped in a race's
+     branch cancels the branch's siblings, and the race answers when that
+     branch does.
+     - **Alone:** `emit` loses nothing. `nested-d1` still loses all of the
+       first source, since an inner race's answer is not a reader's.
+       `nested-emit` loses 1: an inner branch at work, killed when the
+       outer race commits.
+     - **With option 2:** only `nested-emit`'s 1 remains.
+     - **What commits:** only a reader's own answer commits a race. An
+       answer that option 2 carries out of an inner race gives back, but it
+       does not commit the race around it. If it did, 2 and 4b together
+       would be 4a for every inner race that is pure after its read, and
+       `givenUp` is one. The probe counts the same either way.
+     - **What it changes in meaning:** a race whose branch reads and then
+       does more no longer answers before that branch does. So `race [ read
+       |> andThen work, timeout ]` no longer times out once the read has
+       taken something. Concurrent ML's `choose` and `wrap`, and Go's
+       `select`, commit at the same point, the communication, and run what
+       follows it unraced.
+     - **A gap in the prototype:** the commit does not wait for the killed
+       siblings' release handlers, and the probe has none. Built for real,
+       the race would wait for them, as `settle` does now.
+5. **Give back from a process at work.** This goes to the register. The
+   runtime can't undo an emit to a reader, or a write to a pipe, in
+   general.
+
+The prototypes' run times on the probe are 0.11–0.14 s against
+0.11–0.14 s. They are not comparable, since a patched run reads the items
+the original loses.
+
+### RL19.4 · The races in this tree
+
+| where | its branches | 2 | 4b |
+|---|---|---|---|
+| `Os.Process.run`, `givenUp` (`Process.geng` 269) | a sleep and then `stop`; `Source.next stopped` and a map | nothing to give | no change: the reader's branch is pure after it |
+| `Os.Process.run` (283) | `finished` and `givenUp` | nothing | no change: no reader is stepped in either branch itself |
+| `Os.Process.readUpTo` (324) | `File.read` and a map; `Source.next gone` and a map | already safe | no change |
+| `Os.Net.connect` (313) | attempts, which are externs with no give-back, and a sleep | nothing | no change |
+| `Test.Beam.receive` (122) | `Source.next` and a map; a sleep | already safe | no change |
+| puritty's loop (`Main.geng` 1793–1802) | bare reads and maps since SC49 (`Backend.geng`'s rule) | already safe | no change |
+| puritty, `Main.geng` 889 and `SettingsProgram.geng` 380 | a reader and a map; a sleep or the window's events | already safe | no change |
+
+The saloon has no race. In the corpus, 21 cases race and 16 of them race a
+reader. The gates would price 2 and 4b against those.
+
+### RL19.5 · Questions for Gilbert
+
+1. **Which options?** Leaning: 1, 2 and 4b, all three schedulers, with the
+   probe as a corpus case that requires every item. 3 is not for 0.1.0,
+   and 5 goes to the register.
+   - **Why:** 2 changes no answer, and it closes the nested shape. 4b
+     closes the common shape, a read followed by an action, on every
+     backend.
+   - **What is left:** a nested race whose inner branch is at work, which
+     the documented rule covers.
+   - **What 4b costs:** a race no longer interrupts a branch once that
+     branch has taken something. That changes when it answers, not what is
+     lost, and no race in this tree or in puritty depends on it.
+   - **Against 4a:** it breaks `Os.Process.run`.
+   - **Against 2 alone:** it leaves puritty's first shape silent, which
+     the correctness rule does not accept.
+2. **If 4b: is it said as Task.race's rule?** Leaning: yes, as "a branch
+   that takes an item from a reader has won", with the timeout form spelled
+   out. To time out the work too, race the read against the timeout, then
+   race the work against a second one.

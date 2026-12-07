@@ -1,0 +1,150 @@
+module Case exposing (run)
+
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+count : Int
+count =
+    3000
+
+
+type alias Got =
+    { from : Int, item : Maybe Int }
+
+
+type alias Open =
+    { index : Int, source : Source Int }
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    [ probe "plain" write
+    , probe "map" write
+    , probe "emit" write
+    , probe "nested" write
+    , probe "nested-emit" write
+    , probe "nested-d1" write
+    , probe "nested-d2" write
+    , probe "nested-d3" write
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+probe : String -> (String -> Task Never {}) -> Task Never {}
+probe shape write =
+    Source.new
+        |> Task.andThen
+            (\acks ->
+                [ 0, 1, 2 ]
+                    |> Array.map (\i -> filled i)
+                    |> Task.sequence
+                    |> Task.andThen (\open -> loop shape acks open [ 0, 0, 0 ])
+                    |> Task.andThen
+                        (\got ->
+                            write
+                                (shape
+                                    ++ ": "
+                                    ++ String.join " " (Array.map (\n -> String.fromInt n) got)
+                                    ++ " of "
+                                    ++ String.fromInt count
+                                )
+                        )
+            )
+
+
+filled : Int -> Task x Open
+filled index =
+    Source.new
+        |> Task.andThen
+            (\source ->
+                Array.range 1 count
+                    |> Array.map (\n -> Source.emit source n)
+                    |> Task.sequence
+                    |> Task.andThen (\_ -> Source.close source)
+                    |> Task.map (\_ -> { index = index, source = source })
+            )
+
+
+read : Open -> Task x Got
+read open =
+    Source.next open.source |> Task.map (\m -> { from = open.index, item = m })
+
+
+readEmit : Source Int -> Open -> Task x Got
+readEmit acks open =
+    read open |> Task.andThen (\got -> Source.emit acks 0 |> Task.map (\_ -> got))
+
+
+raced : String -> Source Int -> Array Open -> Task x Got
+raced shape acks open =
+    let
+        each f =
+            when Array.popFirst (Array.map f open) is
+                Just { first, rest } ->
+                    Task.race first rest
+
+                Nothing ->
+                    Task.succeed { from = -1, item = Nothing }
+
+        nested f =
+            nestedDelayed 0 f
+
+        nestedDelayed k f =
+            when open is
+                [ x, y, z ] ->
+                    Task.race (Task.race (f x) [ f y ]) [ delayed k (f z) ]
+
+                _ ->
+                    each f
+
+        delayed k t =
+            if k <= 0 then
+                t
+
+            else
+                Source.emit acks 0 |> Task.andThen (\_ -> delayed (k - 1) t)
+    in
+    when shape is
+        "map" ->
+            each (\o -> read o |> Task.map (\g -> { g | from = g.from }))
+
+        "emit" ->
+            each (readEmit acks)
+
+        "nested" ->
+            nested read
+
+        "nested-emit" ->
+            nested (readEmit acks)
+
+        "nested-d1" ->
+            nestedDelayed 1 read
+
+        "nested-d2" ->
+            nestedDelayed 2 read
+
+        "nested-d3" ->
+            nestedDelayed 3 read
+
+        _ ->
+            each read
+
+
+loop : String -> Source Int -> Array Open -> Array Int -> Task x (Array Int)
+loop shape acks open got =
+    if Array.isEmpty open then
+        Task.succeed got
+
+    else
+        raced shape acks open
+            |> Task.andThen
+                (\g ->
+                    when g.item is
+                        Nothing ->
+                            loop shape acks (Array.keepIf (\o -> o.index /= g.from) open) got
+
+                        Just _ ->
+                            loop shape acks open (Array.update g.from (\n -> n + 1) got)
+                )
