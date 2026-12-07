@@ -1,0 +1,703 @@
+module Case
+
+-- exports
+  Case.run
+
+-- aliases
+  Case.Got = { from : Basics.Int, item : Maybe.Maybe Basics.Int }
+  Case.Open = { index : Basics.Int, source : Source.Source Basics.Int }
+
+-- files
+  0 Case
+
+-- typed
+  count
+  run
+  counted
+  filled
+  read
+  readEmit
+  delayed
+  raced
+  loop
+  waited
+  released
+  drain
+  describe
+
+count : Basics.Int
+count =
+  3000i32
+
+delayed : (Source.Source Basics.Int, Basics.Int, Task.Internal.Task x a -> Task.Internal.Task x a)
+delayed =
+  \acks, k, task ->
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        k
+        0i32
+    of
+      Basics.True#0 ->
+        task
+      Basics.False#1 ->
+        app
+          Basics.apR
+          app
+            Source.emit
+            acks
+            0i32
+          app
+            Task.andThen
+            \$0 ->
+              app
+                Case.delayed
+                acks
+                app
+                  Basics.$i$Num$Int$sub
+                  k
+                  1i32
+                task
+
+
+describe : ({ from : Basics.Int, item : Maybe.Maybe Basics.Int } as Case.Got -> String.String)
+describe =
+  \got ->
+    case
+      access .item
+        got
+    of
+      (Maybe.Just#0 n) ->
+        app
+          String.$i$Appendable$String$append
+          "item "
+          app
+            String.fromInt
+            n
+      Maybe.Nothing#1 ->
+        "none"
+
+
+drain : (Source.Source Basics.Int, Array.Array Basics.Int -> Task.Internal.Task x (Array.Array Basics.Int))
+drain =
+  \source, acc ->
+    app
+      Basics.apR
+      app
+        Source.next
+        source
+      app
+        Task.andThen
+        \event ->
+          case
+            event
+          of
+            Maybe.Nothing#1 ->
+              app
+                Task.succeed
+                acc
+            (Maybe.Just#0 value) ->
+              app
+                Case.drain
+                source
+                app
+                  Array.pushLast
+                  value
+                  acc
+
+
+filled : (Basics.Int -> Task.Internal.Task x ({ index : Basics.Int, source : Source.Source Basics.Int } as Case.Open))
+filled =
+  \index ->
+    app
+      Basics.apR
+      Source.new
+      app
+        Task.andThen
+        \source ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Array.range
+                    1i32
+                    Case.count
+                  app
+                    Array.map
+                    \n ->
+                      app
+                        Source.emit
+                        source
+                        n
+                Task.sequence
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    Source.close
+                    source
+            app
+              Task.map
+              \$0 ->
+                record
+                  .index =
+                    index
+                  .source =
+                    source
+
+read : ({ index : Basics.Int, source : Source.Source Basics.Int } as Case.Open -> Task.Internal.Task x ({ from : Basics.Int, item : Maybe.Maybe Basics.Int } as Case.Got))
+read =
+  \open ->
+    app
+      Basics.apR
+      app
+        Source.next
+        access .source
+          open
+      app
+        Task.map
+        \m ->
+          record
+            .from =
+              access .index
+                open
+            .item =
+              m
+
+readEmit : (Source.Source Basics.Int, { index : Basics.Int, source : Source.Source Basics.Int } as Case.Open -> Task.Internal.Task x ({ from : Basics.Int, item : Maybe.Maybe Basics.Int } as Case.Got))
+readEmit =
+  \acks, open ->
+    app
+      Basics.apR
+      app
+        Case.read
+        open
+      app
+        Task.andThen
+        \got ->
+          app
+            Basics.apR
+            app
+              Source.emit
+              acks
+              0i32
+            app
+              Task.map
+              \$0 ->
+                got
+
+raced : (String.String, Source.Source Basics.Int, Array.Array ({ index : Basics.Int, source : Source.Source Basics.Int } as Case.Open) -> Task.Internal.Task x ({ from : Basics.Int, item : Maybe.Maybe Basics.Int } as Case.Got))
+raced =
+  \shape, acks, open ->
+    let
+      each =
+        \wit $w0 ->
+          \f ->
+            case
+              app
+                Array.popFirst
+                app
+                  Array.map
+                  f
+                  open
+            of
+              (Maybe.Just#0 { first = first, rest = rest }) ->
+                app
+                  Task.race
+                  first
+                  rest
+              Maybe.Nothing#1 ->
+                app
+                  Task.succeed
+                  record
+                    .from =
+                      app
+                        access .fromInt
+                          $w0
+                        -1i32
+                    .item =
+                      Maybe.Nothing#1
+
+    in
+      let
+        nested =
+          \k ->
+            case
+              open
+            of
+              [x, y, z] ->
+                app
+                  Task.race
+                  app
+                    Task.race
+                    app
+                      Case.read
+                      x
+                    array
+                      app
+                        Case.read
+                        y
+                  array
+                    app
+                      Case.delayed
+                      acks
+                      k
+                      app
+                        Case.read
+                        z
+              _ ->
+                app
+                  witapp
+                    each
+                    Basics.$i$Num$Int
+                  Case.read
+
+      in
+        case
+          shape
+        of
+          "map" ->
+            app
+              witapp
+                each
+                Basics.$i$Num$Int
+              \o ->
+                app
+                  Basics.apR
+                  app
+                    Case.read
+                    o
+                  app
+                    Task.map
+                    \g ->
+                      update
+                        g
+                        .from =
+                          access .from
+                            g
+          "emit" ->
+            app
+              witapp
+                each
+                Basics.$i$Num$Int
+              app
+                Case.readEmit
+                acks
+          "nested" ->
+            app
+              nested
+              0i32
+          "nested-d1" ->
+            app
+              nested
+              1i32
+          "nested-d2" ->
+            app
+              nested
+              2i32
+          _ ->
+            app
+              witapp
+                each
+                Basics.$i$Num$Int
+              Case.read
+
+
+loop : (String.String, Source.Source Basics.Int, Array.Array ({ index : Basics.Int, source : Source.Source Basics.Int } as Case.Open), Array.Array Basics.Int -> Task.Internal.Task x (Array.Array Basics.Int))
+loop =
+  \shape, acks, open, got ->
+    case
+      app
+        Array.isEmpty
+        open
+    of
+      Basics.True#0 ->
+        app
+          Task.succeed
+          got
+      Basics.False#1 ->
+        app
+          Basics.apR
+          app
+            Case.raced
+            shape
+            acks
+            open
+          app
+            Task.andThen
+            \g ->
+              case
+                access .item
+                  g
+              of
+                Maybe.Nothing#1 ->
+                  app
+                    Case.loop
+                    shape
+                    acks
+                    app
+                      Array.keepIf
+                      \o ->
+                        app
+                          witapp
+                            Basics.notEqual
+                            Basics.$i$Eq$Int
+                          access .index
+                            o
+                          access .from
+                            g
+                      open
+                    got
+                (Maybe.Just#0 _) ->
+                  app
+                    Case.loop
+                    shape
+                    acks
+                    open
+                    app
+                      Array.update
+                      access .from
+                        g
+                      \n ->
+                        app
+                          Basics.$i$Num$Int$add
+                          n
+                          1i32
+                      got
+
+
+
+counted : (String.String, (String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+counted =
+  \shape, write ->
+    app
+      Basics.apR
+      Source.new
+      app
+        Task.andThen
+        \acks ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  array
+                    0i32
+                    1i32
+                    2i32
+                  app
+                    Array.map
+                    \i ->
+                      app
+                        Case.filled
+                        i
+                Task.sequence
+              app
+                Task.andThen
+                \open ->
+                  app
+                    Case.loop
+                    shape
+                    acks
+                    open
+                    array
+                      0i32
+                      0i32
+                      0i32
+            app
+              Task.andThen
+              \got ->
+                app
+                  write
+                  app
+                    String.$i$Appendable$String$append
+                    shape
+                    app
+                      String.$i$Appendable$String$append
+                      ": "
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          String.join
+                          " "
+                          app
+                            Array.map
+                            String.fromInt
+                            got
+                        app
+                          String.$i$Appendable$String$append
+                          " of "
+                          app
+                            String.fromInt
+                            Case.count
+
+released : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+released =
+  \write ->
+    app
+      Basics.apR
+      Source.new
+      app
+        Task.andThen
+        \log ->
+          app
+            Basics.apR
+            Source.new
+            app
+              Task.andThen
+              \never ->
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          Case.filled
+                          0i32
+                        app
+                          Task.andThen
+                          \open ->
+                            app
+                              Task.race
+                              app
+                                Basics.apR
+                                app
+                                  Case.readEmit
+                                  log
+                                  open
+                                app
+                                  Task.map
+                                  Case.describe
+                              array
+                                app
+                                  Task.bracket
+                                  app
+                                    Task.succeed
+                                    record
+                                  \$0 ->
+                                    app
+                                      Source.emit
+                                      log
+                                      1000001i32
+                                  \$0 ->
+                                    app
+                                      Basics.apR
+                                      app
+                                        Source.next
+                                        never
+                                      app
+                                        Task.map
+                                        \$0 ->
+                                          "the sibling read"
+                      app
+                        Task.andThen
+                        \answer ->
+                          app
+                            Basics.apR
+                            app
+                              Source.emit
+                              log
+                              1000002i32
+                            app
+                              Task.map
+                              \$0 ->
+                                answer
+                    app
+                      Task.andThen
+                      \answer ->
+                        app
+                          Basics.apR
+                          app
+                            Basics.apR
+                            app
+                              Source.close
+                              log
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  Case.drain
+                                  log
+                                  array
+                          app
+                            Task.map
+                            \events ->
+                              record
+                                .answer =
+                                  answer
+                                .events =
+                                  events
+                  app
+                    Task.andThen
+                    \r ->
+                      app
+                        write
+                        app
+                          String.$i$Appendable$String$append
+                          "released: "
+                          app
+                            String.$i$Appendable$String$append
+                            access .answer
+                              r
+                            app
+                              String.$i$Appendable$String$append
+                              ", then "
+                              app
+                                String.join
+                                " "
+                                app
+                                  Array.map
+                                  \e ->
+                                    case
+                                      e
+                                    of
+                                      1000001i32 ->
+                                        "released"
+                                      1000002i32 ->
+                                        "answered"
+                                      _ ->
+                                        "emitted"
+
+                                  access .events
+                                    r
+
+waited : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+waited =
+  \write ->
+    app
+      Basics.apR
+      Source.new
+      app
+        Task.andThen
+        \told ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Case.filled
+                0i32
+              app
+                Task.andThen
+                \open ->
+                  app
+                    Basics.apR
+                    app
+                      Task.race
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            Case.read
+                            open
+                          app
+                            Task.andThen
+                            \got ->
+                              app
+                                Basics.apR
+                                app
+                                  Source.emit
+                                  told
+                                  0i32
+                                app
+                                  Task.map
+                                  \$0 ->
+                                    got
+                        app
+                          Task.andThen
+                          \got ->
+                            app
+                              Basics.apR
+                              app
+                                Source.emit
+                                told
+                                0i32
+                              app
+                                Task.map
+                                \$0 ->
+                                  app
+                                    Case.describe
+                                    got
+                      array
+                        app
+                          Basics.apR
+                          app
+                            Source.next
+                            told
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                Task.fail
+                                "the sibling failed"
+                    app
+                      Task.onError
+                      Task.succeed
+            app
+              Task.andThen
+              \answer ->
+                app
+                  write
+                  app
+                    String.$i$Appendable$String$append
+                    "waited: "
+                    answer
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        array
+          app
+            Case.counted
+            "plain"
+            write
+          app
+            Case.counted
+            "map"
+            write
+          app
+            Case.counted
+            "emit"
+            write
+          app
+            Case.counted
+            "nested"
+            write
+          app
+            Case.counted
+            "nested-d1"
+            write
+          app
+            Case.counted
+            "nested-d2"
+            write
+          app
+            Case.waited
+            write
+          app
+            Case.released
+            write
+        Task.sequence
+      app
+        Task.map
+        \$0 ->
+          record
+

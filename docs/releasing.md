@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5's survey, a race that keeps what its readers took.**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -2425,7 +2425,7 @@ steps; `syntax.md` S8).
     cases too.
   - puritty's app builds.
 
-## RL19 · Step 1.5: a race keeps what its readers took — **survey**
+## RL19 · Step 1.5: a race keeps what its readers took — **survey; built (Dnene122)**
 
 §RL14.13's survey, made 2026-12-07 on nene, of the options Dnene120 put on
 the plan. The probe is `bench/race-give-back/`: a case that reads three
@@ -2581,3 +2581,121 @@ reader. The gates would price 2 and 4b against those.
    that takes an item from a reader has won", with the timeout form spelled
    out. To time out the work too, race the read against the timeout, then
    race the work against a second one.
+
+### RL19.6 · Gilbert's answer (2026-12-07, on nene)
+
+**Dnene122 · A race keeps what its readers took** (Gilbert, 2026-12-07: "I
+accept your suggestions"). Options 1, 2 and 4b, on all three schedulers. 3 is
+not for 0.1.0, and 5 goes to the register. `Task.race`'s documentation says
+"a task that takes an item from a reader has won", with the timeout form
+spelled out. Asked first what 4b does to a timeout: it bounds the wait for an
+item, not the work after it, and the documentation shows how to bound both.
+
+### RL19.7 · Built (2026-12-07, on nene)
+
+**The schedulers.** Each does the same three things:
+
+| | JavaScript (`Generate.CoreJS.Prim`) | C (`geng_rt.c`) | BEAM (`geng_rt.erl`) |
+|---|---|---|---|
+| a stepped reader's answer is held | `proc.held` | `p->held`, the node, its `answer` cleared | `held => {Pid, E}` |
+| it commits the race | `proc.commit`, set on a race's branches | `p->race`, `commit()` | `race => Sid`, `commit/2` |
+| a race carries it | `giveBack` and `carried` on the answer | `A_CARRIED` | `{carried_answer, Pid, E, V}` |
+
+- **When the hold ends:** the next wait.
+- **What commits:** only a reader's own answer. A carried answer gives
+  back, and it doesn't commit.
+- **The commit:** it cancels the siblings at once. What those
+  cancellations leave, their release handlers, is kept in the scope
+  (`left`) and runs at the settle, first.
+- **A race cancelled from outside:** if it is cancelled after it has
+  settled but before it answers, it gives back what its answer carries.
+- **The BEAM:** a race's branch can't reach its own process's state, so
+  the `sys` frame's unwind hands the hold over in the process dictionary
+  (`geng_held`).
+- **The embedded copies:** the C and BEAM runtimes are regenerated
+  (`native.py --embed`, `beam.py --embed`).
+
+**`accept/source-race-shapes`** is the probe's case with every item
+required, and two rows besides:
+
+- **`waited`:** a branch reads, then tells its sibling, which would fail
+  as soon as it heard. The race answers the item.
+- **`released`:** a sibling inside a `bracket` is cancelled at the commit,
+  and it releases before the race answers.
+
+It leaves out `nested-emit`, the register's case, which the bench keeps.
+
+| | `geng-hs` | `geng-beam` | `geng-c` |
+|---|---|---|---|
+| before | `emit`, `nested-d1` and `waited` fail | `emit`, every nested row and `waited` fail | as `geng-hs` |
+| after | passes | passes | passes, and on `geng-c-gc` |
+
+- **How "before" was measured:** on `geng-hs`, by the probe before the
+  change (§RL19.2). On `geng-c` and `geng-beam`, by running the case
+  before their schedulers were changed.
+- **`waited`'s first form failed on the BEAM after the change too.** In
+  that form the sibling failed a round later on its own. A BEAM read is a
+  message to the source and back, so the sibling had failed before the
+  read took anything, and that answer is right. Both backends are now held
+  by the signal form, which the old schedulers fail by reading, not by
+  running: the sibling hears the signal before the reading branch finishes.
+
+**`Os.Process.run` read its stop signal in a way that won its race.**
+The gates found it (run 14):
+- **What failed:** `accept/os-process-run`'s two output-limit rows, on
+  `geng-c`, `geng-c-gc`, `geng-c-gcc` and `geng-c-windows`, and under
+  `--optimize` on `geng-c`. They gave `stdout ` where they should give
+  `stdout more`.
+- **Why:** `run` races `finished`, which reads the outputs, against
+  `givenUp`, which waits for `stopped` and then for the grace periods.
+  Without a duration, `givenUp` read `stopped` directly, and under the
+  rule that read won the race. The win cancelled `finished`, and with it
+  what the outputs had read, so `givenUp`'s empty answer came out. With a
+  duration, the read was already inside a race against the timer, and a
+  carried answer does not commit, so those rows passed.
+- **Why only C failed:** JavaScript and the BEAM passed by timing.
+  There, `finished` settled before `givenUp` stepped its read.
+- **The fix:** `givenUp` reads `stopped` inside a race of its own in both
+  forms (`Task.race told []`). The case then passes on all six targets
+  that run it, and five times over on `geng-c`.
+- **Nothing else has the shape.** These are every other `Task.race` in
+  the packages, core, the compiler and puritty:
+  - Most branches read and map, which is the shape the rule is for.
+  - `Os.Net`'s race is between connect attempts, which are not readers.
+  - The compiler's input copy reads node's `Stream`, which gives nothing
+    back.
+- **`Task.race`'s documentation** now gives the form: a task that waits
+  for a signal without meaning to win reads it in a race of its own.
+
+**The gates** (run 14 with all 20, then `os-process-run` fixed, and
+the gates it moved run again):
+- **`run`:** 10098 case-runs went to 10120. The new case added 22: 21
+  pass, and `stock-gren` skips it. The four failures were
+  `os-process-run`'s, above. After the fix, every `os-` case passes on
+  the four C targets, apart from the known Wine divergence.
+- **`optimize`:** 903 went to 906, the new case on three targets. Its one
+  failure was `os-process-run`, which passes now.
+- **`core-golden`, `cache`:** 260 items went to 261, with the new case's
+  goldens added. `fmt` checks against the same goldens and passes with
+  them.
+- **`wire`:** its reports count the new case's module, 361 pre-pass
+  modules where there were 360 and 956 post-pass where there were 955.
+- **`oracle`:** 112/112 programs pass, but the questions went from 14603
+  to 427703 and then back. Core's edits moved its fingerprint, and
+  `refine`, which proves core and records it in the fork's `core-proved`,
+  finished after `oracle`. So every program checked core's goals as well,
+  about 4,000 more each. With `refine` run first and the new fingerprint
+  committed, `oracle` asks 14603 again.
+- **The rest pass unmoved, `fmt-fuzz` included.**
+- **puritty**, built against the change, `Os.Process` fix included:
+  `app/build.sh` compiles its 92 modules, and all 21 of its unit runs
+  pass.
+
+**Documentation:**
+- **`Task.race`:** the rule, the timeout's two forms, the nested race's
+  limit, and how to wait for a signal without winning.
+- **`Source.next` and `Os.File.read`:** a read that took something has
+  won.
+- **`m1b-bracket.md` §E18.8:** D377's section, amended.
+- **The register:** option 5, a nested race's branch at work.
+

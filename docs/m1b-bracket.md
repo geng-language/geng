@@ -822,6 +822,25 @@ with no extern involved. This rule is why `Source.next` inside a `race` loses
 nothing on a scheduler that steps a whole tree, and D375's BEAM scheduler is
 one.
 
+*Amended by Dnene122, 2026-12-07 (`releasing.md` §RL19).* **A race keeps
+what its readers took.** Two rules join D377's, on all three schedulers:
+
+- **A reader's answer commits its race.** A process that steps a reader's
+  answer, and is a branch of a race, cancels the race's other branches then.
+  What those cancellations leave to do, their release handlers, runs when the
+  race settles, which is when it ran before. The race answers when that branch
+  does.
+- **A race carries its winner's give-back.** A process that steps a reader's
+  answer holds its give-back until it next waits. A race whose winner still
+  holds one answers with a node that carries it (JavaScript: `giveBack` and
+  `carried`; C: `A_CARRIED`; BEAM: `{carried_answer, Pid, E, V}`). So an outer
+  race that kills the inner one before stepping its answer gives the item
+  back. A carried answer gives back but does not commit the race around it,
+  or a race that reads a signal and then waits, as `Os.Process.run`'s
+  `givenUp` does, would cancel its sibling.
+
+`source-race-shapes` holds both.
+
 ### E18.9 · What is JavaScript's and is not specified
 
 - The numeric node tags and `$`, which exist for the REPL's printer.

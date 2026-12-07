@@ -1,0 +1,1314 @@
+module Case
+
+-- exports
+  Case.run
+
+-- aliases
+  Case.Got = { from : Basics.Int, item : Maybe.Maybe Basics.Int }
+  Case.Open = { index : Basics.Int, source : Source.Source Basics.Int }
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Source
+  4 String
+
+-- typed
+  count
+  run
+  counted
+  filled
+  read
+  readEmit
+  delayed
+  raced
+  loop
+  waited
+  released
+  drain
+  describe
+
+count : Basics.Int
+count =
+  3000i32
+
+delayed : (Source.Source Basics.Int, Basics.Int, Task.Internal.Task x a -> Task.Internal.Task x a)
+delayed =
+  \acks, k, task ->
+    let
+      $m0 =
+        prim i32_lt
+          0i32
+          k
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          app
+            Task.andThen
+            \$n0 ->
+              app
+                Case.delayed
+                acks
+                prim i32_sub
+                  k
+                  1i32
+                task
+            app
+              Source.emit
+              acks
+              0i32
+        Basics.False#1 ->
+          task
+
+
+delayed$kPP : (Source.Source Basics.Int, Basics.Int, Task.Internal.Task Basics.$P Basics.$P -> Task.Internal.Task Basics.$P Basics.$P)
+delayed$kPP =
+  \acks, k, task ->
+    let
+      $m0 =
+        prim i32_lt
+          0i32
+          k
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          app
+            Task.andThen$kUPP
+            \$n0 ->
+              app
+                Case.delayed$kPP
+                acks
+                prim i32_sub
+                  k
+                  1i32
+                task
+            app
+              Source.emit$kI4P
+              acks
+              0i32
+        Basics.False#1 ->
+          task
+
+
+describe : ({ from : Basics.Int, item : Maybe.Maybe Basics.Int } -> String.String)
+describe =
+  \got ->
+    let
+      $m1 =
+        access .item
+          got
+    in
+      case
+        $m1
+      of
+        (Maybe.Just#0 _) ->
+          case
+            $m1
+          of
+            (Maybe.Just#0 n) ->
+              let
+                $n1 =
+                  let
+                    $m0 =
+                      prim i32_lt
+                        n
+                        0i32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n0 =
+                            app
+                              String.intDigits
+                              n
+                        in
+                          prim str_append_uu
+                            "-"
+                            $n0
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            n
+
+              in
+                prim str_append_uu
+                  "item "
+                  $n1
+
+        Maybe.Nothing#1 ->
+          "none"
+
+
+drain : (Source.Source Basics.Int, Array.Array Basics.Int -> Task.Internal.Task x (Array.Array Basics.Int))
+drain =
+  \source, acc ->
+    app
+      Task.andThen
+      \event ->
+        case
+          event
+        of
+          Maybe.Nothing#1 ->
+            app
+              Task.succeed
+              acc
+          (Maybe.Just#0 _) ->
+            case
+              event
+            of
+              (Maybe.Just#0 value) ->
+                app
+                  Case.drain
+                  source
+                  let
+                    $n0 =
+                      array
+                        value
+                  in
+                    prim arr_append
+                      acc
+                      $n0
+
+
+      app
+        Task.map
+        Array.first
+        app
+          Source.nextPrim
+          source
+
+drain$kP : (Source.Source Basics.Int, Array.Array Basics.Int -> Task.Internal.Task Basics.$P (Array.Array Basics.Int))
+drain$kP =
+  \source, acc ->
+    app
+      Task.andThen$kPPP
+      \event ->
+        case
+          event
+        of
+          Maybe.Nothing#1 ->
+            app
+              Task.succeed$kPP
+              acc
+          (Maybe.Just#0 _) ->
+            case
+              event
+            of
+              (Maybe.Just#0 value) ->
+                app
+                  Case.drain$kP
+                  source
+                  let
+                    $n0 =
+                      array
+                        value
+                  in
+                    prim arr_append
+                      acc
+                      $n0
+
+
+      app
+        Task.map$kPPP
+        Array.first$kI4
+        app
+          Source.nextPrim$kI4P
+          source
+
+filled : (Basics.Int -> Task.Internal.Task x { index : Basics.Int, source : Source.Source Basics.Int })
+filled =
+  \index ->
+    app
+      Task.andThen
+      \source ->
+        app
+          Task.map
+          \$0 ->
+            record
+              .index =
+                index
+              .source =
+                source
+          app
+            Task.andThen
+            \$0 ->
+              app
+                Source.close
+                source
+            app
+              Task.sequence
+              let
+                $n0 =
+                  app
+                    Array.range
+                    1i32
+                    3000i32
+              in
+                let
+                  $n1 =
+                    prim arr_length
+                      $n0
+                in
+                  let
+                    $n2 =
+                      app
+                        Array.mapHelp
+                        \n ->
+                          app
+                            Source.emit
+                            source
+                            n
+                        $n0
+                        0i32
+                        $n1
+                        prim tr_new
+                          $n1
+                  in
+                    prim tr_to_array
+                      $n2
+      Source.new
+
+filled$kP : (Basics.Int -> Task.Internal.Task Basics.$P { index : Basics.Int, source : Source.Source Basics.Int })
+filled$kP =
+  \index ->
+    app
+      Task.andThen$kPPP
+      \source ->
+        app
+          Task.map$kUPP
+          \$0 ->
+            record
+              .index =
+                index
+              .source =
+                source
+          app
+            Task.andThen$kPUP
+            \$0 ->
+              app
+                Source.close$kI4P
+                source
+            let
+              $n0 =
+                app
+                  Array.range
+                  1i32
+                  3000i32
+              $n1 =
+                prim arr_length
+                  $n0
+              $n2 =
+                app
+                  Array.mapHelp$kI4P
+                  \n ->
+                    app
+                      Source.emit$kI4P
+                      source
+                      n
+                  $n0
+                  0i32
+                  $n1
+                  prim tr_new
+                    $n1
+              $n3 =
+                prim tr_to_array
+                  $n2
+            in
+              app
+                Task.sequence$kUP
+                $n3
+      Source.new$kI4P
+
+read : ({ index : Basics.Int, source : Source.Source Basics.Int } -> Task.Internal.Task x { from : Basics.Int, item : Maybe.Maybe Basics.Int })
+read =
+  \open ->
+    app
+      Task.map
+      \m ->
+        record
+          .from =
+            access .index
+              open
+          .item =
+            m
+      app
+        Task.map
+        Array.first
+        app
+          Source.nextPrim
+          access .source
+            open
+
+read$kP : ({ index : Basics.Int, source : Source.Source Basics.Int } -> Task.Internal.Task Basics.$P { from : Basics.Int, item : Maybe.Maybe Basics.Int })
+read$kP =
+  \open ->
+    app
+      Task.map$kPPP
+      \m ->
+        record
+          .from =
+            access .index
+              open
+          .item =
+            m
+      app
+        Task.map$kPPP
+        Array.first$kI4
+        app
+          Source.nextPrim$kI4P
+          access .source
+            open
+
+readEmit : (Source.Source Basics.Int, { index : Basics.Int, source : Source.Source Basics.Int } -> Task.Internal.Task x { from : Basics.Int, item : Maybe.Maybe Basics.Int })
+readEmit =
+  \acks, open ->
+    app
+      Task.andThen
+      \got ->
+        app
+          Task.map
+          \$0 ->
+            got
+          app
+            Source.emit
+            acks
+            0i32
+      app
+        Case.read
+        open
+
+raced : (String.String, Source.Source Basics.Int, Array.Array { index : Basics.Int, source : Source.Source Basics.Int } -> Task.Internal.Task x { from : Basics.Int, item : Maybe.Maybe Basics.Int })
+raced =
+  \shape, acks, open ->
+    let
+      each$s0 =
+        \f ->
+          let
+            $n0 =
+              prim arr_length
+                open
+            $n1 =
+              app
+                Array.mapHelp
+                f
+                open
+                0i32
+                $n0
+                prim tr_new
+                  $n0
+            $n2 =
+              prim tr_to_array
+                $n1
+          in
+            let
+              $n3 =
+                prim arr_length
+                  $n2
+            in
+              let
+                $m1 =
+                  let
+                    $m0 =
+                      prim i32_lt
+                        0i32
+                        $n3
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n4 =
+                            prim arr_get
+                              $n2
+                              0i32
+                        in
+                          Maybe.Just#0
+                            record
+                              .first =
+                                $n4
+                              .rest =
+                                app
+                                  Array.slice
+                                  1i32
+                                  prim arr_length
+                                    $n2
+                                  $n2
+                      Basics.False#1 ->
+                        Maybe.Nothing#1
+
+              in
+                case
+                  $m1
+                of
+                  (Maybe.Just#0 _) ->
+                    case
+                      $m1
+                    of
+                      (Maybe.Just#0 { first = first, rest = rest }) ->
+                        app
+                          Task.race
+                          first
+                          rest
+
+                  Maybe.Nothing#1 ->
+                    app
+                      Task.succeed
+                      record
+                        .from =
+                          -1i32
+                        .item =
+                          Maybe.Nothing#1
+
+    in
+      let
+        nested =
+          \k ->
+            case
+              open
+            of
+              [_, _, _] ->
+                case
+                  open
+                of
+                  [x, y, z] ->
+                    app
+                      Task.race
+                      app
+                        Task.race
+                        app
+                          Case.read
+                          x
+                        array
+                          app
+                            Case.read
+                            y
+                      array
+                        app
+                          Case.delayed
+                          acks
+                          k
+                          app
+                            Case.read
+                            z
+
+              _ ->
+                app
+                  each$s0
+                  Case.read
+
+      in
+        case
+          shape
+        of
+          "map" ->
+            app
+              each$s0
+              \o ->
+                app
+                  Task.map
+                  \g ->
+                    update
+                      g
+                      .from =
+                        access .from
+                          g
+                  app
+                    Case.read
+                    o
+          "emit" ->
+            app
+              each$s0
+              app
+                Case.readEmit
+                acks
+          "nested" ->
+            app
+              nested
+              0i32
+          "nested-d1" ->
+            app
+              nested
+              1i32
+          "nested-d2" ->
+            app
+              nested
+              2i32
+          _ ->
+            app
+              each$s0
+              Case.read
+
+
+loop : (String.String, Source.Source Basics.Int, Array.Array { index : Basics.Int, source : Source.Source Basics.Int }, Array.Array Basics.Int -> Task.Internal.Task x (Array.Array Basics.Int))
+loop =
+  \shape, acks, open, got ->
+    let
+      $n0 =
+        prim arr_length
+          open
+    in
+      let
+        $m2 =
+          prim i32_eq
+            $n0
+            0i32
+      in
+        case
+          $m2
+        of
+          Basics.True#0 ->
+            app
+              Task.succeed
+              got
+          Basics.False#1 ->
+            app
+              Task.andThen
+              \g ->
+                let
+                  $m1 =
+                    access .item
+                      g
+                in
+                  case
+                    $m1
+                  of
+                    Maybe.Nothing#1 ->
+                      app
+                        Case.loop
+                        shape
+                        acks
+                        let
+                          $n1 =
+                            prim arr_length
+                              open
+                        in
+                          let
+                            $n2 =
+                              app
+                                Array.keepIfHelp
+                                \o ->
+                                  let
+                                    $m0 =
+                                      prim i32_eq
+                                        access .index
+                                          o
+                                        access .from
+                                          g
+                                  in
+                                    case
+                                      $m0
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.False#1
+                                      Basics.False#1 ->
+                                        Basics.True#0
+
+                                open
+                                0i32
+                                $n1
+                                prim tr_new
+                                  $n1
+                          in
+                            prim tr_to_array
+                              $n2
+                        got
+                    (Maybe.Just#0 _) ->
+                      app
+                        Case.loop
+                        shape
+                        acks
+                        open
+                        app
+                          Array.update
+                          access .from
+                            g
+                          \n ->
+                            prim i32_add
+                              n
+                              1i32
+                          got
+
+              app
+                Case.raced
+                shape
+                acks
+                open
+
+
+readEmit$kP : (Source.Source Basics.Int, { index : Basics.Int, source : Source.Source Basics.Int } -> Task.Internal.Task Basics.$P { from : Basics.Int, item : Maybe.Maybe Basics.Int })
+readEmit$kP =
+  \acks, open ->
+    app
+      Task.andThen$kPPP
+      \got ->
+        app
+          Task.map$kUPP
+          \$0 ->
+            got
+          app
+            Source.emit$kI4P
+            acks
+            0i32
+      app
+        Case.read$kP
+        open
+
+raced$kP : (String.String, Source.Source Basics.Int, Array.Array { index : Basics.Int, source : Source.Source Basics.Int } -> Task.Internal.Task Basics.$P { from : Basics.Int, item : Maybe.Maybe Basics.Int })
+raced$kP =
+  \shape, acks, open ->
+    let
+      each$s0$kI4P =
+        \f ->
+          let
+            $n0 =
+              prim arr_length
+                open
+            $n1 =
+              app
+                Array.mapHelp$kPP
+                f
+                open
+                0i32
+                $n0
+                prim tr_new
+                  $n0
+            $n2 =
+              prim tr_to_array
+                $n1
+          in
+            let
+              $n3 =
+                prim arr_length
+                  $n2
+            in
+              let
+                $m1 =
+                  let
+                    $m0 =
+                      prim i32_lt
+                        0i32
+                        $n3
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n4 =
+                            prim arr_get
+                              $n2
+                              0i32
+                        in
+                          Maybe.Just#0
+                            record
+                              .first =
+                                $n4
+                              .rest =
+                                app
+                                  Array.slice$kP
+                                  1i32
+                                  prim arr_length
+                                    $n2
+                                  $n2
+                      Basics.False#1 ->
+                        Maybe.Nothing#1
+
+              in
+                case
+                  $m1
+                of
+                  (Maybe.Just#0 _) ->
+                    case
+                      $m1
+                    of
+                      (Maybe.Just#0 { first = first, rest = rest }) ->
+                        app
+                          Task.race$kPP
+                          first
+                          rest
+
+                  Maybe.Nothing#1 ->
+                    app
+                      Task.succeed$kPP
+                      record
+                        .from =
+                          -1i32
+                        .item =
+                          Maybe.Nothing#1
+
+    in
+      let
+        nested$kP =
+          \k ->
+            case
+              open
+            of
+              [_, _, _] ->
+                case
+                  open
+                of
+                  [x, y, z] ->
+                    app
+                      Task.race$kPP
+                      app
+                        Task.race$kPP
+                        app
+                          Case.read$kP
+                          x
+                        array
+                          app
+                            Case.read$kP
+                            y
+                      array
+                        app
+                          Case.delayed$kPP
+                          acks
+                          k
+                          app
+                            Case.read$kP
+                            z
+
+              _ ->
+                app
+                  each$s0$kI4P
+                  Case.read$kP
+
+      in
+        case
+          shape
+        of
+          "map" ->
+            app
+              each$s0$kI4P
+              \o ->
+                app
+                  Task.map$kPPP
+                  \g ->
+                    update
+                      g
+                      .from =
+                        access .from
+                          g
+                  app
+                    Case.read$kP
+                    o
+          "emit" ->
+            app
+              each$s0$kI4P
+              app
+                Case.readEmit$kP
+                acks
+          "nested" ->
+            app
+              nested$kP
+              0i32
+          "nested-d1" ->
+            app
+              nested$kP
+              1i32
+          "nested-d2" ->
+            app
+              nested$kP
+              2i32
+          _ ->
+            app
+              each$s0$kI4P
+              Case.read$kP
+
+
+loop$kP : (String.String, Source.Source Basics.Int, Array.Array { index : Basics.Int, source : Source.Source Basics.Int }, Array.Array Basics.Int -> Task.Internal.Task Basics.$P (Array.Array Basics.Int))
+loop$kP =
+  \shape, acks, open, got ->
+    let
+      $n0 =
+        prim arr_length
+          open
+    in
+      let
+        $m2 =
+          prim i32_eq
+            $n0
+            0i32
+      in
+        case
+          $m2
+        of
+          Basics.True#0 ->
+            app
+              Task.succeed$kPP
+              got
+          Basics.False#1 ->
+            app
+              Task.andThen$kPPP
+              \g ->
+                let
+                  $m1 =
+                    access .item
+                      g
+                in
+                  case
+                    $m1
+                  of
+                    Maybe.Nothing#1 ->
+                      app
+                        Case.loop$kP
+                        shape
+                        acks
+                        let
+                          $n1 =
+                            prim arr_length
+                              open
+                        in
+                          let
+                            $n2 =
+                              app
+                                Array.keepIfHelp$kP
+                                \o ->
+                                  let
+                                    $m0 =
+                                      prim i32_eq
+                                        access .index
+                                          o
+                                        access .from
+                                          g
+                                  in
+                                    case
+                                      $m0
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.False#1
+                                      Basics.False#1 ->
+                                        Basics.True#0
+
+                                open
+                                0i32
+                                $n1
+                                prim tr_new
+                                  $n1
+                          in
+                            prim tr_to_array
+                              $n2
+                        got
+                    (Maybe.Just#0 _) ->
+                      app
+                        Case.loop$kP
+                        shape
+                        acks
+                        open
+                        app
+                          Array.update$kI4
+                          access .from
+                            g
+                          \n ->
+                            prim i32_add
+                              n
+                              1i32
+                          got
+
+              app
+                Case.raced$kP
+                shape
+                acks
+                open
+
+
+counted : (String.String, (String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+counted =
+  \shape, write ->
+    app
+      Task.andThen$kPUP
+      \acks ->
+        app
+          Task.andThen$kPUP
+          \got ->
+            app
+              write
+              let
+                $n5 =
+                  app
+                    String.join
+                    " "
+                    let
+                      $n0 =
+                        String.fromInt
+                    in
+                      let
+                        $n1 =
+                          prim arr_length
+                            got
+                      in
+                        let
+                          $n2 =
+                            app
+                              Array.mapHelp$kI4P
+                              $n0
+                              got
+                              0i32
+                              $n1
+                              prim tr_new
+                                $n1
+                        in
+                          prim tr_to_array
+                            $n2
+                $n4 =
+                  app
+                    String.intDigits
+                    -3000i32
+                $n6 =
+                  prim str_append_uu
+                    " of "
+                    $n4
+                $n7 =
+                  prim str_append
+                    $n5
+                    $n6
+                $n8 =
+                  prim str_append
+                    ": "
+                    $n7
+              in
+                prim str_append
+                  shape
+                  $n8
+          app
+            Task.andThen$kPPP
+            \open ->
+              app
+                Case.loop$kP
+                shape
+                acks
+                open
+                array
+                  0i32
+                  0i32
+                  0i32
+            let
+              $n9 =
+                array
+                  0i32
+                  1i32
+                  2i32
+              $n10 =
+                prim arr_length
+                  $n9
+              $n11 =
+                app
+                  Array.mapHelp$kI4P
+                  \i ->
+                    app
+                      Case.filled$kP
+                      i
+                  $n9
+                  0i32
+                  $n10
+                  prim tr_new
+                    $n10
+              $n12 =
+                prim tr_to_array
+                  $n11
+            in
+              app
+                Task.sequence$kPP
+                $n12
+      Source.new$kI4P
+
+released : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+released =
+  \write ->
+    app
+      Task.andThen$kPUP
+      \log ->
+        app
+          Task.andThen$kPUP
+          \never ->
+            app
+              Task.andThen$kPUP
+              \r ->
+                app
+                  write
+                  let
+                    $n2 =
+                      app
+                        String.join
+                        " "
+                        let
+                          $n0 =
+                            prim arr_length
+                              access .events
+                                r
+                        in
+                          let
+                            $n1 =
+                              app
+                                Array.mapHelp$kI4P
+                                \e ->
+                                  case
+                                    e
+                                  of
+                                    1000001i32 ->
+                                      "released"
+                                    1000002i32 ->
+                                      "answered"
+                                    _ ->
+                                      "emitted"
+
+                                access .events
+                                  r
+                                0i32
+                                $n0
+                                prim tr_new
+                                  $n0
+                          in
+                            prim tr_to_array
+                              $n1
+                    $n3 =
+                      prim str_append
+                        ", then "
+                        $n2
+                    $n4 =
+                      prim str_append
+                        access .answer
+                          r
+                        $n3
+                  in
+                    prim str_append
+                      "released: "
+                      $n4
+              app
+                Task.andThen$kPPP
+                \answer ->
+                  app
+                    Task.map$kPPP
+                    \events ->
+                      record
+                        .answer =
+                          answer
+                        .events =
+                          events
+                    app
+                      Task.andThen$kUPP
+                      \$0 ->
+                        app
+                          Case.drain$kP
+                          log
+                          array
+                      app
+                        Source.close$kI4P
+                        log
+                app
+                  Task.andThen$kPPP
+                  \answer ->
+                    app
+                      Task.map$kUPP
+                      \$0 ->
+                        answer
+                      app
+                        Source.emit$kI4P
+                        log
+                        1000002i32
+                  app
+                    Task.andThen$kPPP
+                    \open ->
+                      app
+                        Task.race$kPP
+                        app
+                          Task.map$kPPP
+                          Case.describe
+                          app
+                            Case.readEmit$kP
+                            log
+                            open
+                        array
+                          app
+                            Task.bracket$kPUP
+                            app
+                              Task.succeed$kUP
+                              record
+                            \$0 ->
+                              app
+                                Source.emit$kI4P
+                                log
+                                1000001i32
+                            \$0 ->
+                              app
+                                Task.map$kPPP
+                                \$0 ->
+                                  "the sibling read"
+                                app
+                                  Task.map$kPPP
+                                  Array.first$kU
+                                  app
+                                    Source.nextPrim$kUP
+                                    never
+                    app
+                      Case.filled$kP
+                      0i32
+          Source.new$kUP
+      Source.new$kI4P
+
+waited : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+waited =
+  \write ->
+    app
+      Task.andThen$kPUP
+      \told ->
+        app
+          Task.andThen$kPUP
+          \answer ->
+            app
+              write
+              prim str_append
+                "waited: "
+                answer
+          app
+            Task.andThen$kPPP
+            \open ->
+              app
+                Task.onError$kPPP
+                Task.succeed$kPP
+                app
+                  Task.race$kPP
+                  app
+                    Task.andThen$kPPP
+                    \got ->
+                      app
+                        Task.map$kUPP
+                        \$0 ->
+                          let
+                            $m1 =
+                              access .item
+                                got
+                          in
+                            case
+                              $m1
+                            of
+                              (Maybe.Just#0 _) ->
+                                case
+                                  $m1
+                                of
+                                  (Maybe.Just#0 $n0) ->
+                                    let
+                                      $n2 =
+                                        let
+                                          $m0 =
+                                            prim i32_lt
+                                              $n0
+                                              0i32
+                                        in
+                                          case
+                                            $m0
+                                          of
+                                            Basics.True#0 ->
+                                              let
+                                                $n1 =
+                                                  app
+                                                    String.intDigits
+                                                    $n0
+                                              in
+                                                prim str_append_uu
+                                                  "-"
+                                                  $n1
+                                            Basics.False#1 ->
+                                              app
+                                                String.intDigits
+                                                prim i32_neg
+                                                  $n0
+
+                                    in
+                                      prim str_append_uu
+                                        "item "
+                                        $n2
+
+                              Maybe.Nothing#1 ->
+                                "none"
+
+                        app
+                          Source.emit$kI4P
+                          told
+                          0i32
+                    app
+                      Task.andThen$kPPP
+                      \got ->
+                        app
+                          Task.map$kUPP
+                          \$0 ->
+                            got
+                          app
+                            Source.emit$kI4P
+                            told
+                            0i32
+                      app
+                        Case.read$kP
+                        open
+                  array
+                    app
+                      Task.andThen$kPPP
+                      \$0 ->
+                        app
+                          Task.fail$kPP
+                          "the sibling failed"
+                      app
+                        Task.map$kPPP
+                        Array.first$kI4
+                        app
+                          Source.nextPrim$kI4P
+                          told
+            app
+              Case.filled$kP
+              0i32
+      Source.new$kI4P
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Task.map$kPUP
+      \$0 ->
+        record
+      let
+        $n0 =
+          array
+            app
+              Case.counted
+              "plain"
+              write
+            app
+              Case.counted
+              "map"
+              write
+            app
+              Case.counted
+              "emit"
+              write
+            app
+              Case.counted
+              "nested"
+              write
+            app
+              Case.counted
+              "nested-d1"
+              write
+            app
+              Case.counted
+              "nested-d2"
+              write
+            app
+              Case.waited
+              write
+            app
+              Case.released
+              write
+      in
+        app
+          Task.sequence$kUP
+          $n0
+

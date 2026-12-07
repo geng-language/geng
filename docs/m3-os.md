@@ -2722,3 +2722,9 @@ sleep 5`, 100 ms), answers `stdout early, stderr late` at -1 within
 as dash. Without the change, it answers both empty. The code is the same
 Geng on Windows, whose twin, `os-process-run-windows`, has no timed rows
 and passes unchanged.
+
+*Amended by Dnene122, 2026-12-07.* A branch that takes an item from a
+reader now wins its race (`releasing.md` §RL19). So the give-up reads
+`stopped` inside a race of its own, as it already did with a duration.
+Read directly, `stopped` cancelled the readers and lost "more" from the
+output-limit rows on the C targets (§RL19.7).

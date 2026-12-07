@@ -84,6 +84,7 @@ static geng_array *pointers_alloc(int32_t length) { return geng_array_alloc(leng
 
 /* ---- NODES ----------------------------------------------------------------- */
 
+enum { A_READ = 1, A_CARRIED = 2 };
 enum { T_SUCCEED = 0, T_FAIL = 1, T_BINDING = 2, T_AND_THEN = 3, T_ON_ERROR = 4, T_BRACKET = 5, T_CONTEXT = 7, T_WITH = 8 };
 enum { F_SUCCEED = 0, F_FAIL = 1, F_RELEASE = 6, F_RESTORE = 7 };
 
@@ -120,7 +121,9 @@ typedef struct {
 
 /* An answer a kill before it is read hands back (D377, D1045): a source's
  * event goes back to its source, and a row's (`geng_succeed_giving_back`)
- * to `give_back`, with `env` and what it gave. */
+ * to `give_back`, with `env` and what it gave. The node's `answer` is
+ * A_READ for a reader's own answer and A_CARRIED for a race's that carries
+ * one on (Dnene122), and 0 once it is stepped. */
 typedef struct {
     geng_task_settled settled;
     void (*give_back)(void *env, geng_slot given);
@@ -165,6 +168,9 @@ typedef struct geng_frame {
     struct geng_frame *rest;
 } geng_frame;
 
+/* `held` is the reader's answer this process last stepped, until it next
+ * waits, which a race it answers carries on; `race` is the race this process
+ * is a branch of, which a reader's answer it steps commits (Dnene122). */
 struct geng_process {
     int64_t id;
     geng_task *root;
@@ -172,6 +178,8 @@ struct geng_process {
     geng_wait *wait;
     geng_cancel cancel;
     void *context;
+    geng_task_answer *held;
+    struct geng_scope *race;
 };
 
 struct geng_wait {
@@ -204,7 +212,8 @@ static _Alignas(8) const uint32_t answer_layout[] = {
     (WORDS4(geng_frame, cont.env, cont.closure, cont.adapter, release.env) | GENG_HEADER_POINTER(geng_frame, context) | \
      GENG_HEADER_POINTER(geng_frame, rest))
 #define H_PROCESS                                                                                             \
-    (WORDS4(geng_process, root, stack, wait, cancel.env) | GENG_HEADER_POINTER(geng_process, context))
+    (WORDS4(geng_process, root, stack, wait, cancel.env) | GENG_HEADER_POINTER(geng_process, context) |      \
+     GENG_HEADER_POINTER(geng_process, held) | GENG_HEADER_POINTER(geng_process, race))
 #define H_WAIT WORDS1(geng_wait, process)
 
 static void set_cancel(geng_process *p, geng_cancel cancel) {
@@ -440,6 +449,7 @@ static int32_t queued;
 static int working;
 
 static void step(geng_process *p);
+static void commit(struct geng_scope *s, geng_process *winner);
 
 static void enqueue(geng_process *p) {
     if (queue == NULL || queued == queue->length) {
@@ -516,7 +526,17 @@ static void step_in(geng_process *p) {
     while (p->root) {
         int32_t tag = p->root->tag;
         if (tag == T_SUCCEED || tag == T_FAIL) {
-            if (p->root->answer) ((geng_task_answer *) p->root)->give_back = NULL;
+            /* A reader's answer is read from here on, so a kill from inside
+             * the continuation, which a race's reader reaches by winning, must
+             * not give it back (D377). The process holds it instead, for a
+             * race to carry while only pure work follows, and a reader's own
+             * answer commits the race the process is a branch of (Dnene122). */
+            if (p->root->answer) {
+                int32_t kind = p->root->answer;
+                p->root->answer = 0;
+                SET(p, held, (geng_task_answer *) p->root);
+                if (kind == A_READ && p->race) commit(p->race, p);
+            }
             int unwound = 0;
             while (p->stack && p->stack->tag != tag) {
                 if (p->stack->tag == F_RELEASE) {
@@ -538,6 +558,7 @@ static void step_in(geng_process *p) {
             SET(p, stack, f->rest);
             SET(p, root, call(&f->cont, VALUE(p->root)));
         } else if (tag == T_BINDING) {
+            p->held = NULL;
             geng_wait *wait = geng_alloc(sizeof *wait, H_WAIT);
             wait->process = p;
             SET(p, wait, wait);
@@ -623,14 +644,19 @@ typedef struct {
     geng_fn *combine;
 } geng_scope_def;
 
-typedef struct {
+/* `committed` once a race's branch has stepped a reader's answer and its
+ * siblings are cancelled, and `left` what their cancellations left to do,
+ * which the settle runs (Dnene122). */
+typedef struct geng_scope {
     geng_scope_def *def;
     geng_wait *wait;
     geng_array *procs;
     geng_array *results;
+    geng_task *left;
     int32_t count;
     int settled;
     int abandoned;
+    int committed;
 } geng_scope;
 
 typedef struct {
@@ -640,6 +666,10 @@ typedef struct {
 
 static geng_task *cancel_all(geng_scope *s) {
     geng_steps steps = {0};
+    if (s->left) {
+        steps_push(&steps, (geng_thunk) {always, s->left});
+        s->left = NULL;
+    }
     for (int32_t k = 0; k < s->def->n; k++) {
         geng_process *child = ITEMS(geng_process *, s->procs)[k];
         if (child == NULL) continue;
@@ -647,6 +677,22 @@ static geng_task *cancel_all(geng_scope *s) {
         if (pending) steps_push(&steps, (geng_thunk) {always, pending});
     }
     return in_order(&steps);
+}
+
+/* A race's branch has taken something: its siblings are cancelled now, so
+ * that none is killed later holding what it took, and what that leaves to
+ * do waits for the settle, when it ran before (Dnene122). */
+static void commit(geng_scope *s, geng_process *winner) {
+    if (s->committed || s->settled || s->abandoned) return;
+    s->committed = 1;
+    geng_steps steps = {0};
+    for (int32_t k = 0; k < s->def->n; k++) {
+        geng_process *child = ITEMS(geng_process *, s->procs)[k];
+        if (child == NULL || child == winner) continue;
+        geng_task *pending = raw_kill(child);
+        if (pending) steps_push(&steps, (geng_thunk) {always, pending});
+    }
+    SET(s, left, in_order(&steps));
 }
 
 typedef struct {
@@ -657,7 +703,14 @@ typedef struct {
 static geng_task *settled_after(void *env, geng_slot ignored) {
     (void) ignored;
     geng_settling *s = env;
-    if (!s->scope->abandoned) geng_answer(s->scope->wait, s->outcome);
+    if (!s->scope->abandoned) {
+        geng_answer(s->scope->wait, s->outcome);
+    } else if (s->outcome->answer) {
+        /* Nobody takes the answer, so what it carries goes back. */
+        geng_task_answer *a = (geng_task_answer *) s->outcome;
+        s->outcome->answer = 0;
+        a->give_back(a->env, a->given);
+    }
     return geng_task_succeed(geng_slot_U(0));
 }
 
@@ -698,11 +751,25 @@ static geng_task *all_done(geng_scope *s) {
     return geng_task_succeed(geng_slot_P(out));
 }
 
+static geng_task *answer_giving_back(geng_slot value, void (*give_back)(void *, geng_slot), void *env, geng_slot given);
+
 static geng_task *child_succeeded(void *env, geng_slot value) {
     geng_child *c = env;
     geng_scope *s = c->scope;
+    /* What the branch holds of a reader's answer it did only pure work after,
+     * which a race's answer carries on: a race killed before its answer is
+     * stepped hands the item back too. A carried answer gives back but does
+     * not commit the race around it (Dnene122). */
+    geng_task_answer *held = current->held;
+    current->held = NULL;
     if (s->def->race) {
-        settle(s, geng_task_succeed(value));
+        if (held) {
+            geng_task *carried = answer_giving_back(value, held->give_back, held->env, held->given);
+            carried->answer = A_CARRIED;
+            settle(s, carried);
+        } else {
+            settle(s, geng_task_succeed(value));
+        }
     } else {
         SET_SLOT_ITEM(s->results, c->index, value);
         if (++s->count == s->def->n) settle(s, all_done(s));
@@ -725,7 +792,7 @@ static geng_cancel scope_run(void *env, geng_wait *wait) {
     geng_scope_def *d = env;
     /* Old, since this frame holds it while the loop below allocates a process
      * for each task, and each child points at it (geng_alloc_old). */
-    geng_scope *s = geng_alloc_old(sizeof *s, WORDS4(geng_scope, def, wait, procs, results));
+    geng_scope *s = geng_alloc_old(sizeof *s, WORDS4(geng_scope, def, wait, procs, results) | GENG_HEADER_POINTER(geng_scope, left));
     memset(s, 0, sizeof *s);
     s->def = d;
     s->wait = wait;
@@ -740,6 +807,7 @@ static geng_cancel scope_run(void *env, geng_wait *wait) {
         geng_task *success = then(T_AND_THEN, c_cont(child_succeeded, c), ITEMS(geng_task *, d->tasks)[k]);
         geng_process *child = raw_spawn(then(T_ON_ERROR, c_cont(child_failed, s), success));
         SET_ITEM(s->procs, k, child);
+        if (d->race) SET(child, race, s);
     }
     return (geng_cancel) {scope_cancel, s};
 }
@@ -818,7 +886,7 @@ static void source_give_back(void *source, geng_slot value);
 static geng_task *answer_giving_back(geng_slot value, void (*give_back)(void *, geng_slot), void *env, geng_slot given) {
     geng_task_answer *it = node(T_SUCCEED, sizeof *it, H_ANSWER);
     it->settled.value = value;
-    it->settled.t.answer = 1;
+    it->settled.t.answer = A_READ;
     it->give_back = give_back;
     it->env = env;
     it->given = given;

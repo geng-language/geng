@@ -89,12 +89,16 @@
 %%   {map, F, T}             a function and a task (D477): F applied to T's
 %%                           value, as a frame `{map, F}` a failure passes
 %%
-%% and three for a `Source` (D567):
+%% and four for a `Source` (D567, Dnene122):
 %%
 %%   {source_next, S}        a read of the source `S`, a wait whose process
 %%                           the scheduler marks as parked on it
 %%   {source_answer, Pid, V} an event a source handed to a reader (D377),
 %%                           which a step reads as a `[V]`
+%%   {carried_answer, Pid, E, V}  a race's answer `V`, which carries the
+%%                           event `E` its winner read and did only pure
+%%                           work after: a kill before it is stepped gives
+%%                           `E` back (Dnene122)
 %%   {source_pass, T}        the task `T`, stepped once the pass that frees
 %%                           unreachable sources has run: a new source's
 %%                           answer, or a `Task.parallel` child's that hands
@@ -307,6 +311,7 @@ run_tree(Task, Stack, Context, Parent) ->
 
 one({succeed, V}, S, P, Done, C) -> one_unwind(ok, V, S, P, Done, C);
 one({source_answer, _, V}, S, P, Done, C) -> one_unwind(ok, [V], S, P, Done, C);
+one({carried_answer, _, _, V}, S, P, Done, C) -> one_unwind(ok, V, S, P, Done, C);
 one({source_next, {geng_source, Pid, _}}, S, P, Done, C) ->
     one({binding, fun(Answer) -> next_from(Pid, Answer) end}, S, P, Done, C);
 one({source_pass, T}, S, P, Done, C) ->
@@ -1020,6 +1025,10 @@ system_code_change(Misc, _Module, _Vsn, _Extra) -> {ok, Misc}.
 %%   cancel  that wait's cancel function, or none
 %%   done    the identity of the wait it last finished, or none (D447)
 %%   ctx     its context, which a process it makes starts with (D449)
+%%   held    the event of the reader's answer it last stepped, as {Pid, E},
+%%           until it next waits, or none (Dnene122)
+%%   race    the race it is a branch of, which a reader's answer it steps
+%%           commits, if it is one (Dnene122)
 %% ---------------------------------------------------------------------------
 
 new_proc(Task) -> new_proc(Task, none).
@@ -1044,9 +1053,18 @@ step(Gid) ->
 step(Gid, P, {succeed, V}, Stack) ->
     unwind(Gid, P, ok, V, Stack);
 %% Reading the answer *is* stepping it, so a kill from inside the step that
-%% follows gives nothing back (D377).
-step(Gid, P, {source_answer, _, V}, Stack) ->
-    unwind(Gid, P, ok, [V], Stack);
+%% follows gives nothing back (D377). The process holds it instead, for a race
+%% to carry while only pure work follows, and a reader's own answer commits
+%% the race the process is a branch of (Dnene122). A race's answer that
+%% carries one gives back but does not commit.
+step(Gid, P, {source_answer, Src, V}, Stack) ->
+    case P of
+        #{race := Sid} when Sid =/= none -> commit(Sid, Gid);
+        _ -> ok
+    end,
+    unwind(Gid, P#{held => {Src, V}}, ok, [V], Stack);
+step(Gid, P, {carried_answer, Src, Given, V}, Stack) ->
+    unwind(Gid, P#{held => {Src, Given}}, ok, V, Stack);
 %% D567 · A read is a binding whose process says what it is parked on, so the
 %% pass can tell a reader nothing reaches from any other wait.
 step(Gid, P, {source_next, {geng_source, Pid, _}}, Stack) ->
@@ -1081,7 +1099,7 @@ step(Gid, P, {binding, Start}, Stack) ->
 
 wait_on(Gid, P, Start, Stack, Root) ->
     Token = make_ref(),
-    put({gp, Gid}, P#{root := Root, stack := Stack, wait := Token, cancel := none}),
+    put({gp, Gid}, P#{root := Root, stack := Stack, wait := Token, cancel := none, held => none}),
     Self = self(),
     %% An answer given in this process -- by a start function before it
     %% returns, by an extern the scheduler's receive calls back, by another
@@ -1128,6 +1146,9 @@ unwind(Gid, P, Kind, V, [{sys, Kind, K} | Rest]) ->
     %% the state is written before it runs and read again after (§E18.5, step
     %% 3). Only `child/6` pushes these (m2-beam-toptier.md §TT16.5).
     put({gp, Gid}, P#{root := running, stack := Rest}),
+    %% What the process holds of a reader's answer, for a race's child to
+    %% carry (Dnene122): the continuation cannot reach this process's state.
+    put(geng_held, maps:get(held, P, none)),
     Next = case P of
         #{ctx := {}} -> K(V);
         #{ctx := C} -> started_with(C, K, V)
@@ -1164,6 +1185,7 @@ rawkill(Gid) ->
             %% (D377, §BM16).
             case {W, Root} of
                 {none, {source_answer, Src, V}} -> Src ! {push_front, V};
+                {none, {carried_answer, Src, Given, _}} -> Src ! {push_front, Given};
                 _ -> ok
             end,
             %% The wait and its cancel are cleared first, so a late answer is
@@ -1274,8 +1296,12 @@ scope(Tasks, Mode) ->
         Sid = make_ref(),
         N = length(Tasks),
         put({scope, Sid}, #{settled => false, abandoned => false,
+                            committed => false, left => [],
                             results => #{}, kids => []}),
-        Kids = [new_proc(child(Sid, I, T, Mode, N, Answer))
+        %% A race's branch knows its race, which a reader's answer it steps
+        %% commits (Dnene122).
+        Race = case Mode of first -> Sid; all -> none end,
+        Kids = [new_proc(make_ref(), child(Sid, I, T, Mode, N, Answer), none, #{race => Race})
                 || {I, T} <- lists:zip(lists:seq(1, N), Tasks)],
         S = get({scope, Sid}),
         put({scope, Sid}, S#{kids := Kids}),
@@ -1287,9 +1313,19 @@ child(Sid, I, T, Mode, N, Answer) ->
      fun(E) -> settle(Sid, {fail, E}, Answer), {succeed, #{}} end,
      {and_then_sys,
       fun(V) ->
+          %% What the branch holds of a reader's answer it did only pure work
+          %% after, which a race's answer carries on, so that a race killed
+          %% before its answer is stepped hands the item back too (Dnene122).
+          Held = case erase(geng_held) of
+              {_, _} = H -> H;
+              _ -> none
+          end,
           case Mode of
               first ->
-                  settle(Sid, {succeed, V}, Answer);
+                  case Held of
+                      {Src, Given} -> settle(Sid, {carried_answer, Src, Given, V}, Answer);
+                      none -> settle(Sid, {succeed, V}, Answer)
+                  end;
               all ->
                   S = #{results := Rs} = get({scope, Sid}),
                   Rs2 = Rs#{I => V},
@@ -1303,21 +1339,37 @@ child(Sid, I, T, Mode, N, Answer) ->
       end,
       T}}.
 
+%% A race's branch has taken something: its siblings are cancelled now, so
+%% that none is killed later holding what it took, and what that leaves to do
+%% waits for the settle, when it ran before (Dnene122).
+commit(Sid, Winner) ->
+    case get({scope, Sid}) of
+        #{settled := false, abandoned := false, committed := false, kids := Kids} = S ->
+            Left = [T || K <- Kids, K =/= Winner, (T = rawkill(K)) =/= none],
+            put({scope, Sid}, S#{committed := true, left := Left});
+        _ ->
+            ok
+    end.
+
 settle(Sid, Outcome, Answer) ->
     case get({scope, Sid}) of
-        #{settled := false, kids := Kids} = S ->
-            put({scope, Sid}, S#{settled := true}),
+        #{settled := false, kids := Kids, left := Left} = S ->
+            put({scope, Sid}, S#{settled := true, left := []}),
             %% Killing a finished child costs nothing, and is how the winners
             %% are disposed of too.
-            case seq([T || K <- Kids, (T = rawkill(K)) =/= none]) of
+            case seq(Left ++ [T || K <- Kids, (T = rawkill(K)) =/= none]) of
                 none ->
                     erase({scope, Sid}),
                     Answer(Outcome);
                 Rest ->
                     new_proc({and_then,
                               fun(_) ->
-                                  case erase({scope, Sid}) of
-                                      #{abandoned := true} -> ok;
+                                  case {erase({scope, Sid}), Outcome} of
+                                      %% Nobody takes the answer, so what it
+                                      %% carries goes back.
+                                      {#{abandoned := true}, {carried_answer, Src, Given, _}} ->
+                                          Src ! {push_front, Given};
+                                      {#{abandoned := true}, _} -> ok;
                                       _ -> Answer(Outcome)
                                   end,
                                   {succeed, #{}}
@@ -1335,9 +1387,9 @@ scope_cancel(Sid) ->
     case get({scope, Sid}) of
         undefined ->
             none;
-        #{kids := Kids} = S ->
-            put({scope, Sid}, S#{abandoned := true}),
-            seq([T || K <- Kids, (T = rawkill(K)) =/= none])
+        #{kids := Kids, left := Left} = S ->
+            put({scope, Sid}, S#{abandoned := true, left := []}),
+            seq(Left ++ [T || K <- Kids, (T = rawkill(K)) =/= none])
     end.
 
 %% ---------------------------------------------------------------------------

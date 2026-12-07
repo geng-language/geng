@@ -7283,6 +7283,18 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       (§OS28): `geng_succeed_giving_back`, a handle's kept pieces in the
       order they were read, `accept/os-race-give-back`. `os` is native
       only, so there was no JavaScript or BEAM `os` to measure.*
+- [ ] **A race inside a race drops an item its inner branch is acting on**
+      (`releasing.md` §RL19, Dnene122, 2026-12-07). Since Dnene122 a
+      branch that steps a reader's answer commits its race, and a race whose
+      branch did only pure work after the read carries the give-back out.
+      What is left is an inner race whose branch read and then acted (an
+      emit, a write), killed by the outer race: 1 item of 9,000 in
+      `bench/race-give-back`'s `nested-emit`. Covering it means giving back
+      from a process at work (§RL19.3's option 5), which needs the answer
+      kept until the process settles and the effects done since undone, and
+      the runtime cannot undo an emit to a reader or a write to a pipe in
+      general. `Task.race`'s documentation says to act on an item once the
+      race has answered.
 - [x] **A write cannot be raced** (`m3-os.md` §OS30, puritty
       `phase3-input.md` §5): a pty takes 15–37 KB, and a loop that waits
       on `File.write` hangs on a paste into a program that echoes; a write

@@ -263,15 +263,23 @@ collect options child io =
                     -- (m3-os.md §OS43, the code review's OS3): each reader
                     -- told, and answering what it has (§OS59). A reader that
                     -- has not answered a second later is not waited for.
+                    --
+                    -- `stopped` is read inside a race of its own in both
+                    -- forms: a branch that takes an item from a reader has
+                    -- won its race, which would end `finished` here and lose
+                    -- what the outputs read, while a race's answer carries
+                    -- the item without winning the race around it (Dnene122,
+                    -- releasing.md §RL19.7).
+                    told =
+                        Source.next sources.stopped |> Task.map (\_ -> {})
+
                     givenUp =
                         (when options.runDuration is
                             Milliseconds ms ->
-                                Task.race
-                                    (Process.sleep (toFloat (max 0 ms)) |> Task.andThen (\_ -> stop))
-                                    [ Source.next sources.stopped |> Task.map (\_ -> {}) ]
+                                Task.race (Process.sleep (toFloat (max 0 ms)) |> Task.andThen (\_ -> stop)) [ told ]
 
                             NoLimit ->
-                                Source.next sources.stopped |> Task.map (\_ -> {})
+                                Task.race told []
                         )
                             |> Task.andThen (\_ -> Process.sleep stopGrace)
                             |> Task.andThen (\_ -> killForciblyExtern child)

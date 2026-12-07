@@ -473,8 +473,10 @@ runs meanwhile.
 
 A read that loses a [`Task.race`](Task#race) loses nothing: if it had already
 taken a piece when the race was decided, the handle keeps the piece, and the
-next read answers it. So racing a read against a timer, or against another read
-of the same handle, gives every byte once and in order.
+next read answers it. A read that has taken a piece has won the race: the
+other tasks are cancelled then, and the race waits for the read's task to
+finish. So racing a read against a timer, or against another read of the same
+handle, gives every byte once and in order.
 -}
 read : Handle -> Task Error Bytes
 read (Internal.Handle h) =
