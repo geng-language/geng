@@ -2379,3 +2379,48 @@ S6, S7).
   - `docs`' `doc/help-hint` case holds the new `hint/imports` page.
   - `suites` holds 52/52, `core`'s at 1056 tests.
   - The rest hold as before.
+
+**`Debug` is refused in a package** (Dnene102, the last of RL18.3's
+steps; `syntax.md` S8).
+- **First the two real uses went:** `crypto`'s unused `import Debug`, and
+  `test`'s `Simplify` logging helpers, `logRun` and `logState`, with the
+  three commented-out blocks that called them.
+- **The three places Dnene102 names:**
+  - `geng package validate` and `bump` refuse a version whose own modules
+    call `Debug`, as "DEBUG IN A PACKAGE". The published version `bump`
+    compares against is not asked.
+  - A dependency reached by a version is refused when it is built, as
+    "DEBUG IN A DEPENDENCY", naming the package, its version and the
+    modules. `Gren.Details.build` asks the artifacts, cached or not, as it
+    already asks `targetDrift`, so the answer does not depend on the cache.
+  - A package taken from a `[sources]` path may call `Debug` in a
+    development build. `--optimize`'s check now reads every dependency's
+    Core besides the project's, so it refuses one there, naming the module
+    and its package.
+- **How a build knows a path from a version:** the front end marks each
+  resolved package `local` when its lock origin is a path, and sends it.
+  `core` and the standard packages are the toolchain's and are not local.
+  A front end that sends no mark, the bootstrap's among them, is read as
+  "reached by a version", the strict answer.
+- **`Debug` itself is skipped.** Its `log` calls its own primitive and its
+  `todo` lowers to a `Todo` crash, so `Nitpick.hasDebugUses` would have
+  flagged `core`.
+- **Found on the way, not changed:** `--output=/dev/null` skips code
+  generation, and `--optimize`'s check with it, so `geng make --optimize
+  --output=/dev/null` accepts a program that calls `Debug`. That was so
+  before; the cases build to a file.
+- **New cases:**
+  - `corpus/resolve/debug-in-dependency`: a hosted package that calls
+    `Debug` is refused, the same package from a path builds, and
+    `--optimize` then refuses it.
+  - `corpus/refine/semver/debug-added`: a version that adds a
+    `Debug.log`, refused by `bump` and `validate`. The semver harness lets
+    `bump` refuse, and compares the refusal like any answer.
+- **Measured:** puritty, the saloon and `packages/` call `Debug` nowhere.
+  The four mentions in `packages/` are in C and Erlang strings and doc
+  comments.
+- **The gates:** all 19 but `fmt-fuzz` pass.
+  - `resolve` goes from 15 cases to 16, and `refine` from 126 to 127.
+  - `oracle` goes from 111 programs to 112, since it runs the semver
+    cases too.
+  - puritty's app builds.

@@ -319,7 +319,8 @@ def semver(
     try:
         diff = geng("package", "diff", "1.0.0")
         e.pop("GENG_REFINE_QUERIES", None)
-        bump = geng("package", "bump")
+        # a refusal is an answer too, compared like any other (debug-added)
+        bump = geng("package", "bump", refusing=True)
         toml = repo / "geng.toml"
         toml.write_text(re.sub(r'(?m)^version = ".*"$', 'version = "1.0.1"', toml.read_text()))
         (repo / "README.md").write_text("# Refined\n\n" + "A semver case of the refinement checker's gate. " * 8 + "\n")

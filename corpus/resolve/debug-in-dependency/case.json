@@ -1,0 +1,47 @@
+{
+    "title": "A package reached by a version may not call Debug; one taken from a [sources] path may in a development build, and an optimized build refuses it",
+    "backs": "syntax.md S8; releasing.md Dnene102",
+    "repos": {
+        "acme/noisy": {
+            "1": [
+                "v1.0.0"
+            ]
+        }
+    },
+    "steps": [
+        {
+            "geng": [
+                "make",
+                "Main",
+                "--output=main.js"
+            ],
+            "exit": 1,
+            "report": "report-1.txt"
+        },
+        {
+            "edit": {
+                "file": "geng.toml",
+                "from": "[sources]\n",
+                "to": "[sources]\n\"git.test/acme/noisy\" = { path = \"local-noisy\" }\n"
+            }
+        },
+        {
+            "geng": [
+                "make",
+                "Main",
+                "--output=main.js"
+            ],
+            "exit": 0
+        },
+        {
+            "geng": [
+                "make",
+                "Main",
+                "--optimize",
+                "--output=main.js"
+            ],
+            "exit": 1,
+            "report": "report-2.txt"
+        }
+    ]
+}

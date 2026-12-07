@@ -1,0 +1,17 @@
+-- DEBUG IN A DEPENDENCY -------------------------------------------------------
+
+This package, which the project depends on, calls `Debug` in the modules under
+it:
+
+    git.test/acme/noisy 1.0.0
+
+        Noisy
+
+A package reached by a version may not call `Debug`. `Debug.log` and
+`Debug.todo` are impure calls typed as pure ones, and this project could not
+remove them. A version of the package without them is the fix, and its author is
+the one to ask.
+
+Note: While you work on a library yourself, take it from a directory with a
+[sources] path. A development build allows `Debug` there, and an optimized build
+does not.

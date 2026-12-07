@@ -465,6 +465,17 @@ says, and says `"debug": true`, which `run.py --optimize` already skipped.
 `Debug.log` writes on standard error on every backend, where stock writes on
 standard output.*
 
+*The package half is built (2026-12-06, Dnene102, `releasing.md` §RL18.5).
+Geng has no publish step, so it is refused where an author and a user each
+meet the package: `geng package validate` and `bump` refuse a version whose
+modules call `Debug`, and a build refuses a dependency reached by a version
+whose modules do, naming the package. A package taken from a `[sources]` path
+may call it in a development build, so that a library can be debugged from an
+application, and `--optimize` refuses it there, since that check now reads the
+dependencies too. `Debug` itself, in `core`, is the one module the check
+skips. `corpus/resolve/debug-in-dependency` and
+`corpus/refine/semver/debug-added` are the cases.*
+
 ## S9 · Still open
 
 Nothing here.
