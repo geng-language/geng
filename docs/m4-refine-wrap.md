@@ -6374,6 +6374,94 @@ invariant reads it, so puritty writes `clamp 0 5 k` (puritty
 `docs/vt-core.md` VC80). puritty's checks list, 50 entries after its pull
 of 2026-11-27, is empty after VC80 and this change.
 
+## WR101 · Two things a game found: a matched invariant, and `isEmpty` (2026-12-07)
+
+*Why.* Oh No! Type! (`~/prj/ohnotype`), a browser game written in Geng,
+listed what it wished Geng had (its `docs/geng-wishlist.md`). Two of them
+are this checker's, and both were reproduced here first.
+
+**Item 10: a record alias's invariant is lost by a match.** In
+
+```geng
+type alias Round =
+    { items : Array Int
+    , at : Int where 0 <= at && at < Array.length items
+    }
+
+type Screen
+    = Menu
+    | InPlay Round
+```
+
+`Array.getProven r.at r.items` was proved for an argument `r : Round`, but
+refuted after `InPlay r ->`, with only "s is InPlay" known. `geng help
+refinements` says that every match knows a constructor's contract of what
+it binds. A record alias with refined fields is a type invariant (TO17,
+Dnene22): every value of the alias keeps its rule, and the checker applies
+it wherever a binder's type names the alias (`assumeInvariant`). The
+alias's name was there in Core's constructor, but the binder's type had
+lost it. Lowering instantiates a constructor's argument type for its
+pattern (`Core.Lower.Expression.substitute`), and that rebuilt every closed
+record with `TRecord`, which names no alias. Since TO31 (Dnene67), the
+alias's name rides on the record type, and only a record built by
+`namedRecord` keeps it. `substitute` now rebuilds a named record by
+`namedRecord`, so the binder is a `Round`, and its invariant is known. An
+inline record with refined fields was a constructor's contract instead,
+and was already known.
+
+**Item 11: `Array.isEmpty` was not a fact.** `if Array.isEmpty us then …
+else Array.getProven 0 us` was refuted, though `isEmpty`'s body is
+`length array == 0`: the checker reads only the signature of a `core`
+function. `Array.isEmpty` and `Bytes.isEmpty` now say so in their result,
+as `bool-refinements`' `positive` does:
+
+```geng
+isEmpty : (array : Array a) -> (empty : Bool where empty == (Array.length array == 0))
+```
+
+The `core` case proves both (two goals more), and the fork's
+`core-proved` records the new `core`. `String`, `Dict` and `Set` are left.
+`String.isEmpty` is `string == ""`, and the others match on a tree, so
+neither body shows a count, and changing the body to compute one would
+cost time to buy a fact.
+
+**What errors show.** A `Bool` known from a call, `isEmpty other`, was
+shown as an equation, `isEmpty other == 1`, and a side of an `==` that is
+a comparison was shown without parentheses. So the new fact read
+`isEmpty other == 1 == Array.length other == 0`. `renderFormula` now shows
+a `Bool`'s atom as itself or its `not`, and puts a compared side in
+parentheses: `isEmpty other == (Array.length other == 0)`. That changes
+how 15 existing cases' errors show what is known, and nothing else in
+them:
+- `member x items == 1` is `member x items`;
+- `selected /= 1` is `not selected`;
+- `… is Just == 0 < Array.length …` is `… is Just == (0 < Array.length …)`.
+
+`ring-buffer`'s `report.json` changes in its `instantiated` text, the
+same way.
+
+**Tested.** Two refine cases:
+- **`invariant-matched`:** reads that need `Round`'s invariant, out of a
+  variant, out of a record a variant holds, and out of a `Maybe Round`.
+  All are proved. `loose`, the same record written without the alias, is
+  refuted. The variant read is the shape the game hit, and it was refuted
+  against the fork before the change.
+- **`is-empty`:** `Array.isEmpty` and `Bytes.isEmpty` in either branch,
+  and under `not`. `unknown` tests a different array, and is refuted.
+
+**The gates**, all but `fmt-fuzz`:
+- **`refine`:** 129 cases, the two new ones included.
+- **`oracle`:** 114 programs and 14627 questions, the new cases' 24 among
+  them.
+- **`core-golden` and `fmt`:** only `core.Array`'s and `core.Bytes`'
+  hashes in the three `deps.sha256` files move. No case's own Core does,
+  since an alias's name is taken off before any pass.
+- **`wire`:** its reports count the predicates of the two new result
+  refinements in every program that builds `Array` or `Bytes`.
+- **`docs`:** it lost all of `core` to a decoder fault that the change
+  only exposed (`geng-doc.md` §DC21). It passes once that is fixed.
+- **The rest pass unmoved.**
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array

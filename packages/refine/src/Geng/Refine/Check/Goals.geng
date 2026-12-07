@@ -485,10 +485,24 @@ renderFormula state f =
 
                 _ ->
                     renderFormula state g
+
+        -- a side of `==` or `/=` that is itself a comparison, in
+        -- parentheses, as a predicate writes it: `empty == (Array.length
+        -- array == 0)`, not `empty == Array.length array == 0`
+        compared g =
+            let
+                text =
+                    nested g
+            in
+            if Array.any (\op -> String.contains op text) [ " == ", " /= ", " < ", " <= " ] && Basics.not (String.startsWith "(" text) then
+                "(" ++ text ++ ")"
+
+            else
+                text
     in
     when asEquivalence f is
         Just e ->
-            nested e.left ++ e.symbol ++ nested e.right
+            compared e.left ++ e.symbol ++ compared e.right
 
         Nothing ->
             renderTidy state nested f
@@ -550,10 +564,10 @@ renderTidy state nested f =
                 side state sides.negative BigInt.zero ++ " <= " ++ side state sides.positive k
 
         F.Zero l ->
-            tagFact state True l |> Maybe.withDefault (equation state " == " l)
+            boolFact state True l |> orElse (\_ -> tagFact state True l) |> Maybe.withDefault (equation state " == " l)
 
         F.NonZero l ->
-            tagFact state False l |> Maybe.withDefault (equation state " /= " l)
+            boolFact state False l |> orElse (\_ -> tagFact state False l) |> Maybe.withDefault (equation state " /= " l)
 
         F.And fs ->
             String.join " && " (Array.map nested fs)
@@ -563,6 +577,62 @@ renderTidy state nested f =
 
         F.Not inner ->
             "not (" ++ renderFormula state inner ++ ")"
+
+
+{-| `atom == 1` or `atom == 0` for a `Bool`'s atom, as the `Bool` itself or
+its `not`: `isEmpty other`, not `isEmpty other == 1`. -}
+boolFact : State -> Bool -> Lin -> Maybe String
+boolFact state equal l =
+    when Lin.variables l is
+        [ atom ] ->
+            if isBool atom && BigInt.compare (Lin.coefficient atom l) BigInt.one == EQ then
+                let
+                    name =
+                        displayOf state atom
+
+                    negated =
+                        if String.contains " " name then
+                            "not (" ++ name ++ ")"
+
+                        else
+                            "not " ++ name
+                in
+                if BigInt.compare l.const (BigInt.negate BigInt.one) == EQ then
+                    Just
+                        (if equal then
+                            name
+
+                         else
+                            negated
+                        )
+
+                else if BigInt.isZero l.const then
+                    Just
+                        (if equal then
+                            negated
+
+                         else
+                            name
+                        )
+
+                else
+                    Nothing
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+orElse : ({} -> Maybe a) -> Maybe a -> Maybe a
+orElse next first =
+    when first is
+        Just _ ->
+            first
+
+        Nothing ->
+            next {}
 
 
 equation : State -> String -> Lin -> String

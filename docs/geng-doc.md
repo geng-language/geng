@@ -1408,3 +1408,46 @@ re-recorded. After these: `refine` 126/126, `core-golden` 254/254, `docs`
   "the long-term vision for concurrency in Gren". It has no reference in it,
   but it speaks of Gren's plans, not Geng's.
 
+
+## DC21 · A cached documentation file over 64K columns, and a package that could not be read (2026-12-07)
+
+*Why.* Refining `Array.isEmpty`'s result (`m4-refine-wrap.md` §WR101)
+made `geng doc` lose all of `core`. `geng doc Basics.remainderBy` said
+"core has no module or name Basics.remainderBy". It failed inside a project
+too. The docs gate caught it in three fixtures (`doc/method`,
+`doc/outside`, `doc/search-method`).
+
+**Two faults:**
+- **The cached JSON did not read back.** A dependency's documentation is
+  cached with its artifacts as one line of JSON (§DC16). `core`'s is about
+  500 KB. `Docs.decoder` reads each type string with the parser, which
+  `Json.Decode.customString` started at the string's own row and column in
+  the file, and the parser's columns are 16 bits. A token at column 65,536
+  was at column 0 once the column wrapped, where no token of a type may
+  start. So `String.Parser.int`'s type, `String.Parser.Parser Basics.Int`,
+  did not parse once `isEmpty`'s two refinements moved its `Basics.Int`
+  onto that column. The lookup listed `core` with a problem ("its cached
+  documentation is not in the form docs.json has"). Which package fails,
+  and when, depends only on where its bytes fall.
+- **The front end hid that.** `Terminal.Doc` showed a package's problem
+  in the package index, but a lookup or a search that found nothing said
+  only that the name was not there.
+
+**Fixed:**
+- `customString` parses a string's contents as a text of their own, from
+  row 1, column 1. The code is stock Gren's, which reads JSON with the
+  same parser. Whether a stock build meets a line this long has not been
+  checked.
+- A lookup or search that finds nothing names each package whose
+  documentation could not be read, and why: "The documentation of core
+  7.4.2 could not be read, so it was not searched: …".
+
+**Tested:**
+- **The fork's `tests/Json/DecodeSpec.hs`** reads one type from every start
+  column from 65,480 to 65,540. It fails before the fix and passes after.
+- **The three fixtures** pass again.
+- **The fork's Haskell suite no longer compiled,** and no gate builds it.
+  `tests/Gren/DetailsSpec.hs` still gave a package outline no
+  `TargetRule`, which `PkgOutline` has taken since Dgmk48 (2026-12-04). It
+  now gives one, so the suite builds and the new spec can run. Whether a
+  gate should build and run it is a question for the register.

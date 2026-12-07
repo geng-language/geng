@@ -1,0 +1,91 @@
+module Main exposing (main)
+
+{-| A record alias with refined fields is a type invariant (`m4-refine-t1.md`
+TO17, Dnene22), and a value of it bound by a pattern keeps it, as an
+argument does: out of a variant (`InPlay`), out of a record a variant holds
+(`Damaged`), out of a `Maybe` whose type inference gave (`fromMaybe`), and
+in a `let` (`viaLet`). Each read needs the invariant. `loose` matches the
+same record written without the alias, which keeps nothing, and is refuted.
+Before the fix, every match here lost the alias, since instantiating a
+constructor's argument for its pattern rebuilt the record without it (the
+ohnotype wishlist's item 10).
+-}
+
+import Task exposing (Task)
+
+
+type alias Round =
+    { items : Array Int
+    , at : Int where 0 <= at && at < Array.length items
+    }
+
+
+type Screen
+    = Menu
+    | InPlay Round
+    | Damaged { round : Round, hits : Int }
+    | Loose { items : Array Int, at : Int }
+
+
+argument : Round -> Int
+argument r =
+    Array.getProven r.at r.items
+
+
+matched : Screen -> Int
+matched s =
+    when s is
+        InPlay r ->
+            Array.getProven r.at r.items
+
+        Damaged { round } ->
+            Array.getProven round.at round.items
+
+        _ ->
+            0
+
+
+fromMaybe : Maybe Round -> Int
+fromMaybe m =
+    when m is
+        Just r ->
+            Array.getProven r.at r.items
+
+        Nothing ->
+            0
+
+
+viaLet : Screen -> Int
+viaLet s =
+    let
+        picked =
+            when s is
+                InPlay r ->
+                    Just r
+
+                _ ->
+                    Nothing
+    in
+    fromMaybe picked
+
+
+loose : Screen -> Int
+loose s =
+    when s is
+        Loose r ->
+            Array.getProven r.at r.items
+
+        _ ->
+            0
+
+
+main : Task Never {}
+main =
+    let
+        r =
+            { items = [ 1, 2 ], at = 1 }
+
+        _ =
+            [ argument r, matched (InPlay r), matched (Damaged { round = r, hits = 0 }), viaLet Menu, loose Menu ]
+    in
+    Task.succeed {}

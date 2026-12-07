@@ -1,0 +1,56 @@
+module Main exposing (main)
+
+{-| `Array.isEmpty` and `Bytes.isEmpty` say what they test: their result is
+whether the length is 0 (the ohnotype wishlist's item 11), so either branch
+of an `if` on one knows the length, as an `if` on `length xs == 0` does.
+`unknown` tests a different array, and is refuted.
+-}
+
+import Bytes exposing (Bytes)
+import Task exposing (Task)
+import UInt8
+
+
+first : Array Int -> Int
+first xs =
+    if Array.isEmpty xs then
+        0
+
+    else
+        Array.getProven 0 xs
+
+
+firstUnless : Array Int -> Int
+firstUnless xs =
+    if not (Array.isEmpty xs) then
+        Array.getProven 0 xs
+
+    else
+        0
+
+
+firstByte : Bytes -> Int
+firstByte b =
+    if Bytes.isEmpty b then
+        0
+
+    else
+        Bytes.getProven 0 b |> UInt8.toInt
+
+
+unknown : Array Int -> Array Int -> Int
+unknown xs ys =
+    if Array.isEmpty ys then
+        0
+
+    else
+        Array.getProven 0 xs
+
+
+main : Task Never {}
+main =
+    let
+        _ =
+            [ first [ 1 ], firstUnless [], firstByte Bytes.empty, unknown [] [ 1 ] ]
+    in
+    Task.succeed {}

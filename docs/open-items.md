@@ -7295,6 +7295,27 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       the runtime cannot undo an emit to a reader or a write to a pipe in
       general. `Task.race`'s documentation says to act on an item once the
       race has answered.
+- [ ] **The fork's Haskell suite is not gated** (`geng-doc.md` §DC21,
+      2026-12-07). `cabal test gren-tests` had not compiled since Dgmk48
+      (2026-12-04), when `PkgOutline` gained a `TargetRule` that
+      `tests/Gren/DetailsSpec.hs` did not give, and nothing noticed. It
+      builds again, and only the new `Json.DecodeSpec` was run. Whether the
+      rest pass is not known, and a gate that builds and runs it is the
+      fix.
+- [ ] **Does stock Gren lose a JSON string's type past column 65,536?**
+      (`geng-doc.md` §DC21). `Json.Decode.customString` is stock Gren's,
+      and it parsed a string from the string's own place in the file, with
+      16-bit columns. The fork's cached documentation met it. A stock build
+      that reads a one-line `docs.json` this long, as `gren diff` does,
+      would too. It is not reproduced against stock yet, so there is no
+      report.
+- [ ] **`String`, `Dict` and `Set`'s `isEmpty` say nothing of a count**
+      (`m4-refine-wrap.md` §WR101). `Array.isEmpty` and `Bytes.isEmpty`
+      say `empty == (length == 0)`. `String.isEmpty` is `string == ""`,
+      and `Dict`'s and `Set`'s match on a tree, so neither body shows a
+      count. The ohnotype game used `Array`'s. Doing the others needs
+      either a body that counts, which costs time, or a fact the checker
+      takes on trust.
 - [x] **A write cannot be raced** (`m3-os.md` §OS30, puritty
       `phase3-input.md` §5): a pty takes 15–37 KB, and a loop that waits
       on `File.write` hangs on a paste into a program that echoes; a write
