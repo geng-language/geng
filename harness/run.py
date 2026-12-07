@@ -658,6 +658,10 @@ class GengHaskell(GrenJsTarget):
                 # implementation file is named there (m1b-extern.md §H15).
                 # Stock compiles one, so there is no rejection to check.
                 "reserved-module-prefixes",
+                # Dnene121 (releasing.md §RL18.5): a written `exposing (..)`
+                # is refused, on an import and on a module's header, with
+                # the list to write instead. Stock compiles both.
+                "exposing-everything-refused",
                 "constrained-binding-monomorphic",
                 "protobuf-runtime",
                 "bytes-decode-reason",

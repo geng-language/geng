@@ -495,8 +495,9 @@ SUITES = [
 
 # `geng test` itself (D461, `m2-beam-toptier.md` §TT33; `releasing.md` §RL17):
 # each fixture is a project whose modules expose `suites`, run by the command,
-# which finds them, writes the `main` and runs it. `Quiet` exposes `(..)` and
-# fails, so a run that picks it up fails too; on the BEAM the project has a
+# which finds them, writes the `main` and runs it. (A `Quiet` module exposed
+# `(..)` and failed, to check a module not naming `suites` was left out; it
+# went when `(..)` was refused, Dnene121.) On the BEAM the project has a
 # tree, whose worker announces itself before the first test's result, and its
 # task tests start servers and receive from them (D462, D463, §TT35). `failing`
 # is held to what did not pass: a run that fails ends with status 1, and says

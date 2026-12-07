@@ -320,6 +320,13 @@ exposing (..)` (`Set.gren:45`, `Time.gren:46`, `Result.gren:36`, `Maybe.gren:25`
 more are inside doc comments. The real migration cost in `core` is close to
 zero.
 
+> **Measured when it landed (Dnene121, `releasing.md` §RL18.5): not in
+> `core`.** `core`'s modules are built without the preamble
+> (`Parse/Module.hs`: the defaults import `Maybe`, `Array` and `String`, which
+> `core` defines), so its `import Basics exposing (..)` lines were the only
+> thing putting `Basics` in scope. Each now lists what its module uses, as the
+> refusal's error gave it. Outside `core` the lines did simply delete.
+
 For applications, `import Html exposing (..)` is the case that hurts, and
 expanding `(..)` to the set actually used is exactly a source-to-source
 transform. It is a good first customer for D61's migration tool, and the kind of

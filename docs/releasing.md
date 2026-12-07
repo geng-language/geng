@@ -2285,3 +2285,97 @@ is in the register.
     raced row on `geng-c-gc`. The full-terminal row now uses it too.
     512 of 512 runs pass, 32 at a time, as do all four targets that run
     the case.
+
+**A written `exposing (..)` is refused** (Dnene121, item 1; `syntax.md`
+S6, S7).
+- **The check:** `Canonicalize.Module.canonicalize` refuses a written
+  `import X exposing (..)` and a written `module X exposing (..)` before
+  anything else, as "EXPOSING EVERYTHING".
+  - The implicit imports are `Src.Open` too, and so is a headerless
+    module's header, but neither was written. A written import carries
+    the parser's exposing comments; a written header carries a name.
+  - `Type(..)` is untouched.
+- **The import's error lists the names the module uses,** in the order
+  `geng fmt` sorts them, so a suggestion copied in is already formatted.
+  - The canonicalizer finds them. The module is canonicalized again with
+    the import exposing only the names found so far, and each unqualified
+    name it can't find that the import's interface exposes is added
+    (`Foreign.needFor`).
+  - A variant brings its type with `(..)`, a method its class, and an
+    operator its parentheses.
+  - **A value shadows a method of its name,** and that is the one way a
+    closed import can change a name's meaning quietly; any other clash
+    is ambiguous.
+    - The first version missed it: `core`'s `Test.Array` wrote `append`
+      for `Array.append`, the list left it out, and `append` fell to
+      `Basics`' `Appendable` method. `core`'s suite caught it, with three
+      `pushLast` tests reversed.
+    - The rerun now also hides the methods named like the import's
+      values, so such a use is "not found" and gets listed.
+    - A check over all 261 rewritten imports found no other case. It
+      flagged two candidates, both false: `BigInt` defines its own `xor`,
+      and `Random` writes only `Bitwise.xor`.
+  - A failed lookup can stop an expression before its later names are
+    looked up, so this repeats until nothing new turns up. It only runs
+    on the way to an error.
+  - When the module needs none of the names, perhaps because the
+    preamble already gives them, the suggestion is the bare import.
+- **The header's error lists everything the module declares:** types and
+  classes in the order written, then values, then operators. That is
+  what `(..)` exposed, and the note says to keep the names other modules
+  use.
+- **`core` was S6's exception, not its easy case.** "Those lines simply
+  delete" holds everywhere else.
+  - `core` is built without the preamble (`Parse/Module.hs`), because
+    the defaults import `Maybe`, `Array` and `String`, which `core`
+    defines. Its 27 `import Basics exposing (..)` lines were the only
+    thing putting `Basics` in scope.
+  - Each now lists what its module uses, written from the new error.
+    S6 has a note saying so.
+- **The rewrite was driven by the error** (a script over each project's
+  build). Rewritten:
+  - `core`'s 27 `Basics` lines and `Dict`'s `Maybe`;
+  - 30 in `core`'s tests and integration tests;
+  - 13 in `test`'s tests, one in `gren-i18next`'s;
+  - in puritty: 186 in `vt`, one in its tests, one in the app, and 53 in
+    the frozen `recut/vtp` probe, which still builds.
+  - Four modules already imported the same module more than once. The
+    seven duplicate lines went.
+- **By hand:**
+  - `append` in `Test.Array`'s list, from the first version's miss;
+  - `test`'s `PerformanceRegressionTests`, Elm-era code that doesn't
+    parse and nothing compiles;
+  - the headers, each listing what its importers use: `suites` for
+    `gren-i18next`'s `Tests`, `floating` and
+    `output` for puritty's `Fixtures`, and the names `Main` reads for
+    the two transient probes.
+- **Deleted:** 54 `Basics` lines outside `core`'s `src`: 25 in its
+  tests, one in `test`, 27 in `packages/` and one in `bench/json`.
+- **Left alone:**
+  - the retired `gren-toml` and `gren-civil-time` checkouts;
+  - `gren-format-lib`'s formatter fixtures;
+  - the formatter-only generators (`bench/fmt-comments`, the sweep's
+    `wide` and `list`), since the formatter still parses `(..)`.
+- **The sweep's `exposing` probe** now lists its N names on both sides,
+  one a line. At 16,000 names a single line is past the columns the
+  parser counts. It passes at 1,000, 4,000 and 16,000 on every target,
+  with no flags.
+- **New cases:** `corpus/reject/import-exposing-all` (a written
+  `Basics`, an aliased import with a variant and an `append` that
+  shadows the method, an unused import) and
+  `module-exposing-all`, the names S6 and S7 gave them. The feature is
+  `exposing-everything-refused`, which stock Gren lacks.
+- **A bug found on the way:** with `GENG_DEP_ERRORS=1`, two dependency
+  modules failing at once printed their reports word by word over each
+  other. `reportDepError` now holds a lock while it writes.
+- **The help pages** (`language.md`, `hint/imports.md`) no longer say "a
+  later compiler will refuse it".
+- **`geng test`'s `Quiet` fixtures are gone.** They exposed `(..)` to
+  check that a module not naming `suites` is left out. That can't be
+  written now, and with `exposing (suites)` they ran and failed.
+- **The gates:**
+  - `run` goes from 10054 case-runs to 10098: the two new cases on 22
+    targets, passing on 21 and skipped on stock Gren.
+  - `docs`' `doc/help-hint` case holds the new `hint/imports` page.
+  - `suites` holds 52/52, `core`'s at 1056 tests.
+  - The rest hold as before.

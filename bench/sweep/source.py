@@ -22,7 +22,7 @@ def source(fn):
 
 
 def module(name: str, body: str, imports: list[str] = (), exposing: str = "(run)") -> str:
-    head = f"module {name} exposing {exposing}\n\n"
+    head = f"module {name} exposing{'' if exposing.startswith(chr(10)) else ' '}{exposing}\n\n"
     if imports:
         head += "".join(f"import {i}\n" for i in imports) + "\n"
     return head + "\n" + body.rstrip("\n") + "\n"
@@ -382,10 +382,15 @@ def modules(n: int, series: dict[str, str]) -> dict[str, str]:
 
 @source
 def exposing(n: int, series: dict[str, str]) -> dict[str, str]:
-    """One module exposing N names, imported `exposing (..)`."""
+    """One module exposing N names, imported with all N listed. It was
+    `exposing (..)` on both sides until Dnene121 refused that (`releasing.md`
+    §RL18.5): the lists are what the same program says now."""
     decls = "\n\n\n".join(f"v{k} : Int\nv{k} =\n    {k}" for k in range(n))
     every = lines([f"v{k}" for k in range(n)], "[", ",", "]", "    ")
+    # One name a line, as `geng fmt` lays a long list out: a line of 16,000
+    # names is past the columns the parser counts.
+    names = [f"v{k}" for k in range(n)]
     return {
-        "Many": module("Many", decls, [], "(..)"),
-        "Probe": module("Probe", f"{RUN}    String.fromInt (Array.foldl (+) 0 every)\n\n\nevery : Array Int\nevery =\n{every}", ["Many exposing (..)"]),
+        "Many": module("Many", decls, [], "\n" + lines(names, "(", ",", ")", "    ").rstrip("\n")),
+        "Probe": module("Probe", f"{RUN}    String.fromInt (Array.foldl (+) 0 every)\n\n\nevery : Array Int\nevery =\n{every}", ["Many\n    exposing\n" + lines(names, "(", ",", ")", "        ").rstrip("\n")]),
     }
