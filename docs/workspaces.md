@@ -1,6 +1,6 @@
 # Workspaces: one project of several packages
 
-Status: **survey, 2026-12-07 on nene; nothing decided.** Gilbert asked for it
+Status: **survey, 2026-12-07 on nene; decided the same day (§WK6, Dnene123–Dnene126); not built.** Gilbert asked for it
 after Oh No! Type! (`~/prj/ohnotype`), a browser game an LLM wrote in Geng,
 came out as four `geng.toml` files. He asked whether that is the right
 shape, given how Go and Rust do it. Its wishlist's items 8 and 9 are part of
@@ -203,3 +203,38 @@ it stands.
 4. **Own code (§WK4):** `make` takes `checks`' rule for errors, and a
    workspace's members count as own? Leaning: yes, and first, since it is
    small.
+
+## WK6 · Decided (2026-12-07)
+
+Gilbert said yes to all four questions of §WK5, after a preview of what the
+change does to ohnotype:
+
+- **Dnene123 · A package's tests are in the package** (§WK3.1). They go in
+  its `tests/` beside `src/`, with `[test-dependencies]` and `[test]
+  runtimes`, and `geng test` runs in a package.
+- **Dnene124 · A workspace** (§WK3.2). A root `geng.toml` with
+  `[workspace] members`, one `geng.lock` and one `.geng/`, and `geng` and
+  `[sources]` written once.
+- **Dnene125 · Both come before 0.1.0.** They go after the rest of the
+  ohnotype list and before `releasing.md` step 1.6, so step 1.6 rewrites
+  the fewer manifests.
+- **Dnene126 · `geng make` takes `checks`' rule for own code** (§WK4). A
+  package taken from a path in the same repository, and every workspace
+  member, prints its errors in full and its refinement errors as the
+  application's. It is done first, since it needs neither of the others.
+
+**The preview, for ohnotype:**
+- **Manifests:** still four, a root and three members, since
+  `core/tests/geng.toml` goes.
+- **Shorter files:** about 10 `[sources]` lines in one place instead of 15
+  in three, none of them naming a member. One lock instead of three.
+- **Unchanged:** the `core`/`web` split, which is where the runtime
+  boundary is checked.
+
+The same day, ohnotype was brought up to this tree (its `3c622ca`). Its
+manifests named the standard packages, and its tests ran on
+`gren-unit-node`, which the standard `test` package replaced (Dnene111).
+
+**A user guide** is begun beside this: `docs/user/repositories.md`. It says
+how to arrange a repository today and marks what these decisions will
+change.
