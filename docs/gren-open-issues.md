@@ -1,0 +1,295 @@
+# Gren's open issues, checked against Geng
+
+Status: **survey, 2026-12-08 on nene; not decided.** Gilbert asked for
+gren-lang's open issues to be read for bugs that matter to Geng, some to fix
+before 0.1.0 (`releasing.md` §RL14.12) and some later. RL20 did this for the
+issues he found on Windows. This survey covers the rest of the tracker.
+
+---
+
+## GI1 · What was read
+
+Every open issue in the gren-lang repositories whose code Geng carries was
+listed on 2026-12-08 with `gh issue list --state open`. The site, the book,
+the registry, `tree-sitter-gren`, `nix` and the example projects were left
+out, since Geng carries none of their code.
+
+| repository | open | already tracked here | left out (§GI2) | measured (§GI3–GI5) |
+|---|---|---|---|---|
+| `compiler` | 111 | 11 | 67 | 33 |
+| `core` | 55 | 15 | 15 | 25 |
+| `node` | 19 | 12 | 5 | 2 |
+| `compiler-node` | 5 | 3 | 0 | 2 |
+| `test` | 4 | 4 | 0 | 0 |
+| `compiler-common` | 4 | 1 | 3 | 0 |
+| `url` | 7 | 0 | 0 | 7 |
+| `parser` | 7 | 0 | 4 | 3 |
+| `browser` | 96 | 1 | 64 | 31 |
+| **all** | **308** | **47** | **158** | **103** |
+
+"Already tracked" means the issue number is cited in `docs/upstream/README.md` or
+`releasing.md`. That covers the reports filed from this project and the
+Windows issues of RL20. Each of those already says what Geng does.
+
+Each measured issue was first reproduced against stock Gren 0.6.6, with
+`gren-lang/core` 7.6.1, `gren-lang/node` 6.2.1 and node 22, pinned by
+devbox as `~/prj/gren-bug-reports` does. It was then ported to Geng and run
+there.
+
+## GI2 · What was left out, and why
+
+- **Feature requests, proposals and explorations**, which are not defects.
+  Where one would be a breaking change, it is noted in §GI6, because 0.1.0 is
+  the cheap time for those.
+  - `compiler`: 13, 22, 39, 42, 43, 44, 47, 49, 52, 63, 64, 65, 70, 76, 79,
+    80, 81, 89, 103, 119, 120, 136, 172, 193, 209, 213, 218, 219, 220, 222,
+    223, 224, 240, 242, 245, 247, 266, 282, 296, 298, 299, 309, 310, 311,
+    313, 314, 320, 340, 347, 353, 364, 369, 371, 372, 373, 382, 391, 393,
+    394, 395, 396.
+  - `core`: 36, 40, 56, 82, 84, 86, 109, 110, 111, 112, 168, 170, 171, 177.
+  - `node`: 31, 36, 48, 50, 74.
+  - `compiler-common`: 34, 46, 51.
+  - `parser`: 2, 8, 18, 19.
+  - `browser`: 5, 21, 28, 31, 49, 50, 51, 54, 65, 66, 69, 76, 79, 85, 99, 100,
+    101, 102, 104, 105.
+- **The REPL and the Docker image.** Geng has no REPL (D410), and its
+  compiler is not shipped in Docker.
+  - `compiler`: 88, 96, 129, 210, 403.
+- **Duplicates of tracked issues.**
+  - `compiler`: 86. `^` with a negative `Int` exponent is core#140.
+  - `core`: 85. `modBy 0` is covered by core#141.
+- **Browser modules Geng does not have** (`docs/browser.md` §BR1, §BR4).
+  Geng's browser package has `Browser`, `Html`, `VirtualDom`,
+  `Browser.Events`, `Command` and `WebSocket`, and none of the following.
+  When one is ported, its issues should be read again.
+  - `Browser.Navigation`: 2, 7, 8, 9, 12, 16, 19, 58, 61.
+  - `Browser.Dom`: 10, 15, 20.
+  - `Http`: 32–42.
+  - `File`: 43–48.
+  - `Svg`: 24, 25, 26, 72, 80.
+  - The debugger: 11, 14, 18, 22, 59, 90.
+- **Browsers that are gone**, Internet Explorer and old Edge, Safari and
+  Chrome: `browser` 3, 52, 56, 94. (33 and 35 are also about IE, and are
+  counted under `Http`.)
+
+## GI3 · `compiler`, measured
+
+Each issue was ported to Geng's syntax, and built with stock 0.6.6 and with
+`geng`. Every compile was capped at 8 GB. The type checker's outputs are kept
+with the work (`stock-tc.txt`, `geng-tc2.txt`). Shapes the issue links to from
+elm/compiler were ported as well.
+
+| issue | what | stock 0.6.6 | Geng | when |
+|---|---|---|---|---|
+| 45 | a JS syntax error in a package's own JS is not reported at build | reproduces | different: there is no kernel code, but a syntax error in an `@extern` file is not reported either. `geng make` succeeds, and `node app` stops with `SyntaxError`. A misnamed extern is reported at load | after: fails loudly on the first run; a parse check of `src/Ext/*.js` is cheap |
+| 68 | a one-off "File locked" error | not tried (only a screenshot) | unknown: six builds of a broken package, no lock error | after |
+| 90 | closures in a tail-call loop see reassigned variables | reproduces | fixed, and gated (`accept/closure-in-tail-loop`, D580) | — |
+| 94 | `type alias Identity a = a` refuses correct code | reproduces | present: the same TYPE MISMATCH | after: refused, not miscompiled |
+| 97 | a wrong program with `min`/`max` in a fold | gives a clean TYPE MISMATCH | **present, worse:** no output, and memory grows until it is killed (8 GB in about 15 s; at 4 GB in 13.7 s, confirmed) | **before** |
+| 99 | a mismatch prints a type under the wrong import alias | the milder form | the same | after |
+| 100 | a local module named like a dependency's crashes | gives AMBIGUOUS IMPORT | fixed (no crash), but a local `src/Url.geng` silently shadows the standard `Url`, even where `HttpServer` uses the standard one | §GI6 decision |
+| 101 | `bump`/`diff` fail on a `docs.json` over 65,535 bytes | does not reproduce | fixed: 400 documented functions, 111 KB, diff and bump work (§DC21) | — |
+| 102 | continuation-passing recursion overflows the stack | `RangeError` | fixed: prints `120`, also `--optimize` (D580) | — |
+| 104 | mutual recursion lets a value change type (unsound) | compiles `eraseType : a -> b` | fixed: TYPE MISMATCH | — |
+| 105 | a `let` annotation mistake crashes the compiler ("thread blocked indefinitely in an MVar") | 7 of 7 shapes crash | **present:** 5 of 7 crash (`index out of bounds (3,3)`, `compiler bug … [rank = N]`) | **before** |
+| 106 | an extensible-record annotation crashes the error reporter | 3 of 3 crash | **present:** 1 of 3 (`changeNothing "x" {}`: "Used toErrorType on a type that is not well-formed") | **before** |
+| 122 | polymorphic recursion refused even when annotated | reproduces | present | after: a feature |
+| 147 | a line over 65,535 columns fails to parse | reproduces | present, already recorded (§SW30.2, §SW45.3) | after |
+| 187 | a wrong type variable on a `let` inside a lambda crashes the compiler | reproduces | **present:** `compiler bug … b [rank = 2]` | **before** (the same family as 105) |
+| 230 | `package validate` accepts a range over several major versions | not tried | present: `1.0.0 <= v < 3.0.0` is "Everything looks good!" | after |
+| 235 | a `let` indented too little gives "UNFINISHED DEFINITION" with the wrong advice | reproduces | present, the same text | after |
+| 244 | the formatter drops or moves comments over a declaration | no formatter in 0.6.6 | fixed; a `{- -}` block's indented line goes from 2 to 3 spaces, then is stable | — |
+| 252 | `validate` calls an older-compiler previous version "corrupted" | not tried | different: "CANNOT INSTALL PREVIOUS VERSION", but every failure is mapped to that with `\_ ->`, so the reason is dropped, where an error should keep its reason | after |
+| 261 | a local dependency's compile error is not shown | reproduces | mostly fixed: names the package; `GENG_DEP_ERRORS=1` prints it (§TT37) | after: print it by default for a `[sources]` path |
+| 268 | a redundant branch in `when Array.popFirst` crashes (`Map.!`) | reproduces | fixed: REDUNDANT PATTERN | — |
+| 271, 390 | `--optimize` crashes (`Map.!`) destructuring a field never constructed | reproduces | fixed: builds, prints `0` | — |
+| 272 | a dependency's own path dependencies resolve against the application | not tried | different by design: a dependency's `[sources]` is ignored (packaging K9). But see §GI6 on the silent hang | — |
+| 277 | the old `case … of` gives "UNEXPECTED ARROW" | reproduces | present, the same text | no: no `case` code to migrate |
+| 281 | `Array.filter` should suggest `keepIf` | reproduces | present | after |
+| 286 | `init {}` with an unannotated `main` gives BAD FLAGS | reproduces | not applicable: no flags, BAD FLAGS deleted | — |
+| 349 | `make --optimize` accepts `Debug` in a package | reproduces | fixed differently: `package validate` refuses it (Dnene102) | — |
+| 365 | closures in recursive calls are shadowed | `RangeError` | fixed: `True`, `kept,kept,0` (D580) | — |
+| 366 | two doc comments on one declaration: an unclear error | accepted | accepted silently, and kept by `geng fmt` | — |
+| 381 | unreferenced ports are dropped | not tried | not applicable: no ports (D280) | — |
+| 388 | `--output=/dev/stdout` silences the error report | reproduces with `--report=json` | **present, worse:** with or without `--report=json`, a failed build exits 1 with 0 bytes on stdout and 0 on stderr (confirmed) | **before** |
+| 398 | `package install` demands the new package's dependencies as indirect ones | reproduces | fixed: `geng.lock` records them | — |
+
+Found along the way:
+
+- **`geng package diff PACKAGE OLD NEW` reports the change backwards**, and
+  so does stock 0.6.6: `gren package diff gren-lang/core 7.5.0 7.6.0` calls
+  7.6.0's additions removed. The backend takes the first package as the new
+  one, and `runGlobal` sends the lower version first. Written up as
+  `upstream/compiler-package-diff-two-versions-reversed.md`, not filed. It is a
+  two-line fix.
+- **A missing dependency on an unreachable host hangs, silently**, for the
+  full five minutes the run was given: `git ls-remote` over `ssh` with no
+  connect timeout.
+- **`validate`, `diff` and `bump` ignore `[sources]`**: `src/Git.geng`
+  always clones `https://<name>.git`.
+- **The crash report still sends people to gren-lang's tracker**:
+  `builder/src/Reporting.hs:334` and `compiler/src/Type/Solve.hs:303`. The
+  first paragraph of the same report names geng-language/geng.
+- `geng make --optimize` prints "Success!" before refusing DEBUG REMNANTS.
+- The `--help` text of `package diff` and `package install` talks about
+  "the Browser package" and "github … Web APIs", then shows `argparse`.
+- A cached package clone is not re-checked when its tag moves.
+
+## GI4 · `core`, `node`, `compiler-node`, `url` and `parser`, measured
+
+Many of the `core` issues were copied from elm/core in 2022, so they name
+APIs Gren or Geng has since replaced. Each was tested on its Geng
+counterpart. Where there is none, the row says what took its place.
+
+| issue | what | stock 0.6.6 | Geng | when |
+|---|---|---|---|---|
+| core#8, 9, 12, 26, 29, 31 | ports, `Sub`, `Cmd.batch` nesting, the debugger | not tried | not applicable: no ports or `Sub` (D272, D280); `Command.batch` flattens at once | — |
+| core#13 | `List.repeat Infinity` runs out of memory | `floor (1/0)` is `Infinity`; out of memory in 8.7 s | different: `floor (1/0)` saturates to 2147483647, and `Array.repeat` of that runs out of memory in 1.6 s | no: an out-of-memory crash in pure code is accepted |
+| core#25 | an exception in a port subscriber stops all later effects | not tried | **present in another form**, §GI6 item 1 | **before** |
+| core#28 | `Dict.get` with list keys is unreliable under `--optimize` | 0 misses | 0 misses | — |
+| core#33 | "weird math because of JS" | `modBy 0` crashes; `2147483647 + 1 = 2147483648`; `round (0/0) = NaN`; `2 ^ -1 = 0.5` | fixed: Int is 32-bit everywhere, total and saturating | — |
+| core#42 | `==` on JSON values of different shape crashes or answers True | `TypeError`, and a wrong True | fixed: `Value` is a Geng tree with its own `Eq` (D218) | — |
+| core#43 | `==` on decoders | False | fixed: `Decoder` has no `Eq`, so the comparison is a compile error | — |
+| core#44, 46 | cyclic or `Object.create(null)` host objects in a `Value` | not tried | not applicable: a `Value` is made only by parsing or encoding | — |
+| core#45 | `Decode.index -1` | answers `Ok undefined` | fixed: `Err … Expecting an index of 0 or more` | — |
+| core#52, 53, 55 | `Regex` | 52 and 53 reproduce | not applicable: `Regex` left core (D165); for the regex package when it is written | — |
+| core#78, 79, 80 | `Time` docs | 79 reproduces | fixed or not present (time-zones.md TZ2) | — |
+| core#81 | two `Time.every` with one interval share a timer | present by the code | fixed: each call has its own `setInterval` | — |
+| core#83 | `getZoneName` gives `Name undefined` without `Intl` | not tried (IE11) | present in the code but unreachable: every supported engine answers a string | no |
+| core#124 | `Time.here` has no eras | Chicago in July: hour 12 | fixed (Dnene88): 13 | — |
+| core#178 | `String.endsWith` should use JS's | not tried | different: portable Geng, O(suffix) (D752) | no |
+| node#32 | kernel top-level names unprefixed | not present | fixed: each extern file is in its own IIFE | — |
+| node#75 | a failed run does not say why | not tried | **present:** a timeout, `SIGKILL` and too much output all give `ProgramError exitCode=-1`, and output cut short looks like a failed program | **before:** the reason goes into `FailedRun`, which is a breaking change |
+| compiler-node#6 | the resolver should check the compiler version and platform | not tried | fixed (`reject/runtime-incompatible`, `resolve/allow-newer`) | — |
+| compiler-node#18 | a command with no flags prints the flags heading | reproduces | present: `geng package diff --help` | before (cheap) |
+| url#1 | only `http` and `https` parse | reproduces | present: `ftp:`, `file:`, `ws:` give `Nothing` | **before:** widening `Protocol` is breaking |
+| url#2 | `Url.Parser.parse`'s example misses an import | reproduces | present: `slash` is not imported | after (docs) |
+| url#3 | docs say `Url.Builder` encodes paths | reproduces | present: `absolute ["c/d"] []` is `/c/d`, and a `/`, `?` or `#` in a segment changes the URL's shape | before: see url#4 |
+| url#4 | are path segments percent-decoded? | not decoded | present: not decoded | **before:** decide the default now; changing it later breaks parsers silently |
+| url#5 | `toQuery`'s output in `Url.query` gives `??` | reproduces | present | **before** if `toQuery` drops its `?` (breaking); otherwise a doc line |
+| url#6 | `Url.Parser.query` with no path | does not reproduce | the same | — |
+| url#7 | an IPv6 host does not parse | reproduces | **present:** `http://[::1]:7272/` gives `Nothing`, and `HttpServer` gives such a request `path = ""` (already noted at m4-refine.md:400) | **before:** a server routes it wrongly |
+| parser#1, 6 | `inContext`, `finalizeFloat` | not in 0.6.6 | not applicable: `String.Parser` has neither | — |
+| parser#5 | `int` commits on `.` or `e` | does not reproduce | fixed | — |
+
+Found along the way:
+
+- `Json.Value` equality depends on member order in Geng (D218) and not in
+  stock: `{"a":1,"b":2} == {"b":2,"a":1}` is False. This is deliberate, but a
+  port could be caught by it.
+- `String.Parser.int` refuses `99999999999` ("Expecting an integer"), where
+  stock answers an `Int` past 2^31. Refusing is right; the message could say
+  the number is too large.
+
+## GI5 · `browser`, measured
+
+Geng's `Ext/VirtualDom.js` is stock `browser` 6.0.2's virtual DOM, carried
+almost line for line (§BR4, §BR9). So stock's render, diff and patch bugs come
+with it. Geng changes one thing: timing. Stock handles a page event's message
+and redraws on the next animation frame. Geng runs `update` and the redraw at
+once, inside the DOM event's listener.
+
+Each Geng case was built with `geng make Main --output=index.html` and driven
+by Playwright 1.64.1 in Chromium, Firefox and WebKit, and the three agree
+unless a row says otherwise. Each stock case was built with gren 0.6.6 and
+browser 6.0.4 and loaded the same way. `VirtualDom.keyedNode` exists, but no
+exposed module offers it.
+
+| issue | what | stock | Geng | when |
+|---|---|---|---|---|
+| 4 | `keypress` is deprecated | offered | fixed: no `onKeyPress` | — |
+| 6, 27 | `getViewport`; `class` on SVG | — | not applicable: no `Browser.Dom`, no `Svg` | — |
+| 13 | `onResize` height 0 in Chrome Custom Tabs | not tried | unknown, but the same code | after |
+| 55, 82 | `<option value="">`: no `value` attribute, so a `required` select's placeholder passes, and its value is its text | reproduces | **present:** `checkValidity()` is true; picking the placeholder sends the text | **before** |
+| 57, 78 | removing one style drops others (`padding` takes `padding-top` with it) | reproduces | **present:** padding-top 0px, expected 5px; borders black, expected red | **before** |
+| 60 | removing a `main` node throws | not tried | fixed: four toggles, no errors | — |
+| 62 | a range input's `value` set before its `step` | `b=0` | **present:** 0, expected 0.3 | **before** |
+| 63 | CSS custom properties (`--x`) not applied | reproduces | **present:** width 1264px, expected 200px | **before** |
+| 64, 92, 93 | `type_` on a `textarea` or `select` throws (the property has only a getter) | throws on every frame, and the app goes on | **present, worse:** the program stops (§GI6 item 1) | **before** |
+| 67, 87, 88, 89 | `Html.Lazy` and keyed nodes | — | not applicable until `Html.Keyed` is exposed | — |
+| 68 | `iframe` children go into the element, not its document | — | the same; that is how the DOM treats them | no: document it |
+| 70 | a browser extension or Translate edits the DOM: `replaceData is not a function` | many errors; the page stops counting | **present, worse:** one error and the program stops | **before**, at least so it is not fatal (§GI6 item 1) |
+| 71 | `attribute "" ""` throws | reproduces | **present:** nothing renders | **before:** trivial fix; with no `Attributes.none` it is a likely idiom |
+| 73 | `Html.map` against no map makes a new input and loses its text | reproduces | present | after |
+| 74 | a checkbox's `checked` is reset before `onCheck` reads it | only with `stopPropagationOn` | **present, worse:** any click handler on a parent; the box never ticks | **before** |
+| 75, 83 | a reused node keeps `pattern=""`, `href=""`, `for=""` | reproduces | **present:** an input is always invalid; a reused link reloads the page and loses the program's state | **before** |
+| 77, 86 | an event from a removed node is delivered tagged with the wrong message type | reproduces from a late `load` | **present, worse:** a real `blur` in Chromium does it too. An `ImageMsg` arrives as a `BlankMsg`: a value of one type delivered as another | **before** |
+| 81 | rendering on animation frames makes `<input>` values unreliable | does not reproduce | fixed by the immediate redraw: 54 keys, 54 messages | — |
+| 84 | inserting early in an unkeyed list moves state between inputs | reproduces | **present, with no workaround:** a password moves into a plain-text field and shows | **before:** expose `Html.Keyed` (the code is carried), and rebuild an input whose `type` changes |
+| 91 | `</script>` in a string breaks a page with the JS inlined | the injected script ran | fixed for Geng strings (security review T4): 7 variants, 3 engines, `--optimize` too | — but see below |
+| 95 | a reused node keeps `:focus` | reproduces | present | after: a design question |
+
+Found along the way:
+
+- **An application's own `src/Ext/*.js` is put into the page unescaped**: an
+  extern holding `</script><script>…`, even in a comment, closes the page's
+  script, and both injected scripts run. It is the author's own code, but a
+  JS library holding an HTML snippet breaks `--output=index.html`.
+- **The mount element loses its `id`** after a `sandbox`'s first draw, so
+  `#app` CSS stops applying. The docs read as if it stays.
+- None of the present rows has a `corpus/browser/` case.
+
+## GI6 · What to do, and when
+
+**1. The task queue stops for good after one exception. This comes first.**
+`_TaskPrim_enqueue` (the fork's `compiler/src/Generate/CoreJS/Prim.hs`,
+line 1385) sets `_TaskPrim_working = true`, runs the queue, and clears the
+flag only on a normal return. So a throw out of a step leaves it set. The
+rest of that batch is dropped, and every later enqueue returns at once.
+- **On node,** D257's handler ends the program with status 1, so the failure
+  is loud.
+- **In a browser,** the page stays up and nothing runs again. A process due
+  50 ms later never ran; a ticking process stopped; clicks did nothing.
+- **Both agents found it independently,** from core#25 and from browser#64.
+- **What throws:** an extern, a redraw (browser#64, #70, #92, #93), or a
+  recursion 10,000,000 deep in pure Geng.
+
+The `finally` is small. What should happen after the throw is Gilbert's to
+decide:
+- end the program, as on node, with the page showing that it has
+ ;
+- or drop the failing process and keep the others.
+
+**2. Before 0.1.0, crashes and silence.**
+- compiler#388: a failed build that prints nothing.
+- compiler#97: a wrong program that eats all memory.
+- compiler#105, #187, #106: compiler crashes on ordinary annotation mistakes.
+- browser#64, #92, #93: an invalid `type_` throws.
+- browser#71: an empty attribute name throws.
+- The crash report naming gren-lang's tracker.
+- The silent `ssh` hang on an unreachable host.
+
+**3. Before 0.1.0, wrong answers in the browser.**
+- browser#55/82, #57/78, #62, #63, #74, #75/83 and #77/86.
+- #77/86 delivers one message type as another.
+- #84 shows a password in plain text. Its fix needs `Html.Keyed` exposed,
+  which is also an API decision.
+
+Each wants a `corpus/browser/` case, as `browser.md` §BR8 has the gate for.
+
+**4. Before 0.1.0, because they break APIs.** These are Gilbert's calls:
+- `FailedRun` carries why a run failed (node#75).
+- `Url.Protocol` grows beyond `http` and `https` (url#1).
+- Whether `Url.Parser` decodes path segments, and whether `Url.Builder`
+  encodes them (url#3, #4).
+- Whether `toQuery` keeps its `?` (url#5).
+- IPv6 hosts (url#7).
+- `Html.Keyed` (browser#84).
+- Whether a local module may shadow a standard one silently (compiler#100).
+
+**5. Cheap, anytime.**
+- `package diff`'s reversed versions (a two-line fix, reported upstream).
+- compiler-node#18's empty flags heading.
+- The `--help` examples.
+- "Success!" before DEBUG REMNANTS.
+- url#2's import.
+- browser#68's iframe note.
+- The mount element's `id` in the docs.
+
+**6. After 0.1.0.**
+- compiler#45: parse the `Ext` files at build.
+- compiler#94, #99, #122, #147, #230, #235, #252, #261, #281.
+- `validate`/`diff`/`bump` reading `[sources]`.
+- Re-checking a moved tag.
+- browser#13, #73, #95.
+- Escaping `</script>` in extern files.
