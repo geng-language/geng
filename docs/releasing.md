@@ -2752,3 +2752,20 @@ No gate ran `geng init`. Two `resolve` cases do now (a case may have no
 `app/`, which starts it in an empty directory): `init-browser`, and
 `init-node-with-sources`, whose project then builds. Both ask git for
 nothing. `resolve` passes 18 of 18.
+
+### 08: paths keep their backslashes
+
+The front end sends the backend each command as JSON, and the backend read
+every path with `Json.string`, which keeps a string's escapes: right for text
+written back out as JSON (a doc comment), wrong for a path. So `\` reached
+the file system as `\\`. On Windows, where every path is written with `\`,
+each report showed it doubled; on Linux, `--output='out\put'` wrote a file
+named `out\\put`, and a source directory `b\s` was reported as `b\\s`. The
+project path, every output path, a source's path, the outline's source
+directories and a `local:` dependency's path are now read with
+`Json.stringUnescaped` (`terminal/Command.hs`, `Gren/Outline.hs`).
+
+The `resolve` case `output-path-escapes` builds to `out\put`, `say "hi"`
+and `wAz`, made at run time so that no file name in this repository is
+one Windows cannot check out, and holds what each build reports.
+`resolve` passes 19 of 19, `docs` 47 of 47.
