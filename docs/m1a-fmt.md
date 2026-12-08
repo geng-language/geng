@@ -1955,6 +1955,14 @@ argument, lambda last) formats byte for byte as stock gren-format does.
   findings each with the old app and the old check: none (1,772 s and 1,761 s
   at `-j 6`). The import fixtures' pairs, the 33 fixtures the old pairs run
   named: none.
+- **The new app, the rest of the whole corpus (2026-12-08, `-j 6`):** the run
+  that finished after the commit, every probe over all 800 fixtures.
+  `--mix-pairs` none (4,897 s), `--pairs` none (8,308 s; 621 with the old
+  app and the old check), decision stability none, with runs none (1,648 s;
+  14 with the old app), whitespace stretch and indent none (93 s and 215 s),
+  the predicate audit clean. The syntax matrix 3,146 cells, its comment axis
+  108,340 of 108,564 and its runs 179,209 of 179,433 ok, none failing; the
+  224 skipped in each are cells whose commented source does not parse.
 - **`gen-random.py`:** 3,000 seeds with the new constructs found the four lambda
   seeds; with the lambda fixed, 10,000 seeds (200000–209999) are clean. Against
   the old app, `--diff-against` over 20,000 seeds (500000–519999) finds 1,525
