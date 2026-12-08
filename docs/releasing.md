@@ -2805,8 +2805,10 @@ the base's last path segment, so `"/users"` under `…/api` would have gone to
 alone, which leaves a permission for `/api` reaching `/admin` by `/../admin`.
 
 `accept/node-httpclient-for-host` asks fourteen URLs under three bases, the
-foreign hosts all `.invalid`, and the allowed ones aimed at `127.0.0.1:1`, so
-they fail to connect and the case needs no network. Stock cannot mint a
+foreign hosts all `.invalid`, and the allowed ones aimed at `127.0.0.1:2`,
+where the connection is refused, so the case needs no network. (It first
+used port 1, which `fetch` refuses without connecting, as a "bad port":
+row 16's cause showed it, and the case moved to 2.) Stock cannot mint a
 permission outside `Init`, so it needs the `capabilities` feature. `docs`
 passes 47 of 47.
 
@@ -2854,3 +2856,19 @@ needed:
 `accept/node-filepath` gains eight rows. They and `win32 read, posix
 written` are where it no longer agrees with stock, whose answers its new
 `divergence.txt` records.
+
+### 16: a network failure says why
+
+`fetch` fails a request it could not make with a `TypeError` whose message is
+"fetch failed" and whose `cause` is the network's error. The extern kept the
+message and dropped the cause, so every network failure read the same. The
+detail now ends with the cause, its code and message (each of an
+`AggregateError`'s, which node gives when every address of a host failed):
+`fetch failed (connect ECONNREFUSED 127.0.0.1:2)`. `Error` keeps its
+variants; this is the `UnknownError` text.
+
+The cause showed one more: a URL `fetch` cannot parse was meant to be
+`BadUrl`, but the check read `ERR_INVALID_URL` from the error, and `fetch`
+puts it on the cause, so it was an `UnknownError`. Both are read now.
+`accept/node-httpclient`'s `not a url` row is `BadUrl`, and its new row is a
+refused connection; stock's answers to both are in its `divergence.txt`.

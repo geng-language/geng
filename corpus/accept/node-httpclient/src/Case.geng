@@ -6,7 +6,9 @@ Every request is to a `data:` URL, which node's `fetch` answers without a
 network or a server, so the case ends on its own and prints the same answer on
 any machine. That reaches every `Expect`: nothing, anything, a string, JSON
 that decodes, JSON that does not parse, JSON of the wrong shape, bytes and a
-stream. It also reaches a URL `fetch` refuses and a header name it refuses.
+stream. It also reaches a URL `fetch` refuses, a header name it refuses, and a
+connection refused at `127.0.0.1:2`, whose error says why (`releasing.md`
+RL20, row 16), as the bad URL is now `BadUrl`.
 
 The last row reads a response header. `Response`'s headers are a
 `Dict String (Array String)`, and stock's kernel put `fetch`'s string there
@@ -79,6 +81,7 @@ run write http =
                         )
                 )
             |> Task.andThen (\_ -> row "not a url" (HttpClient.get "not a url" |> HttpClient.send http |> Task.map (\_ -> "sent")))
+            |> Task.andThen (\_ -> row "a refused connection" (HttpClient.get "http://127.0.0.1:2/" |> HttpClient.send http |> Task.map (\_ -> "sent")))
             |> Task.andThen (\_ -> row "a bad header name" (HttpClient.get "data:," |> HttpClient.withHeader "bad name" "x" |> HttpClient.send http |> Task.map (\_ -> "sent")))
             |> Task.andThen (\_ -> row "a header" (HttpClient.get "data:text/plain,x" |> HttpClient.send http |> Task.map (\r -> Dict.get "content-type" r.headers |> Maybe.map (String.join " | ") |> Maybe.withDefault "none")))
         )

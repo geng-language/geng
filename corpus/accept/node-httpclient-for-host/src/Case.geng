@@ -1,9 +1,10 @@
 module Case exposing (run)
 
 {-| `HttpClient.initializeForHost` (Dnene129). The permission's base is
-`http://127.0.0.1:1/api`, where nothing listens, so a request it allows fails
-to connect and one it refuses fails with `BadUrl` before it is sent: the case
-needs no server and no network.
+`http://127.0.0.1:2/api`, a port below 1024 that nothing listens on and that
+`fetch` does not refuse outright (port 1 it does), so a request it allows
+fails to connect and one it refuses fails with `BadUrl` before it is sent: the
+case needs no server and no network.
 
 The URL was appended to the base and nothing checked, so `:8080/` went to
 another port, `.example.invalid/` to another host, and a full URL was appended to
@@ -24,8 +25,8 @@ describe error =
         HttpClient.BadUrl why ->
             "refused: " ++ why
 
-        HttpClient.UnknownError _ ->
-            "sent, and the connection failed"
+        HttpClient.UnknownError message ->
+            "sent: " ++ message
 
         _ ->
             "another error"
@@ -47,19 +48,19 @@ run write =
                 |> Task.andThen (\answer -> write (url ++ " -> " ++ answer))
 
         api =
-            row "http://127.0.0.1:1/api"
+            row "http://127.0.0.1:2/api"
     in
     api "/users"
         |> Task.andThen (\_ -> api "")
-        |> Task.andThen (\_ -> api "http://127.0.0.1:1/api/users")
+        |> Task.andThen (\_ -> api "http://127.0.0.1:2/api/users")
         |> Task.andThen (\_ -> api ":8080/")
         |> Task.andThen (\_ -> api "0/")
         |> Task.andThen (\_ -> api ".example.invalid/")
         |> Task.andThen (\_ -> api "s/")
         |> Task.andThen (\_ -> api "/../admin")
         |> Task.andThen (\_ -> api "http://example.invalid/api")
-        |> Task.andThen (\_ -> api "https://127.0.0.1:1/api")
-        |> Task.andThen (\_ -> row "http://127.0.0.1:1" "@example.invalid/")
-        |> Task.andThen (\_ -> row "http://127.0.0.1:1" "/anything")
+        |> Task.andThen (\_ -> api "https://127.0.0.1:2/api")
+        |> Task.andThen (\_ -> row "http://127.0.0.1:2" "@example.invalid/")
+        |> Task.andThen (\_ -> row "http://127.0.0.1:2" "/anything")
         |> Task.andThen (\_ -> row "http://127.0.0.1" ":1/")
         |> Task.andThen (\_ -> row "http://localhost" ".example.invalid/")
