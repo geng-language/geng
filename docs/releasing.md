@@ -2872,3 +2872,53 @@ The cause showed one more: a URL `fetch` cannot parse was meant to be
 puts it on the cause, so it was an `UnknownError`. Both are read now.
 `accept/node-httpclient`'s `not a url` row is `BadUrl`, and its new row is a
 refused connection; stock's answers to both are in its `divergence.txt`.
+
+### 07: a build's last line ends before its report
+
+The backend wrote its last line, `Detected problems in 1 module.`, with
+`putStrLn` and no flush, so to a pipe, which is how the front end reads it,
+the line waited until exit. And the front end passed the backend's standard
+output and error on concurrently: `geng make` watches standard output for
+the staged build's line and holds back what might begin it, so a report
+copied as it came landed in the gap. Through a pipe every failed build read
+`Compiling ...\rDetected pr-- TYPE MISMATCH ----` with `oblems in 1 module.`
+after the report (strace showed the 25-byte write). Now the backend flushes
+the line, and the front end reads the backend's standard error as it comes,
+so a long report never fills the pipe, but writes it once standard output
+has closed (`talkWith`, `talkHeld`). What the backend writes there is
+reports and warnings; a question (`bump`, `diff`) goes to standard output.
+Five runs through a pipe each gave the line whole, then the report. A warning
+such as the bootstrap's `UNCHECKED BUILD` now follows the build's last line
+instead of interrupting `Compiling (66)`.
+
+### 11: the docs say what Windows does with a batch file
+
+`ChildProcess.Shell`'s docs say `NoShell` cannot run a `.cmd` or `.bat` on
+Windows (node refuses it, `InitError` with `EINVAL`), that `npm` and `npx`
+are batch files, and that `DefaultShell` runs one with its arguments escaped
+for it (row 03). `Os.Process`'s say a batch file is refused (`Other`,
+§OS48), how to run one through `cmd.exe`, and that `cmd` and the batch file
+then read the arguments, so text holding `"`, `&`, `|`, `%` or `^` is better
+passed another way.
+
+### 12: color is for two terminals, and `NO_COLOR` must say something
+
+The front end decided color from standard output and input being terminals,
+and from `NO_COLOR` being present. A report goes to standard error, so one
+redirected to a file from a terminal held escape codes, and an empty
+`NO_COLOR` turned color off where no-color.org says it should not. Color is
+now (`Terminal.Color`, with an extern of the compiler's own, since node's
+`Terminal` answers for stdout and stdin): off if `NO_COLOR` is non-empty; on
+if `FORCE_COLOR` is non-empty and not `0`; otherwise on when standard output
+and standard error are both terminals. Measured on a failed build, escape
+codes: at a terminal 12; standard error to a file, 0 in the file; `NO_COLOR=`
+12; `NO_COLOR=1` 0; piped 0; piped with `FORCE_COLOR=1` 12, with `0` 0.
+
+### 13: `geng run` passes arguments
+
+`geng run Main -- a b` passes what follows `--` to the program, as `geng
+profile` already did (`oneArgThenRest`), and every runner hands them to the
+program as an argument array, never through a shell. Measured: `a b`,
+`x; echo ran`, `$(id)`, `--flag` and an empty argument each arrived as
+written. `geng help hint init` says so, and its manifest is now what
+`geng init` writes, with no `node` dependency.
