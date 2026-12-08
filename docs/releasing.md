@@ -2700,7 +2700,7 @@ the gates it moved run again):
 - **The register:** option 5, a nested race's branch at work.
 
 
-## RL20 · Gren's Windows issues, checked against Geng — **in progress, 2026-12-08**
+## RL20 · Gren's Windows issues, checked against Geng — **done, 2026-12-08**
 
 Gilbert ran stock Gren on Windows for the first time on 2026-12-04 (Gren
 0.6.6, node 6.2.1, core 7.6.1, Node 26) and filed what he found upstream. On
@@ -2922,3 +2922,15 @@ program as an argument array, never through a shell. Measured: `a b`,
 `x; echo ran`, `$(id)`, `--flag` and an empty argument each arrived as
 written. `geng help hint init` says so, and its manifest is now what
 `geng init` writes, with no `node` dependency.
+
+### Closing the batch
+
+The gates were run over the whole batch, nene and gmktec7 together, with
+`fmt-fuzz` left out since no syntax changed. `suites` failed one suite,
+node's own, whose `FileSystem.Path` tests held the two behaviors rows 04 and
+10 changed (node b4e3c03 now expects the `.` and the drive kept). `core-golden`,
+`fmt` and `beam` failed on goldens of the cases using the changed node
+modules, re-recorded in 87ad38f6. After that, all nineteen pass.
+`upstream-drift.sh` lists nothing new. HttpClient's `BadUrl`, found under
+row 16, is in stock too, and is written up in
+`upstream/node-httpclient-bad-url-is-unknown-error.md`.
