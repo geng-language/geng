@@ -293,3 +293,48 @@ Each wants a `corpus/browser/` case, as `browser.md` §BR8 has the gate for.
 - Re-checking a moved tag.
 - browser#13, #73, #95.
 - Escaping `</script>` in extern files.
+
+## GI7 · Gilbert's decisions (2026-12-08)
+
+The fix order is §GI6's: the task queue first, then the compiler's crashes
+and the build that fails silently, then the browser's wrong answers, each
+with a `corpus/browser/` case, then the API changes and the cheap items.
+They come before the ohnotype wishlist's items 5, 7 and 1.
+
+- **Dnene130 · A throw out of a task ends the program, everywhere.** The
+  browser does what node does (D257): it logs the error and stops every
+  process. Dropping only the failing process would leave the program running
+  in a state its own code never made: an `update` half done, or a page half
+  redrawn. Whether the page should also show that it stopped is left for
+  later.
+- **Dnene131 · `Html.Keyed` is exposed.** Its code is already carried, and it
+  is the only fix for browser#84.
+- **Dnene132 · `FailedRun` says why a run failed:** it exited with a code,
+  timed out, was killed by a signal, or wrote more than the limit (node#75).
+  This breaks the API.
+- **Dnene133 · `Url.Protocol` gains `Other String`**, so `ftp:`, `file:` and
+  `ws:` parse, and `Http` and `Https` keep their default ports (url#1).
+- **Dnene134 · Path segments are percent-encoded by `Url.Builder` and decoded
+  by `Url.Parser`'s segment parsers** (url#3, url#4). A segment holding `/`,
+  `?` or `#` can no longer change a URL's shape.
+- **Dnene135 · `Url.Builder.toQuery` drops its leading `?`**, so what it
+  answers fits `Url.query`, and the builders add the `?` (url#5).
+- **Dnene136 · A local module still takes its name from a standard one, and
+  two dependencies exposing one module name are an error.** This reverses
+  §GI6's first proposal to refuse every collision. Standard packages are
+  never listed, so every standard module is in sight of every program. A ban
+  would let any module added to the standard library later break any program
+  that already has one of that name. Go makes such collisions impossible
+  with paths (`fmt` against `github.com/you/app/url`), Rust with `std::` and
+  `crate::` and an error when a bare name is ambiguous, and Haskell refuses
+  them unless an import is package-qualified. Geng already scopes as they do
+  for packages: `HttpServer` kept the standard `Url` beside a local
+  `src/Url.geng`. So a local module keeps winning for its own project's code,
+  and adding a standard module never changes an existing program. This is
+  documented in the language guide. A way to name a shadowed standard module
+  (a package-qualified import, or a rename in `geng.toml`) waits until
+  someone needs it. Neither adds a `Std.` prefix: it would lengthen every
+  `import` of `Array` and `String` to avoid a collision local-wins already
+  settles. Two dependencies, neither of them the project's own code, that
+  expose one module name are an error naming both, and that is checked
+  before 0.1.0.
