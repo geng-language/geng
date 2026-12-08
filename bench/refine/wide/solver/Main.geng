@@ -110,11 +110,13 @@ goals w =
             , ask [ address "a", split h "a" "q" "r" ] [] [ atLeast (v "q") (k (pow2 h)) ]
             ]
       }
+
     -- F: the top half is not below 2^(h-1).
     , { name = "high half, too small"
       , truth = False
       , cases = [ ask [ address "a", split h "a" "q" "r" ] [] [ atLeast (v "q") (k (pow2 (h - 1))) ] ]
       }
+
     -- T: a top and a bottom half joined fit the width.
     , { name = "join fits"
       , truth = True
@@ -124,6 +126,7 @@ goals w =
                 [ atLeast (v "j") (k (pow2 w)) ]
             ]
       }
+
     -- T: an address split and joined again is itself.
     , { name = "round trip"
       , truth = True
@@ -132,6 +135,7 @@ goals w =
             , ask [ address "a", split h "a" "q" "r" ] [] [ below (v "a") (Lin.add (times h (v "q")) (v "r")) ]
             ]
       }
+
     -- T: one more, wrapped, is one more when the value is not the largest.
     , { name = "next"
       , truth = True
@@ -147,6 +151,7 @@ goals w =
             , ask facts [] [ below (Lin.add (v "a") (Lin.fromInt 1)) (v "n") ]
             ]
       }
+
     -- T: an address within a /48 prefix's range has that prefix.
     , { name = "in its prefix"
       , truth = True
@@ -166,6 +171,7 @@ goals w =
             , ask facts [] [ below (v "p") (v "q") ]
             ]
       }
+
     -- T: a smaller address has a top half no larger.
     , { name = "order by top half"
       , truth = True
@@ -175,6 +181,7 @@ goals w =
                 [ below (v "qb") (v "qa") ]
             ]
       }
+
     -- F: and not a top half smaller.
     , { name = "order, strictly"
       , truth = False
@@ -184,6 +191,7 @@ goals w =
                 [ atLeast (v "qa") (v "qb") ]
             ]
       }
+
     -- T: a 16-bit field from bit h - 5 is below 2^16.
     , { name = "field 16"
       , truth = True

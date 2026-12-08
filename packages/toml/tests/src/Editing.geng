@@ -290,6 +290,7 @@ editingSuite =
             -- THE FILE COMES BACK
             [ Test.test "an untouched document is the file it came from" <| \_ ->
                 Task.succeed (Expect.equal (Ok source) (edit identity))
+
             -- CHANGING A VALUE CHANGES ONLY THE VALUE
             , Test.test "changing a value keeps the alignment around it" <| \_ ->
                 Task.succeed
@@ -335,6 +336,7 @@ editingSuite =
                 Task.succeed (Expect.equal (Ok source) (edit (Edit.set [] (Edit.int 5))))
             , Test.test "and so does respell" <| \_ ->
                 Task.succeed (Expect.equal (Ok source) (edit (Edit.respell [] (Edit.int 5))))
+
             -- ADDING A KEY
             , Test.test "a new key lands with the others in its table, indented to match" <| \_ ->
                 Task.succeed
@@ -394,6 +396,7 @@ editingSuite =
                             |> Result.map (Table.get "y" >> Maybe.andThen intValue)
                         )
                     )
+
             -- ARRAYS OF TABLES
             , Test.test "a path into an array of tables names its last item, as TOML does" <| \_ ->
                 Task.succeed
@@ -436,6 +439,7 @@ editingSuite =
                     (Expect.equal (Ok "[[peer]]\n[peer.tls]\nk = 1\n[[peer]]\ny = 2\n\n[peer.tls]\nk = 2\n")
                         (editing "[[peer]]\n[peer.tls]\nk = 1\n[[peer]]\ny = 2\n" (Edit.set [ "peer", "tls", "k" ] (Edit.int 2)))
                     )
+
             -- REMOVING A KEY, AND ITS COMMENTS
             , Test.test "removing a key takes the comment block above it" <| \_ ->
                 -- And the blank line above the block, since there is another
@@ -469,6 +473,7 @@ editingSuite =
             , Test.test "removing a key that is not there changes nothing" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok source) (edit (Edit.remove [ "nope" ])))
+
             -- WHAT INTRODUCE WROTE, REMOVE TAKES BACK
             , Test.test "writing a key with a blank line above it and taking it out again is the identity" <| \_ ->
                 -- The cycle a program runs when a setting goes back to its
@@ -517,6 +522,7 @@ editingSuite =
                     (Expect.equal (Ok "a = 1\n\nc = 3\n")
                         (editing "a = 1\n\nb = 2\nc = 3\n" (Edit.remove [ "b" ]))
                     )
+
             -- THE BLANK LINE IS THE ESCAPE HATCH
             , Test.test "a comment block with a blank line above it survives" <| \_ ->
                 Task.succeed
@@ -530,6 +536,7 @@ editingSuite =
                         )
                         (edit (Edit.removeTable [ "server" ]))
                     )
+
             -- A SECTION'S OWN BLANK LINES GO WITH IT
             , Test.test "removing a table takes the whitespace inside it too" <| \_ ->
                 Task.succeed
@@ -543,6 +550,7 @@ editingSuite =
                         )
                         (edit (Edit.removeTable [ "server", "tls" ]))
                     )
+
             -- THE NEXT TABLE'S COMMENTS ARE ITS OWN (puritty's code review LB1)
             , Test.test "removing a table keeps the comment block over the next header" <| \_ ->
                 Task.succeed
@@ -553,6 +561,7 @@ editingSuite =
                             |> Result.map (Edit.removeTable [ "font" ] >> Toml.toString)
                         )
                     )
+
             -- A TABLE WRITTEN WITH DOTTED KEYS (LB2)
             , Test.test "removing a table written with dotted keys under a header" <| \_ ->
                 Task.succeed
@@ -572,6 +581,7 @@ editingSuite =
                             |> Result.map (Edit.removeTable [ "hosts", "build" ] >> Toml.toString)
                         )
                     )
+
             -- WHERE A REJECTION IS (LB3)
             , Test.test "a key defined twice says its keys and the second's line" <| \_ ->
                 Task.succeed
@@ -591,6 +601,7 @@ editingSuite =
                         (Err { path = "a.b", keys = [ "a.b" ], line = 3, reason = Table.KeyDefinedTwice })
                         (rejection "\"a.b\" = 1\na.b = 2\n\"a.b\" = 3")
                     )
+
             -- LOOKING AROUND
             , Test.test "comments says which ones belong to a key" <| \_ ->
                 Task.succeed
@@ -628,6 +639,7 @@ editingSuite =
                             |> Result.map Edit.paths
                         )
                     )
+
             -- EDITS COMPOSE
             , Test.test "several edits in a row are still only those edits" <| \_ ->
                 Task.succeed
@@ -647,6 +659,7 @@ editingSuite =
                             )
                         )
                     )
+
             -- SETTING A COMPOSITE VALUE
             , Test.test "an array is written on one line, with a space after each comma" <| \_ ->
                 Task.succeed
@@ -704,6 +717,7 @@ editingSuite =
                             )
                         )
                     )
+
             -- SETTING WHAT IS ALREADY THERE
             --
             -- The property that makes "write the whole configuration back" a
@@ -818,6 +832,7 @@ editingSuite =
                     (Expect.equal (Ok "n = \"1\"\n")
                         (editing "n = 1\n" (Edit.set [ "n" ] (Edit.string "1")))
                     )
+
             -- IS IT THERE
             , Test.test "member says whether a key is in the file" <| \_ ->
                 Task.succeed
@@ -832,6 +847,7 @@ editingSuite =
                                 { there = False, absent = True }
                         )
                     )
+
             -- WRITING COMMENTS
             , Test.test "a comment added to a line that had none gets a space in front of it" <| \_ ->
                 Task.succeed
@@ -941,6 +957,7 @@ editingSuite =
                             )
                         )
                     )
+
             -- A HEADER'S OWN COMMENTS
             , Test.test "tableComments reads the block over a header, and a floating one is not it" <| \_ ->
                 -- The block above [server] has a blank line under it, so it is
@@ -1022,6 +1039,7 @@ editingSuite =
                             )
                         )
                     )
+
             -- THE BLANK LINE ABOVE A COMMENT BLOCK
             , Test.test "the first key of a file has no blank line above it" <| \_ ->
                 -- Array.get -1 is the last element in Gren, and the last
@@ -1088,6 +1106,7 @@ editingSuite =
                             )
                         )
                     )
+
             -- INTRODUCE
             , Test.test "introduce explains a key it is the one to invent" <| \_ ->
                 Task.succeed
@@ -1128,6 +1147,7 @@ editingSuite =
                             )
                         )
                     )
+
             -- THE FILE THAT IS NOT THERE YET
             , Test.test "an empty document writes as nothing at all" <| \_ ->
                 Task.succeed (Expect.equal "" (Toml.toString Toml.empty))
@@ -1250,6 +1270,7 @@ editingSuite =
                     (Expect.equal (Ok Toml.empty)
                         (Toml.parse "" |> Result.mapError Toml.errorToString)
                     )
+
             -- RENAMING
             , Test.test "renaming a key changes the name and nothing else on the line" <| \_ ->
                 Task.succeed
@@ -1309,6 +1330,7 @@ editingSuite =
                     (Expect.equal (Ok "a.b = 1")
                         (editing "a.b = 1" (Edit.renameTable [ "a", "b" ] "z"))
                     )
+
             -- THE BYTES BACK
             , Test.test "toBytes is the file the document came from" <| \_ ->
                 Task.succeed
@@ -1343,14 +1365,19 @@ editingSuite =
                         (Array.map notUtf8At
                             [ -- Latin-1's é
                               [ chars "a = 1\nb = \"caf", byte 0xE9, chars "\"\n" ]
+
                             -- EUC-KR's 가, after a line with a two-byte character
                             , [ chars "a = \"é\"\n\n", byte 0xB0, byte 0xA1, chars "\n" ]
+
                             -- an overlong NUL
                             , [ chars "a = ", byte 0xC0, byte 0x80 ]
+
                             -- a surrogate
                             , [ chars "a = ", byte 0xED, byte 0xA0, byte 0x80 ]
+
                             -- a sequence cut short, after a four-byte character
                             , [ chars "a = ", byte 0xF0, byte 0x9F, byte 0x98, byte 0x80, byte 0xE2, byte 0x82 ]
+
                             -- a byte order mark is not a column
                             , [ byte 0xEF, byte 0xBB, byte 0xBF, chars "a = 1\n", byte 0xFF ]
                             ]
@@ -1369,6 +1396,7 @@ editingSuite =
                             |> Result.map Toml.toString
                         )
                     )
+
             -- AND THE RESULT IS STILL A TOML FILE
             , Test.test "what comes out parses again to what was asked for" <| \_ ->
                 Task.succeed
@@ -1386,6 +1414,7 @@ editingSuite =
                                 )
                         )
                     )
+
             -- ONE ELEMENT OF AN ARRAY, AND NOTHING ELSE
             , Test.test "the file with the arrays in it comes back untouched too" <| \_ ->
                 Task.succeed (Expect.equal (Ok lists) (editList identity))
@@ -1465,6 +1494,7 @@ editingSuite =
                         (expectingList (replaceLine "  2" "  2,\n  3"))
                         (editList (Edit.appendTo [ "bare" ] (Edit.int 3)))
                     )
+
             -- PUTTING ONE IN THE MIDDLE
             , Test.test "inserting takes the line of the element it displaces" <| \_ ->
                 -- And the note above it stays where it is, which is why the
@@ -1524,6 +1554,7 @@ editingSuite =
                         , atOne = editList (Edit.insertAt [ "brand" ] 1 (Edit.int 1))
                         }
                     )
+
             -- MOVING ONE TAKES ITS NOTE ALONG
             , Test.test "moving an element writes its note against it in its new place" <| \_ ->
                 Task.succeed
@@ -1624,6 +1655,7 @@ editingSuite =
                         , negative = editList (Edit.moveAt [ "zones" ] -1 0)
                         }
                     )
+
             -- TAKING ONE OUT TAKES ITS NOTE WITH IT
             , Test.test "removing the first element leaves the second where it was" <| \_ ->
                 Task.succeed
@@ -1692,6 +1724,7 @@ editingSuite =
             , Test.test "an empty array has nothing to take out of it" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok lists) (editList (Edit.removeAt [ "roomy" ] 0)))
+
             -- THE NOTE ON A BARE LAST ELEMENT IS IN ITS AFTER, NOT IN THE ARRAY
             , Test.test "appending after a bare last element keeps its note on it" <| \_ ->
                 Task.succeed
@@ -1713,6 +1746,7 @@ editingSuite =
                         (expectingList (dropLines [ "  1, # one" ]))
                         (editList (Edit.removeAt [ "noted" ] 0))
                     )
+
             -- A NOTE ON ITS OWN LINE ABOVE THE BRACKET STAYS THERE
             , Test.test "appending goes above an explanation that sits against the bracket" <| \_ ->
                 Task.succeed
@@ -1726,6 +1760,7 @@ editingSuite =
                         (expectingList (dropLines [ "  \"x\"," ]))
                         (editList (Edit.removeAt [ "closed" ] 0))
                     )
+
             -- REPLACING ONE ELEMENT TOUCHES ONE ELEMENT
             , Test.test "setting an element by position leaves its note and the alignment" <| \_ ->
                 Task.succeed

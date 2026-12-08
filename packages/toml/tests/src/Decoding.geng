@@ -192,6 +192,7 @@ decodingSuite =
                             |> Result.map Date.toString
                         )
                     )
+
             -- THE INTEGER WIDTH, WHICH IS THE POINT OF bigInt EXISTING
             , Test.test "int refuses a number it cannot hold exactly" <| \_ ->
                 Task.succeed
@@ -209,6 +210,7 @@ decodingSuite =
             , Test.test "while a number that does fit comes through int" <| \_ ->
                 Task.succeed
                     (Expect.equal (Ok 8080) (read (Decode.field "port" Decode.int)))
+
             -- WHERE IT WENT WRONG
             , Test.test "a failure names the field it happened in" <| \_ ->
                 Task.succeed
@@ -234,6 +236,7 @@ decodingSuite =
                     (Expect.equal (Err "at host: expected a table, found a string")
                         (read (Decode.at [ "host", "deeper" ] Decode.string))
                     )
+
             -- THE FORGIVING COMBINATORS, AND WHAT THEY DO NOT FORGIVE
             , Test.test "optionalField is Nothing for an absent key" <| \_ ->
                 Task.succeed
@@ -276,6 +279,7 @@ decodingSuite =
                                 False
                         )
                     )
+
             -- BUILDING A RECORD
             , Test.test "andMap builds a record of any width" <| \_ ->
                 Task.succeed
@@ -306,6 +310,7 @@ decodingSuite =
                             )
                         )
                     )
+
             -- DECODING A DOCUMENT THAT IS ALREADY PARSED
             , Test.test "fromDocument reads a document without parsing the file twice" <| \_ ->
                 Task.succeed
@@ -335,6 +340,7 @@ decodingSuite =
                             )
                         )
                     )
+
             -- A TABLE ANSWERS WHAT A DICT WOULD
             , Test.test "count, member and isEmpty, without building the values" <| \_ ->
                 Task.succeed
@@ -368,6 +374,7 @@ decodingSuite =
                             |> Result.map Table.isEmpty
                         )
                     )
+
             -- THE FILE ITSELF FAILING
             , Test.test "a syntax error comes back through the decoder" <| \_ ->
                 Task.succeed
@@ -388,6 +395,7 @@ decodingSuite =
                             |> Result.mapError Decode.errorToString
                         )
                     )
+
             -- WHAT A SYNTAX ERROR SAYS
             , Test.test "a missing value is reported as one, not as a missing quote" <| \_ ->
                 Task.succeed
