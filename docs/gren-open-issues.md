@@ -338,3 +338,22 @@ They come before the ohnotype wishlist's items 5, 7 and 1.
   settles. Two dependencies, neither of them the project's own code, that
   expose one module name are an error naming both, and that is checked
   before 0.1.0.
+
+## GI8 · Dnene130 built: a throw ends the program in the browser
+
+`_TaskPrim_enqueue` now runs its queue inside a `try`. A throw sets
+`_TaskPrim_ended`, empties the queue, clears `_TaskPrim_working` in the
+`finally`, and goes on up the stack. Every later enqueue returns at once.
+Away from node, the console first says "The program has stopped: a task
+threw, so no task runs again." On node, D257's handler still ends the process.
+
+`corpus/browser/task-throw-ends-program` checks it: plus, then a command
+whose extern throws, then plus again.
+- Against the unfixed compiler, the count stayed 1 after the second plus,
+  and the only trace was `uncaught: an extern threw`. So the case catches
+  the old behavior, which also stopped everything, but by accident and
+  without a word.
+- Fixed, the console line comes before the error. Chromium, Firefox and
+  WebKit agree, in both the page and script shapes.
+
+`browser`, `run`, `cache` and `scaling` pass.

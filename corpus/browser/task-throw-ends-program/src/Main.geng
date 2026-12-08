@@ -1,0 +1,50 @@
+module Main exposing (main)
+
+import Browser
+import Command exposing (Command)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Task exposing (Task)
+
+
+@extern(js, "Boom", "explode")
+explode : Task x {}
+
+
+type Msg
+    = Plus
+    | Boom
+    | Exploded
+
+
+update : Msg -> Int -> { model : Int, command : Command Msg }
+update msg count =
+    when msg is
+        Plus ->
+            { model = count + 1, command = Command.none }
+
+        Boom ->
+            { model = count, command = Command.perform (Task.map (\_ -> Exploded) explode) }
+
+        Exploded ->
+            { model = count, command = Command.none }
+
+
+view : Int -> Html Msg
+view count =
+    Html.div []
+        [ Html.button [ Attr.id "plus", Events.onClick Plus ] [ Html.text "plus" ]
+        , Html.button [ Attr.id "boom", Events.onClick Boom ] [ Html.text "boom" ]
+        , Html.p [] [ Html.text ("count: " ++ String.fromInt count) ]
+        ]
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init = { model = 0, command = Command.none }
+        , update = update
+        , view = view
+        }
