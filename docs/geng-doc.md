@@ -1451,3 +1451,87 @@ too. The docs gate caught it in three fixtures (`doc/method`,
   `TargetRule`, which `PkgOutline` has taken since Dgmk48 (2026-12-04). It
   now gives one, so the suite builds and the new spec can run. Whether a
   gate should build and run it is a question for the register.
+
+## DC22 · Dnene128 · A class method may carry a doc comment (2026-12-08)
+
+*Why.* The formatter's audit of Geng's syntax (`m1a-fmt.md` §F24) noted
+that a class's methods could not be documented one by one. A `{-| -}` above
+a method was refused ("I was expecting the name of a method next"), so a
+class's comment had to describe every method, as `Integral`'s does for its
+four. Gilbert, 2026-12-08: "fix the 'Class methods can't carry doc
+comments.'"
+
+### Dnene128 · A method's doc comment sits on the rows above it, at its column
+
+A method may be preceded by a doc comment, as a top-level value is. It
+starts at the method's column, and the name starts at that column on a
+later row. The class's own comment is still the one `geng package docs`
+requires; a method's is optional, since a short class reads well with one
+comment. It is written to `docs.json` and shown by `geng doc`.
+
+Alternatives not taken:
+- **Beside the name** (`{-| … -} eq : …`), as a variant's may be (TO24).
+  A method is a row of its own, like a top-level annotation, and a doc
+  beside it would be a second way to write the same thing. It is refused
+  as a misaligned method.
+- **Required on every method of an exposed class.** No class in the
+  standard library has one yet, and the class's comment already covers the
+  short ones.
+
+### What changed
+
+- **The Haskell parser** (`Parse/Declaration.chompClassMethod`) reads an
+  optional doc comment before a method's name, then checks the name is at
+  the doc's column (`Space.checkAligned`). Without that check, a doc at the
+  methods' column above a declaration in column 1 made that declaration a
+  method. `Src.ClassMethod` carries the doc.
+- **Documentation.** `Parse/Module.getDocComments` files a method's doc
+  under the method's name, which is unique among the module's values
+  (`Canonicalize.Environment.Local` puts methods and values in one
+  duplicates check). `Gren/Docs` writes it as the method's `comment` in a
+  class's `methods`, only when there is one, so `docs.json` for a class
+  whose methods have none is byte for byte as before. A method's doc is
+  indented to its column, so its later rows would carry four spaces, which
+  markdown reads as code. The method's indent is taken off those rows.
+- **`geng doc`** (`Terminal.Doc.classEntry`) shows each method's words as a
+  note under the class, `- method area: How much room it covers.`, before
+  its instances. A lookup of the method, `geng doc Shapes.area`, shows the
+  class with them.
+- **compiler-common** (`Parse.Declaration.classMethodDocParser`) parses it
+  the same way into `ClassMethod.doc`, refusing the same two shapes.
+- **The formatter** prints it on the row above the method at the methods'
+  column, its later rows keeping their shape with the least-indented one
+  under the `{-|`, as a top-level doc's are, so `docs.json` gets plain
+  markdown. That is not a variant doc's layout, whose rows go four columns
+  in. A comment written before the doc stays above it: the doc and its
+  method are one node (`PrefixMethodDoc`), which the comment anchors on.
+  The CLI's `ShiftPositions` moves the doc with the rest.
+- **The help pages:** `geng help hint docs` lists a method's comment among
+  what a package documents, with an example, and `geng help language`
+  says `geng doc` shows it.
+- **`gen-random.py`** writes method docs (`GENERATOR.md`).
+
+### What was measured
+
+- **Tests:** compiler-common 546 (542 before; four in `Classes`, "A
+  method's doc comment": docs on the first and a later method, a doc in
+  column 1 after the class, and the two shapes refused), the formatter
+  library 404 (403 before; `Classes/MethodDoc`), the CLI 91.
+- **`docs`:** 47 of 47 (46 before; the new `corpus/doc/cases/method-doc`,
+  `geng doc Shapes.perUnit` on a method whose doc runs over several rows).
+  `class` and `module-own` were recorded again: `Shapes.Area` gained a
+  documented method, an undocumented one and a multi-row one, and their
+  outputs show the two notes. No other case moved.
+- **`fmt`:** passes (1,181 s); no corpus case changes under `geng fmt`.
+- **`fmt-fuzz`:** 8 of 8 fuzzers pass (1,416 s at `-j 3`); its six suites
+  include `Classes/`, so `MethodDoc` is now in it.
+- **The fuzzers over `Classes/`'s thirteen pairs, both halves:** one
+  comment per gap, runs of two and three, every ordered pair and triple of
+  kinds, two comments at two gaps, decision stability with and without
+  runs, whitespace stretch and indent, the predicate audit: no finding.
+  `MethodDoc` has 54 gaps; the one `multi` probe skipped there puts the
+  comment after a `--` on the same row, which swallows its `{-`.
+- **`gen-random.py`:** seeds 300000–300999 against the generator before
+  the change: 948 modules unchanged, 52 gained 61 method docs, none
+  differed otherwise. Seeds 310000–312999 are clean, 108 of the 3,000
+  modules with 133 method docs between them.

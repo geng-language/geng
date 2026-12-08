@@ -18,7 +18,13 @@ module Shapes exposing
 
 {-| Things with an area. -}
 class Area a where
+    {-| How much room it covers, in square units. -}
     area : a -> Float
+    perimeter : a -> Float
+    {-| How many of it fit in a unit square,
+    rounded down.
+    -}
+    perUnit : a -> Int
 
 
 {-| A circle, by its radius. -}
@@ -42,6 +48,16 @@ instance Eq Circle where
 instance Area Circle where
     area (Circle r) =
         3.14159 * r * r
+
+    perimeter (Circle r) =
+        2 * 3.14159 * r
+
+    perUnit (Circle r) =
+        if r < 0.5 then
+            1
+
+        else
+            0
 
 
 {-| A square or a circle, by their sizes. -}
@@ -72,6 +88,12 @@ type Hidden
 instance Area Hidden where
     area (Hidden n) =
         toFloat n
+
+    perimeter (Hidden n) =
+        toFloat n
+
+    perUnit (Hidden n) =
+        n
 
 
 {-| The largest element, if there is one. -}

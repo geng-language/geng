@@ -253,11 +253,13 @@ SUITES = [
     # names refused, and `isStandard`. 541 since m1a-fmt.md §F24: where a
     # constraint context's `)` is recorded, on one row, after a comment,
     # around one constraint, and not at all without parentheses or a context.
-    # 542 since §F24 too: a lambda ends where its body does.
+    # 542 since §F24 too: a lambda ends where its body does. 546 since
+    # geng-doc.md Dnene128: a class method's doc comment, read above it, and
+    # refused beside its name or above a name out of the methods' column.
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 542, "failed": 0})],
+        [Run("Main", {"passed": 546, "failed": 0})],
         beam=True,
         native=True,
     ),
@@ -461,7 +463,8 @@ SUITES = [
     Suite(
         "format",
         "vendor/gilramir/gren-format-lib/tests",
-        [Run("Main", {"passed": 403, "failed": 0})],
+        # 404 since geng-doc.md Dnene128: `Classes/MethodDoc`.
+        [Run("Main", {"passed": 404, "failed": 0})],
     ),
     # The formatter's CLI, whose suite spawns the built app as `../app`: the
     # modes that write files, `--diff`, `--show`, `--remove-unused-imports`

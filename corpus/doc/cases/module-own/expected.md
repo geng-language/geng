@@ -8,10 +8,15 @@ Every way an instance comes to be, and a class.
 ```geng
 class Area a where
     area : a -> Float
+    perUnit : a -> Int
+    perimeter : a -> Float
 ```
 
 Things with an area.
 
+- method area: How much room it covers, in square units.
+- method perUnit: How many of it fit in a unit square,
+rounded down.
 - instance: Area Circle (Pi times the radius squared.)
 
 ```geng
