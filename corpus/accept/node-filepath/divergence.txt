@@ -1,0 +1,33 @@
+# targets: stock-gren
+# why: stock's `node` reads and writes paths as it always did, and the fork
+# fixed four things in it (releasing.md RL20):
+# - a Win32 leading `.\` is kept as a `.` directory only when the HOST's
+#   separator is `\`, so on Linux it is dropped and `./` is read as one
+#   directory named `./a` (node#81; RL20 row 04);
+# - `parentPath` splits the last directory at every dot, so `archive.tar.gz`
+#   stays whole and is not the parsed path, and `.config` becomes a filename
+#   "" with the extension `config` (node#82; RL20 row 09);
+# - `toPosixString` replaces any Windows root with `/`, so a drive, a share,
+#   a drive-relative path and `\\.\nul` lose it (node#83; RL20 row 10).
+# Reported upstream: gren-lang/node#81, #82, #83 (Gilbert, 2026-12-04).
+# resolved-by: the report
+posix, absolute = /|home,me|file|md
+posix, leading ./ = |.,a|b|txt
+posix, empty = |||
+posix, .. and a dot file = |b|.hidden|
+posix, two extensions = /|x|y.tar|gz
+posix, trailing slash = dir
+win32, a drive = C:\|Users,me|doc|txt
+win32 read, posix written = /a/b.c
+posix read, win32 written = /a\b.c
+the empty path, posix = .
+the empty path, win32 = .
+prepend and append = /a/b/c.d
+win32, leading .\ = |a|b|txt
+win32, leading ./ = |./a|b|txt
+parent, two extensions = /|a|archive.tar.gz|
+parent, two extensions, as parsed = no
+parent, a dot directory = /|a||config
+win32 read, posix written, a share = /dir/f.txt
+win32 read, posix written, drive-relative = /foo/bar.txt
+win32 read, posix written, a device = /

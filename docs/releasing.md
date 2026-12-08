@@ -2830,3 +2830,27 @@ with its extension, and `node.exe`) arrived as given, and none ran anything.
 `harness/windows/cmd-quoting/` is that test, to be run on Windows with the
 fork's `Ext/ChildProcess.js` beside it; Linux never takes the path, and
 `accept/node-childprocess` passes as before.
+
+### 04, 09, 10: `FileSystem.Path` reads and writes paths the same on every host
+
+Three fixes in the node fork's `FileSystem.Path`, none of which `Os.Path`
+needed:
+
+- **04.** A leading `./` was kept as a `.` directory only when it was written
+  with the host's separator, and then split with the format's, so
+  `fromWin32String ".\a\b.txt"` kept the `.` on Windows and dropped it on
+  Linux, and `fromPosixString` the reverse. The format's own separators
+  decide now (`.\` or `./` for Win32, `./` for POSIX), and the `.` is kept on
+  every host, as Linux kept it for POSIX.
+- **09.** `parentPath` split the last directory at every dot, so the parent
+  of `/a/archive.tar.gz/x` kept `archive.tar.gz` whole and was not equal to
+  the parsed `/a/archive.tar.gz`, and `.config` became the filename `""` with
+  the extension `config`. It now reads the directory with the parse.
+- **10.** `toPosixString` replaced any Windows root with `/`, so `C:\a\b.c`
+  was written `/a/b.c`, a share lost its server, and `FileSystem.devNull` on
+  Windows would have been `/`. The root is kept with its `\` written `/`:
+  `C:/`, `//server/share/`, `C:` for a drive-relative path, `//./nul`.
+
+`accept/node-filepath` gains eight rows. They and `win32 read, posix
+written` are where it no longer agrees with stock, whose answers its new
+`divergence.txt` records.

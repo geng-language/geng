@@ -4,8 +4,9 @@ module Case exposing (results)
 code and implements as `@externPure` since `m1b-extern.md` §H8 step 5.
 
 The case needs nothing stock lacks, so stock's `node` 6.1.3, whose kernel code
-is unchanged, is the oracle the port is held to: the same rows have to give the
-same answers on both. Each row shows a path's four parts, `root`, `directory`,
+the port began from, was the oracle it was held to, and the rows down to
+`prepend and append` still give the same answers on both, but for a Windows
+root written as POSIX. Each row shows a path's four parts, `root`, `directory`,
 `filename` and `extension`, separated by `|`, with the directory's entries
 separated by `,`.
 
@@ -13,6 +14,14 @@ The rows are the edges of the parse: `normalize` removing `..`, a leading `./`
 kept as a directory entry, the empty string, a dot file with no extension, a
 double extension, a Windows drive root, and formatting a path read in one
 convention in the other.
+
+The rows after `prepend and append` are where the fork no longer agrees with
+stock (`releasing.md` RL20, `divergence.txt`). A Win32 leading `.\` or `./` is
+kept as a POSIX one is, on any host; stock reads it with the host's separator
+(node#81). `parentPath` takes the last directory apart as a parse would, at its
+last dot; stock split it at every dot (node#82). And a Windows root written as
+POSIX is kept, `\` turned `/`; stock wrote `/` for it, so a drive, a share and
+`\\.\nul` all became the same root (node#83).
 -}
 
 import FileSystem.Path as Path exposing (Path)
@@ -37,4 +46,31 @@ results =
     , { name = "the empty path, posix", value = Path.toPosixString Path.empty }
     , { name = "the empty path, win32", value = Path.toWin32String Path.empty }
     , { name = "prepend and append", value = Path.toPosixString (Path.append (Path.fromPosixString "c.d") (Path.fromPosixString "/a/b")) }
+    , { name = "win32, leading .\\", value = parts (Path.fromWin32String ".\\a\\b.txt") }
+    , { name = "win32, leading ./", value = parts (Path.fromWin32String "./a/b.txt") }
+    , { name = "parent, two extensions", value = parent (Path.fromPosixString "/a/archive.tar.gz/x") }
+    , { name = "parent, two extensions, as parsed", value = boolText (Path.parentPath (Path.fromPosixString "/a/archive.tar.gz/x") == Just (Path.fromPosixString "/a/archive.tar.gz")) }
+    , { name = "parent, a dot directory", value = parent (Path.fromPosixString "/a/.config/x") }
+    , { name = "win32 read, posix written, a share", value = Path.toPosixString (Path.fromWin32String "\\\\server\\share\\dir\\f.txt") }
+    , { name = "win32 read, posix written, drive-relative", value = Path.toPosixString (Path.fromWin32String "C:foo\\bar.txt") }
+    , { name = "win32 read, posix written, a device", value = Path.toPosixString (Path.fromWin32String "\\\\.\\nul") }
     ]
+
+
+parent : Path -> String
+parent path =
+    when Path.parentPath path is
+        Just p ->
+            parts p
+
+        Nothing ->
+            "none"
+
+
+boolText : Bool -> String
+boolText b =
+    if b then
+        "yes"
+
+    else
+        "no"
