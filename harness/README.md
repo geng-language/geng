@@ -863,10 +863,16 @@ generated` is built and its C and Go hosts run. Its work directory is
 `vendor/gilramir/gren-format`'s `geng` branch, which the fork builds from the
 vendored `gren-format-lib` and `compiler-common`, and runs the library's own
 fuzzers over the syntax Geng added (`docs/m1a-fmt.md` §F18):
-`fuzz-idempotency.py` over the `Classes/`, `Attributes/` and
-`ExpressionAnnotation/` fixture suites, `matrix-syntax.py --geng` and the same
-cells crossed with the comment axis, and `gen-random.py` over 300 fixed seeds
-whose modules hold classes, instances, attributes, contexts and annotations.
+`fuzz-idempotency.py` over the six Geng fixture suites (`Classes/`,
+`Attributes/`, `ExpressionAnnotation/`, `Refinements/`, `Meant/`,
+`VariantDoc/`), one comment per gap and then runs of two and every pair of
+kinds (`--run 2`, `--mix-pairs`); `fuzz-whitespace.py`'s stretch and indent
+over the same suites; `matrix-syntax.py --geng` and the same cells crossed
+with the comment axis; and `gen-random.py` over 300 fixed seeds whose
+modules hold classes, instances, attributes, contexts, annotations,
+refinements, `meant` and variants' doc comments. The run, pair and
+whitespace steps are `m1a-fmt.md` §F24's: each found a bug in Geng's syntax
+that the one-comment sweep could not write.
 `fmt.py` holds each fixture pair to `geng fmt` once; this perturbs them, which
 is how §F14's comment bugs were found. The whole library corpus, stock syntax
 included, is the library's own `fuzz-idempotency.py` with no arguments, and is

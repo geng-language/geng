@@ -18,11 +18,19 @@ The steps, each a gate of the library's own (`gren-format-lib/docs/testing.md`):
 1. **The CLI is built** from the working trees, by `gren-format`'s
    `build.sh`, so every step below tests the formatter as it now is.
 2. **`fuzz-idempotency.py`** over the Geng suites, `Classes/`, `Attributes/`,
-   `ExpressionAnnotation/` and `Refinements/`, both halves of each pair: a `{- -}`, a
-   multi-line `{- -}` and a `--` in every inter-token gap, and at every
-   declaration end, each formatted twice and held to a fixed point with every
-   comment kept. It fails on an unlabelled finding.
-3. **`matrix-syntax.py --geng`**: every cell with Geng's syntax in it, an
+   `ExpressionAnnotation/`, `Refinements/`, `Meant/` and `VariantDoc/`, both
+   halves of each pair: a `{- -}`, a multi-line `{- -}` and a `--` in every
+   inter-token gap, and at every declaration end, each formatted twice and
+   held to a fixed point with every comment kept. It fails on an unlabelled
+   finding. Then **runs** of two comments in each gap (`--run 2`) and every
+   ordered pair of two kinds (`--mix-pairs`), where a run's members must
+   also stay in order: `m1a-fmt.md` §F24's constraint-context tear was a
+   multi-line `{- -}` with another glued after it, which one comment per
+   gap cannot write.
+3. **`fuzz-whitespace.py`**, stretch and indent, over the same suites: the
+   output may not depend on the spaces between tokens. §F24's variant-doc
+   finding was this one, a doc's body moving with the spaces before it.
+4. **`matrix-syntax.py --geng`**: every cell with Geng's syntax in it, an
    annotated expression in every expression context and every expression in
    an annotation, and each type in a constraint's signature, a class method,
    an instance head, a `@prim` or `@extern` signature and an annotation's
@@ -30,14 +38,14 @@ The steps, each a gate of the library's own (`gren-format-lib/docs/testing.md`):
    a refinement (`m4-refine.md` §RF16), each flat and broken, held to the layout oracle, to crash, AST and
    idempotency, and to the predicate audit. elm-format parity is not asked:
    Elm has none of this syntax.
-4. **`matrix-syntax.py --geng --comments`**: the same cells crossed with the
+5. **`matrix-syntax.py --geng --comments`**: the same cells crossed with the
    comment axis, a `{- -}`, a multi-line `{- -}` and a `--` leading and
    trailing each atom and its context, about 14,500 cells, each held to the
    same oracles and to keeping its comment exactly once. It is the axis §F14's
    bugs were on.
-5. **`gen-random.py`** over a fixed range of seeds, whose modules hold
-   classes, instances, attributes, contexts, annotations and refinements
-   among everything else, held to its nine oracles. Refinements are drawn
+6. **`gen-random.py`** over a fixed range of seeds, whose modules hold
+   classes, instances, attributes, contexts, annotations, refinements,
+   `meant` and variants' doc comments among everything else, held to its nine oracles. Refinements are drawn
    from a stream of their own, so each seed still makes the module it made
    before them, with some of its types named or refined.
 
@@ -61,7 +69,7 @@ CLI = REPO / "vendor" / "gilramir" / "gren-format"
 TESTS = REPO / "vendor" / "gilramir" / "gren-format-lib" / "tests"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 
-GENG_SUITES = ("Classes", "Attributes", "ExpressionAnnotation", "Refinements")
+GENG_SUITES = ("Classes", "Attributes", "ExpressionAnnotation", "Refinements", "Meant", "VariantDoc")
 
 # gen-random's seeds. Fixed, so a finding reproduces and the gate is a gate
 # rather than a lottery; the library's `fuzzrun.py` is the open-ended search.
@@ -111,6 +119,10 @@ def main() -> int:
     base, count = GEN_RANDOM_SEEDS
     results = [
         step("fuzz-idempotency", [sys.executable, "fuzz-idempotency.py", "-j", jobs] + fixtures, TESTS)[0],
+        step("fuzz-runs", [sys.executable, "fuzz-idempotency.py", "-j", jobs, "--gaps", "--run", "2"] + fixtures, TESTS)[0],
+        step("fuzz-mix-pairs", [sys.executable, "fuzz-idempotency.py", "-j", jobs, "--gaps", "--mix-pairs"] + fixtures, TESTS)[0],
+        step("ws-stretch", [sys.executable, "fuzz-whitespace.py", "-j", jobs, "--mode", "stretch"] + fixtures, TESTS)[0],
+        step("ws-indent", [sys.executable, "fuzz-whitespace.py", "-j", jobs, "--mode", "indent"] + fixtures, TESTS)[0],
         step("matrix-syntax", [sys.executable, "matrix-syntax.py", "-j", jobs, "--geng", "--no-parity"], TESTS)[0],
         step(
             "matrix-comments",

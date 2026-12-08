@@ -1811,3 +1811,179 @@ its alias line, and the two fixtures that pinned the parens are renamed
 formatted source change: `Os.Path`, `Protobuf.Encode` and
 `gren-civil-time`'s `Civil.Date` (b9f46b0). The eighteen gates pass,
 `fmt-fuzz`'s comment in every gap among them.
+
+## F24 · Comment groups in a list, and three bugs an audit of Geng's syntax found — **DONE 2026-12-07** (Dnene127)
+
+ohnotype's wishlist (its `docs/geng-wishlist.md`) asked two things of `geng
+fmt`: that an exposing list follow `@docs` order, and that a list keep the blank
+lines between groups of items headed by comments. Gilbert kept exposing lists
+alphabetical and took the second, with "lots of idempotency checking and
+fuzzing, as it's really easy to introduce a bug here". The fuzzing found one
+bug, then an audit of every piece of syntax Geng added to the formatter, asked
+for because of it, found two more, and a third the new generator found was not
+Geng syntax at all.
+
+### Dnene127 · In a list, a comment on a row of its own after an item gets a blank row above it
+
+In a list (`[ ]`, a literal or a pattern), one blank line goes above a comment
+on a line of its own after an item, or above a run of them, before `]` too.
+Records, paren lists and exposing lists keep their rows. It is rule C5's one
+exception ("a blank line never separates the parts of one expression") and in
+lists it closes elm-format divergence #25, since elm-format adds the same blank
+line.
+
+It is decided from the comments' stored roles (`CommentRole`, decided once in
+`Comments.geng`), never from the author's blank lines, so a list written with
+none gets them and one written with three gets one. `commentBracketListBox`
+pushes a blank line before a comment entry that follows an item entry; an entry
+is a comment on a line of its own exactly when it is not glued into an item, so
+a comment after `[`, one trailing an item and one leading the next item after
+its `,` are untouched. That is the whole change: about thirty lines in
+`MakeRenderBox.geng`.
+
+Alternatives not taken: keeping the author's blank lines (a format would then
+depend on whitespace, which `fuzz-whitespace.py` holds it never does, and two
+authors' spellings of one list would stay different), and the rule in records
+too (a record's fields are not a sequence, and no wishlist item asked).
+
+Ten fixture outputs gain the blank line, each above an own-row comment in a
+list, and `BracketComments/ListCommentGroups` pins the rule: written tight,
+written with three blank lines, a run of comments, before `]`, and records and
+paren lists untouched. `formatterRules.md` §"Blank lines around comments",
+`commentHandling.md`'s C5, `elmFormatComparison.md` #25 and the D22 and D25
+fixtures' prose say so.
+
+### The fuzzer's run-order check, and what it was hiding
+
+`fuzz-idempotency.py --run N` and `--mix-pairs` write several comments at one
+gap, marked `¤1`…`¤n`, and hold the output to keeping them in order. Inside an
+exposing list that check is wrong: `SortSymbols` sorts the names and a comment
+travels with its name, so `exposing (b, ¤1 a)` correctly comes back with `¤1`
+first. The run over the whole corpus reported 109 findings for `--run 2`, 109
+for `--run 3` and 204 for `--mix-pairs`, most of them this. It was never a
+regression from Gren: stock gren-format, under the same check, reorders the
+same way, and the check had simply never been run over an exposing fixture's
+dirty half with a run in it.
+
+`sorting_explains_reorder` now allows a reorder only when every marker is
+inside an exposing list's parentheses or the import block, which `SortSymbols`
+sorts the same way, and no two markers written glued together (nothing but
+spaces between them) have changed order: a run moves as a unit (R5) even when
+its owner moves. Two comments at two gaps (`--pairs`) found the import half,
+`import {- ¤1 -} Delta` above a run leading `import Charlie`; a comment glued in
+front of an import, which stock Gren accepts and Geng refuses (D685), is one
+more row the block must count. The same change is in
+`~/prj/gren-format/gren-format-lib` (the exposing half its 92d17b3), where the
+import fixtures' 64 pairs findings, 54 of them `LeadingGluedComment`'s, go to
+none, and `commentAlgorithm.md` §10 says what the oracle allows. A run glued
+together and swapped, and any reorder outside the two, still fail.
+
+### The constraint context's `)` was guessed
+
+With the false positives gone, what was left in the Geng suites was
+`Classes/`: `( Eq x` ⏎ `, Ord y {- one` ⏎ `two -} -- three` ⏎ `) =>` put `--
+three` after the `)`, and the next format moved it again. The parser recorded
+no position for a context's `)`, and `InsertTypes.makeContextNodes` guessed it
+at the start of the row below the last constraint, so a comment glued after a
+multi-line `-}` on that row sorted past it. compiler-common's `Type.context` now
+keeps the position after its `)` (`contextClose : Maybe Position` on an
+annotation, a value's signature and an instance; `Nothing` for one constraint
+without parentheses, and for no context), and the formatter reads it where it
+guessed. `(Eq x, Ord y {- c -}) => x` kept its comment past the `=>` the same
+way, and now keeps it inside. Five parser tests (`Classes`, "Where the
+context's ) is") and the `Classes/ContextCommentRun` fixture pin it; the old
+app fails the fixture.
+
+### The audit
+
+The Geng syntax `geng fmt` handles, new since Gren: constraint contexts,
+classes and instances, attributes (`@derive`, `@capability`, `@inline`,
+`@candidate`, `@measure`, `@affine`), refinements and `taken`/`moved`, the
+expression annotation `(e : T)`, `meant`, variants' doc comments, `prim` and
+externs. Each has its fixture suite (`Classes/`, `Attributes/`,
+`ExpressionAnnotation/`, `Refinements/`, `Meant/`, `VariantDoc/`); the audit ran
+every probe the library has over the six: one comment per gap, runs of two and
+three, every ordered pair and triple of kinds at one gap, two comments at two
+gaps, decision stability with and without runs, whitespace stretch and indent,
+and the predicate audit. It read the synthesized anchors and each construct's
+layouts by hand too.
+
+**A variant's doc comment moved with the spaces before it.** Only the
+whitespace probes found it. `variantDocText` moved a doc's later rows left by
+the column the `{-|` was written at, so writing it further right moved the
+body. It now re-indents them as a block comment's are: the least-indented row
+goes four columns in, under the text after `{-| `, and the rest keep their
+indent relative to it. `VariantDoc/VariantDocLayout`'s "over two lines" now
+sits under the text, not under the `{-|`; nothing else changes.
+
+**`gen-random.py` wrote none of `meant`, `@measure` or a variant's doc**, so
+the generator had no chance at the last bug. It writes all three now, each from
+a random stream of its own so the old seeds' modules are unchanged
+(`GENERATOR.md`): `meant` on one row or broken, `@measure` on a signed value,
+and docs of one to three rows at random indents, on the separator's row or
+below it.
+
+**A lambda ended on the next row.** That generator, 3,000 seeds, found four
+failures, one formatting twice to two outputs and three that threw an author's
+break away. None was in Geng's syntax: with their signatures removed, stock
+gren-format formats all four and `geng fmt` did not. `[ \a -> y` ⏎ `, 1` ⏎
+`]` was joined to one row. D366 (compiler-common 719ee27, 2026-09-19) made a
+lambda a block, parsed by `lambdaParser`, which took its end position after
+`function`'s trailing `skip spaceParser`; stock Gren parsed it as a term, whose
+end is taken before. So a lambda followed by a `,` on the next row ended on
+that row, and every list, record or update with a lambda item looked written on
+one row. `if`, `when`, `let` and `meant` record the same ends in both. A lambda
+now ends where its body does; a parser test that fails on the old parser pins
+it, and `CoreExpressions/LambdaItemRows` (array, record, update, call
+argument, lambda last) formats byte for byte as stock gren-format does.
+
+### What was measured
+
+- **The old app, the whole corpus, before the fuzzer fix:** one comment per
+  gap clean but for the 38 compiler-common#35 entries the baseline still
+  forgave, which the fork's 93a3752 had fixed on 11-22 and no run had removed.
+  `--run 2` 109 findings, `--run 3` 109, `--mix-pairs` 204, `--pairs` 621 (66
+  fixture-kind lines, every one in an exposing list or the imports),
+  decision stability with runs 14 probes (all `ConstraintAuthorBreaks`), the
+  whitespace probes one fixture each (`VariantDocLayout`). The comment matrix,
+  108,564 cells, and its runs, 179,433, passed.
+- **The new app over the six Geng suites:** one comment, runs of two and three,
+  pairs and triples of kinds, two gaps, stability with and without runs,
+  whitespace stretch and indent, the predicate audit: no finding.
+- **The new app, the whole corpus:** one comment per gap clean, and the baseline
+  rewritten empty (1,027 s at `-j 12`). `--run 2` and `--run 3`, 109
+  findings each with the old app and the old check: none (1,772 s and 1,761 s
+  at `-j 6`). The import fixtures' pairs, the 33 fixtures the old pairs run
+  named: none.
+- **`gen-random.py`:** 3,000 seeds with the new constructs found the four lambda
+  seeds; with the lambda fixed, 10,000 seeds (200000–209999) are clean. Against
+  the old app, `--diff-against` over 20,000 seeds (500000–519999) finds 1,525
+  modules whose output moved, every one attributed: 1,320 a variant doc's rows,
+  129 blank lines in a list, 66 a lambda item kept on its rows, 10 two of these;
+  every one of the 131 blank lines added sits inside `[ ]` above a comment. Two
+  seeds the old app formatted to two different outputs format to one.
+- **`geng fmt` over this repository:** fourteen sources move, by 138 blank
+  lines above comments in lists and nothing else; they are reformatted in the
+  commit after this one. Every corpus case and fixture pair holds.
+- **The gates:** all twenty pass: `fmt-fuzz` and `suites` alone first, the
+  other eighteen on nene and gmktec7 together (5,833 s); `run`'s
+  `geng-c-windows` part, which gmktec7's mirror has no toolchain for, run
+  here, with its two known divergences.
+- **Tests:** compiler-common 542 (536 before; five for `contextClose`, one for a
+  lambda's end, which fails on the old parser), the library 403 (400 before;
+  `ListCommentGroups`, `ContextCommentRun`, `LambdaItemRows`), the CLI 91.
+
+### The gate
+
+`fmt-fuzz` missed the constraint bug for two reasons: it fuzzed four of the six
+Geng suites, and it never wrote a run. It now fuzzes all six, adds `--run 2`,
+`--mix-pairs` and both whitespace modes over them, and its `gen-random.py`
+seeds write `meant`, `@measure` and variant docs. At `-j 10` on nene it took
+792 s, all eight passing, of which the run, pair and whitespace steps are 366
+s; with the old app the run and pair steps fail on `Classes/` and the
+whitespace steps on `VariantDoc/`.
+
+Commits: compiler-common 7fbe40a, gren-format-lib `geng` 6e16e8a,
+gren-format `geng` 5cffb7a; in `~/prj/gren-format/gren-format-lib`, the check's
+exposing half 92d17b3 and its import half e678022. This repository's fourteen
+reformatted sources are the commit after this section's.

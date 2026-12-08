@@ -250,11 +250,14 @@ SUITES = [
     # bounds out of order refused, and `intersect` taking the higher lower
     # bound whichever range ends later. 536 since releasing.md §RL15.5: a
     # standard package's bare name accepted, six malformed or reserved bare
-    # names refused, and `isStandard`.
+    # names refused, and `isStandard`. 541 since m1a-fmt.md §F24: where a
+    # constraint context's `)` is recorded, on one row, after a comment,
+    # around one constraint, and not at all without parentheses or a context.
+    # 542 since §F24 too: a lambda ends where its body does.
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 536, "failed": 0})],
+        [Run("Main", {"passed": 542, "failed": 0})],
         beam=True,
         native=True,
     ),
@@ -453,10 +456,12 @@ SUITES = [
     # pairs as unit tests, the literal escapes, the AST comparison and the
     # divergence catalogue. 400 when it joined, on 2026-12-06. fmt.py's check 5
     # held only the pairs, while this runner was a stock gren.json program.
+    # 403 since m1a-fmt.md §F24: ListCommentGroups (Dnene127), the constraint
+    # context's comment run and a lambda item in a list written across rows.
     Suite(
         "format",
         "vendor/gilramir/gren-format-lib/tests",
-        [Run("Main", {"passed": 400, "failed": 0})],
+        [Run("Main", {"passed": 403, "failed": 0})],
     ),
     # The formatter's CLI, whose suite spawns the built app as `../app`: the
     # modes that write files, `--diff`, `--show`, `--remove-unused-imports`
