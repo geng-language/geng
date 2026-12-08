@@ -20,6 +20,12 @@ with an error whose code is a string. The kernel put `null` and that string
 into `exitCode : Int`; the extern's wrapper checks the type, so the port gives
 -1, which `spawn` already reports for a process with no exit code. Stock keeps
 the old answer, recorded in `divergence.txt`.
+
+The last two rows are what node refuses before it starts anything, by throwing
+rather than calling back: a NUL in an argument, and an output limit below
+zero. Each is the task's `InitError` with node's code, and the rows after it
+still run (node#80; `releasing.md` RL20, row 01). Stock does not catch the
+throw, so its program ends at the first of them.
 -}
 
 import Bytes
@@ -78,4 +84,6 @@ run write permission =
             |> Task.andThen (\_ -> row "an argument under the shell" "echo" [ "x; echo ran", "$(echo ran)" ] shell)
             |> Task.andThen (\_ -> row "an argument under bash" "echo" [ "x; echo ran", "$(echo ran)" ] { defaultRunOptions | shell = ChildProcess.CustomShell "bash" })
             |> Task.andThen (\_ -> row "the default runs no shell" "echo" [ "x; echo ran", "$(echo ran)" ] defaultRunOptions)
+            |> Task.andThen (\_ -> row "a NUL in an argument" "echo" [ "a\u{0000}b" ] noShell)
+            |> Task.andThen (\_ -> row "an output limit below zero" "echo" [ "hi" ] { noShell | maximumBytesWrittenToStreams = -1 })
         )

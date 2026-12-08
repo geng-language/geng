@@ -2769,3 +2769,14 @@ The `resolve` case `output-path-escapes` builds to `out\put`, `say "hi"`
 and `wAz`, made at run time so that no file name in this repository is
 one Windows cannot check out, and holds what each build reports.
 `resolve` passes 19 of 19, `docs` 47 of 47.
+
+### 01: `ChildProcess.run` fails where node throws
+
+Node throws, rather than calling back, for what it refuses before starting
+anything: a NUL in an argument (`ERR_INVALID_ARG_VALUE`), an output limit
+below zero (`ERR_OUT_OF_RANGE`), and on Windows a `.cmd` or `.bat` run with
+no shell (`EINVAL`). `spawn` caught that; `run` did not, so the program ended
+with status 1. `run` now fails with `InitError` and node's code, as `spawn`
+does. `accept/node-childprocess` gains the two rows Linux can reach, and the
+rows after them run; stock Gren ends at the first with status 0, which its
+`divergence.txt` says.
