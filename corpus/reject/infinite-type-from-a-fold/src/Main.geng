@@ -1,0 +1,11 @@
+module Main exposing (break)
+
+
+foldMap : (a -> b) -> (a -> c) -> (b -> c -> c) -> a -> c
+foldMap fab fac fbc a =
+    fac a
+
+
+break : Float -> { low : Float, high : Float }
+break input =
+    foldMap identity (\x -> { low = x, high = x }) (\{ low, high } x -> { low = min low x, high = max high x }) input

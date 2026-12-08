@@ -357,3 +357,106 @@ whose extern throws, then plus again.
   WebKit agree, in both the page and script shapes.
 
 `browser`, `run`, `cache` and `scaling` pass.
+
+## GI9 · Crashes and silence in the compiler, fixed
+
+**compiler#388: a failed build that printed nothing.** With
+`--output=/dev/stdout`, `Make.getStyle` chose the silent style, and the silent
+style's failure path exited 1 without writing the report anywhere. Now the
+silent style still writes a failure's report to standard error, and
+`--report=json` is checked before the output, so it gives JSON there too.
+Measured on a module with one type error: before, exit 1 with 0 bytes on
+stdout and 0 on stderr. After, exit 1, 0 bytes on stdout, and the report on
+stderr: 338 bytes, or 539 bytes of JSON with `--report=json`.
+
+**compiler#97: a wrong program whose compile grew until it was killed.**
+There were two defects, and each one hung on its own.
+- **The unifier recursed forever on a cyclic type.** `Type.Unify` now carries
+  the pairs it is in the middle of unifying, and a pair met again inside itself
+  is taken as unified. This is coinductive unification: if the rest succeeds,
+  the pair was equal. The issue's program, and two reductions of it (`R8`,
+  `R9`), then gave their errors at once. Without this change, the check below
+  alone still hung on the issue's program.
+- **A cycle could close after the occurs check had run.** The occurs check
+  asks only about a `let`'s names, right after the `let` is solved. A
+  lambda's argument types are checked when its own `let` ends, and its type
+  meets the parameter it is passed to afterwards. That cycle sat in an
+  expression's type, with no error, and the walk that turns each node's type
+  into Core then never ended. Stock 0.6.6 hangs on the same program
+  (`R13`: `f (\x -> { low = x }) (\{ low } x -> { low = pick low x })`), so
+  this half is compiler#97 and elm/compiler#2241 too, and needs no new report.
+  Now every recorded node carries its region (`CNode`). After a solve with no
+  errors, and before anything walks a node's type, `Type.Occurs.cyclic`
+  searches every node's type for a cycle, sharing one table so that each class
+  is walked once. A cycle is reported as INFINITE TYPE at that expression.
+
+Of six reductions, the issue's program and `R8` are a TYPE MISMATCH, as on
+stock, and `R9`, `R11`, `R12` and `R13` are INFINITE TYPE, all at once.
+`reject/infinite-type-from-a-fold` (the issue's program) and
+`reject/infinite-type-after-its-let` (`R12`, with `min`) hold them. Stock
+rejects both with a TYPE MISMATCH; it hangs only on `R13`, where `pick` stands
+for `min`.
+
+**compiler#105: "index out of bounds (3,3)".** After each unification the
+solver gave the variables the unifier made the current rank, as it does a new
+variable. One of them may already have been merged into a class of a lower
+rank, and setting it raised that class's rank above the pool that held it.
+When the pool was generalized, the variables were sorted into a table by rank,
+and that rank was past the table's end. The compiler's thread ended, and the
+build said "thread blocked indefinitely in an MVar operation". A diagnostic
+found the variable each time: a record of rank 3 in the pool of rank 2 (`{ two
+: Custom a b }`, from the issue's record update). Now a unifier's variable
+keeps the lower of its rank and the current one, and both programs that
+crashed this way give the TYPE MISMATCH that Elm 0.19.3 gives for the same
+program. Elm fixed it by rewriting record unification (elm/compiler
+2d54b7fee), which does not port.
+
+**compiler#105 and #187: an annotation in a `let` more general than its
+definition.** `three : Array a` over a parameter of the enclosing function,
+or `b : b` over a lambda's argument: the annotation's variable could not be
+generalized, and `isGeneric` called `error` with "You ran into a compiler bug",
+pointing at gren-lang's tracker. Now it is a report, ANNOTATION TOO GENERAL, at
+the annotated name, saying that the definition uses something whose type is
+one type for the whole enclosing definition, and that a `let`'s type variable
+is a new one. The variable becomes `Error`, so nothing after it reports it
+again.
+
+**compiler#106: a crash while writing a report.** `changeNothing : a -> { a |
+a : a } -> { a | a : a }` given `"x"` and `{}` makes a record's row a `String`.
+Converting that type for the report called `error`. Now a row that ends in
+something no record can end in is shown closed, with the fields it has, and the
+program gets its TYPE MISMATCH.
+
+Of the eleven programs ported from #105, #106 and #187, ten are reported and
+none crash. The eleventh, a pair of mutually recursive functions, is correct
+and builds. `reject/record-update-in-a-let-mismatch`,
+`reject/let-annotation-too-general`,
+`reject/let-annotation-in-a-lambda-too-general` and
+`reject/extensible-record-row-and-field-mismatch` hold them. Stock 0.6.6
+crashes on all four, which the harness counts as rejected.
+
+**The crash text named gren-lang's tracker.** With `isGeneric` gone, the
+remaining two links, the internal-error report in `builder/src/Reporting.hs`
+and a record-update hint that sent people to `gren/error-message-catalog`, now
+name geng-language/geng.
+
+**The silent hang on an unreachable host.** `git ls-remote` was given ten
+minutes, and neither of its transports gives up on a host that drops packets:
+ssh waits for the kernel, and git has no connect timeout over `https`, which
+gave up after 133 s, the kernel's own limit, measured. A package identifier is
+tried at up to four URLs, so the survey's run was still waiting at five
+minutes, with nothing printed. Now:
+- ssh is run with `ConnectTimeout=15` (unless `GIT_SSH_COMMAND` is set);
+- a listing is given 30 seconds;
+- the report gives each URL with why it gave no answer, the first line git
+  wrote: "no answer in 30 seconds", "ssh: connect to host … Connection timed
+  out", "remote: Repository not found.". Before, the reason was dropped.
+
+Measured: `10.255.255.1/x/y` is reported after 90 s, and a repository that is
+not there after 1 s, each with its reasons.
+
+All eighteen gates pass over the batch. The first full run failed `scaling`:
+the unifier searched its pairs at every depth, and `source/arity` grew 9 times
+over a fourfold step; searched at powers of two, it passes. The second run
+failed `resolve` once: `source-url-like-an-option`'s report now gives git's
+reason under the URL, and was re-recorded. The fork's commit is 13b5c3b5.
