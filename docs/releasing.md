@@ -2809,3 +2809,24 @@ foreign hosts all `.invalid`, and the allowed ones aimed at `127.0.0.1:1`, so
 they fail to connect and the case needs no network. Stock cannot mint a
 permission outside `Init`, so it needs the `capabilities` feature. `docs`
 passes 47 of 47.
+
+### 03: a batch file under cmd gets its arguments escaped twice
+
+Dnene82 quoted each argument for the shell that reads it, and under cmd that
+is cross-spawn's escaping, which the security review measured on Windows 11
+with 21 arguments through `cmd /d /s /c` to a program. It held for an `.exe`.
+It did not hold for a batch file, which reads its arguments a second time
+when it expands `%*`: measured on beelink1 (Windows 11, Node 26.14), a
+`.cmd` that hands `%*` to node, as `npm.cmd` does, given `a"&echo PWNED1>f`
+received `a"` and ran the `echo`, as did two more of nineteen arguments, each
+one holding a `"`. The same nineteen to `node.exe` all arrived whole.
+
+cross-spawn escapes a batch file's arguments for cmd twice, and so does the
+fork now. `isBatchFile` reads the command's first word: a batch file by its
+extension if it has one, and otherwise as cmd finds it, in the working
+directory and then `PATH`, trying each `PATHEXT` extension. With it, all 57
+runs (the nineteen arguments to a batch file found by `PATHEXT`, one named
+with its extension, and `node.exe`) arrived as given, and none ran anything.
+`harness/windows/cmd-quoting/` is that test, to be run on Windows with the
+fork's `Ext/ChildProcess.js` beside it; Linux never takes the path, and
+`accept/node-childprocess` passes as before.
