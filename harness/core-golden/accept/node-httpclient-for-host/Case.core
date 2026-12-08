@@ -1,0 +1,206 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+-- typed
+  describe
+  run
+
+describe : (HttpClient.Error -> String.String)
+describe =
+  \error ->
+    case
+      error
+    of
+      (HttpClient.BadUrl#0 why) ->
+        app
+          String.$i$Appendable$String$append
+          "refused: "
+          why
+      (HttpClient.UnknownError#5 message) ->
+        app
+          String.$i$Appendable$String$append
+          "sent: "
+          message
+      _ ->
+        "another error"
+
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      row =
+        \base, url ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  HttpClient.initializeForHost
+                  base
+                app
+                  Task.andThen
+                  \permission ->
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            HttpClient.get
+                            url
+                          HttpClient.expectAnything
+                        app
+                          HttpClient.send
+                          permission
+                      app
+                        Task.map
+                        \$0 ->
+                          "answered"
+              app
+                Task.onError
+                \error ->
+                  app
+                    Task.succeed
+                    app
+                      Case.describe
+                      error
+            app
+              Task.andThen
+              \answer ->
+                app
+                  write
+                  app
+                    String.$i$Appendable$String$append
+                    url
+                    app
+                      String.$i$Appendable$String$append
+                      " -> "
+                      answer
+    in
+      let
+        api =
+          app
+            row
+            "http://127.0.0.1:2/api"
+      in
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            Basics.apR
+                            app
+                              Basics.apR
+                              app
+                                Basics.apR
+                                app
+                                  Basics.apR
+                                  app
+                                    api
+                                    "/users"
+                                  app
+                                    Task.andThen
+                                    \$0 ->
+                                      app
+                                        api
+                                        ""
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      api
+                                      "http://127.0.0.1:2/api/users"
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    api
+                                    ":8080/"
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  api
+                                  "0/"
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                api
+                                ".example.invalid/"
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              api
+                              "s/"
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            api
+                            "/../admin"
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          api
+                          "http://example.invalid/api"
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        api
+                        "https://127.0.0.1:2/api"
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      row
+                      "http://127.0.0.1:2"
+                      "@example.invalid/"
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    row
+                    "http://127.0.0.1:2"
+                    "/anything"
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  row
+                  "http://127.0.0.1"
+                  ":1/"
+          app
+            Task.andThen
+            \$0 ->
+              app
+                row
+                "http://localhost"
+                ".example.invalid/"
+

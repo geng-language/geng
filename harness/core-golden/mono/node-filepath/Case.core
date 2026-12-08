@@ -11,6 +11,20 @@ module Case
 -- typed
   parts
   results
+  parent
+  boolText
+
+boolText : (Basics.Bool -> String.String)
+boolText =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "yes"
+      Basics.False#1 ->
+        "no"
+
 
 parts : ({ directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> String.String)
 parts =
@@ -49,6 +63,31 @@ parts =
         access .root
           path
         $n5
+
+parent : ({ directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> String.String)
+parent =
+  \path ->
+    let
+      $m0 =
+        app
+          FileSystem.Path.parentPath
+          path
+    in
+      case
+        $m0
+      of
+        (Maybe.Just#0 _) ->
+          case
+            $m0
+          of
+            (Maybe.Just#0 p) ->
+              app
+                Case.parts
+                p
+
+        Maybe.Nothing#1 ->
+          "none"
+
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -170,4 +209,137 @@ results =
                 FileSystem.Path.prepend
                 $n1
                 $n0
+    record
+      .name =
+        "win32, leading .\"
+      .value =
+        app
+          Case.parts
+          app
+            FileSystem.Path.fromWin32String
+            ".\a\b.txt"
+    record
+      .name =
+        "win32, leading ./"
+      .value =
+        app
+          Case.parts
+          app
+            FileSystem.Path.fromWin32String
+            "./a/b.txt"
+    record
+      .name =
+        "parent, two extensions"
+      .value =
+        let
+          $n2 =
+            app
+              FileSystem.Path.fromPosixString
+              "/a/archive.tar.gz/x"
+        in
+          let
+            $m0 =
+              app
+                FileSystem.Path.parentPath
+                $n2
+          in
+            case
+              $m0
+            of
+              (Maybe.Just#0 _) ->
+                case
+                  $m0
+                of
+                  (Maybe.Just#0 $n3) ->
+                    app
+                      Case.parts
+                      $n3
+
+              Maybe.Nothing#1 ->
+                "none"
+
+    record
+      .name =
+        "parent, two extensions, as parsed"
+      .value =
+        let
+          $m1 =
+            app
+              Maybe.$i$Eq$Maybe$eq$s76390856
+              app
+                FileSystem.Path.parentPath
+                app
+                  FileSystem.Path.fromPosixString
+                  "/a/archive.tar.gz/x"
+              Maybe.Just#0
+                app
+                  FileSystem.Path.fromPosixString
+                  "/a/archive.tar.gz"
+        in
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              "yes"
+            Basics.False#1 ->
+              "no"
+
+    record
+      .name =
+        "parent, a dot directory"
+      .value =
+        let
+          $n5 =
+            app
+              FileSystem.Path.fromPosixString
+              "/a/.config/x"
+        in
+          let
+            $m2 =
+              app
+                FileSystem.Path.parentPath
+                $n5
+          in
+            case
+              $m2
+            of
+              (Maybe.Just#0 _) ->
+                case
+                  $m2
+                of
+                  (Maybe.Just#0 $n6) ->
+                    app
+                      Case.parts
+                      $n6
+
+              Maybe.Nothing#1 ->
+                "none"
+
+    record
+      .name =
+        "win32 read, posix written, a share"
+      .value =
+        app
+          FileSystem.Path.toPosixString
+          app
+            FileSystem.Path.fromWin32String
+            "\\server\share\dir\f.txt"
+    record
+      .name =
+        "win32 read, posix written, drive-relative"
+      .value =
+        app
+          FileSystem.Path.toPosixString
+          app
+            FileSystem.Path.fromWin32String
+            "C:foo\bar.txt"
+    record
+      .name =
+        "win32 read, posix written, a device"
+      .value =
+        app
+          FileSystem.Path.toPosixString
+          app
+            FileSystem.Path.fromWin32String
+            "\\.\nul"
 

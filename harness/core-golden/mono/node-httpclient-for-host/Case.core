@@ -1,0 +1,255 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+  1 Basics
+  2 HttpClient
+  3 String
+
+-- typed
+  describe
+  run
+
+describe : (HttpClient.Error -> String.String)
+describe =
+  \error ->
+    case
+      error
+    of
+      (HttpClient.BadUrl#0 _) ->
+        case
+          error
+        of
+          (HttpClient.BadUrl#0 why) ->
+            prim str_append_uu
+              "refused: "
+              why
+
+      (HttpClient.UnknownError#5 _) ->
+        case
+          error
+        of
+          (HttpClient.UnknownError#5 message) ->
+            prim str_append_uu
+              "sent: "
+              message
+
+      _ ->
+        "another error"
+
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      row =
+        \base, url ->
+          app
+            Task.andThen$kPUP
+            \answer ->
+              app
+                write
+                let
+                  $n0 =
+                    prim str_append
+                      " -> "
+                      answer
+                in
+                  prim str_append
+                    url
+                    $n0
+            app
+              Task.onError$kPPP
+              \error ->
+                app
+                  Task.succeed$kPP
+                  case
+                    error
+                  of
+                    (HttpClient.BadUrl#0 _) ->
+                      case
+                        error
+                      of
+                        (HttpClient.BadUrl#0 $n1) ->
+                          prim str_append
+                            "refused: "
+                            $n1
+
+                    (HttpClient.UnknownError#5 _) ->
+                      case
+                        error
+                      of
+                        (HttpClient.UnknownError#5 $n2) ->
+                          prim str_append
+                            "sent: "
+                            $n2
+
+                    _ ->
+                      "another error"
+
+              app
+                Task.andThen$kPPP
+                \permission ->
+                  app
+                    Task.map$kPPP
+                    \$0 ->
+                      "answered"
+                    app
+                      HttpClient.send$kU
+                      permission
+                      let
+                        $n3 =
+                          url
+                        $n4 =
+                          record
+                            .body =
+                              HttpClient.BodyEmpty#0
+                            .expect =
+                              HttpClient.ExpectAnything#1
+                            .headers =
+                              Dict.RBEmpty_gren_builtin#1
+                            .method =
+                              HttpServer.GET#0
+                            .timeout =
+                              10000i32
+                            .url =
+                              $n3
+                      in
+                        let
+                          $n6 =
+                            access .method
+                              $n4
+                        in
+                          let
+                            $n7 =
+                              access .url
+                                $n4
+                          in
+                            let
+                              $n8 =
+                                access .headers
+                                  $n4
+                            in
+                              let
+                                $n9 =
+                                  access .body
+                                    $n4
+                              in
+                                let
+                                  $n10 =
+                                    access .timeout
+                                      $n4
+                                in
+                                  record
+                                    .body =
+                                      $n9
+                                    .expect =
+                                      HttpClient.ExpectAnything#1
+                                    .headers =
+                                      $n8
+                                    .method =
+                                      $n6
+                                    .timeout =
+                                      $n10
+                                    .url =
+                                      $n7
+                app
+                  Task.succeed$kPP
+                  HttpClient.SpecificPermission#1
+                    base
+    in
+      let
+        api =
+          app
+            row
+            "http://127.0.0.1:2/api"
+      in
+        app
+          Task.andThen$kUUP
+          \$0 ->
+            app
+              row
+              "http://localhost"
+              ".example.invalid/"
+          app
+            Task.andThen$kUUP
+            \$0 ->
+              app
+                row
+                "http://127.0.0.1"
+                ":1/"
+            app
+              Task.andThen$kUUP
+              \$0 ->
+                app
+                  row
+                  "http://127.0.0.1:2"
+                  "/anything"
+              app
+                Task.andThen$kUUP
+                \$0 ->
+                  app
+                    row
+                    "http://127.0.0.1:2"
+                    "@example.invalid/"
+                app
+                  Task.andThen$kUUP
+                  \$0 ->
+                    app
+                      api
+                      "https://127.0.0.1:2/api"
+                  app
+                    Task.andThen$kUUP
+                    \$0 ->
+                      app
+                        api
+                        "http://example.invalid/api"
+                    app
+                      Task.andThen$kUUP
+                      \$0 ->
+                        app
+                          api
+                          "/../admin"
+                      app
+                        Task.andThen$kUUP
+                        \$0 ->
+                          app
+                            api
+                            "s/"
+                        app
+                          Task.andThen$kUUP
+                          \$0 ->
+                            app
+                              api
+                              ".example.invalid/"
+                          app
+                            Task.andThen$kUUP
+                            \$0 ->
+                              app
+                                api
+                                "0/"
+                            app
+                              Task.andThen$kUUP
+                              \$0 ->
+                                app
+                                  api
+                                  ":8080/"
+                              app
+                                Task.andThen$kUUP
+                                \$0 ->
+                                  app
+                                    api
+                                    "http://127.0.0.1:2/api/users"
+                                app
+                                  Task.andThen$kUUP
+                                  \$0 ->
+                                    app
+                                      api
+                                      ""
+                                  app
+                                    api
+                                    "/users"
+

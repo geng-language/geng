@@ -282,194 +282,217 @@ run =
               \$0 ->
                 app
                   row
-                  "the default runs no shell"
+                  "an output limit below zero"
                   "echo"
                   array
-                    "x; echo ran"
-                    "$(echo ran)"
-                  defaultRunOptions
+                    "hi"
+                  update
+                    noShell
+                    .maximumBytesWrittenToStreams =
+                      -1i32
               app
                 Task.andThen$kUUP
                 \$0 ->
                   app
                     row
-                    "an argument under bash"
+                    "a NUL in an argument"
                     "echo"
                     array
-                      "x; echo ran"
-                      "$(echo ran)"
-                    update
-                      defaultRunOptions
-                      .shell =
-                        ChildProcess.CustomShell#2
-                          "bash"
+                      "a b"
+                    noShell
                 app
                   Task.andThen$kUUP
                   \$0 ->
                     app
                       row
-                      "an argument under the shell"
+                      "the default runs no shell"
                       "echo"
                       array
                         "x; echo ran"
                         "$(echo ran)"
-                      shell
+                      defaultRunOptions
                   app
                     Task.andThen$kUUP
                     \$0 ->
                       app
                         row
-                        "output limit"
+                        "an argument under bash"
                         "echo"
                         array
-                          "more than four bytes"
+                          "x; echo ran"
+                          "$(echo ran)"
                         update
-                          noShell
-                          .maximumBytesWrittenToStreams =
-                            4i32
+                          defaultRunOptions
+                          .shell =
+                            ChildProcess.CustomShell#2
+                              "bash"
                     app
                       Task.andThen$kUUP
                       \$0 ->
                         app
                           row
-                          "run duration"
-                          "sleep"
+                          "an argument under the shell"
+                          "echo"
                           array
-                            "5"
-                          update
-                            noShell
-                            .runDuration =
-                              ChildProcess.Milliseconds#1
-                                100i32
+                            "x; echo ran"
+                            "$(echo ran)"
+                          shell
                       app
                         Task.andThen$kUUP
                         \$0 ->
                           app
                             row
-                            "replaced environment"
-                            "echo $GENG_CASE_B-$HOME"
+                            "output limit"
+                            "echo"
                             array
+                              "more than four bytes"
                             update
-                              shell
-                              .environmentVariables =
-                                ChildProcess.ReplaceEnvironmentVariables#2
-                                  Dict.RBNode_gren_builtin#0
-                                    let
-                                      $n1 =
-                                        "GENG_CASE_B"
-                                    in
-                                      let
-                                        $n2 =
-                                          "replaced"
-                                      in
-                                        let
-                                          $n3 =
-                                            Dict.RBEmpty_gren_builtin#1
-                                        in
-                                          let
-                                            $n4 =
-                                              Dict.RBEmpty_gren_builtin#1
-                                          in
-                                            record
-                                              .color =
-                                                Dict.Black#1
-                                              .key =
-                                                $n1
-                                              .left =
-                                                $n3
-                                              .right =
-                                                $n4
-                                              .value =
-                                                $n2
+                              noShell
+                              .maximumBytesWrittenToStreams =
+                                4i32
                         app
                           Task.andThen$kUUP
                           \$0 ->
                             app
                               row
-                              "merged environment"
-                              "echo $GENG_CASE_A"
+                              "run duration"
+                              "sleep"
                               array
+                                "5"
                               update
-                                shell
-                                .environmentVariables =
-                                  ChildProcess.MergeWithEnvironmentVariables#1
-                                    Dict.RBNode_gren_builtin#0
-                                      let
-                                        $n5 =
-                                          "GENG_CASE_A"
-                                      in
-                                        let
-                                          $n6 =
-                                            "merged"
-                                        in
-                                          let
-                                            $n7 =
-                                              Dict.RBEmpty_gren_builtin#1
-                                          in
-                                            let
-                                              $n8 =
-                                                Dict.RBEmpty_gren_builtin#1
-                                            in
-                                              record
-                                                .color =
-                                                  Dict.Black#1
-                                                .key =
-                                                  $n5
-                                                .left =
-                                                  $n7
-                                                .right =
-                                                  $n8
-                                                .value =
-                                                  $n6
+                                noShell
+                                .runDuration =
+                                  ChildProcess.Milliseconds#1
+                                    100i32
                           app
                             Task.andThen$kUUP
                             \$0 ->
                               app
                                 row
-                                "a working directory"
-                                "pwd"
+                                "replaced environment"
+                                "echo $GENG_CASE_B-$HOME"
                                 array
                                 update
-                                  noShell
-                                  .workingDirectory =
-                                    ChildProcess.SetWorkingDirectory#1
-                                      "/"
+                                  shell
+                                  .environmentVariables =
+                                    ChildProcess.ReplaceEnvironmentVariables#2
+                                      Dict.RBNode_gren_builtin#0
+                                        let
+                                          $n1 =
+                                            "GENG_CASE_B"
+                                        in
+                                          let
+                                            $n2 =
+                                              "replaced"
+                                          in
+                                            let
+                                              $n3 =
+                                                Dict.RBEmpty_gren_builtin#1
+                                            in
+                                              let
+                                                $n4 =
+                                                  Dict.RBEmpty_gren_builtin#1
+                                              in
+                                                record
+                                                  .color =
+                                                    Dict.Black#1
+                                                  .key =
+                                                    $n1
+                                                  .left =
+                                                    $n3
+                                                  .right =
+                                                    $n4
+                                                  .value =
+                                                    $n2
                             app
                               Task.andThen$kUUP
                               \$0 ->
                                 app
                                   row
-                                  "a shell"
-                                  "echo a && echo b"
+                                  "merged environment"
+                                  "echo $GENG_CASE_A"
                                   array
-                                  shell
+                                  update
+                                    shell
+                                    .environmentVariables =
+                                      ChildProcess.MergeWithEnvironmentVariables#1
+                                        Dict.RBNode_gren_builtin#0
+                                          let
+                                            $n5 =
+                                              "GENG_CASE_A"
+                                          in
+                                            let
+                                              $n6 =
+                                                "merged"
+                                            in
+                                              let
+                                                $n7 =
+                                                  Dict.RBEmpty_gren_builtin#1
+                                              in
+                                                let
+                                                  $n8 =
+                                                    Dict.RBEmpty_gren_builtin#1
+                                                in
+                                                  record
+                                                    .color =
+                                                      Dict.Black#1
+                                                    .key =
+                                                      $n5
+                                                    .left =
+                                                      $n7
+                                                    .right =
+                                                      $n8
+                                                    .value =
+                                                      $n6
                               app
                                 Task.andThen$kUUP
                                 \$0 ->
                                   app
                                     row
-                                    "not there"
-                                    "no-such-program-geng"
+                                    "a working directory"
+                                    "pwd"
                                     array
-                                    noShell
+                                    update
+                                      noShell
+                                      .workingDirectory =
+                                        ChildProcess.SetWorkingDirectory#1
+                                          "/"
                                 app
                                   Task.andThen$kUUP
                                   \$0 ->
                                     app
                                       row
-                                      "exit 3"
-                                      "sh"
+                                      "a shell"
+                                      "echo a && echo b"
                                       array
-                                        "-c"
-                                        "echo out; echo err >&2; exit 3"
-                                      noShell
+                                      shell
                                   app
-                                    row
-                                    "success"
-                                    "echo"
-                                    array
-                                      "hi"
-                                    noShell
+                                    Task.andThen$kUUP
+                                    \$0 ->
+                                      app
+                                        row
+                                        "not there"
+                                        "no-such-program-geng"
+                                        array
+                                        noShell
+                                    app
+                                      Task.andThen$kUUP
+                                      \$0 ->
+                                        app
+                                          row
+                                          "exit 3"
+                                          "sh"
+                                          array
+                                            "-c"
+                                            "echo out; echo err >&2; exit 3"
+                                          noShell
+                                      app
+                                        row
+                                        "success"
+                                        "echo"
+                                        array
+                                          "hi"
+                                        noShell
 
 text : (Bytes.Bytes -> String.String)
 text =

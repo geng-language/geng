@@ -9,6 +9,20 @@ module Case
 -- typed
   parts
   results
+  parent
+  boolText
+
+boolText : (Basics.Bool -> String.String)
+boolText =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "yes"
+      Basics.False#1 ->
+        "no"
+
 
 parts : ({ directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } as FileSystem.Path.Path -> String.String)
 parts =
@@ -39,6 +53,22 @@ parts =
                 "|"
                 access .extension
                   path
+
+parent : ({ directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } as FileSystem.Path.Path -> String.String)
+parent =
+  \path ->
+    case
+      app
+        FileSystem.Path.parentPath
+        path
+    of
+      (Maybe.Just#0 p) ->
+        app
+          Case.parts
+          p
+      Maybe.Nothing#1 ->
+        "none"
+
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -152,4 +182,136 @@ results =
             app
               FileSystem.Path.fromPosixString
               "/a/b"
+    record
+      .name =
+        "win32, leading .\"
+      .value =
+        app
+          Case.parts
+          app
+            FileSystem.Path.fromWin32String
+            ".\a\b.txt"
+    record
+      .name =
+        "win32, leading ./"
+      .value =
+        app
+          Case.parts
+          app
+            FileSystem.Path.fromWin32String
+            "./a/b.txt"
+    record
+      .name =
+        "parent, two extensions"
+      .value =
+        app
+          Case.parent
+          app
+            FileSystem.Path.fromPosixString
+            "/a/archive.tar.gz/x"
+    record
+      .name =
+        "parent, two extensions, as parsed"
+      .value =
+        app
+          Case.boolText
+          app
+            witapp
+              Maybe.$i$Eq$Maybe$eq
+              record
+                .eq =
+                  \$el, $er ->
+                    case
+                      app
+                        access .eq
+                          witapp
+                            Array.$i$Eq$Array
+                            String.$i$Eq$String
+                        access .directory
+                          $el
+                        access .directory
+                          $er
+                    of
+                      Basics.True#0 ->
+                        case
+                          app
+                            access .eq
+                              String.$i$Eq$String
+                            access .extension
+                              $el
+                            access .extension
+                              $er
+                        of
+                          Basics.True#0 ->
+                            case
+                              app
+                                access .eq
+                                  String.$i$Eq$String
+                                access .filename
+                                  $el
+                                access .filename
+                                  $er
+                            of
+                              Basics.True#0 ->
+                                app
+                                  access .eq
+                                    String.$i$Eq$String
+                                  access .root
+                                    $el
+                                  access .root
+                                    $er
+                              Basics.False#1 ->
+                                Basics.False#1
+
+                          Basics.False#1 ->
+                            Basics.False#1
+
+                      Basics.False#1 ->
+                        Basics.False#1
+
+            app
+              FileSystem.Path.parentPath
+              app
+                FileSystem.Path.fromPosixString
+                "/a/archive.tar.gz/x"
+            Maybe.Just#0
+              app
+                FileSystem.Path.fromPosixString
+                "/a/archive.tar.gz"
+    record
+      .name =
+        "parent, a dot directory"
+      .value =
+        app
+          Case.parent
+          app
+            FileSystem.Path.fromPosixString
+            "/a/.config/x"
+    record
+      .name =
+        "win32 read, posix written, a share"
+      .value =
+        app
+          FileSystem.Path.toPosixString
+          app
+            FileSystem.Path.fromWin32String
+            "\\server\share\dir\f.txt"
+    record
+      .name =
+        "win32 read, posix written, drive-relative"
+      .value =
+        app
+          FileSystem.Path.toPosixString
+          app
+            FileSystem.Path.fromWin32String
+            "C:foo\bar.txt"
+    record
+      .name =
+        "win32 read, posix written, a device"
+      .value =
+        app
+          FileSystem.Path.toPosixString
+          app
+            FileSystem.Path.fromWin32String
+            "\\.\nul"
 
