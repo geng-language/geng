@@ -2780,3 +2780,32 @@ with status 1. `run` now fails with `InitError` and node's code, as `spawn`
 does. `accept/node-childprocess` gains the two rows Linux can reach, and the
 rows after them run; stock Gren ends at the first with status 0, which its
 `divergence.txt` says.
+
+### Dnene129 · A host's permission reaches its scheme, host, port and path, checked on the parsed URL
+
+`HttpClient.initializeForHost base` promised "only … a specific host", and
+`send` appended the request's URL to the base and asked nothing more. So
+under `http://127.0.0.1` the URL `:38202/x` reached another port, under
+`http://localhost` the URL `.localdomain.invalid/x` another host, `@host/`
+made the base's host a user name, and a full URL was appended to the base
+and could not be parsed (node#85, measured on the fork).
+
+The decision: a URL that is not a full one is still appended to the base, so
+every program that worked keeps working, and a full one is taken as written.
+Either way the result is parsed (`URL`), and it must have the base's scheme,
+host and port, and a path equal to the base's or under it, compared after `..`
+and `.` are resolved. Anything else fails with `BadUrl` saying which of the
+two it left, and nothing is sent. `resolveForHost` is a pure extern beside
+`request` in `Ext/HttpClient.js`; `send` asks it before it builds a request.
+
+Alternatives not taken: resolving the URL against the base as a browser does
+(`new URL(url, base)`), which is the usual meaning of a relative URL but drops
+the base's last path segment, so `"/users"` under `…/api` would have gone to
+`/users`, and changed every program that used a path; and checking the origin
+alone, which leaves a permission for `/api` reaching `/admin` by `/../admin`.
+
+`accept/node-httpclient-for-host` asks fourteen URLs under three bases, the
+foreign hosts all `.invalid`, and the allowed ones aimed at `127.0.0.1:1`, so
+they fail to connect and the case needs no network. Stock cannot mint a
+permission outside `Init`, so it needs the `capabilities` feature. `docs`
+passes 47 of 47.
