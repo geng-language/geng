@@ -1,0 +1,316 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+  1 Bytes
+  2 Maybe
+  3 String
+
+-- typed
+  text
+  describe
+  run
+
+describe : (Task.Internal.Task ChildProcess.FailedRun { stderr : Bytes.Bytes, stdout : Bytes.Bytes } -> Task.Internal.Task Basics.Never String.String)
+describe =
+  \task ->
+    app
+      Task.onError
+      \failure ->
+        app
+          Task.succeed
+          case
+            failure
+          of
+            (ChildProcess.ProgramError#1 _) ->
+              case
+                failure
+              of
+                (ChildProcess.ProgramError#1 e) ->
+                  let
+                    $n8 =
+                      let
+                        $m1 =
+                          access .ending
+                            e
+                      in
+                        case
+                          $m1
+                        of
+                          (ChildProcess.ExitedWith#0 _) ->
+                            case
+                              $m1
+                            of
+                              (ChildProcess.ExitedWith#0 code) ->
+                                let
+                                  $n1 =
+                                    let
+                                      $m0 =
+                                        prim i32_lt
+                                          code
+                                          0i32
+                                    in
+                                      case
+                                        $m0
+                                      of
+                                        Basics.True#0 ->
+                                          let
+                                            $n0 =
+                                              app
+                                                String.intDigits
+                                                code
+                                          in
+                                            prim str_append
+                                              "-"
+                                              $n0
+                                        Basics.False#1 ->
+                                          app
+                                            String.intDigits
+                                            prim i32_neg
+                                              code
+
+                                in
+                                  prim str_append
+                                    "exited with "
+                                    $n1
+
+                          ChildProcess.TimedOut#1 ->
+                            "timed out"
+                          (ChildProcess.KilledBy#2 _) ->
+                            case
+                              $m1
+                            of
+                              (ChildProcess.KilledBy#2 signal) ->
+                                prim str_append
+                                  "killed by "
+                                  signal
+
+                          ChildProcess.WroteTooMuch#3 ->
+                            "wrote too much"
+
+                  in
+                    let
+                      $n5 =
+                        app
+                          ChildProcess.describeEnding
+                          access .ending
+                            e
+                      $n3 =
+                        let
+                          $m2 =
+                            prim str_utf8_valid
+                              access .stdout
+                                e
+                        in
+                          case
+                            $m2
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n2 =
+                                  prim str_from_utf8
+                                    access .stdout
+                                      e
+                              in
+                                $n2
+                            Basics.False#1 ->
+                              "<not UTF-8>"
+
+                      $n4 =
+                        app
+                          String.trimRight
+                          app
+                            String.trimLeft
+                            $n3
+                      $n6 =
+                        prim str_append
+                          "), stdout "
+                          $n4
+                      $n7 =
+                        prim str_append
+                          $n5
+                          $n6
+                      $n9 =
+                        prim str_append
+                          " (it "
+                          $n7
+                    in
+                      prim str_append
+                        $n8
+                        $n9
+
+            (ChildProcess.InitError#0 _) ->
+              case
+                failure
+              of
+                (ChildProcess.InitError#0 e) ->
+                  prim str_append
+                    "init error "
+                    access .errorCode
+                      e
+
+
+      app
+        Task.map
+        \ok ->
+          let
+            $n11 =
+              let
+                $m3 =
+                  prim str_utf8_valid
+                    access .stdout
+                      ok
+              in
+                case
+                  $m3
+                of
+                  Basics.True#0 ->
+                    let
+                      $n10 =
+                        prim str_from_utf8
+                          access .stdout
+                            ok
+                    in
+                      $n10
+                  Basics.False#1 ->
+                    "<not UTF-8>"
+
+            $n12 =
+              app
+                String.trimRight
+                app
+                  String.trimLeft
+                  $n11
+          in
+            prim str_append
+              "ok, stdout "
+              $n12
+        task
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }), ChildProcess.Permission -> Task.Internal.Task Basics.Never {  })
+run =
+  \write, permission ->
+    let
+      defaultRunOptions =
+        ChildProcess.defaultRunOptions
+    in
+      let
+        noShell =
+          update
+            defaultRunOptions
+            .shell =
+              ChildProcess.NoShell#0
+      in
+        let
+          row =
+            \name, program, arguments, options ->
+              app
+                Task.andThen
+                \answer ->
+                  app
+                    write
+                    let
+                      $n0 =
+                        prim str_append
+                          ": "
+                          answer
+                    in
+                      prim str_append
+                        name
+                        $n0
+                app
+                  Case.describe
+                  app
+                    ChildProcess.run
+                    permission
+                    program
+                    arguments
+                    options
+        in
+          app
+            Task.andThen
+            \$0 ->
+              app
+                row
+                "output limit"
+                "echo"
+                array
+                  "more than four bytes"
+                update
+                  noShell
+                  .maximumBytesWrittenToStreams =
+                    4i32
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  row
+                  "a signal"
+                  "sh"
+                  array
+                    "-c"
+                    "kill -KILL $$"
+                  noShell
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    row
+                    "run duration, SIGTERM handled"
+                    "sh"
+                    array
+                      "-c"
+                      "trap 'exit 7' TERM; sleep 5 & wait"
+                    update
+                      noShell
+                      .runDuration =
+                        ChildProcess.Milliseconds#1
+                          300i32
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      row
+                      "run duration"
+                      "sleep"
+                      array
+                        "5"
+                      update
+                        noShell
+                        .runDuration =
+                          ChildProcess.Milliseconds#1
+                            100i32
+                  app
+                    row
+                    "a status"
+                    "sh"
+                    array
+                      "-c"
+                      "echo out; exit 3"
+                    noShell
+
+text : (Bytes.Bytes -> String.String)
+text =
+  \bytes ->
+    let
+      $m0 =
+        prim str_utf8_valid
+          bytes
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          let
+            $n2 =
+              prim str_from_utf8
+                bytes
+          in
+            $n2
+        Basics.False#1 ->
+          "<not UTF-8>"
+
+

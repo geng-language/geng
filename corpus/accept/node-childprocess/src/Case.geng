@@ -17,9 +17,10 @@ joins the arguments unquoted, so there they run.
 The limits are where the port changed an answer. A program stopped by its run
 duration has no exit code, and one that writes past the output limit fails
 with an error whose code is a string. The kernel put `null` and that string
-into `exitCode : Int`; the extern's wrapper checks the type, so the port gives
--1, which `spawn` already reports for a process with no exit code. Stock keeps
-the old answer, recorded in `divergence.txt`.
+into `exitCode : Int`. The fork's `ProgramError` has no `exitCode` now but
+an `ending`, which says which it was (Dnene132, node#75), and
+`accept/node-childprocess-ending` holds it. This case prints neither, so that
+stock still compiles it.
 
 The last two rows are what node refuses before it starts anything, by throwing
 rather than calling back: a NUL in an argument, and an output limit below
@@ -48,7 +49,7 @@ describe task =
                 Task.succeed
                     (when failure is
                         ProgramError e ->
-                            "program error, exit " ++ String.fromInt e.exitCode ++ ", stdout " ++ String.trim (text e.stdout) ++ ", stderr " ++ String.trim (text e.stderr)
+                            "program error, stdout " ++ String.trim (text e.stdout) ++ ", stderr " ++ String.trim (text e.stderr)
 
                         InitError e ->
                             "init error " ++ e.errorCode ++ ", program " ++ e.program

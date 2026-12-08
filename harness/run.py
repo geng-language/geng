@@ -626,6 +626,9 @@ class GengHaskell(GrenJsTarget):
             | {
                 # D441's `Log`, which is `packages/log` in the project shell.
                 "log",
+                # Dnene132's `ChildProcess.ProgramEnding`: the fork's `node`
+                # says how a failed run ended, where stock has `exitCode`.
+                "childprocess-ending",
                 # `packages/url`, the fork's since D298, in the project shell;
                 # stock's has the published `gren-lang/url` under another name.
                 "url",

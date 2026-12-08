@@ -1,0 +1,213 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+-- typed
+  text
+  describe
+  run
+
+text : (Bytes.Bytes -> String.String)
+text =
+  \bytes ->
+    app
+      Basics.apR
+      app
+        Bytes.toString
+        bytes
+      app
+        Maybe.withDefault
+        "<not UTF-8>"
+
+describe : (Task.Internal.Task ChildProcess.FailedRun ({ stderr : Bytes.Bytes, stdout : Bytes.Bytes } as ChildProcess.SuccessfulRun) -> Task.Internal.Task Basics.Never String.String)
+describe =
+  \task ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        task
+        app
+          Task.map
+          \ok ->
+            app
+              String.$i$Appendable$String$append
+              "ok, stdout "
+              app
+                String.trim
+                app
+                  Case.text
+                  access .stdout
+                    ok
+      app
+        Task.onError
+        \failure ->
+          app
+            Task.succeed
+            case
+              failure
+            of
+              (ChildProcess.ProgramError#1 e) ->
+                app
+                  String.$i$Appendable$String$append
+                  case
+                    access .ending
+                      e
+                  of
+                    (ChildProcess.ExitedWith#0 code) ->
+                      app
+                        String.$i$Appendable$String$append
+                        "exited with "
+                        app
+                          String.fromInt
+                          code
+                    ChildProcess.TimedOut#1 ->
+                      "timed out"
+                    (ChildProcess.KilledBy#2 signal) ->
+                      app
+                        String.$i$Appendable$String$append
+                        "killed by "
+                        signal
+                    ChildProcess.WroteTooMuch#3 ->
+                      "wrote too much"
+
+                  app
+                    String.$i$Appendable$String$append
+                    " (it "
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        ChildProcess.describeEnding
+                        access .ending
+                          e
+                      app
+                        String.$i$Appendable$String$append
+                        "), stdout "
+                        app
+                          String.trim
+                          app
+                            Case.text
+                            access .stdout
+                              e
+              (ChildProcess.InitError#0 e) ->
+                app
+                  String.$i$Appendable$String$append
+                  "init error "
+                  access .errorCode
+                    e
+
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }), ChildProcess.Permission -> Task.Internal.Task Basics.Never {  })
+run =
+  \write, permission ->
+    let
+      defaultRunOptions =
+        ChildProcess.defaultRunOptions
+    in
+      let
+        noShell =
+          update
+            defaultRunOptions
+            .shell =
+              ChildProcess.NoShell#0
+      in
+        let
+          row =
+            \name, program, arguments, options ->
+              app
+                Basics.apR
+                app
+                  Case.describe
+                  app
+                    ChildProcess.run
+                    permission
+                    program
+                    arguments
+                    options
+                app
+                  Task.andThen
+                  \answer ->
+                    app
+                      write
+                      app
+                        String.$i$Appendable$String$append
+                        name
+                        app
+                          String.$i$Appendable$String$append
+                          ": "
+                          answer
+        in
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    row
+                    "a status"
+                    "sh"
+                    array
+                      "-c"
+                      "echo out; exit 3"
+                    noShell
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        row
+                        "run duration"
+                        "sleep"
+                        array
+                          "5"
+                        update
+                          noShell
+                          .runDuration =
+                            ChildProcess.Milliseconds#1
+                              100i32
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      row
+                      "run duration, SIGTERM handled"
+                      "sh"
+                      array
+                        "-c"
+                        "trap 'exit 7' TERM; sleep 5 & wait"
+                      update
+                        noShell
+                        .runDuration =
+                          ChildProcess.Milliseconds#1
+                            300i32
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    row
+                    "a signal"
+                    "sh"
+                    array
+                      "-c"
+                      "kill -KILL $$"
+                    noShell
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  row
+                  "output limit"
+                  "echo"
+                  array
+                    "more than four bytes"
+                  update
+                    noShell
+                    .maximumBytesWrittenToStreams =
+                      4i32
+

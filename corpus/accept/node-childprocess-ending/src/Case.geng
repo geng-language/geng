@@ -1,0 +1,71 @@
+module Case exposing (run)
+
+{-| `ChildProcess.run` fails with a `ProgramError` when the program started
+and did not end well, and its `ending` says how: a status of its own, its run
+duration passed, a signal, or output past the limit. Each of the last three was
+an `exitCode` of -1, and output cut at the limit looked like a program that
+failed (node#75, Dnene132). A program that handles the run duration's
+`SIGTERM` and exits with a status of its own has still timed out.
+-}
+
+import Bytes
+import ChildProcess exposing (FailedRun(..), ProgramEnding(..))
+import Task exposing (Task)
+
+
+text : Bytes.Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>"
+
+
+describe : Task FailedRun ChildProcess.SuccessfulRun -> Task Never String
+describe task =
+    task
+        |> Task.map (\ok -> "ok, stdout " ++ String.trim (text ok.stdout))
+        |> Task.onError
+            (\failure ->
+                Task.succeed
+                    (when failure is
+                        ProgramError e ->
+                            (when e.ending is
+                                ExitedWith code ->
+                                    "exited with " ++ String.fromInt code
+
+                                TimedOut ->
+                                    "timed out"
+
+                                KilledBy signal ->
+                                    "killed by " ++ signal
+
+                                WroteTooMuch ->
+                                    "wrote too much"
+                            )
+                                ++ " (it "
+                                ++ ChildProcess.describeEnding e.ending
+                                ++ "), stdout "
+                                ++ String.trim (text e.stdout)
+
+                        InitError e ->
+                            "init error " ++ e.errorCode
+                    )
+            )
+
+
+run : (String -> Task Never {}) -> ChildProcess.Permission -> Task Never {}
+run write permission =
+    let
+        noShell =
+            { defaultRunOptions | shell = ChildProcess.NoShell }
+
+        defaultRunOptions =
+            ChildProcess.defaultRunOptions
+
+        row name program arguments options =
+            describe (ChildProcess.run permission program arguments options)
+                |> Task.andThen (\answer -> write (name ++ ": " ++ answer))
+    in
+    row "a status" "sh" [ "-c", "echo out; exit 3" ] noShell
+        |> Task.andThen (\_ -> row "run duration" "sleep" [ "5" ] { noShell | runDuration = ChildProcess.Milliseconds 100 })
+        |> Task.andThen (\_ -> row "run duration, SIGTERM handled" "sh" [ "-c", "trap 'exit 7' TERM; sleep 5 & wait" ] { noShell | runDuration = ChildProcess.Milliseconds 300 })
+        |> Task.andThen (\_ -> row "a signal" "sh" [ "-c", "kill -KILL $$" ] noShell)
+        |> Task.andThen (\_ -> row "output limit" "echo" [ "more than four bytes" ] { noShell | maximumBytesWrittenToStreams = 4 })

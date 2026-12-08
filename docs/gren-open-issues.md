@@ -500,3 +500,56 @@ A held `checked` first restored the value of the click's own redraw, and the
 box then disagreed with the model on every second click (`check:true`,
 `check:true`, `check:false`). A redraw after the click now updates what is
 held.
+
+## GI11 · Dnene132 built: a failed run says how it ended
+
+`ChildProcess.ProgramError` has an `ending` in place of `exitCode`, a
+`ProgramEnding`:
+- `ExitedWith Int`: the program's own status;
+- `TimedOut`: the run duration passed;
+- `KilledBy String`: a signal the run did not send, named as node names it;
+- `WroteTooMuch`: output past `maximumBytesWrittenToStreams`, which is cut
+  at the limit.
+
+`describeEnding` gives each as words ("exited with status 3", "was ended by
+SIGKILL"), and the compiler's reports use it where they printed a status.
+
+The extern decides in this order: node's code for too much output, then
+node's own kill (`killed`), then a numeric code, then a signal. Node's own
+kill comes before the code, because a program that handles the timeout's
+`SIGTERM` and exits 7 has still timed out. `accept/node-childprocess-ending`
+holds the four endings, the handled `SIGTERM` among them. It requires the new
+feature `childprocess-ending`, which only the fork has, since stock's
+`ProgramError` has `exitCode`. `accept/node-childprocess` no longer prints the
+code, so stock still compiles it. Its divergence for node#67 went with the
+code, and its record keeps the shell rows.
+
+The users that read `exitCode` read `ending` now:
+- the compiler's `Git`, `Terminal.Native` and `Terminal.Profile`;
+- node's integration test;
+- gren-argparse's and gren-format's tests;
+- gren-coverage-node's `join`.
+
+Each one that wanted a status, to compare it with an expected one, takes
+`ExitedWith`, and fails on any other ending with `describeEnding`'s words.
+
+**Not done: `Os.Process`.** Its `ProgramError` has the same `exitCode = -1`
+for a signal, a run past its duration and output past its limit. Its `run` is
+written in Geng over `spawn`, and the reason is lost in two places:
+- `collect` does not record whether the duration or a limit stopped the
+  child;
+- the reaping C turns a signal into -1 (`geng_os_process.c`'s `reap_pid`,
+  `WIFEXITED` or -1), on Linux and on Windows, and the BEAM likewise.
+
+The same `ProgramEnding` there needs both carried through. That is a change
+to two C files and the BEAM's prims, so it is a step of its own, and it
+breaks `Os.Process`'s API the same way, so it belongs before 0.1.0 too.
+
+Every gate passes. The first run failed four:
+- `suites`: node's integration test expected `Error: -1`, and gren-format's
+  test support had a second reader of `exitCode`;
+- `core-golden`, `fmt` and `beam`: the goldens of the two node cases, which
+  were re-recorded.
+
+The commits are node ad7763d, compiler 61b14d24, gren-argparse 2cb8234,
+gren-format 66a241a and gren-coverage-node 27a662a.
