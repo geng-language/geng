@@ -1,0 +1,93 @@
+module Main exposing (main)
+
+import Browser
+import Command exposing (Command)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Json.Encode as Encode
+import Task exposing (Task)
+
+
+{-| Reads what the page cannot show of itself (`src/Ext/Probe.js`). -}
+@extern(js, "Probe", "read")
+probe : Task x String
+
+
+type ImageMsg
+    = ImageTyped
+    | ImageBlurred
+
+
+type BlankMsg
+    = Reload
+    | NoOp
+
+
+type Msg
+    = ImageMsg ImageMsg
+    | BlankMsg BlankMsg
+
+
+update : Msg -> { page : Bool, log : String } -> { page : Bool, log : String }
+update msg model =
+    when msg is
+        ImageMsg ImageTyped ->
+            { model | page = False, log = model.log ++ " ImageMsg ImageTyped" }
+
+        ImageMsg ImageBlurred ->
+            { model | log = model.log ++ " ImageMsg ImageBlurred" }
+
+        BlankMsg Reload ->
+            { model | log = model.log ++ " BlankMsg Reload" }
+
+        BlankMsg NoOp ->
+            { model | log = model.log ++ " BlankMsg NoOp" }
+
+
+view : { page : Bool, log : String } -> Html Msg
+view model =
+    Html.div []
+        [ if model.page then
+            Html.map ImageMsg (Html.div [] [ Html.input [ Attr.id "in", Events.onInput (\_ -> ImageTyped), Events.onBlur ImageBlurred ] [] ])
+
+          else
+            Html.map BlankMsg (Html.div [] [ Html.text "blank" ])
+        , Html.p [ Attr.id "log" ] [ Html.text model.log ]
+        ]
+
+
+type alias Shell =
+    { state : { page : Bool, log : String }, shown : String }
+
+
+type Outer
+    = Inner Msg
+    | Probe
+    | Shown String
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init = { model = { state = { page = True, log = "" }, shown = "" }, command = Command.none }
+        , update =
+            \msg shell ->
+                when msg is
+                    Inner inner ->
+                        { model = { shell | state = update inner shell.state }, command = Command.none }
+
+                    Probe ->
+                        { model = shell, command = Command.perform (Task.map Shown probe) }
+
+                    Shown text ->
+                        { model = { shell | shown = text }, command = Command.none }
+        , view =
+            \shell ->
+                Html.div []
+                    [ Html.map Inner (view shell.state)
+                    , Html.button [ Attr.id "probe", Events.onClick Probe ] [ Html.text "probe" ]
+                    , Html.p [ Attr.id "shown" ] [ Html.text shell.shown ]
+                    ]
+        }

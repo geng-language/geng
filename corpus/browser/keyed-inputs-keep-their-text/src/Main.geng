@@ -1,0 +1,83 @@
+module Main exposing (main)
+
+import Browser
+import Command exposing (Command)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Html.Keyed
+import Json.Encode as Encode
+import Task exposing (Task)
+
+
+{-| Reads what the page cannot show of itself (`src/Ext/Probe.js`). -}
+@extern(js, "Probe", "read")
+probe : Task x String
+
+
+type alias Msg =
+    {}
+
+
+update : Msg -> Bool -> Bool
+update _ _ =
+    True
+
+
+field : String -> String -> String -> Html Msg
+field id kind label =
+    Html.input [ Attr.id id, Attr.type_ kind, Attr.placeholder label ] []
+
+
+view : Bool -> Html Msg
+view withEmail =
+    Html.div []
+        [ Html.Keyed.node "form"
+            [ Attr.id "keyed" ]
+            ((if withEmail then [ { key = "email", node = field "k-email" "text" "email" } ] else [])
+                ++ [ { key = "user", node = field "k-user" "text" "user" }
+                   , { key = "password", node = field "k-password" "password" "password" }
+                   ]
+            )
+        , Html.form [ Attr.id "plain" ]
+            ((if withEmail then [ field "p-email" "text" "email" ] else [])
+                ++ [ field "p-user" "text" "user", field "p-password" "password" "password" ]
+            )
+        , Html.button [ Attr.id "go", Events.onClick {} ] [ Html.text "add email field" ]
+        ]
+
+
+type alias Shell =
+    { state : Bool, shown : String }
+
+
+type Outer
+    = Inner Msg
+    | Probe
+    | Shown String
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init = { model = { state = False, shown = "" }, command = Command.none }
+        , update =
+            \msg shell ->
+                when msg is
+                    Inner inner ->
+                        { model = { shell | state = update inner shell.state }, command = Command.none }
+
+                    Probe ->
+                        { model = shell, command = Command.perform (Task.map Shown probe) }
+
+                    Shown text ->
+                        { model = { shell | shown = text }, command = Command.none }
+        , view =
+            \shell ->
+                Html.div []
+                    [ Html.map Inner (view shell.state)
+                    , Html.button [ Attr.id "probe", Events.onClick Probe ] [ Html.text "probe" ]
+                    , Html.p [ Attr.id "shown" ] [ Html.text shell.shown ]
+                    ]
+        }

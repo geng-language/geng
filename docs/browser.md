@@ -576,3 +576,23 @@ path is the browser's `onclose`, which `/refuse` already takes.
 
 What is next is D1066's spike itself, in `hangil-collab/spike/beam/`.
 *Built the same day: `collab-spike.md`.*
+
+## BR14 · Where `VirtualDom.js` now differs from stock's
+
+The survey of gren-lang's open issues (`gren-open-issues.md` §GI5) found the
+carried virtual DOM's render, diff and patch bugs, and §GI10 fixed the ones
+it put before 0.1.0. So the file is no longer stock's line for line
+(D1096). The differences:
+- facts are applied after an element's children, and attributes, then
+  properties with `value` and `checked` last, then styles and events;
+- a removed style sends every style the view still has, and a style starting
+  `--` is a custom property;
+- a removed string property removes its attribute;
+- an attribute with no name is dropped, and a property with only a getter is
+  not set;
+- `checked` is held during a click on the element itself;
+- the listeners of a subtree the view drops are retired before it leaves;
+- an `input` whose `type` changes is drawn anew.
+
+`Html.Keyed` is exposed (Dnene131), over the `keyedNode` the file always
+had. `Html.Lazy` still waits.

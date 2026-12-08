@@ -239,6 +239,13 @@ function _VirtualDom_organizeFacts(factList) {
       continue;
     }
 
+    // An attribute with no name is no attribute: `attribute "" ""` is how a
+    // view says "nothing here", and `setAttribute("")` throws, which drew
+    // nothing at all (browser#71; geng-lang gren-open-issues.md §GI10).
+    if ((tag === "aK1_ATTR" || tag === "aK1_ATTR_NS") && key === "") {
+      continue;
+    }
+
     var subFacts = facts[tag] || (facts[tag] = {});
     tag === "aK1_ATTR" && key === "class"
       ? _VirtualDom_addClass(subFacts, key, value)
@@ -299,8 +306,6 @@ function _VirtualDom_render(vNode, eventNode) {
     ? _VirtualDom_doc.createElementNS(vNode.__namespace, vNode.__tag)
     : _VirtualDom_doc.createElement(vNode.__tag);
 
-  _VirtualDom_applyFacts(domNode, eventNode, vNode.__facts);
-
   for (var kids = vNode.__kids, i = 0; i < kids.length; i++) {
     _VirtualDom_appendChild(
       domNode,
@@ -311,36 +316,157 @@ function _VirtualDom_render(vNode, eventNode) {
     );
   }
 
+  // After the children: an `<option value="">` with no text yet already
+  // answers "" for its value, so the value was not set, and once its text
+  // came it answered that instead, with no `value` attribute, so a required
+  // select's placeholder passed (browser#55, #82). A select's value likewise
+  // needs its options there.
+  _VirtualDom_applyFacts(domNode, eventNode, vNode.__facts);
+
   return domNode;
 }
 
 // APPLY FACTS
 
+// Attributes, then properties with `value` and `checked` last, then styles
+// and events: a range input's value set before its `step` attribute, or its
+// `step` property, was rounded to the old step (browser#62; geng-lang
+// gren-open-issues.md §GI10). Otherwise the view's order is kept.
 function _VirtualDom_applyFacts(domNode, eventNode, facts) {
-  for (var key in facts) {
-    var value = facts[key];
+  facts.aK1_ATTR && _VirtualDom_applyAttrs(domNode, facts.aK1_ATTR);
+  facts.aK1_ATTR_NS && _VirtualDom_applyAttrsNS(domNode, facts.aK1_ATTR_NS);
 
-    key === "aK1_STYLE"
-      ? _VirtualDom_applyStyles(domNode, value)
-      : key === "aK1_EVENT"
-        ? _VirtualDom_applyEvents(domNode, eventNode, value)
-        : key === "aK1_ATTR"
-          ? _VirtualDom_applyAttrs(domNode, value)
-          : key === "aK1_ATTR_NS"
-            ? _VirtualDom_applyAttrsNS(domNode, value)
-            : ((key !== "value" && key !== "checked") ||
-                domNode[key] !== value) &&
-              (domNode[key] = value);
+  for (var key in facts) {
+    if (
+      key !== "aK1_STYLE" &&
+      key !== "aK1_EVENT" &&
+      key !== "aK1_ATTR" &&
+      key !== "aK1_ATTR_NS" &&
+      key !== "value" &&
+      key !== "checked"
+    ) {
+      _VirtualDom_applyProperty(domNode, key, facts[key]);
+    }
   }
+  "value" in facts && _VirtualDom_applyProperty(domNode, "value", facts.value);
+  "checked" in facts &&
+    _VirtualDom_applyProperty(domNode, "checked", facts.checked);
+
+  facts.aK1_STYLE && _VirtualDom_applyStyles(domNode, facts.aK1_STYLE);
+  facts.aK1_EVENT &&
+    _VirtualDom_applyEvents(domNode, eventNode, facts.aK1_EVENT);
+}
+
+// What a removed property is set to: a string's attribute is removed, as if
+// it was never set, where "" made a link to this page out of a reused `<a>`,
+// an always-invalid input out of `pattern`, and a label for nothing out of
+// `for` (browser#75, #83).
+var _VirtualDom_REMOVED_STRING = { removed: "string" };
+var _VirtualDom_REMOVED_OTHER = { removed: "other" };
+
+var _VirtualDom_propertyAttributes = {
+  className: "class",
+  htmlFor: "for",
+  readOnly: "readonly",
+  tabIndex: "tabindex",
+  maxLength: "maxlength",
+  minLength: "minlength",
+  acceptCharset: "accept-charset",
+  httpEquiv: "http-equiv",
+};
+
+function _VirtualDom_applyProperty(domNode, key, value) {
+  if (value === _VirtualDom_REMOVED_STRING || value === _VirtualDom_REMOVED_OTHER) {
+    var attr = _VirtualDom_propertyAttributes[key] || key.toLowerCase();
+    if (
+      key !== "value" &&
+      key !== "checked" &&
+      domNode.hasAttribute &&
+      domNode.hasAttribute(attr)
+    ) {
+      domNode.removeAttribute(attr);
+      return;
+    }
+    value = value === _VirtualDom_REMOVED_STRING ? "" : null;
+  }
+
+  if (key === "checked" && _VirtualDom_heldChecked(domNode, value)) {
+    return;
+  }
+
+  if ((key === "value" || key === "checked") && domNode[key] === value) {
+    return;
+  }
+
+  try {
+    domNode[key] = value;
+  } catch (e) {
+    // A property with a getter and no setter, such as a textarea's or a
+    // select's `type`: in sloppy JavaScript the assignment did nothing, and
+    // here it threw out of the redraw and stopped the program (browser#64,
+    // #92, #93). Nothing is lost by doing nothing.
+    if (!(e instanceof TypeError)) {
+      throw e;
+    }
+  }
+}
+
+// A click on a checkbox or radio button changes `checked` before its
+// listeners run, and `change` comes after them. A redraw in a click listener,
+// which here is any listener with a message (the redraw is immediate),
+// set `checked` back from a model that had not heard of the click, so
+// `onCheck` then read the old value and the box never ticked (browser#74).
+// During that click the element's `checked` is left alone, and what the
+// view wanted is set once the click's events are over.
+var _VirtualDom_currentEvent = null;
+
+function _VirtualDom_heldChecked(domNode, value) {
+  var event = _VirtualDom_currentEvent;
+  if (!event || event.type !== "click" || event.target !== domNode) {
+    // A later redraw, `onCheck`'s, is what the view wants now, and is what
+    // is set once the click is over.
+    domNode.grenHeldChecked && (domNode.grenHeldChecked.value = value);
+    return false;
+  }
+  var pending = domNode.grenHeldChecked;
+  domNode.grenHeldChecked = { value: value };
+  if (!pending) {
+    setTimeout(function () {
+      var held = domNode.grenHeldChecked;
+      domNode.grenHeldChecked = undefined;
+      if (held && domNode.checked !== held.value) {
+        domNode.checked = held.value;
+      }
+    }, 0);
+  }
+  return true;
 }
 
 // APPLY STYLES
 
+// Removals first: removing a shorthand (`padding`) clears its longhands
+// (`padding-top`), so a longhand the view still has is set after it, and the
+// diff sends every style when it sends a removal (browser#57, #78). A custom
+// property (`--size`) is not a field of the style object and needs
+// `setProperty` (browser#63).
 function _VirtualDom_applyStyles(domNode, styles) {
   var domNodeStyle = domNode.style;
 
   for (var key in styles) {
-    domNodeStyle[key] = styles[key];
+    styles[key] === "" && _VirtualDom_setStyle(domNodeStyle, key, "");
+  }
+  for (var key in styles) {
+    styles[key] !== "" && _VirtualDom_setStyle(domNodeStyle, key, styles[key]);
+  }
+}
+
+function _VirtualDom_setStyle(domNodeStyle, key, value) {
+  if (key.charCodeAt(0) === 45 && key.charCodeAt(1) === 45) {
+    value === ""
+      ? domNodeStyle.removeProperty(key)
+      : domNodeStyle.setProperty(key, value);
+  } else {
+    domNodeStyle[key] = value;
   }
 }
 
@@ -425,6 +551,24 @@ try {
 
 function _VirtualDom_makeCallback(eventNode, initialHandler) {
   function callback(event) {
+    // A node the view no longer has delivers nothing: its tagger may already
+    // be the new view's, and a `blur` as a focused input is removed, or an
+    // image's late `load`, arrived as a message of another type (browser#77,
+    // #86).
+    if (callback.__retired) {
+      return;
+    }
+
+    var outer = _VirtualDom_currentEvent;
+    _VirtualDom_currentEvent = event;
+    try {
+      callback.__run(event);
+    } finally {
+      _VirtualDom_currentEvent = outer;
+    }
+  }
+
+  callback.__run = function (event) {
     var result = callback.__handler.run(event);
 
     if (result === null) {
@@ -449,7 +593,7 @@ function _VirtualDom_makeCallback(eventNode, initialHandler) {
       currentEventNode = currentEventNode.__parent;
     }
     currentEventNode(message, stopPropagation); // stopPropagation implies isSync
-  }
+  };
 
   callback.__handler = initialHandler;
 
@@ -627,10 +771,24 @@ function _VirtualDom_diffNodes(x, y, patches, index, diffKids) {
     return;
   }
 
+  // An input whose kind changes is a new input: patched, a password field
+  // took over what was typed in the plain field before it, and showed it
+  // (browser#84; geng-lang gren-open-issues.md §GI10).
+  if (x.__tag === "input" && _VirtualDom_inputType(x) !== _VirtualDom_inputType(y)) {
+    _VirtualDom_pushPatch(patches, K3_REDRAW, index, y);
+    return;
+  }
+
   var factsDiff = _VirtualDom_diffFacts(x.__facts, y.__facts);
   factsDiff && _VirtualDom_pushPatch(patches, K3_FACTS, index, factsDiff);
 
   diffKids(x, y, patches, index);
+}
+
+function _VirtualDom_inputType(vNode) {
+  var facts = vNode.__facts;
+  var type = "type" in facts ? facts.type : facts.aK1_ATTR && facts.aK1_ATTR.type;
+  return typeof type === "string" ? type.toLowerCase() : "text";
 }
 
 // DIFF FACTS
@@ -650,6 +808,19 @@ function _VirtualDom_diffFacts(x, y, category) {
       xKey === "aK1_ATTR_NS"
     ) {
       var subDiff = _VirtualDom_diffFacts(x[xKey], y[xKey] || {}, xKey);
+      if (subDiff && xKey === "aK1_STYLE") {
+        // A removal clears what the remaining styles share with it, so they
+        // are all set again after it (see '_VirtualDom_applyStyles').
+        for (var k in subDiff) {
+          if (subDiff[k] === "") {
+            var ys = y[xKey] || {};
+            for (var yk in ys) {
+              subDiff[yk] = ys[yk];
+            }
+            break;
+          }
+        }
+      }
       if (subDiff) {
         diff = diff || {};
         diff[xKey] = subDiff;
@@ -662,8 +833,8 @@ function _VirtualDom_diffFacts(x, y, category) {
       diff = diff || {};
       diff[xKey] = !category
         ? typeof x[xKey] === "string"
-          ? ""
-          : null
+          ? _VirtualDom_REMOVED_STRING
+          : _VirtualDom_REMOVED_OTHER
         : category === "aK1_STYLE"
           ? ""
           : category === "aK1_EVENT" || category === "aK1_ATTR"
@@ -1203,7 +1374,9 @@ function _VirtualDom_applyPatch(domNode, patch) {
     case K3_REMOVE_LAST:
       var data = patch.__data;
       for (var i = 0; i < data.__diff; i++) {
-        domNode.removeChild(domNode.childNodes[data.__length]);
+        var gone = domNode.childNodes[data.__length];
+        _VirtualDom_retire(gone);
+        domNode.removeChild(gone);
       }
       return domNode;
 
@@ -1223,6 +1396,7 @@ function _VirtualDom_applyPatch(domNode, patch) {
     case K3_REMOVE:
       var data = patch.__data;
       if (!data) {
+        _VirtualDom_retire(domNode);
         domNode.parentNode.removeChild(domNode);
         return domNode;
       }
@@ -1253,9 +1427,24 @@ function _VirtualDom_applyPatchRedraw(domNode, vNode, eventNode) {
   }
 
   if (parentNode && newNode !== domNode) {
+    _VirtualDom_retire(domNode);
     parentNode.replaceChild(newNode, domNode);
   }
   return newNode;
+}
+
+// Every listener in a subtree the view has dropped stops delivering, before
+// the subtree leaves the document, since leaving it can fire `blur`.
+function _VirtualDom_retire(domNode) {
+  var callbacks = domNode.grenFs;
+  if (callbacks) {
+    for (var key in callbacks) {
+      callbacks[key] && (callbacks[key].__retired = true);
+    }
+  }
+  for (var kid = domNode.firstChild; kid; kid = kid.nextSibling) {
+    _VirtualDom_retire(kid);
+  }
 }
 
 function _VirtualDom_applyPatchReorder(domNode, patch) {

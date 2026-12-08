@@ -1,0 +1,71 @@
+module Main exposing (main)
+
+import Browser
+import Command exposing (Command)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Json.Encode as Encode
+import Task exposing (Task)
+
+
+{-| Reads what the page cannot show of itself (`src/Ext/Probe.js`). -}
+@extern(js, "Probe", "read")
+probe : Task x String
+
+
+type alias Msg =
+    {}
+
+
+update : Msg -> Bool -> Bool
+update _ _ =
+    True
+
+
+view : Bool -> Html Msg
+view removed =
+    Html.div []
+        [ Html.div
+            ([ Attr.id "box", Attr.style "width" "var(--size, 50px)", Attr.style "height" "10px" ]
+                ++ (if removed then [] else [ Attr.style "--size" "200px" ])
+            )
+            []
+        , Html.button [ Attr.id "go", Events.onClick {} ] [ Html.text "remove the property" ]
+        ]
+
+
+type alias Shell =
+    { state : Bool, shown : String }
+
+
+type Outer
+    = Inner Msg
+    | Probe
+    | Shown String
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init = { model = { state = False, shown = "" }, command = Command.none }
+        , update =
+            \msg shell ->
+                when msg is
+                    Inner inner ->
+                        { model = { shell | state = update inner shell.state }, command = Command.none }
+
+                    Probe ->
+                        { model = shell, command = Command.perform (Task.map Shown probe) }
+
+                    Shown text ->
+                        { model = { shell | shown = text }, command = Command.none }
+        , view =
+            \shell ->
+                Html.div []
+                    [ Html.map Inner (view shell.state)
+                    , Html.button [ Attr.id "probe", Events.onClick Probe ] [ Html.text "probe" ]
+                    , Html.p [ Attr.id "shown" ] [ Html.text shell.shown ]
+                    ]
+        }

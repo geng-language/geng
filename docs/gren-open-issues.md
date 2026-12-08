@@ -460,3 +460,43 @@ the unifier searched its pairs at every depth, and `source/arity` grew 9 times
 over a fourfold step; searched at powers of two, it passes. The second run
 failed `resolve` once: `source-url-like-an-option`'s report now gives git's
 reason under the URL, and was re-recorded. The fork's commit is 13b5c3b5.
+
+## GI10 · The browser's wrong answers, fixed
+
+Every row §GI6 put before 0.1.0 for `browser` is fixed in
+`packages/browser/src/Ext/VirtualDom.js`, and `Html.Keyed` is exposed
+(Dnene131). Each has a `corpus/browser/` case. A case whose answer is not on
+the page, such as a select's validity, a computed style or an input's value,
+has a "probe" button whose extern reads it and shows it as text. Against the
+unfixed `VirtualDom.js`, in Chromium, all ten cases fail, each showing its bug.
+With the fix, the browser gate passes: 132 runs, 22 cases, three engines, both
+shapes.
+
+| issue | cause | fix | case | unfixed, measured |
+|---|---|---|---|---|
+| 55, 82 | facts were set before the children, so an `<option>` with no text yet already answered `""`, and `value ""` was skipped | facts after the children | `option-empty-value` | `valid true, value "-- choose --", attribute false` |
+| 57, 78 | removing `padding` cleared `padding-top`, which the diff did not send again | removals first, and a style diff with a removal sends every style | `style-removal-keeps-longhands` | `padding-top 0px`, `border-left 0px none` |
+| 62 | facts were set in the view's order, so `value` came before `step` | attributes, then properties with `value` and `checked` last, then styles and events | `range-value-after-step` | `a=0.3 b=0 c=0 d=0.3` |
+| 63 | `style["--size"] = …` sets nothing | `setProperty`/`removeProperty` for a name starting `--` | `style-custom-property` | `50px`, the fallback |
+| 64, 92, 93 | `textarea.type = …` throws: a getter with no setter | a `TypeError` from setting a property is ignored, as sloppy JavaScript did | `read-only-property` | the program stopped |
+| 71 | `setAttribute("")` throws | an attribute with no name is dropped | `attribute-empty-name` | nothing drawn |
+| 74 | the immediate redraw in a parent's click listener set `checked` back from a model that had not heard of the click, and `onCheck` read the old value | during a click on the element itself, `checked` is held, and what the latest redraw wanted is set once the click's events are over | `checkbox-under-click-handler` | `check:false` three times |
+| 75, 83 | a removed string property was set to `""`, which makes `href=""`, `for=""`, `pattern=""` | a removed property's attribute is removed, if it has one | `removed-property-attribute` | the `<a>` kept `href=""` |
+| 77, 86 | `Html.map`'s tagger is patched in place before removed children leave, so their `blur` (or a late `load`) took the new tagger | a subtree's listeners are retired before it leaves the document | `removed-node-delivers-nothing` | `BlankMsg NoOp` delivered from the image part |
+| 84 | an unkeyed list reuses elements by position | `Html.Keyed` (`node`, `ul`, `ol`), and an `input` whose `type` changes is drawn anew | `keyed-inputs-keep-their-text` | the password in the plain form's user field |
+
+Two engine differences turned up while recording. Firefox serializes a
+`style` attribute set before `id` in another place than Chromium, so styles
+are set after properties, which keeps the view's order in the HTML.
+And a select's options are text in Chromium's `innerText` but not in Firefox's
+or WebKit's, so `option-empty-value` hides its select, which
+`checkValidity()` still checks.
+
+`events-forms`'s recording changed: attributes are now set before properties,
+so `data-n="seven"` comes before `id`. A check that
+sorts each element's attributes finds the old and new recordings the same.
+
+A held `checked` first restored the value of the click's own redraw, and the
+box then disagreed with the model on every second click (`check:true`,
+`check:true`, `check:false`). A redraw after the click now updates what is
+held.

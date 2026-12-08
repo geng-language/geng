@@ -1,0 +1,74 @@
+module Main exposing (main)
+
+import Browser
+import Command exposing (Command)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Json.Encode as Encode
+import Task exposing (Task)
+
+
+{-| Reads what the page cannot show of itself (`src/Ext/Probe.js`). -}
+@extern(js, "Probe", "read")
+probe : Task x String
+
+
+type Msg
+    = Clicked
+    | Checked Bool
+
+
+update : Msg -> { checked : Bool, log : String } -> { checked : Bool, log : String }
+update msg model =
+    when msg is
+        Clicked ->
+            { model | log = model.log ++ " click" }
+
+        Checked b ->
+            { model | checked = b, log = model.log ++ (if b then " check:true" else " check:false") }
+
+
+view : { checked : Bool, log : String } -> Html Msg
+view model =
+    Html.div []
+        [ Html.div [ Attr.id "wrap", Events.on "click" (Events.succeed Clicked) ]
+            [ Html.input [ Attr.id "cb", Attr.type_ "checkbox", Attr.checked model.checked, Events.onCheck Checked ] [] ]
+        , Html.p [ Attr.id "out" ] [ Html.text ((if model.checked then "on" else "off") ++ model.log) ]
+        ]
+
+
+type alias Shell =
+    { state : { checked : Bool, log : String }, shown : String }
+
+
+type Outer
+    = Inner Msg
+    | Probe
+    | Shown String
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init = { model = { state = { checked = False, log = "" }, shown = "" }, command = Command.none }
+        , update =
+            \msg shell ->
+                when msg is
+                    Inner inner ->
+                        { model = { shell | state = update inner shell.state }, command = Command.none }
+
+                    Probe ->
+                        { model = shell, command = Command.perform (Task.map Shown probe) }
+
+                    Shown text ->
+                        { model = { shell | shown = text }, command = Command.none }
+        , view =
+            \shell ->
+                Html.div []
+                    [ Html.map Inner (view shell.state)
+                    , Html.button [ Attr.id "probe", Events.onClick Probe ] [ Html.text "probe" ]
+                    , Html.p [ Attr.id "shown" ] [ Html.text shell.shown ]
+                    ]
+        }
