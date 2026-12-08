@@ -20,7 +20,10 @@ says a URL looks like this:
   scheme     authority       path        query   fragment
 ```
 
-This module helps you create these!
+This module helps you create these! Each path segment and each query key and
+value is percent-encoded, so a segment holding `/`, `?` or `#` stays one
+segment, and [`Url.Parser`](Url-Parser) decodes it again (url#3, url#4,
+Dnene134).
 
 
 # Builders
@@ -51,11 +54,14 @@ import Url
     absolute [ "products" ] [ string "search" "hat", int "page" 2 ]
     -- "/products?search=hat&page=2"
 
+    absolute [ "files", "a/b c" ] []
+    -- "/files/a%2Fb%20c"
+
 Notice that the URLs start with a slash!
 -}
 absolute : Array String -> Array QueryParameter -> String
 absolute pathSegments parameters =
-    "/" ++ String.join "/" pathSegments ++ toQuery parameters
+    "/" ++ joinSegments pathSegments ++ querySuffix parameters
 
 
 {-| Create a relative URL:
@@ -76,7 +82,7 @@ Notice that the URLs **do not** start with a slash!
 -}
 relative : Array String -> Array QueryParameter -> String
 relative pathSegments parameters =
-    String.join "/" pathSegments ++ toQuery parameters
+    joinSegments pathSegments ++ querySuffix parameters
 
 
 {-| Create a cross-origin URL.
@@ -103,7 +109,26 @@ so the appropriate `Access-Control-Allow-Origin` header must be enabled on the
 -}
 crossOrigin : String -> Array String -> Array QueryParameter -> String
 crossOrigin prePath pathSegments parameters =
-    prePath ++ "/" ++ String.join "/" pathSegments ++ toQuery parameters
+    prePath ++ "/" ++ joinSegments pathSegments ++ querySuffix parameters
+
+
+{-| The segments, each percent-encoded, joined by `/`. A segment was put in as
+it was, so `absolute [ "a/b" ] []` was the two segments `/a/b`, and a `?` or
+`#` in one began the query or the fragment (url#3). -}
+joinSegments : Array String -> String
+joinSegments pathSegments =
+    String.join "/" (Array.map Url.percentEncode pathSegments)
+
+
+{-| The query with its `?`, or nothing. -}
+querySuffix : Array QueryParameter -> String
+querySuffix parameters =
+    when parameters is
+        [] ->
+            ""
+
+        _ ->
+            "?" ++ toQuery parameters
 
 
 -- CUSTOM BUILDER
@@ -138,7 +163,7 @@ custom : Root -> Array String -> Array QueryParameter -> Maybe String -> String
 custom root pathSegments parameters maybeFragment =
     let
         fragmentless =
-            rootToPrePath root ++ String.join "/" pathSegments ++ toQuery parameters
+            rootToPrePath root ++ joinSegments pathSegments ++ querySuffix parameters
     in
     when maybeFragment is
         Nothing ->
@@ -197,29 +222,25 @@ int key value =
     QueryParameter { key = (Url.percentEncode key), value = (String.fromInt value) }
 
 
-{-| Convert a Array of query parameters to a percent-encoded query. This
-function is used by `absolute`, `relative`, etc.
+{-| Convert an Array of query parameters to a percent-encoded query, without
+the `?` that begins it in a URL, so that it is what a `Url`'s `query` holds;
+the builders add the `?` (url#5, Dnene135).
 
     toQuery [ string "search" "hat" ]
-    -- "?search=hat"
+    -- "search=hat"
 
     toQuery [ string "search" "coffee table" ]
-    -- "?search=coffee%20table"
+    -- "search=coffee%20table"
 
     toQuery [ string "search" "hat", int "page" 2 ]
-    -- "?search=hat&page=2"
+    -- "search=hat&page=2"
 
     toQuery []
     -- ""
 -}
 toQuery : Array QueryParameter -> String
 toQuery parameters =
-    when parameters is
-        [] ->
-            ""
-
-        _ ->
-            "?" ++ String.join "&" (Array.map toQueryPair parameters)
+    String.join "&" (Array.map toQueryPair parameters)
 
 
 toQueryPair : QueryParameter -> String

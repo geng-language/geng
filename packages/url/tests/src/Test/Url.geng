@@ -28,12 +28,22 @@ suites =
                 , refuses "http://tom@example.com" "userinfo"
                 , refuses "http://#cats" "no host"
                 , refuses "http://example.com:port" "a port that is not a number"
-                , refuses "ftp://example.com" "a protocol other than http and https"
+                , reads "ftp://example.com/pub" { protocol = Other "ftp", host = "example.com", port = Nothing, path = "/pub", query = Nothing, fragment = Nothing }
+                , reads "ws://example.com:8080/chat" { protocol = Other "ws", host = "example.com", port = Just 8080, path = "/chat", query = Nothing, fragment = Nothing }
+                , reads "file:///etc/hosts" { protocol = Other "file", host = "", port = Nothing, path = "/etc/hosts", query = Nothing, fragment = Nothing }
+                , reads "HTTP://Example.com/" { protocol = Http, host = "Example.com", port = Nothing, path = "/", query = Nothing, fragment = Nothing }
+                , reads "git+ssh://example.com/r.git" { protocol = Other "git+ssh", host = "example.com", port = Nothing, path = "/r.git", query = Nothing, fragment = Nothing }
+                , refuses "http:///path" "no host on http"
+                , refuses "1http://example.com" "a scheme that starts with a digit"
+                , refuses "://example.com" "an empty scheme"
+                , refuses "a b://example.com" "a space in the scheme"
                 ]
             , group "toString"
                 [ roundTrip "https://example.com:8042/over/there?name=ferret#nose"
                 , roundTrip "http://example.com/"
                 , roundTrip "http://example.com/a/b?c"
+                , roundTrip "ftp://example.com/pub"
+                , roundTrip "file:///etc/hosts"
                 ]
             , group "percentEncode"
                 [ encodes "hat" "hat"

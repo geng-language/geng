@@ -553,3 +553,77 @@ Every gate passes. The first run failed four:
 
 The commits are node ad7763d, compiler 61b14d24, gren-argparse 2cb8234,
 gren-format 66a241a and gren-coverage-node 27a662a.
+
+## GI12 · Dnene133, Dnene134 and Dnene135 built: the `url` package
+
+- **Dnene133 · `Url.Protocol` has `Other String` (url#1).** `fromString`
+  reads any scheme before `://`: a letter, then letters, digits, `+`, `-` and
+  `.` (RFC 3986 §3.1). It is read without regard to case and kept in lower
+  case, so `HTTP://` is `Http`. A scheme other than `http` and `https` may
+  have an empty host, as `file:///etc/hosts` does; `http:///path` is still
+  refused. `toString` writes `Other "ftp"` as `ftp://`. `Http` and `Https`
+  are unchanged, so code that matches on them only gains a branch to write.
+- **Dnene134 · Path segments are encoded and decoded (url#3, url#4).**
+  `Url.Builder`'s `absolute`, `relative`, `crossOrigin` and `custom`
+  percent-encode each segment, so `absolute [ "files", "a/b c" ] []` is
+  `/files/a%2Fb%20c`, and a `?` or `#` in a segment no longer starts the
+  query or the fragment. `Url.Parser.parse` splits the path at its slashes,
+  then decodes each segment before any parser sees it. So `%2F` is a `/`
+  within a segment, and `s` compares decoded text. A path with an escape that
+  does not decode, such as `/50%`, parses to `Nothing`, where the query's
+  parser drops such a pair: a dropped path segment would route the URL
+  somewhere else.
+- **Dnene135 · `toQuery` has no `?` (url#5).** It answers what a `Url`'s
+  `query` holds, and the builders add the `?` themselves.
+
+The url suite grew from 105 to 122 tests, and passes on node, the BEAM and
+native. Ten of the new tests are Dnene133's, where one test had refused
+`ftp`; seven are Dnene134's; and the `toQuery` tests lost their `?`. Outside
+the package, only node's `HttpServer` uses `Url`, through `fromString`, which
+is unchanged for its `http://` URLs.
+
+`url-beam` then failed the suites gate on three `erlc` warnings, "this
+clause cannot match". `querySuffix`, inlined into a test that passes `[]`,
+became `case {} of {} -> <<>>; _ -> ...`: `Core.Pass.Inline` decided a case
+of a known constructor or literal, but not of an array written out. Now an
+array literal is a known value: a pattern of another length never matches,
+and one of the same length matches as a constructor's fields would
+(`arrayMatch`). A pattern with a tail is decided only when the array is
+shorter than its items. An array argument still counts as opening nothing,
+so which calls are inlined does not change. The fold changed no corpus
+case's Core. Only the url package's goldens moved: `deps.sha256`, the `wire`
+reports, and the link reports of `node-http-server` and `url-percent`, which
+reach 12 and 6 more bindings, `fromString`'s scheme check.
+
+## GI13 · Dnene136 built: one module name, one module
+
+Measured on the fork before any change: Dnene136's rule was already the
+compiler's, through `Terminal/StandardLibrary.geng` (Dnene106). A build takes
+a standard package only for a module that nothing in the project or its
+`[dependencies]` provides. So a project's own `src/Url.geng` builds, and the
+standard `url` package is left out. Two dependencies that expose one module
+are `AMBIGUOUS IMPORT` where the module is imported, and a build that never
+imports it succeeds, as Rust and Haskell do. A module of the project's own
+and a dependency's with one name are the same error.
+
+What changed is the wording:
+
+- Two dependencies' report lists both packages in sorted order and says to
+  keep one, or ask for a rename. It loses stock's note about syntax that
+  might come one day, and gains one saying why a standard package is never
+  ambiguous in this way.
+- The project-and-dependency report says to rename the project's module or
+  drop the package. Where the package is `core`, it says only to rename,
+  since `core` is in every build.
+- `geng help hint imports` has a section, "Two modules of one name".
+
+`core` is the exception to local-wins, and it is measured, not decided: a
+local `src/Dict.geng` is an error. `core` underlies the default imports
+(`Array`, `String`, `Maybe`), so a local module in their place would change
+every module's unwritten imports. The price is that a module added to `core`
+later can break a program that has one of its name. That is held to `core`'s
+own changes, which the release notes must name.
+
+Four resolve cases hold this: `two-dependencies-one-module`,
+`local-module-and-dependency-module`, `local-module-named-like-core` and
+`local-module-over-standard`.

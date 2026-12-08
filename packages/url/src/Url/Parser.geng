@@ -24,7 +24,11 @@ says a URL looks like this:
   scheme     authority       path        query   fragment
 ```
 
-This module is primarily for parsing the `path` part.
+This module is primarily for parsing the `path` part. Each path segment is
+percent-decoded before a parser sees it, after the path is split at its
+slashes, so `%2F` is a `/` inside one segment, and a path with an escape that
+does not decode parses to nothing (url#4, Dnene134). That is what
+[`Url.Builder`](Url-Builder) encodes.
 
 
 # Primitives
@@ -76,10 +80,11 @@ type alias State value =
 
 {-| Parse a segment of the path as a `String`.
 
-    -- /alice/  ==>  Just "alice"
-    -- /bob     ==>  Just "bob"
-    -- /42/     ==>  Just "42"
-    -- /        ==>  Nothing
+    -- /alice/      ==>  Just "alice"
+    -- /bob         ==>  Just "bob"
+    -- /42/         ==>  Just "42"
+    -- /a%2Fb%20c   ==>  Just "a/b c"
+    -- /            ==>  Nothing
 -}
 string : Parser (String -> a) a
 string =
@@ -434,14 +439,30 @@ the initial URL and any changes.
 -}
 parse : Parser (a -> a) a -> Url -> Maybe a
 parse (Parser parser) url =
-    getFirstMatch <|
-        parser <|
-            { visited = []
-            , unvisited = (preparePath url.path)
-            , params = (prepareQuery url.query)
-            , frag = url.fragment
-            , value = identity
-            }
+    when decodeSegments (preparePath url.path) is
+        Nothing ->
+            Nothing
+
+        Just segments ->
+            getFirstMatch <|
+                parser <|
+                    { visited = []
+                    , unvisited = segments
+                    , params = (prepareQuery url.query)
+                    , frag = url.fragment
+                    , value = identity
+                    }
+
+
+{-| Each segment percent-decoded, or nothing if one does not decode. -}
+decodeSegments : Array String -> Maybe (Array String)
+decodeSegments segments =
+    Array.foldl
+        (\segment soFar ->
+            Maybe.map2 Array.pushLast (Url.percentDecode segment) soFar
+        )
+        (Just [])
+        segments
 
 
 getFirstMatch : Array (State a) -> Maybe a

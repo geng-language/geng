@@ -59,10 +59,17 @@ type alias Url =
     }
 
 
-{-| Is the URL served over a secure connection or not?
+{-| The URL's scheme. `Http` and `Https` are the web's, and `Other` is any
+other, in lower case and without its `://`: `Other "ftp"`, `Other "ws"`,
+`Other "file"` (url#1, Dnene133).
+
+A scheme is read without regard to case, as the URI spec asks, and written in
+lower case, so `HTTP://example.com` reads as `Http`.
 -}
 type Protocol
-    = Http | Https
+    = Http
+    | Https
+    | Other String
 
 
 {-| Attempt to break a URL up into [`Url`](#Url). This is useful in
@@ -99,11 +106,21 @@ what to show on screen.
     --   , fragment = Just "map"
     --   }
 
+Any scheme reads, and only one that is not `http` or `https` may have an
+empty host, as `file:` URLs do:
+
+    fromString "ftp://example.com/pub"
+    -- Just { protocol = Other "ftp", host = "example.com", path = "/pub", ... }
+
+    fromString "file:///etc/hosts"
+    -- Just { protocol = Other "file", host = "", path = "/etc/hosts", ... }
+
 The conversion to segments can fail in some cases as well:
 
     fromString "example.com:443"        == Nothing  -- no protocol
     fromString "http://tom@example.com" == Nothing  -- userinfo disallowed
     fromString "http://#cats"           == Nothing  -- no host
+    fromString "1http://example.com"    == Nothing  -- not a scheme
 
 **Note:** This function does not use [`percentDecode`](#percentDecode) anything.
 It just splits things up. [`Url.Parser`](Url-Parser) actually _needs_ the raw
@@ -112,14 +129,41 @@ and `&` characters!
 -}
 fromString : String -> Maybe Url
 fromString str =
-    if String.startsWith "http://" str then
-        chompAfterProtocol Http (String.dropFirst 7 str)
+    when Array.get 0 (String.indices "://" str) is
+        Nothing ->
+            Nothing
 
-    else if String.startsWith "https://" str then
-        chompAfterProtocol Https (String.dropFirst 8 str)
+        Just i ->
+            let
+                scheme =
+                    String.toLower (String.takeFirst i str)
 
-    else
-        Nothing
+                rest =
+                    String.dropFirst (i + 3) str
+            in
+            if not (isScheme scheme) then
+                Nothing
+
+            else if scheme == "http" then
+                chompAfterProtocol Http rest
+
+            else if scheme == "https" then
+                chompAfterProtocol Https rest
+
+            else
+                chompAfterProtocol (Other scheme) rest
+
+
+{-| A letter, then letters, digits, `+`, `-` and `.` (RFC 3986 §3.1). -}
+isScheme : String -> Bool
+isScheme scheme =
+    when String.popFirst scheme is
+        Nothing ->
+            False
+
+        Just { first, rest } ->
+            Char.isAlpha first
+                && String.all (\c -> Char.isAlphaNum c || c == '+' || c == '-' || c == '.') rest
 
 
 chompAfterProtocol : Protocol -> String -> Maybe Url
@@ -166,7 +210,7 @@ chompBeforeQuery protocol params frag str =
 
 chompBeforePath : Protocol -> String -> Maybe String -> Maybe String -> String -> Maybe Url
 chompBeforePath protocol path params frag str =
-    if String.isEmpty str || String.contains "@" str then
+    if (String.isEmpty str && not (emptyHostAllowed protocol)) || String.contains "@" str then
         Nothing
 
     else
@@ -200,6 +244,16 @@ chompBeforePath protocol path params frag str =
                 Nothing
 
 
+emptyHostAllowed : Protocol -> Bool
+emptyHostAllowed protocol =
+    when protocol is
+        Other _ ->
+            True
+
+        _ ->
+            False
+
+
 {-| Turn a [`Url`](#Url) into a `String`.
 -}
 toString : Url -> String
@@ -212,6 +266,9 @@ toString url =
 
                 Https ->
                     "https://"
+
+                Other scheme ->
+                    scheme ++ "://"
     in
     addPort url.port (http ++ url.host) ++ url.path
         |> addPrefixed "?" url.query

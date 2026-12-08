@@ -22,12 +22,15 @@ suites =
                 , builds (absolute [ "blog", String.fromInt 42 ] []) "/blog/42"
                 , builds (absolute [ "products" ] [ string "search" "hat", int "page" 2 ]) "/products?search=hat&page=2"
                 , builds (absolute [ "products" ] [ string "search" "coffee table" ]) "/products?search=coffee%20table"
+                , builds (absolute [ "files", "a/b c" ] []) "/files/a%2Fb%20c"
+                , builds (absolute [ "q?x", "h#y" ] []) "/q%3Fx/h%23y"
                 ]
             , group "relative"
                 [ builds (relative [] []) ""
                 , builds (relative [ "elm", "core" ] []) "elm/core"
                 , builds (relative [ "blog", String.fromInt 42 ] []) "blog/42"
                 , builds (relative [ "products" ] [ string "search" "hat", int "page" 2 ]) "products?search=hat&page=2"
+                , builds (relative [ "naïve" ] []) "na%C3%AFve"
                 ]
             , group "crossOrigin"
                 [ builds (crossOrigin "https://example.com" [ "products" ] []) "https://example.com/products"
@@ -40,9 +43,9 @@ suites =
                 , builds (custom (CrossOrigin "https://example.com:8042") [ "over", "there" ] [ string "name" "ferret" ] (Just "nose")) "https://example.com:8042/over/there?name=ferret#nose"
                 ]
             , group "toQuery"
-                [ builds (toQuery [ string "search" "hat" ]) "?search=hat"
-                , builds (toQuery [ string "search" "coffee table" ]) "?search=coffee%20table"
-                , builds (toQuery [ string "search" "hat", int "page" 2 ]) "?search=hat&page=2"
+                [ builds (toQuery [ string "search" "hat" ]) "search=hat"
+                , builds (toQuery [ string "search" "coffee table" ]) "search=coffee%20table"
+                , builds (toQuery [ string "search" "hat", int "page" 2 ]) "search=hat&page=2"
                 , builds (toQuery []) ""
                 ]
             ]

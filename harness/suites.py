@@ -280,7 +280,11 @@ SUITES = [
         [Run("Main", {"passed": 5, "failed": 0}, output="bin/app", script="test/commands.mjs")],
         kind="node-test",
     ),
-    Suite("url", "packages/url/tests", [Run("Main", {"passed": 105, "failed": 0})], beam=True, native=True),
+    # 122 since 2026-12-08: Dnene133's `Url.Protocol.Other` (ftp, ws, file,
+    # git+ssh, an upper-case HTTP, four refused schemes, two round trips),
+    # where one test had refused ftp; and Dnene134's encoded and decoded
+    # segments (three built, four parsed) (gren-open-issues.md §GI12).
+    Suite("url", "packages/url/tests", [Run("Main", {"passed": 122, "failed": 0})], beam=True, native=True),
     # 42 since m4-refine-wrap.md §WR10: §WR9's atoms, and the report as JSON.
     # 55 since §WR12: `Bitwise` by a constant against `Bitwise` itself.
     # 60 since §WR14: `popCount` of a constant, of a value left to a call
