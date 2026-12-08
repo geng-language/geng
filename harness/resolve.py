@@ -12,7 +12,8 @@ Each case is a directory:
 
     corpus/resolve/<name>/case.json     title, backs, the repositories and the steps
     corpus/resolve/<name>/repos/<path>/<snapshot>/   a repository's tree at each commit
-    corpus/resolve/<name>/app/          the project `geng` is run in
+    corpus/resolve/<name>/app/          the project `geng` is run in; without
+                                        one, an empty directory (`geng init`)
     corpus/resolve/<name>/config/       optional: the user's configuration directory,
                                         `geng/config.toml` for machine-wide `[sources]`
     corpus/resolve/<name>/*.txt         what a step compares against
@@ -206,7 +207,10 @@ def run_case(harness, case_dir: Path, verbose: bool, record: bool) -> list[str]:
     served.mkdir(parents=True)
     commits = make_repos(case_dir, meta.get("repos", {}), served)
     app = work / "app"
-    shutil.copytree(case_dir / "app", app)
+    if (case_dir / "app").is_dir():
+        shutil.copytree(case_dir / "app", app)
+    else:
+        app.mkdir()
 
     shim_dir = work / "bin"
     shim_dir.mkdir()
@@ -228,7 +232,8 @@ def run_case(harness, case_dir: Path, verbose: bool, record: bool) -> list[str]:
     problems: list[str] = []
     try:
         manifest = app / "geng.toml"
-        manifest.write_text(manifest.read_text().replace("{GIT}", daemon.url))
+        if manifest.exists():
+            manifest.write_text(manifest.read_text().replace("{GIT}", daemon.url))
         if (case_dir / "config").is_dir():
             shutil.copytree(case_dir / "config", work / "config")
             for toml in (work / "config").rglob("*.toml"):

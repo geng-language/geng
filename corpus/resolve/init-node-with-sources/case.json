@@ -1,0 +1,33 @@
+{
+    "title": "geng init --platform=node where src/ already holds the sources keeps them, writes a node application's geng.toml with no dependencies, asks git for nothing, and the project builds",
+    "backs": "releasing.md Dnene106; the Gren-on-Windows issues of 2026-12-08 (compiler-node#21)",
+    "steps": [
+        {
+            "geng": [
+                "init",
+                "--platform=node"
+            ],
+            "exit": 0,
+            "report": "init.txt"
+        },
+        {
+            "file": "geng.toml",
+            "expect": "toml.txt"
+        },
+        {
+            "file": "src/Main.geng",
+            "expect": "main.txt"
+        },
+        {
+            "git": "git.txt"
+        },
+        {
+            "geng": [
+                "make",
+                "Main",
+                "--output=/dev/null"
+            ],
+            "exit": 0
+        }
+    ]
+}

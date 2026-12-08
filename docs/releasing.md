@@ -2699,3 +2699,56 @@ the gates it moved run again):
 - **`m1b-bracket.md` §E18.8:** D377's section, amended.
 - **The register:** option 5, a nested race's branch at work.
 
+
+## RL20 · Gren's Windows issues, checked against Geng — **in progress, 2026-12-08**
+
+Gilbert ran stock Gren on Windows for the first time on 2026-12-04 (Gren
+0.6.6, node 6.2.1, core 7.6.1, Node 26) and filed what he found upstream. On
+2026-12-08 each row was checked against Geng: the fork's code read, and the
+bug reproduced on Linux where it could be (on Wine for `Os.Path`). He asked
+for every row Geng still has to be fixed, before ohnotype's wishlist items
+5, 7 and 1, in this order: `geng init`, 14, 08, 01, 15; then 03; then the
+rest.
+
+| # | Upstream | What | In Geng |
+|---|---|---|---|
+| 01 | node#80 | `ChildProcess.run` crashes on a synchronous throw | present in `run` (`spawn` catches it); exit 1, not 0 |
+| 02 | compiler#385 | a crashing program exits 0 | fixed: `_TaskPrim_runMain` exits 1 |
+| 03 | node#79 | a shell joins arguments unquoted | fixed on POSIX (Dnene82); on Windows a `.cmd`/`.bat` under a shell is escaped once, where cmd reads it twice (inferred) |
+| 04 | node#81 | a leading `./` depends on the host | present |
+| 05, 06 | compiler#402, #403 | the REPL and CRLF, and EOF | no REPL (D410) |
+| 07 | compiler#352 | progress and a report interleave | partly: `Compiling ...` is never ended, so a pipe reads `Compiling ...\rDetected problems` |
+| 08 | compiler#404 | Windows paths shown with doubled backslashes | present, and on Linux `--output='a\b'` writes a file named `a\\b` |
+| 09 | node#82 | `parentPath` splits `a.tar.gz` unlike the parser | present |
+| 10 | node#83 | `toPosixString` drops drive letters and UNC roots | present |
+| 11 | node#84 | the docs don't say `NoShell` can't run `.cmd` | present, and `Os.Process`'s docs too |
+| 12 | compiler-node#20 | color when not a terminal, `NO_COLOR` | stderr's color is decided from stdout; an empty `NO_COLOR` counts |
+| 13 | — | `run` passes no arguments | present; the runner already spawns without a shell |
+| 14 | compiler-node#21 | `init` fails when `src/` exists | present, after writing `geng.toml` |
+| 15 | node#85 | `initializeForHost` is a string prefix | present: another port and another host were reached |
+| 16 | node#86 | "fetch failed" drops the cause | present |
+| — | core#179 | `Array.takeLast` past the length | fixed (Dnene77, Dnene78) |
+| — | node#77, #78 | a bad `Host`, or a header Node refuses, ends a server | fixed (security review L1, L4) |
+
+`Os.Path` has none of 04, 09 and 10, measured on Linux and on Windows under
+Wine: it has no per-format parser, filename and extension are taken from the
+last component when asked, and a Windows root is kept whole.
+
+The check found one more, not in the table: **`geng init` did not work for
+its default platform, browser, or for node.** It listed the platform's
+package as a dependency and asked git for `https://browser.git`; with that
+answered, the manifest would have been refused, since a standard package may
+not be named in one (Dnene106).
+
+### `geng init`, and 14
+
+A new project lists no dependencies. `src/` is made before `geng.toml` is
+written, and one already there is kept, so a directory whose sources came
+first can be initialized and a failure leaves no manifest behind. Input that
+ends at the `[Y|n]` prompt is a "no" ("Ok, I won't do anything."), where it
+was a "STREAM ERROR … most likely a bug".
+
+No gate ran `geng init`. Two `resolve` cases do now (a case may have no
+`app/`, which starts it in an empty directory): `init-browser`, and
+`init-node-with-sources`, whose project then builds. Both ask git for
+nothing. `resolve` passes 18 of 18.
