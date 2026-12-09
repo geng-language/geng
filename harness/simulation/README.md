@@ -14,6 +14,13 @@ whenever its second worker reads before the first one writes: every real
 run on node does, no simulated run with exact timers does, and with
 lateness most seeds do, each one replayably.
 
-It rewrites the bundle's text, so a change to how core's `Process` or
+`explore.js` (§SM11) runs every path instead of seeds: each run
+evaluates the bundle afresh in the same process, takes its choices from a
+prefix, and the next prefix moves the last choice that has another option.
+`BOUND` keeps the runs with at most that many choices other than the first.
+
+    node explore.js BUNDLE JITTER [BOUND]
+
+Both rewrite the bundle's text, so a change to how core's `Process` or
 `Console` extern is written can break it; it says which pattern it did not
 find.

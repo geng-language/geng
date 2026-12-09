@@ -3,7 +3,8 @@
 Status: **surveyed 2026-12-09 on gmktec7; Concuerror measured on the
 Saloon the same day (§SM8); Gilbert answered §SM7: JavaScript first
 (Dgmk60), and every path as well as seeds (Dgmk61, §SM9). §SM8's two
-fixes built (§SM10, Dgmk62).** Gilbert asked
+fixes built (§SM10, Dgmk62). Every path by replay measured (§SM11);
+the JavaScript simulator designed (§SM12), not built.** Gilbert asked
 for it after `m4-model-check.md` §MK21. There, a TLA+ model found three
 faults in the Story Point Saloon's server that `Geng.Explore` could not
 reach, because the server does its effects inside `Task`s, and nothing ties
@@ -338,3 +339,137 @@ in all 60 of its modules, and Concuerror runs on them with only the
 test's own two files recompiled. 9,114 interleavings within a delay bound
 of 4, no errors, 26 s; more than §SM8's 7,096 because `count` now asks
 after each room.
+
+## SM11 · Every path by replay, measured
+
+`harness/simulation/explore.js` is the prototype of Dgmk61's exhaustive
+search. It evaluates the bundle afresh for each run, which gives the run
+its own scheduler, inside one node process. A run takes its choices from a
+prefix, and the first option at each point after it. The next prefix moves
+the last choice that has another option on to it (depth first, stateless,
+as Concuerror does). The choices are the same as `sim.js`'s: which of the
+events due at once fires, and how late a timer is. A delay bound *k*
+keeps the runs with at most *k* choices other than the first.
+
+| program | timers late by up to | bound | runs | time | outcomes |
+|---|---|---|---|---|---|
+| race | 0 ms | none | 1 | 1 ms | count 2 |
+| race | 1 ms | none | 22 | 3 ms | 14 count 2, 8 count 1 |
+| race | 2 ms | none | 102 | 7 ms | 51 count 2, 51 count 1 |
+| race | 4 ms | none | 725 | 27 ms | 265 count 2, 460 count 1 |
+| race | 4 ms | 1 | 17 | 3 ms | 9 count 2, 8 count 1 |
+| race | 4 ms | 2 | 115 | 8 ms | 47 count 2, 68 count 1 |
+| order | 0 ms | none | 6 | 1 ms | 3 `b c`, 3 `c b` |
+| order | 2 ms | none | 72 | 3 ms | 36 `b c`, 36 `c b` |
+
+**What it shows:**
+- **A run in one process costs 0.04 to 0.2 ms** once node has compiled
+  the bundle (the first run, 0.9 ms). §SM3's 26 ms a seed was node
+  starting. So seeds, too, run in one process.
+- **The lost update needs one departure:** the first worker's 5 ms sleep
+  firing 1 ms late (the choices `[0,0,1,0,0]`). At bound 1 the search
+  finds it in 17 runs. The first failing run found at the lowest bound is
+  the shortest explanation, which is what a report should show.
+- **Redundant orders are common.** `order` has 2 outcomes over 6 runs at
+  0 ms: three writes come due at once, and their callbacks commute. Two
+  orders of independent callbacks give the same run. Telling them apart
+  needs to know what each callback touches (dynamic partial-order
+  reduction). Concuerror does this for Erlang; here it is left out until a
+  real program's numbers ask for it.
+
+## SM12 · The JavaScript simulator's design
+
+Proposed, not built. Each part says what it rests on.
+
+**1 · A simulation build.** `geng make --simulate` (and the command in
+part 4) builds a program whose effectful externs are simulated. For a
+`js` extern whose implementation is `src/Ext/<Module>.js`, a simulation
+build takes `src/Ext/Sim/<Module>.js` from the same package, read the same
+way, as `Ext.Sim.<Module>` (`builder/src/Generate.hs`, `externFiles`). A
+reachable extern whose package has no simulation of it refuses the build,
+naming the extern. §SM3 found that a run mixing real and simulated effects
+is not deterministic, so there is no fallback to the real one. A program's
+own externs are simulated in its own `src/Ext/Sim/`, as the Saloon's
+`saloon_web` would be. A pure extern (`String`, `Json`, `Bytes`) is its own
+simulation: the rows say which externs are effectful, a table the survey
+already counted (§SM2).
+
+**2 · The engine.** A simulation build emits one engine, which every
+simulated extern calls, as `sim.js`'s `__sim` is:
+- `at(delay, fire)`: an event, fired by the engine when the program has
+  nothing else to do, at its virtual time. It answers the cancel function
+  an extern returns.
+- `choose(n)`: a choice among `n` options, taken from the run's prefix or
+  the seed. Every nondeterminism goes through it, so a run is its choices.
+- `now()`: virtual milliseconds. `Time.now` is a fixed start (a setting)
+  plus `now()`.
+- `fault(kind)`: whether this call fails, a choice that is taken only
+  while the run's fault budget lasts (0 unless asked for, §SM5.2).
+- `entropy(bytes)`: from the seed. Not a choice: enumerating random
+  values is not useful, so an every-path search fixes the stream.
+
+The choices are those §SM5.1 named: which due event fires, how late a
+timer is (up to a setting, §SM3's lesson that exact timers hide real
+timing), and whether a call fails.
+
+**3 · `core`'s simulated externs.** The 12 of §SM2. `sleep` is
+`at(time + late)`. `everyWith` is a series of `at`. `write` and
+`writeErr` keep the text and complete at once as an event, so a write
+interleaves with other work as on node. `nowWith`, `monotonicWith`,
+`hereWith` and `getZoneNameWith` read `now()` and settings.
+`entropyWith` is `entropy`. `workWith` is `at(0)`. `hostEndianness` is
+pure. `node`'s 75 follow by need, the file system and child processes
+first, since a tool built on node uses them. `browser`'s are a model of
+the DOM's events and come later.
+
+**4 · Running simulations: `geng simulate`.** The scheduler is one per
+evaluated bundle (§SM5.4), so a simulated `Task` cannot run inside the
+test runner's own. The runner evaluates the bundle once per run instead,
+which §SM11 measured at a fraction of a millisecond. A module exposes
+simulations:
+
+    simulations : Array Simulation.Simulation
+    simulations =
+        [ Simulation.task "two workers keep both updates"
+            (Counter.twoWorkers |> Task.andThen (expectCount 2))
+        ]
+
+`Simulation.task` takes a `Task String {}` and a name: a run fails when
+the task fails, or when it stalls (work waiting and no event left to
+fire). `geng simulate Module` builds the module with `--simulate`, and for
+each simulation runs the bounded search, bound 0, 1, 2 and up, until the
+search ends or a time budget is spent; then seeds for the rest of the
+budget. Settings (lateness, faults, budget, a fixed seed) are flags with
+defaults and can be set per simulation. `Simulation` lives in a new
+package, `geng/simulation`, whose `Simulation.task` is pure (it only
+wraps the task and its name), so the module builds normally too.
+
+**5 · A failing run.** The report names the simulation, the bound or seed
+that found it, and its choices as one string (`0.0.1.0.0`), with the
+events of the run in order, each with its virtual time: which extern
+was called, which event fired, and which choice was taken there. The
+search reaches the lowest bound first, so the first failing run it finds
+has the fewest departures. `geng simulate Module --replay=<name>:<choices>`
+runs that one run again and prints the same trace, which is the
+debugging loop.
+
+**6 · `Geng.Explore`.** Its `step` is pure, and a simulated run is not,
+so the search in part 4 is the runner's, written in JavaScript, not an
+`Explore` machine. What they share is the shape: a run is a node named by
+its choices, and the shortest failing path is what is reported.
+`Explore`'s `eventually` (something owed is not owed for ever) has a
+simulation counterpart in the stall check, and a stronger one, "this
+event happens before the run ends", can come later.
+
+**What is left out:**
+- Partial-order reduction (§SM11), until a real program's numbers ask.
+- Native. The `os` package's scheduler is C and was not read (§SM2).
+  Puritty, the largest Task program, is native, so native is the target
+  after JavaScript.
+- The BEAM. Concuerror, with `--debug-info` (Dgmk60, Dgmk62).
+
+**Order of building:** the engine and `core`'s 12 with `geng make
+--simulate` and the refusal (parts 1–3); then `geng/simulation` and
+`geng simulate` with seeds, search and replay (parts 4–5), with a corpus
+case for each and `harness/simulation`'s two programs ported to it; then
+`node`'s file system and child processes, and a real program under it.

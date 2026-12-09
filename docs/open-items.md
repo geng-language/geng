@@ -11414,6 +11414,11 @@ the way to build the first Geng-written compiler from source.
         Built: one `select`, each pid checked (§SM10).
       - [x] `geng make` builds the BEAM without debug info; Concuerror
         needs a flag for it (Dgmk60). Built: `--debug-info` (Dgmk62).
+      Every path by replay costs 0.04 to 0.2 ms a run in one node process
+      (§SM11); the JavaScript simulator is designed in §SM12: a
+      `--simulate` build from `src/Ext/Sim/`, one engine, `core`'s 12
+      first, `geng simulate` with bounded search, seeds and replay.
+      Waiting for Gilbert's review before it is built.
       **The Saloon's server modelled in TLA+** (2026-12-09, §MK21): two
       creates pass the room limit; a room nobody joins, or one restarted
       after a crash, never ends; every ended room stays in its
