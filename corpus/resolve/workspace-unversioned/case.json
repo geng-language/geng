@@ -1,0 +1,22 @@
+{
+    "title": "Workspace members may name no version and name each other \"workspace\", with no range: game builds with core from its directory and base 1.2.0, and the lock is the one a ranged workspace writes; \"workspace\" naming no member, or written outside a workspace, is refused; an unversioned package is not to be published",
+    "backs": "Dnene145; workspaces.md §WK11",
+    "repos": {
+        "acme/base": {
+            "1": ["v1.0.0"],
+            "2": ["v1.2.0"]
+        }
+    },
+    "steps": [
+        {"geng": ["make", "Main", "--output=/dev/null"], "in": "game", "exit": 0},
+        {"lock": "lock.txt"},
+        {"geng": ["make", "--output=/dev/null"], "in": "core", "exit": 0},
+        {"lock": "lock.txt"},
+        {"geng": ["package", "validate"], "in": "core", "exit": 1, "report": "unversioned.txt"},
+        {"edit": {"file": "game/geng.toml", "from": "= \"workspace\"", "to": "= \"workspace\"\n\"git.test/acme/nothing\" = \"workspace\""}},
+        {"geng": ["make", "Main", "--output=/dev/null"], "in": "game", "exit": 1, "report": "no-such-member.txt"},
+        {"edit": {"file": "geng.toml", "from": "[\"core\", \"extra\", \"game\"]", "to": "[\"core\", \"extra\"]"}},
+        {"edit": {"file": "game/geng.toml", "from": "[application]\n", "to": "[application]\ngeng = \"0.6.0 <= v < 0.7.0\"\n"}},
+        {"geng": ["make", "Main", "--output=/dev/null"], "in": "game", "exit": 1, "report": "outside.txt"}
+    ]
+}

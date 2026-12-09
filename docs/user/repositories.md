@@ -157,17 +157,25 @@ geng = "0.6.0 <= v < 0.7.0"
 A member is a directory below the root with a manifest of its own. A
 member's `[sources]` still apply to it, and override the workspace's.
 
-**A member names another without a path, and leaves out `geng`.** The
-workspace supplies the path of each package member, and its `geng` range:
+**A member names another as `"workspace"`, and leaves out `geng`.** The
+workspace supplies the path of each package member, and its `geng` range.
+A member is always the copy in its directory, so it needs no version range:
 
 ```toml
 [application]
 runtime = "browser"
 
 [dependencies]
-"github.com/you/game-repo/core" = "0.1.0 <= v < 0.2.0"
-"github.com/you/game-repo/web" = "0.1.0 <= v < 0.2.0"
+"github.com/you/game-repo/core" = "workspace"
+"github.com/you/game-repo/web" = "workspace"
 ```
+
+**A package needs no `version` until it is published** (Dnene145). One
+without a version builds as 0.0.0, and `geng package validate` refuses it,
+as it refuses `"workspace"` dependencies: someone who depends on a
+published package has no workspace, so it names ranges. A version range
+for a member still works, when a member is published and you want the
+range checked.
 
 **Every member builds with the same versions.** The whole workspace is
 resolved as one: every member's dependencies, and each package's test

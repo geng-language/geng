@@ -1,6 +1,6 @@
 # Workspaces: one project of several packages
 
-Status: **survey, 2026-12-07 on nene; decided the same day (§WK6, Dnene123–Dnene126). Dnene126, Dnene123 and Dnene124 built 2026-12-09 (§WK7, §WK8, §WK10), and item 13 as Dnene144 (§WK9).** Gilbert asked for it
+Status: **survey, 2026-12-07 on nene; decided the same day (§WK6, Dnene123–Dnene126). Dnene126, Dnene123 and Dnene124 built 2026-12-09 (§WK7, §WK8, §WK10), item 13 as Dnene144 (§WK9), and Dnene145 the same day (§WK11).** Gilbert asked for it
 after Oh No! Type! (`~/prj/ohnotype`), a browser game an LLM wrote in Geng,
 came out as four `geng.toml` files. He asked whether that is the right
 shape, given how Go and Rust do it. Its wishlist's items 8 and 9 are part of
@@ -504,3 +504,69 @@ member taken out of `members` is told why its missing `geng` matters. The
 gate's `geng` steps now take `"in"`, a directory below `app/`, and `{GIT}`
 is replaced in every manifest there. Compiler `974fbbfd`, compiler-node
 `0b81d4a`.
+
+## WK11 · A member needs no version, and names another with none (Dnene145, 2026-12-09)
+
+**Why.** After §WK10, Gilbert asked why packages in a repository's
+subdirectories have version numbers at all, and how Go and Rust handle it.
+K2 gave every package its own version, tagged `<dir>/v<version>`, after
+Go's multi-module repositories. In a workspace like ohnotype's, nothing is
+published. Yet every package member had to name a `version`, and every
+member that used it a range such as `"0.1.0 <= v < 0.2.0"`, which can
+only ever match the one copy in the directory.
+
+The others:
+- **Go:** a sibling module still has a version in `go.mod`'s `require`,
+  and `go.work` swaps in the directory, so Go keeps the ceremony.
+- **Cargo:** since 1.75 `version` is optional, and a crate without one is
+  0.0.0 and cannot be published. A path dependency needs no version unless
+  the crate is published.
+
+Gilbert's decision (12-09): take Cargo's answer, after the §WK10 commit.
+
+**What was built:**
+- **`version` is optional in `[package]`.** A package without one is
+  0.0.0 (`PkgOutline.versioned` is false). `geng package validate` and
+  `bump` refuse it with `NOT TO BE PUBLISHED`, as `UNLICENSED` is refused
+  (§WK9). A workspace still requires each package member at its exact
+  version, 0.0.0 included, which is the member at its path.
+- **A dependency written `"workspace"`** names another member, in
+  `[dependencies]` or `[test-dependencies]`:
+
+  ```toml
+  [dependencies]
+  "github.com/you/game/core" = "workspace"
+  ```
+
+  It is read as a range every version is in, since the member always comes
+  from its directory, and its name is kept in the outline's
+  `fromWorkspace`. Refused, each with its own message:
+  - outside a workspace, at the manifest: "this manifest is not a member
+    of one";
+  - when no package member has that name, by the workspace
+    (`Workspace.membersNamed`), which lists the package members;
+  - when publishing: `geng package validate` says `A DEPENDENCY ON A
+    WORKSPACE MEMBER`, since someone who depends on the published package
+    has no workspace.
+- **`geng init`**, the one command that writes a whole manifest, writes
+  no `version` for an unversioned package and `"workspace"` back as
+  written. Every other edit goes through `Toml.Edit` and keeps what is
+  there.
+
+The binary never reads `version` from `geng.toml`: it is handed JSON, in
+which an unversioned package is 0.0.0. So nothing changed on the Haskell
+side.
+
+**Measured,** in §WK10's scratch workspace with `core`, `extra` and
+`helper` unversioned, `game` naming `core` as `"workspace"`, and `core`
+naming its test dependency `helper` the same way:
+- `geng test` at the root passes, and `game` prints 14 as before;
+- the lock lists lib alone, as before;
+- each refusal above gives its message.
+
+**Held by** the resolve gate's `workspace-unversioned` case, which is
+§WK10's case with `core` and `extra` unversioned and `game` naming `core`
+as `"workspace"`. Its lock is byte for byte the ranged case's. It also
+checks `validate`'s `NOT TO BE PUBLISHED`, a `"workspace"` dependency
+that names no member, and one in a member taken out of `members`.
+
