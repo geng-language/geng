@@ -1,0 +1,145 @@
+module Main exposing (main)
+
+import Browser
+import Browser.Events exposing (Target(..))
+import Command exposing (Command, Listener)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events exposing (Decoder)
+import Task exposing (Task)
+
+
+@extern(js, "Probe", "watch")
+watch : Task x {}
+
+
+@extern(js, "Probe", "poke")
+poke : Task x Bool
+
+
+type Msg
+    = Listening Listener
+    | Pressed { key : String, shift : Bool, inField : Bool }
+    | Poke
+    | WindowPoke
+    | Wheel
+    | Poked Bool
+
+
+type alias Model =
+    { listening : Int
+    , log : Array String
+    , poked : Maybe Bool
+    }
+
+
+main : Task Never {}
+main =
+    watch
+        |> Task.andThen
+            (\_ ->
+                Browser.element
+                    { node = "app"
+                    , init =
+                        { model = { listening = 0, log = [], poked = Nothing }
+                        , command =
+                            Command.batch
+                                [ Command.listen (Browser.Events.preventDefaultOn Document "keydown" keys) Listening
+                                , Command.listen (Browser.Events.on Window "geng-poke" (Html.Events.succeed WindowPoke)) Listening
+                                , Command.listen (Browser.Events.preventDefaultOn Document "wheel" (Html.Events.succeed { message = Wheel, preventDefault = True })) Listening
+                                ]
+                        }
+                    , update = update
+                    , view = view
+                    }
+            )
+
+
+keys : Decoder { message : Msg, preventDefault : Bool }
+keys =
+    Html.Events.map3
+        (\key shift tag ->
+            { message = Pressed { key = key, shift = shift, inField = tag == "INPUT" }
+            , preventDefault = tag /= "INPUT"
+            }
+        )
+        Html.Events.key
+        (Html.Events.modifierState "Shift")
+        (Html.Events.at [ "target", "tagName" ] Html.Events.string)
+
+
+update : Msg -> Model -> { model : Model, command : Command Msg }
+update msg model =
+    when msg is
+        Listening _ ->
+            { model = { model | listening = model.listening + 1 }, command = Command.none }
+
+        Pressed p ->
+            { model =
+                { model
+                    | log =
+                        Array.pushLast
+                            (p.key
+                                ++ (if p.shift then
+                                        " with Shift"
+
+                                    else
+                                        ""
+                                   )
+                                ++ (if p.inField then
+                                        " in the field"
+
+                                    else
+                                        ""
+                                   )
+                            )
+                            model.log
+                }
+            , command = Command.none
+            }
+
+        Poke ->
+            { model = model, command = Command.perform (poke |> Task.map Poked) }
+
+        WindowPoke ->
+            { model = { model | log = Array.pushLast "window: geng-poke" model.log }, command = Command.none }
+
+        Wheel ->
+            { model = { model | log = Array.pushLast "document: wheel" model.log }, command = Command.none }
+
+        Poked prevented ->
+            { model = { model | poked = Just prevented }, command = Command.none }
+
+
+view : Model -> Html Msg
+view model =
+    Html.div [ Attr.id "app" ]
+        ([ Html.input [ Attr.id "field" ] []
+         , Html.button [ Attr.id "poke", Html.Events.onClick Poke ] [ Html.text "poke" ]
+         , Html.p [] [ Html.text ("keys: " ++ String.join "; " model.log) ]
+         ]
+            ++ (if model.listening == 3 then
+                    [ Html.p [ Attr.id "ready" ] [ Html.text "listening" ] ]
+
+                else
+                    []
+               )
+            ++ (when model.poked is
+                    Just prevented ->
+                        [ Html.p [ Attr.id "poked" ]
+                            [ Html.text
+                                ("wheel prevented: "
+                                    ++ (if prevented then
+                                            "yes"
+
+                                        else
+                                            "no"
+                                       )
+                                )
+                            ]
+                        ]
+
+                    Nothing ->
+                        []
+               )
+        )

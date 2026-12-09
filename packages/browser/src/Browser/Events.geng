@@ -1,5 +1,7 @@
 module Browser.Events exposing
-    ( Visibility(..)
+    ( Target(..)
+    , Visibility(..)
+    , on
     , onAnimationFrame
     , onClick
     , onKeyDown
@@ -9,6 +11,7 @@ module Browser.Events exposing
     , onMouseUp
     , onResize
     , onVisibilityChange
+    , preventDefaultOn
     )
 
 {-| Listeners on the window and the document, for `Command.listen`. Each is a
@@ -26,6 +29,10 @@ The decoders are `Html.Events`', over the live event.
 ## The document
 
 @docs onKeyDown, onKeyUp, onClick, onMouseMove, onMouseDown, onMouseUp
+
+## Any event
+
+@docs on, preventDefaultOn, Target
 
 -}
 
@@ -123,12 +130,67 @@ onVisibilityChange tagger source =
 
 
 onDocument : String -> Decoder msg -> Source msg -> Task x Listener
-onDocument event decoder source =
-    onDocumentExtern event
+onDocument =
+    on Document
+
+
+{-| Where a listener of [`on`](#on) or [`preventDefaultOn`](#preventDefaultOn)
+listens: the `document`, which every key and pointer event in the page reaches
+unless a handler stops it, or the `window`, which has events of its own
+(`blur` and `focus` when the player switches windows, `online`, `offline`,
+`pagehide`).
+-}
+type Target
+    = Document
+    | Window
+
+
+{-| Any event on the document or the window, by its name, read by the
+decoder. When the decoder fails, the event is ignored, so a decoder can pick
+the events it wants:
+
+    Browser.Events.on Browser.Events.Window "blur" (Html.Events.succeed Blurred)
+
+-}
+on : Target -> String -> Decoder msg -> Source msg -> Task x Listener
+on target event decoder =
+    listen target event True (Html.Events.map (\message -> { message = message, preventDefault = False }) decoder)
+
+
+{-| As [`on`](#on), and the decoder also says whether the browser's own action
+for the event is prevented: a key's scrolling, Backspace going back, `/`
+opening find as you type. A game that reads the keyboard claims the keys it
+reads, and leaves the rest, and a form field's keys, to the browser:
+
+    Browser.Events.preventDefaultOn Browser.Events.Document
+        "keydown"
+        (Html.Events.map2
+            (\key inField -> { message = Pressed key, preventDefault = not inField })
+            Html.Events.key
+            (Html.Events.at [ "target", "tagName" ] Html.Events.string
+                |> Html.Events.map (\tag -> tag == "INPUT" || tag == "TEXTAREA")
+            )
+        )
+
+Such a listener is not passive, so the browser waits for it, as it does for
+[`Html.Events.preventDefaultOn`](Html-Events#preventDefaultOn).
+
+-}
+preventDefaultOn : Target -> String -> Decoder { message : msg, preventDefault : Bool } -> Source msg -> Task x Listener
+preventDefaultOn target event decoder =
+    listen target event False decoder
+
+
+listen : Target -> String -> Bool -> Decoder { message : msg, preventDefault : Bool } -> Source msg -> Task x Listener
+listen target event passive decoder source =
+    onTargetExtern
+        (target == Window)
+        event
+        passive
         (\e ->
             when Html.Events.decodeValue decoder e is
-                Ok msg ->
-                    someExtern msg
+                Ok r ->
+                    handledExtern r.message r.preventDefault
 
                 Err _ ->
                     noneExtern 0
@@ -157,16 +219,16 @@ onAnimationFrameExtern : (Float -> msg) -> Source msg -> Task x Handle
 onVisibilityExtern : (Bool -> msg) -> Source msg -> Task x Handle
 
 
-@extern(js, "BrowserEvents", "onDocument")
-onDocumentExtern : String -> (Handle -> Handle) -> Source msg -> Task x Handle
+@extern(js, "BrowserEvents", "onTarget")
+onTargetExtern : Bool -> String -> Bool -> (Handle -> Handle) -> Source msg -> Task x Handle
 
 
 @extern(js, "BrowserEvents", "remove")
 removeExtern : Handle -> Task x {}
 
 
-@externPure(js, "BrowserEvents", "some")
-someExtern : msg -> Handle
+@externPure(js, "BrowserEvents", "handled")
+handledExtern : msg -> Bool -> Handle
 
 
 @externPure(js, "BrowserEvents", "none")

@@ -17,6 +17,7 @@ module Html.Events exposing
     , map2
     , map3
     , maybe
+    , modifierState
     , nullable
     , on
     , onBlur
@@ -72,7 +73,7 @@ decoders, and nothing else.
 
 ## What handlers read
 
-@docs targetValue, targetChecked, key, keyCode
+@docs targetValue, targetChecked, key, keyCode, modifierState
 
 ## Decoders
 
@@ -431,6 +432,28 @@ key =
     field "key" string
 
 
+{-| Whether a modifier key is held, or a lock is on, during a key or pointer
+event: `event.getModifierState(name)`, for the names the browser knows
+(`"Shift"`, `"Control"`, `"Alt"`, `"Meta"`, `"CapsLock"`, `"AltGraph"`). A
+decoder cannot call a method by itself, so this one does.
+`"AltGraph"` is the AltGr key a German or Polish keyboard types `@` or `ł`
+with. Windows reports it as Ctrl and Alt as well, so a program that takes
+Ctrl or Alt for a shortcut asks this first. Fails on an event that has no
+`getModifierState`.
+-}
+modifierState : String -> Decoder Bool
+modifierState name =
+    Decoder
+        (\h ->
+            when modifierStateExtern name Just Nothing h is
+                Just held ->
+                    Ok held
+
+                Nothing ->
+                    Err (": has no getModifierState")
+        )
+
+
 -- EXTERNS
 
 
@@ -460,6 +483,10 @@ floatExtern : (Float -> r) -> r -> Handle -> r
 
 @externPure(js, "Events", "bool")
 boolExtern : (Bool -> r) -> r -> Handle -> r
+
+
+@externPure(js, "Events", "modifierState")
+modifierStateExtern : String -> (Bool -> r) -> r -> Handle -> r
 
 
 @externPure(js, "Events", "isNull")

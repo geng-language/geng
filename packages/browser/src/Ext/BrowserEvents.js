@@ -1,7 +1,8 @@
 // Browser.Events' externs (geng-lang docs/browser.md §BR11, D1095). Each
 // registers a listener that emits into the program's Source and answers a
-// handle; `remove` takes it back. A decoder's answer is { message } or null,
-// built by `some` and `none`, since a Maybe does not cross (D192).
+// handle; `remove` takes it back. A decoder's answer is
+// { message, preventDefault } or null, built by `handled` and `none`, since
+// a Maybe does not cross (D192).
 
 function listening(target, event, fn) {
   target.addEventListener(event, fn);
@@ -42,15 +43,30 @@ function onVisibility(tagger, source, succeed, fail) {
   );
 }
 
-function onDocument(event, run, source, succeed, fail) {
-  succeed(
-    listening(document, event, function (e) {
-      var result = run(e);
-      if (result !== null) {
-        source.emit(result.message);
+// A listener of `on` or `preventDefaultOn` (Browser.Events), on the document
+// or the window. `run` answers { message, preventDefault } or null. One that
+// may prevent the default is registered as not passive: Chromium, Firefox
+// and WebKit all make a document's wheel listener passive unless told
+// (corpus/browser/document-keys-prevent-default, browser.md §BR17), and a
+// passive listener's preventDefault does nothing.
+function onTarget(onWindow, event, passive, run, source, succeed, fail) {
+  var target = onWindow ? window : document;
+  function heard(e) {
+    var result = run(e);
+    if (result !== null) {
+      if (result.preventDefault) {
+        e.preventDefault();
       }
-    }),
-  );
+      source.emit(result.message);
+    }
+  }
+  var options = { passive: passive };
+  target.addEventListener(event, heard, options);
+  succeed({
+    stop: function () {
+      target.removeEventListener(event, heard, options);
+    },
+  });
 }
 
 function remove(handle, succeed, fail) {
@@ -58,8 +74,8 @@ function remove(handle, succeed, fail) {
   succeed({});
 }
 
-function some(message) {
-  return { message: message };
+function handled(message, preventDefault) {
+  return { message: message, preventDefault: preventDefault };
 }
 
 function none(_) {

@@ -4,7 +4,8 @@ Status: **survey §BR1–§BR6, written 2026-11-05; §BR5 decided the same day a
 D1092–D1098 (§BR7); steps 1 and 2 built (§BR8), step 3 (§BR9, §BR10), step 4
 (§BR11, §BR12), step 5 (§BR13), so D1097's scope is built; step 3's
 question on events decided as D1099 (§BR9.1). `Svg` is §BR15 (Dnene140). Data
-for `init`, and `Browser.Storage`, are §BR16 (2026-12-09, Dnene141).** §BR5 had
+for `init`, and `Browser.Storage`, are §BR16 (2026-12-09, Dnene141);
+listeners that prevent the default are §BR17 (Dnene142).** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
 This is the first step of **D1066** (`open-items.md`): the collaboration site,
@@ -803,3 +804,49 @@ both shapes:
   function on both areas then fails `Unavailable` with the reason. These
   are stand-ins for the sandboxed frame and Firefox's setting, which the
   gate's runner cannot start a page in. §BR16.1 measured the real ones.
+
+## BR17 · Listeners that prevent the default, and modifier state (Dnene142)
+
+**Dnene142 · `Browser.Events` listens to any event on the document or the
+window, and may prevent its default; `Html.Events.modifierState` reads
+`getModifierState`.** This is ohnotype's wishlist item 3, which Gilbert put
+first on 2026-12-09. `Browser.Events.onKeyDown` could not prevent a key's
+default action (scrolling on Space, find as you type on `/`), and no decoder
+could ask whether AltGr was held, since that is a method call. So ohnotype
+read the keyboard through an extern of its own, `web/Keys`.
+
+What is built, all of it additive:
+
+- **`type Target = Document | Window`**, with **`on`** and
+  **`preventDefaultOn`**. Each takes a target and an event name, and the
+  decoder decides per event. A failed decoder ignores the event, and a
+  `preventDefault` of `True` prevents its default. `onKeyDown`, `onClick`
+  and the other document listeners are now `on Document` with a name. A
+  `Window` listener covers the window's own events, such as `blur`,
+  `focus`, `online` and `pagehide`.
+- **A listener that may prevent the default is registered with `passive:
+  false`.** An `on` listener is passive, as `Html.Events.on` is.
+- **`Html.Events.modifierState : String -> Decoder Bool`** calls
+  `event.getModifierState(name)`. It is the only decoder that calls a
+  method. It fails on an event without that method.
+
+**Measured, 2026-12-09.** `corpus/browser/document-keys-prevent-default`
+gives the same answers in all three engines, in both shapes:
+
+- A probe listener on the window runs after the program's. It saw `a`,
+  Shift and `B` prevented, and `c` typed into an `<input>` not prevented,
+  as the program's decoder asked.
+- `modifierState "Shift"` was true for Shift+B, and for the Shift keydown
+  itself.
+- A `Window` listener heard an event dispatched on the window.
+- A cancelable `wheel` dispatched on the body was prevented.
+
+With the listener registered under the browser's defaults instead (no
+`passive` option), the same wheel was *not* prevented in any of the three
+engines, not only in Chromium. That is why `preventDefaultOn` passes
+`passive: false`.
+
+`AltGraph` itself cannot be pressed in the gate: Playwright's keyboard does
+not make AltGr. `modifierState`'s doc says that Windows reports AltGr as Ctrl
+and Alt as well. That is what ohnotype's `Keys` extern was written against,
+and it is not measured here.

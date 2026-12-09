@@ -43,6 +43,14 @@ function bool(found, missing, value) {
   return typeof value === "boolean" ? found(value) : missing;
 }
 
+// event.getModifierState(name), the one method a decoder calls.
+function modifierState(name, found, missing, value) {
+  if (value === null || value === undefined || typeof value.getModifierState !== "function") {
+    return missing;
+  }
+  return found(value.getModifierState(name) === true);
+}
+
 function isNull(value) {
   return value === null;
 }
