@@ -629,6 +629,9 @@ class GengHaskell(GrenJsTarget):
                 # Dnene132's `ChildProcess.ProgramEnding`: the fork's `node`
                 # says how a failed run ended, where stock has `exitCode`.
                 "childprocess-ending",
+                # Dnene137: a project's own module takes the name of a core
+                # module that is not a default import; stock refuses it.
+                "local-wins-over-core",
                 # `packages/url`, the fork's since D298, in the project shell;
                 # stock's has the published `gren-lang/url` under another name.
                 "url",

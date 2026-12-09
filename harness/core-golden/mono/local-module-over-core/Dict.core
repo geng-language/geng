@@ -1,0 +1,63 @@
+module Dict
+
+-- exports
+  Dict.describe
+  Dict.empty
+  Dict.insert
+
+-- files
+  0 Dict
+  1 Array
+  2 String
+
+-- typed
+  empty
+  insert
+  describe
+
+abstract data Dict.Dict
+  | 0 Dict.Dict (Array.Array String.String)
+
+
+describe : (Dict.Dict -> String.String)
+describe =
+  \$0 ->
+    case
+      $0
+    of
+      (Dict.Dict#0 words) ->
+        let
+          $n0 =
+            app
+              String.join
+              ","
+              words
+        in
+          prim str_append
+            "the project's Dict: "
+            $n0
+
+
+empty : Dict.Dict
+empty =
+  Dict.Dict#0
+    array
+
+insert : (String.String, Dict.Dict -> Dict.Dict)
+insert =
+  \word, $1 ->
+    case
+      $1
+    of
+      (Dict.Dict#0 words) ->
+        Dict.Dict#0
+          let
+            $n0 =
+              array
+                word
+          in
+            prim arr_append
+              words
+              $n0
+
+

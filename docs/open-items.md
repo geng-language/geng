@@ -12030,6 +12030,15 @@ below, as D439 put it, stays the bar for a release past alpha.
       came to 750 directories and 72 GB. A release has one key per
       version, so this is the developers' cost: a cleanup step, or a
       `geng paths --cache` that says how much is there.
+- [ ] **`accept/os-net` crashed once on geng-c-windows under Wine**
+      (2026-12-08). A full gate run had it exit 139 with "Segmentation
+      fault (core dumped)" and no other output. It passed in the two full
+      runs before that one, and in 45 runs by itself afterwards (5, then 40
+      under load from another gate run), so it happened once in 48. The
+      gate run's changes touched no code `os-net` builds. Not looked into
+      yet: whether it is the native `Os.Net` code or Wine's sockets. The
+      next steps are a core dump from Wine, or a loop of runs on beelink1's
+      real Windows.
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

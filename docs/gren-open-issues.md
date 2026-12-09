@@ -617,7 +617,8 @@ What changed is the wording:
   since `core` is in every build.
 - `geng help hint imports` has a section, "Two modules of one name".
 
-`core` is the exception to local-wins, and it is measured, not decided: a
+(Superseded by Dnene137, §GI14: core gives way too, except its eight default
+imports.) `core` is the exception to local-wins, and it is measured, not decided: a
 local `src/Dict.geng` is an error. `core` underlies the default imports
 (`Array`, `String`, `Maybe`), so a local module in their place would change
 every module's unwritten imports. The price is that a module added to `core`
@@ -627,3 +628,41 @@ own changes, which the release notes must name.
 Four resolve cases hold this: `two-dependencies-one-module`,
 `local-module-and-dependency-module`, `local-module-named-like-core` and
 `local-module-over-standard`.
+
+## GI14 · Dnene137: a module of your own takes core's name
+
+**Dnene137 · Core's modules give way, except the eight default imports.**
+Gilbert, 2026-12-08, choosing the first of four options after §GI13. §GI13
+found a local `src/Dict.geng` refused: `core` is in every build, so its 45
+module names, `Time`, `Random`, `Process` and `Json.Decode` among them, were
+taken from every project. Gren and Elm refuse the same names, measured with
+Gren 0.6.6: a local `Dict` that is imported is `AMBIGUOUS IMPORT`, and so is
+a local `Maybe` that is never imported, since the default import counts.
+Elm's `core` is smaller, with JSON, time and HTTP in packages of their own.
+
+What is built:
+
+- A module of the project's own, or of a package in `[dependencies]`, takes
+  the name of a `core` module that is not a default import, as it already
+  took the name of any other standard package's (`Build.crawlModule`).
+  `Details.givesWay` drops `core` from the packages a name could mean.
+- A dependency's own module does the same inside that package
+  (`Details.crawlModule`, `gatherForeignInterfaces`). Before, a package with
+  its own `Dict` failed to build.
+- `Basics`, `Array`, `Maybe`, `Result`, `String`, `Char`, `Debug` and
+  `Inspect` keep their names (`Imports.defaultNames`). Every module imports
+  them without writing it, so a local one would change every module's
+  unwritten imports. That list grows only if the default imports do, and so
+  a module added to `core` later never breaks a program.
+- With a `src/Time.geng`, the project's own modules cannot reach `core`'s
+  `Time`. `core`, and every package that imports `core`'s `Time`, still gets
+  it. A way to name the package in an import waits, as Dnene136 says, until
+  someone needs it.
+
+The cases: `accept/local-module-over-core`, where a local `Dict` and `Time`
+run on every Geng target while `core`'s `Set` runs on `core`'s `Dict`; it
+requires the fork-only feature `local-wins-over-core`, since stock refuses
+it. `resolve/dependency-module-over-core` is a path package that has its own
+`Dict` and exposes a `Time`. `resolve/local-module-named-like-a-default-import`
+(a local `Maybe`, still refused) replaces `local-module-named-like-core`.
+The reports and `geng help hint imports` say the new rule.

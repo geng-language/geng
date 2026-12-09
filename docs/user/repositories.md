@@ -77,6 +77,32 @@ suites =
 The tests run on the application's own runtime: node through
 `test-runner-node`, natively through `test-runner-os`, or on the BEAM.
 
+## Module names
+
+An `import` names a module, never a package. So when two places have a
+module of one name, the compiler has to choose one, and the rules are:
+
+- **Your module wins over the standard library's.** With a
+  `src/Time.geng` of your own, `import Time` in your modules is yours. That
+  includes `core`'s modules, such as `Dict`, `Time`, `Random`, `Process` and
+  `Json.Decode`. The same holds for a module of a package in
+  `[dependencies]`. `core`, and every package that uses `core`'s `Time`,
+  still gets that one. Your own modules cannot reach it, so pick another
+  name if you need both.
+- **The eight default imports keep their names:** `Basics`, `Array`,
+  `Maybe`, `Result`, `String`, `Char`, `Debug` and `Inspect`. Every module
+  imports them without writing it, so a module of your own by one of these
+  names is an error.
+- **Two dependencies with one module name are an error,** where the module
+  is imported. The error names both packages. Keep one of them.
+- **Your module and a dependency's with one name are an error.** Rename
+  yours, or drop the dependency.
+
+Because the standard library gives way, a module added to it later never
+changes a program that already has one of that name. Elm and Gren refuse a
+local module named like any of `core`'s. `geng help hint imports` has the
+same rules.
+
 ## When to make a package
 
 Split code into a package of your own for one of these reasons:
