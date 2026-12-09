@@ -11398,6 +11398,13 @@ the way to build the first Geng-written compiler from source.
         passed over (TL15); `fresh` closes and removes its `.lock.new`
         when `TryLock` errors, held by the explorer's
         `FreshLeavesNothing` (TL16, puritty fc0deb2).
+      **Deterministic simulation of `Task` programs surveyed**
+      (2026-12-09, `m4-simulation.md`): on JavaScript the scheduler is
+      already deterministic, and only the externs' callbacks are not; a
+      prototype that simulates `sleep` and `write` (`harness/simulation/`)
+      replays any seed and finds a lost update that exact timers hide.
+      Three questions for Gilbert (§SM7): Concuerror on the Saloon,
+      JavaScript as the first target, seeds or every path.
       **The Saloon's server modelled in TLA+** (2026-12-09, §MK21): two
       creates pass the room limit; a room nobody joins, or one restarted
       after a crash, never ends; every ended room stays in its

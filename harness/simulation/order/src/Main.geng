@@ -1,0 +1,18 @@
+module Main exposing (main)
+
+import Console
+import Process
+import Task exposing (Task)
+
+
+worker : String -> Float -> Task x String
+worker name wait =
+    Process.sleep wait
+        |> Task.andThen (\_ -> Console.write (name ++ " done\n"))
+        |> Task.map (\_ -> name)
+
+
+main : Task Never {}
+main =
+    Task.concurrent [ worker "a" 20, worker "b" 10, worker "c" 10 ]
+        |> Task.andThen (\names -> Console.write (String.join "," names ++ "\n"))
