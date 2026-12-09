@@ -2933,4 +2933,5 @@ node's own, whose `FileSystem.Path` tests held the two behaviors rows 04 and
 modules, re-recorded in 87ad38f6. After that, all nineteen pass.
 `upstream-drift.sh` lists nothing new. HttpClient's `BadUrl`, found under
 row 16, is in stock too, and is written up in
-`upstream/node-httpclient-bad-url-is-unknown-error.md`.
+`upstream/node-httpclient-bad-url-is-unknown-error.md`, filed as node#87
+on 2026-12-09.

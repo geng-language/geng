@@ -3,7 +3,7 @@
 **Repository:** `gren-lang/compiler`
 **Found against:** `gren` 0.6.6 (and `main` at `b56c665`)
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-12-08-package-diff-two-versions-reversed
-**Filed:** not yet.
+**Filed:** [compiler#405](https://github.com/gren-lang/compiler/issues/405), 2026-12-09.
 
 `./run.sh` diffs, from an empty application, two published versions of `gren-lang/core`. 7.6.0 is a minor
 release that added the Ed25519 and PBKDF2 functions to `Crypto`, and

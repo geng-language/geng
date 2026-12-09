@@ -120,7 +120,8 @@ Found along the way:
   so does stock 0.6.6: `gren package diff gren-lang/core 7.5.0 7.6.0` calls
   7.6.0's additions removed. The backend takes the first package as the new
   one, and `runGlobal` sends the lower version first. Written up as
-  `upstream/compiler-package-diff-two-versions-reversed.md`, not filed. It is a
+  `upstream/compiler-package-diff-two-versions-reversed.md`, filed as
+  compiler#405 on 2026-12-09. It is a
   two-line fix, made in §GI16.
 - **A missing dependency on an unreachable host hangs, silently**, for the
   full five minutes the run was given: `git ls-remote` over `ssh` with no

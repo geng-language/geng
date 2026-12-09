@@ -3,7 +3,7 @@
 **Repository:** `gren-lang/node`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.6.1, `gren-lang/node` 6.2.1 (and `main` at `e2f2bf0`), node 22.23.2
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-12-08-httpclient-bad-url-is-unknown-error
-**Filed:** not yet.
+**Filed:** [node#87](https://github.com/gren-lang/node/issues/87), 2026-12-09.
 
 `./run.sh` builds `src/Main.gren` with the pinned Gren and node (devbox): it
 sends a request to `"not a url"` and prints the error. `HttpClient.BadUrl` is

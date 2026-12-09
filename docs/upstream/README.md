@@ -98,8 +98,8 @@ corpus entry changes colour on its own.
 | `browser-virtualdom-guards-can-be-stepped-around.md` | `gren-lang/browser` | — | [browser#108](https://github.com/gren-lang/browser/issues/108), filed 2026-12-03; found by the security review (`security-review-2026-11-30.md` L3); verified in Chromium, Firefox and WebKit; also holds a debug-build hole in `property` found writing it, which may want its own report |
 | `node-childprocess-arguments-reach-the-shell.md` | `gren-lang/node` | `accept/node-childprocess` | [node#79](https://github.com/gren-lang/node/issues/79), filed 2026-12-03; found by the security review (`security-review-2026-11-30.md` L2); the fork defaults to NoShell and quotes arguments under a shell |
 | `compiler-node-prefixed-command-help-drops-the-prefix.md` | `gren-lang/compiler-node` | — | [compiler-node#19](https://github.com/gren-lang/compiler-node/issues/19) |
-| `node-httpclient-bad-url-is-unknown-error.md` | `gren-lang/node` | `accept/node-httpclient` | not yet filed — waiting for review (2026-12-08); found checking Gren's Windows issues (`releasing.md` RL20, row 16); the fork checks the cause too |
-| `compiler-package-diff-two-versions-reversed.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-12-08); found by the survey of open issues (`gren-open-issues.md`); Geng has it too, until fixed |
+| `node-httpclient-bad-url-is-unknown-error.md` | `gren-lang/node` | `accept/node-httpclient` | [node#87](https://github.com/gren-lang/node/issues/87); found checking Gren's Windows issues (`releasing.md` RL20, row 16); the fork checks the cause too |
+| `compiler-package-diff-two-versions-reversed.md` | `gren-lang/compiler` | — | [compiler#405](https://github.com/gren-lang/compiler/issues/405); found by the survey of open issues (`gren-open-issues.md`); fixed in the fork (`gren-open-issues.md` §GI16) |
 
 Seventy-two of the seventy-four were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against
