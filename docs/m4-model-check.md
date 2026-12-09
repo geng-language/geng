@@ -3,7 +3,8 @@
 Status: **surveyed 2026-12-03; steps 1–4 built (§MK9–§MK12);
 eventually-properties and symbolic checking surveyed 2026-12-04 (§MK13–§MK15),
 and §MK15's recommendations built the same day (§MK16); puritty's pause
-checked as a loop on a key made of the state (§MK17, §MK18, Dnene91).** The register's item "A
+checked as a loop on a key made of the state (§MK17, §MK18, Dnene91); tools
+for writing and keeping TLA+ models surveyed 2026-12-09 (§MK19).** The register's item "A
 model checker for pure state machines" (`open-items.md`), after puritty's
 explorer (puritty `docs/tmux-checks.md` TK10) and its TLA+ trial (puritty
 `docs/tla.md`). Section numbers are §MK*n*.
@@ -778,3 +779,248 @@ before more loops; they are not built.
 **Gates:** `run`, `optimize`, `cache` pass, but `os-signal-windows` on
 `geng-c-windows`, which passes alone (Wine under the gate's load, as
 `m3-os.md` notes for it); `core-golden` recorded again as above.
+
+## MK19 · Survey: tools for writing and keeping TLA+ models (2026-12-09)
+
+Gilbert's question of 2026-12-09: Geng's aim is programs that are easier
+to get right, so can it give people and LLMs something that helps them
+write and maintain TLA+ models? Would the AST in a format a program can
+read help, or a report of every state and function? The candidates as
+they were put: (1) check a hand-written spec against the code's own
+behaviours, so the two cannot drift apart unseen; (2) a report of a step
+machine's places and transitions, written to suit TLA+; (3) a report of
+the `Task` chains an explorer cannot reach; (4) the AST, readable by
+programs. Measured on puritty's `RestoreMachine` against
+`harness/tla/Restore.tla`, and tried on ohnotype and the Story Point
+Saloon. Every program here is a scratch build, kept outside the
+repositories, and nothing in puritty or the Saloon changed.
+
+### MK19.1 · Drift, measured first
+
+`Restore.tla` last changed at puritty `cb386f8` (2026-12-03).
+`RestoreMachine` has changed twice since: `ff585af` (the step machine,
+with the same operations in the same order) and `002360e` (RV7: a window
+that gives up its turn keeps its tabs). TL11 says a change to the
+protocol "is made there first"; RV7 went into the code only. The spec
+still has a window wait for the turn without limit, so it describes no
+give-up at all. It is not wrong about what it describes. It has simply
+stopped describing all of what the code does, a day after it was
+written, and nothing said so.
+
+### MK19.2 · Trace validation: the spec checked against the code's walks
+
+**What was built (scratch):**
+- **A Geng walker** over `RestoreExplorer`: random walks through the
+  real `RestoreMachine` against the explorer's file system, 1,000 a
+  scenario.
+- **An observation function** that writes each state as what the spec
+  can see of the files. Per id, it records whether `ID.toml` is there,
+  whether `ID.lock` is there, and which process holds the lock at that
+  path. It is about 50 lines, and it reads the explorer's file system,
+  not the machine.
+- **A Python generator** (about 130 lines) that writes each distinct walk
+  as a TLA+ sequence and a wrapper module, `TV`, over the scenario's
+  `MC_` module with `Fixed = TRUE`. `TVNext` is the spec's `Next`, either
+  keeping the observation or moving to the next one. The spec's hidden
+  variables (`pc`, `todo`, `cur` and the rest) are left for TLC to find.
+  TLC accepts a walk when `k = Len(Trace)` is reachable.
+
+The 10 scenarios without a hang gave 556 distinct observed walks. TLC
+takes 2.2 to 4.5 s a walk, nearly all of it starting the JVM and
+parsing. All 556 run in 56 s on 16 cores. One TLC run per scenario, with
+the walk as a constant, would cut that by about 50 times; this wasn't
+built.
+
+**The first run rejected walks in five of the model's eight scenarios.**
+A script that bisects on `k` found where each rejected walk leaves the
+spec, and every one had the same cause. In the spec, `GLock` (`waiting`
+looking whether another saved window waits) takes the lock and lets it
+go in one step, and its comment says so: "one step: nothing between".
+The code asks `TryLock`, then `Close`, two operations, and between them
+another process finds the lock held. In a copy of the spec, that step
+was split into two, `GLock` and `GLet`:
+
+| | |
+|---|---|
+| walks of the 8 model scenarios accepted | 211 of 211 |
+| the split spec, as TLC checks it (fixed) | every property holds in all 8; `crash` 82,855 states, against TL2's 82,605 |
+
+So the atomic step hid nothing this time. But it was an assumption the
+spec made and the code didn't, and no test said so.
+
+**RV7's drift is found and located.** In "close2, giving up" 8 walks of
+10 are rejected, and in "close3, giving up" 323 of 335. The first step
+the spec can't explain is the same in each: a window lets go of its own
+lock while another holds the turn. That is the give-up, which the spec
+does not have.
+
+**Mutants.** Each was built into the walker and also explored, to tell
+apart "the code breaks a property" from "the code does what the spec
+does not":
+
+| build | the explorer (the spec's properties, on the code) | TLC: walks rejected, 8 model scenarios |
+|---|---|---|
+| as built | all hold | 0 of 211 |
+| TL5's fault, the turn named `ending.lock` | close2, close3: none kept; stray: a lock file left | close2 2 of 2, mixed 15 of 28, crash 1 of 37, stray 18 of 137 |
+| `forget` closes the lock before it removes the state | `OneWindowEach` broken in mixed, mixedcrash, crash, stray | close2 2 of 2, close3 12 of 12, mixed 21 of 34, mixedcrash 3 of 9, crash 13 of 32, stray 145 of 173 |
+
+The reordering of `forget` was meant to be a harmless change the spec
+didn't describe. It turned out to be a real fault: the order the spec
+gives matters. In both mutants, trace validation rejects walks in
+scenarios where every property holds (mixed for TL5; close2 and close3
+for `forget`). It sees a difference in behaviour before that difference
+breaks anything.
+
+**What it needs.** It needs an observation of the environment: here, the
+explorer's file system. That means it rides on an explorer that has
+already modelled the environment, as `RestoreExplorer`'s file system and `perform` do
+(about 190 lines). Without an explorer, the walks would have to come from
+the real program's log of its file operations. That is TL6's "trace
+validation from the diagnostic log", and it wasn't tried.
+
+### MK19.3 · A machine report: places and transitions
+
+**From the walks.** The walker recorded each step as
+`place -op-> place`, using the `inspect` of the machine's `Pc`. 3,000
+walks a scenario took 52 distinct transitions, in 31 s.
+
+**From Core, without running anything.** A Python script of 85 lines
+reads `next` in `GENG_DUMP_IR`'s dump. It takes each branch of
+`case m.pc`, and collects the `Pc` and `Outcome` constructors the branch
+can build, through the module's own helpers (a closure over calls). The
+result is 28 places and 72 transitions, of which 41 go from a place to a
+place. Compared with the walks:
+
+| | |
+|---|---|
+| places never reached | `FreshUnmaking`, `FreshRemoving` |
+| transitions from a place to a place never taken | 14 of 41 |
+| of those, not possible | 8: the closure loses the constant `Took` that `probed` dispatches on (`probed p.back Held` cannot read a state) |
+| of those, real and unexplored | 6: `fresh` trying another id (an id taken, a lock refused, a move failed) and a probe's close failing and being retried |
+
+All six real ones lie behind an `Err` from the file system or an id
+collision, and each is marked `meant Reason.Refused` in the code. The
+explorer's file system never fails an operation, and TL2 leaves the
+collision out of the spec. So the report names what neither checker
+covers. It finds the spec's stated omission, and one omission that
+neither the spec nor the explorer states (a close that fails).
+
+A real report would be a Geng program over Core, as the refinement and
+ownership checkers are (`packages/core-wire` decodes Core). It would
+follow constant arguments into helpers, which removes the eight that are
+not possible. It would give places, operations, answers and outcomes as
+a table or as JSON for an LLM, and mark the `meant` branches. Its
+strongest use is as a diff against an explorer's coverage.
+
+### MK19.4 · A TLA+ vocabulary from the types: little
+
+`Restore.tla` is 520 lines. Its variables are the environment's: names,
+inodes, `flock` holders, ages, and one `pc` per process with 24 labels.
+The code's types give the `Pc` (28 places), `Op` and `Answer`. They do
+not map one to one onto the spec's: the code takes eight places for a
+fresh window where the spec takes three, because the spec leaves
+collisions and failures out. They would generate the labels and the
+action names, a few dozen lines. Everything the spec checks against is
+the environment's meaning (an `flock` belongs to an inode, an unlinked
+inode keeps its lock). That is written once in TLA+ and once in Geng, in
+the explorer's `perform`. Generating the vocabulary saves the part that
+was never hard.
+
+The same holds for candidate (4). Core is already readable by programs
+(the wire format and its schema, with a decoder in Geng). An LLM reads
+Geng source as easily as Core. What helps is a summary computed from
+Core, which is MK19.3, not the tree itself.
+
+### MK19.5 · The other code bases
+
+**ohnotype.** `Game.tick` and `Game.press` are pure and answer
+`{ game, cues }` with the cues as data. They are explorable as
+`TmuxMode` is. There is no protocol between processes. The order
+questions are in `Main.update`'s commands, which are opaque `Command`
+values, not data: for example, `Started` starts a round whatever screen
+is showing by then. Neither a TLA+ model nor an explorer is worth
+building here yet.
+
+**The Saloon's `Room` (`shared/src/Saloon/Room.geng`), explored.** A
+scratch explorer of 290 lines uses `Geng.Explore`, which the Saloon
+didn't use before. It models five pages: the PM; Ann from two tabs; Bo;
+and a fourth engineer named "ANN", for the name rule. Each page can
+join, with or without taking over, close, or act (Start, Reveal, Revote,
+Accept, SetLimit 30; Vote 3, Vote 5, Withdraw). The room's clock moves
+by 3 s and 30 s, and the time limit can expire. A page that joins as a
+member already connected replaces the old page, as the server does. The
+module doc's six rules are checked after every step: one person, one
+member; names unique, letter case aside; only the room's PM is PM; the
+votes revealed once every connected engineer has voted; no card shown
+before the reveal; and pages agreeing with members.
+
+**It found a fault in 2.8 s (21,312 states).** The trace is 9 steps:
+1. The PM says go.
+2. Ann votes.
+3. Ann's page closes, then Bo's. When the last engineer leaves, `settle`
+   finds no connected engineer and reveals nothing, which is correct.
+4. Ann comes back.
+
+Now every connected engineer has voted, and the round still waits.
+`Room.join` never settles, and it has no `now` to settle with. The room
+stays stuck until the PM reveals or someone votes again.
+- **Every other rule holds:** with that rule left out, 189,585 states,
+  46 s.
+- **The diagnosis is checked:** with the scratch model settling after
+  each join, all six rules hold, 177,489 states, 44 s.
+
+The change is the Saloon's to make, and so Gilbert's. It is not made
+here.
+
+**The Saloon's server is where a protocol model would pay.** The room
+gen_server's handlers do their effects inside `Task`s (broadcasts,
+`sendAfter`, monitors). So a socket, a room, the registry and the
+supervisor are separate processes, and nothing explores how their steps
+interleave. Two faults of that kind were found by reading and confirmed
+in the code (not run):
+- **A room can be left with no idle stop.** `idleCheck` is called only
+  from the `Gone` handler (`server/src/Saloon/Server/Room.geng`). A room
+  whose creator's socket dies between `Supervisor.startChild` and the
+  join, or whose join times out (1011), never had a member. It never
+  stops, and it counts against `SALOON_MAX_ROOMS`.
+- **The room limit can be passed.** `openRoom` reads `Registry.count`
+  and then starts the room, so creates racing on different sockets can
+  each pass the check.
+
+That is §MK6's case again: rewrite the handlers as a step machine with
+effects as data (option E), or write a TLA+ model of the processes. It
+has not been tried.
+
+### MK19.6 · What is worth building
+
+1. **Trace validation, where a spec and an explorer both exist.** It is
+   useful and cheap: the observation function, the generator, and one
+   run per scenario. It is the only one of the four that keeps a
+   hand-written spec honest. On the first try it found drift that is
+   already shipped (RV7), and an atomicity assumption the code doesn't
+   make. Today only `Restore` has both a spec and an explorer, and
+   `ConfigFile.tla` has no explorer. Worth it as a step in puritty's
+   `harness/tla/run.sh`, with the walks exported by `RestoreExplorer`. A
+   general form in `Geng.Explore` (a `walks` export, given an observation
+   function) waits for a second spec.
+2. **A machine report over Core.** It is useful and can be done (the
+   Core reader exists), at moderate cost. On the first machine it named
+   the failure paths that neither checker covers. Its value is greatest
+   as a diff against an explorer's coverage, and that suggests a cheaper
+   first step: count the explorer's transitions against the place
+   constructors (MK19.3's walk count, 20 lines). A report for LLMs comes
+   free with it as JSON.
+3. **Faults injected into an explorer's environment.** This was not
+   asked about, but it follows from item 2. The six unexplored
+   transitions are I/O failures, and `RestoreExplorer`'s file system
+   could fail an operation as one more choice. That is puritty's
+   decision.
+4. **Not worth building:** a TLA+ vocabulary generated from types
+   (MK19.4), and the AST as JSON beyond the Core wire format that
+   already exists.
+5. **The Saloon:** the `join` fault is Gilbert's to decide. Its explorer
+   is worth keeping as a test (it takes 3 s to the fault, 46 s for the
+   full search, so a smaller bound would belong in the suite). The server
+   layer is the next protocol to model, by TLA+ first if its design is
+   to be checked before code, or as a step machine if the code is to be
+   explored (§MK6).

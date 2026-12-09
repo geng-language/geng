@@ -11364,6 +11364,24 @@ the way to build the first Geng-written compiler from source.
       the real program; `FakeTmux` keeps paused panes and none may be left
       paused; `RestoreMachine`'s tries refined. Left: a state-based key for
       the tmux explorer, before any loop there (puritty TK18).
+      **Tools for TLA+ models surveyed** (2026-12-09, §MK19).
+      - `Restore.tla` had already drifted: RV7 went into the code only.
+      - Trace validation (the real machine's walks, observed through the
+        files, checked by TLC against the spec) found that drift. It also
+        found an atomic step the spec assumes and the code doesn't.
+        With that step split, it accepts all 211 model-scenario walks.
+        Two mutants are rejected even in scenarios where every
+        property holds.
+      - A transitions report read from Core names 6 transitions that
+        neither checker covers, all I/O failures or id collisions.
+      - A vocabulary generated from types, and the AST as JSON, are not
+        worth building.
+      - The Saloon's `Room` explored: a round left waiting after every
+        engineer leaves and a voter rejoins (`Room.join` never settles),
+        found in 2.8 s; every other rule holds over 189,585 states.
+      Recommended: trace validation in puritty's `harness/tla/run.sh`; a
+      Core machine report as a diff against an explorer's coverage. The
+      Saloon fix is Gilbert's to decide.
 
 - [ ] **Wrapping arithmetic, bit operations and other integer types in
       the checker** (`m4-refine-wrap.md`, Dgmk5, 2026-11-15): remainders by
