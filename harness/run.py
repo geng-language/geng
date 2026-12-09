@@ -632,6 +632,9 @@ class GengHaskell(GrenJsTarget):
                 # Dnene137: a project's own module takes the name of a core
                 # module that is not a default import; stock refuses it.
                 "local-wins-over-core",
+                # Dnene139: a pattern matches a negative number, `-1 ->`;
+                # stock refuses one as "not possible ... at this time".
+                "negative-number-patterns",
                 # `packages/url`, the fork's since D298, in the project shell;
                 # stock's has the published `gren-lang/url` under another name.
                 "url",

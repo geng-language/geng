@@ -1,27 +1,21 @@
 module Main exposing (main)
 
--- Gren has never allowed a negative number in a pattern, and says so with a
--- message of its own rather than a generic parse failure.
+-- A pattern matches a negative number with its minus sign right before the
+-- digits, `-42 ->` (Dnene139, accept/negative-number-patterns). Gren never
+-- allowed one, and neither did Geng until then. A minus sign with a space
+-- after it is still no pattern, as `- 42` is no literal: an expression
+-- reads it as negation, and a pattern has no negation.
 --
--- This case is here for the *other* parser. D86 says both of Geng's frontends
--- accept every source, and until D2's flag day this one did not hold:
--- `Compiler.Parse.Pattern.topLevelParser` read a pattern's number with the
--- sign-accepting parser, so `geng fmt` said this file was already formatted
--- while `geng make` refused it (`m1b-int.md` §I20). It reads the non-negative
--- one now, and `fmt.py` holds the agreement because `case.json` says
--- `"parses": false` -- which is an assertion about the second parser and not a
--- note about this one.
---
--- Nothing here says a negative literal pattern *should* stay refused. That is
--- the language as it is, and `syntax.md` S5's folding rule is about
--- expressions; if the rule ever changes, both parsers change together and this
--- case is what notices.
+-- The case is here for both of D86's parsers: `"parses": false` holds the
+-- second (`Compiler.Parse.Pattern.topLevelParser`, which `geng fmt` uses) to
+-- refusing what `geng make` refuses, so `fmt.py` notices if one of them
+-- starts reading a spaced minus sign and the other does not.
 
 
 classify : Int -> String
 classify n =
     when n is
-        -42 ->
+        - 42 ->
             "minus forty-two"
 
         _ ->

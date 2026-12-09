@@ -1,0 +1,495 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 String
+
+-- typed
+  classify
+  inMaybe
+  inArray
+  inRecord
+  wide
+  narrow
+  results
+
+classify : (Basics.Int -> String.String)
+classify =
+  \n ->
+    case
+      n
+    of
+      -1i32 ->
+        "minus one"
+      -2i32 ->
+        "minus two, parenthesized"
+      -16i32 ->
+        "minus sixteen, in hex"
+      0i32 ->
+        "zero"
+      1i32 ->
+        "one"
+      -2147483648i32 ->
+        "Int's least"
+      _ ->
+        "other"
+
+
+inArray : (Array.Array Basics.Int -> String.String)
+inArray =
+  \a ->
+    join
+      $j2 =
+        "other"
+    in
+      case
+        a
+      of
+        [$m3, $m4] ->
+          case
+            $m3
+          of
+            -1i32 ->
+              case
+                a
+              of
+                [_, x] ->
+                  let
+                    $n1 =
+                      let
+                        $m0 =
+                          prim i32_lt
+                            x
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n0 =
+                                app
+                                  String.intDigits
+                                  x
+                            in
+                              prim str_append_uu
+                                "-"
+                                $n0
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                x
+
+                  in
+                    prim str_append_uu
+                      "minus one, then "
+                      $n1
+
+            _ ->
+              case
+                $m4
+              of
+                -1i32 ->
+                  case
+                    a
+                  of
+                    [x, _] ->
+                      let
+                        $n3 =
+                          let
+                            $m1 =
+                              prim i32_lt
+                                x
+                                0i32
+                          in
+                            case
+                              $m1
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n2 =
+                                    app
+                                      String.intDigits
+                                      x
+                                in
+                                  prim str_append_uu
+                                    "-"
+                                    $n2
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    x
+
+                      in
+                        prim str_append_uu
+                          $n3
+                          ", then minus one"
+
+                _ ->
+                  jump $j2
+
+
+        _ ->
+          jump $j2
+
+
+inMaybe : (Maybe.Maybe Basics.Int -> String.String)
+inMaybe =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 $m1) ->
+        case
+          $m1
+        of
+          -1i32 ->
+            "Just minus one"
+          _ ->
+            case
+              m
+            of
+              (Maybe.Just#0 n) ->
+                let
+                  $n1 =
+                    let
+                      $m0 =
+                        prim i32_lt
+                          n
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n0 =
+                              app
+                                String.intDigits
+                                n
+                          in
+                            prim str_append_uu
+                              "-"
+                              $n0
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              n
+
+                in
+                  prim str_append_uu
+                    "Just "
+                    $n1
+
+
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+inRecord : ({ at : Basics.Int } -> String.String)
+inRecord =
+  \r ->
+    case
+      r
+    of
+      { at = $m0 } ->
+        case
+          $m0
+        of
+          -3i32 ->
+            "at minus three"
+          _ ->
+            "elsewhere"
+
+
+
+narrow : (Basics.Int8 -> String.String)
+narrow =
+  \n ->
+    case
+      n
+    of
+      -128i32 ->
+        "Int8's least"
+      -1i32 ->
+        "Int8 minus one"
+      _ ->
+        "other"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "-1"
+      .value =
+        "minus one"
+    record
+      .name =
+        "(-2)"
+      .value =
+        "minus two, parenthesized"
+    record
+      .name =
+        "-0x10"
+      .value =
+        "minus sixteen, in hex"
+    record
+      .name =
+        "0"
+      .value =
+        "zero"
+    record
+      .name =
+        "1"
+      .value =
+        "one"
+    record
+      .name =
+        "-3, no row"
+      .value =
+        "other"
+    record
+      .name =
+        "Int's least"
+      .value =
+        "Int's least"
+    record
+      .name =
+        "Just -1"
+      .value =
+        let
+          $m1 =
+            Maybe.Just#0
+              -1i32
+        in
+          case
+            $m1
+          of
+            (Maybe.Just#0 $m2) ->
+              case
+                $m2
+              of
+                -1i32 ->
+                  "Just minus one"
+                _ ->
+                  case
+                    $m1
+                  of
+                    (Maybe.Just#0 $n1) ->
+                      let
+                        $n3 =
+                          let
+                            $m0 =
+                              prim i32_lt
+                                $n1
+                                0i32
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n2 =
+                                    app
+                                      String.intDigits
+                                      $n1
+                                in
+                                  prim str_append_uu
+                                    "-"
+                                    $n2
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    $n1
+
+                      in
+                        prim str_append_uu
+                          "Just "
+                          $n3
+
+
+
+    record
+      .name =
+        "Just 1"
+      .value =
+        let
+          $m4 =
+            Maybe.Just#0
+              1i32
+        in
+          case
+            $m4
+          of
+            (Maybe.Just#0 $m5) ->
+              case
+                $m5
+              of
+                -1i32 ->
+                  "Just minus one"
+                _ ->
+                  case
+                    $m4
+                  of
+                    (Maybe.Just#0 $n5) ->
+                      let
+                        $n7 =
+                          let
+                            $m3 =
+                              prim i32_lt
+                                $n5
+                                0i32
+                          in
+                            case
+                              $m3
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n6 =
+                                    app
+                                      String.intDigits
+                                      $n5
+                                in
+                                  prim str_append_uu
+                                    "-"
+                                    $n6
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    $n5
+
+                      in
+                        prim str_append_uu
+                          "Just "
+                          $n7
+
+
+
+    record
+      .name =
+        "[ -1, 5 ]"
+      .value =
+        app
+          Case.inArray
+          array
+            -1i32
+            5i32
+    record
+      .name =
+        "[ 5, -1 ]"
+      .value =
+        app
+          Case.inArray
+          array
+            5i32
+            -1i32
+    record
+      .name =
+        "[ 1, 1 ]"
+      .value =
+        app
+          Case.inArray
+          array
+            1i32
+            1i32
+    record
+      .name =
+        "{ at = -3 }"
+      .value =
+        let
+          $m6 =
+            record
+              .at =
+                -3i32
+        in
+          case
+            $m6
+          of
+            { at = $m7 } ->
+              case
+                $m7
+              of
+                -3i32 ->
+                  "at minus three"
+                _ ->
+                  "elsewhere"
+
+
+    record
+      .name =
+        "{ at = 3 }"
+      .value =
+        let
+          $m8 =
+            record
+              .at =
+                3i32
+        in
+          case
+            $m8
+          of
+            { at = $m9 } ->
+              case
+                $m9
+              of
+                -3i32 ->
+                  "at minus three"
+                _ ->
+                  "elsewhere"
+
+
+    record
+      .name =
+        "Int64 -5000000000"
+      .value =
+        "minus five billion"
+    record
+      .name =
+        "Int64's least"
+      .value =
+        "Int64's least"
+    record
+      .name =
+        "Int64 5000000000"
+      .value =
+        "other"
+    record
+      .name =
+        "Int8 -128"
+      .value =
+        "Int8's least"
+    record
+      .name =
+        "Int8 -1"
+      .value =
+        "Int8 minus one"
+    record
+      .name =
+        "Int8 1"
+      .value =
+        "other"
+
+wide : (Basics.Int64 -> String.String)
+wide =
+  \n ->
+    case
+      n
+    of
+      -5000000000i64 ->
+        "minus five billion"
+      -9223372036854775808i64 ->
+        "Int64's least"
+      _ ->
+        "other"
+
+

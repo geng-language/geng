@@ -256,10 +256,15 @@ SUITES = [
     # 542 since §F24 too: a lambda ends where its body does. 546 since
     # geng-doc.md Dnene128: a class method's doc comment, read above it, and
     # refused beside its name or above a name out of the methods' column.
+    # 547 since syntax.md Dnene139: a pattern reads a negative number, and a
+    # minus sign with a space after it is no pattern. Four tests changed with
+    # it: three had an operator at a row's start, which since the Haskell
+    # parser's indent check (D86) ends the expression, so they indent it.
+    # "operators over multiple lines without indent" now holds that ending.
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 546, "failed": 0})],
+        [Run("Main", {"passed": 547, "failed": 0})],
         beam=True,
         native=True,
     ),
@@ -467,8 +472,9 @@ SUITES = [
     Suite(
         "format",
         "vendor/gilramir/gren-format-lib/tests",
-        # 404 since geng-doc.md Dnene128: `Classes/MethodDoc`.
-        [Run("Main", {"passed": 404, "failed": 0})],
+        # 404 since geng-doc.md Dnene128: `Classes/MethodDoc`. 405 since
+        # syntax.md Dnene139: `NegativePatterns/`.
+        [Run("Main", {"passed": 405, "failed": 0})],
     ),
     # The formatter's CLI, whose suite spawns the built app as `../app`: the
     # modes that write files, `--diff`, `--show`, `--remove-unused-imports`

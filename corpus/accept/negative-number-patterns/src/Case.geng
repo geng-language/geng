@@ -1,0 +1,117 @@
+module Case exposing (results)
+
+{-| A pattern matches a negative number (Dnene139): `-1 ->`, `(-1) ->`, a
+hexadecimal `-0x10`, a negative constructor argument and array element, and
+the least value of each sized type, which is a literal only with its sign.
+-}
+
+classify : Int -> String
+classify n =
+    when n is
+        -1 ->
+            "minus one"
+
+        (-2) ->
+            "minus two, parenthesized"
+
+        -0x10 ->
+            "minus sixteen, in hex"
+
+        0 ->
+            "zero"
+
+        1 ->
+            "one"
+
+        -2147483648 ->
+            "Int's least"
+
+        _ ->
+            "other"
+
+
+inMaybe : Maybe Int -> String
+inMaybe m =
+    when m is
+        Just -1 ->
+            "Just minus one"
+
+        Just n ->
+            "Just " ++ String.fromInt n
+
+        Nothing ->
+            "Nothing"
+
+
+inArray : Array Int -> String
+inArray a =
+    when a is
+        [ -1, x ] ->
+            "minus one, then " ++ String.fromInt x
+
+        [ x, -1 ] ->
+            String.fromInt x ++ ", then minus one"
+
+        _ ->
+            "other"
+
+
+inRecord : { at : Int } -> String
+inRecord r =
+    when r is
+        { at = -3 } ->
+            "at minus three"
+
+        _ ->
+            "elsewhere"
+
+
+wide : Int64 -> String
+wide n =
+    when n is
+        -5000000000 ->
+            "minus five billion"
+
+        -9223372036854775808 ->
+            "Int64's least"
+
+        _ ->
+            "other"
+
+
+narrow : Int8 -> String
+narrow n =
+    when n is
+        -128 ->
+            "Int8's least"
+
+        -1 ->
+            "Int8 minus one"
+
+        _ ->
+            "other"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "-1", value = classify -1 }
+    , { name = "(-2)", value = classify -2 }
+    , { name = "-0x10", value = classify -16 }
+    , { name = "0", value = classify 0 }
+    , { name = "1", value = classify 1 }
+    , { name = "-3, no row", value = classify -3 }
+    , { name = "Int's least", value = classify -2147483648 }
+    , { name = "Just -1", value = inMaybe (Just -1) }
+    , { name = "Just 1", value = inMaybe (Just 1) }
+    , { name = "[ -1, 5 ]", value = inArray [ -1, 5 ] }
+    , { name = "[ 5, -1 ]", value = inArray [ 5, -1 ] }
+    , { name = "[ 1, 1 ]", value = inArray [ 1, 1 ] }
+    , { name = "{ at = -3 }", value = inRecord { at = -3 } }
+    , { name = "{ at = 3 }", value = inRecord { at = 3 } }
+    , { name = "Int64 -5000000000", value = wide -5000000000 }
+    , { name = "Int64's least", value = wide -9223372036854775808 }
+    , { name = "Int64 5000000000", value = wide 5000000000 }
+    , { name = "Int8 -128", value = narrow -128 }
+    , { name = "Int8 -1", value = narrow -1 }
+    , { name = "Int8 1", value = narrow 1 }
+    ]

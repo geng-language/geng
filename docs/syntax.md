@@ -513,3 +513,58 @@ Nothing here.
 - `corpus/accept/local-shadows-import` — a top-level definition with the same
   name as an unqualified import compiles and the local is the one used; the
   same name from two imports is rejected at the use site.
+- `corpus/accept/negative-number-patterns` — a pattern matches a negative
+  number (S11), and `corpus/reject/negative-literal-pattern` refuses a minus
+  sign with a space after it.
+
+## S11 · A pattern matches a negative number — **DECIDED (Dnene139)**
+
+**Dnene139 · `-1 ->` is a pattern.** Ohnotype's wishlist item 5, put on the
+list by Gilbert on 2026-12-07. Gren refused a negative number in a pattern as
+"not possible … at this time", and Geng did too (`m1b-int.md` §I20.5). The
+workaround was an `if`.
+
+The rule is the expression's, written in a pattern: a minus sign with the
+digits right after it, decimal or hexadecimal, `-1`, `-0x10`, wherever a
+number pattern can stand (a `when` branch, a constructor's argument
+`Just -1`, an array's or a record's element, a function's argument). `(-1)`
+is the same pattern, and `geng fmt` drops its parentheses as it does any
+simple pattern's. A minus sign with a space after it is no pattern
+(`reject/negative-literal-pattern`), as `- 1` is negation rather than a
+literal in an expression. The value is what the range check sees, so `-128`
+matches an `Int8`, `-129` is out of its range, and any minus on an unsigned
+type is out of its range.
+
+What it took:
+
+- **The Haskell parser** (`Parse/Pattern.hs`) reads `-` only when a digit
+  follows (`minusBeforeDigit`), and gives `PInt` the negated value. A plain
+  `word1 '-'` broke `core` at once. After a constructor's argument the
+  parser tries for another, and the `-` there is the branch's `->`.
+- **The Geng parser** (`Compiler.Parse.Pattern`) reads the signed number
+  `backtrackable`, in `topLevelParser` and in `term`, for the same reason:
+  a lambda's arguments try for another pattern at `->`.
+- **The Geng parser's operators** now check the indentation first, as the
+  Haskell parser's `chompExprEnd` does (D86). Before, a branch that began
+  `-1 ->` was read as the previous branch's body going on with a
+  subtraction. Nothing could expose that while no branch began with an
+  operator's character. It was a D86 disagreement in its own right: the Geng
+  parser read a `|>` step written after a bare `when`, back at the
+  pipeline's column, as part of the last branch. gren-format-lib's
+  `Divergence/D34` pinned that reading, and its `elmFormatComparison.md` #34
+  said the text compiles. Stock Gren 0.6.6 and the fork both refuse it ("I
+  was not expecting to see a |> here"), and now so does the formatter. The
+  fixture drops that function, and #34 says what was measured. Four
+  compiler-common tests had an operator at a row's first column, which only
+  a new declaration has in a file. Three now indent it, and the fourth
+  holds that the expression ends there.
+- **Nothing after the parsers changed.** `Can.PInt` already held an
+  `Integer`, and every backend matched a negative constant.
+  `accept/negative-number-patterns` matches `-1`, `(-2)`, `-0x10`, `Just
+  -1`, `[ -1, x ]`, `{ at = -3 }`, `Int`'s least value, two `Int64`
+  values, and `Int8`'s `-128` and `-1`. It passes on every target. Stock
+  Gren refuses it, so it requires the fork's `negative-number-patterns`.
+- **The formatter's fuzzers** see the new syntax.
+  `gren-format-lib/tests/testfiles/NegativePatterns` is a seventh Geng
+  suite for `fmt-fuzz`. In `gen-random.py`, a quarter of the number
+  patterns are negative.

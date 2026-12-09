@@ -863,9 +863,9 @@ generated` is built and its C and Go hosts run. Its work directory is
 `vendor/gilramir/gren-format`'s `geng` branch, which the fork builds from the
 vendored `gren-format-lib` and `compiler-common`, and runs the library's own
 fuzzers over the syntax Geng added (`docs/m1a-fmt.md` §F18):
-`fuzz-idempotency.py` over the six Geng fixture suites (`Classes/`,
+`fuzz-idempotency.py` over the seven Geng fixture suites (`Classes/`,
 `Attributes/`, `ExpressionAnnotation/`, `Refinements/`, `Meant/`,
-`VariantDoc/`), one comment per gap and then runs of two and every pair of
+`VariantDoc/`, `NegativePatterns/`), one comment per gap and then runs of two and every pair of
 kinds (`--run 2`, `--mix-pairs`); `fuzz-whitespace.py`'s stretch and indent
 over the same suites; `matrix-syntax.py --geng` and the same cells crossed
 with the comment axis; and `gen-random.py` over 300 fixed seeds whose

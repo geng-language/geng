@@ -1136,7 +1136,7 @@ from a run.
       `Compiler.Parse.Pattern.topLevelParser` read a pattern's number with the
       sign-accepting parser, so `geng fmt` formatted a `-42 ->` that `geng make`
       refuses with a message of its own. `corpus/reject/negative-literal-pattern`
-      holds both halves. That is the fourth of the five found by reading rather
+      holds both halves. (Since Dnene139 both read `-42 ->`, `syntax.md` S11.) That is the fourth of the five found by reading rather
       than by a gate, and all of them have been in __the number parsers__.*
 
       *__What D2 leaves__ (§I20.7): D149's hole at a rigid variable, which the

@@ -1,0 +1,278 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  classify
+  inMaybe
+  inArray
+  inRecord
+  wide
+  narrow
+  results
+
+classify : (Basics.Int -> String.String)
+classify =
+  \n ->
+    case
+      n
+    of
+      -1i32 ->
+        "minus one"
+      -2i32 ->
+        "minus two, parenthesized"
+      -16i32 ->
+        "minus sixteen, in hex"
+      0i32 ->
+        "zero"
+      1i32 ->
+        "one"
+      -2147483648i32 ->
+        "Int's least"
+      _ ->
+        "other"
+
+
+inArray : (Array.Array Basics.Int -> String.String)
+inArray =
+  \a ->
+    case
+      a
+    of
+      [-1i32, x] ->
+        app
+          String.$i$Appendable$String$append
+          "minus one, then "
+          app
+            String.fromInt
+            x
+      [x, -1i32] ->
+        app
+          String.$i$Appendable$String$append
+          app
+            String.fromInt
+            x
+          ", then minus one"
+      _ ->
+        "other"
+
+
+inMaybe : (Maybe.Maybe Basics.Int -> String.String)
+inMaybe =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 -1i32) ->
+        "Just minus one"
+      (Maybe.Just#0 n) ->
+        app
+          String.$i$Appendable$String$append
+          "Just "
+          app
+            String.fromInt
+            n
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+inRecord : ({ at : Basics.Int } -> String.String)
+inRecord =
+  \r ->
+    case
+      r
+    of
+      { at = -3i32 } ->
+        "at minus three"
+      _ ->
+        "elsewhere"
+
+
+narrow : (Basics.Int8 -> String.String)
+narrow =
+  \n ->
+    case
+      n
+    of
+      -128i32 ->
+        "Int8's least"
+      -1i32 ->
+        "Int8 minus one"
+      _ ->
+        "other"
+
+
+wide : (Basics.Int64 -> String.String)
+wide =
+  \n ->
+    case
+      n
+    of
+      -5000000000i64 ->
+        "minus five billion"
+      -9223372036854775808i64 ->
+        "Int64's least"
+      _ ->
+        "other"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "-1"
+      .value =
+        app
+          Case.classify
+          -1i32
+    record
+      .name =
+        "(-2)"
+      .value =
+        app
+          Case.classify
+          -2i32
+    record
+      .name =
+        "-0x10"
+      .value =
+        app
+          Case.classify
+          -16i32
+    record
+      .name =
+        "0"
+      .value =
+        app
+          Case.classify
+          0i32
+    record
+      .name =
+        "1"
+      .value =
+        app
+          Case.classify
+          1i32
+    record
+      .name =
+        "-3, no row"
+      .value =
+        app
+          Case.classify
+          -3i32
+    record
+      .name =
+        "Int's least"
+      .value =
+        app
+          Case.classify
+          -2147483648i32
+    record
+      .name =
+        "Just -1"
+      .value =
+        app
+          Case.inMaybe
+          Maybe.Just#0
+            -1i32
+    record
+      .name =
+        "Just 1"
+      .value =
+        app
+          Case.inMaybe
+          Maybe.Just#0
+            1i32
+    record
+      .name =
+        "[ -1, 5 ]"
+      .value =
+        app
+          Case.inArray
+          array
+            -1i32
+            5i32
+    record
+      .name =
+        "[ 5, -1 ]"
+      .value =
+        app
+          Case.inArray
+          array
+            5i32
+            -1i32
+    record
+      .name =
+        "[ 1, 1 ]"
+      .value =
+        app
+          Case.inArray
+          array
+            1i32
+            1i32
+    record
+      .name =
+        "{ at = -3 }"
+      .value =
+        app
+          Case.inRecord
+          record
+            .at =
+              -3i32
+    record
+      .name =
+        "{ at = 3 }"
+      .value =
+        app
+          Case.inRecord
+          record
+            .at =
+              3i32
+    record
+      .name =
+        "Int64 -5000000000"
+      .value =
+        app
+          Case.wide
+          -5000000000i64
+    record
+      .name =
+        "Int64's least"
+      .value =
+        app
+          Case.wide
+          -9223372036854775808i64
+    record
+      .name =
+        "Int64 5000000000"
+      .value =
+        app
+          Case.wide
+          5000000000i64
+    record
+      .name =
+        "Int8 -128"
+      .value =
+        app
+          Case.narrow
+          -128i32
+    record
+      .name =
+        "Int8 -1"
+      .value =
+        app
+          Case.narrow
+          -1i32
+    record
+      .name =
+        "Int8 1"
+      .value =
+        app
+          Case.narrow
+          1i32
+

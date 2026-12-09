@@ -18,7 +18,8 @@ The steps, each a gate of the library's own (`gren-format-lib/docs/testing.md`):
 1. **The CLI is built** from the working trees, by `gren-format`'s
    `build.sh`, so every step below tests the formatter as it now is.
 2. **`fuzz-idempotency.py`** over the Geng suites, `Classes/`, `Attributes/`,
-   `ExpressionAnnotation/`, `Refinements/`, `Meant/` and `VariantDoc/`, both
+   `ExpressionAnnotation/`, `Refinements/`, `Meant/`, `VariantDoc/` and
+   `NegativePatterns/`, both
    halves of each pair: a `{- -}`, a multi-line `{- -}` and a `--` in every
    inter-token gap, and at every declaration end, each formatted twice and
    held to a fixed point with every comment kept. It fails on an unlabelled
@@ -69,7 +70,7 @@ CLI = REPO / "vendor" / "gilramir" / "gren-format"
 TESTS = REPO / "vendor" / "gilramir" / "gren-format-lib" / "tests"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 
-GENG_SUITES = ("Classes", "Attributes", "ExpressionAnnotation", "Refinements", "Meant", "VariantDoc")
+GENG_SUITES = ("Classes", "Attributes", "ExpressionAnnotation", "Refinements", "Meant", "VariantDoc", "NegativePatterns")
 
 # gen-random's seeds. Fixed, so a finding reproduces and the gate is a gate
 # rather than a lottery; the library's `fuzzrun.py` is the open-ended search.

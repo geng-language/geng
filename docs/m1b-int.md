@@ -2780,6 +2780,9 @@ rejects it. It reads `Number.zeroOrHigher` now, and
 `"parses": false` in its `case.json` is an assertion about the *second* parser,
 which is what makes `fmt.py` the gate for this rather than a paragraph.
 
+*Since Dnene139 (2026-12-09, `syntax.md` S11) both parsers read `-42 ->`,
+and the reject case holds `- 42 ->`, a minus sign with a space after it.*
+
 That is the fourth D86 disagreement found by reading rather than by a gate
 (§F10's two were found by the gate; §F12's, §I17.1's and this one were not), and
 all four have been in the same place: **the number parsers**. Numbers are where
