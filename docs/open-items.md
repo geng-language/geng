@@ -11382,6 +11382,18 @@ the way to build the first Geng-written compiler from source.
       Recommended: trace validation in puritty's `harness/tla/run.sh`; a
       Core machine report as a diff against an explorer's coverage. The
       Saloon fix is Gilbert's to decide.
+      **Built from it, and a report tried on LLMs** (2026-12-09, §MK20).
+      - Trace validation in puritty's `harness/tla/run.sh` (TL13); the
+        Saloon's `join` settles and its room explorer is a test; puritty's
+        explorer injects faults (TL14), which found a forget race, fixed.
+      - A machine report over Core, given to agents with the source, did
+        not change their scores on `RestoreMachine` (Sonnet and Haiku at
+        or near 12/12 and 20/20 either way). Dgmk59: it stays a
+        prototype in `harness/machine-report/`. The test still to run is
+        keeping a spec through a change, with the report's diff.
+      - Left for puritty: `fresh` leaks its `.lock.new` when `TryLock`
+        errors; `notForgotten` answers `Done Forgotten`; a read that
+        fails forgets a state (TL14).
 
 - [ ] **Wrapping arithmetic, bit operations and other integer types in
       the checker** (`m4-refine-wrap.md`, Dgmk5, 2026-11-15): remainders by

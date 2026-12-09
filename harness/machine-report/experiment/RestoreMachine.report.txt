@@ -1,0 +1,217 @@
+# RestoreMachine.next: 126 paths
+
+place type Pc: ClaimListing, ClaimReading, Probing, ProbeLocking, ProbeClosing, WaitingListing, WaitingClosing, ForgetState, ForgetChecking, ForgetClosing, ForgetLock, FreshMaking, FreshDrawing, FreshLooking, FreshOpening, FreshLocking, FreshMoving, FreshUnmaking, FreshRemoving, SaveWriting, SaveMoving, OthersListing, OthersLooking, OthersClosing, EndingOpening, EndingTrying, EndingSleeping, EndingClosing, LettingGo
+effect type Op: List, Open, TryLock, Close, Read, Write, Move, Remove, Exists, MakeDirs, DrawId, Sleep
+outcome type Outcome: Claimed, Waiting, Made, Saved, Forgotten, Running, Turn, LetGo
+
+66 transitions (from, effect asked, to), each with the conditions of its paths;
+a condition is what the analysis could not decide; `_` is any other answer
+
+ClaimListing -----> Done Claimed
+    when answer is _; Array.popFirst ids is Nothing
+    when answer is (Listed r); Array.popFirst ids is Nothing
+ClaimListing --Open--> Probing
+    when answer is _; Array.popFirst ids is (Just { first = first, rest = rest })
+    when answer is (Listed r); Array.popFirst ids is (Just { first = first, rest = rest })
+ClaimReading -----> Done Claimed
+    when answer is (Got r); got answer is (Ok bytes); read is (Ok s)
+ClaimReading --Remove--> ForgetState
+    when answer is _
+    when answer is (Got r); got answer is (Err _)
+    when answer is (Got r); got answer is (Ok bytes); read is (Err _)
+Probing --TryLock--> ProbeLocking
+    when answer is (Opened r); opened answer is (Ok handle)
+Probing -----> Done Claimed
+    when answer is _; back is (ForClaim c); notFound is True; Array.popFirst ids is Nothing
+    when answer is _; back is (ForClaim c); notFound is False; Array.popFirst ids is Nothing
+    when answer is (Opened r); opened answer is (Err notFound); back is (ForClaim c); notFound is True; Array.popFirst ids is Nothing
+    ... and 1 more
+Probing --Open--> Probing
+    when answer is _; back is (ForClaim c); notFound is True; Array.popFirst ids is (Just { first = first, rest = rest })
+    when answer is _; back is (ForClaim c); notFound is False; Array.popFirst ids is (Just { first = first, rest = rest })
+    when answer is _; back is (ForOthers o); notFound is True; Array.popFirst ids is (Just { first = first, rest = rest })
+    ... and 7 more
+Probing -----> Done Waiting
+    when answer is _; back is (ForWaiting w); notFound is True; Array.popFirst ids is Nothing
+    when answer is _; back is (ForWaiting w); notFound is False; Array.popFirst ids is Nothing
+    when answer is (Opened r); opened answer is (Err notFound); back is (ForWaiting w); notFound is True; Array.popFirst ids is Nothing
+    ... and 1 more
+Probing -----> Done Running
+    when answer is _; back is (ForOthers o); notFound is False
+    when answer is _; back is (ForOthers o); notFound is True; Array.popFirst ids is Nothing
+    when answer is (Opened r); opened answer is (Err notFound); back is (ForOthers o); notFound is False
+    ... and 1 more
+ProbeLocking --Read--> ClaimReading
+    when answer is (Locked r); locked answer is (Ok True); back is (ForClaim c)
+ProbeLocking --Close--> WaitingClosing
+    when answer is (Locked r); locked answer is (Ok True); back is (ForWaiting w)
+ProbeLocking --Exists--> OthersLooking
+    when answer is (Locked r); locked answer is (Ok True); back is (ForOthers o)
+ProbeLocking --Close--> ProbeClosing
+    when answer is _
+    when answer is (Locked r); locked answer is (Err _)
+    when answer is (Locked r); locked answer is (Ok False)
+ProbeClosing -----> Done Claimed
+    when answer is _; p.again is False; back is (ForClaim c); Array.popFirst ids is Nothing
+    when answer is (Did r); did answer is (Ok _); back is (ForClaim c); Array.popFirst ids is Nothing
+    when answer is (Did r); did answer is (Err _); p.again is False; back is (ForClaim c); Array.popFirst ids is Nothing
+ProbeClosing --Open--> Probing
+    when answer is _; p.again is False; back is (ForClaim c); Array.popFirst ids is (Just { first = first, rest = rest })
+    when answer is _; p.again is False; back is (ForWaiting w); Array.popFirst ids is (Just { first = first, rest = rest })
+    when answer is (Did r); did answer is (Ok _); back is (ForClaim c); Array.popFirst ids is (Just { first = first, rest = rest })
+    ... and 3 more
+ProbeClosing -----> Done Waiting
+    when answer is _; p.again is False; back is (ForWaiting w); Array.popFirst ids is Nothing
+    when answer is (Did r); did answer is (Ok _); back is (ForWaiting w); Array.popFirst ids is Nothing
+    when answer is (Did r); did answer is (Err _); p.again is False; back is (ForWaiting w); Array.popFirst ids is Nothing
+ProbeClosing -----> Done Running
+    when answer is _; p.again is False; back is (ForOthers o)
+    when answer is (Did r); did answer is (Ok _); back is (ForOthers o)
+    when answer is (Did r); did answer is (Err _); p.again is False; back is (ForOthers o)
+ProbeClosing --Close--> ProbeClosing
+    when answer is _; p.again is True
+    when answer is (Did r); did answer is (Err _); p.again is True
+WaitingListing -----> Done Waiting
+    when answer is _; Array.popFirst ids is Nothing
+    when answer is (Listed r); Array.popFirst ids is Nothing
+WaitingListing --Open--> Probing
+    when answer is _; Array.popFirst ids is (Just { first = first, rest = rest })
+    when answer is (Listed r); Array.popFirst ids is (Just { first = first, rest = rest })
+WaitingClosing -----> Done Waiting
+    when always
+ForgetState --Close--> ForgetClosing
+    when answer is (Did r); did answer is (Ok _)
+ForgetState --Exists--> ForgetChecking
+    when answer is _
+    when answer is (Did r); did answer is (Err _)
+ForgetChecking --Close--> ForgetClosing
+    when answer is (Is r); there answer is (Ok False)
+ForgetChecking -----> Done Forgotten
+    when answer is _; f.after is Forgot
+    when answer is (Is r); there answer is _; f.after is Forgot
+ForgetChecking --Close--> ForgetLock
+    when answer is _; f.after is _
+    when answer is (Is r); there answer is _; f.after is _
+ForgetClosing --Remove--> ForgetLock
+    when always
+ForgetLock -----> Done Claimed
+    when f.after is (ClaimNext rest); Array.popFirst ids is Nothing
+ForgetLock --Open--> Probing
+    when f.after is (ClaimNext rest); Array.popFirst ids is (Just { first = first, rest = rest })
+    when f.after is (OthersNext rest); Array.popFirst ids is (Just { first = first, rest = rest })
+ForgetLock -----> Done Running
+    when f.after is (OthersNext rest); Array.popFirst ids is Nothing
+ForgetLock -----> Done Forgotten
+    when f.after is Forgot
+FreshMaking --DrawId--> FreshDrawing
+    when answer is (Did r); did answer is (Ok _)
+FreshMaking -----> Done Made
+    when answer is _
+    when answer is (Did r); did answer is (Err e)
+FreshDrawing --Exists--> FreshLooking
+    when answer is (Drew r); drew answer is (Ok id)
+FreshDrawing -----> Done Made
+    when answer is _
+    when answer is (Drew r); drew answer is (Err e)
+FreshLooking --DrawId--> FreshDrawing
+    when answer is (Is r); there answer is (Ok True); tries > 1 is True
+FreshLooking -----> Done Made
+    when answer is _
+    when answer is (Is r); there answer is (Err e)
+    when answer is (Is r); there answer is (Ok True); tries > 1 is False
+FreshLooking --Open--> FreshOpening
+    when answer is (Is r); there answer is (Ok False)
+FreshOpening --TryLock--> FreshLocking
+    when answer is (Opened r); opened answer is (Ok handle)
+FreshOpening --DrawId--> FreshDrawing
+    when answer is _; tries > 1 is True
+    when answer is (Opened r); opened answer is (Err _); tries > 1 is True
+FreshOpening -----> Done Made
+    when answer is _; tries > 1 is False
+    when answer is (Opened r); opened answer is (Err _); tries > 1 is False
+FreshLocking --Move--> FreshMoving
+    when answer is (Locked r); locked answer is (Ok True)
+FreshLocking --Close--> FreshUnmaking
+    when answer is (Locked r); locked answer is (Ok False)
+FreshLocking -----> Done Made
+    when answer is _
+    when answer is (Locked r); locked answer is (Err e)
+FreshMoving -----> Done Made
+    when answer is (Did r); did answer is (Ok _)
+FreshMoving --Close--> FreshUnmaking
+    when answer is _
+    when answer is (Did r); did answer is (Err e)
+FreshUnmaking --Remove--> FreshRemoving
+    when always
+FreshRemoving -----> Done Made
+    when f.failed is (Just e)
+    when f.failed is Nothing; tries > 1 is False
+FreshRemoving --DrawId--> FreshDrawing
+    when f.failed is Nothing; tries > 1 is True
+SaveWriting --Move--> SaveMoving
+    when answer is (Did r); did answer is (Ok _)
+SaveWriting -----> Done Saved
+    when answer is _
+    when answer is (Did r); did answer is (Err e)
+SaveMoving -----> Done Saved
+    when answer is _
+    when answer is (Did r)
+OthersListing -----> Done Running
+    when answer is _; Array.popFirst ids is Nothing
+    when answer is (Listed r); Array.popFirst ids is Nothing
+OthersListing --Open--> Probing
+    when answer is _; Array.popFirst ids is (Just { first = first, rest = rest })
+    when answer is (Listed r); Array.popFirst ids is (Just { first = first, rest = rest })
+OthersLooking --Close--> OthersClosing
+    when answer is _; apR there answer withDefault True is True
+    when answer is (Is r); apR there answer withDefault True is True
+OthersLooking --Remove--> ForgetState
+    when answer is _; apR there answer withDefault True is False
+    when answer is (Is r); apR there answer withDefault True is False
+OthersClosing -----> Done Running
+    when Array.popFirst ids is Nothing
+OthersClosing --Open--> Probing
+    when Array.popFirst ids is (Just { first = first, rest = rest })
+EndingOpening --TryLock--> EndingTrying
+    when answer is (Opened r); opened answer is (Ok handle)
+EndingOpening -----> Done Turn
+    when answer is _
+    when answer is (Opened r); opened answer is (Err _)
+EndingTrying -----> Done Turn
+    when answer is _
+    when answer is (Locked r); locked answer is (Err _)
+    when answer is (Locked r); locked answer is (Ok True)
+EndingTrying --Close--> EndingClosing
+    when answer is (Locked r); locked answer is (Ok False); le t.tries 1 is True
+EndingTrying --Sleep--> EndingSleeping
+    when answer is (Locked r); locked answer is (Ok False); le t.tries 1 is False
+EndingSleeping --TryLock--> EndingTrying
+    when always
+EndingClosing -----> Done Turn
+    when always
+LettingGo -----> Done LetGo
+    when always
+
+22 branches marked as fallbacks (`meant`), by source line:
+    307: FromOutside: RestoreFile.decode (Bytes.toString bytes |> Maybe.withDefault (meant Reason.FromOutside ""))
+    310: FromOutside: meant Reason.FromOutside Err "not read"
+    317: FromOutside: meant Reason.FromOutside forgetting { id = c.id, lock = c.handle } (ClaimNext c.rest)
+    328: Refused: meant Reason.Refused probed p.back (goneOrHeld notFound)
+    340: Refused: meant Reason.Refused ask (Close p.handle) (ProbeClosing { handle = p.handle, again = False, back = p.back })
+    348: Refused: meant Reason.Refused closeFailed p
+    375: Refused: meant Reason.Refused (notForgotten f)
+    397: Refused: meant Reason.Refused Done (Made (Err e))
+    405: Refused: meant Reason.Refused Done (Made (Err e))
+    416: Refused: meant Reason.Refused Done (Made (Err e))
+    424: Refused: meant Reason.Refused again f.id f.tries "no lock file could be made"
+    435: Refused: meant Reason.Refused Done (Made (Err e))
+    443: Refused: meant Reason.Refused ask (Close f.handle) (FreshUnmaking { id = f.id, tries = f.tries, failed = Just e })
+    455: Refused: meant Reason.Refused again f.id f.tries "no lock could be taken"
+    463: Refused: meant Reason.Refused Done (Saved (Err e))
+    473: Refused: if there answer |> Result.withDefault (meant Reason.Refused True) then
+    488: Refused: meant Reason.Refused Done (Turn Nothing)
+    503: Refused: meant Reason.Refused Done (Turn Nothing)
+    554: Refused: Result.withDefault (meant Reason.Refused []) names
+    569: NoMore: meant Reason.NoMore Done (Claimed Nothing)
+    579: NoMore: meant Reason.NoMore Done (Waiting False)
+    592: NoMore: meant Reason.NoMore Done (Running False)

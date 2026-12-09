@@ -4,7 +4,9 @@ Status: **surveyed 2026-12-03; steps 1–4 built (§MK9–§MK12);
 eventually-properties and symbolic checking surveyed 2026-12-04 (§MK13–§MK15),
 and §MK15's recommendations built the same day (§MK16); puritty's pause
 checked as a loop on a key made of the state (§MK17, §MK18, Dnene91); tools
-for writing and keeping TLA+ models surveyed 2026-12-09 (§MK19).** The register's item "A
+for writing and keeping TLA+ models surveyed 2026-12-09 (§MK19), its first three
+recommendations built and a machine report tried on LLMs the same day (§MK20,
+Dgmk59).** The register's item "A
 model checker for pure state machines" (`open-items.md`), after puritty's
 explorer (puritty `docs/tmux-checks.md` TK10) and its TLA+ trial (puritty
 `docs/tla.md`). Section numbers are §MK*n*.
@@ -1024,3 +1026,155 @@ has not been tried.
    layer is the next protocol to model, by TLA+ first if its design is
    to be checked before code, or as a step machine if the code is to be
    explored (§MK6).
+
+## MK20 · Built from §MK19, and does a machine report help an LLM? (2026-12-09)
+
+### MK20.1 · What §MK19.6 led to
+
+Each of these is committed in its own repository, unpushed:
+
+- **The Saloon's `join` fault (Saloon 4796f07).** `Room.join` takes `now`
+  and settles. An engineer who voted came back to a room whose engineers
+  had all left, and the room stayed unrevealed. Now the votes are
+  revealed. The room explorer is in the Saloon's suite
+  (`RoomExplored`). Its bound is shrunk to 5.5 s, and it still finds
+  the fault in 9 steps when the settle is taken out.
+- **Trace validation (puritty 64d55ea, `docs/tla.md` TL13).**
+  `Restore.tla` gained the give-up (RV7) and a two-step `GLock`.
+  `harness/tla/run.sh` checks 1,000 walks a scenario from
+  `RestoreWalks`. All 542 distinct walks are the spec's. The spec as it
+  was refuses 8/10 and 163/335 walks of the two give-up scenarios.
+- **Faults in the explorer's file system (puritty 0640eb2, TL14).** A
+  busy process's next operation may fail, as one more choice. One fault
+  found a race that none of the earlier checks could reach:
+  - `forget` went on after its state could not be removed.
+  - A starting puritty could then claim the window while it was still
+    being forgotten.
+  - The window then removed the claimer's lock file.
+
+  It is fixed. A read that fails is left out until it is decided what a
+  claim does with it: today it forgets the state, which loses a gone
+  window's tabs.
+
+### MK20.2 · The report, second version
+
+`harness/machine-report/machine_report.py`, about 300 lines, reads
+`GENG_DUMP_IR`'s dump of one module. It is given an entry function and
+the types that play place, effect and outcome. It follows every path
+through `next`, through the module's own helpers and `let`s, and keeps
+what each expression can return. So a case on a value known to be one
+constructor takes only its branch. §MK19.3 lost 8 transitions to this,
+which a constant argument (`probed p.back Held`) decides; that loss is
+gone.
+
+Functions passed on (to `Array.keepIf`) are not followed. The output
+groups the paths into transitions `from --effect--> to`, each with the
+conditions the analysis could not decide. It lists the `meant`
+branches by source line, from the dump's header. With an explorer's
+edge list it marks the transitions never taken.
+
+On `RestoreMachine` as of 0640eb2:
+- 126 paths in 66 transitions, read from the dump in under a second.
+- It names the fault fix's new place `ForgetChecking` and its three
+  transitions.
+- With §MK19.3's walks (no faults) it marks 10 transitions as never
+  taken:
+  - Three are the forget fix's own (`ForgetState` to `ForgetChecking`,
+    and `ForgetChecking`'s two).
+  - Seven are failure paths: §MK19.3's six, and `FreshUnmaking` to
+    `FreshRemoving`.
+
+  All ten lie behind an operation failing, which TL14's faults now
+  offer. Whether the explorer's walks take them was not measured.
+
+What is still rough:
+- `answer is _` doubles many paths. That is an answer of the wrong
+  kind, which `Restore` never gives.
+- A condition is shown as the Core expression (`le t.tries 1 is True`),
+  not as the source.
+
+### MK20.3 · The experiment
+
+The question was whether an LLM given the report alongside the source
+does modeling work better than one given the source alone.
+
+**The subject.** `RestoreMachine.geng`, 744 lines, as of 0640eb2. The
+report is 217 lines.
+
+**The two tasks, each with written ground truth** (in
+`harness/machine-report/experiment/`):
+- **Twelve questions on behaviour:**
+  - where `DrawId` can be asked;
+  - what a fault leads to (Q3–Q9);
+  - which places end the machine;
+  - how many branches are `meant`.
+- **A TLA+ task:** write `Init` and `Next` for `fresh`'s eight places,
+  with the file system's answers chosen nondeterministically, and the
+  transition table. Ground truth is 20 transitions.
+
+**The runs.** Each agent read only its condition's directory. Sonnet
+did both tasks in each condition, twice. Haiku did the questions in
+each condition, twice. Sixteen runs in all.
+
+| model, task | source only | source and report |
+|---|---|---|
+| Sonnet, questions (of 12) | 11, 11 | 11.5, 12 |
+| Haiku, questions (of 12) | 12, 12 | 12, 12 |
+| Sonnet, TLA+ (of 20 transitions) | 20, 20 | 20, 20 |
+| tokens a run (mean) | 49k Sonnet Q, 55k Haiku Q, 54k TLA+ | 55k Sonnet Q, 61k Haiku Q, 57k TLA+ |
+| time a run (mean) | 16 s Sonnet Q, 37 s Haiku Q, 41 s TLA+ | 27 s Sonnet Q, 39 s Haiku Q, 29 s TLA+ |
+
+**Where the scores differed.**
+- The source-only Sonnet runs each missed one question:
+  - Q6, how many `Close`s follow a `TryLock` error: "two", where its
+    own reasoning gave one.
+  - Q12, the `meant` count: 27, where it is 22.
+- With the report, Q12 was exact and cited by line in all four runs.
+  One Sonnet run left the failed `Move` out of Q3 (half a point).
+- No TLA+ run had a spurious transition. Every one bounded `tries` as
+  the code does.
+
+**What the experiment shows.**
+- **On one machine of this size, the report adds nothing that counts.**
+  Sonnet and Haiku both read the whole module and get the transitions
+  right. The report costs about 6–11% more tokens.
+- **What it did help with is a count over the whole module** (Q12): the
+  kind of question a reader answers by grep and gets wrong by hand.
+- **Two findings came from the runs in both conditions, not from the
+  report:**
+  - All four TLA+ runs saw that `fresh` leaves the `.lock.new` open and
+    on disk when its `TryLock` errors, the only failure after it is
+    made that does not clean up. That is a real leak in puritty, small
+    (one file and one descriptor, on a lock call that errors).
+  - Four of the eight question runs saw that `notForgotten` answers
+    `Done Forgotten` for a window whose state is still there: today's
+    TL14 fix. What it does is intended (the window keeps its lock and
+    its tabs come back), but the name of the outcome says otherwise. A
+    `NotForgotten` outcome, or `Forgotten Bool`, would say it.
+
+  Both are puritty's to decide.
+
+### MK20.4 · Dgmk59 · The report stays a prototype
+
+**The decision: the machine report is not built into `geng` now.** It
+stays in `harness/machine-report/`, a prototype over the dump.
+
+Where it would earn a place is where this experiment did not reach. It
+should be tried there before it is built:
+- **Information that is not in the source.** The explorer's coverage
+  ("never taken") is the clearest. No reader of the source can know it,
+  and §MK19.3 and TL14 show it pointing at real gaps. It needs the
+  explorer's walks, which `Geng.Explore` could export (§MK19.6 item 1).
+- **A machine bigger than a reader takes in at once, or spread over
+  modules.** `RestoreMachine` is one module whose `next` is 230 lines.
+  The Saloon server and puritty's `Main` are not like that, but neither
+  is a step machine yet.
+- **Keeping a model, rather than writing one.** A diff of two reports
+  says what a change did to the transitions, as TL14's `ForgetChecking`
+  shows. That is a test with a spec, a change, and the question "what
+  in the spec must change".
+
+The experiment to run before building is the third: a change to
+`RestoreMachine` and its `Restore.tla`, with and without the report's
+diff, scored on the spec's edits. It is worth a model weaker than the
+author's. On this machine Haiku was already at the ceiling.
