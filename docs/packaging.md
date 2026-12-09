@@ -327,6 +327,11 @@ The rules that follow from it:
   packages may not both expose `Foo.Bar`, exactly as in Gren, and neither the
   host nor the path becomes a module prefix. Nesting is a repository layout
   choice, not a naming one.
+  *(Dnene143, 2026-12-09: two **standard** packages for different runtimes
+  may expose the same module, as `node` and `browser` both expose
+  `HttpClient`; no build can have both, so within a build the rule holds,
+  and an import goes to the one the project's runtime can use; `browser.md`
+  §BR18.4.)*
 - **Moving hosts is a rename**, and a package that moves from
   `github.com/x/y` to `gitlab.com/x/y` is a new identifier. That is the cost
   Go pays too, and the `[sources]` override in K9 is the escape hatch for a

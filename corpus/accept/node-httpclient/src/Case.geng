@@ -41,8 +41,10 @@ describe error =
         HttpClient.Timeout ->
             "timeout"
 
-        HttpClient.UnknownError message ->
-            "unknown error: " ++ message
+        -- `UnknownError`, and on the fork `NetworkError` (Dnene143), which
+        -- stock does not have, so neither is named.
+        other ->
+            HttpClient.errorToString other
 
 
 run : (String -> Task Never {}) -> HttpClient.Permission -> Task Never {}

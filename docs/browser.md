@@ -5,8 +5,8 @@ D1092–D1098 (§BR7); steps 1 and 2 built (§BR8), step 3 (§BR9, §BR10), step
 (§BR11, §BR12), step 5 (§BR13), so D1097's scope is built; step 3's
 question on events decided as D1099 (§BR9.1). `Svg` is §BR15 (Dnene140). Data
 for `init`, and `Browser.Storage`, are §BR16 (2026-12-09, Dnene141);
-listeners that prevent the default are §BR17 (Dnene142). A survey of HTTP
-is §BR18 (2026-12-09), with questions for Gilbert.** §BR5 had
+listeners that prevent the default are §BR17 (Dnene142). `HttpClient` is
+§BR18: the survey, then built as Dnene143 (§BR18.4).** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
 This is the first step of **D1066** (`open-items.md`): the collaboration site,
@@ -1010,3 +1010,94 @@ becomes an error with its reason, not `""`.
    change to how the game starts: the menu would wait for its language to
    arrive. *Leaning: convert `Fetch` now. Ohnotype decides the locales
    separately.*
+
+### BR18.4 · What Gilbert decided, and what is built (Dnene143)
+
+**Dnene143 · The browser package has `HttpClient`, with `node`'s API under
+a permission. Both packages' `Error` gains `NetworkError String`. What the
+browser would refuse or quietly change is refused before `fetch` is
+called.** Gilbert agreed to all five leanings in §BR18.3 on 2026-12-09:
+
+1. A `Permission`, from `@capability initialize` or `initializeForHost`, as
+   in `node`.
+2. `NetworkError String` in both packages.
+3. Non-ASCII header values and forbidden header names are refused as
+   `BadHeaders` in the browser. `node` stays as it is until undici is
+   measured.
+4. `expectStream` now.
+5. Ohnotype's `Fetch` is converted now. Its locales are its own decision.
+
+**`packages/browser/src/HttpClient.geng`** is `node`'s module with these
+differences:
+
+- **`Method(..)` and `methodToString` are its own**, with `node`'s
+  constructors.
+- **There is no `withStreamBody`.** `expectStream` gives the response's
+  `ReadableStream`, read with the `stream` package as in `node`.
+- **A body that is not JSON is `UnexpectedResponseBody`**, as one of the
+  wrong shape is. `node` parses the text in JavaScript first, so there it is
+  `UnknownError` with the engine's `SyntaxError` (row "json that does not
+  parse" in `accept/node-httpclient`).
+- **What `fetch` would refuse or change is checked first**
+  (`Ext/HttpClient.js`), so the error does not depend on the engine's wording:
+  - The URL is resolved against `document.baseURI`. One that does not
+    parse, or that holds a user name or password, is `BadUrl` with why.
+  - A header name that is not a token, a value outside tab and `0x20`–`0x7E`,
+    and the Fetch standard's forbidden names and `Sec-` and `Proxy-`
+    prefixes are `BadHeaders`.
+- **`BadHeaders` carries no reason**, since it is `node`'s constructor. The
+  extern computes one, and `errorFromHost` drops it.
+- **A `TypeError` from `fetch` is split two ways.** When the request is one
+  `fetch` refuses before sending (a `GET` or `HEAD` with a body, `CONNECT`,
+  `TRACE`, `TRACK`), it is `UnknownError`. Anything else is `NetworkError`.
+  Each holds the method, the URL and the engine's own message.
+- **`Timeout` comes from the extern's own timer**, as in `node`.
+
+**`node`'s `HttpClient`** has `NetworkError` too. It is undici's
+`TypeError("fetch failed")`, with its cause, as `causeOf` already wrote it,
+after the method and the URL. `accept/node-httpclient` runs on stock Gren too,
+which has no such constructor, so its `describe` names neither `UnknownError`
+nor `NetworkError` and prints `errorToString` for both. Its expected output and
+its divergence moved with that.
+
+**The standard library can hold one module name twice** (compiler
+`Terminal/StandardLibrary.geng`). Its index kept one package per module, the
+last one read, so `import HttpClient` in a browser program found `node`'s and
+was refused with `INCOMPATIBLE RUNTIME`. The index now keeps every package
+that exposes a module. An import goes to the first one whose runtime the
+project can use, and only when none fits to the first one, for the build to
+refuse as before. No build can have both packages, since no runtime can use
+both, so packaging's rule that two packages in a build may not expose the same
+module still holds.
+
+**The gate** has `"http-server": true` (§BR18.2; `harness/README.md`).
+`corpus/browser/http-client` has 28 rows. In all three engines and both
+shapes, each row answers the same:
+
+- every `Expect`, with a stream;
+- a string, a JSON and a bytes body, a custom method and a header, as the
+  echo saw them;
+- a 404 as `BadStatus` with its 4 bytes;
+- a redirect followed;
+- a 200 ms timeout on a 3 s answer;
+- the two bad URLs and four bad headers, refused;
+- a `GET` with a body and `TRACE` as `UnknownError`;
+- a refused connection and a CORS refusal as `NetworkError`;
+- CORS allowed;
+- a host's permission reaching its own host, and refusing another port.
+
+The case has an expected file for each engine, because the engines log
+their network failures as `console.error`, each in its own words. WebKit
+also reports the CORS refusal as an uncaught error, though the program caught
+it, as it does a refused WebSocket (§BR13). Two runs gave the same output.
+Port 1 is not used for the refused connection: Chromium refuses it as unsafe
+(`net::ERR_UNSAFE_PORT`) without trying, so the case uses 8783, where nothing
+listens.
+
+**Ohnotype** (`~/prj/ohnotype`):
+
+- `web/Fetch` is gone. Its version tag is read by `Page.version`.
+- `main` gets the permission with `HttpClient.initialize` and hands it to
+  `init`, and the model keeps it.
+- A word book's message carries a `Result HttpClient.Error String`, and the
+  debug log says why a book was not had.

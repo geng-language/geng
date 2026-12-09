@@ -102,11 +102,12 @@ def build(case: Path) -> tuple[dict[str, Path], str]:
     return {"page": work / "index.html", "script": work / "script.html"}, ""
 
 
-def load(engine: str, page: Path, actions: list | None = None, server: bool = False) -> tuple[str | None, str]:
+def load(engine: str, page: Path, actions: list | None = None, server: str = "") -> tuple[str | None, str]:
     """What the page shows in the engine after the actions, with the runner's
-    WebSocket server if asked for; None and why if it could not run."""
+    WebSocket server ("websocket") or HTTP servers ("http") if asked for; None
+    and why if it could not run."""
     proc = subprocess.run(
-        ["node", str(RUNNER / "run.mjs"), engine, page.as_uri(), json.dumps(actions or []), "websocket" if server else ""],
+        ["node", str(RUNNER / "run.mjs"), engine, page.as_uri(), json.dumps(actions or []), server],
         cwd=RUNNER,
         env=env(),
         capture_output=True,
@@ -163,7 +164,7 @@ def main() -> int:
             continue
         spec = json.loads((case / "case.json").read_text())
         actions = spec.get("actions", [])
-        server = spec.get("websocket-server", False)
+        server = "websocket" if spec.get("websocket-server") else "http" if spec.get("http-server") else ""
         for engine in runnable:
             # An engine whose page shows something the others' do not has
             # an expected file of its own (§BR13: WebKit reports a refused

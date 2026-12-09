@@ -1,0 +1,139 @@
+module Main exposing (main)
+
+{-| `HttpClient` against the runner's two servers (`harness/browser-runner/run.mjs`):
+the page's own at 127.0.0.1:8781, and another origin at 127.0.0.1:8782, which
+allows the page to read its answers only under `/open/`.
+
+An error from `fetch` itself holds the engine's own words after the method and
+the URL, and those differ by engine (§BR18.1), so a row shows only what comes
+before them.
+-}
+
+import Browser
+import Bytes
+import Dict
+import Html
+import Html.Attributes as Attributes
+import HttpClient exposing (Method(..))
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Stream
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    HttpClient.initialize
+        |> Task.andThen
+            (\http ->
+                HttpClient.initializeForHost "http://127.0.0.1:8781/"
+                    |> Task.andThen (\host -> Task.sequence (rows http host))
+            )
+        |> Task.andThen
+            (\lines ->
+                Browser.view "app"
+                    (Html.div []
+                        (Array.pushLast (Html.p [ Attributes.id "done" ] [ Html.text "done" ])
+                            (Array.map (\line -> Html.p [] [ Html.text line ]) lines)
+                        )
+                    )
+            )
+
+
+describe : HttpClient.Error -> String
+describe error =
+    when error is
+        HttpClient.BadUrl why ->
+            "BadUrl " ++ why
+
+        HttpClient.BadHeaders ->
+            "BadHeaders"
+
+        HttpClient.BadStatus response ->
+            "BadStatus " ++ String.fromInt response.statusCode ++ " " ++ response.statusText ++ ", " ++ String.fromInt (Bytes.length response.data) ++ " bytes"
+
+        HttpClient.UnexpectedResponseBody _ ->
+            "UnexpectedResponseBody"
+
+        HttpClient.Timeout ->
+            "Timeout"
+
+        HttpClient.NetworkError message ->
+            "NetworkError " ++ before message
+
+        HttpClient.UnknownError message ->
+            "UnknownError " ++ before message
+
+
+{-| What comes before the engine's own words: the method and the URL. -}
+before : String -> String
+before message =
+    String.split ": " message
+        |> Array.first
+        |> Maybe.withDefault message
+
+
+row : String -> Task HttpClient.Error String -> Task Never String
+row name task =
+    task
+        |> Task.onError (\error -> Task.succeed (describe error))
+        |> Task.map (\answer -> name ++ ": " ++ answer)
+
+
+header : String -> HttpClient.Response a -> String
+header name response =
+    Dict.get name response.headers
+        |> Maybe.map (String.join " | ")
+        |> Maybe.withDefault "none"
+
+
+rows : HttpClient.Permission -> HttpClient.Permission -> Array (Task Never String)
+rows http host =
+    [ row "text"
+        (HttpClient.get "/text"
+            |> HttpClient.expectString
+            |> HttpClient.send http
+            |> Task.map (\r -> String.fromInt r.statusCode ++ " " ++ r.statusText ++ ", x-dup " ++ header "x-dup" r ++ ", " ++ r.data)
+        )
+    , row "json"
+        (HttpClient.get "/json"
+            |> HttpClient.expectJson (Decode.map2 (\w c -> w ++ " " ++ String.fromInt c) (Decode.field "word" Decode.string) (Decode.field "count" Decode.int))
+            |> HttpClient.send http
+            |> Task.map .data
+        )
+    , row "json of another shape" (HttpClient.get "/json" |> HttpClient.expectJson (Decode.field "nope" Decode.int) |> HttpClient.send http |> Task.map (\_ -> "decoded"))
+    , row "json that is not JSON" (HttpClient.get "/text" |> HttpClient.expectJson Decode.int |> HttpClient.send http |> Task.map (\_ -> "decoded"))
+    , row "bytes" (HttpClient.get "bytes" |> HttpClient.expectBytes |> HttpClient.send http |> Task.map (\r -> String.fromInt (Bytes.length r.data) ++ " bytes"))
+    , row "a bad status" (HttpClient.get "/missing" |> HttpClient.expectString |> HttpClient.send http |> Task.map .data)
+    , row "a redirect" (HttpClient.get "/redirect" |> HttpClient.expectString |> HttpClient.send http |> Task.map .data)
+    , row "nothing, and something came" (HttpClient.get "/text" |> HttpClient.expectNothing |> HttpClient.send http |> Task.map (\_ -> "nothing"))
+    , row "anything" (HttpClient.get "/text" |> HttpClient.expectAnything |> HttpClient.send http |> Task.map (\r -> String.fromInt r.statusCode))
+    , row "a string body" (HttpClient.post "/echo" |> HttpClient.withStringBody "text/plain" "hi" |> HttpClient.expectString |> HttpClient.send http |> Task.map .data)
+    , row "a JSON body" (HttpClient.request PUT "/echo" |> HttpClient.withJsonBody (Encode.object [ { key = "a", value = Encode.int 1 } ]) |> HttpClient.expectString |> HttpClient.send http |> Task.map .data)
+    , row "a bytes body" (HttpClient.request PATCH "/echo" |> HttpClient.withBytesBody "application/octet-stream" (Bytes.fromString "\u{0000}é") |> HttpClient.expectString |> HttpClient.send http |> Task.map .data)
+    , row "a header and a method of our own" (HttpClient.request (UNKNOWN "PURGE") "/echo" |> HttpClient.withHeader "X-Geng" "yes" |> HttpClient.expectString |> HttpClient.send http |> Task.map .data)
+    , row "a stream"
+        (HttpClient.get "/text"
+            |> HttpClient.expectStream
+            |> HttpClient.send http
+            |> Task.andThen
+                (\r ->
+                    Stream.readUntilClosed (\chunk acc -> Ok (acc ++ (Bytes.toString chunk |> Maybe.withDefault "?"))) "" r.data
+                        |> Task.onError (\_ -> Task.succeed "<stream failed>")
+                )
+        )
+    , row "a timeout" (HttpClient.get "/slow" |> HttpClient.withTimeout 200 |> HttpClient.expectString |> HttpClient.send http |> Task.map .data)
+    , row "a URL that does not parse" (HttpClient.get "http://[::1" |> HttpClient.send http |> Task.map (\_ -> "sent"))
+    , row "a URL with a password" (HttpClient.get "http://u:p@127.0.0.1:8781/text" |> HttpClient.send http |> Task.map (\_ -> "sent"))
+    , row "a header name with a space" (HttpClient.get "/echo" |> HttpClient.withHeader "x g" "v" |> HttpClient.send http |> Task.map (\_ -> "sent"))
+    , row "a Latin-1 header value" (HttpClient.get "/echo" |> HttpClient.withHeader "x-geng" "é" |> HttpClient.send http |> Task.map (\_ -> "sent"))
+    , row "the Host header" (HttpClient.get "/echo" |> HttpClient.withHeader "Host" "example.com" |> HttpClient.send http |> Task.map (\_ -> "sent"))
+    , row "a Sec- header" (HttpClient.get "/echo" |> HttpClient.withHeader "Sec-Fetch-Mode" "cors" |> HttpClient.send http |> Task.map (\_ -> "sent"))
+    , row "a GET with a body" (HttpClient.get "/echo" |> HttpClient.withStringBody "text/plain" "x" |> HttpClient.send http |> Task.map (\_ -> "sent"))
+    , row "TRACE" (HttpClient.request TRACE "/echo" |> HttpClient.send http |> Task.map (\_ -> "sent"))
+    , row "a refused connection" (HttpClient.get "http://127.0.0.1:8783/" |> HttpClient.send http |> Task.map (\_ -> "sent"))
+    , row "another origin, not allowed" (HttpClient.get "http://127.0.0.1:8782/text" |> HttpClient.expectString |> HttpClient.send http |> Task.map .data)
+    , row "another origin, allowed" (HttpClient.get "http://127.0.0.1:8782/open/text" |> HttpClient.expectString |> HttpClient.send http |> Task.map .data)
+    , row "the host's permission, its own host" (HttpClient.get "text" |> HttpClient.expectString |> HttpClient.send host |> Task.map .data)
+    , row "the host's permission, another port" (HttpClient.get "http://127.0.0.1:8782/open/text" |> HttpClient.expectString |> HttpClient.send host |> Task.map .data)
+    ]

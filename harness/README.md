@@ -499,8 +499,15 @@ once with `npm install && npx playwright install` in `harness/browser-runner`,
 with the devbox's node, since Playwright needs node 20. An engine that cannot
 start here is `UNAVAILABLE` and fails the gate unless `-e` leaves it out. A
 case's `actions` in `case.json` (`click`, `fill`, `press`, `check`) are done
-in order first, each once the page has settled (§BR10). `-f`
-picks cases, `-v` prints diffs. Seconds per case.
+in order first, each once the page has settled (§BR10). An engine whose
+page shows something the others' do not has an `expected.<engine>.txt` of its
+own (§BR13). A case with `"websocket-server": true` gets a WebSocket server
+inside the runner, at `ws://geng.test/` (§BR13). One with `"http-server":
+true` is loaded over HTTP instead of from its file: the runner serves the
+case's pages at `http://127.0.0.1:8781/`, plays another origin at port 8782,
+and answers fixed paths on both (`run.mjs` lists them), since Playwright's
+request routing skips CORS (§BR18). `-f` picks cases, `-v` prints diffs.
+Seconds per case.
 
 ## The checker's solver against Z3: `oracle.py`
 

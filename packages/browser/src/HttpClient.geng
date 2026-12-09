@@ -1,0 +1,799 @@
+module HttpClient exposing
+    ( Body
+    , Error(..)
+    , Expect
+    , Method(..)
+    , Permission
+    , RequestConfiguration
+    , Response
+    , defaultTimeout
+    , errorToString
+    , expectAnything
+    , expectBytes
+    , expectJson
+    , expectNothing
+    , expectStream
+    , expectString
+    , get
+    , initialize
+    , initializeForHost
+    , methodToString
+    , post
+    , request
+    , send
+    , withBytesBody
+    , withDuplicatedHeader
+    , withEmptyBody
+    , withHeader
+    , withJsonBody
+    , withStringBody
+    , withTimeout
+    )
+
+{-|
+
+A module for communicating over HTTP.
+
+You start by building a [RequestConfiguration](#RequestConfiguration) type, which represents the request you'll make to a server. Once done,
+you do a `send`, which represents the response as a `Task`. To receive a body a piece at a time, for instance
+to show a progress bar or to decode a response incrementally, use [expectStream](#expectStream).
+
+This is `node`'s `HttpClient`, over the browser's `fetch`, so a program reads
+the same on either side. What the browser changes:
+
+  - A request's body cannot be a stream: no browser sends one over HTTP/1.1.
+  - A URL is resolved against the page's address, so `"books/zh.json"` asks
+    for the file beside the page.
+  - A header the browser would drop or change is refused with `BadHeaders`
+    before anything is sent: a name that is not a token, a value that is not
+    printable ASCII, and a name the browser keeps for itself, such as `Host`,
+    `Cookie`, `Origin` or one starting `Sec-` or `Proxy-`.
+  - A server on another origin must allow the page to read its answer (CORS).
+    When it does not, the request fails with `NetworkError`, as an unreachable
+    server does: the browser does not say which. The request may have been
+    sent even so, with only its answer refused, which is one reason the
+    permission is needed here too.
+  - A response's text is decoded as UTF-8, whatever its charset. Use
+    [expectBytes](#expectBytes) for another encoding.
+
+## Initialization
+
+Code that wishes to perform HTTP requests require a permission to do so.
+
+@docs Permission, initialize, initializeForHost
+
+## Request configuration
+
+In order to send something over HTTP, you first need a description of how that request will look like.
+
+@docs RequestConfiguration, get, post, request
+
+## Methods
+
+@docs Method, methodToString
+
+## Timeouts
+
+A timeout represents how long you're willing to wait before giving up on receiving
+a response from the server. Servers might not respond for any number of reasons, like bugs or huge amounts of traffic,
+so it is a good idea to return an error to the user instead of waiting "forever" for a response.
+
+@docs defaultTimeout, withTimeout
+
+## Headers
+
+Every HTTP request can have arbitrary metadata attached, called headers. Headers allow you to attach things like
+authorization information, how the body is encoded or the name of the client making the request.
+
+It might be interesting to read this [list of HTTP header fields](https://en.wikipedia.org/wiki/List_of_HTTP_header_fields).
+
+@docs withHeader, withDuplicatedHeader
+
+## Request body
+
+The request body is the actual data that you wish to send to a server.
+
+@docs Body, withEmptyBody, withStringBody, withJsonBody, withBytesBody
+
+## Expected response body
+
+Once a request has been sent, you usually get a response. The `Expect` type represents
+what we expect the response body to be.
+
+@docs Expect, expectAnything, expectNothing, expectString, expectJson, expectBytes, expectStream
+
+## Send
+
+Once your `Response` is configured, you'll want to actually send the request.
+
+@docs send
+
+@docs Response
+
+## Errors
+
+@docs Error, errorToString
+
+
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Json.Decode
+import Json.Encode as Json
+import Stream
+import Task exposing (Task)
+
+
+{-| A value that represents the permission to perform HTTP requests.
+
+Only code you trust should be granted permission.
+-}
+type Permission
+    = AnyPermission
+    | SpecificPermission String
+
+
+{-| Call this during application initialization to get the permission to perform any kind of HTTP request.
+-}
+@capability
+initialize : Task x Permission
+initialize =
+    Task.succeed AnyPermission
+
+
+{-| Call during application initialization to get a permission for one host,
+given as a base URL: a scheme, a host, a port if it is not the scheme's, and a
+path if requests are to stay under one.
+
+    initializeForHost "https://api.example.com/v1"
+
+A request's URL is appended to the base (`"/users"` asks for
+`https://api.example.com/v1/users`), or may be a full URL. Either way it must
+have the base's scheme, host and port, and a path at or under the base's; one
+that does not fails with [`BadUrl`](#Error) saying why, and no request is made.
+So `":8080/"`, `".example.net/"` and `"/../admin"` are refused, as is any full
+URL to another host.
+-}
+@capability
+initializeForHost : String -> Task x Permission
+initializeForHost host =
+    Task.succeed (SpecificPermission host)
+
+
+-- METHODS
+
+
+{-| The HTTP method of a request. `node`'s is `HttpServer`'s; the browser has
+no server, so this one is `HttpClient`'s own, with the same constructors.
+A method `fetch` refuses, such as `TRACE` and `CONNECT`, fails with
+`UnknownError` saying so, and nothing is sent.
+-}
+type Method
+    = GET
+    | HEAD
+    | POST
+    | PUT
+    | DELETE
+    | CONNECT
+    | TRACE
+    | PATCH
+    | UNKNOWN String
+
+
+{-| String representation of method
+-}
+methodToString : Method -> String
+methodToString method =
+    when method is
+        GET ->
+            "GET"
+
+        HEAD ->
+            "HEAD"
+
+        POST ->
+            "POST"
+
+        PUT ->
+            "PUT"
+
+        DELETE ->
+            "DELETE"
+
+        CONNECT ->
+            "CONNECT"
+
+        TRACE ->
+            "TRACE"
+
+        PATCH ->
+            "PATCH"
+
+        UNKNOWN value ->
+            value
+
+
+-- REQUEST CONFIGURATION
+
+
+{-| Describes the request to be made. Use [get](#get), [post](#post) or [request](#request) to initialize
+this value, then customize it using the following `with` functions.
+-}
+type alias RequestConfiguration responseType =
+    { method : Method
+    , url : String
+    , headers : Dict String (Array String)
+    , body : Body
+    , expect : Expect responseType
+    , timeout : Int
+    }
+
+
+{-| Initializes the configuration for a simple GET request to the given url.
+-}
+get : String -> RequestConfiguration {}
+get url =
+    request GET url
+
+
+{-| Initializes the configuration for a simple POST request to the given url.
+-}
+post : String -> RequestConfiguration {}
+post url =
+    request POST url
+
+
+{-| Initializes a request configuration with the given method and url.
+-}
+request : Method -> String -> RequestConfiguration {}
+request method url =
+    { method = method
+    , url = url
+    , headers = Dict.empty
+    , body = BodyEmpty
+    , expect = ExpectAnything
+    , timeout = defaultTimeout
+    }
+
+
+{-| This is the default timeout value. It is set to 10 seconds.
+If you don't use [withTimeout](#withTimeout) to set a timeout specifically, 
+this value will be used.
+-}
+defaultTimeout : Int
+defaultTimeout =
+    -- 10 seconds
+    10 * 1000
+
+
+{-| Lets you specify a timeout, in milliseconds, for a request.
+If the server doesn't respond to your request within the given timeout, the request
+will fail with a Timeout [Error](#Error).
+-}
+withTimeout : Int -> RequestConfiguration a -> RequestConfiguration a
+withTimeout ms req =
+    if ms < 0 then
+        req
+
+    else
+        { req | timeout = ms }
+
+
+{-| A header is a key-value pair of strings that says something about the request.
+Examples include the length of the body, authentication information, name of the client making the request, etc.
+-}
+withHeader : String -> String -> RequestConfiguration a -> RequestConfiguration a
+withHeader key value req =
+    { req | headers = Dict.set (String.toLower key) [ value ] req.headers }
+
+
+{-| Header keys doesn't have to be unique. You're allowed to send the same kind of header
+multiple times, like sending multiple cookies. The behaviour of [withHeader](#withHeader) will
+replace the value of an already set header. This function will not.
+-}
+withDuplicatedHeader : String -> String -> RequestConfiguration a -> RequestConfiguration a
+withDuplicatedHeader key value req =
+    { req
+        | headers =
+            Dict.update
+                (String.toLower key)
+                (Maybe.map (Array.pushLast value) >> Maybe.withDefault [ value ] >> Just)
+                req.headers
+    }
+
+
+-- BODY
+
+
+{-| The body represents the main data that you will send in the HTTP request.
+-}
+type Body
+    = BodyEmpty
+    | BodyString String
+    | BodyBytes Bytes
+
+
+bodyTypeAsString : Body -> String
+bodyTypeAsString body =
+    when body is
+        BodyEmpty ->
+            "EMPTY"
+
+        BodyString _ ->
+            "STRING"
+
+        BodyBytes _ ->
+            "BYTES"
+
+
+{-| Removes the body from the [RequestConfiguration](#RequestConfiguration).
+You normally don't have to use this function, as an empty body is the default.
+
+If the "Content-Type" header is set, this function will remove it.
+-}
+withEmptyBody : RequestConfiguration a -> RequestConfiguration a
+withEmptyBody req =
+    { req
+        | headers = Dict.remove "content-type" req.headers
+        , body = BodyEmpty
+    }
+
+
+{-| Sets the given string as the request body. You need to provide a mime type to
+describe what the string contains. This mime type will be set as the "Content-Type"
+header, potentially overwriting the header if it has already been set.
+-}
+withStringBody : String -> String -> RequestConfiguration a -> RequestConfiguration a
+withStringBody mimeType value req =
+    { req
+        | headers = Dict.set "content-type" [ mimeType ] req.headers
+        , body = BodyString value
+    }
+
+
+{-| Sets the provided Json value the request body. A "Content-Type" header will be
+attached to the request with a value of "application/json", potentially overwriting
+the header if it has already been set.
+-}
+withJsonBody : Json.Value -> RequestConfiguration a -> RequestConfiguration a
+withJsonBody value req =
+    withStringBody "application/json" (Json.encode 0 value) req
+
+
+{-| Sets the provided Bytes value as the request body. You need to provide a mime type to
+desribe what the bytes represent. This mime type will be set as the "Content-Type" header,
+potentially overwriting the header if it has already been set.
+-}
+withBytesBody : String -> Bytes -> RequestConfiguration a -> RequestConfiguration a
+withBytesBody mimeType value req =
+    { req
+        | headers = Dict.set "content-type" [ mimeType ] req.headers
+        , body = BodyBytes value
+    }
+
+
+-- EXPECT
+
+
+{-| This describes what you expect the server will respond with when it receives your request.
+-}
+type Expect a
+    = ExpectNothing
+    | ExpectAnything
+    | ExpectString
+    | ExpectJson (Json.Decode.Decoder a)
+    | ExpectBytes
+    | ExpectStream
+
+
+expectTypeAsString : Expect a -> String
+expectTypeAsString expect =
+    when expect is
+        ExpectNothing ->
+            "NOTHING"
+
+        ExpectAnything ->
+            "ANYTHING"
+
+        ExpectString ->
+            "STRING"
+
+        ExpectJson _ ->
+            "JSON"
+
+        ExpectBytes ->
+            "BYTES"
+
+        ExpectStream ->
+            "STREAM"
+
+
+{-| Use this when you you don't really care what the server responds with. Anything is fine.
+Actually, this is the default value so you probably don't need to use this at all.
+-}
+expectAnything : RequestConfiguration a -> RequestConfiguration {}
+expectAnything req =
+    -- Need to create a new record for type checking to pass
+    { method = req.method
+    , url = req.url
+    , headers = req.headers
+    , body = req.body
+    , expect = ExpectAnything
+    , timeout = req.timeout
+    }
+
+
+{-| Expect _exactly_ nothing. Use this when you want a request to fail if the server responds with
+anything at all.
+-}
+expectNothing : RequestConfiguration a -> RequestConfiguration {}
+expectNothing req =
+    { method = req.method
+    , url = req.url
+    , headers = req.headers
+    , body = req.body
+    , expect = ExpectNothing
+    , timeout = req.timeout
+    }
+
+
+{-| Use this when you expect the server to respond with a string.
+-}
+expectString : RequestConfiguration a -> RequestConfiguration String
+expectString req =
+    { method = req.method
+    , url = req.url
+    , headers = req.headers
+    , body = req.body
+    , expect = ExpectString
+    , timeout = req.timeout
+    }
+
+
+{-| Use this when you expect a Json response. The request will fail if the provided decoder fails.
+-}
+expectJson : Json.Decode.Decoder a -> RequestConfiguration x -> RequestConfiguration a
+expectJson decoder req =
+    { method = req.method
+    , url = req.url
+    , headers = req.headers
+    , body = req.body
+    , expect = ExpectJson decoder
+    , timeout = req.timeout
+    }
+
+
+{-| Use this when you want to treat the response as bytes. This will likely never fail, as anything
+can be interpreted as bytes.
+-}
+expectBytes : RequestConfiguration a -> RequestConfiguration Bytes
+expectBytes req =
+    { method = req.method
+    , url = req.url
+    , headers = req.headers
+    , body = req.body
+    , expect = ExpectBytes
+    , timeout = req.timeout
+    }
+
+
+{-| Use this when you want to treat the response as a readable Stream of bytes.
+-}
+expectStream : RequestConfiguration a -> RequestConfiguration (Stream.Readable Bytes)
+expectStream req =
+    { method = req.method
+    , url = req.url
+    , headers = req.headers
+    , body = req.body
+    , expect = ExpectStream
+    , timeout = req.timeout
+    }
+
+
+-- SIMPLE SEND
+
+
+{-| Send a request. The task will either complete with a successful [Response](#Response), or an [Error](#Error).
+
+Under a permission from [`initializeForHost`](#initializeForHost), a URL that
+leaves its host or its path fails with `BadUrl`, and nothing is sent.
+-}
+send :
+    Permission
+    -> RequestConfiguration expectedBody
+    -> Task Error (Response expectedBody)
+send permission config =
+    when permission is
+        AnyPermission ->
+            sendResolved config
+
+        SpecificPermission base ->
+            when resolveForHost Ok Err base config.url is
+                Ok url ->
+                    sendResolved { config | url = url }
+
+                Err why ->
+                    Task.fail (BadUrl why)
+
+
+{-| Resolve a URL under a host's permission (Dnene129): the URL, or why it is
+refused. See `initializeForHost`.
+-}
+@externPure(js, "HttpClient", "resolveForHost")
+resolveForHost : (String -> r) -> (String -> r) -> String -> String -> r
+
+
+sendResolved : RequestConfiguration expectedBody -> Task Error (Response expectedBody)
+sendResolved config =
+    let
+        kernel =
+            kernelRequestConfig config
+
+        run expectType makeResponse =
+            { expectType = expectType
+            , makeResponse = makeResponse
+            , makeBadStatus = \status statusText names values bytes -> BadStatus (responseFromHost status statusText names values bytes)
+            , makeError = errorFromHost
+            , method = kernel.method
+            , url = kernel.url
+            , headerNames = Dict.keys kernel.headers
+            , headerValues = Dict.values kernel.headers
+            , bodyType = kernel.bodyType
+            , bodyText =
+                when config.body is
+                    BodyString text ->
+                        text
+
+                    _ ->
+                        ""
+            , bodyBytes =
+                when config.body is
+                    BodyBytes bytes ->
+                        bytes
+
+                    _ ->
+                        Bytes.empty
+            , timeout = kernel.timeout
+            }
+    in
+    -- `Expect a` says which `a` a response carries only by which constructor
+    -- it is, and a `when` on it cannot tell the type checker so. Each branch
+    -- builds the response at the type its extern knows and hands it on as
+    -- `Response a` through `believe`, which is the one place that is taken on
+    -- trust (m1b-extern.md §H16.5), as in `node`'s.
+    when config.expect is
+        ExpectNothing ->
+            sendNone (run "NOTHING" noBody)
+                |> Task.map believe
+
+        ExpectAnything ->
+            sendNone (run "ANYTHING" noBody)
+                |> Task.map believe
+
+        ExpectString ->
+            sendText (run "STRING" responseFromHost)
+                |> Task.map believe
+
+        ExpectJson decoder ->
+            sendText (run "JSON" responseFromHost)
+                |> Task.andThen
+                    (\response ->
+                        when Json.Decode.decodeString decoder response.data is
+                            Ok data ->
+                                Task.succeed
+                                    { statusCode = response.statusCode
+                                    , statusText = response.statusText
+                                    , headers = response.headers
+                                    , data = data
+                                    }
+
+                            Err error ->
+                                Task.fail (UnexpectedResponseBody (Json.Decode.errorToString error))
+                    )
+
+        ExpectBytes ->
+            sendBytes (run "BYTES" responseFromHost)
+                |> Task.map believe
+
+        ExpectStream ->
+            sendStream (run "STREAM" responseFromHost)
+                |> Task.map believe
+
+
+type alias HostRequest builder =
+    { expectType : String
+    , makeResponse : builder
+    , makeBadStatus : Int -> String -> Array String -> Array (Array String) -> Bytes -> Error
+    , makeError : String -> String -> Error
+    , method : String
+    , url : String
+    , headerNames : Array String
+    , headerValues : Array (Array String)
+    , bodyType : String
+    , bodyText : String
+    , bodyBytes : Bytes
+    , timeout : Int
+    }
+
+
+responseFromHost : Int -> String -> Array String -> Array (Array String) -> body -> Response body
+responseFromHost status statusText names values body =
+    { statusCode = status
+    , statusText = statusText
+    , headers =
+        Array.map2 (\name value -> { key = name, value = value }) names values
+            |> Dict.fromStringPairs
+    , data = body
+    }
+
+
+{-| A response with no body to carry. The implementation passes it one more
+argument, `{}`, which a `{}` parameter could not declare and this ignores.
+-}
+noBody : Int -> String -> Array String -> Array (Array String) -> Response {}
+noBody status statusText names values =
+    responseFromHost status statusText names values {}
+
+
+errorFromHost : String -> String -> Error
+errorFromHost kind detail =
+    when kind is
+        "TIMEOUT" ->
+            Timeout
+
+        "BAD_HEADERS" ->
+            BadHeaders
+
+        "BAD_URL" ->
+            BadUrl detail
+
+        "UNEXPECTED_BODY" ->
+            UnexpectedResponseBody detail
+
+        "NETWORK" ->
+            NetworkError detail
+
+        _ ->
+            UnknownError detail
+
+
+sendNone : HostRequest (Int -> String -> Array String -> Array (Array String) -> Response {}) -> Task Error (Response {})
+sendNone r =
+    requestNone r.expectType r.makeResponse r.makeBadStatus r.makeError r.method r.url r.headerNames r.headerValues r.bodyType r.bodyText r.bodyBytes r.timeout
+
+
+sendText : HostRequest (Int -> String -> Array String -> Array (Array String) -> String -> Response String) -> Task Error (Response String)
+sendText r =
+    requestText r.expectType r.makeResponse r.makeBadStatus r.makeError r.method r.url r.headerNames r.headerValues r.bodyType r.bodyText r.bodyBytes r.timeout
+
+
+sendBytes : HostRequest (Int -> String -> Array String -> Array (Array String) -> Bytes -> Response Bytes) -> Task Error (Response Bytes)
+sendBytes r =
+    requestBytes r.expectType r.makeResponse r.makeBadStatus r.makeError r.method r.url r.headerNames r.headerValues r.bodyType r.bodyText r.bodyBytes r.timeout
+
+
+sendStream : HostRequest (Int -> String -> Array String -> Array (Array String) -> Stream.Readable Bytes -> Response (Stream.Readable Bytes)) -> Task Error (Response (Stream.Readable Bytes))
+sendStream r =
+    requestStream r.expectType r.makeResponse r.makeBadStatus r.makeError r.method r.url r.headerNames r.headerValues r.bodyType r.bodyText r.bodyBytes r.timeout
+
+
+{-| The identity, at any type. Only `send` uses it, and only to hand on a
+response whose body type its `Expect` constructor has already fixed.
+-}
+@externPure(js, "HttpClient", "believe")
+believe : x -> y
+
+
+@extern(js, "HttpClient", "request")
+requestNone : String -> (Int -> String -> Array String -> Array (Array String) -> response) -> (Int -> String -> Array String -> Array (Array String) -> Bytes -> error) -> (String -> String -> error) -> String -> String -> Array String -> Array (Array String) -> String -> String -> Bytes -> Int -> Task error response
+
+
+@extern(js, "HttpClient", "request")
+requestText : String -> (Int -> String -> Array String -> Array (Array String) -> String -> response) -> (Int -> String -> Array String -> Array (Array String) -> Bytes -> error) -> (String -> String -> error) -> String -> String -> Array String -> Array (Array String) -> String -> String -> Bytes -> Int -> Task error response
+
+
+@extern(js, "HttpClient", "request")
+requestBytes : String -> (Int -> String -> Array String -> Array (Array String) -> Bytes -> response) -> (Int -> String -> Array String -> Array (Array String) -> Bytes -> error) -> (String -> String -> error) -> String -> String -> Array String -> Array (Array String) -> String -> String -> Bytes -> Int -> Task error response
+
+
+@extern(js, "HttpClient", "request")
+requestStream : String -> (Int -> String -> Array String -> Array (Array String) -> body -> response) -> (Int -> String -> Array String -> Array (Array String) -> Bytes -> error) -> (String -> String -> error) -> String -> String -> Array String -> Array (Array String) -> String -> String -> Bytes -> Int -> Task error response
+
+
+type alias KernelRequestConfig a =
+    { method : String
+    , url : String
+    , headers : Dict String (Array String)
+    , bodyType : String
+    , body : Body
+    , expectType : String
+    , expect : Expect a
+    , timeout : Int
+    }
+
+
+kernelRequestConfig : RequestConfiguration a -> KernelRequestConfig a
+kernelRequestConfig config =
+    { method = methodToString config.method
+    , url = config.url
+    , headers = config.headers
+    , bodyType = bodyTypeAsString config.body
+    , body = config.body
+    , expectType = expectTypeAsString config.expect
+    , expect = config.expect
+    , timeout = config.timeout
+    }
+
+
+-- RESPONSE
+
+
+{-| The response from the server.
+
+* statusCode: A numerical value that gives an indication of how the request went.
+It might be a good idea to read this [list of HTTP status codes](https://en.wikipedia.org/wiki/List_of_HTTP_status_codes).
+* statusText: A human readable interpretation of the status code.
+* headers: The headers returned by the server.
+* data: The data returned by the server. The type depends on the [Expect](#Expect) value you set on the request.
+-}
+type alias Response data =
+    { statusCode : Int
+    , statusText : String
+    , headers : Dict String (Array String)
+    , data : data
+    }
+
+
+-- ERRORS
+
+
+{-| A HTTP request can fail in a number of ways.
+
+* BadUrl: Something is wrong with the URL you provided.
+* BadHeaders: A header is one the browser would drop or change: a name that is not a token, a value that is not
+printable ASCII, or a name the browser keeps for itself (`Host`, `Cookie`, `Origin`, `Sec-…`, `Proxy-…` and the rest of
+the Fetch standard's list). Nothing is sent.
+* BadStatus: The status code indicates that the response didn't go well. The [Response](#Response) is attached.
+* Timeout: The request timed out. The server didn't respond as quickly as you expected it would.
+* NetworkError: No answer could be read: the server could not be reached, the page is offline, or a server on
+another origin did not allow the page to read its answer (CORS). The browser does not say which, so this holds its
+own message, with the method and the URL.
+* UnknownError: `fetch` refused the request for another reason, which this holds, such as a `GET` with a body or a
+method the browser does not send.
+-}
+type Error
+    = BadUrl String
+    | BadHeaders
+    | BadStatus (Response Bytes)
+    | UnexpectedResponseBody String
+    | Timeout
+    | NetworkError String
+    | UnknownError String
+
+
+{-| Gives a brief description of an error.
+-}
+errorToString : Error -> String
+errorToString err =
+    when err is
+        Timeout ->
+            "Timeout"
+
+        BadUrl url ->
+            "Bad URL: " ++ url
+
+        BadHeaders ->
+            "Bad headers: one or more of your headers contains invalid characters."
+
+        BadStatus res ->
+            "Bad status: " ++ String.fromInt res.statusCode ++ " - " ++ res.statusText
+
+        UnexpectedResponseBody message ->
+            "Unexpected response body: " ++ message
+
+        NetworkError message ->
+            "Network error: " ++ message
+
+        UnknownError debugStr ->
+            "Unknown error: " ++ debugStr

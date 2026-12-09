@@ -27,10 +27,34 @@
 // that one neither refuses a URL the browser's own refuses nor reports
 // anything for a URL it does not route.
 //
+// With SERVER "http" (a case's "http-server": true, browser.md §BR18), the
+// page is not loaded from its file but from a node HTTP server in the runner,
+// http://127.0.0.1:8781/, which serves the page's directory, and a second
+// one, http://127.0.0.1:8782/, plays another origin. Playwright's page.route
+// would need no ports, but it skips CORS entirely (§BR18.1), and a case is
+// to show what CORS refuses. Both servers answer these paths:
+//
+//   /text      "héllo" as UTF-8 text, with a header x-dup sent twice (a, b)
+//   /json      {"word":"geng","count":3}
+//   /bytes     the bytes FF 00 C3 28
+//   /missing   404 "Not Here", with the body "nope"
+//   /redirect  302 to /text
+//   /slow      "late", after 3 s
+//   /echo      the request as JSON: method, content-type, x-geng, the body's
+//              length and its bytes in hex
+//
+// and the other origin allows the page to read its answers (CORS) only
+// under /open/, as /open/text. Nothing listens on 8783, for a refused
+// connection (port 1 is one Chromium refuses as unsafe without trying).
+//
 // A page is settled when its text and HTML have not changed for SETTLE ms, or
 // after LIMIT ms whatever it is doing, since a program that never ends (a TEA
 // loop) is the usual browser program.
 import { chromium, firefox, webkit } from "playwright";
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const SETTLE = 250;
 const LIMIT = 5000;
@@ -93,6 +117,82 @@ function serve(ws) {
   ws.onMessage((message) => ws.send("echo: " + message));
 }
 
+const PAGE_PORT = 8781;
+const OTHER_PORT = 8782;
+
+function answer(dir, other) {
+  return (req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const body = Buffer.concat(chunks);
+      let p = new URL(req.url, "http://x").pathname;
+      if (other) {
+        if (p.startsWith("/open/")) {
+          res.setHeader("access-control-allow-origin", "*");
+          p = p.slice("/open".length);
+        }
+      }
+      if (p === "/text") {
+        res.setHeader("content-type", "text/plain; charset=utf-8");
+        res.setHeader("x-dup", "a");
+        res.appendHeader("x-dup", "b");
+        res.end("héllo");
+      } else if (p === "/json") {
+        res.setHeader("content-type", "application/json");
+        res.end('{"word":"geng","count":3}');
+      } else if (p === "/bytes") {
+        res.setHeader("content-type", "application/octet-stream");
+        res.end(Buffer.from([0xff, 0x00, 0xc3, 0x28]));
+      } else if (p === "/missing") {
+        res.statusCode = 404;
+        res.statusMessage = "Not Here";
+        res.end("nope");
+      } else if (p === "/redirect") {
+        res.statusCode = 302;
+        res.setHeader("location", "/text");
+        res.end();
+      } else if (p === "/slow") {
+        setTimeout(() => res.end("late"), 3000);
+      } else if (p === "/echo") {
+        res.setHeader("content-type", "application/json");
+        res.end(
+          JSON.stringify({
+            method: req.method,
+            type: req.headers["content-type"] || "",
+            geng: req.headers["x-geng"] || "",
+            length: body.length,
+            hex: body.toString("hex"),
+          }),
+        );
+      } else if (!other && /^\/[\w.-]+$/.test(p) && fs.existsSync(path.join(dir, p))) {
+        res.setHeader("content-type", p.endsWith(".html") ? "text/html; charset=utf-8" : "text/javascript");
+        res.end(fs.readFileSync(path.join(dir, p)));
+      } else {
+        res.statusCode = 404;
+        res.end();
+      }
+    });
+  };
+}
+
+function listen(port, handler) {
+  return new Promise((resolve, reject) => {
+    const s = http.createServer(handler);
+    s.on("error", reject);
+    s.listen(port, "127.0.0.1", () => resolve(s));
+  });
+}
+
+const servers = [];
+let pageUrl = url;
+if (server === "http") {
+  const file = fileURLToPath(url);
+  servers.push(await listen(PAGE_PORT, answer(path.dirname(file), false)));
+  servers.push(await listen(OTHER_PORT, answer(null, true)));
+  pageUrl = `http://127.0.0.1:${PAGE_PORT}/${path.basename(file)}`;
+}
+
 const browser = await engines[engine].launch();
 try {
   const page = await browser.newPage();
@@ -102,7 +202,7 @@ try {
     if (m.type() === "error") events.push(`console.error: ${m.text()}`);
   });
   if (server === "websocket") await page.routeWebSocket(/^wss?:\/\/geng\.test\//, serve);
-  await page.goto(url);
+  await page.goto(pageUrl);
   let last = await settle(page);
   for (const action of actions) {
     await act(page, action);
@@ -114,4 +214,5 @@ try {
   process.stdout.write(out);
 } finally {
   await browser.close();
+  for (const s of servers) s.close();
 }

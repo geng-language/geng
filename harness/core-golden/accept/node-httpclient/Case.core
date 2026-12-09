@@ -36,11 +36,10 @@ describe =
         "unexpected response body"
       HttpClient.Timeout#4 ->
         "timeout"
-      (HttpClient.UnknownError#5 message) ->
+      other ->
         app
-          String.$i$Appendable$String$append
-          "unknown error: "
-          message
+          HttpClient.errorToString
+          other
 
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }), HttpClient.Permission -> Task.Internal.Task Basics.Never {  })
