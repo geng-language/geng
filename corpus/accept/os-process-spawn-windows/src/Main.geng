@@ -109,7 +109,7 @@ readAll handle =
 exitAnswer : Process.Child -> Task x String
 exitAnswer child =
     Process.waitForExit child
-        |> Task.map (\code -> "exit " ++ String.fromInt code)
+        |> Task.map endingText
 
 
 withPipes : (Process.Pipes -> Task Error String) -> Process.Child -> Task Error String
@@ -270,3 +270,15 @@ integrated : Process.Permission -> Task Error String
 integrated cp =
     Process.spawn cp "cmd" [ "/c", "(<nul set /p =the integrated child writes this)& exit /b 0" ] (options Integrated)
         |> Task.andThen exitAnswer
+
+
+{-| How a child ended, as this case prints it: "exit N" for a status, and
+otherwise `describeEnding`'s words (Dnene138). -}
+endingText : Process.ProgramEnding -> String
+endingText ending =
+    when ending is
+        Process.ExitedWith code ->
+            "exit " ++ String.fromInt code
+
+        _ ->
+            Process.describeEnding ending

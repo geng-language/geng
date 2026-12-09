@@ -1,20 +1,22 @@
 success: ok, stdout hi, stderr
-exit 3: program error, exit 3, stdout out, stderr err
+exit 3: program error, it exited with status 3, stdout out, stderr err
 not there: init error NotFound in run at no-such-program-geng
 a shell: ok, stdout a
 b, stderr
 a working directory: ok, stdout /, stderr
 merged environment: ok, stdout merged, stderr
 replaced environment: ok, stdout replaced-, stderr
-run duration: program error, exit -1, stdout , stderr
-output limit: program error, exit -1, stdout more, stderr
+run duration: program error, it ran past its time limit, and was stopped, stdout , stderr
+output limit: program error, it wrote more than its output limit, and was stopped, stdout more, stderr
+a signal: program error, it was ended by SIGKILL, stdout , stderr
+a signal it was sent, SIGTERM: program error, it was ended by SIGTERM, stdout , stderr
 a working directory that is not there: init error NotFound in run at /no-such-directory-geng
 a working directory that is a file: init error NotADirectory in run at /etc/passwd
 looked for in the PATH given: init error NotFound in run at echo
 arguments no shell reads: ok, stdout two words|$HOME|*|, stderr
 standard input is empty: ok, stdout , stderr
-a duration, SIGTERM ignored: program error, exit -1, stdout , stderr , ended within 3 s
-a duration, a grandchild holding the output: program error, exit -1, stdout , stderr , ended within 3 s
-a duration, a grandchild holding the output it wrote to: program error, exit -1, stdout early, stderr late, ended within 3 s
-an output limit, SIGTERM ignored: program error, exit -1, stdout more, stderr , ended within 3 s
+a duration, SIGTERM ignored: program error, it ran past its time limit, and was stopped, stdout , stderr , ended within 3 s
+a duration, a grandchild holding the output: program error, it ran past its time limit, and was stopped, stdout , stderr , ended within 3 s
+a duration, a grandchild holding the output it wrote to: program error, it ran past its time limit, and was stopped, stdout early, stderr late, ended within 3 s
+an output limit, SIGTERM ignored: program error, it wrote more than its output limit, and was stopped, stdout more, stderr , ended within 3 s
 both outputs at once: stdout 300000 bytes, stderr 300000 bytes

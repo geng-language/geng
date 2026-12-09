@@ -539,7 +539,8 @@ written in Geng over `spawn`, and the reason is lost in two places:
 - `collect` does not record whether the duration or a limit stopped the
   child;
 - the reaping C turns a signal into -1 (`geng_os_process.c`'s `reap_pid`,
-  `WIFEXITED` or -1), on Linux and on Windows, and the BEAM likewise.
+  `WIFEXITED` or -1), on Linux and on Windows. (The BEAM, named here at
+  first, has no implementation of either package: §GI15.)
 
 The same `ProgramEnding` there needs both carried through. That is a change
 to two C files and the BEAM's prims, so it is a step of its own, and it
@@ -666,3 +667,52 @@ it. `resolve/dependency-module-over-core` is a path package that has its own
 `Dict` and exposes a `Time`. `resolve/local-module-named-like-a-default-import`
 (a local `Maybe`, still refused) replaces `local-module-named-like-core`.
 The reports and `geng help hint imports` say the new rule.
+
+## GI15 · Dnene138: `waitForExit` and `Os.Process` say how a child ended
+
+**Dnene138 · `waitForExit` answers a `ProgramEnding`, in node's
+`ChildProcess` and in `Os.Process`.** Gilbert, 2026-12-08. Dnene132 changed
+only node's `run`. `waitForExit` still answered an `Int` in both packages,
+with -1 for every signal and for a run past its duration, and node's doc
+for it still said "as [run](#run) does", which Dnene132 had made untrue.
+The other options were a second call beside the `Int` one, or new docs
+alone.
+
+What is built:
+
+- **`Os.Process.run`** fails with `ProgramError { ending, stdout, stderr }`,
+  as node's has since Dnene132. Its `ProgramEnding` has node's four
+  endings, plus `EndingUnknown` for a child the kernel reaped before anyone
+  asked, which Linux does when a program ignores `SIGCHLD`.
+  - The give-up path (a grandchild holding an output open) learns why the
+    child was stopped from the stop itself: `stopped` carries `TimedOut` or
+    `WroteTooMuch` where it carried `{}`.
+  - Otherwise `run` reads `Time.monotonic` when the child has ended badly.
+    A run past its duration is `TimedOut` however the child then ended, as
+    node's `run` says whenever its own timer killed the child.
+- **`waitForExit`** answers `ExitedWith` a status (0 included), or
+  `KilledBy` a signal: node's name from its `exit` event, or Linux's name
+  for the number. A spawned child stopped by its `runDuration` is
+  `KilledBy "SIGTERM"`, or `ExitedWith` if it caught the signal: only
+  `run` keeps track of having stopped it.
+- **The C** keeps a kind beside each child's code: exited, signaled,
+  unknown, or (Windows) ended by `kill`. A second extern,
+  `geng_os_process_ending`, reads the kind. A single `Int` could not carry
+  both, because a Windows status is 32 bits: `exit(-1)` arrives as -1,
+  which would read as signal 1. On Windows a child `kill` ended is
+  `KilledBy "TerminateProcess"`.
+- **The compiler's front end** gets `Terminal.Ending.status`: the status a
+  shell gives, the program's own or 128 plus the signal's number. `geng
+  run` and `geng test` exit with it, where a signal made them exit with -1,
+  which is 255. The C compiler's, `llvm-profdata`'s and the BEAM
+  toolchain's reports say how the tool ended ("was ended by SIGKILL")
+  instead of "exited with status -1".
+- **puritty** keeps its backend's `waitForExit : Task String Int`, with -1
+  for "no status of its own", through one `exitStatus` helper. Its ssh tests
+  print the ending's words for anything but an exit.
+
+**The cases** print the ending's words where they printed -1. `kill` and a
+run duration become `was ended by SIGTERM` on Linux and `was ended by
+TerminateProcess` on Windows. `os-process-run` gains two rows, a child that
+`kill -KILL $$` ends (SIGKILL) and one that `kill -TERM $$` ends (SIGTERM),
+and every one of its -1 rows now names the time limit or the output limit.

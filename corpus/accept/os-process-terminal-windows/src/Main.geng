@@ -269,7 +269,7 @@ readToEnd before started =
             (\out ->
                 File.close handle
                     |> Task.andThen (\_ -> Process.waitForExit started.child)
-                    |> Task.map (\code -> words out ++ ", exit " ++ String.fromInt code)
+                    |> Task.map (\code -> words out ++ ", " ++ endingText code)
             )
 
 
@@ -392,7 +392,7 @@ resized cp =
                                     (\out ->
                                         File.close handle
                                             |> Task.andThen (\_ -> Process.waitForExit started.child)
-                                            |> Task.map (\code -> lastSize out ++ ", exit " ++ String.fromInt code)
+                                            |> Task.map (\code -> lastSize out ++ ", " ++ endingText code)
                                     )
                         )
             )
@@ -499,8 +499,8 @@ manyBytes cp =
                                             Just first ->
                                                 String.fromInt (Array.length missing) ++ " lines missing, the first " ++ String.fromInt first
                                         )
-                                            ++ ", exit "
-                                            ++ String.fromInt code
+                                            ++ ", "
+                                            ++ endingText code
                                     )
                         )
             )
@@ -624,7 +624,7 @@ hungUp cp =
                 readUntil "ready" handle ""
                     |> Task.andThen (\_ -> File.close handle)
                     |> Task.andThen (\_ -> Process.waitForExit started.child)
-                    |> Task.map (\code -> "exit " ++ String.fromInt code)
+                    |> Task.map (\code -> endingText code)
             )
 
 
@@ -714,7 +714,7 @@ notInherited cp =
                                 |> Task.andThen
                                     (\_ ->
                                         Task.race
-                                            (Process.waitForExit started.child |> Task.map (\code -> "exit " ++ String.fromInt code))
+                                            (Process.waitForExit started.child |> Task.map (\code -> endingText code))
                                             [ Sleep.sleep 3000 |> Task.map (\_ -> "still running after three seconds") ]
                                     )
                                 |> Task.andThen
@@ -726,3 +726,15 @@ notInherited cp =
                                     )
                         )
             )
+
+
+{-| How a child ended, as this case prints it: "exit N" for a status, and
+otherwise `describeEnding`'s words (Dnene138). -}
+endingText : Process.ProgramEnding -> String
+endingText ending =
+    when ending is
+        Process.ExitedWith code ->
+            "exit " ++ String.fromInt code
+
+        _ ->
+            Process.describeEnding ending

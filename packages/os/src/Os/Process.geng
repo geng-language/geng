@@ -5,6 +5,7 @@ module Os.Process exposing
     , FailedRun(..)
     , Permission
     , Pipes
+    , ProgramEnding(..)
     , RunDuration(..)
     , RunOptions
     , SpawnOptions
@@ -15,6 +16,7 @@ module Os.Process exposing
     , currentId
     , defaultRunOptions
     , defaultSpawnOptions
+    , describeEnding
     , directory
     , foreground
     , foregroundAsBytes
@@ -61,7 +63,7 @@ an argument in another encoding, such as EUC-KR.
 
 ## Running a program to its end
 
-@docs run, runAsBytes, RunOptions, defaultRunOptions, EnvironmentVariables, RunDuration, SuccessfulRun, FailedRun
+@docs run, runAsBytes, RunOptions, defaultRunOptions, EnvironmentVariables, RunDuration, SuccessfulRun, FailedRun, ProgramEnding, describeEnding
 
 ## Starting a program beside this one
 
@@ -80,6 +82,7 @@ an argument in another encoding, such as EUC-KR.
 import Bytes exposing (Bytes)
 import Dict exposing (Dict)
 import Extern
+import Int64
 import Os.Error exposing (Error)
 import Os.File as File
 import Os.Internal.Handle as Handle
@@ -88,6 +91,7 @@ import Os.Path as Path exposing (Path)
 import Process
 import Source exposing (Source)
 import Task exposing (Task)
+import Time
 
 
 {-| The right to start other programs.
@@ -188,19 +192,136 @@ type alias SuccessfulRun =
   - `InitError`: the program could not be started, or its output could not be
     read. The error's path is the program's, or the working directory's when
     that was the trouble.
-  - `ProgramError`: it started, and ended with a status that is not 0, or
-    wrote past its limit. `exitCode` is -1 when it did not end with a status of
-    its own: a signal ended it, it ran past its `runDuration`, or its output
-    was cut at the limit.
+  - `ProgramError`: it started, and did not end well; `ending` says how it
+    ended.
 
 -}
 type FailedRun
     = InitError Error
     | ProgramError
-        { exitCode : Int
+        { ending : ProgramEnding
         , stdout : Bytes
         , stderr : Bytes
         }
+
+
+{-| How a program that was started ended.
+
+  - `ExitedWith`: it ended by itself, with this status. A failed
+    [`run`](#run) never has 0 here; [`waitForExit`](#waitForExit) may.
+  - `TimedOut`: it ran past `runDuration`, and `run` stopped it.
+  - `KilledBy`: a signal ended it, named as the system names it
+    (`"SIGKILL"`), and not one a `run` sent. On Windows, which has no
+    signals, a child [`kill`](#kill) ended is `KilledBy "TerminateProcess"`.
+  - `WroteTooMuch`: it wrote more than `maximumBytesWrittenToStreams`, and
+    `run` stopped it; what it wrote is cut at the limit.
+  - `EndingUnknown`: it ended, and the system kept no record of how. Linux
+    does that when this program ignores `SIGCHLD`.
+
+A spawned child that its `runDuration` stopped is not `TimedOut`, since only
+`run` keeps track of that. It ended by the `SIGTERM` it was sent, or by itself
+if it caught that signal. These were all a `ProgramError` with an `exitCode`
+of -1, or a `waitForExit` of -1 (Dnene132, Dnene138).
+-}
+type ProgramEnding
+    = ExitedWith Int
+    | TimedOut
+    | KilledBy String
+    | WroteTooMuch
+    | EndingUnknown
+
+
+{-| An ending in words, after the program's name: "exited with status 2", "was
+ended by SIGKILL".
+-}
+describeEnding : ProgramEnding -> String
+describeEnding ending =
+    when ending is
+        ExitedWith code ->
+            "exited with status " ++ String.fromInt code
+
+        TimedOut ->
+            "ran past its time limit, and was stopped"
+
+        KilledBy signal ->
+            "was ended by " ++ signal
+
+        WroteTooMuch ->
+            "wrote more than its output limit, and was stopped"
+
+        EndingUnknown ->
+            "ended, and the system kept no record of how"
+
+
+{-| The ending the C says: the number `waitExtern` answered, and the kind
+`endingExtern` does (`geng_os_process.c`'s `ENDED_*`).
+-}
+programEnding : Int -> Int -> ProgramEnding
+programEnding kind code =
+    when kind is
+        0 ->
+            ExitedWith code
+
+        1 ->
+            KilledBy (signalName code)
+
+        3 ->
+            KilledBy "TerminateProcess"
+
+        _ ->
+            EndingUnknown
+
+
+{-| Linux's name for a signal's number. Windows has none to name.
+-}
+signalName : Int -> String
+signalName number =
+    when Array.get (number - 1) signalNames is
+        Just name ->
+            name
+
+        Nothing ->
+            if number >= 34 && number <= 64 then
+                "SIGRTMIN+" ++ String.fromInt (number - 34)
+
+            else
+                "signal " ++ String.fromInt number
+
+
+signalNames : Array String
+signalNames =
+    [ "SIGHUP"
+    , "SIGINT"
+    , "SIGQUIT"
+    , "SIGILL"
+    , "SIGTRAP"
+    , "SIGABRT"
+    , "SIGBUS"
+    , "SIGFPE"
+    , "SIGKILL"
+    , "SIGUSR1"
+    , "SIGSEGV"
+    , "SIGUSR2"
+    , "SIGPIPE"
+    , "SIGALRM"
+    , "SIGTERM"
+    , "SIGSTKFLT"
+    , "SIGCHLD"
+    , "SIGCONT"
+    , "SIGSTOP"
+    , "SIGTSTP"
+    , "SIGTTIN"
+    , "SIGTTOU"
+    , "SIGURG"
+    , "SIGXCPU"
+    , "SIGXFSZ"
+    , "SIGVTALRM"
+    , "SIGPROF"
+    , "SIGWINCH"
+    , "SIGIO"
+    , "SIGPWR"
+    , "SIGSYS"
+    ]
 
 
 {-| Run a program with these arguments, and wait for it to end. Its standard
@@ -236,13 +357,15 @@ runAsBytes _ program arguments options =
 collect : RunOptions -> Extern.Handle -> Pipes -> Task FailedRun SuccessfulRun
 collect options child io =
     Task.map3 (\a b c -> { stopped = a, outGone = b, errGone = c }) Source.new Source.new Source.new
+        |> Task.andThen (\made -> Time.monotonic |> Task.map (\began -> { stopped = made.stopped, outGone = made.outGone, errGone = made.errGone, began = began }))
         |> Task.andThen
             (\sources ->
                 let
                     -- the child asked to end, `SIGTERM` on Linux, and the
-                    -- watcher below told
-                    stop =
-                        killExtern child |> Task.andThen (\_ -> Source.emit sources.stopped {})
+                    -- watcher below told why: its time ran out, or an output
+                    -- went past its limit (Dnene138)
+                    stopFor why =
+                        killExtern child |> Task.andThen (\_ -> Source.emit sources.stopped why)
 
                     limit =
                         max 0 options.maximumBytesWrittenToStreams
@@ -251,17 +374,17 @@ collect options child io =
                     -- once they are given up, what they gave until then
                     finished =
                         Task.concurrent
-                            [ readUpTo limit stop sources.outGone io.output
-                            , readUpTo limit stop sources.errGone io.error
+                            [ readUpTo limit (stopFor WroteTooMuch) sources.outGone io.output
+                            , readUpTo limit (stopFor WroteTooMuch) sources.errGone io.error
                             ]
                             |> Task.mapError InitError
                             |> Task.andThen
                                 (\outputs ->
                                     if Array.any .gone outputs then
-                                        answer -1 outputs
+                                        answer options sources.began EndingUnknown outputs
 
                                     else
-                                        waitExtern child |> Task.andThen (\code -> answer code outputs)
+                                        waitForEnding child |> Task.andThen (\ending -> answer options sources.began ending outputs)
                                 )
 
                     -- once stopped, by the duration or by an output's limit:
@@ -279,22 +402,25 @@ collect options child io =
                     -- the item without winning the race around it (Dnene122,
                     -- releasing.md §RL19.7).
                     told =
-                        Source.next sources.stopped |> Task.map (\_ -> {})
+                        Source.next sources.stopped |> Task.map (Maybe.withDefault EndingUnknown)
 
                     givenUp =
                         (when options.runDuration is
                             Milliseconds ms ->
-                                Task.race (Process.sleep (toFloat (max 0 ms)) |> Task.andThen (\_ -> stop)) [ told ]
+                                Task.race (Process.sleep (toFloat (max 0 ms)) |> Task.andThen (\_ -> stopFor TimedOut) |> Task.map (\_ -> TimedOut)) [ told ]
 
                             NoLimit ->
                                 Task.race told []
                         )
-                            |> Task.andThen (\_ -> Process.sleep stopGrace)
-                            |> Task.andThen (\_ -> killForciblyExtern child)
-                            |> Task.andThen (\_ -> Source.emit sources.outGone {})
-                            |> Task.andThen (\_ -> Source.emit sources.errGone {})
-                            |> Task.andThen (\_ -> Process.sleep stopGrace)
-                            |> Task.andThen (\_ -> Task.fail (ProgramError { exitCode = -1, stdout = Bytes.empty, stderr = Bytes.empty }))
+                            |> Task.andThen
+                                (\why ->
+                                    Process.sleep stopGrace
+                                        |> Task.andThen (\_ -> killForciblyExtern child)
+                                        |> Task.andThen (\_ -> Source.emit sources.outGone {})
+                                        |> Task.andThen (\_ -> Source.emit sources.errGone {})
+                                        |> Task.andThen (\_ -> Process.sleep stopGrace)
+                                        |> Task.andThen (\_ -> Task.fail (ProgramError { ending = why, stdout = Bytes.empty, stderr = Bytes.empty }))
+                                )
                 in
                 Task.race finished [ givenUp ]
             )
@@ -307,8 +433,25 @@ stopGrace =
     1000
 
 
-answer : Int -> Array { bytes : Bytes, over : Bool, gone : Bool } -> Task FailedRun SuccessfulRun
-answer code outputs =
+endedWell : ProgramEnding -> Bool
+endedWell ending =
+    when ending is
+        ExitedWith 0 ->
+            True
+
+        _ ->
+            False
+
+
+{-| A run's answer, from how the child ended and what it wrote. `run` stopped
+it when an output went past its limit, which the reader says (`over`), or
+when its time ran out, which the clock says: the child then ends by the
+signal it was sent, or by itself if it caught that, and either way it timed
+out, as node's `run` says (Dnene138). A child that ended well, before its
+end was noticed, succeeded.
+-}
+answer : RunOptions -> Time.Duration -> ProgramEnding -> Array { bytes : Bytes, over : Bool, gone : Bool } -> Task FailedRun SuccessfulRun
+answer options began ending outputs =
     let
         output n =
             Array.get n outputs |> Maybe.withDefault { bytes = Bytes.empty, over = False, gone = False }
@@ -318,15 +461,31 @@ answer code outputs =
 
         stderr =
             output 1
+
+        failWith why =
+            Task.fail (ProgramError { ending = why, stdout = stdout.bytes, stderr = stderr.bytes })
     in
     if stdout.over || stderr.over then
-        Task.fail (ProgramError { exitCode = -1, stdout = stdout.bytes, stderr = stderr.bytes })
+        failWith WroteTooMuch
 
-    else if code /= 0 then
-        Task.fail (ProgramError { exitCode = code, stdout = stdout.bytes, stderr = stderr.bytes })
+    else if endedWell ending then
+        Task.succeed { stdout = stdout.bytes, stderr = stderr.bytes }
 
     else
-        Task.succeed { stdout = stdout.bytes, stderr = stderr.bytes }
+        Time.monotonic
+            |> Task.andThen
+                (\now ->
+                    when options.runDuration is
+                        Milliseconds ms ->
+                            if Int64.toInt (Time.inMilliseconds now - Time.inMilliseconds began) >= ms then
+                                failWith TimedOut
+
+                            else
+                                failWith ending
+
+                        NoLimit ->
+                            failWith ending
+                )
 
 
 {-| Everything a pipe gives until its end, or the first `limit` bytes of it,
@@ -536,18 +695,26 @@ pipes (Child child) =
     child.pipes
 
 
-{-| Wait for a child to end, and answer its exit status. A child that has
+{-| Wait for a child to end, and answer how it ended: `ExitedWith` its
+status, 0 included, `KilledBy` a signal, or `EndingUnknown`. A child that has
 ended answers at once, and waiting twice answers the same.
 
-A child that did not end with a status of its own, because a signal ended it
-or it ran past its `runDuration`, answers -1.
+A child that its `runDuration` stopped ended by the `SIGTERM` it was sent, or
+by itself if it caught that signal; on Windows, `KilledBy
+"TerminateProcess"`.
 
 Until a child's end has been waited for, the platform keeps a record of it.
 
 -}
-waitForExit : Child -> Task x Int
+waitForExit : Child -> Task x ProgramEnding
 waitForExit (Child child) =
-    waitExtern child.handle
+    waitForEnding child.handle
+
+
+waitForEnding : Extern.Handle -> Task x ProgramEnding
+waitForEnding handle =
+    waitExtern handle
+        |> Task.andThen (\code -> endingExtern handle |> Task.map (\kind -> programEnding kind code))
 
 
 {-| Ask a child to end: on Linux, `SIGTERM`, which a program can catch and
@@ -918,6 +1085,10 @@ spawnExtern : Bytes -> Array Bytes -> Int -> Bytes -> Int -> Array Bytes -> Arra
 
 @extern(c, "geng_os_process_wait")
 waitExtern : Extern.Handle -> Task x Int
+
+
+@extern(c, "geng_os_process_ending")
+endingExtern : Extern.Handle -> Task x Int
 
 
 @extern(c, "geng_os_process_kill")

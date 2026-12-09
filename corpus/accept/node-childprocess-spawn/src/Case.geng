@@ -58,7 +58,15 @@ readAll readable =
 exitAnswer : ChildProcess.Child -> Task x String
 exitAnswer child =
     ChildProcess.waitForExit child
-        |> Task.map (\code -> "exit " ++ String.fromInt code)
+        |> Task.map
+            (\ending ->
+                when ending is
+                    ChildProcess.ExitedWith code ->
+                        "exit " ++ String.fromInt code
+
+                    _ ->
+                        ChildProcess.describeEnding ending
+            )
 
 
 talk : ChildProcess.Permission -> Task ChildProcess.SpawnError String

@@ -148,8 +148,15 @@ typedef struct exit_wait {
     (GENG_HEADER_WORDS(exit_wait) | GENG_HEADER_POINTER(exit_wait, child) | GENG_HEADER_POINTER(exit_wait, wait) | \
      GENG_HEADER_POINTER(exit_wait, next))
 
+/* How a child ended, as `geng_os_process_ending` answers it beside the
+ * number `waitForExit` gets (Dnene138): its status, the signal that ended
+ * it, or neither, when the kernel reaped it and nothing could say. Windows
+ * adds `ENDED_BY_KILL`, and `Os.Process.ending` reads all four. */
+enum { ENDED_EXITED, ENDED_SIGNALED, ENDED_UNKNOWN };
+
 /* A child: its pidfd and the quiet wait on it until it is reaped, and then
- * its exit code, which is -1 when a signal ended it; and the `waitForExit`s
+ * how it ended, `kind` saying whether `code` is a status or a signal; and
+ * the `waitForExit`s
  * parked on it. Without pidfds (`by_pid`), its pid instead, no wait of its
  * own, and the next such child not yet reaped. Its header names its
  * pointers, and each is written through the write barrier (D565). */
@@ -158,6 +165,7 @@ typedef struct geng_os_child {
     int exited;
     int32_t code;
     int32_t pid;
+    int32_t kind;
     geng_io *watch;
     exit_wait *waiters;
     struct geng_os_child *next;
@@ -706,6 +714,20 @@ static int sigchld_ready(void) {
 /* `reap` for a child named by pid: `waitpid` on it, which `ECHILD` answers
  * when it was reaped by the kernel (`SIGCHLD` ignored), as an exit with no
  * code of its own; dropped from the list once it has exited. */
+/* A status from `waitpid` as the child's ending. */
+static void ended(geng_os_child *child, int status) {
+    if (WIFEXITED(status)) {
+        child->kind = ENDED_EXITED;
+        child->code = WEXITSTATUS(status);
+    } else if (WIFSIGNALED(status)) {
+        child->kind = ENDED_SIGNALED;
+        child->code = WTERMSIG(status);
+    } else {
+        child->kind = ENDED_UNKNOWN;
+        child->code = -1;
+    }
+}
+
 static int reap_pid(geng_os_child *child) {
     int status = 0;
     pid_t r;
@@ -713,7 +735,11 @@ static int reap_pid(geng_os_child *child) {
     while (r < 0 && errno == EINTR);
     if (r == 0) return 0;
     child->exited = 1;
-    child->code = r > 0 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    if (r > 0) ended(child, status);
+    else {
+        child->kind = ENDED_UNKNOWN;
+        child->code = -1;
+    }
     for (geng_os_child **at = &pid_children; *at != NULL; at = &(*at)->next)
         if (*at == child) {
             *at = child->next;
@@ -737,6 +763,7 @@ static int reap(geng_os_child *child) {
     if (child->exited) return 1;
     if (child->pidfd < 0) return reap_pid(child);
     int32_t code = -1;
+    int32_t kind = ENDED_UNKNOWN;
     if (!no_waitid_pidfd) {
         siginfo_t info;
         memset(&info, 0, sizeof info);
@@ -745,7 +772,13 @@ static int reap(geng_os_child *child) {
         while (r < 0 && errno == EINTR);
         if (r < 0 && (errno == EINVAL || errno == ENOSYS) && child->pid > 0) no_waitid_pidfd = 1;
         else if (r == 0 && info.si_pid == 0) return 0;
-        else code = r == 0 && info.si_code == CLD_EXITED ? info.si_status : -1;
+        else if (r == 0 && info.si_code == CLD_EXITED) {
+            kind = ENDED_EXITED;
+            code = info.si_status;
+        } else if (r == 0 && (info.si_code == CLD_KILLED || info.si_code == CLD_DUMPED)) {
+            kind = ENDED_SIGNALED;
+            code = info.si_status;
+        }
     }
     if (no_waitid_pidfd) {
         int status = 0;
@@ -753,10 +786,16 @@ static int reap(geng_os_child *child) {
         do r = waitpid((pid_t) child->pid, &status, WNOHANG);
         while (r < 0 && errno == EINTR);
         if (r == 0) return 0;
-        code = r > 0 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+        if (r > 0) {
+            geng_os_child seen;
+            ended(&seen, status);
+            kind = seen.kind;
+            code = seen.code;
+        }
     }
     child->exited = 1;
     child->code = code;
+    child->kind = kind;
     if (child->watch != NULL) geng_io_cancel(child->watch);
     child->watch = NULL;
     close(child->pidfd);
@@ -842,6 +881,13 @@ geng_cancel geng_os_process_current_id(geng_wait *wait) {
 
 /* Whether a process with this id runs (Os.Process.isRunning): kill with no
  * signal, and EPERM a process of another user's, which runs. */
+/* Whether the number `geng_os_process_wait` answered for an ended child is
+ * a status or a signal, or neither (Dnene138). */
+geng_cancel geng_os_process_ending(void *handle, geng_wait *wait) {
+    geng_os_child *child = handle;
+    return geng_os_succeed(wait, geng_slot_I4(child->exited ? child->kind : ENDED_UNKNOWN));
+}
+
 geng_cancel geng_os_process_running(int32_t pid, geng_wait *wait) {
     int running = pid > 0 && (kill((pid_t) pid, 0) == 0 || errno == EPERM);
     return geng_os_succeed(wait, geng_slot_I4(running ? 1 : 0));

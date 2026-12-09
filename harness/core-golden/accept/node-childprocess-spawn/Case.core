@@ -31,13 +31,22 @@ exitAnswer =
         child
       app
         Task.map
-        \code ->
-          app
-            String.$i$Appendable$String$append
-            "exit "
-            app
-              String.fromInt
-              code
+        \ending ->
+          case
+            ending
+          of
+            (ChildProcess.ExitedWith#0 code) ->
+              app
+                String.$i$Appendable$String$append
+                "exit "
+                app
+                  String.fromInt
+                  code
+            _ ->
+              app
+                ChildProcess.describeEnding
+                ending
+
 
 options : (ChildProcess.Connection -> { connection : ChildProcess.Connection, environmentVariables : ChildProcess.EnvironmentVariables, runDuration : ChildProcess.RunDuration, shell : ChildProcess.Shell, workingDirectory : ChildProcess.WorkingDirectory } as ChildProcess.SpawnOptions)
 options =

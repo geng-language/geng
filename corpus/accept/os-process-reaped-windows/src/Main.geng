@@ -59,7 +59,7 @@ options =
 exitAnswer : Process.Child -> Task x String
 exitAnswer child =
     Process.waitForExit child
-        |> Task.map (\code -> "exit " ++ String.fromInt code)
+        |> Task.map endingText
 
 
 forgotten : Process.Permission -> Task Error String
@@ -107,3 +107,15 @@ givenUp cp =
                     [ Sleep.sleep 50 |> Task.map (\_ -> "the timer won") ]
                     |> Task.andThen (\first -> exitAnswer child |> Task.map (\second -> first ++ ", then " ++ second))
             )
+
+
+{-| How a child ended, as this case prints it: "exit N" for a status, and
+otherwise `describeEnding`'s words (Dnene138). -}
+endingText : Process.ProgramEnding -> String
+endingText ending =
+    when ending is
+        Process.ExitedWith code ->
+            "exit " ++ String.fromInt code
+
+        _ ->
+            Process.describeEnding ending

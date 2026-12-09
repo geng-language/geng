@@ -33,38 +33,52 @@ exitAnswer =
   \child ->
     app
       Task.map
-      \code ->
-        let
-          $n1 =
-            let
-              $m0 =
-                prim i32_lt
-                  code
-                  0i32
-            in
-              case
-                $m0
-              of
-                Basics.True#0 ->
-                  let
-                    $n0 =
-                      app
-                        String.intDigits
-                        code
-                  in
-                    prim str_append_uu
-                      "-"
-                      $n0
-                Basics.False#1 ->
-                  app
-                    String.intDigits
-                    prim i32_neg
-                      code
+      \ending ->
+        case
+          ending
+        of
+          (ChildProcess.ExitedWith#0 _) ->
+            case
+              ending
+            of
+              (ChildProcess.ExitedWith#0 code) ->
+                let
+                  $n1 =
+                    let
+                      $m0 =
+                        prim i32_lt
+                          code
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n0 =
+                              app
+                                String.intDigits
+                                code
+                          in
+                            prim str_append_uu
+                              "-"
+                              $n0
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              code
 
-        in
-          prim str_append_uu
-            "exit "
-            $n1
+                in
+                  prim str_append_uu
+                    "exit "
+                    $n1
+
+          _ ->
+            app
+              ChildProcess.describeEnding
+              ending
+
       app
         ChildProcess.waitForExit
         child
@@ -73,39 +87,53 @@ exitAnswer$kP : (ChildProcess.Child -> Task.Internal.Task Basics.$P String.Strin
 exitAnswer$kP =
   \child ->
     app
-      Task.map$kI4PP
-      \code ->
-        let
-          $n1 =
-            let
-              $m0 =
-                prim i32_lt
-                  code
-                  0i32
-            in
-              case
-                $m0
-              of
-                Basics.True#0 ->
-                  let
-                    $n0 =
-                      app
-                        String.intDigits
-                        code
-                  in
-                    prim str_append_uu
-                      "-"
-                      $n0
-                Basics.False#1 ->
-                  app
-                    String.intDigits
-                    prim i32_neg
-                      code
+      Task.map$kPPP
+      \ending ->
+        case
+          ending
+        of
+          (ChildProcess.ExitedWith#0 _) ->
+            case
+              ending
+            of
+              (ChildProcess.ExitedWith#0 code) ->
+                let
+                  $n1 =
+                    let
+                      $m0 =
+                        prim i32_lt
+                          code
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n0 =
+                              app
+                                String.intDigits
+                                code
+                          in
+                            prim str_append_uu
+                              "-"
+                              $n0
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              code
 
-        in
-          prim str_append_uu
-            "exit "
-            $n1
+                in
+                  prim str_append_uu
+                    "exit "
+                    $n1
+
+          _ ->
+            app
+              ChildProcess.describeEnding
+              ending
+
       app
         ChildProcess.waitForExit$kP
         child

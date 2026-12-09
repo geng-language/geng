@@ -50,9 +50,13 @@
  * from the null device and the two outputs piped; `TERMINAL` is `Terminal`. */
 enum { INTEGRATED, EXTERNAL, IGNORED, CAPTURED, TERMINAL };
 
-/* The status `kill` ends a child with, which a child it killed then answers
- * as -1. */
+/* The status `kill` ends a child with. A child that ends with it after a
+ * `kill` ended by the kill, and `geng_os_process_ending` says so. */
 #define KILLED_STATUS 1
+
+/* How a child ended, as the Linux file numbers it (Dnene138): Windows has
+ * no signals, so a child exits, or `kill` ended it. */
+enum { ENDED_EXITED = 0, ENDED_UNKNOWN = 2, ENDED_BY_KILL = 3 };
 
 /* A parked `waitForExit`, in its child's list. */
 typedef struct exit_wait {
@@ -77,7 +81,7 @@ typedef struct geng_os_child {
     int32_t exited;
     int32_t code;
     int32_t killed;
-    int32_t pad;
+    int32_t kind;
 } geng_os_child;
 
 #define CHILD_HEADER                                                                                       \
@@ -470,7 +474,8 @@ static void watch_done(void *env, uint8_t *buffer, uint32_t bytes, uint32_t erro
     CloseHandle(child->process);
     child->process = NULL;
     child->exited = 1;
-    child->code = child->killed && status == KILLED_STATUS ? -1 : (int32_t) status;
+    child->code = (int32_t) status;
+    child->kind = child->killed && status == KILLED_STATUS ? ENDED_BY_KILL : ENDED_EXITED;
     if (child->terminal != NULL) geng_os_console_close(child->terminal);
     for (exit_wait *w = child->waiters; w != NULL; w = w->next) geng_succeed(w->wait, geng_slot_I4(child->code));
     child->waiters = NULL;
@@ -833,6 +838,13 @@ geng_cancel geng_os_process_killForcibly(void *handle, geng_wait *wait) {
 /* This process's id (Os.Process.currentId). */
 geng_cancel geng_os_process_current_id(geng_wait *wait) {
     return geng_os_succeed(wait, geng_slot_I4((int32_t) GetCurrentProcessId()));
+}
+
+/* Whether the status `geng_os_process_wait` answered for an ended child is
+ * its own, or `kill` ended it (Dnene138). */
+geng_cancel geng_os_process_ending(void *handle, geng_wait *wait) {
+    geng_os_child *child = handle;
+    return geng_os_succeed(wait, geng_slot_I4(child->exited ? child->kind : ENDED_UNKNOWN));
 }
 
 /* Whether a process with this id runs (Os.Process.isRunning): opened, and

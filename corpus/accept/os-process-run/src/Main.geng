@@ -48,7 +48,7 @@ describe task =
                 Task.succeed
                     (when failure is
                         ProgramError e ->
-                            "program error, exit " ++ String.fromInt e.exitCode ++ ", stdout " ++ String.trim (text e.stdout) ++ ", stderr " ++ String.trim (text e.stderr)
+                            "program error, it " ++ Process.describeEnding e.ending ++ ", stdout " ++ String.trim (text e.stdout) ++ ", stderr " ++ String.trim (text e.stderr)
 
                         InitError e ->
                             "init error "
@@ -116,6 +116,8 @@ rows permission =
     , row "replaced environment" "sh" [ "-c", "echo $GENG_CASE_B-$HOME" ] { defaults | environmentVariables = Process.ReplaceEnvironmentVariables (Dict.singleton "GENG_CASE_B" "replaced") }
     , row "run duration" "sleep" [ "5" ] { defaults | runDuration = Milliseconds 100 }
     , row "output limit" "echo" [ "more than four bytes" ] { defaults | maximumBytesWrittenToStreams = 4 }
+    , row "a signal" "sh" [ "-c", "kill -KILL $$" ] defaults
+    , row "a signal it was sent, SIGTERM" "sh" [ "-c", "kill -TERM $$" ] defaults
     , row "a working directory that is not there" "pwd" [] { defaults | workingDirectory = Just (Path.fromString "/no-such-directory-geng") }
     , row "a working directory that is a file" "pwd" [] { defaults | workingDirectory = Just (Path.fromString "/etc/passwd") }
     , row "looked for in the PATH given" "echo" [ "x" ] { defaults | environmentVariables = Process.ReplaceEnvironmentVariables (Dict.singleton "PATH" "/no-such-directory-geng") }

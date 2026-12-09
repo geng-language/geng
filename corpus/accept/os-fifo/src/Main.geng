@@ -159,8 +159,8 @@ readerGone fs cp dir =
                                             |> Task.andThen
                                                 (\code ->
                                                     File.write (Bytes.fromString "y") handle
-                                                        |> Task.map (\_ -> "the reader exited " ++ String.fromInt code ++ ", the write succeeded")
-                                                        |> Task.onError (\e -> Task.succeed ("the reader exited " ++ String.fromInt code ++ ", the write failed with " ++ describe e))
+                                                        |> Task.map (\_ -> "the reader " ++ Process.describeEnding code ++ ", the write succeeded")
+                                                        |> Task.onError (\e -> Task.succeed ("the reader " ++ Process.describeEnding code ++ ", the write failed with " ++ describe e))
                                                 )
                                             |> Task.andThen (\answer -> File.close handle |> Task.map (\_ -> answer))
                                     )
