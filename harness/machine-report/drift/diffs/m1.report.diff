@@ -1,0 +1,34 @@
+--- report
++++ report
+@@ -1,10 +1,10 @@
+-# RestoreMachine.next: 131 paths
++# RestoreMachine.next: 132 paths
+ 
+-place type Pc: ClaimListing, ClaimReading, ClaimLooking, ClaimPassing, Probing, ProbeLocking, ProbeClosing, WaitingListing, WaitingClosing, ForgetState, ForgetChecking, ForgetClosing, ForgetLock, FreshMaking, FreshDrawing, FreshLooking, FreshOpening, FreshLocking, FreshMoving, FreshUnmaking, FreshRemoving, SaveWriting, SaveMoving, OthersListing, OthersLooking, OthersClosing, EndingOpening, EndingTrying, EndingSleeping, EndingClosing, LettingGo
++place type Pc: ClaimListing, ClaimReading, ClaimLooking, ClaimPassing, Probing, ProbeLocking, ProbeClosing, WaitingListing, WaitingClosing, ForgetState, ForgetChecking, ForgetClosing, ForgetUnlinked, ForgetLock, FreshMaking, FreshDrawing, FreshLooking, FreshOpening, FreshLocking, FreshMoving, FreshUnmaking, FreshRemoving, SaveWriting, SaveMoving, OthersListing, OthersLooking, OthersClosing, EndingOpening, EndingTrying, EndingSleeping, EndingClosing, LettingGo
+ effect type Op: List, Open, TryLock, Close, Read, Write, Move, Remove, Exists, MakeDirs, DrawId, Sleep
+ outcome type Outcome: Claimed, Waiting, Made, Saved, Forgotten, NotForgotten, Running, Turn, LetGo
+ 
+-71 transitions (from, effect asked, to), each with the conditions of its paths;
++72 transitions (from, effect asked, to), each with the conditions of its paths;
+ a condition is what the analysis could not decide; `_` is any other answer
+ 
+ ClaimListing -----> Done Claimed
+@@ -89,7 +89,7 @@
+     when answer is (Listed r); Array.popFirst ids is (Just { first = first, rest = rest })
+ WaitingClosing -----> Done Waiting
+     when always
+-ForgetState --Close--> ForgetClosing
++ForgetState --Remove--> ForgetUnlinked
+     when answer is (Did r); did answer is (Ok _)
+ ForgetState --Exists--> ForgetChecking
+     when answer is _
+@@ -102,6 +102,8 @@
+ ForgetChecking --Close--> ForgetLock
+     when answer is _; f.after is _
+     when answer is (Is r); there answer is _; f.after is _
++ForgetUnlinked --Close--> ForgetLock
++    when always
+ ForgetClosing --Remove--> ForgetLock
+     when always
+ ForgetLock -----> Done Claimed

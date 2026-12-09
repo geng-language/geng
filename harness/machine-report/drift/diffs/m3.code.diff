@@ -1,0 +1,70 @@
+--- RestoreMachine.geng
++++ RestoreMachine.geng
+@@ -128,9 +128,9 @@
+     | ClaimReading { id : String, rest : Array String, handle : h }
+     | ClaimLooking { id : String, rest : Array String, handle : h }
+     | ClaimPassing { rest : Array String }
+-    | Probing { back : Back }
+-    | ProbeLocking { handle : h, back : Back }
+-    | ProbeClosing { handle : h, again : Bool, back : Back }
++    | LockOpening { back : Back }
++    | LockTrying { handle : h, back : Back }
++    | LockClosing { handle : h, again : Bool, back : Back }
+     | WaitingListing
+     | WaitingClosing
+     | ForgetState { window : Window h, after : After }
+@@ -335,10 +335,10 @@
+         ClaimPassing c ->
+             claimFrom c.rest
+ 
+-        Probing p ->
++        LockOpening p ->
+             when opened answer is
+                 Ok handle ->
+-                    ask (TryLock handle) (ProbeLocking { handle = handle, back = p.back })
++                    ask (TryLock handle) (LockTrying { handle = handle, back = p.back })
+ 
+                 Err notFound ->
+                     -- not there: its window gone with its files; a lock
+@@ -346,19 +346,19 @@
+                     -- as held, so that its window is not taken for gone
+                     meant Reason.Refused probed p.back (goneOrHeld notFound)
+ 
+-        ProbeLocking p ->
++        LockTrying p ->
+             when locked answer is
+                 Ok True ->
+                     probed p.back (Taken p.handle)
+ 
+                 Ok False ->
+-                    ask (Close p.handle) (ProbeClosing { handle = p.handle, again = True, back = p.back })
++                    ask (Close p.handle) (LockClosing { handle = p.handle, again = True, back = p.back })
+ 
+                 Err _ ->
+                     -- a lock that cannot be tried counts as held
+-                    meant Reason.Refused ask (Close p.handle) (ProbeClosing { handle = p.handle, again = False, back = p.back })
++                    meant Reason.Refused ask (Close p.handle) (LockClosing { handle = p.handle, again = False, back = p.back })
+ 
+-        ProbeClosing p ->
++        LockClosing p ->
+             when did answer is
+                 Ok _ ->
+                     probed p.back Held
+@@ -546,7 +546,7 @@
+ closeFailed : { handle : h, again : Bool, back : Back } -> Step h e
+ closeFailed p =
+     if p.again then
+-        ask (Close p.handle) (ProbeClosing { handle = p.handle, again = False, back = p.back })
++        ask (Close p.handle) (LockClosing { handle = p.handle, again = False, back = p.back })
+ 
+     else
+         probed p.back Held
+@@ -617,7 +617,7 @@
+ {-| The lock of a window tried: opened as `creation` says. -}
+ probe : Creation -> Back -> Step h e
+ probe creation back =
+-    ask (Open { name = lockOf (backId back), creation = creation }) (Probing { back = back })
++    ask (Open { name = lockOf (backId back), creation = creation }) (LockOpening { back = back })
+ 
+ 
+ backId : Back -> String

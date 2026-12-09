@@ -11390,7 +11390,9 @@ the way to build the first Geng-written compiler from source.
         not change their scores on `RestoreMachine` (Sonnet and Haiku at
         or near 12/12 and 20/20 either way). Dgmk59: it stays a
         prototype in `harness/machine-report/`. The test still to run is
-        keeping a spec through a change, with the report's diff.
+        keeping a spec through a change, with the report's diff; run the
+        same day (§MK20.5): five changes, eight runs, no difference
+        (Sonnet 8/6 vs 8/8 of 8, Haiku 8/8 either way). Dgmk59 stands.
       - Left for puritty: `fresh` leaks its `.lock.new` when `TryLock`
         errors; `notForgotten` answers `Done Forgotten`; a read that
         fails forgets a state (TL14).

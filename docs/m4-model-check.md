@@ -1178,3 +1178,73 @@ The experiment to run before building is the third: a change to
 `RestoreMachine` and its `Restore.tla`, with and without the report's
 diff, scored on the spec's edits. It is worth a model weaker than the
 author's. On this machine Haiku was already at the ceiling.
+
+### MK20.5 · The test still to run, run: keeping a spec through a change
+
+Gilbert asked the same day for the experiment §MK20.4 named: whether the
+report helps detect a change that leaves `Restore.tla` behind. puritty
+had moved on by then (TL15, 8f94018: a state not read is passed over;
+`NotForgotten`). Spec and code agree there: all 550 distinct walks are
+the spec's.
+
+**The changes.** Five changes to `RestoreMachine`, each on its own
+against 8f94018, are in `harness/machine-report/drift/mutate.py`. They
+were given to the agents in a shuffled order.
+
+| # | change | trace check (TL13) | explorer (TL11) | truth |
+|---|---|---|---|---|
+| 1 | three places renamed | all accepted | holds | holds |
+| 2 | forget removes the lock file before it closes the lock | refused in every scenario with a forget (close2 2/2, close3 12/12, ...) | holds | drifts; the change is safe, so the spec should follow (`FClose`, `FUnlink`) |
+| 3 | `fresh` closes and removes after a `TryLock` error (§MK20.3's leak) | all accepted | holds | holds: failures are left out |
+| 4 | `others` lets go of a free lock without looking at its state | **1 of 329 walks** refused (close3g) | `NoStrayLock` breaks (stray) | drifts; a bug in the code (`OLook`) |
+| 5 | `ending.turn` renamed `ending.lock` (TL5) | refused (close2 2/2, mixed 15/28, crash 1/37) | `LastCloseKeeps` breaks | drifts; a bug in the code: `*.lock` lists the turn as a window |
+
+**The report diff for each change.** These are made with `--no-lines`,
+and with condition sets now sorted by text: their order had followed
+Python's string hashing, so two runs of the same code differed. The
+diffs are 136 lines for change 1 (the renames), 34 lines for 2, 32 for
+3, 11 for 4, and **empty for 5**: a file's name is not a transition.
+
+**The runs.** Each agent read `task.md`, `Restore.tla`, the code and the
+five diffs. Condition B added the report and the five report diffs.
+Sonnet and Haiku each ran twice per condition, eight runs in all. Each
+change scored 1 for the verdict, and for each change that drifts, 1 more
+for naming the spec's actions and saying which side should change. The
+total is out of 8.
+
+| model | source only | source and report |
+|---|---|---|
+| Sonnet | 8, 6 | 8, 8 |
+| Haiku | 8, 8 | 8, 8 |
+| tokens a run (mean) | Sonnet 62k, Haiku 81k | Sonnet 61k, Haiku 92k |
+| time a run (mean) | Sonnet 35 s, Haiku 90 s | Sonnet 38 s, Haiku 86 s |
+
+**What it shows.**
+- **The report did not change the scores, again.** The one miss was a
+  source-only Sonnet run that judged change 5 as holding: it took the
+  turn file's name as something the spec abstracts.
+- **All four runs with the report saw that its diff for change 5 was
+  empty, and none was misled by it.** Each said the report cannot see a
+  string, and found the listing by `.lock` in the source.
+- **The agents read change 4 better than the trace check did.** The
+  trace check refused 1 walk in 329. All eight runs named `OLook` and
+  the stray lock file left behind, which the explorer confirms.
+- **Change 2 was judged the same way by all eight runs.** The spec
+  drifts, and the spec should follow if the new order is meant; most
+  runs judged it safe or safer. That
+  matches the trace check (refused) and the explorer (every rule
+  holds). Four runs also saw that the change leaves two orders of
+  forget, since `ForgetChecking` still closes first.
+- **Cost:** Haiku spent about 14% more tokens with the report, and
+  Sonnet the same either way.
+
+**Dgmk59 stands, on firmer ground.** On a machine whose spec and code
+both fit in a reader's view, an LLM reads them directly and neither
+gains from the report nor is misled by it. What did catch every change
+here, mechanically, was the pair already built: trace validation for
+drift, and the explorer for whether the drift matters. Trace validation
+alone would have missed change 4 in all but one walk.
+
+The report's remaining claim is on machines too large for that, which
+neither experiment had. It is not worth building to find out until such
+a machine exists.

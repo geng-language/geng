@@ -1,0 +1,30 @@
+--- RestoreMachine.geng
++++ RestoreMachine.geng
+@@ -136,6 +136,7 @@
+     | ForgetState { window : Window h, after : After }
+     | ForgetChecking { window : Window h, after : After }
+     | ForgetClosing { window : Window h, after : After }
++    | ForgetUnlinked { window : Window h, after : After }
+     | ForgetLock { after : After }
+     | FreshMaking
+     | FreshDrawing { tries : Int where 1 <= tries }
+@@ -375,7 +376,8 @@
+         ForgetState f ->
+             when did answer is
+                 Ok _ ->
+-                    ask (Close f.window.lock) (ForgetClosing f)
++                    -- the lock held until both files are gone
++                    ask (Remove (lockOf f.window.id)) (ForgetUnlinked f)
+ 
+                 Err _ ->
+                     -- not removed: gone already (a look that found a lock
+@@ -393,6 +395,9 @@
+                     -- or another process could claim a window that runs
+                     meant Reason.Refused (notForgotten f)
+ 
++        ForgetUnlinked f ->
++            ask (Close f.window.lock) (ForgetLock { after = f.after })
++
+         ForgetClosing f ->
+             ask (Remove (lockOf f.window.id)) (ForgetLock { after = f.after })
+ 

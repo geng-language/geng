@@ -1,0 +1,32 @@
+--- report
++++ report
+@@ -4,7 +4,7 @@
+ effect type Op: List, Open, TryLock, Close, Read, Write, Move, Remove, Exists, MakeDirs, DrawId, Sleep
+ outcome type Outcome: Claimed, Waiting, Made, Saved, Forgotten, NotForgotten, Running, Turn, LetGo
+ 
+-71 transitions (from, effect asked, to), each with the conditions of its paths;
++70 transitions (from, effect asked, to), each with the conditions of its paths;
+ a condition is what the analysis could not decide; `_` is any other answer
+ 
+ ClaimListing -----> Done Claimed
+@@ -142,10 +142,9 @@
+ FreshLocking --Move--> FreshMoving
+     when answer is (Locked r); locked answer is (Ok True)
+ FreshLocking --Close--> FreshUnmaking
+-    when answer is (Locked r); locked answer is (Ok False)
+-FreshLocking -----> Done Made
+     when answer is _
+     when answer is (Locked r); locked answer is (Err e)
++    when answer is (Locked r); locked answer is (Ok False)
+ FreshMoving -----> Done Made
+     when answer is (Did r); did answer is (Ok _)
+ FreshMoving --Close--> FreshUnmaking
+@@ -214,7 +213,7 @@
+     Refused: meant Reason.Refused Done (Made (Err e))
+     Refused: meant Reason.Refused Done (Made (Err e))
+     Refused: meant Reason.Refused again f.id f.tries "no lock file could be made"
+-    Refused: meant Reason.Refused Done (Made (Err e))
++    Refused: meant Reason.Refused ask (Close f.handle) (FreshUnmaking { id = f.id, tries = f.tries, failed = Just e })
+     Refused: meant Reason.Refused ask (Close f.handle) (FreshUnmaking { id = f.id, tries = f.tries, failed = Just e })
+     Refused: meant Reason.Refused again f.id f.tries "no lock could be taken"
+     Refused: meant Reason.Refused Done (Saved (Err e))

@@ -1,0 +1,12 @@
+--- RestoreMachine.geng
++++ RestoreMachine.geng
+@@ -451,7 +451,8 @@
+                     ask (Close f.handle) (FreshUnmaking { id = f.id, tries = f.tries, failed = Nothing })
+ 
+                 Err e ->
+-                    meant Reason.Refused Done (Made (Err e))
++                    -- closed and removed, as after a failed move
++                    meant Reason.Refused ask (Close f.handle) (FreshUnmaking { id = f.id, tries = f.tries, failed = Just e })
+ 
+         FreshMoving f ->
+             when did answer is

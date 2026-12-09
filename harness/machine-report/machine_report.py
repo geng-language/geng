@@ -27,6 +27,7 @@ ap.add_argument("--effect", action="append", default=[])
 ap.add_argument("--outcome", action="append", default=[])
 ap.add_argument("--json", action="store_true")
 ap.add_argument("--coverage")
+ap.add_argument("--no-lines", action="store_true", help="leave source line numbers out, so two versions' reports diff cleanly")
 args = ap.parse_args()
 
 text = open(args.core).read()
@@ -274,7 +275,7 @@ else:
             flag = "" if to in cover.get(frm, set()) else "   [never taken in the explorer]"
         fb = sorted({c for r in rs for c in r["when"] if c.startswith("fallback")})
         print(f"{frm} --{eff}--> {to}{flag}" + (f"   ({', '.join(fb)})" if fb else ""))
-        conds = sorted({"; ".join(c for c in r["when"] if not c.startswith("fallback")) or "always" for r in rs}, key=len)
+        conds = sorted({"; ".join(c for c in r["when"] if not c.startswith("fallback")) or "always" for r in rs}, key=lambda c: (len(c), c))
         for c in conds[:3]:
             print(f"    when {c}")
         if len(conds) > 3:
@@ -284,7 +285,8 @@ else:
         lines = src.split("\n")
         print(f"\n{len(meant)} branches marked as fallbacks (`meant`), by source line:")
         for reason, ln in meant:
-            print(f"    {ln}: {reason[7:]}: {lines[int(ln) - 1].strip()[:110]}")
+            at = "" if args.no_lines else f"{ln}: "
+            print(f"    {at}{reason[7:]}: {lines[int(ln) - 1].strip()[:110]}")
     froms = {r["from"] for r in uniq}
     missing = [p for p in places if p not in froms]
     if missing:
