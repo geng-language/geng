@@ -11409,10 +11409,11 @@ the way to build the first Geng-written compiler from source.
       bound of 4 (22 s). Dgmk60: Geng's simulator targets JavaScript
       first, and the BEAM uses Concuerror; Dgmk61: seeds and every path,
       the second bounded. Next: the simulator's design document.
-      - [ ] `Beam.Registry.count` counts processes that have ended until
+      - [x] `Beam.Registry.count` counts processes that have ended until
         the registry handles their `DOWN` (§SM8); `whereis` does not.
-      - [ ] `geng make` builds the BEAM without debug info; Concuerror
-        needs a flag for it (Dgmk60).
+        Built: one `select`, each pid checked (§SM10).
+      - [x] `geng make` builds the BEAM without debug info; Concuerror
+        needs a flag for it (Dgmk60). Built: `--debug-info` (Dgmk62).
       **The Saloon's server modelled in TLA+** (2026-12-09, §MK21): two
       creates pass the room limit; a room nobody joins, or one restarted
       after a crash, never ends; every ended room stays in its

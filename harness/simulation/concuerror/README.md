@@ -9,16 +9,19 @@ To run it, for a Saloon commit:
 
 1. Build Concuerror (github.com/parapluu/Concuerror, `make`; it needs
    `rebar3`, which the Saloon's devbox has).
-2. Build the Saloon's server at that commit (`bin/build-server`).
-3. Copy `server/out/saloon.otp/src/*.erl` and `src/ext/*.erl` into a
-   directory, apply `saloon_web.patch` and add `saloon_cq.erl`. The patch
+2. Build the Saloon's server at that commit with `--debug-info` added to
+   `geng make` in `bin/build-server` (Dgmk62; Concuerror reads a module's
+   abstract code, which a build leaves out otherwise).
+3. Copy `server/out/saloon.otp/ebin`, and `saloon_web.erl` from
+   `server/out/saloon.otp/src/ext/`, into a directory; apply
+   `saloon_web.patch` to the copy and add `saloon_cq.erl`. The patch
    makes two test-only changes: a room's code comes from the calling
    process rather than `crypto:strong_rand_bytes`, so a run is the same each
    time; and a setting is parsed by hand, since `string:to_integer` and
    `list_to_integer` call `erts_internal:list_to_integer/2` on OTP 27, which
    Concuerror does not support.
-4. `erlc +debug_info -o ebin *.erl` (a Geng build leaves debug info out,
-   and Concuerror needs it).
+4. `erlc +debug_info -o ebin saloon_web.erl saloon_cq.erl`: the two
+   test files over the built ones.
 5. `SALOON_MAX_ROOMS=1 concuerror --pa ebin -m saloon_cq -t test
    --ignore_error deadlock --treat_as_normal killed --treat_as_normal
    shutdown --scheduling_bound_type delay --scheduling_bound 4`

@@ -2,7 +2,8 @@
 
 Status: **surveyed 2026-12-09 on gmktec7; Concuerror measured on the
 Saloon the same day (§SM8); Gilbert answered §SM7: JavaScript first
-(Dgmk60), and every path as well as seeds (Dgmk61, §SM9).** Gilbert asked
+(Dgmk60), and every path as well as seeds (Dgmk61, §SM9). §SM8's two
+fixes built (§SM10, Dgmk62).** Gilbert asked
 for it after `m4-model-check.md` §MK21. There, a TLA+ model found three
 faults in the Story Point Saloon's server that `Geng.Explore` could not
 reach, because the server does its effects inside `Task`s, and nothing ties
@@ -302,3 +303,38 @@ schedule, *k* growing until the time runs out.
 **Next:** the JavaScript simulator's design, as a document before code:
 the build switch, the simulated externs (`core`'s 12 first), the test
 API, how a failing run is reported and replayed, and the bounded search.
+
+## SM10 · The two fixes §SM8 asked for
+
+**`Beam.Registry.count` counts only live processes.** It had read the
+ETS table's size, and a row stays until the registry handles its
+process's `DOWN`. No constant-time exact count exists, since the
+registry hears of a death only by message, so following correctness
+first, `count` now reads the pids with one `ets:select` and checks each
+with `is_process_alive`, as `whereis` checks its one. Measured on OTP 27,
+per call:
+
+| names | table size (before) | live count, `foldl` | live count, `select` (built) |
+|---|---|---|---|
+| 200 | 0.1 µs | 26 µs | 6 µs |
+| 20,000 | 0.1 µs | 4.4 ms | 1.1 ms |
+| 200,000 | 0.3 µs | 97 ms | 38 ms |
+
+`select` rather than `foldl` because `foldl` fixes the table with
+`ets:safe_fixtable`, which Concuerror does not support, and it is faster
+anyway. The cost is in the function's documentation. `corpus/interop/registry`
+gained a line that suspends the registry, ends a named worker and counts:
+the old `count` gives 50 there and the new one 49.
+
+**Dgmk62 · `--debug-info` covers the BEAM.** `geng make --debug-info` and
+`geng run --debug-info` (fork d2521781) compile a beam program's modules with
+`+debug_info`, the flag D512 gave native programs. `geng release` and
+`geng test` do not take it. The flag's help no longer says only native
+reads it. The default stays without, for the size Terminal/Beam.geng's
+`erlc` comment measured (726 KB against 380 KB of `.beam`).
+
+Together: the Saloon at 469d4be built with `--debug-info` has debug info
+in all 60 of its modules, and Concuerror runs on them with only the
+test's own two files recompiled. 9,114 interleavings within a delay bound
+of 4, no errors, 26 s; more than §SM8's 7,096 because `count` now asks
+after each room.

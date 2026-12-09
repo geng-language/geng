@@ -48,7 +48,11 @@ whereis registry name =
 
 
 {-| How many processes the registry of that name holds: 0 for a registry that
-is not there.
+is not there. Like `whereis`, it does not count a process that has ended,
+even in the moment before the registry has heard.
+
+It checks every name, without a call: about 6 µs for 200 names, 1 ms for
+20,000.
 -}
 count : String -> Task x Int
 count registry =

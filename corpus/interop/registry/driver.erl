@@ -40,6 +40,15 @@ main() ->
     show("a registry that is not there", fun() -> run(T:found(<<"geng_registry_no_such">>, First)) end),
     io:format("and it is still not an atom: ~0p~n", [not_an_atom(<<"geng_registry_no_such">>)]),
 
+    %% A worker ends while the registry is suspended, so its row is still
+    %% there: neither count nor whereis gives it (§SM8).
+    Worker = geng_registry:whereis_name({counters, <<"geng_registry_worker">>}),
+    ok = sys:suspend(counters),
+    exit(Worker, kill),
+    io:format("ended, before the registry hears: count ~0p, found ~0p~n",
+              [run(T:count()), run(T:found(<<"counters">>, <<"geng_registry_worker">>))]),
+    ok = sys:resume(counters),
+
     %% The registry restarts: every name is gone, and restForOne restarts the
     %% pool after it, empty.
     OldPool = whereis(pool),
