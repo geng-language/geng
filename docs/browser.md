@@ -5,7 +5,8 @@ D1092–D1098 (§BR7); steps 1 and 2 built (§BR8), step 3 (§BR9, §BR10), step
 (§BR11, §BR12), step 5 (§BR13), so D1097's scope is built; step 3's
 question on events decided as D1099 (§BR9.1). `Svg` is §BR15 (Dnene140). Data
 for `init`, and `Browser.Storage`, are §BR16 (2026-12-09, Dnene141);
-listeners that prevent the default are §BR17 (Dnene142).** §BR5 had
+listeners that prevent the default are §BR17 (Dnene142). A survey of HTTP
+is §BR18 (2026-12-09), with questions for Gilbert.** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
 This is the first step of **D1066** (`open-items.md`): the collaboration site,
@@ -850,3 +851,162 @@ engines, not only in Chromium. That is why `preventDefaultOn` passes
 not make AltGr. `modifierState`'s doc says that Windows reports AltGr as Ctrl
 and Alt as well. That is what ohnotype's `Keys` extern was written against,
 and it is not measured here.
+
+## BR18 · A survey of HTTP
+
+Ohnotype's wishlist item 2 asks for "a task over `fetch` for text and
+JSON, so `locales/*.json` can be loaded when the page needs them". Until
+then, ohnotype builds every language into `game.js`. Its one request, a
+word book, goes through `web/Fetch`, an extern of its own. That extern
+answers `""` when the file cannot be had, whatever the reason.
+
+`node`'s `HttpClient` is already built on `fetch` (`Ext/HttpClient.js`,
+undici's), so the question is how much of it the browser can share. This
+section is the survey. Its questions are in §BR18.3.
+
+### BR18.1 · What was measured
+
+On 2026-12-09, plain JavaScript was run in Playwright's three engines, the
+gate's runner's. The page was served by a node `http` server on
+`127.0.0.1:8771`. A second server on port 8772 played another origin, and
+only its `/cors` answered with `Access-Control-Allow-Origin: *`.
+
+**What is the same in all three:**
+
+- **Responses.** Status, status text (a 404 sent as "Not Here" reads "Not
+  Here") and the body of a bad status are all readable. A 302 is followed:
+  `redirected` is true, and `url` is the final one.
+- **Headers.** A repeated header is joined with ", ", as `x-dup=a, b`.
+  `set-cookie` is hidden.
+- **Request bodies.** A string, a JSON string under its own content type,
+  and a `Uint8Array` all arrive byte for byte. A string body is sent as
+  `text/plain;charset=UTF-8` unless a content type is given.
+- **Methods.** A custom method (`PURGE`) is sent. A lowercase `patch` is
+  sent lowercase, and node's server refused it. `GET` with a body and
+  `TRACE` throw a `TypeError` before anything is sent.
+- **Response bodies.** `response.body` can be read a chunk at a time.
+  `json()` of a body that is not JSON throws a `SyntaxError`.
+- **Text is always UTF-8.** `text()` decodes as UTF-8 whatever the
+  charset: a body sent as `text/plain; charset=euc-kr` came back as
+  replacement characters. `arrayBuffer()` gives the bytes.
+- **Credentials in a URL.** `http://u:p@host/` throws a `TypeError`.
+  `new URL` accepts it, so a check made with `new URL` must also look at
+  the user name and password.
+- **Forbidden headers are dropped quietly.** A `Host` header was not sent,
+  and nothing reported it.
+
+**Failures:**
+
+| what failed | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| a URL that does not parse (`http://[::1`) | `TypeError`, "Failed to parse URL …" | `TypeError`, "… is not a valid URL." | `TypeError`, "URL is not valid or contains user credentials." |
+| connection refused, unknown host, an `ftp:` URL, CORS refused | `TypeError`, "Failed to fetch" | `TypeError`, "NetworkError when attempting to fetch resource." | `TypeError`, "Load failed" |
+| `AbortSignal.timeout(300)` on a slow answer | `TimeoutError` (code 23) | `TimeoutError` (code 23) | **`AbortError`** (code 20) |
+| `abort()` before the answer, or while its body is read | `AbortError` | `AbortError` | `AbortError` |
+| a header name with a space | `TypeError`, "Invalid name" | `TypeError` | `TypeError` |
+| a header value `한` (beyond Latin-1) | `TypeError` | `TypeError` | `TypeError`, "Type error" |
+| a header value `é` (Latin-1, not ASCII) | sent as the byte E9 | sent as E9 | **sent as UTF-8, C3 A9** |
+| a request body that is a `ReadableStream` (HTTP/1.1) | `TypeError` | **sent as the text `[object ReadableStream]`** | `TypeError` |
+
+So **a network failure cannot be told from a CORS refusal**, by the spec's
+design, and each engine words it its own way. **A timeout must be the
+program's own timer**: WebKit reports `AbortSignal.timeout` as a plain
+abort. `node`'s extern already uses a timer of its own and an abort with a
+reason of its own, so that part carries over as it is.
+
+**CORS stops reading, not sending.** A cross-origin `POST` with a
+`text/plain` body reached the other server with its 6 bytes in all three
+engines, and only then was the answer refused. One with
+`content-type: application/json` sent only the `OPTIONS` preflight. So a
+library that may make requests can send a page's data anywhere, and that is
+the reason `node`'s `HttpClient` needs a permission. It holds in the
+browser too.
+
+**A `file:` page** (how every `corpus/browser/` case is loaded):
+
+| `fetch` from a `file:` page | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| a file beside it | `TypeError` | works | `TypeError` |
+| a server without CORS | `TypeError` | `TypeError` | `TypeError` |
+| a server answering `Access-Control-Allow-Origin: *` | works | works | works |
+
+**The gate cannot use Playwright's `page.route` for HTTP**, as it does for
+WebSockets (§BR13). A routed answer without
+`Access-Control-Allow-Origin`, and one to a request that needs a preflight,
+were both read by the page in all three engines, from an `http:` page and
+from a `file:` page. So routing skips CORS entirely. A case that is to
+show a refused request needs a real server in the runner.
+
+### BR18.2 · What is proposed
+
+**`HttpClient` in the browser package, with `node`'s API.** The same
+`Permission` and `@capability initialize` and `initializeForHost`. The
+same `RequestConfiguration`, `get`, `post`, `request`, `withTimeout`,
+`withHeader`, `withDuplicatedHeader` and bodies. The same `expect…`
+functions and `send`, `Response`, `Error`. A program, or a library that
+runs on both, then reads the same on either side. Two things differ:
+
+- **No `withStreamBody`.** No engine sends a streamed request over
+  HTTP/1.1, and Firefox sends the wrong body without failing.
+  `expectStream` stays: reading a body a chunk at a time works in all
+  three. The browser package would then depend on `stream`, as `node`
+  does.
+- **`Method` is `HttpClient`'s own.** `node` takes it from `HttpServer`,
+  which the browser does not have. The constructors stay the same.
+
+**Each failure is told apart before `fetch` is called where it can be**,
+so the error does not depend on the engine's wording:
+
+- `BadUrl` with why: the URL does not parse against the page's address,
+  or it has a user name or password.
+  `initializeForHost`'s check is `node`'s `resolveForHost`, which already
+  uses `new URL`.
+- `BadHeaders`: a name that is not a token, or a value that is not
+  printable ASCII, so that WebKit's UTF-8 is never reached. A forbidden
+  name such as `Host` is refused here too, rather than dropped quietly.
+- `Timeout` comes from the extern's own timer, as in `node`.
+- A `GET` or `HEAD` with a body fails before sending, with the reason.
+
+What is left is a `TypeError` from `fetch` itself. That is a refused
+connection, an unknown host, a CORS refusal or the page going offline,
+and the browser will not say which. Today `node` reports its version of
+these as `UnknownError`, whose doc says "You should probably report this
+if you see it in the wild". In the browser it is the everyday failure.
+
+**The gate** grows a second server option: a case with `"http-server":
+true` is loaded from a node `http` server in the runner on `127.0.0.1`,
+with a second port as another origin. Both have fixed paths, such as text,
+JSON, bytes, a 404 with a body, a redirect, a slow answer and an echo of
+the request, and the other origin also has one with CORS and one without.
+
+**Ohnotype** then drops `web/Fetch` and asks
+`HttpClient.get path |> HttpClient.expectString |> HttpClient.send permission`,
+with its `?v=` still added by the game. A word book that cannot be had
+becomes an error with its reason, not `""`.
+
+### BR18.3 · Questions for Gilbert
+
+1. **A `Permission` in the browser?** `node` needs one, and §BR18.1
+   measured why it matters in the browser too: CORS lets a request's body
+   out before it refuses the answer. `WebSocket` and `Browser.Storage` take
+   no permission today, and a WebSocket can send data anywhere as well.
+   *Leaning: yes for `HttpClient`, as in `node`. Whether `WebSocket` should
+   gain one is a separate question, for later.*
+2. **A `NetworkError String` constructor, in both packages?** It would
+   hold the engine's or undici's own message, and the method and URL. The
+   alternative is to keep `UnknownError` and fix its doc. Adding a
+   constructor changes `node`'s `Error`, which is our fork's to change.
+   *Leaning: add it to both, so that code handling a failure reads the
+   same on both sides.*
+3. **Refuse what the browser would quietly change?** That is non-ASCII
+   header values and forbidden header names, as `BadHeaders`. `node` sends
+   both. *Leaning: refuse them in the browser. Leave `node` until undici is
+   measured.*
+4. **`expectStream` now, or later?** It costs the browser package a
+   dependency on `stream`, and nothing asks for it yet. *Leaning: now, so
+   the two APIs stay the same.*
+5. **Ohnotype's locales.** Converting `web/Fetch` is mechanical. Loading
+   `locales/*.json` on demand, and dropping `tools/embed-locales.py`, is a
+   change to how the game starts: the menu would wait for its language to
+   arrive. *Leaning: convert `Fetch` now. Ohnotype decides the locales
+   separately.*
