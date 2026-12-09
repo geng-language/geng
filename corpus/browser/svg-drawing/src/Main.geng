@@ -1,0 +1,66 @@
+module Main exposing (main)
+
+import Browser
+import Command
+import Html exposing (Html)
+import Html.Attributes
+import Html.Events as Events
+import Svg
+import Svg.Attributes as A
+import Task exposing (Task)
+
+
+{-| Reads what the page cannot show of itself (`src/Ext/Probe.js`). -}
+@extern(js, "Probe", "read")
+probe : Task x String
+
+
+type Msg
+    = Clicked
+    | Probe
+    | Shown String
+
+
+drawing : Int -> Html Msg
+drawing clicks =
+    Svg.svg [ A.id "drawing", A.viewBox "0 0 100 100", A.width "200", A.height "200" ]
+        [ Svg.circle [ A.id "dot", A.class "shield", A.cx "50", A.cy "50", A.r "40", A.fill "none", A.stroke "teal", A.strokeWidth "4" ] []
+        , Svg.line [ A.x1 "0", A.y1 "0", A.x2 "100", A.y2 "100", A.stroke "red" ] []
+        , Svg.rect [ A.id "box", A.x "40", A.y "40", A.width "20", A.height "20", Events.onClick Clicked ] []
+        , Svg.text_ [ A.x "10", A.y "95" ] [ Svg.text ("clicks " ++ String.fromInt clicks) ]
+        , Svg.node "a"
+            [ A.id "link", A.href "https://example.com/" ]
+            [ Svg.node "animate"
+                [ A.id "anim", A.attribute "attributeName" "href", A.attribute "values" "https://example.com/;https://example.org/", A.attribute "dur" "1s" ]
+                []
+            , Svg.text_ [ A.x "10", A.y "10" ] [ Svg.text "a link" ]
+            ]
+        , Svg.foreignObject [ A.x "0", A.y "60", A.width "100", A.height "20" ]
+            [ Html.p [ Html.Attributes.id "inner" ] [ Html.text "html inside" ] ]
+        ]
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init = { model = { clicks = 0, shown = "" }, command = Command.none }
+        , update =
+            \msg model ->
+                when msg is
+                    Clicked ->
+                        { model = { model | clicks = model.clicks + 1 }, command = Command.none }
+
+                    Probe ->
+                        { model = model, command = Command.perform (Task.map Shown probe) }
+
+                    Shown text ->
+                        { model = { model | shown = text }, command = Command.none }
+        , view =
+            \model ->
+                Html.div []
+                    [ drawing model.clicks
+                    , Html.button [ Html.Attributes.id "probe", Events.onClick Probe ] [ Html.text "probe" ]
+                    , Html.p [ Html.Attributes.id "shown" ] [ Html.text model.shown ]
+                    ]
+        }

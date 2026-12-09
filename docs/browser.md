@@ -596,3 +596,50 @@ it put before 0.1.0. So the file is no longer stock's line for line
 
 `Html.Keyed` is exposed (Dnene131), over the `keyedNode` the file always
 had. `Html.Lazy` still waits.
+
+Since 2026-12-09 there is one more difference: an attribute named
+`attributeName` whose value names an `href` or an `on…` attribute is kept as
+`data-attributeName` (§BR15).
+
+## BR15 · `Svg` and `Svg.Attributes` (Dnene140)
+
+**Dnene140 · The browser package draws SVG.** Ohnotype's wishlist item 1,
+put on the list by Gilbert on 2026-12-07. `VirtualDom` had `nodeNS` and
+`attributeNS` all along, but `Html` keeps its node constructor private, so
+no package could make an SVG element. Ohnotype drew its shields with HTML
+elements, SVG image files, CSS rotations and `cqw` units.
+
+What is built:
+
+- **`Svg`** has `svg`, `g`, `defs`, `title`, `desc`, `use`, `symbol`, the
+  shapes (`circle`, `ellipse`, `line`, `path`, `polygon`, `polyline`,
+  `rect`, `image`), `text_` and `tspan`, `foreignObject`, and the paint
+  servers and masks (`linearGradient`, `radialGradient`, `stop`,
+  `clipPath`, `mask`, `pattern`, `marker`). Every element is made in the SVG
+  namespace. `node` makes any other element. `Svg msg` and `Attribute msg`
+  are aliases of `Html msg` and `Html.Attribute msg`, so a drawing goes in a
+  view as HTML does, `foreignObject` puts HTML inside one, and
+  `Html.Events` works on SVG elements unchanged. There is no `Svg.Events`.
+- **`Svg.Attributes`** has 60 attributes, all strings as SVG writes them,
+  plus `attribute` for the rest. Its `class` is an attribute.
+  `Html.Attributes.class` sets the `className` property, which an SVG
+  element does not have as a string.
+- **Safety is HTML's, and one rule more.** `nodeNS` already made a `script`
+  a `p`, and `attribute` already refused `on…` names and `javascript:`
+  values. The new rule covers SMIL animation. `<animate attributeName="href"
+  values="0;javascript:…">` puts a script URL on a link one step later, and
+  the value check looks only at the start of the string. So an
+  `attributeName` that names an `href`, `xlink:href` or an `on…` attribute
+  is kept as `data-attributeName`, and the animation changes nothing.
+  Stock elm/svg has no such rule.
+
+**Measured.** `corpus/browser/svg-drawing` draws a circle, a line, a rect
+that takes two clicks, text, a link with an `animate` aimed at its `href`,
+and a `foreignObject` with a paragraph. All three engines give the same
+answers, in both shapes. The `svg` and the circle are in the SVG namespace,
+and the paragraph is in XHTML's. Both clicks count. The circle keeps its
+`class`. The animation's `attributeName` is null and its
+`data-attributeName` is `href`, and the link keeps its own `href`. Firefox's
+`innerText` runs the drawing's two text elements together (`clicks 2a link`)
+where Chromium and WebKit break the line, so it has an `expected.firefox.txt`
+of its own.

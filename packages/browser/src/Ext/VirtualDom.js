@@ -1608,7 +1608,7 @@ function map(tagger, html) {
 
 function attribute(key, value) {
   return _VirtualDom_attribute(
-    _VirtualDom_noOnOrFormAction(key),
+    _VirtualDom_noAnimatedHref(_VirtualDom_noOnOrFormAction(key), value),
     _VirtualDom_noJavaScriptOrHtmlUri(value),
   );
 }
@@ -1616,9 +1616,23 @@ function attribute(key, value) {
 function attributeNS(namespace, key, value) {
   return _VirtualDom_attributeNS(
     namespace,
-    _VirtualDom_noOnOrFormAction(key),
+    _VirtualDom_noAnimatedHref(_VirtualDom_noOnOrFormAction(key), value),
     _VirtualDom_noJavaScriptOrHtmlUri(value),
   );
+}
+
+// An SVG animation (`animate`, `set`) names the attribute it changes with
+// `attributeName`, and its `values`, `from`, `to` and `by` are what it puts
+// there: `values="0;javascript:..."` starts with no `javascript:` for the
+// check on values to see, and puts one on a link's `href` a step later. So an
+// animation may not name an `href` or an `on...` attribute: its
+// `attributeName` is kept as `data-attributeName`, and it changes nothing
+// (geng-lang Svg, ohnotype's wishlist item 1).
+function _VirtualDom_noAnimatedHref(key, value) {
+  return /^attributeName$/i.test(key) &&
+    /^\s*((xlink:)?href|on)/i.test(String(value))
+    ? "data-" + key
+    : key;
 }
 
 function style(key, value) {

@@ -1,0 +1,244 @@
+module Svg exposing
+    ( Attribute
+    , Svg
+    , circle
+    , clipPath
+    , defs
+    , desc
+    , ellipse
+    , foreignObject
+    , g
+    , image
+    , line
+    , linearGradient
+    , marker
+    , mask
+    , node
+    , path
+    , pattern
+    , polygon
+    , polyline
+    , radialGradient
+    , rect
+    , stop
+    , svg
+    , symbol
+    , text
+    , text_
+    , title
+    , tspan
+    , use
+    )
+
+{-| Scalable Vector Graphics in a page: shapes drawn in the coordinates of a
+`viewBox`, scaled to the element's size.
+
+    import Svg
+    import Svg.Attributes as A
+
+    shield : Float -> Html msg
+    shield strength =
+        Svg.svg [ A.viewBox "0 0 100 100", A.width "200" ]
+            [ Svg.circle [ A.cx "50", A.cy "50", A.r "40", A.fill "none", A.stroke "teal", A.strokeWidth (String.fromFloat (strength * 8)) ] [] ]
+
+An `Svg msg` is an `Html msg`: a drawing goes in a view wherever HTML does,
+and `foreignObject` puts HTML back inside a drawing. `Html.Events` handlers
+work on SVG elements as on HTML ones. Use `Svg.Attributes`, not
+`Html.Attributes`, for SVG's attributes: `Html.Attributes.class` sets a
+property that an SVG element does not have.
+
+What the page's safety rules are for HTML they are here too: a `script`
+element is made a `p`, an `on…` attribute and a `javascript:` URL are
+refused, and an animation (`animate`, `set`) may not change an `href` or an
+`on…` attribute, since its `values` could put a `javascript:` URL there one
+step at a time.
+
+@docs Svg, Attribute, text, node
+@docs svg, g, defs, title, desc, use, symbol
+@docs circle, ellipse, line, path, polygon, polyline, rect, image
+@docs text_, tspan, foreignObject
+@docs linearGradient, radialGradient, stop, clipPath, mask, pattern, marker
+
+-}
+
+import VirtualDom
+
+
+{-| A piece of a drawing, whose events make `msg`s. It is an `Html msg`. -}
+type alias Svg msg =
+    VirtualDom.Node msg
+
+
+{-| An attribute of an SVG element, or an event handler. It is an
+`Html.Attribute msg`. -}
+type alias Attribute msg =
+    VirtualDom.Attribute msg
+
+
+{-| A text node, escaped: it is never read as markup. Inside `text_` or
+`tspan` it is what they draw. -}
+text : String -> Svg msg
+text =
+    VirtualDom.text
+
+
+{-| An SVG element by its tag name, in the SVG namespace, for one this module
+has no function for. A `script` element is made a `p`. -}
+node : String -> Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+node =
+    VirtualDom.nodeNS svgNamespace
+
+
+svgNamespace : String
+svgNamespace =
+    "http://www.w3.org/2000/svg"
+
+
+{-| The `<svg>` element, the root of a drawing in a page. Give it a `viewBox`, and its children's coordinates are the box's, scaled to the element's size. -}
+svg : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+svg =
+    node "svg"
+
+
+{-| A group, for a `transform` or attributes its children share. -}
+g : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+g =
+    node "g"
+
+
+{-| Definitions that are not drawn: gradients, clip paths, markers and patterns, drawn where something names them by `id`. -}
+defs : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+defs =
+    node "defs"
+
+
+{-| A title, which a browser shows as the tooltip of its parent shape. -}
+title : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+title =
+    node "title"
+
+
+{-| A description of its parent, for assistive technology. -}
+desc : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+desc =
+    node "desc"
+
+
+{-| A copy of the element its `href` names by `#id`. -}
+use : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+use =
+    node "use"
+
+
+{-| A drawing that is not shown itself, drawn where a `use` names it. -}
+symbol : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+symbol =
+    node "symbol"
+
+
+{-| A circle, centered at `cx`, `cy`, of radius `r`. -}
+circle : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+circle =
+    node "circle"
+
+
+{-| An ellipse, centered at `cx`, `cy`, of radii `rx` and `ry`. -}
+ellipse : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+ellipse =
+    node "ellipse"
+
+
+{-| A line from `x1`, `y1` to `x2`, `y2`. It needs a `stroke` to be seen. -}
+line : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+line =
+    node "line"
+
+
+{-| A path, drawn by the commands of its `d`. -}
+path : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+path =
+    node "path"
+
+
+{-| A closed shape through its `points`. -}
+polygon : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+polygon =
+    node "polygon"
+
+
+{-| An open line through its `points`. -}
+polyline : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+polyline =
+    node "polyline"
+
+
+{-| A rectangle at `x`, `y`, `width` by `height`, with corners rounded by `rx` and `ry`. -}
+rect : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+rect =
+    node "rect"
+
+
+{-| An image, from its `href`, at `x`, `y`, `width` by `height`. -}
+image : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+image =
+    node "image"
+
+
+{-| Text, at `x`, `y`. It is `text_` because `text` is a text node, as `Html.text` is. -}
+text_ : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+text_ =
+    node "text"
+
+
+{-| A run of text inside a `text_`, with attributes of its own. -}
+tspan : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+tspan =
+    node "tspan"
+
+
+{-| HTML inside a drawing, at `x`, `y`, `width` by `height`. -}
+foreignObject : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+foreignObject =
+    node "foreignObject"
+
+
+{-| A gradient along a line, whose colors are its `stop`s. -}
+linearGradient : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+linearGradient =
+    node "linearGradient"
+
+
+{-| A gradient out from a center, whose colors are its `stop`s. -}
+radialGradient : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+radialGradient =
+    node "radialGradient"
+
+
+{-| A color of a gradient, at its `offset`. -}
+stop : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+stop =
+    node "stop"
+
+
+{-| A shape that clips what names it with `clipPath`. -}
+clipPath : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+clipPath =
+    node "clipPath"
+
+
+{-| A mask, whose luminance is the opacity of what names it with `mask`. -}
+mask : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+mask =
+    node "mask"
+
+
+{-| A tile that fills what names it with `fill` as `url(#id)`. -}
+pattern : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+pattern =
+    node "pattern"
+
+
+{-| A shape drawn at a path's vertices, by `markerStart`, `markerMid` and `markerEnd`. -}
+marker : Array (Attribute msg) -> Array (Svg msg) -> Svg msg
+marker =
+    node "marker"
