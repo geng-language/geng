@@ -1,6 +1,6 @@
 # Workspaces: one project of several packages
 
-Status: **survey, 2026-12-07 on nene; decided the same day (§WK6, Dnene123–Dnene126). Dnene126 and Dnene123 built 2026-12-09 (§WK7, §WK8), and item 13 as Dnene144 (§WK9); Dnene124 not yet.** Gilbert asked for it
+Status: **survey, 2026-12-07 on nene; decided the same day (§WK6, Dnene123–Dnene126). Dnene126, Dnene123 and Dnene124 built 2026-12-09 (§WK7, §WK8, §WK10), and item 13 as Dnene144 (§WK9).** Gilbert asked for it
 after Oh No! Type! (`~/prj/ohnotype`), a browser game an LLM wrote in Geng,
 came out as four `geng.toml` files. He asked whether that is the right
 shape, given how Go and Rust do it. Its wishlist's items 8 and 9 are part of
@@ -386,3 +386,121 @@ summary in the docs gate's `doc/index` case now names it. Compiler
 **One more gate change:** the oracle gate solves the refinement gate's
 package cases again, and leaves out one whose package does not compile.
 `package/does-not-compile` (§WK7) asks the solver nothing.
+
+## WK10 · A workspace (Dnene124, built 2026-12-09)
+
+A `geng.toml` with a `[workspace]` table, and no table but `[sources]`
+beside it:
+
+```toml
+[workspace]
+members = ["core", "extra", "game"]
+geng = "0.6.0 <= v < 0.7.0"
+
+[sources]
+"git.test/" = "{GIT}"
+```
+
+**The manifest** (`Compiler.Outline`). `members` are directories below the
+root: an absolute one, one with `..`, `.` and a member listed twice are
+refused. `geng` is required. Read as anything else, a workspace's manifest
+says so: "this is a workspace's manifest, which lists its members and
+builds none of its own". A member reads with `readFromPathIn`, which takes
+the workspace's `geng` when the member names none. A manifest that names
+no `geng` and is not a member says that is the rule: "a workspace above
+this one that does not list it in members does not count".
+
+**Finding it** (`Terminal.Workspace.find`). From the project's directory,
+the toolchain walks up to the nearest `geng.toml` with a `[workspace]`
+table. The project is a member if that table lists it. If not, it is a
+project on its own; a further workspace above is not asked. A project
+inside a member's `.geng/` is the member's, which is how a package's test
+projects (§WK8) are its own.
+
+**One graph, whichever member is built.** Every build in a workspace adds
+the same requirements to its own (`Workspace.requirements`):
+- each package member at its exact version, so that it is loaded and asks
+  for its dependencies as it would as anyone's dependency;
+- each package member's test dependencies;
+- each application member's dependencies.
+
+Where two ask for one package, the higher lower bound is kept
+(`Workspace.require`), since MVS would choose it. The first version of
+this did not add the package members themselves. It resolved the same
+*versions* from every member, but a member's own requirements were only
+asked when someone else loaded it. Building `core` itself then never read
+base 1.0.0, and its `geng.lock` had no `[[read]]` entry that `game`'s
+build wrote. The resolve case below caught that.
+
+**What a build takes** (`PackageInstall.reachable`). Everything selected
+goes in the lock. The build takes what its own dependencies reach through
+the chosen versions, so a package only another member reaches, a browser
+one in a node member, is not built and its runtime is not checked. The
+compiler and runtime checks look only at what is reached.
+
+**The lock.** One `geng.lock` at the root (`Workspace.lockFile`), written
+from any member. It lists no member: each member is always the one at its
+path, and listing them would make the lock depend on which was built. A
+path in `[sources]` is written relative to the root, where the lock is.
+
+**Sources.** A member's are the workspace's, with each path made absolute
+from the root, plus a path for each package member
+(`Workspace.sourcesFor`). The member's own `[sources]`, then the user's
+`config.toml`, then the workspace's: the first to name a package wins.
+
+**The cache** is `.geng/members/<member>/` at the root, as the resolution's
+`cachePath` (§WK8's `GENG_PROJECT_CACHE`). A package's tests use
+`<member>-test-<runtime>`. Each holds only that build's own modules and its
+`d.dat`. Not moved: `geng run`'s program (`<member>/.geng/app`) and a
+package's generated test runner (`<member>/.geng/test/<runtime>/`), which
+are outputs rather than cache.
+
+**Commands** (`Main.parseUserArgs`). The toolchain runs itself again with
+the member's directory as the working directory, so a command means the
+same from the root as in the member:
+
+| where | what |
+|---|---|
+| `--member=<dir>`, from the root or any member | the command, in that member |
+| at the root, `test`, `checks`, `fmt` with no paths | every member in turn, under `-- <dir>`, exit 1 if any failed |
+| at the root, `make`, `run`, `profile`, `repl`, `release` and the package-editing commands | refused, naming the members |
+
+`--member` and not §WK3.2's `-p`: `--package` is already `run`'s and
+`profile`'s flag for a package's module, and the command-line parser has
+no short flags. In a run over every member, `GENG_EVERY_MEMBER=1` makes a
+member with no tests print `no tests` and pass. Outside one, a package with
+no `tests/` is `NO TESTS`, where it was a directory that could not be read.
+`checks` over every member gives an application `Main` when no module is
+named, since `checks` in an application needs one.
+
+**Found on the way,** each fixed:
+- **`geng fmt` in a package skipped `tests/`** (§WK8). It formats them now.
+- **A published member** is read with `Package.loadFromPathIn`, so it
+  takes `geng` from the root manifest of its repository's checkout.
+
+**Measured,** in a scratch workspace like ohnotype's. Its members were
+`core` (`any`, base `1.0.0 <=`, a test dependency on `helper`), `extra`
+(`any`, base `1.2.0 <=`), `game` (a node application on `core`) and
+`helper`. base was a local repository tagged v1.0.0 (`size = 10`) and
+v1.2.0 (`size = 12`):
+
+| what | result |
+|---|---|
+| `geng test` in `core` | lib 1.2.0, which only `extra` asks for: `Core.score 2` is 14 |
+| `geng run Main` in `game` | 14 |
+| `geng test` at the root | `core` 2 passed; `extra`, `game`, `helper` `no tests`; exit 0; a failing test makes it exit 1 |
+| `geng checks` / `geng fmt --check` at the root | every member, exit 0; an unformatted `core/tests/CoreTest.geng` fails it |
+| `--member=game` from the root and from `core` | 14 |
+| an application outside, `core` by path | `core` takes the workspace's `geng`; its own lock chooses lib 1.0.0, prints 12 |
+| the same, `core` fetched by its tag `core/v0.1.0` | the same: 12 |
+| `geng package validate` in `core` | stops at fetching versions: it asks the identifier's own remote and reads no `[sources]`, and looks for `v0.1.0`, not `core/v0.1.0`. A gap of K2's packages in a directory, older than workspaces: register |
+
+**Held by** the resolve gate's `workspace` case. It builds `game`, then
+`core`, and checks the lock is the same byte for byte each time, with
+base 1.2.0 chosen and 1.0.0 read. It also checks that `game` gets no lock
+of its own, that `make` at the root asks for a member, that
+`--member=game` builds and `--member=nope` names the members, and that a
+member taken out of `members` is told why its missing `geng` matters. The
+gate's `geng` steps now take `"in"`, a directory below `app/`, and `{GIT}`
+is replaced in every manifest there. Compiler `974fbbfd`, compiler-node
+`0b81d4a`.

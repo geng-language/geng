@@ -4,9 +4,8 @@ This guide is about how to lay out a repository's directories and
 `geng.toml` files. It is written for the compiler as it stands on
 2026-12-09, before 0.1.0.
 
-One change has been decided and is not built yet: a repository of several
-packages will be one **workspace** (Dnene124). The last section says what
-it changes. The design is `docs/workspaces.md`.
+A repository of several packages and programs is one **workspace**
+(Dnene124, built 2026-12-09). The design is `docs/workspaces.md`.
 
 ## The pieces
 
@@ -25,8 +24,8 @@ it changes. The design is `docs/workspaces.md`.
   instead of its published home. It is how one repository's applications
   use that repository's packages.
 - **`geng.lock`** pins what an application resolved, and `.geng/` holds
-  its build. Both sit beside the application's `geng.toml`. Commit the
-  lock, and ignore `.geng/`.
+  its build. Both sit beside the application's `geng.toml`, or at a
+  workspace's root. Commit the lock, and ignore `.geng/`.
 
 ## One program
 
@@ -122,13 +121,15 @@ directory also works. That is a habit carried over from Elm. Nothing says
 which modules are shared, though, and the same module can be compiled into
 two programs. Prefer a package.
 
-## Several packages in one repository, today
+## Several packages in one repository: a workspace
 
 A browser game with its logic in an `any` package, its browser code in a
-`browser` package, and node tests:
+`browser` package, and the game itself:
 
 ```
 game-repo/
+  geng.toml         [workspace]
+  geng.lock         the one lock
   core/             [package]  runtime = "any"      the rules
     geng.toml
     src/
@@ -139,33 +140,60 @@ game-repo/
     src/
   game/             [application]  runtime = "browser"
     geng.toml
-    geng.lock
     src/Main.geng
 ```
 
-**Each application lists every package it reaches, with a path.** A
-package's own `[sources]` is not read when it is a dependency. So
-`game/geng.toml` names `core` and `web` both:
+**The root manifest lists the members:**
+
+```toml
+[workspace]
+members = ["core", "web", "game"]
+geng = "0.6.0 <= v < 0.7.0"
+
+[sources]   # only what lives outside the repository
+"github.com/someone/i18n" = { path = "../i18n" }
+```
+
+A member is a directory below the root with a manifest of its own. A
+member's `[sources]` still apply to it, and override the workspace's.
+
+**A member names another without a path, and leaves out `geng`.** The
+workspace supplies the path of each package member, and its `geng` range:
 
 ```toml
 [application]
-geng = "0.6.0 <= v < 0.7.0"
 runtime = "browser"
 
 [dependencies]
-"github.com/you/game-core" = "0.1.0 <= v < 0.2.0"
-"github.com/you/game-web" = "0.1.0 <= v < 0.2.0"
-
-[sources]
-"github.com/you/game-core" = { path = "../core" }
-"github.com/you/game-web" = { path = "../web" }
+"github.com/you/game-repo/core" = "0.1.0 <= v < 0.2.0"
+"github.com/you/game-repo/web" = "0.1.0 <= v < 0.2.0"
 ```
+
+**Every member builds with the same versions.** The whole workspace is
+resolved as one: every member's dependencies, and each package's test
+dependencies. The choice goes in the one `geng.lock` at the root, which is
+the same whichever member you build. So if `core` asks for a library at
+1.0 or later and `web` asks for 1.2 or later, `game` gets 1.2 even through
+`core`. A member's build uses only what it reaches: a browser package that
+`web` needs never lands in a node member's build.
+
+**Commands run in a member, or from the root:**
+
+| where | what |
+|---|---|
+| in a member's directory | `geng make`, `run`, `test`, `checks` and `fmt` act on that member |
+| anywhere in the workspace, with `--member=game` | the command acts on `game` |
+| at the root: `geng test`, `geng checks`, `geng fmt` | every member in turn, each under a line `-- core`, failing if any fails; a member with no tests says `no tests` |
+| at the root: `geng make` or `geng run` | asks you to name a member |
+
+Builds keep their cache under the root's `.geng/members/`. `geng run`'s
+program and a package's generated test runner are still written in the
+member's own `.geng/`.
 
 **A package's tests are in the package** (Dnene123, built 2026-12-09).
 `geng test` in `core/` builds the modules in `core/tests/` against
-`core`, and runs them. They see `core`'s exposed modules, as a package
-that depends on it would. Dependencies only the tests use go under
-`[test-dependencies]`, and the package's own code cannot import them:
+`core`'s exposed modules. A test dependency goes in the package's
+manifest:
 
 ```toml
 [test-dependencies]
@@ -177,41 +205,34 @@ runtimes = ["node", "os"]
 
 A package is tested on its own runtime. A package of runtime `any` is
 tested on node, or on each runtime `[test] runtimes` names, one after
-another. The tests' builds keep their lock and cache in
-`core/.geng/test/<runtime>/`, so nothing beside `geng.toml` is written.
+another.
 
-**Paths are relative.** Write `path = "../core"`, not an absolute path.
+**Your packages' errors are shown as your own** (Dnene126, built
+2026-12-09). A workspace's members, and any package taken from a path in
+the same repository, are your code: a module of one that does not compile
+prints its errors in full, under the file's path, and a refinement it
+fails does not say "its author can fix it". A package in a repository of
+its own, even one checked out inside yours, is still someone else's: it
+says only that it does not compile, until `GENG_DEP_ERRORS=1` is set.
+`geng checks` draws the same line.
+
+**Paths are relative.** Write `path = "../i18n"`, not an absolute path.
 Then the repository builds wherever it is checked out.
 
-**Each application has its own lock and `.geng/`.** A package shared by
-three applications is resolved and built three times.
+**A published member stands alone.** Someone who depends on
+`github.com/you/game-repo/core` fetches the repository, and `core` takes
+its `geng` from the root manifest there. The workspace's `[sources]` and
+lock are ignored, as any dependency's are, so that build chooses its own
+versions. Publishing a package from a directory of a repository is not
+finished yet: `geng package validate` and `bump` look for a tag `v0.1.0`
+where such a package's tag is `core/v0.1.0`.
 
-## What has changed, and what is decided
+## Without a workspace
 
-- **A workspace joins the repository** (Dnene124). A `geng.toml` at the
-  root lists the members:
-
-  ```toml
-  [workspace]
-  members = ["core", "web", "game"]
-  geng = "0.1.0 <= v"
-
-  [sources]   # only what lives outside the repository
-  "github.com/someone/i18n" = { path = "../i18n" }
-  ```
-
-  A member names another member under `[dependencies]` with no path, and
-  leaves out `geng`. There is one `geng.lock` and one `.geng/`, at the
-  root. Commands run from the root or from any member's directory.
-- **Your packages' errors are shown as your own** (Dnene126, built
-  2026-12-09). A package taken from a path in the same repository is your
-  code: a module of it that does not compile prints its errors in full,
-  under the file's path, and a refinement it fails does not say "its
-  author can fix it". A package in a repository of its own, even one
-  checked out inside yours, is still someone else's: it says only that it
-  does not compile, until `GENG_DEP_ERRORS=1` is set. `geng checks` draws
-  the same line.
-
-Until then, the layout above is the one to use. It is also the layout a
-workspace will take its members from, so a repository arranged this way
-today moves over by adding the root manifest and deleting lines.
+A repository with no root manifest still works, as it did before
+workspaces. Each application then lists every package it reaches, with a
+path, since a package's own `[sources]` is not read when it is a
+dependency. Each application has its own lock and `.geng/`, so a package
+shared by three applications is resolved three times, and may come out at
+three versions. A workspace is that layout with a root manifest added and
+the path lines deleted.

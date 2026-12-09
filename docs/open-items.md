@@ -12042,6 +12042,23 @@ below, as D439 put it, stays the bar for a release past alpha.
       yet: whether it is the native `Os.Net` code or Wine's sockets. The
       next steps are a core dump from Wine, or a loop of runs on beelink1's
       real Windows.
+- [ ] **A package in a directory of its repository cannot be validated or
+      bumped** (`workspaces.md` §WK10, 2026-12-09). K2 allows several
+      packages a repository, each tagged `<dir>/v<version>`, and resolution
+      reads such tags (`Git.tagName`). `geng package validate`, `bump` and
+      `diff` ask `Git.fetchVersions` with the package's identifier, which
+      reads no `[sources]`, and `hasLocalTag` and
+      `hasNoLocalChangesSinceTag` look for `v<version>`. A workspace's
+      package member is such a package, so publishing one waits on this.
+      Measured on a scratch workspace member: `validate` stops at "FAILED
+      TO FETCH VERSIONS FOR PACKAGE". Before 0.1.0 only if a workspace's
+      member is to be published with it.
+- [ ] **A workspace member's run and test outputs are in its own `.geng/`**
+      (§WK10). The compile cache is under the root's `.geng/members/`, but
+      `geng run`'s program and a package's generated test runner are
+      written in the member's directory, since the output path is worked
+      out before the build knows its workspace. Harmless; a second
+      `.geng/` to ignore.
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

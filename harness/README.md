@@ -560,7 +560,10 @@ on every machine. A `git daemon` on a free local port serves them under the host
 records each `ls-remote` and `clone` with the repository git parsed from its
 arguments, `(none)` when a URL was taken for an option. That is how a case says
 a package was found by probing, found without it, or needed no network at all.
-A `cache-write` step writes a file into every checkout in the package cache. Each case has
+A `cache-write` step writes a file into every checkout in the package cache. A
+`geng` step's `"in"` runs it in a directory below `app/`, a workspace's member
+(`docs/workspaces.md` §WK10), and `{GIT}` is replaced in every `geng.toml` under
+`app/`. Each case has
 its own package cache (`XDG_CACHE_HOME`) and configuration (`XDG_CONFIG_HOME`),
 so the machine's are never read. `--record` writes an expectation file that is
 missing, to be read before it is committed. It takes about 12 s.

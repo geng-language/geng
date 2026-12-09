@@ -36,6 +36,8 @@ A step is one of:
 
     {"geng": ["make", "Main"], "exit": 0}           run the compiler's front end
     {"geng": [...], "exit": 1, "report": "x.txt"}    and compare what it printed
+    {"geng": [...], "in": "game"}                    in a directory below app/: a
+                                                    workspace's member (Dnene124)
     {"lock": "lock-1.txt"}                          geng.lock is exactly this file
     {"file": "geng.toml", "expect": "toml-1.txt"}    a file of the project is exactly this
     {"git": "git-1.txt"}                             the repositories git was asked
@@ -233,8 +235,8 @@ def run_case(harness, case_dir: Path, verbose: bool, record: bool) -> list[str]:
     daemon = Daemon(served)
     problems: list[str] = []
     try:
-        manifest = app / "geng.toml"
-        if manifest.exists():
+        # every manifest: a workspace's members have theirs below app/
+        for manifest in app.rglob("geng.toml"):
             manifest.write_text(manifest.read_text().replace("{GIT}", daemon.url))
         if (case_dir / "config").is_dir():
             shutil.copytree(case_dir / "config", work / "config")
@@ -264,7 +266,7 @@ def run_case(harness, case_dir: Path, verbose: bool, record: bool) -> list[str]:
             if "geng" in step:
                 proc = subprocess.run(
                     target.gren() + step["geng"],
-                    cwd=app,
+                    cwd=app / step.get("in", "."),
                     env=env,
                     capture_output=True,
                     timeout=600,

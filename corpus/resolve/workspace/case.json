@@ -1,0 +1,22 @@
+{
+    "title": "A workspace's members are resolved together, whichever is built: game reaches base only through core, which asks for 1.0.0, and builds with the 1.2.0 extra asks for; the one geng.lock, at the root, is the same from each member and lists no member; a member names no path to another and no geng; at the root a build asks for a member, and --member names one",
+    "backs": "Dnene124; workspaces.md §WK10",
+    "repos": {
+        "acme/base": {
+            "1": ["v1.0.0"],
+            "2": ["v1.2.0"]
+        }
+    },
+    "steps": [
+        {"geng": ["make", "Main", "--output=/dev/null"], "in": "game", "exit": 0},
+        {"lock": "lock.txt"},
+        {"file": "game/geng.lock", "expect": "no-member-lock.txt"},
+        {"geng": ["make", "--output=/dev/null"], "in": "core", "exit": 0},
+        {"lock": "lock.txt"},
+        {"geng": ["make", "Main", "--output=/dev/null"], "exit": 1, "report": "root-make.txt"},
+        {"geng": ["make", "Main", "--output=/dev/null", "--member=game"], "exit": 0},
+        {"geng": ["make", "Main", "--output=/dev/null", "--member=nope"], "in": "extra", "exit": 1, "report": "no-such-member.txt"},
+        {"edit": {"file": "geng.toml", "from": "[\"core\", \"extra\", \"game\"]", "to": "[\"core\", \"extra\"]"}},
+        {"geng": ["make", "Main", "--output=/dev/null"], "in": "game", "exit": 1, "report": "not-a-member.txt"}
+    ]
+}
