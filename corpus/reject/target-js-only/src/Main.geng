@@ -1,0 +1,16 @@
+module Main exposing (main)
+
+-- A dependency whose `geng.toml` says `target = ["js"]`, and whose one extern
+-- has only a `js` row. A `js` row serves wasm too (D77), so the derived target
+-- is js and wasm and the declared one disagrees. The report says why wasm is
+-- there: a reader of a package with only JavaScript externs asked
+-- (ohnotype's wishlist item 7).
+
+import Drift
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Drift.now
+        |> Task.map (\_ -> {})

@@ -94,6 +94,16 @@ It may be declared anyway, purely so the package registry can index it without
 building; a declaration that disagrees with the derived value is a compile
 error, not a warning.
 
+*Since 2026-12-09 (ohnotype's wishlist item 7): the two target reports, TARGET
+DOES NOT MATCH THE EXTERNS and TARGET NOT DECLARED, say why wasm is there when
+JavaScript externs derive it. A WebAssembly build reaches its host through a
+JavaScript import object, and the `src/Ext/*.js` files are that object (D77).
+A browser package with only `js` rows that wrote `target = ["js"]` was told
+its externs "serve js and wasm" and nothing more. The rule is unchanged.
+`reject/target-js-only` holds the report for exactly that package, and
+`reject/target-axis-drift` and `docs/reject/target-not-declared` gained the
+sentence.*
+
 TOML rather than JSON, per SEED.md, which also makes `gilramir/gren-toml` the
 first ported package.
 
