@@ -568,5 +568,5 @@ naming its test dependency `helper` the same way:
 §WK10's case with `core` and `extra` unversioned and `game` naming `core`
 as `"workspace"`. Its lock is byte for byte the ranged case's. It also
 checks `validate`'s `NOT TO BE PUBLISHED`, a `"workspace"` dependency
-that names no member, and one in a member taken out of `members`.
-
+that names no member, and one in a member taken out of `members`. Compiler
+`208a4d5b`, compiler-node `92d5aa1`.
