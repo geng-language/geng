@@ -11403,8 +11403,16 @@ the way to build the first Geng-written compiler from source.
       already deterministic, and only the externs' callbacks are not; a
       prototype that simulates `sleep` and `write` (`harness/simulation/`)
       replays any seed and finds a lost update that exact timers hide.
-      Three questions for Gilbert (§SM7): Concuerror on the Saloon,
-      JavaScript as the first target, seeds or every path.
+      Concuerror runs on Geng's BEAM output once it has debug info
+      (§SM8): it finds the room-limit race in the Saloon's old code on its
+      first interleaving, and the fix holds over 7,096 within a delay
+      bound of 4 (22 s). Dgmk60: Geng's simulator targets JavaScript
+      first, and the BEAM uses Concuerror; Dgmk61: seeds and every path,
+      the second bounded. Next: the simulator's design document.
+      - [ ] `Beam.Registry.count` counts processes that have ended until
+        the registry handles their `DOWN` (§SM8); `whereis` does not.
+      - [ ] `geng make` builds the BEAM without debug info; Concuerror
+        needs a flag for it (Dgmk60).
       **The Saloon's server modelled in TLA+** (2026-12-09, §MK21): two
       creates pass the room limit; a room nobody joins, or one restarted
       after a crash, never ends; every ended room stays in its

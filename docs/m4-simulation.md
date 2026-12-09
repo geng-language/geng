@@ -1,6 +1,8 @@
 # Survey: deterministic simulation of `Task` programs
 
-Status: **surveyed 2026-12-09 on gmktec7; nothing decided.** Gilbert asked
+Status: **surveyed 2026-12-09 on gmktec7; Concuerror measured on the
+Saloon the same day (§SM8); Gilbert answered §SM7: JavaScript first
+(Dgmk60), and every path as well as seeds (Dgmk61, §SM9).** Gilbert asked
 for it after `m4-model-check.md` §MK21. There, a TLA+ model found three
 faults in the Story Point Saloon's server that `Geng.Explore` could not
 reach, because the server does its effects inside `Task`s, and nothing ties
@@ -145,11 +147,8 @@ measured in `Terminal/Beam.geng`: debug info doubles a `.beam` file "for
 something no one reads yet", with a flag promised when there is
 something. Concuerror reads the abstract code that `+debug_info` keeps. A
 Saloon `.beam` today has `{debug_info_v1, erl_abstract_code, {none, …}}`,
-so Concuerror cannot instrument it. **Not measured:** building Concuerror
-here was refused by the session's permission check, since it runs a
-third-party build that fetches `rebar3`. Whether it works on Geng's
-output, and how far it gets through the Saloon's supervisor tree before
-the interleavings explode, is the first thing to measure (§SM7, Q1).
+so Concuerror cannot instrument it. Recompiled with `+debug_info`, it
+can: §SM8 measures it on the Saloon.
 
 **A simulated OTP at the extern boundary.** `Beam.Process`, `Registry`
 and `Supervisor` are externs. A simulation could run every process of the
@@ -206,7 +205,7 @@ passes code that fails in production.
   fact about OTP, not about the program, and it was found by writing a
   model and checking it against the real OTP (§MK21).
 
-## SM7 · Questions for Gilbert
+## SM7 · Questions for Gilbert — answered (§SM8, §SM9)
 
 1. **May Concuerror be built and tried on the Saloon?** It needs a
    third-party build (Concuerror's `make`, which fetches `rebar3`) and a
@@ -223,3 +222,83 @@ passes code that fails in production.
    driven by `Geng.Explore` over the choices (§SM5.1), finds the shortest
    failing run and proves a small case clean, at the cost of re-running
    the program once per path.
+
+## SM8 · Concuerror on the Saloon, measured
+
+Gilbert allowed the download (§SM7, Q1). Concuerror (its `main` of
+2026-06-24) builds with the Saloon's `rebar3` and runs on OTP 27.
+`harness/simulation/concuerror/` holds the test and how to run it.
+
+**The test.** It starts the registry `rooms-by-code` and the dynamic
+supervisor `rooms`, runs `Socket.openRoom` from two processes at once
+with `SALOON_MAX_ROOMS=1`, and fails if more than one room is alive at the
+end. The Saloon's generated Erlang and its externs are recompiled with
+`+debug_info`. Two test-only changes to `saloon_web` keep a run
+deterministic and inside what Concuerror supports. A room's code comes
+from the calling process instead of `crypto:strong_rand_bytes`. A setting
+is parsed by hand, because on OTP 27 `string:to_integer` and
+`list_to_integer` call `erts_internal:list_to_integer/2`, which Concuerror
+refuses.
+
+**It instruments Geng's output unchanged.** `geng_rt`, `geng_prim`, the
+generated `app@Saloon@Server@Socket`, `geng_registry`, `geng_supervisor`
+and OTP's `gen_server` and `supervisor` were all instrumented
+automatically.
+
+| code | delay bound | interleavings | errors | time |
+|---|---|---|---|---|
+| before Saloon 469d4be | 2 | 1 | the room-limit race, on the first | under 1 s |
+| Saloon 469d4be | 2 | 207 | 0 | 4 s |
+| Saloon 469d4be | 3 | 1,464 | 0 | |
+| Saloon 469d4be | 4 | 7,096 | 0 | 22 s |
+| Saloon 469d4be | none | stopped at 50 min, 7.3 GB, none found | | |
+
+A delay bound of *k* explores every interleaving within *k* departures
+from Concuerror's default schedule. The race takes one. The code before
+the fix also opened two rooms on 5 runs of 5 outside Concuerror, so on a
+real VM the race is not rare.
+
+**What else it found:**
+- **`Beam.Registry.count` counts processes that have ended.** It reads the
+  ETS table's size, and a row goes only when the registry handles the
+  process's `DOWN`. `whereis` checks `is_process_alive`; `count` does not.
+  In interleaving 12,810 of an earlier run, both rooms had ended and the
+  table still held two rows. Both pages were refused as `saloon-full`
+  with no room open. The fault is safe for a limit, which it can only
+  over-count, but it is a fault in `packages/beam` (registered).
+- **Concuerror does not model time.** A `send_after` may fire at any point,
+  so the room's 30-minute idle timer fired at once in some interleavings,
+  and rooms ended right after they started. Such runs are possible only in
+  the sense that any delay is. A property that depends on a timeout not
+  having passed yet cannot be checked this way.
+- **The test's own exits need saying.** Unless told, Concuerror counts as
+  errors a process left waiting when the test returns (the registry and
+  the supervisor), and an exit `killed` or `shutdown`, which is how a room
+  over the limit is stopped.
+- **The unbounded search does not finish.** Two creates through a
+  supervisor, a registry, `gen_server` and the Geng runtime is already
+  past what exhaustive search covers in 50 minutes. Bounded search is the
+  practical form, and it gave its answer in seconds.
+
+## SM9 · Decisions
+
+**Dgmk60 · Geng's own simulator targets JavaScript first, and the BEAM
+uses Concuerror.** Gilbert left the target to this survey. On JavaScript
+the scheduler is already deterministic (§SM2), the prototype works
+(§SM3), and no tool exists. On the BEAM, Concuerror works on Geng's
+output today (§SM8). What it needs from Geng is a build with debug info:
+a `geng make` flag, as the comment on `erlc` in `Terminal/Beam.geng`
+anticipated, and a way to run a Geng `Task` from a Concuerror test. A
+simulator of OTP is not started.
+
+**Dgmk61 · Seeds, and every path as well (Gilbert, 2026-12-09).** The
+simulator offers a seeded random run and an exhaustive search over the
+same choices (which event next, how late, fail or not), the second by
+re-running the program on each prefix of choices (§SM5.1). §SM8 says the
+exhaustive search needs a bound to be practical. Concuerror's delay bound
+is the model: every path within *k* departures from the default
+schedule, *k* growing until the time runs out.
+
+**Next:** the JavaScript simulator's design, as a document before code:
+the build switch, the simulated externs (`core`'s 12 first), the test
+API, how a failing run is reported and replayed, and the bounded search.
