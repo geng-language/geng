@@ -197,12 +197,14 @@ three applications is resolved and built three times.
   A member names another member under `[dependencies]` with no path, and
   leaves out `geng`. There is one `geng.lock` and one `.geng/`, at the
   root. Commands run from the root or from any member's directory.
-- **Your packages' errors are shown as your own** (Dnene126). Today a
-  package taken from a path in the same repository is reported as a
-  dependency: a module that does not compile says only "does not compile",
-  until `GENG_DEP_ERRORS=1` is set. Its errors will print in full, and a
-  refinement it fails will not say "its author can fix it". This is the
-  rule `geng checks` uses already.
+- **Your packages' errors are shown as your own** (Dnene126, built
+  2026-12-09). A package taken from a path in the same repository is your
+  code: a module of it that does not compile prints its errors in full,
+  under the file's path, and a refinement it fails does not say "its
+  author can fix it". A package in a repository of its own, even one
+  checked out inside yours, is still someone else's: it says only that it
+  does not compile, until `GENG_DEP_ERRORS=1` is set. `geng checks` draws
+  the same line.
 
 Until then, the layout above is the one to use. It is also the layout a
 workspace will take its members from, so a repository arranged this way

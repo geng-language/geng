@@ -1,6 +1,6 @@
 # Workspaces: one project of several packages
 
-Status: **survey, 2026-12-07 on nene; decided the same day (§WK6, Dnene123–Dnene126); not built.** Gilbert asked for it
+Status: **survey, 2026-12-07 on nene; decided the same day (§WK6, Dnene123–Dnene126). Dnene126 built 2026-12-09 (§WK7); Dnene123 and Dnene124 not yet.** Gilbert asked for it
 after Oh No! Type! (`~/prj/ohnotype`), a browser game an LLM wrote in Geng,
 came out as four `geng.toml` files. He asked whether that is the right
 shape, given how Go and Rust do it. Its wishlist's items 8 and 9 are part of
@@ -238,3 +238,55 @@ manifests named the standard packages, and its tests ran on
 **A user guide** is begun beside this: `docs/user/repositories.md`. It says
 how to arrange a repository today and marks what these decisions will
 change.
+
+## WK7 · Own packages' errors are shown in full (Dnene126, built 2026-12-09)
+
+`geng make`, and every other command whose build the refinement checker
+holds (`run`, `test`, `release`, a `beam` build), now draws `geng checks`'
+line between the project's own code and someone else's. Wishlist items 8
+and 9 are fixed.
+
+**The rule.** A dependency is the project's own when it was taken from a
+path (`[sources]`'s `path`), and its nearest directory with a `.git` is
+the project's. With no `.git` above it, it is own when it lies under the
+project's repository, or under the project when that has none.
+`ownPackagesOf` (`src/Main.geng`) is the one place that decides it, and
+`checks` calls it too.
+
+The nearest-`.git` part is new; `checks` used a path prefix. Without it a
+checkout nested in a repository is "own", which this tree's own layout
+shows: `vendor/gren-lang/node` is under geng-lang's directory, and is
+gren-lang's code. So is the refinement gate's package case, whose package
+is a repository of its own beside the application.
+
+**What changes for an own package:**
+- **A module that does not compile or parse** prints its errors as the
+  application's do, under the file's path from the project
+  (`../lib/src/Lib.geng`), with no variable set. The front end names the
+  own packages to the binary in `GENG_OWN_PACKAGES`, a line for each with
+  the name, a tab and the directory. `Gren.Details.depErrorPath` reads it,
+  before `GENG_DEP_ERRORS`. The `PROBLEM BUILDING DEPENDENCIES` report
+  follows, and its reason says the errors are above.
+- **A refinement or ownership error** reads as the application's: no
+  "a dependency, and this project cannot fix it" line
+  (`Terminal.Refine.withDependency`, with the checker's `Sources.own`).
+
+**Measured,** in a scratch repository whose application takes `../lib` by
+path:
+
+| `lib` | before | after |
+|---|---|---|
+| a type error | "One of its modules does not compile. Set GENG_DEP_ERRORS=1…" | the `TYPE MISMATCH` report at `../lib/src/Lib.geng`, then the reason "…its errors are above" |
+| a module that does not parse | "its module Lib does not parse" | `UNFINISHED PARENTHESES` at the file, then "…and the error is above" |
+| an unproved refinement | the error, then "This is in github.com/example/lib 1.0.0, a dependency…" | the error alone |
+| the same, `lib` in a `git init`ed directory of its own | the same | unchanged: the dependency line, and a type error asks for `GENG_DEP_ERRORS` |
+
+`GENG_OWN_PACKAGES` is one of the hand-off variables. One inherited from the
+environment is handed to the binary empty, as the refinement checker's are.
+
+**Held by** the refinement gate's package cases, which have a fourth row:
+the application inside the package's repository, run without
+`GENG_DEP_ERRORS`. `package/does-not-compile` is new: its type error is
+shown there under `../src/Refined.geng`. `reject/capability-in-a-dependency`'s
+package is in geng-lang's repository, as the corpus's projects are, so its
+error is now headed by the file's path. Compiler `955b438b`.

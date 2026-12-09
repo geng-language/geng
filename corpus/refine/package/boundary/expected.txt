@@ -52,3 +52,50 @@ checked there.
 Hint: Build a `Span` from it, and the check happens where you build it:
 
     { end = s.end, start = s.start }
+
+== geng make Main, in an application in the package's repository
+exit non-zero
+Detected problems in 1 module.
+-- REFINED TYPE NEEDED ------------------------------------------- src/Main.geng
+
+`width` needs a `Span`, but this argument is a record of the same shape:
+
+23|     width (Refined.spanOf 3)
+              ^^^^^^^^^^^^^^^^^^
+`spanOf` answers:
+
+    { end : Int, start : Int }
+
+A `Span` is more than its shape: every one must keep
+
+    0 <= span.start && span.start <= span.end
+
+and a record becomes a `Span` only where it is built as one, so that this can be
+checked there.
+
+Hint: Build a `Span` from it, and the check happens where you build it:
+
+    { end = r.end, start = r.start }
+
+where `r` is what `spanOf` answers.
+
+-- REFINED TYPE NEEDED ------------------------------------------- src/Main.geng
+
+`width` needs a `Span`, but this argument is a record of the same shape:
+
+30|             width s
+                      ^
+`s` is:
+
+    { end : Int, start : Int }
+
+A `Span` is more than its shape: every one must keep
+
+    0 <= span.start && span.start <= span.end
+
+and a record becomes a `Span` only where it is built as one, so that this can be
+checked there.
+
+Hint: Build a `Span` from it, and the check happens where you build it:
+
+    { end = s.end, start = s.start }

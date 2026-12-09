@@ -39,8 +39,12 @@ values that show it.
 `package/` holds the cases for a package's own goals (§RF30, §RF31,
 D858–D861): each `package/<case>/` is `Refined.geng`, the one module of a
 package `example.com/refined` at 1.0.0, and `Main.geng`, an application that
-lists it by path and imports it. `expected.txt` is three commands' output:
-`geng make` in the package, `geng package validate` as a first release, and
-`geng make Main` in the application. `unproved` owes two goals it cannot
-prove and one it can, and all three commands refuse it, the application's
-errors saying whose they are; `proved` passes all three.
+lists it by path and imports it. `expected.txt` is four commands' output:
+`geng make` in the package, `geng package validate` as a first release,
+`geng make Main` in the application beside the package's repository, and
+`geng make Main` in the same application inside it, where the package is
+its own code (`workspaces.md` Dnene126). `unproved` owes two goals it cannot
+prove and one it can, and every command refuses it: the application beside
+the repository's errors say whose they are, and the one inside's read as its
+own. `proved` passes all four. `does-not-compile` has a type error, which the
+application inside the repository is shown with no `GENG_DEP_ERRORS`.

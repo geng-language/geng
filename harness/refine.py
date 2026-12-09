@@ -55,9 +55,11 @@ number.
 **The package cases** (§RF30, D858–D861). Each `corpus/refine/package/<case>/`
 is a package's one module, `Refined.geng`, and an application's `Main.geng`
 that lists the package by path. The package is committed, tagged `v1.0.0` and
-published as the semver cases' is. `expected.txt` holds three commands' output:
+published as the semver cases' is. `expected.txt` holds four commands' output:
 `geng make` in the package, `geng package validate` there as a first release,
-and `geng make Main` in the application. The progress lines a build prints are
+`geng make Main` in the application, which is beside the package's repository,
+and `geng make Main` in the same application inside it, where the package is
+the application's own code (workspaces.md Dnene126). The progress lines a build prints are
 dropped, each line kept from its last carriage return, and the work directory
 is written `<work>` wherever it shows.
 
@@ -429,7 +431,7 @@ runtime = "node"
 
 
 def package(case: Path, queries: Path | None = None, root: Path = WORK) -> tuple[str | None, str]:
-    """The three commands' output for a package case, or None and why, built
+    """The four commands' output for a package case, or None and why, built
     under `root` as `semver`'s is."""
     work = root / "package" / case.name
     shutil.rmtree(work, ignore_errors=True)
@@ -453,11 +455,11 @@ def package(case: Path, queries: Path | None = None, root: Path = WORK) -> tuple
         subprocess.run(["git", *git], cwd=repo, env=e, check=True, capture_output=True)
     subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(work / "published.git")], env=e, check=True, capture_output=True)
 
-    def geng(where: Path, *command: str, extra: dict[str, str] | None = None) -> str:
+    def geng(where: Path, *command: str, extra: dict[str, str] | None = None, without: tuple[str, ...] = ()) -> str:
         proc = subprocess.run(
             ["node", str(FORK / "app"), *command],
             cwd=where,
-            env={**e, **(extra or {})},
+            env={name: value for name, value in {**e, **(extra or {})}.items() if name not in without},
             stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=600,
@@ -486,12 +488,24 @@ def package(case: Path, queries: Path | None = None, root: Path = WORK) -> tuple
             "--output=/dev/null",
             extra={"GENG_REFINE_QUERIES": str(queries.with_name(queries.stem + "-app.smt2"))} if queries else None,
         )
+        # The same application inside the package's repository, where the
+        # package is its own code and its errors read as the application's
+        # (workspaces.md Dnene126): the package is a repository of its own
+        # beside `app`, which is why the row above has the dependency line.
+        own = repo / "app"
+        (own / "src").mkdir(parents=True)
+        (own / "geng.toml").write_text(APPLICATION.replace('path = "../repo"', 'path = ".."'))
+        shutil.copy(case / "Main.geng", own / "src" / "Main.geng")
+        # without GENG_DEP_ERRORS, which a dependency's compile errors are
+        # printed for, since an own package's are printed with none
+        owned = geng(own, "make", "Main", "--output=/dev/null", without=("GENG_DEP_ERRORS",))
     except (subprocess.SubprocessError, OSError) as failed:
         return None, str(failed)
     return (
         f"== geng make, in the package\n{made}\n"
         f"== geng package validate, a first release\n{validated}\n"
-        f"== geng make Main, in an application that lists it\n{application}"
+        f"== geng make Main, in an application that lists it\n{application}\n"
+        f"== geng make Main, in an application in the package's repository\n{owned}"
     ), ""
 
 
@@ -800,7 +814,7 @@ def main() -> int:
             failed.append(name)
         else:
             refused = text.count("\n-- ")
-            print(f"[  ok  ] {name}: {refused} errors over three commands")
+            print(f"[  ok  ] {name}: {refused} errors over four commands")
     reports = checks_cases()
     if args.filter:
         reports = [c for c in reports if any(f in f"checks/{c.name}" for f in args.filter)]
