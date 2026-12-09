@@ -4,8 +4,7 @@ Status: **survey §BR1–§BR6, written 2026-11-05; §BR5 decided the same day a
 D1092–D1098 (§BR7); steps 1 and 2 built (§BR8), step 3 (§BR9, §BR10), step 4
 (§BR11, §BR12), step 5 (§BR13), so D1097's scope is built; step 3's
 question on events decided as D1099 (§BR9.1). `Svg` is §BR15 (Dnene140). Data
-for `init` and a survey of `Storage` are §BR16 (2026-12-09); its questions
-wait for Gilbert.** §BR5 had
+for `init`, and `Browser.Storage`, are §BR16 (2026-12-09, Dnene141).** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
 This is the first step of **D1066** (`open-items.md`): the collaboration site,
@@ -672,7 +671,8 @@ do, with nothing added to `element`. What the package lacks is the tasks
 that read the page. Ohnotype wrote two of its own as externs, `Locale`
 (`navigator.languages`) and `Storage` (`localStorage`). This section is
 the survey for putting them in the browser package. Its questions are in
-§BR16.3.
+§BR16.3, and
+§BR16.4 says what Gilbert decided and what was built.
 
 ### BR16.1 · What was measured
 
@@ -754,3 +754,52 @@ show which one. `Full` is the quota error on a write.
    would keep compiling, and would have to delete its own module to use
    the package's. `Browser.Storage` avoids that and says where it works.
    *Leaning: `Browser.Storage`.*
+
+### BR16.4 · What Gilbert decided, and what is built (Dnene141)
+
+**Dnene141 · The browser package has `Browser.Storage`, over both storage
+areas.** On 2026-12-09 Gilbert took the leanings for questions 1, 2, 3 and
+6: a task fails with an `Error`, a missing key is `Nothing`, values are
+strings, and the module is `Browser.Storage`. He overruled 4 and 5. Ohnotype
+asked first, but users should get a more complete package, so
+`sessionStorage`, `keys`, `clear` and other pages' changes are all built.
+
+What is built:
+
+- **`type Area = Local | Session`** is each function's first argument, so
+  one module serves both areas with one set of names.
+- **`get`, `set`, `remove`, `keys` and `clear`**, each a `Task Error`.
+  `keys` answers sorted, so a program does not depend on an engine's order.
+  Removing a missing key is not an error.
+- **`Error = Unavailable String | Full`.** `Unavailable` carries the
+  browser's message for a throw, and "the browser has storage turned off"
+  for a `null` store, which has no message of its own.
+- **`onChange : (Change -> msg) -> Source msg -> Task x Listener`**, for
+  `Command.listen`. A `Change` has the area, the key (`Nothing` for a whole
+  area cleared), and the old and new values. A page that cannot store
+  hears nothing, and registering never fails.
+- The externs are `src/Ext/BrowserStorage.js`. A missing value crosses as
+  an array of none or one (D192), and an error crosses as a value built by
+  the `Unavailable` and `Full` the extern is handed.
+
+**Measured, 2026-12-09.** The `storage` event was first probed in a plain
+page: a same-origin `about:blank` frame wrote to both areas, and the page
+heard every write in all three engines. Within an area, the events came in
+the order of the writes. Across areas they did not: Chromium delivered the
+`sessionStorage` change before two earlier `localStorage` ones. The page
+heard none of its own writes. A `clear` of an area that was already empty
+fired nothing. `onChange`'s doc says all of this.
+
+Two cases hold it. Both give the same answers in all three engines, in
+both shapes:
+
+- `corpus/browser/storage-areas` uses both areas and every function.
+  Missing keys are `Nothing` and an empty string is `Just ""`. The areas
+  are kept apart, and a 6M-character write fails `Full` and keeps nothing.
+  A hidden frame then writes to both areas, and the page lists the changes
+  per area, in order.
+- `corpus/browser/storage-unavailable` replaces `localStorage` with a getter
+  that throws a `SecurityError`, and makes `sessionStorage` `null`. Every
+  function on both areas then fails `Unavailable` with the reason. These
+  are stand-ins for the sandboxed frame and Firefox's setting, which the
+  gate's runner cannot start a page in. §BR16.1 measured the real ones.

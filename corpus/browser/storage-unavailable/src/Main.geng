@@ -1,0 +1,58 @@
+module Main exposing (main)
+
+import Browser
+import Browser.Storage as Storage exposing (Area(..))
+import Html
+import Task exposing (Task)
+
+
+@extern(js, "Probe", "block")
+block : Task x {}
+
+
+main : Task Never {}
+main =
+    block
+        |> Task.andThen (\_ -> Task.sequence (Array.map exercise [ Local, Session ]))
+        |> Task.andThen
+            (\lines ->
+                Browser.view "app"
+                    (Html.div [] (Array.map (\line -> Html.p [] [ Html.text line ]) (Array.flatten lines)))
+            )
+
+
+exercise : Area -> Task Never (Array String)
+exercise area =
+    let
+        name =
+            when area is
+                Local ->
+                    "local"
+
+                Session ->
+                    "session"
+    in
+    Task.sequence
+        [ step (name ++ " get") (Storage.get area "k")
+        , step (name ++ " set") (Storage.set area "k" "v")
+        , step (name ++ " remove") (Storage.remove area "k")
+        , step (name ++ " keys") (Storage.keys area)
+        , step (name ++ " clear") (Storage.clear area)
+        ]
+
+
+step : String -> Task Storage.Error a -> Task Never String
+step name task =
+    task
+        |> Task.map (\_ -> name ++ ": succeeded")
+        |> Task.onError
+            (\error ->
+                Task.succeed
+                    (when error is
+                        Storage.Full ->
+                            name ++ ": Full"
+
+                        Storage.Unavailable why ->
+                            name ++ ": Unavailable " ++ why
+                    )
+            )

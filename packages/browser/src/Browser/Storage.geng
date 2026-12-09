@@ -1,0 +1,188 @@
+module Browser.Storage exposing
+    ( Area(..)
+    , Change
+    , Error(..)
+    , clear
+    , get
+    , keys
+    , onChange
+    , remove
+    , set
+    )
+
+{-| The browser's web storage: strings kept under string keys, in one of two
+areas. `Local` (`localStorage`) keeps them for every page of the site, after
+the browser is closed. `Session` (`sessionStorage`) keeps them for this tab
+only, until it is closed.
+
+    Browser.Storage.get Browser.Storage.Local "settings"
+        |> Task.map (Maybe.withDefault defaultSettings)
+
+A value that is not a string is the program's to encode, with `Json.Encode`
+for instance, and to decode when it is read back.
+
+Every task fails when the page cannot store: see [`Error`](#Error). A program
+that plays on without storage says so once:
+
+    Browser.Storage.get Browser.Storage.Local "progress"
+        |> Task.onError (\_ -> Task.succeed Nothing)
+
+@docs Area, get, set, remove, keys, clear, Error
+
+## Other tabs
+
+@docs onChange, Change
+
+-}
+
+import Command exposing (Listener)
+import Extern exposing (Handle)
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| Which of the browser's two storage areas: `Local` lasts, `Session` ends
+with the tab.
+-}
+type Area
+    = Local
+    | Session
+
+
+{-| Why a storage task failed.
+
+  - `Unavailable` is a page that cannot store at all, with the browser's own
+    reason: storage turned off in the browser's settings, a sandboxed frame,
+    some browsers' private windows.
+  - `Full` is a write past the site's quota, a few megabytes in every engine
+    the gate runs. Nothing is written.
+
+-}
+type Error
+    = Unavailable String
+    | Full
+
+
+{-| The value kept under a key, or `Nothing` when there is none. An empty
+string that was stored comes back as `Just ""`.
+-}
+get : Area -> String -> Task Error (Maybe String)
+get area key =
+    getExtern Unavailable Full (isSession area) key
+        |> Task.map Array.first
+
+
+{-| Keep a value under a key, in place of any value it had. -}
+set : Area -> String -> String -> Task Error {}
+set area key value =
+    setExtern Unavailable Full (isSession area) key value
+
+
+{-| Take a key and its value away. A key that is not there is not an error.
+-}
+remove : Area -> String -> Task Error {}
+remove area key =
+    removeExtern Unavailable Full (isSession area) key
+
+
+{-| Every key in the area, sorted. -}
+keys : Area -> Task Error (Array String)
+keys area =
+    keysExtern Unavailable Full (isSession area)
+        |> Task.map Array.sort
+
+
+{-| Take every key in the area away. -}
+clear : Area -> Task Error {}
+clear area =
+    clearExtern Unavailable Full (isSession area)
+
+
+{-| A change another page made, as [`onChange`](#onChange) reports it: the
+area, the key, and the value before and after. `key` is `Nothing` when the
+other page cleared the whole area. `newValue` is `Nothing` when the key was
+removed, and `oldValue` is `Nothing` when it was new.
+-}
+type alias Change =
+    { area : Area
+    , key : Maybe String
+    , oldValue : Maybe String
+    , newValue : Maybe String
+    }
+
+
+{-| Changes other pages make, for `Command.listen`:
+
+    Command.listen (Browser.Storage.onChange StorageChanged) Watching
+
+The browser tells a page only about the changes of other pages of the same
+site, never its own. For `Local`, those are the site's other tabs and frames.
+For `Session`, they are only other frames in the same tab, since each tab has
+its own session area. Changes in one area arrive in the order they were made,
+but one area's changes are not ordered against the other's: Chromium can
+report a `Session` change before an earlier `Local` one. A page that cannot
+store hears nothing.
+
+-}
+onChange : (Change -> msg) -> Source msg -> Task x Listener
+onChange tagger source =
+    onChangeExtern
+        (\session key oldValue newValue ->
+            tagger
+                { area =
+                    if session then
+                        Session
+
+                    else
+                        Local
+                , key = Array.first key
+                , oldValue = Array.first oldValue
+                , newValue = Array.first newValue
+                }
+        )
+        source
+        |> Task.map (\handle -> Command.listener (stopExtern handle))
+
+
+isSession : Area -> Bool
+isSession area =
+    when area is
+        Local ->
+            False
+
+        Session ->
+            True
+
+
+-- EXTERNS
+-- A Maybe does not cross (D192): a value that may be missing comes back as an
+-- array of none or one. An error does not cross either: the extern is handed
+-- `Unavailable` and `Full` and fails with what they build.
+
+
+@extern(js, "BrowserStorage", "get")
+getExtern : (String -> e) -> e -> Bool -> String -> Task e (Array String)
+
+
+@extern(js, "BrowserStorage", "set")
+setExtern : (String -> e) -> e -> Bool -> String -> String -> Task e {}
+
+
+@extern(js, "BrowserStorage", "remove")
+removeExtern : (String -> e) -> e -> Bool -> String -> Task e {}
+
+
+@extern(js, "BrowserStorage", "keys")
+keysExtern : (String -> e) -> e -> Bool -> Task e (Array String)
+
+
+@extern(js, "BrowserStorage", "clear")
+clearExtern : (String -> e) -> e -> Bool -> Task e {}
+
+
+@extern(js, "BrowserStorage", "onChange")
+onChangeExtern : (Bool -> Array String -> Array String -> Array String -> msg) -> Source msg -> Task x Handle
+
+
+@extern(js, "BrowserStorage", "stop")
+stopExtern : Handle -> Task x {}

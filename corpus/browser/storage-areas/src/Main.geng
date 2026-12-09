@@ -1,0 +1,128 @@
+module Main exposing (main)
+
+import Browser
+import Browser.Storage as Storage exposing (Area(..), Change)
+import Command exposing (Command, Listener)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Task exposing (Task)
+
+
+@extern(js, "Probe", "writeFromFrame")
+writeFromFrame : Task x {}
+
+
+type Msg
+    = Listening Listener
+    | Written
+    | Changed Change
+
+
+type alias Model =
+    { log : Array String
+    , local : Array String
+    , session : Array String
+    }
+
+
+main : Task Never {}
+main =
+    exercise
+        |> Task.andThen
+            (\log ->
+                Browser.element
+                    { node = "app"
+                    , init =
+                        { model = { log = log, local = [], session = [] }
+                        , command = Command.listen (Storage.onChange Changed) Listening
+                        }
+                    , update = update
+                    , view = view
+                    }
+            )
+
+
+exercise : Task Never (Array String)
+exercise =
+    Task.sequence
+        [ step (\_ -> "set") (Storage.set Local "k" "local value")
+        , step (\v -> "local k: " ++ showMaybe v) (Storage.get Local "k")
+        , step (\v -> "session k: " ++ showMaybe v) (Storage.get Session "k")
+        , step (\_ -> "set") (Storage.set Session "empty" "")
+        , step (\v -> "session empty: " ++ showMaybe v) (Storage.get Session "empty")
+        , step (\_ -> "set") (Storage.set Local "b" "2")
+        , step (\ks -> "local keys: " ++ String.join "," ks) (Storage.keys Local)
+        , step (\_ -> "removed") (Storage.remove Local "k")
+        , step (\_ -> "removed a missing key") (Storage.remove Local "never there")
+        , step (\ks -> "local keys: " ++ String.join "," ks) (Storage.keys Local)
+        , step (\_ -> "big stored") (Storage.set Local "big" (String.repeat (6 * 1024 * 1024) "x"))
+        , step (\v -> "big kept: " ++ showMaybe v) (Storage.get Local "big")
+        , step (\_ -> "cleared") (Storage.clear Local)
+        , step (\ks -> "local keys: " ++ String.join "," ks) (Storage.keys Local)
+        , step (\ks -> "session keys: " ++ String.join "," ks) (Storage.keys Session)
+        ]
+
+
+step : (a -> String) -> Task Storage.Error a -> Task Never String
+step show task =
+    task
+        |> Task.map show
+        |> Task.onError (\error -> Task.succeed ("failed: " ++ showError error))
+
+
+showMaybe : Maybe String -> String
+showMaybe value =
+    when value is
+        Nothing ->
+            "Nothing"
+
+        Just text ->
+            "Just \"" ++ String.takeFirst 10 text ++ "\""
+
+
+showError : Storage.Error -> String
+showError error =
+    when error is
+        Storage.Full ->
+            "Full"
+
+        Storage.Unavailable why ->
+            "Unavailable " ++ why
+
+
+update : Msg -> Model -> { model : Model, command : Command Msg }
+update msg model =
+    when msg is
+        Listening _ ->
+            { model = model, command = Command.perform (writeFromFrame |> Task.map (\_ -> Written)) }
+
+        Written ->
+            { model = model, command = Command.none }
+
+        Changed change ->
+            let
+                line =
+                    showMaybe change.key ++ " " ++ showMaybe change.oldValue ++ " -> " ++ showMaybe change.newValue
+            in
+            when change.area is
+                Local ->
+                    { model = { model | local = Array.pushLast line model.local }, command = Command.none }
+
+                Session ->
+                    { model = { model | session = Array.pushLast line model.session }, command = Command.none }
+
+
+view : Model -> Html Msg
+view model =
+    Html.div []
+        (Array.map (\line -> Html.p [] [ Html.text line ]) model.log
+            ++ [ Html.p [] [ Html.text ("local changes: " ++ String.join "; " model.local) ]
+               , Html.p [] [ Html.text ("session changes: " ++ String.join "; " model.session) ]
+               ]
+            ++ (if Array.length model.local == 5 && Array.length model.session == 1 then
+                    [ Html.p [ Attr.id "done" ] [ Html.text "done" ] ]
+
+                else
+                    []
+               )
+        )
