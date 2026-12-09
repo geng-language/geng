@@ -1,0 +1,43 @@
+module Main exposing (main)
+
+import Browser
+import Command exposing (Command)
+import Html exposing (Html)
+import Task exposing (Task)
+
+
+type alias Model =
+    { languages : Array String
+    , updates : Int
+    }
+
+
+main : Task Never {}
+main =
+    Browser.languages
+        |> Task.andThen
+            (\languages ->
+                Browser.element
+                    { node = "app"
+                    , init = { model = { languages = languages, updates = 0 }, command = Command.none }
+                    , update = update
+                    , view = view
+                    }
+            )
+
+
+update : {} -> Model -> { model : Model, command : Command {} }
+update _ model =
+    { model = { model | updates = model.updates + 1 }, command = Command.none }
+
+
+view : Model -> Html {}
+view model =
+    Html.p []
+        [ Html.text
+            ("languages: "
+                ++ String.join ", " model.languages
+                ++ "; updates: "
+                ++ String.fromInt model.updates
+            )
+        ]

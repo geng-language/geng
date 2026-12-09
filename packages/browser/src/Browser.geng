@@ -1,4 +1,4 @@
-module Browser exposing (element, sandbox, view)
+module Browser exposing (element, languages, sandbox, view)
 
 {-| Programs in the browser. A program's `main` is a task, and a `Browser`
 function is the task that draws it.
@@ -11,7 +11,24 @@ sets it too:
     view model =
         Html.div [ Html.Attributes.id "app" ] [ ... ]
 
-@docs view, sandbox, element
+A program that needs something from the page before it starts, such as the
+reader's languages, reads it first and hands it to `init`, since `main` is a
+task and nothing is drawn until the first task finishes:
+
+    main : Task Never {}
+    main =
+        Browser.languages
+            |> Task.andThen
+                (\languages ->
+                    Browser.element
+                        { node = "app"
+                        , init = { model = initial languages, command = Command.none }
+                        , update = update
+                        , view = view
+                        }
+                )
+
+@docs view, sandbox, element, languages
 
 -}
 
@@ -158,3 +175,20 @@ elementLoop program source mounted model =
                     Nothing ->
                         Task.succeed {}
             )
+
+
+{-| The languages the reader's browser asks for, most wanted first, as
+language tags (`ko-KR`, `en`): `navigator.languages`, or `navigator.language`
+alone when that list is empty, or an empty array when the browser names none,
+so the program picks its own default.
+-}
+languages : Task x (Array String)
+languages =
+    languagesExtern
+
+
+-- EXTERNS
+
+
+@extern(js, "Browser", "languages")
+languagesExtern : Task x (Array String)

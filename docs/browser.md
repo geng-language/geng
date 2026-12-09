@@ -3,7 +3,9 @@
 Status: **survey §BR1–§BR6, written 2026-11-05; §BR5 decided the same day as
 D1092–D1098 (§BR7); steps 1 and 2 built (§BR8), step 3 (§BR9, §BR10), step 4
 (§BR11, §BR12), step 5 (§BR13), so D1097's scope is built; step 3's
-question on events decided as D1099 (§BR9.1).** §BR5 had
+question on events decided as D1099 (§BR9.1). `Svg` is §BR15 (Dnene140). Data
+for `init` and a survey of `Storage` are §BR16 (2026-12-09); its questions
+wait for Gilbert.** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
 This is the first step of **D1066** (`open-items.md`): the collaboration site,
@@ -643,3 +645,112 @@ and the paragraph is in XHTML's. Both clicks count. The circle keeps its
 `innerText` runs the drawing's two text elements together (`clicks 2a link`)
 where Chromium and WebKit break the line, so it has an `expected.firefox.txt`
 of its own.
+
+## BR16 · Data for `init`, and a survey of `Storage`
+
+Ohnotype's wishlist item 4 says that `Browser.element` has no flags, so
+nothing from the page (saved settings, `navigator.language`) reaches
+`init`. On 2026-12-09 Gilbert agreed that `element` stays as it is. A
+`main` is a task (D273), so a program reads what it needs first and hands
+the result to `init`:
+
+    main : Task Never {}
+    main =
+        Browser.languages
+            |> Task.andThen
+                (\languages ->
+                    Browser.element
+                        { node = "app"
+                        , init = { model = initial languages, command = Command.none }
+                        , update = update
+                        , view = view
+                        }
+                )
+
+Nothing is drawn until the first task finishes. That is what Elm's flags
+do, with nothing added to `element`. What the package lacks is the tasks
+that read the page. Ohnotype wrote two of its own as externs, `Locale`
+(`navigator.languages`) and `Storage` (`localStorage`). This section is
+the survey for putting them in the browser package. Its questions are in
+§BR16.3.
+
+### BR16.1 · What was measured
+
+On 2026-12-09 a page of plain JavaScript was loaded from a `file:` URL by
+the gate's runner (`harness/browser-runner/run.mjs`, Playwright's three
+engines). That is how every `corpus/browser/` case is loaded.
+
+| | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| `localStorage` on a `file:` page | works | works | works |
+| `getItem` of a missing key | `null` | `null` | `null` |
+| a value with NUL and a lone surrogate | comes back equal | equal | equal |
+| `setItem` of 2M characters | stored | stored | stored |
+| `setItem` of 6M characters | `QuotaExceededError` (a `DOMException`, code 22) | same | same |
+| reading `localStorage` in a sandboxed iframe (no `allow-same-origin`) | `SecurityError` (code 18) | same | same |
+| `navigator.languages` | `["en-US"]` | `["en-US","en"]` | `["en-US"]` |
+
+Firefox was also started with `dom.storage.enabled` set to false, the
+setting that turns storage off. There `localStorage` is `null`, not an
+error, so `getItem` throws a `TypeError`. So a page that cannot store looks
+like one of three things: reading `localStorage` throws, `localStorage` is
+`null`, or a write throws because the storage is full. Ohnotype's extern
+catches all three and keeps nothing. Its `get` answers `""` for a missing
+key, and its `set` does nothing when it fails.
+
+Neither stock Gren's browser package nor Elm's has storage. Elm programs
+use a port.
+
+### BR16.2 · What is proposed
+
+`Browser.languages : Task x (Array String)` answers `navigator.languages`.
+When that is empty, it answers `navigator.language`, as a one-element
+array. When both are empty, it answers an empty array, and the program picks
+its own default. It cannot fail. It goes in `Browser`, since it reads the
+browser itself and is a single function.
+
+A module **`Storage`** over `localStorage`:
+
+    get : String -> Task Error (Maybe String)
+    set : String -> String -> Task Error {}
+    remove : String -> Task Error {}
+
+    type Error
+        = Unavailable String
+        | Full
+
+`Unavailable` covers the first two shapes in §BR16.1, a throw on access and
+a `null` store. It carries the browser's own message, since the reasons
+differ (a sandbox, a setting, a private window) and the program may want to
+show which one. `Full` is the quota error on a write.
+
+### BR16.3 · Questions for Gilbert
+
+1. **Fail, or keep nothing quietly?** Ohnotype keeps nothing quietly. That
+   suits a game, which plays on without storage, but it hides from the
+   player that progress will not be kept. The proposal fails with `Error`,
+   following "keep error reasons", and a program that wants ohnotype's
+   behavior writes `Task.onError (\_ -> Task.succeed Nothing)` once.
+   *Leaning: fail.*
+2. **`Maybe String` or `""` for a missing key?** All three engines answer
+   `null`, which is not the same as a stored empty string. *Leaning:
+   `Maybe`.*
+3. **Strings or JSON values?** The browser stores strings. JSON values would
+   make `get` take a decoder and give the error a third case for a value
+   that does not decode, which is the program's own concern. Ohnotype
+   stores its own encodings. *Leaning: strings. A program encodes with
+   `Json.Encode` itself.*
+4. **`sessionStorage` too?** It has the same API and the same errors. It
+   could be a second module, or the functions could take a `Local` or
+   `Session` argument. Nothing asks for it yet. *Leaning: `localStorage`
+   only, and add the other when a program asks.*
+5. **Listing, clearing, and other tabs.** `keys` and `clear` are easy to
+   add, and the `storage` event, which tells a page that another tab
+   changed a key, would be a `Command.listen` listener as `WebSocket`'s
+   connection is. *Leaning: none of them now; ohnotype needs only `get`,
+   `set` and `remove`.*
+6. **The module's name.** `Storage` is ohnotype's own name too, and since
+   Dnene136/137 a program's module wins over a package's. So ohnotype
+   would keep compiling, and would have to delete its own module to use
+   the package's. `Browser.Storage` avoids that and says where it works.
+   *Leaning: `Browser.Storage`.*
