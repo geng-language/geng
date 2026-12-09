@@ -11396,6 +11396,12 @@ the way to build the first Geng-written compiler from source.
       - Left for puritty: `fresh` leaks its `.lock.new` when `TryLock`
         errors; `notForgotten` answers `Done Forgotten`; a read that
         fails forgets a state (TL14).
+      **The Saloon's server modelled in TLA+** (2026-12-09, §MK21): two
+      creates pass the room limit; a room nobody joins, or one restarted
+      after a crash, never ends; every ended room stays in its
+      supervisor. All three fixed in the Saloon, and the four properties
+      hold over 433,297 states (Saloon `server/tla/run.sh`, 32 s). The
+      model is not checked against the code as it changes.
 
 - [ ] **Wrapping arithmetic, bit operations and other integer types in
       the checker** (`m4-refine-wrap.md`, Dgmk5, 2026-11-15): remainders by

@@ -6,7 +6,8 @@ and §MK15's recommendations built the same day (§MK16); puritty's pause
 checked as a loop on a key made of the state (§MK17, §MK18, Dnene91); tools
 for writing and keeping TLA+ models surveyed 2026-12-09 (§MK19), its first three
 recommendations built and a machine report tried on LLMs the same day (§MK20,
-Dgmk59).** The register's item "A
+Dgmk59); the Saloon's server modelled in TLA+, three faults found and fixed
+(§MK21).** The register's item "A
 model checker for pure state machines" (`open-items.md`), after puritty's
 explorer (puritty `docs/tmux-checks.md` TK10) and its TLA+ trial (puritty
 `docs/tla.md`). Section numbers are §MK*n*.
@@ -1248,3 +1249,71 @@ alone would have missed change 4 in all but one walk.
 The report's remaining claim is on machines too large for that, which
 neither experiment had. It is not worth building to find out until such
 a machine exists.
+
+## MK21 · The Saloon's server, modelled in TLA+ (2026-12-09)
+
+§MK19.5 named the Saloon's server as the protocol worth modelling, and
+two faults found there by reading. This is that model: Saloon
+`server/tla/Rooms.tla` (223 lines), with its `README.md` and `run.sh`
+(Saloon 469d4be, 21c2433).
+
+**What it holds.** Pages make and join rooms in `Socket.hello`'s steps:
+count the rooms, start one under a free code, join it. Each page's steps
+interleave with the others', as they do on the BEAM. A room has
+members, an idle timer and a count of how often it became empty. A room
+may crash and be started again empty (`Transient`), and a page may close
+at any step. `MC.cfg` has three pages, three codes, a limit of one room
+and one crash. A `Fixed` switch selects the code as it was or as
+changed. Four properties: `RoomsBounded`, `InARoom`, `EmptyRoomsEnd`
+(eventually always, every room that runs has a member) and `SpecsEnd`
+(every room that ended has left its supervisor).
+
+**What it found, as built:**
+
+| property | trace | the fault |
+|---|---|---|
+| `RoomsBounded` | 7 states | two creates both count before either starts (§MK19.5's second) |
+| `EmptyRoomsEnd` | 9 states | a room whose PM's page closes before the join never sets its idle timer (§MK19.5's first); the crash gives a second path, a restarted room |
+| `SpecsEnd` | 11 states | OTP keeps a `Transient` child's spec after a normal end, so every room ever opened stays in `rooms` |
+
+The third was not in §MK19.5. Writing the model found it: `Open` had to
+say which codes are free, which raised what the supervisor keeps of a
+room that ended. A two-line OTP run (`which_children` lists the child
+as `undefined`, and `start_child` with its id answers
+`already_present`) confirmed it before the model had a variable for it.
+
+**The fixes, in the Saloon:**
+- `init` ends with `idleCheck`.
+- `openRoom` counts again after the start and stops a room over the
+  limit (`withinLimit`, `Supervisor.terminateChild`).
+- A room that idles out calls `saloon_web:forget`. An unlinked process
+  waits for the room to go down and deletes its spec.
+
+With `Fixed`, all four properties hold over 433,297 states. `run.sh`
+checks each property alone, as built and fixed, against the README's
+table: 8 runs, 32 s.
+
+**What the model had to be told.** The first fixed run still broke
+`RoomsBounded`. A page that closes between the start and the second
+count leaves a room over the limit, until its idle timer ends it. The
+second count cannot close that gap, since nothing counts for a page
+that is gone. The invariant now counts only rooms whose maker's
+second count let them be. That is a weaker property than "never more
+than the limit", and the README says so. The other trap: TLC calls
+the state where every page is done a deadlock, so every run needs
+`-deadlock`.
+
+**Checked outside the model:** the Saloon's `bin/check` (54 unit tests,
+20 end-to-end, among them the room limit refusing). One run with a
+3-second timeout saw two rooms close and `which_children` come back
+empty. In that run both pages had joined. The case of a room nobody
+joined, which needs a page to close between the start and the join, is
+covered only by the model.
+
+**For §MK19's question.** Reading found two faults in this server, and
+the model found a third in under a day. It also showed that one of the
+fixes was weaker than it looked. The model is not tied to the code:
+nothing checks that `Rooms.tla` follows `Socket.geng` as it changes.
+§MK20's trace validation would need the server's steps as data, which
+they are not (§MK6, option E). Until then the model is a design
+document that can be run, and the README says which code it describes.
