@@ -570,3 +570,35 @@ as `"workspace"`. Its lock is byte for byte the ranged case's. It also
 checks `validate`'s `NOT TO BE PUBLISHED`, a `"workspace"` dependency
 that names no member, and one in a member taken out of `members`. Compiler
 `208a4d5b`, compiler-node `92d5aa1`.
+
+**Found converting ohnotype,** the same day, and fixed: a package member
+that names another as `"workspace"` (`web`, which names `core`) broke the
+build of anything that depends on it. The binary got its outline with the
+range `0.0.0 <= v` and refused it, since it reads a package's ranges with
+both bounds. Neither test had a package member using another (compiler `9e14370f`,
+compiler-node `dc28ef7`). Now
+`Compiler.Backend.depsToJson` hands each dependency's outline the build's
+chosen versions, and `Outline.toJson` writes a `"workspace"` dependency as
+exactly the version chosen. `workspace-unversioned` now has `extra` name
+`core` as `"workspace"` and `game` use both. Run against the compiler
+before the fix, its first step fails with the binary's `DecodeProblem`.
+
+**ohnotype as a workspace** (its `a986a16`): a root `geng.toml` with
+`members = ["core", "web", "game"]` and the one `[sources]` line for
+gren-i18next. Its manifests lost:
+- 3 `geng` fields and 2 `version`s;
+- 3 path lines naming a member, and every range between members;
+- `core/tests/geng.toml` and 2 of its 3 locks.
+
+`core/tests/src/Test/` moved to `core/tests/Test/`. The books module the
+tests read is generated into `core/tests/BookFiles.geng`, since a
+package's tests have one source directory. `make test` runs `geng test` at
+the root. Measured against the tree before:
+
+| what | before | after |
+|---|---|---|
+| `make test` | 206 passed | `-- core` 206 passed; `web` and `game` `no tests` |
+| `make site`'s `game.js` | `ef5f38f0…` | the same bytes |
+| `make checks` | 0 entries against the baseline | the same |
+| locks | `core/`, `core/tests/`, `game/` | the root's, listing gren-i18next alone |
+
