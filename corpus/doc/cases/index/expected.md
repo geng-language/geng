@@ -28,7 +28,7 @@ Common functionality of the Gren compiler
 
 - Compiler.Ast.Source: The Abstract Syntax Tree (AST) of Gren.
 - Compiler.Dependencies: Minimal version selection: which version of each package a project is built with.
-- Compiler.License: A module for working with OSI approved licenses.
+- Compiler.License: A module for working with OSI approved licenses, and `UNLICENSED`.
 - Compiler.ModuleName: A module for working with Gren module names.
 - Compiler.PackageName: Functions for working with package identifiers.
 - Compiler.Parse.Context: This module defines the data which can be inferred from a Gren source file during parsing, but which won't end up in the resulting AST.

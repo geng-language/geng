@@ -560,6 +560,16 @@ SUITES += [
         [Run("geng test", {"passed": 9, "failed": 0})],
         kind="geng-test",
     ),
+    # A package's own tests (workspaces.md Dnene123): `tests/` beside `src/`,
+    # a test dependency the package cannot import, and each runtime
+    # `[test] runtimes` names, in turn, under a line naming it.
+    Suite(
+        "geng-test-package",
+        "harness/geng-test/package",
+        [Run("geng test", {"passed": 2, "failed": 0})],
+        kind="geng-test",
+        said=["-- tests on node\n", "-- tests on os\n"],
+    ),
     Suite(
         "geng-test-failing-native",
         "harness/geng-test/failing-native",

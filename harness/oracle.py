@@ -108,7 +108,13 @@ def programs() -> list[Program]:
     found.append(Program("reject/refinement-not-proved", CORPUS / "reject" / "refinement-not-proved" / "src", "Main"))
     found.append(Program("core", CORPUS / "accept" / "refinements-checked" / "src", "Case", every_module=True))
     found += [Program(f"refine/semver/{p.name}", p, "", semver=True) for p in refine_gate.semver_cases()]
-    found += [Program(f"refine/package/{p.name}", p, "", package=True) for p in refine_gate.package_cases()]
+    # a package case whose package does not compile (package/does-not-compile,
+    # workspaces.md Dnene126) asks the solver nothing
+    found += [
+        Program(f"refine/package/{p.name}", p, "", package=True)
+        for p in refine_gate.package_cases()
+        if "Detected problems" not in (p / "expected.txt").read_text().split("\n== ")[0]
+    ]
     return found
 
 

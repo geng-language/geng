@@ -12035,7 +12035,10 @@ below, as D439 put it, stays the bar for a release past alpha.
       fault (core dumped)" and no other output. It passed in the two full
       runs before that one, and in 45 runs by itself afterwards (5, then 40
       under load from another gate run), so it happened once in 48. The
-      gate run's changes touched no code `os-net` builds. Not looked into
+      gate run's changes touched no code `os-net` builds. It crashed the
+      same way a second time on 2026-12-09, in the full gate run for
+      Dnene123 (front end and manifest only, again nothing `os-net`
+      builds), and passed 3 runs by itself right after. Not looked into
       yet: whether it is the native `Os.Net` code or Wine's sockets. The
       next steps are a core dump from Wine, or a loop of runs on beelink1's
       real Windows.

@@ -1,0 +1,26 @@
+module CountedTest exposing (suites)
+
+{-| The package's tests: they import its exposed module and a test
+dependency, which the package itself cannot.
+-}
+
+import Counted
+import Expect
+import Helper
+import Test exposing (Suite)
+
+
+suites : Array Suite
+suites =
+    [ Test.suite
+        { name = "count"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ Test.pure "counts a word" <| \_ -> Expect.equal 2 (Counted.count "a" Helper.words)
+            , Test.pure "counts none" <| \_ -> Expect.equal 0 (Counted.count "z" Helper.words)
+            ]
+        }
+    ]

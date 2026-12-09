@@ -1,6 +1,6 @@
 # Workspaces: one project of several packages
 
-Status: **survey, 2026-12-07 on nene; decided the same day (§WK6, Dnene123–Dnene126). Dnene126 built 2026-12-09 (§WK7); Dnene123 and Dnene124 not yet.** Gilbert asked for it
+Status: **survey, 2026-12-07 on nene; decided the same day (§WK6, Dnene123–Dnene126). Dnene126 and Dnene123 built 2026-12-09 (§WK7, §WK8), and item 13 as Dnene144 (§WK9); Dnene124 not yet.** Gilbert asked for it
 after Oh No! Type! (`~/prj/ohnotype`), a browser game an LLM wrote in Geng,
 came out as four `geng.toml` files. He asked whether that is the right
 shape, given how Go and Rust do it. Its wishlist's items 8 and 9 are part of
@@ -290,3 +290,99 @@ the application inside the package's repository, run without
 shown there under `../src/Refined.geng`. `reject/capability-in-a-dependency`'s
 package is in geng-lang's repository, as the corpus's projects are, so its
 error is now headed by the file's path. Compiler `955b438b`.
+
+## WK8 · A package's tests are in the package (Dnene123, built 2026-12-09)
+
+`geng test` runs in a package. Its tests are the modules in `tests/`, beside
+`src/`, that expose `suites`, as an application's are.
+
+```toml
+[test-dependencies]
+"example.com/geng-test/helper" = "1.0.0 <= v < 2.0.0"
+
+[test]
+runtimes = ["node", "os"]
+```
+
+**What it builds.** For each runtime, an application (`Terminal.Test.testProject`):
+- **source directory:** the package's `tests/`;
+- **dependencies:** the package's, its `[test-dependencies]`, and the package
+  itself by path, with the package's `[sources]`;
+- **its `geng`:** the package's.
+
+The tests see the package's exposed modules, as a package that depends on
+it does. They do not see its internal ones: the self-dependency keeps the
+tests to the API, and it is what `vt/tests` and `core/tests` did as projects
+of their own, so moving them in changes no import. A test dependency is
+refused when `[dependencies]` lists it too. The package's own build never
+sees one: `import` of it from `src/` is a missing module.
+
+**Runtimes.** A package's own runtime, or for `any` each one `[test]
+runtimes` names, or `node`. Each is built and run in turn. When there are
+several, each run is under a line `-- tests on <runtime>`. The command fails
+if any run fails. Refused, each with a report:
+- a runtime with no runner (`browser`, and every runtime but `node`, `beam`
+  and `os`): `NO TEST RUNNER`;
+- a runtime other than its own, for a package that is not `any`:
+  `A RUNTIME THE PACKAGE CANNOT RUN ON`;
+- a runtime named twice: the manifest's error.
+
+**Where it is built.** Each runtime's build resolves at
+`.geng/test/<runtime>/`: its `geng.lock` is there, so the package's own
+lock is untouched. It is then handed to the binary with the package's
+directory as its project, so its errors name `tests/Foo.geng`, as the
+binary writes every path relative to the project. Its cache is
+`.geng/test/<runtime>/.geng/`, so the package's own build and each runtime's
+do not overwrite each other's module list. The resolution carries it as
+`cachePath`, and the binary is told it in `GENG_PROJECT_CACHE`
+(`Directories.projectCache`), a hand-off variable. `geng run`'s
+`ByPlatform` runner now takes the build's outline. It used to read the
+manifest beside the output, and a package's tests have none.
+
+The package is reached by a path in its own repository, so it is the tests'
+own code (§WK7), and its errors print in full.
+
+**Measured,** in a scratch package of runtime `any`, beside a package `lib`
+from another repository:
+
+| what | what `geng test` did |
+|---|---|
+| a passing test, no `[test]` | one run on node, no heading, exit 0 |
+| `runtimes = ["node", "os"]` | two runs under their headings, exit 0; caches `.geng/test/node/.geng/<key>` and `.geng/test/os/.geng/<key>` |
+| `runtimes = ["node", "beam"]` | both run, exit 0 |
+| a failing test | exit 1 |
+| a type error in `tests/PkgtTest.geng` | `TYPE MISMATCH` at `tests/PkgtTest.geng` |
+| `lib` as a test dependency | the tests import it; `import Lib` in `src/` is `MODULE NOT FOUND` |
+| the package's `geng.lock` | unchanged by the tests' builds |
+
+**Held by** the suites gate's `geng-test-package`
+(`harness/geng-test/package`): a package with a test dependency beside it,
+tested on node and os, 2 tests each, with both headings written. Compiler
+`be7f4bd1`, compiler-node `59f0e50`.
+
+## WK9 · A package not to be published says `UNLICENSED` (Dnene144, 2026-12-09)
+
+ohnotype's wishlist item 13: its packages are not published, and its
+manifests still had to name an OSI license. Gilbert's decision (12-09): the
+`license` key stays required, since "everyone will forget", and a sentinel
+says a package is not to be published. The sentinel is `UNLICENSED`, npm's
+word for the same thing.
+
+- **A build takes it.** `Compiler.License` accepts it beside the OSI
+  identifiers, and so does the binary's `Gren.Licenses`, which decodes the
+  manifest too. A license neither is now refused as "not an OSI approved SPDX
+  license identifier, or UNLICENSED".
+- **`geng package validate` refuses it** before anything is fetched, with
+  `NOT TO BE PUBLISHED`. That says to name the license the package is
+  published under and to put its text in `LICENSE`.
+  `License.isPublishable` is the test.
+
+Measured in the same scratch package: `geng make` and `geng test` build it,
+and `validate` answers `NOT TO BE PUBLISHED`. The fixture of §WK8 is
+`UNLICENSED`, so the suites gate builds one every run. `Compiler.License`'s
+summary in the docs gate's `doc/index` case now names it. Compiler
+`be7f4bd1`, compiler-common `9a8ff36`.
+
+**One more gate change:** the oracle gate solves the refinement gate's
+package cases again, and leaves out one whose package does not compile.
+`package/does-not-compile` (§WK7) asks the solver nothing.
