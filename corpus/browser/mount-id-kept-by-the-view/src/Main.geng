@@ -1,0 +1,25 @@
+module Main exposing (main)
+
+import Browser
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Task exposing (Task)
+
+
+view : Int -> Html {}
+view n =
+    Html.div [ Attr.id "app" ]
+        [ Html.p [ Attr.id "count" ] [ Html.text (String.fromInt n) ]
+        , Html.button [ Attr.id "go", Events.onClick {} ] [ Html.text "go" ]
+        ]
+
+
+main : Task Never {}
+main =
+    Browser.sandbox
+        { node = "app"
+        , init = 0
+        , update = \_ n -> n + 1
+        , view = view
+        }

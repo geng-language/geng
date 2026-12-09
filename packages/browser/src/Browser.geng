@@ -3,6 +3,14 @@ module Browser exposing (element, sandbox, view)
 {-| Programs in the browser. A program's `main` is a task, and a `Browser`
 function is the task that draws it.
 
+The view takes the place of the element it is drawn into: the view's root
+becomes that element, with the root's tag and attributes. The element keeps
+its `id`, and with it any `#app` rule of the page's CSS, only when the root
+sets it too:
+
+    view model =
+        Html.div [ Html.Attributes.id "app" ] [ ... ]
+
 @docs view, sandbox, element
 
 -}
@@ -15,9 +23,9 @@ import Task exposing (Task)
 import VirtualDom
 
 
-{-| Draw a page that does not change into the element with this id, or into
-a new `<div>` with that id at the end of the body when the page has none. Its
-events go nowhere, since nothing reads them.
+{-| Draw a page that does not change in place of the element with this id, or
+of a new `<div>` with that id at the end of the body when the page has none.
+Its events go nowhere, since nothing reads them.
 
     main : Task Never {}
     main =
@@ -32,7 +40,7 @@ view id html =
 
 
 {-| A program with a model that only its messages change: draw `view` of the
-model into the element `node` (or a new `<div>` with that id), and on every
+model in place of the element `node` (or of a new `<div>` with that id), and on every
 message the page makes, `update` the model and draw again.
 
     main : Task Never {}

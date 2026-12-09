@@ -121,7 +121,7 @@ Found along the way:
   7.6.0's additions removed. The backend takes the first package as the new
   one, and `runGlobal` sends the lower version first. Written up as
   `upstream/compiler-package-diff-two-versions-reversed.md`, not filed. It is a
-  two-line fix.
+  two-line fix, made in §GI16.
 - **A missing dependency on an unreachable host hangs, silently**, for the
   full five minutes the run was given: `git ls-remote` over `ssh` with no
   connect timeout.
@@ -716,3 +716,56 @@ run duration become `was ended by SIGTERM` on Linux and `was ended by
 TerminateProcess` on Windows. `os-process-run` gains two rows, a child that
 `kill -KILL $$` ends (SIGKILL) and one that `kill -TERM $$` ends (SIGTERM),
 and every one of its -1 rows now names the time limit or the output limit.
+
+## GI16 · The cheap items
+
+§GI6's fifth group, in its order.
+
+**`package diff`'s two versions.** `runGlobal` now installs the upper
+version first, as `runLocal` puts the project's own code first. The
+backend diffs the first against the second. `resolve`'s new
+`package-diff-two-versions` diffs `widget` 1.0.0 against 1.1.0, which
+adds `size`. It reports "MINOR" and "Added: size". Against the unfixed
+compiler it reported "MAJOR" and "Removed: size". `diff` still clones
+`https://<name>.git` and reads no `[sources]` (§GI6, after 0.1.0). So the
+case gives git its own `insteadOf` in `config/git/config`, which
+`resolve.py` now fills in with the daemon's URL as it does geng's files.
+The repository is served as `acme/widget.git`, the path the clone asks
+for.
+
+**compiler-node#18's empty flags heading.** The compiler's own
+`cli/Cli/Parser.geng` printed "You can customize this command with the
+following flags:" over nothing for a command with no flags (`package diff`,
+`install`, `uninstall`, `bump`). It now leaves the heading out, as
+gren-argparse already did.
+
+**The `--help` examples.** `install`, `uninstall` and `diff` spoke of "the
+Browser package", "Web APIs", `import Browser` and GitHub, while showing
+`github.com/geng-language/argparse`. They now speak of argparse and
+`import Argparse.Parser`. A package comes from its git repository, and the
+name to give is the whole one, as `geng.toml` lists it.
+
+**"Success!" before DEBUG REMNANTS.** An optimized `make` now holds its
+"Success!" line the way a refinement checker's first run does (D844), and
+prints it only once `Generate.checkForDebugUses` has passed. Checked on a
+`Debug.log` program: the report alone, then a clean build still says
+"Success! Compiled 1 module.", and `resolve`'s `debug-in-dependency`, which
+had recorded the "Success!" line, no longer has it. Generate's own check runs again later,
+which costs one walk over each module's Core.
+
+**url#2's import.** `Url.Parser.parse`'s example imports `slash`.
+
+**browser#68's iframe children.** `Html.node`'s doc says they go in the
+`iframe` element, where a browser shows none of them, and to give the page
+with `src` or a `srcdoc` attribute. (Geng's `Html` has no `iframe`
+function; `node "iframe"` is the way to one.)
+
+**The mount element's `id`.** The view takes the mount element's place:
+its root becomes the element. A root that does not set the `id` drops it,
+as every `corpus/browser/` case's HTML dump shows (`<div><div>…`, where the
+page had `<div id="app">`). `Browser`'s module doc says so, and says to set
+the id on the root, and `view`, `sandbox` and `element` say "in place of"
+where they said "into". The new `corpus/browser/mount-id-kept-by-the-view`
+sets it and clicks twice. Chromium, Firefox and WebKit all keep
+`<div id="app">`, in both the page and script shapes.
+

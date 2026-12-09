@@ -27,8 +27,10 @@ each snapshot's tags:
 
 They are served by a `git daemon` on a free local port, under the host
 `git.test`, which no machine resolves, so a case can only reach them through a
-`[sources]` entry. `{GIT}` in the project's `geng.toml`, or in a case's
-`config.toml`, is the daemon's URL.
+`[sources]` entry. `{GIT}` in the project's `geng.toml`, or in any file of a
+case's `config/`, is the daemon's URL. `config/git/config` is git's own, and an
+`insteadOf` there reaches a command that does not read `[sources]` yet
+(`package diff`'s two versions, gren-open-issues.md §GI16).
 
 A step is one of:
 
@@ -236,8 +238,11 @@ def run_case(harness, case_dir: Path, verbose: bool, record: bool) -> list[str]:
             manifest.write_text(manifest.read_text().replace("{GIT}", daemon.url))
         if (case_dir / "config").is_dir():
             shutil.copytree(case_dir / "config", work / "config")
-            for toml in (work / "config").rglob("*.toml"):
-                toml.write_text(toml.read_text().replace("{GIT}", daemon.url))
+            # every file, not only geng's: `config/git/config` is git's own,
+            # and its `insteadOf` reaches a command that reads no [sources]
+            for f in (work / "config").rglob("*"):
+                if f.is_file():
+                    f.write_text(f.read_text().replace("{GIT}", daemon.url))
 
         def normal(text: str) -> str:
             text = harness.normalize(text)
