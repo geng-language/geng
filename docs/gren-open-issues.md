@@ -757,8 +757,13 @@ which costs one walk over each module's Core.
 
 **browser#68's iframe children.** `Html.node`'s doc says they go in the
 `iframe` element, where a browser shows none of them, and to give the page
-with `src` or a `srcdoc` attribute. (Geng's `Html` has no `iframe`
-function; `node "iframe"` is the way to one.)
+with `src`. (Geng's `Html` has no `iframe` function; `node "iframe"` is the
+way to one.) *Corrected 2026-12-09:* the doc first offered a `srcdoc`
+attribute too, a claim not checked. VirtualDom renames that attribute
+`data-srcdoc`, since its value is a page of HTML. The new
+`corpus/browser/iframe-children-and-srcdoc` holds both facts in all three
+engines: the child is in the element and not shown, and the attribute
+arrives as `data-srcdoc`.
 
 **The mount element's `id`.** The view takes the mount element's place:
 its root becomes the element. A root that does not set the `id` drops it,

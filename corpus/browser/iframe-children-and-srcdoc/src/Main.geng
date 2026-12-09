@@ -1,0 +1,43 @@
+module Main exposing (main)
+
+import Browser
+import Command
+import Html
+import Html.Attributes as Attr
+import Html.Events as Events
+import Task exposing (Task)
+
+
+{-| Reads what the page cannot show of itself (`src/Ext/Probe.js`). -}
+@extern(js, "Probe", "read")
+probe : Task x String
+
+
+type Msg
+    = Probe
+    | Shown String
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init = { model = "", command = Command.none }
+        , update =
+            \msg shown ->
+                when msg is
+                    Probe ->
+                        { model = shown, command = Command.perform (Task.map Shown probe) }
+
+                    Shown text ->
+                        { model = text, command = Command.none }
+        , view =
+            \shown ->
+                Html.div []
+                    [ Html.node "iframe"
+                        [ Attr.id "frame", Attr.attribute "srcdoc" "<p>from srcdoc</p>" ]
+                        [ Html.text "fallback" ]
+                    , Html.button [ Attr.id "probe", Events.onClick Probe ] [ Html.text "probe" ]
+                    , Html.p [ Attr.id "shown" ] [ Html.text shown ]
+                    ]
+        }
