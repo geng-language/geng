@@ -11393,9 +11393,11 @@ the way to build the first Geng-written compiler from source.
         keeping a spec through a change, with the report's diff; run the
         same day (§MK20.5): five changes, eight runs, no difference
         (Sonnet 8/6 vs 8/8 of 8, Haiku 8/8 either way). Dgmk59 stands.
-      - Left for puritty: `fresh` leaks its `.lock.new` when `TryLock`
-        errors; `notForgotten` answers `Done Forgotten`; a read that
-        fails forgets a state (TL14).
+      - Left for puritty after TL14, all three since done:
+        `notForgotten` answers `NotForgotten`, and a read that fails is
+        passed over (TL15); `fresh` closes and removes its `.lock.new`
+        when `TryLock` errors, held by the explorer's
+        `FreshLeavesNothing` (TL16, puritty fc0deb2).
       **The Saloon's server modelled in TLA+** (2026-12-09, §MK21): two
       creates pass the room limit; a room nobody joins, or one restarted
       after a crash, never ends; every ended room stays in its
