@@ -845,8 +845,8 @@ on. That costs the multi-repository releases §RL3 rejected.
   - names of Gren's own things (`Gren.Kernel.<Module>`, `gren-lang/core`);
   - core's `Process` lost the two paragraphs in which Gren's author hoped
     the Gren community would back a bolder concurrency model. The rest of
-    its "Future Plans" is that author's essay too, now naming no language.
-    Whether it stays is open.
+    its "Future Plans" was that author's essay too, and Gilbert had it
+    dropped (2026-12-09).
   - `Compiler.Backend.downloadUrl` still names
     `github.com/gren-lang/compiler/releases`, but nothing calls it: the
     front end never downloads a backend (`Main.geng`: it is `GENG_BIN` or
