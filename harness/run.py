@@ -987,8 +987,10 @@ class GengSimulate(GengHaskell):
         text = built.proc.stdout + built.proc.stderr
         if "EXTERN HAS NO SIMULATION" not in text:
             return None
-        files = sorted({line.split(": src/Ext/Sim/", 1)[1].split(" ", 1)[0] for line in text.splitlines() if ": src/Ext/Sim/" in line})
-        return "no simulation of " + ", ".join(files)
+        files = sorted({line.split(": src/Ext/Sim/", 1)[1].split(" ", 1)[0] for line in text.splitlines() if " is not in its package" in line and ": src/Ext/Sim/" in line})
+        functions = sorted({line.rsplit(" does not declare ", 1)[1].strip() for line in text.splitlines() if " does not declare " in line})
+        parts = (["no simulation of " + ", ".join(files)] if files else []) + (["simulations lack " + ", ".join(functions)] if functions else [])
+        return "; ".join(parts)
 
 
 class GengWire(GengHaskell):

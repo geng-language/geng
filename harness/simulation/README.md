@@ -32,4 +32,7 @@ find.
 `geng/simulation`, one that holds on every path and one that fails at one
 departure; `modes/` has a simulation that crashes, one that stalls, one
 that never ends, and one with more orders than the search covers. `own/`
-is a program with an extern of its own and its simulation.
+is a program with an extern of its own and its simulation. `files/` runs
+node's file system operations, each that succeeds and each way it fails;
+`check.sh` runs it for real in an empty directory and simulated, and the two
+must print the same (§SM15).

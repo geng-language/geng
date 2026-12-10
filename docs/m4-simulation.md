@@ -6,7 +6,8 @@ Saloon the same day (§SM8); Gilbert answered §SM7: JavaScript first
 fixes built (§SM10, Dgmk62). Every path by replay measured (§SM11);
 the JavaScript simulator designed (§SM12); Gilbert agreed its names and
 directories (Dgmk63), and it is built: the build (§SM13), and
-`geng simulate` with `geng/simulation` (§SM14).** Gilbert asked
+`geng simulate` with `geng/simulation` (§SM14), and node's file system
+(§SM15).** Gilbert asked
 for it after `m4-model-check.md` §MK21. There, a TLA+ model found three
 faults in the Story Point Saloon's server that `Geng.Explore` could not
 reach, because the server does its effects inside `Task`s, and nothing ties
@@ -616,3 +617,65 @@ ones:
 real program under it (§SM12's order of building); a `geng help` page and
 the website's guide; partial-order reduction if a real program's search
 asks for it (§SM11).
+
+## SM15 · node's file system, simulated
+
+§SM12's next piece: node's `FileSystem` in a simulation build (node 88b53d6, compiler 1a5868bc). It is
+`src/Ext/Sim/FileSystem.js` in the `node` fork.
+
+**What programs use.** The compiler's front end is the largest Geng program
+that touches files. Counted by call site, it uses:
+- `writeFile` 27, `readFile` 26, `checkAccess` 18;
+- `remove` and `listDirectory` 15 each, `makeDirectory` 14;
+- `realPath` 9, `makeTempDirectory` 6, `move` 3;
+- `metadata`, `homeDirectory` and `currentWorkingDirectory` 2 each;
+- `copyFile` and `appendToFile` 1 each.
+
+These, with `truncate` and the directories (home, working, temporary,
+`/dev/null`), are what is simulated. File handles, streams, links,
+ownership, times and watching are not. A program that reaches one is
+refused when it is built.
+
+**The model.** Each run has its own file system in memory:
+- It starts with the home directory `/home/simulation`, the working
+  directory `/home/simulation/work` under it, `/tmp` and `/dev/null`, all
+  empty.
+- Each operation is an event at the time it was asked for, and takes
+  effect when it fires. So the engine chooses the order of operations under
+  way at once: two tasks that read and write one file interleave as they
+  could on a disk.
+- A failure carries node's code and node's message, so a program's error
+  handling sees what it would see for real:
+  - the call, and the path or `'old' -> 'new'`;
+  - no path for a read of a directory;
+  - `lstat` and the absolute path for a `realPath` that does not resolve;
+  - `ERR_FS_EISDIR`'s own wording for a directory removed without
+    `recursive`.
+- Every file can be read and written, and none can be executed; a
+  directory can be all three.
+
+**Checked against node.** `harness/simulation/files` runs 46 steps: each
+operation succeeding, and each way it fails that its documentation names.
+It prints each answer, or the error's code and message, with the working
+directory written as `.`. Run for real in an empty directory and run
+simulated, the two print the same 46 lines. `check.sh` holds it, at 22
+checks now.
+
+**A missing function is refused at build time.** A simulation that never
+names a function the program reaches, as a word of its text, is refused by
+`geng make --simulate` with the other refusals: "`FileSystem.js` does not
+declare `fstat`". Until now that was found only when the program loaded.
+One that names the function without declaring it is still found at load.
+`run.py` writes both refusals as the reason for a skip.
+
+**The corpus.** It does not move: geng-hs-sim is still 397 pass, 74 skip.
+Every corpus case that touches files also reaches something left out:
+- `node-filesystem` reaches handles, streams and links;
+- `node-filehandle-metadata` reaches `fstat`;
+- `node-filesystem-watch` reaches watching.
+
+Those skips now name what they lack, and `harness/simulation/files` is what
+holds the simulated operations.
+
+**Left:** `ChildProcess`. Then a real program under `geng simulate`, and
+file handles and streams if one needs them.

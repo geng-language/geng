@@ -2,8 +2,9 @@
 # The simulation build's checks (geng-lang docs/m4-simulation.md §SM12, Dgmk63)
 # that the corpus under geng-hs-sim does not make: a seed repeats, lateness
 # reaches the race, a program's own extern takes its own simulation, a
-# simulation without a function the program needs stops it when it loads, and
-# a beam program is refused. Prints what failed; exit status 1 if anything did.
+# simulation without a function the program needs is refused, a beam program
+# is refused; geng simulate's search, report and replay (§SM14); and node's
+# file system simulated answers as the real one does (§SM15). Prints what failed; exit status 1 if anything did.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 R=$(cd "$here/../.." && pwd)
@@ -32,8 +33,9 @@ want "a program's own extern is its simulation" "first rang at 1000 ms, second r
 
 rm "$work/own/src/Ext/Sim/Bell.js"
 echo "function other(succeed, fail) {}" > "$work/own/src/Ext/Sim/Bell.js"
-(cd "$work/own" && geng make Main --simulate --output=sim.js >/dev/null 2>&1)
-want "a simulation without the function stops the program" "Error: src/Ext/Sim/Bell.js does not declare ring, which a simulation build needs (geng-lang m4-simulation.md SM12)" "$(run "$work/own/sim.js" 1 0 | grep -o 'Error: src/Ext/Sim.*' | head -1)"
+want "a simulation without the function is refused" "Main.ring: src/Ext/Sim/Bell.js does not declare ring" "$(cd "$work/own" && geng make Main --simulate --output=sim.js 2>&1 | grep -o 'Main.ring: .*')"
+echo "var ring = function (name, succeed, fail) { succeed(name); };" > "$work/own/src/Ext/Sim/Bell.js"
+want "one declared another way passes the build, and is found at load" "first, second" "$(cd "$work/own" && geng make Main --simulate --output=sim.js >/dev/null 2>&1; run "$work/own/sim.js" 1 0)"
 
 rm "$work/own/src/Ext/Sim/Bell.js"
 want "an extern with no simulation is refused" "Main.ring: src/Ext/Sim/Bell.js is not in its package" "$(cd "$work/own" && geng make Main --simulate --output=sim.js 2>&1 | grep -o 'Main.ring: .*')"
@@ -44,7 +46,7 @@ want "a beam program is refused" "-- ONLY JAVASCRIPT IS SIMULATED" "$(cd "$work/
 # geng simulate (§SM14): the runner as the compiler carries it, the search
 # and its report, replay, and each way a run fails.
 if python3 "$C/simulate/embed.py" --check; then echo "ok   the compiler carries the runner as simulate/geng_simulate.js is"; else failed=1; fi
-for p in counter modes; do
+for p in counter modes files; do
     cp -r "$here/$p" "$work/$p"
     sed -i "s|../../../packages/simulation|$R/packages/simulation|" "$work/$p/geng.toml"
 done
@@ -59,4 +61,12 @@ want "a crash fails the run" "Found by the search, 0 departures from the first c
 want "a stall fails the run" "Found by the search, 0 departures from the first choice (run 1), and it stalled: the task never finished, and nothing was left to happen" "$(cd "$work/modes" && geng simulate Main --name=stalls --budget=2 2>&1 | grep '^Found by')"
 want "a run that never ends fails" "Found by the search, 0 departures from the first choice (run 1), and it did not end: 100000 events, and more to come" "$(cd "$work/modes" && geng simulate Main --name="never ends" --budget=2 2>&1 | grep '^Found by')"
 want "too many orders: the search, then seeds" "many orders: passed, runs within departures, then seeds" "$(cd "$work/modes" && geng simulate Main --name="many orders" --budget=2 2>&1 | sed 's/[0-9][0-9]* //g; s/ (.*//')"
+
+# node's file system (§SM15): each operation, and each way it fails, prints
+# the same simulated as it does for real in an empty directory.
+(cd "$work/files" && geng make Main --output=real.js >/dev/null 2>&1 && geng make Main --simulate --output=sim.js >/dev/null 2>&1)
+mkdir "$work/files/empty"
+real=$(cd "$work/files/empty" && node -e "require('../real.js').Gren.Main.init({})" 2>&1)
+want "the simulated file system answers as node's does" "$real" "$(run "$work/files/sim.js" 1 0)"
+want "and the comparison has something in it" "46" "$(echo "$real" | wc -l)"
 exit $failed
