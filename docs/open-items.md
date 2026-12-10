@@ -11433,9 +11433,14 @@ the way to build the first Geng-written compiler from source.
       package resolution passes three simulations, one on every path; a
       directory's listing order is now a choice. A stand-in can be a task
       that writes the simulated file system (§SM20, Dgmk65): git's clone,
-      and two builds racing to place one, which the search reaches. Next:
-      the backend as a stand-in, a `geng help` page and the site's guide;
-      watching, ownership and HTTP are not simulated.
+      and two builds racing to place one, which the search reaches.
+      Faults within a budget each simulation sets (§SM21, Dgmk66): a
+      failed writeFile leaves the file empty, as node's does, and one
+      fault left the front end's `geng.lock` empty, which stopped every
+      later build. The lock and the manifest are now written whole
+      (`Terminal.WriteWhole`). Next: the backend as a stand-in, a
+      `geng help` page and the site's guide; watching, ownership and HTTP
+      are not simulated.
       **The Saloon's server modelled in TLA+** (2026-12-09, §MK21): two
       creates pass the room limit; a room nobody joins, or one restarted
       after a crash, never ends; every ended room stays in its

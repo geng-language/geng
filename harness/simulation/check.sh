@@ -5,7 +5,8 @@
 # simulation without a function the program needs is refused, a beam program
 # is refused; geng simulate's search, report and replay (§SM14); and node's
 # file system simulated answers as the real one does (§SM15); and the compiler's
-# front end, a real program, under simulation (§SM19). Prints what failed; exit status 1 if anything did.
+# front end, a real program, under simulation (§SM19); and faults (§SM21).
+# Prints what failed; exit status 1 if anything did.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 R=$(cd "$here/../.." && pwd)
@@ -47,7 +48,7 @@ want "a beam program is refused" "-- ONLY JAVASCRIPT IS SIMULATED" "$(cd "$work/
 # geng simulate (§SM14): the runner as the compiler carries it, the search
 # and its report, replay, and each way a run fails.
 if python3 "$C/simulate/embed.py" --check; then echo "ok   the compiler carries the runner as simulate/geng_simulate.js is"; else failed=1; fi
-for p in counter modes files programs streams listing install; do
+for p in counter modes files programs streams listing install faults; do
     cp -r "$here/$p" "$work/$p"
     # A source directory must be relative to the manifest, a package's
     # path need not be: both are made relative to the copy.
@@ -96,7 +97,7 @@ done
 # directory's listing order is a choice; a hosted one through a git stand-in.
 want "a listing's order is a choice the search takes" "Found by the search, 1 departure from the first choice (run 2), and the task failed: the first listed is b.txt" "$(cd "$work/listing" && geng simulate Main --budget=2 2>&1 | grep '^Found by')"
 install=$(cd "$work/install" && geng simulate Simulations --budget=10 2>&1); status=$?
-for name in "a project's packages resolve and are locked" "a build that changes nothing leaves the lock alone" "two resolutions at once write one lock" "a hosted package is cloned once" "two builds at once leave one checkout"; do
+for name in "a project's packages resolve and are locked" "a build that changes nothing leaves the lock alone" "two resolutions at once write one lock" "a hosted package is cloned once" "two builds at once leave one checkout" "a build a fault broke does not stop the next"; do
     want "the front end: $name" "$name: passed" "$(echo "$install" | grep -F "$name:" | sed 's/, .*//')"
 done
 want "and the front end's simulations pass, status 0" "0" "$status"
@@ -111,4 +112,26 @@ want "the recovery is removed from the copy" "1" "$(grep -c 'if False && nowPres
 race=$(cd "$work/install" && geng simulate Simulations --name="two builds at once leave one checkout" --budget=10 2>&1)
 want "the race to place a clone is reached" "Found by the search, 0 departures from the first choice (run 1), and the task failed: it did not resolve:" "$(echo "$race" | grep '^Found by')"
 want "and the rename is refused as node refuses it" "ENOTEMPTY: directory not empty, rename" "$(echo "$race" | grep -o 'ENOTEMPTY: directory not empty, rename' | head -1)"
+
+# Faults (§SM21): a save in place loses the last save to one fault, since a
+# writeFile that fails has emptied the file; a save by rename keeps it; a
+# close that fails has closed the file; a child may not start. A failed
+# write says what node 22's does, which /dev/full shows.
+faults=$(cd "$work/faults" && geng simulate Main --budget=6 2>&1); status=$?
+want "one fault empties a file saved in place" "Found by the search, 1 departure from the first choice (run 3), and the task failed: the file holds \"\"" "$(echo "$faults" | grep '^Found by')"
+want "and the fault is in its events" '         0 ms  a fault: FileSystem.writeFile "/home/simulation/work/saved.txt"' "$(echo "$faults" | grep 'a fault:')"
+for line in "a save by rename keeps the last one: passed, every path: 6 runs" "both saves in place land: passed, every path: 1 run" "both saves by rename land: passed, every path: 1 run" "a failed write says what node's says: passed, every path: 2 runs" "a close that fails has closed the file: passed, every path: 5 runs" "a child that does not start says why: passed, every path: 4 runs"; do
+    want "faults: ${line%%:*}" "$line" "$(echo "$faults" | grep -F "${line%%:*}:" | sed 's/ (.*//')"
+done
+want "node's own failed write" "ENOSPC: no space left on device, write" "$(node -e "require('fs').promises.writeFile('/dev/full','x').catch(e=>console.log(e.message))")"
+want "and the faults fail the command" "1" "$status"
+
+# The front end's lock is replaced whole (Terminal.WriteWhole). With the lock
+# written in place again, one fault leaves it empty, and the next build
+# refuses it.
+sed -i 's/    FileSystem.writeFile fs bytes copy$/    FileSystem.writeFile fs bytes target/; s/FileSystem.move fs target copy/Task.succeed target/' "$work/front-src/Terminal/WriteWhole.geng"
+want "the copy writes the lock in place" "1" "$(grep -c 'FileSystem.writeFile fs bytes target' "$work/front-src/Terminal/WriteWhole.geng")"
+broken=$(cd "$work/install" && geng simulate Simulations --name="a build a fault broke does not stop the next" --budget=10 2>&1)
+want "a lock written in place is lost to one fault" "Found by the search, 1 departure from the first choice (run 3), and the task failed: after a build that failed, the next: it did not resolve:" "$(echo "$broken" | grep '^Found by')"
+want "and the next build refuses the empty lock" "    at lock-version: no such key" "$(echo "$broken" | grep 'no such key')"
 exit $failed

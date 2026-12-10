@@ -16,3 +16,7 @@ function programs(names, takesInput, isTask, run, exitCode, output, errors, mill
 function answer(id, ok, problem, exitCode, output, errors, milliseconds, succeed, fail) {
   succeed({});
 }
+
+function faults(n, succeed, fail) {
+  succeed({});
+}

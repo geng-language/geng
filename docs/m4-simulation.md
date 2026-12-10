@@ -10,7 +10,9 @@ directories (Dgmk63), and it is built: the build (§SM13), and
 (§SM15), child processes through stand-ins (§SM16, Dgmk64), streams (§SM17)
 and node's handles, links, file streams and piped children (§SM18); the
 compiler's front end runs under it (§SM19), and a stand-in can be a task
-that writes the simulated file system (§SM20, Dgmk65).** Gilbert asked
+that writes the simulated file system (§SM20, Dgmk65); faults, within a
+budget each simulation sets, found that one fault left the front end's
+`geng.lock` empty, now fixed (§SM21, Dgmk66).** Gilbert asked
 for it after `m4-model-check.md` §MK21. There, a TLA+ model found three
 faults in the Story Point Saloon's server that `Geng.Explore` could not
 reach, because the server does its effects inside `Task`s, and nothing ties
@@ -1045,3 +1047,122 @@ The fork is node b6a3bed.
   `main`'s arguments.
 - A `geng help` page and the website's guide.
 
+
+## SM21 · Faults (Dgmk66)
+
+§SM5.2 and §SM12 part 2 promised it: a simulated effect may fail where
+the real one can, within a budget of faults for each run. This
+generalizes puritty's fault injection (puritty `tla.md` TL14) from one
+hand-written explorer to any program. Built in compiler 0ff7a37c, node df0e8c6 and
+`geng/simulation`.
+
+**Dgmk66 · A fault is a choice of two, within a budget each simulation
+sets, and it leaves what the real failure leaves.**
+- **The budget.** `Simulation.withFaults n` sets how many faults a run
+  of the simulation may have. The default is none. The budget is the
+  simulation's own and not a flag, because what a simulation checks
+  under a fault is weaker than what it checks without one. TL14 found
+  the same: a save that fails can fairly lose the save, but it may not
+  lose the one before it.
+- **The choice.** While one fault is left, each operation that can fail
+  asks the engine's `fault`, which is a choice of two. The second option
+  is the fault, so it is a departure. The bounded search therefore tries
+  runs with the fewest faults first, and the report's choices replay one.
+  When the budget is spent, or was never given, `fault` asks nothing. A
+  run's choices are then the same as before this section, which is why
+  `geng-hs-sim` and `check.sh`'s counts did not move. A fault shows in
+  the events as `a fault: FileSystem.writeFile "…"`.
+- **What fails, and how.** Each file system operation fails with node's
+  code and message for its call. A read fails with `EIO`, a call that
+  takes space with `ENOSPC`, and an open with `EMFILE`. The message has
+  node's form: `ENOSPC: no space left on device, write`, which check.sh
+  compares with node 22's own failed write to `/dev/full`. Each chunk of
+  a file stream may fail, and a child may fail to start (`EAGAIN`).
+  Timers, the clock, the console and entropy do not fail.
+- **What a fault leaves.** A fault does nothing, except where the real
+  failure has already done something:
+  - A `writeFile` that fails has emptied the file, and an `appendFile`
+    has made it. node opens the file emptied before it writes. Measured
+    on node 22 with `prlimit --fsize=1024`: a 4096-byte `writeFile` over
+    a file fails with `EFBIG`, and the file holds the first 1024 bytes. A
+    real failure can therefore leave a part of the new text. The
+    simulation leaves none of it, which a check that the file is whole
+    catches the same way. (The system's node 18 answers *ok* for the
+    same write and leaves the same 1024 bytes. Geng runs on node 22.)
+  - A `close` that fails has still closed the file, since Linux lets go
+    of the descriptor whatever close answers. TL14 made the same rule
+    for puritty's explorer.
+
+**`harness/simulation/faults`**, seven simulations:
+
+| simulation | result |
+|---|---|
+| a save in place keeps the last one (one fault) | **fails**, run 3: the second save's write fails, and the file holds `""` |
+| a save by rename keeps the last one (one fault) | passes, every path: 6 runs |
+| both saves in place land / by rename land (no faults) | pass, 1 run each |
+| a failed write says what node's says (one fault) | passes, 2 runs |
+| a close that fails has closed the file (one fault) | passes, 5 runs |
+| a child that does not start says why (one fault) | passes, 4 runs |
+
+The two fault-free simulations are there because the first version of
+the rename save passed without saving anything. It gave `FileSystem.move`
+its paths in the wrong order, and its first save failed, so it checked
+nothing. **Each partial effect was checked to fail.** With the emptying
+removed, the in-place save passes. With the close's release removed,
+the close simulation fails: the handle still reads after its close.
+
+### What one fault found in the compiler's front end
+
+`harness/simulation/install` gains a sixth simulation, **a build a fault
+broke does not stop the next**, with one fault. A fault in setting up the
+project leaves nothing to check. A build that passes must have written
+the lock whole. A build that fails must leave nothing that stops the next
+build, which has no fault left: that build must resolve and write the
+lock the other simulations expect. The git stand-in now answers a clone
+it cannot write as git does. It removes the directory and exits 128 with
+`fatal: …`, rather than failing the simulation.
+
+**Its first run failed, on run 3.** The fault was in `writeLock`'s
+`writeFile` of `geng.lock`, which left the lock empty. The next build
+refused it:
+
+    -- PROBLEM WITH geng.lock -------------- /home/simulation/work/project/geng.lock
+    I could not use the lock file. The error is:
+        at lock-version: no such key
+
+On a real machine, a disk that fills up during a build leaves every later
+build failing until the user deletes `geng.lock`. `geng package install`
+and `geng package uninstall` write `geng.toml` the same way, so one fault
+there empties the user's manifest.
+
+**Fixed: `Terminal.WriteWhole`.** The three writes of a file the user
+keeps (the lock, and the manifest in install and in uninstall) now write
+a copy beside the file and rename it over the file. The copy is named
+`.<file>.<random>.tmp`, so two builds at once do not share one (`two
+resolutions at once write one lock` still passes). A copy that cannot be
+finished is removed. A copy that cannot be removed is left behind, which
+is a leak and not a loss. A link is followed and its target replaced, so
+a linked `geng.toml` stays a link. The new copy has the default mode.
+`Terminal.Format` already wrote this way (`atomicWrite`).
+
+**After the fix**, at a 120 s budget: 14,822 runs within 2 departures,
+then 158,396 seeds, and all pass. The search covers bound 1 completely,
+so every placement of the one fault passes. `check.sh` keeps the finding:
+it builds a copy of the front end with the lock written in place again,
+and the search finds the empty lock on run 3.
+
+**Measured.**
+- `check.sh` has 57 checks, all of which pass.
+- `geng-hs-sim` and `geng-hs` are unchanged at 401 and 423 pass.
+- `resolve` passes 25 of 25, and `docs` 47 of 47.
+
+**Left:**
+- Other files written in place, which are all made by the compiler and
+  written again by the next run: build outputs, `geng protobuf`'s
+  modules, and the checkers' facts files. Whether the refinement
+  checker's verdicts file is one a user keeps is a question for
+  `m4-refine.md`.
+- A part of the new text left by a failed write, as a choice of how
+  much. An empty file is caught by the same checks.
+- Faults on the BEAM, through Concuerror's own process kills, are not
+  looked at.

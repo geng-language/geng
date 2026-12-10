@@ -70,3 +70,10 @@ function answer(id, ok, problem, exitCode, output, errors, milliseconds, succeed
   }
   succeed({});
 }
+
+// How many faults the simulation about to run may have (§SM21), set before
+// its task starts, so that its stand-ins' operations may fail too.
+function faults(n, succeed, fail) {
+  _GengSim.allowFaults(n);
+  succeed({});
+}

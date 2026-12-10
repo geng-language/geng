@@ -3,6 +3,7 @@ module Simulation exposing
     , task
     , run
     , Program, Ran, program, programWithInput, programTask, Started, withPrograms
+    , withFaults
     )
 
 {-| Tasks run on a simulated clock, for `geng simulate` (geng-lang
@@ -59,6 +60,25 @@ would, and how long it takes is its own virtual time and then its `Ran`'s.
 
 @docs Program, Ran, program, programWithInput, programTask, Started, withPrograms
 
+
+## Faults
+
+A simulated effect may fail where the real one can: a disk read answers
+`EIO`, a write `ENOSPC`, a child does not start (geng-lang `m4-simulation.md`
+§SM21). A simulation allows a number of faults a run may have, none unless it
+says so; each operation that can fail is then a choice, and the search tries
+runs with the fewest faults first. A fault does what the real failure does: a
+`writeFile` that fails has emptied the file, as node's does, and a close that
+fails has still closed the file.
+
+    Simulation.task "a failed save keeps the last one" saveTwice
+        |> Simulation.withFaults 1
+
+Under a fault, check what must hold whatever the disk does, as a save that
+fails keeps the last one whole, rather than what a working disk gives.
+
+@docs withFaults
+
 -}
 
 import Bytes exposing (Bytes)
@@ -70,13 +90,13 @@ import Task exposing (Task)
 
 {-| A named task to run under simulation. -}
 type Simulation
-    = Simulation { name : String, task : Task String {}, programs : Array Program }
+    = Simulation { name : String, task : Task String {}, programs : Array Program, faults : Int }
 
 
 {-| A simulation: its name, and the task, which fails with what went wrong. -}
 task : String -> Task String {} -> Simulation
 task name theTask =
-    Simulation { name = name, task = theTask, programs = [] }
+    Simulation { name = name, task = theTask, programs = [], faults = 0 }
 
 
 {-| A stand-in for a program a simulation starts. -}
@@ -164,6 +184,15 @@ withPrograms programs (Simulation s) =
     Simulation { s | programs = s.programs ++ programs }
 
 
+{-| How many faults a run of this simulation may have: each simulated
+operation that can fail, while one is left, fails or not as the run chooses.
+Run for real, it does nothing.
+-}
+withFaults : Int -> Simulation -> Simulation
+withFaults faults (Simulation s) =
+    Simulation { s | faults = max 0 faults }
+
+
 {-| A program's `main`: the simulation `geng simulate` asks for, or under a
 real build each of them once.
 -}
@@ -243,6 +272,8 @@ outcome (Simulation s) =
          else
             Task.succeed {}
         )
+    <| \_ ->
+    Task.await (faultsExtern s.faults)
     <| \_ ->
     s.task
         |> Task.map (\_ -> { ok = True, message = "" })
@@ -347,6 +378,11 @@ part, why not, and its `Ran`.
 -}
 @extern(js, "Simulation", "answer")
 answerExtern : Int -> Bool -> String -> Int -> Bytes -> Bytes -> Int -> Task x {}
+
+
+{-| How many faults the simulation about to run may have (§SM21). -}
+@extern(js, "Simulation", "faults")
+faultsExtern : Int -> Task x {}
 
 
 {-| How a simulation ended, for the runner. -}

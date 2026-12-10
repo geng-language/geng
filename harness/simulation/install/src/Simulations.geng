@@ -222,8 +222,14 @@ git fs =
                                     |> Task.andThen (\_ -> write fs (Path.append (Path.fromPosixString "geng.toml") into) (manifest "github.com/example/c" found.version "C" ""))
                                     |> Task.andThen (\_ -> write fs (Path.append (Path.fromPosixString "src/C.geng") into) "module C exposing (c)\n\nc = 3\n")
                                     |> Task.andThen (\_ -> write fs (Path.append (Path.fromPosixString (Path.filenameWithExtension into)) clones) tag)
-                                    |> Task.mapError fsFailed
                                     |> Task.map (\_ -> ran 0 "" "" 300)
+                                    |> Task.onError
+                                        (\e ->
+                                            -- git removes a clone it could not finish, and says why.
+                                            FileSystem.remove fs { recursive = True } into
+                                                |> Task.onError (\_ -> Task.succeed into)
+                                                |> Task.map (\_ -> ran 128 "" ("fatal: " ++ fsFailed e ++ "\n") 300)
+                                        )
 
                         Nothing ->
                             Task.succeed (ran 128 "" ("fatal: Remote branch " ++ tag ++ " not found in upstream origin\n") 100)
@@ -376,6 +382,42 @@ twoClones fs cp =
     expect "the lock" wantedLock lock
 
 
+{-| A build that a fault broke leaves nothing that stops the next (§SM21).
+The fault may fall anywhere: in setting the project up, which leaves
+nothing to check; in the first build, which then fails, and the next build,
+with no fault left, must resolve and write the lock whole; or nowhere that
+stops the build, which must then have written the lock whole.
+-}
+recovers : FileSystem.Permission -> ChildProcess.Permission -> Task String {}
+recovers fs cp =
+    Task.await (setUp fs |> Task.map (\_ -> True) |> Task.onError (\_ -> Task.succeed False)) <| \ready ->
+    if not ready then
+        Task.succeed {}
+
+    else
+        Task.await (install fs cp |> Task.map (\_ -> True) |> Task.onError (\_ -> Task.succeed False)) <| \first ->
+        if first then
+            FileSystem.readFile fs (at "project/geng.lock")
+                |> Task.map (\bytes -> Bytes.toString bytes |> Maybe.withDefault "(not text)")
+                |> Task.map Just
+                |> Task.onError (\_ -> Task.succeed Nothing)
+                |> Task.andThen
+                    (\read ->
+                        when read is
+                            Just lock ->
+                                expect "the lock of a build that passed" wantedLock lock
+
+                            Nothing ->
+                                Task.succeed {}
+                    )
+
+        else
+            Task.await (install fs cp |> Task.mapError (\e -> "after a build that failed, the next: " ++ e)) <| \resolution ->
+            Task.await (checkResolution resolution) <| \_ ->
+            Task.await (readText fs "project/geng.lock") <| \lock ->
+            expect "the lock" wantedLock lock
+
+
 main : Task Never {}
 main =
     Task.await FileSystem.initialize <| \fs ->
@@ -386,6 +428,8 @@ main =
          , Simulation.task "two resolutions at once write one lock" (twoAtOnce fs cp)
          , Simulation.task "a hosted package is cloned once" (clonedOnce fs cp)
          , Simulation.task "two builds at once leave one checkout" (twoClones fs cp)
+         , Simulation.task "a build a fault broke does not stop the next" (recovers fs cp)
+            |> Simulation.withFaults 1
          ]
             |> Array.map (Simulation.withPrograms [ git fs ])
         )
