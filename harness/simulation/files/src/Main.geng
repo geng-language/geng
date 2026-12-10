@@ -10,9 +10,9 @@ printed.
 
 import Bytes
 import Console
-import Int64
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
+import Int64
 import Task exposing (Task)
 
 
@@ -115,20 +115,44 @@ steps =
       , run =
             \fs ->
                 FileSystem.metadata fs { resolveLink = True } (p "b.txt")
-                    |> Task.map (\m -> (if m.entityType == FileSystem.File then "a file of " else "not a file, ") ++ String.fromInt (Int64.toInt m.byteSize) ++ " bytes")
+                    |> Task.map
+                        (\m ->
+                            (if m.entityType == FileSystem.File then
+                                "a file of "
+
+                             else
+                                "not a file, "
+                            )
+                                ++ String.fromInt (Int64.toInt m.byteSize)
+                                ++ " bytes"
+                        )
       }
     , { label = "metadata of x"
       , run =
             \fs ->
                 FileSystem.metadata fs { resolveLink = True } (p "x")
-                    |> Task.map (\m -> if m.entityType == FileSystem.Directory then "a directory" else "not a directory")
+                    |> Task.map
+                        (\m ->
+                            if m.entityType == FileSystem.Directory then
+                                "a directory"
+
+                            else
+                                "not a directory"
+                        )
       }
     , { label = "metadata of nowhere", run = \fs -> done (FileSystem.metadata fs { resolveLink = True } (p "nowhere")) }
     , { label = "real path of x/../b.txt"
       , run =
             \fs ->
                 FileSystem.realPath fs (p "x/../b.txt")
-                    |> Task.map (\real -> if String.endsWith "/b.txt" (Path.toPosixString real) && String.startsWith "/" (Path.toPosixString real) then "absolute, ending /b.txt" else Path.toPosixString real)
+                    |> Task.map
+                        (\real ->
+                            if String.endsWith "/b.txt" (Path.toPosixString real) && String.startsWith "/" (Path.toPosixString real) then
+                                "absolute, ending /b.txt"
+
+                            else
+                                Path.toPosixString real
+                        )
       }
     , { label = "real path of nowhere", run = \fs -> done (FileSystem.realPath fs (p "nowhere")) }
     , { label = "make a temporary directory, and remove it"

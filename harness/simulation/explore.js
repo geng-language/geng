@@ -33,7 +33,7 @@ function run(prefix) {
   };
   const m = { exports: {} };
   load.call(m.exports, m, m.exports, quiet, sim);
-  m.exports.Gren.Main.init({});
+  m.exports.Geng.Main.init({});
   for (;;) {
     sim.pending = sim.pending.filter((e) => e.live);
     if (sim.pending.length === 0) break;

@@ -18,7 +18,7 @@ want() { # what, expected, actual
     if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1"; echo "     want: $2"; echo "     got:  $3"; failed=1; fi
 }
 run() { # bundle, seed, late
-    GENG_SIMULATION_SEED=$2 GENG_SIMULATION_LATE=$3 node -e "require('$1').Gren.Main.init({})" 2>&1
+    GENG_SIMULATION_SEED=$2 GENG_SIMULATION_LATE=$3 node -e "require('$1').Geng.Main.init({})" 2>&1
 }
 for p in race order own; do
     cp -r "$here/$p" "$work/$p"
@@ -66,7 +66,7 @@ want "too many orders: the search, then seeds" "many orders: passed, runs within
 # the same simulated as it does for real in an empty directory.
 (cd "$work/files" && geng make Main --output=real.js >/dev/null 2>&1 && geng make Main --simulate --output=sim.js >/dev/null 2>&1)
 mkdir "$work/files/empty"
-real=$(cd "$work/files/empty" && node -e "require('../real.js').Gren.Main.init({})" 2>&1)
+real=$(cd "$work/files/empty" && node -e "require('../real.js').Geng.Main.init({})" 2>&1)
 want "the simulated file system answers as node's does" "$real" "$(run "$work/files/sim.js" 1 0)"
 want "and the comparison has something in it" "46" "$(echo "$real" | wc -l)"
 exit $failed

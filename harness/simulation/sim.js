@@ -22,7 +22,7 @@ swap(/function sleep\(time, succeed, fail\) \{[\s\S]*?\n\}\n/, "function sleep(t
 swap(/function write\(text, succeed, fail\) \{[\s\S]*?\n\}\n/, "function write(text, succeed, fail) { __sim.out.push(text); return __sim.at(0, function () { succeed({}); }); }\n");
 const m = { exports: {} };
 new Function("module", "exports", "process", src).call(m.exports, m, m.exports, { on() {}, once() {}, stdout: null, stderr: null, exit() {} });
-m.exports.Gren.Main.init({});
+m.exports.Geng.Main.init({});
 while (sim.pending.some((e) => e.live)) {
   const live = sim.pending.filter((e) => e.live);
   const t = Math.min(...live.map((e) => e.at));
