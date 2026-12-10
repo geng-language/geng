@@ -367,23 +367,23 @@ readLine input before =
         Task.succeed before
 
     else
-            Stream.read input
-                |> Task.map Just
-                |> Task.onError
-                    (\e ->
-                        when e is
-                            Stream.Closed ->
-                                Task.succeed Nothing
+        Stream.read input
+            |> Task.map Just
+            |> Task.onError
+                (\e ->
+                    when e is
+                        Stream.Closed ->
+                            Task.succeed Nothing
 
-                            _ ->
-                                Task.fail ("reading the backend's input: " ++ Stream.errorToString e)
-                    )
-                |> Task.andThen
-                    (\read ->
-                        when read is
-                            Just chunk ->
-                                readLine input (before ++ text chunk)
+                        _ ->
+                            Task.fail ("reading the backend's input: " ++ Stream.errorToString e)
+                )
+            |> Task.andThen
+                (\read ->
+                    when read is
+                        Just chunk ->
+                            readLine input (before ++ text chunk)
 
-                            Nothing ->
-                                Task.succeed before
-                    )
+                        Nothing ->
+                            Task.succeed before
+                )

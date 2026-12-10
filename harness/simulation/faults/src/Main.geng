@@ -160,19 +160,19 @@ main : Task Never {}
 main =
     Task.await FileSystem.initialize <| \fs ->
     Task.await ChildProcess.initialize <| \cp ->
-    Simulation.run
-        [ Simulation.task "a save in place keeps the last one" (keepsTheLast (inPlace fs) fs)
-            |> Simulation.withFaults 1
-        , Simulation.task "a save by rename keeps the last one" (keepsTheLast (byRename fs) fs)
-            |> Simulation.withFaults 1
-        , Simulation.task "both saves in place land" (bothLand (inPlace fs) fs)
-        , Simulation.task "both saves by rename land" (bothLand (byRename fs) fs)
-        , Simulation.task "a failed write says what node's says" (saysWhatNodeSays fs)
-            |> Simulation.withFaults 1
-        , Simulation.task "a close that fails has closed the file" (closedEitherWay fs)
-            |> Simulation.withFaults 1
-        , Simulation.task "a child that does not start says why" (startsOrSaysWhy cp)
-            |> Simulation.withPrograms
-                [ Simulation.program "true" (\_ -> { exitCode = 0, output = Bytes.empty, errors = Bytes.empty, milliseconds = 1 }) ]
-            |> Simulation.withFaults 1
-        ]
+        Simulation.run
+            [ Simulation.task "a save in place keeps the last one" (keepsTheLast (inPlace fs) fs)
+                |> Simulation.withFaults 1
+            , Simulation.task "a save by rename keeps the last one" (keepsTheLast (byRename fs) fs)
+                |> Simulation.withFaults 1
+            , Simulation.task "both saves in place land" (bothLand (inPlace fs) fs)
+            , Simulation.task "both saves by rename land" (bothLand (byRename fs) fs)
+            , Simulation.task "a failed write says what node's says" (saysWhatNodeSays fs)
+                |> Simulation.withFaults 1
+            , Simulation.task "a close that fails has closed the file" (closedEitherWay fs)
+                |> Simulation.withFaults 1
+            , Simulation.task "a child that does not start says why" (startsOrSaysWhy cp)
+                |> Simulation.withPrograms
+                    [ Simulation.program "true" (\_ -> { exitCode = 0, output = Bytes.empty, errors = Bytes.empty, milliseconds = 1 }) ]
+                |> Simulation.withFaults 1
+            ]

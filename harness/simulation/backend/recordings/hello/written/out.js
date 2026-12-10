@@ -791,9 +791,9 @@ function _Debug_log(line, value) {
 }
 
 function _Program_export(exports) {
-  scope["Gren"]
-    ? _Program_mergeExports("Gren", scope["Gren"], exports)
-    : (scope["Gren"] = exports);
+  scope["Geng"]
+    ? _Program_mergeExports("Geng", scope["Geng"], exports)
+    : (scope["Geng"] = exports);
 }
 
 function _Program_mergeExports(moduleName, obj, exports) {
@@ -808,7 +808,7 @@ function _Program_mergeExports(moduleName, obj, exports) {
 
 function _Program_duplicate(moduleName) {
   throw new Error(
-    "Your page is loading multiple Gren scripts with a module named " +
+    "Your page is loading multiple Geng scripts with a module named " +
       moduleName +
       ". Maybe a duplicate script is getting loaded accidentally? If not, rename one of them so I know which is which!",
   );

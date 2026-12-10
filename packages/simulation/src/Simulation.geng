@@ -1,11 +1,21 @@
 module Simulation exposing
-    ( Simulation
-    , task
+    ( Program
+    , Ran
+    , Simulation
+    , Started
+    , Talking
+    , hostFiles
+    , noMoreFaults
+    , program
+    , programTalking
+    , programTask
+    , programWithInput
     , run
-    , Program, Ran, program, programWithInput, programTask, Started, programTalking, Talking, withPrograms
-    , withFaults, noMoreFaults
-    , withFiles, hostFiles
+    , task
     , withEnvironment
+    , withFaults
+    , withFiles
+    , withPrograms
     )
 
 {-| Tasks run on a simulated clock, for `geng simulate` (geng-lang
@@ -403,23 +413,22 @@ outcome (Simulation s) =
                 , errors = streamErr
                 }
             )
-        )
-    <| \simulated ->
-    Task.await
-        (if simulated then
-            Process.spawn (serve s.programs requests) |> Task.map (\_ -> {})
+        ) <|
+        \simulated ->
+            Task.await
+                (if simulated then
+                    Process.spawn (serve s.programs requests) |> Task.map (\_ -> {})
 
-         else
-            Task.succeed {}
-        )
-    <| \_ ->
-    Task.await (faultsExtern s.faults)
-    <| \_ ->
-    environmentExtern (Dict.keys s.environment) (Dict.values s.environment)
-        |> Task.andThen (\_ -> seed s.files)
-        |> Task.andThen (\_ -> s.task)
-        |> Task.map (\_ -> { ok = True, message = "" })
-        |> Task.onError (\problem -> Task.succeed { ok = False, message = problem })
+                 else
+                    Task.succeed {}
+                ) <|
+                \_ ->
+                    Task.await (faultsExtern s.faults) <| \_ ->
+                        environmentExtern (Dict.keys s.environment) (Dict.values s.environment)
+                            |> Task.andThen (\_ -> seed s.files)
+                            |> Task.andThen (\_ -> s.task)
+                            |> Task.map (\_ -> { ok = True, message = "" })
+                            |> Task.onError (\problem -> Task.succeed { ok = False, message = problem })
 
 
 seed : Array { host : String, simulated : String } -> Task String {}
@@ -512,7 +521,6 @@ standIn programs request =
 nameOf : Simulation -> String
 nameOf (Simulation s) =
     s.name
-
 
 
 -- EXTERNS

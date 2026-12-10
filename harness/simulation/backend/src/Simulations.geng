@@ -121,7 +121,9 @@ main =
         |> Task.andThen
             (\fs ->
                 Simulation.run
-                    [ make fs "geng make builds a program" "hello"
+                    [ make fs
+                        "geng make builds a program"
+                        "hello"
                         (\status ->
                             expect "the exit status" "0" (String.fromInt status)
                                 |> Task.andThen (\_ -> read fs (work ++ "/out.js"))
@@ -130,14 +132,19 @@ main =
                                 |> Task.andThen (\b -> expect "geng.lock is written" "yes" (yes b))
                                 |> Task.andThen (\_ -> noStage fs)
                         )
-                    , make fs "a build a fault broke does not stop the next" "hello"
+                    , make fs
+                        "a build a fault broke does not stop the next"
+                        "hello"
                         (\_ ->
                             Simulation.noMoreFaults
                                 |> Task.andThen (\_ -> build "out.js" fs)
                                 |> Task.andThen (\status -> expect "the next build's exit status" "0" (String.fromInt status))
                         )
                         |> Simulation.withFaults 1
-                    , makeTo "app" fs "geng make builds a BEAM program" "hello-beam"
+                    , makeTo "app"
+                        fs
+                        "geng make builds a BEAM program"
+                        "hello-beam"
                         (\status ->
                             expect "the exit status" "0" (String.fromInt status)
                                 |> Task.andThen (\_ -> exists fs (work ++ "/app"))
@@ -148,7 +155,11 @@ main =
                                 |> Task.andThen (\b -> expect "app.app is written" "yes" (yes b))
                                 |> Task.andThen (\_ -> noStage fs)
                         )
-                    , makeWith "app" fs "a refused BEAM build keeps the last good one" "hello-beam" [ "hello-beam", "refused-beam" ]
+                    , makeWith "app"
+                        fs
+                        "a refused BEAM build keeps the last good one"
+                        "hello-beam"
+                        [ "hello-beam", "refused-beam" ]
                         (\status ->
                             expect "the first build's exit status" "0" (String.fromInt status)
                                 |> Task.andThen (\_ -> FileSystem.readFile fs (Path.fromPosixString (work ++ "/app")) |> Task.mapError FileSystem.errorToString)
@@ -171,7 +182,10 @@ main =
                                 |> Task.andThen (\b -> expect "app.app is the good build's" "yes" (yes b))
                                 |> Task.andThen (\_ -> noStage fs)
                         )
-                    , makeTo "app" fs "geng make builds a native program" "hello-native"
+                    , makeTo "app"
+                        fs
+                        "geng make builds a native program"
+                        "hello-native"
                         (\status ->
                             expect "the exit status" "0" (String.fromInt status)
                                 |> Task.andThen (\_ -> exists fs (work ++ "/app"))
@@ -180,7 +194,9 @@ main =
                                 |> Task.andThen (\b -> expect "the build directory is left" "no" (yes b))
                                 |> Task.andThen (\_ -> noStage fs)
                         )
-                    , make fs "geng make refuses a call it cannot show" "refused"
+                    , make fs
+                        "geng make refuses a call it cannot show"
+                        "refused"
                         (\status ->
                             expect "the exit status" "1" (String.fromInt status)
                                 |> Task.andThen (\_ -> exists fs (work ++ "/out.js"))
