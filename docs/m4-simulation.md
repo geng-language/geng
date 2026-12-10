@@ -12,7 +12,8 @@ and node's handles, links, file streams and piped children (§SM18); the
 compiler's front end runs under it (§SM19), and a stand-in can be a task
 that writes the simulated file system (§SM20, Dgmk65); faults, within a
 budget each simulation sets, found that one fault left the front end's
-`geng.lock` empty, now fixed (§SM21, Dgmk66).** Gilbert asked
+`geng.lock` empty, now fixed (§SM21, Dgmk66); the backend as a stand-in
+surveyed, with four questions for Gilbert (§SM22).** Gilbert asked
 for it after `m4-model-check.md` §MK21. There, a TLA+ model found three
 faults in the Story Point Saloon's server that `Geng.Explore` could not
 reach, because the server does its effects inside `Task`s, and nothing ties
@@ -1169,3 +1170,111 @@ and the search finds the empty lock on run 3.
   much. An empty file is caught by the same checks.
 - Faults on the BEAM, through Concuerror's own process kills, are not
   looked at.
+
+## SM22 · The backend as a stand-in: survey
+
+Surveyed, not built. §SM20 left the backend binary as the next stand-in.
+A simulated `geng make` stops where the front end starts it, so a
+simulation cannot reach what the front end does after it. That is a large
+part of the front end: the refinement and ownership checks, the BEAM and
+C backends (`packages/beam-backend`, `packages/c-backend`, run in the
+front end), and `erlc`, `escript` and `cc`. §SM21's faults make the
+question sharper, since a build that fails halfway is the case where an
+empty file stopped every later build.
+
+**How it was measured.** `harness/simulation/record-backend.py` stands
+in for the backend binary (`GENG_BIN`). It passes everything on to the
+real binary and records each run: its `GENG_*` environment, standard
+input, output, exit status, and a copy of the stage directories it was
+given. It was run on three programs: §SM3's counter as a JavaScript
+application, the same on the BEAM, and `corpus/refine/aliases`, which the
+checker refuses. My first recorder, a shell `tee`, hung on all three. The
+front end never closes the backend's input, so `tee` waited for an end of
+input that never came. The recorder has to end when the backend ends.
+
+**What the backend is given and does, measured:**
+- **Every build is a held run** (§RF37, D876), on every target. Its
+  environment has `GENG_REFINE_HOLD=1` and `GENG_REFINE_STAGE`, a
+  temporary directory; a BEAM build adds `GENG_STAGE_WRITE`
+  (`passed:app.otp/geng-build/stage`). The backend writes the stage, then
+  `\0geng-refine-staged\0` on its output, and waits for `go` or `stop` on
+  its input. The front end reads the stage, checks it on a worker, and
+  answers. After `go` the backend builds. After `stop` it exits 0, and
+  the front end reports the refusal and exits 1 (the `aliases` case).
+- **The command** is one JSON line on its input, 1,192,671 bytes for the
+  counter. It carries every module's source, `core`'s included.
+- **The stage** is 57 Core files and 1,070,366 bytes for the counter
+  (58 for `aliases`). The BEAM stage that `GENG_STAGE_WRITE` names is
+  another 56 files and 1,563,008 bytes.
+- **Paths.** The stage names one absolute path:
+  `ownership/manifest` names the user's cache directory for ownership
+  records. Nothing else in the stage, or in the JavaScript output, names
+  where it was made. A recording can therefore be replayed elsewhere,
+  with that one line rewritten.
+- **What it writes in the project:** `out.js` and `.geng/<version>/`'s
+  `d.dat`, `Main.greni` and `Main.grenc` for JavaScript. A BEAM build
+  leaves 62 files: those, `app.otp`'s Erlang sources, the `.beam` files
+  from `erlc` and the `app` escript.
+
+**What a simulation of it needs.** Each of these is new:
+1. **A stand-in that talks.** The held run writes a line, waits for an
+   answer, and goes on. A stand-in today is given all its input once
+   the input is closed (§SM18, §SM20), and the front end never closes
+   the backend's input. So a simulated build would stall. The stand-in
+   needs its input and output as streams, read and written as it runs.
+2. **The environment.** A stand-in is not given the child's environment
+   (`Started` has the arguments, input and directory), and the backend
+   is told almost everything through it: hold, the stage, the BEAM stage.
+3. **Real Core.** The checker and the BEAM and C backends read the stage
+   as Core. A stand-in cannot write it unless it is the backend, which is
+   Haskell. The faithful source is a recording of the real binary: the
+   stage it wrote, its output and the files it wrote, each written by the
+   stand-in at the same moment the real binary wrote it. A recording is
+   of one project and command. When the backend changes, the recording is
+   made again; check.sh can check that it still matches.
+4. **A recording in the simulated file system.** A run's file system
+   starts empty (§SM15). A recording is about 1 MB of stage and output for
+   the smallest program, so writing it from Geng code, as `setUp` writes
+   the project (§SM19), does not fit. The simulated file system would need
+   to start with a host directory's files, read once before the runs.
+   Runs still repeat while that directory does not change.
+5. **The worker.** The checker, the ownership check and both backends
+   run on `Terminal.BackendWorker`'s thread, which is the program started
+   again with a request, and a simulation refuses to start one (§SM19).
+   `main` dispatches the request to `serveBackend`. Under simulation, a
+   process `main` starts could serve the same requests from a source
+   instead, as `Simulation` serves task stand-ins (§SM20), and answer
+   them there. The worker exists for its 1 GiB stack (D645). A simulated
+   run would have node's default stack, so the runner would start node
+   with a larger `--stack-size`.
+6. **The toolchain.** `erlc` and `escript` for the BEAM (one `spawn` each,
+   `Terminal.Beam`), and `cc`, `pkg-config` and `llvm-profdata` for
+   native, are plain stand-ins that write their outputs.
+
+**What it would reach.** The held protocol's ordering: the stage line,
+the answer, and the end of the child, against the checker on a worker.
+The checker refusing, the binary stopping, and the stage directory
+removed, under faults. The BEAM build's stage, its Erlang, `erlc`'s
+outputs and the escript, with a fault at any of their writes. And
+`Terminal.Beam.abandon` and `forgetProgram`, the recovery code nothing
+simulated has run.
+
+### Questions for Gilbert
+
+1. **Recordings of the real backend.** A stand-in replays what the real
+   binary wrote for one project and command (part 3). The other choice is
+   to stop simulation at the backend. I recommend recordings. The bytes
+   are the real ones, and check.sh would make a recording again and
+   compare, so a stale recording fails.
+2. **A simulated file system that starts with a host directory's files**
+   (part 4), as `Simulation.withFiles hostDirectory simulatedDirectory`.
+   This would be useful past the backend too: a real project as a
+   simulation's input, instead of its files written out in Geng. I
+   recommend it.
+3. **Stand-ins that talk** (parts 1 and 2), as a third kind beside
+   `program` and `programTask`, given the arguments, the environment, the
+   directory, and the child's input and output as streams. I recommend it.
+4. **The front end serving its worker's requests in its own process
+   when it is simulated** (part 5). This is a change to `main` that only
+   a simulation build takes, with a larger stack for the runner's node. I
+   recommend it.

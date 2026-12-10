@@ -11438,8 +11438,12 @@ the way to build the first Geng-written compiler from source.
       failed writeFile leaves the file empty, as node's does, and one
       fault left the front end's `geng.lock` empty, which stopped every
       later build. The lock and the manifest are now written whole
-      (`Terminal.WriteWhole`). Next: the backend as a stand-in, a
-      `geng help` page and the site's guide; watching, ownership and HTTP
+      (`Terminal.WriteWhole`). The backend as a stand-in surveyed
+      (§SM22): every build is a held run, the stage is about 1 MB of
+      real Core, and a simulation of it needs recordings, a seeded file
+      system, stand-ins that talk and the worker served in-process,
+      four questions for Gilbert. Then a `geng help` page and the site's
+      guide; watching, ownership and HTTP
       are not simulated.
       **The Saloon's server modelled in TLA+** (2026-12-09, §MK21): two
       creates pass the room limit; a room nobody joins, or one restarted
