@@ -44,4 +44,8 @@ which the search finds is a choice (§SM19). `install/` is a real program:
 the compiler's front end, from its own sources, resolving a project's local
 packages and writing its lock, alone, twice, and two at once (§SM19), and
 a hosted package through a `git` stand-in that is a task and clones into
-the simulated file system (§SM20).
+the simulated file system (§SM20). `faults/` saves files under faults
+(§SM21). `seeded/` starts runs with a host directory's files (§SM23).
+`backend/` runs `geng make` from its command line with a recording of the
+real backend as its stand-in: `record.sh` makes a recording from one of its
+`projects/`, and check.sh records them again and compares (§SM23).

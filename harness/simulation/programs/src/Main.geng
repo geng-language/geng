@@ -2,12 +2,13 @@ module Main exposing (main)
 
 {-| `ChildProcess` under simulation, with stand-ins (geng-lang
 m4-simulation.md §SM16), for `check.sh`: each way a run ends, spawn, wait and
-kill, and a race between two programs that only the order of their ends
-decides.
+kill, a race between two programs that only the order of their ends
+decides, and a stand-in that talks (§SM23): the backend's held run in small.
 -}
 
 import Bytes exposing (Bytes)
 import ChildProcess
+import Dict
 import Simulation exposing (Simulation)
 import Stream
 import Task exposing (Task)
@@ -183,6 +184,122 @@ race cp =
         |> Task.andThen (expect "the first to end" "fast")
 
 
+{-| Text read from a stream until it holds `wanted`, after what was read
+before: what was read, or what was when the stream closed.
+-}
+readUntil : String -> String -> Stream.Readable Bytes -> Task String String
+readUntil wanted before readable =
+    if String.contains wanted before then
+        Task.succeed before
+
+    else
+        Stream.read readable
+            |> Task.map Just
+            |> Task.onError
+                (\e ->
+                    when e is
+                        Stream.Closed ->
+                            Task.succeed Nothing
+
+                        _ ->
+                            Task.fail ("reading: " ++ Stream.errorToString e)
+                )
+            |> Task.andThen
+                (\read ->
+                    when read is
+                        Just chunk ->
+                            readUntil wanted (before ++ text chunk) readable
+
+                        Nothing ->
+                            Task.succeed before
+                )
+
+
+{-| The backend's held run (§RF37) in small: with `HOLD` set it says
+`staged`, then waits for `go` or `stop` on an input nobody closes; without,
+it builds at once. It says what `HOME` is first, so that what it inherits is
+seen.
+-}
+held : Simulation.Program
+held =
+    Simulation.programTalking "held"
+        (\talking ->
+            let
+                say line =
+                    Stream.write (Bytes.fromString (line ++ "\n")) talking.output
+                        |> Task.map (\_ -> {})
+                        |> Task.mapError Stream.errorToString
+
+                done =
+                    { exitCode = 0, output = Bytes.empty, errors = Bytes.empty, milliseconds = 5 }
+            in
+            say ("home " ++ (Dict.get "HOME" talking.environment |> Maybe.withDefault "none"))
+                |> Task.andThen
+                    (\_ ->
+                        if Dict.get "HOLD" talking.environment == Just "1" then
+                            say "staged"
+                                |> Task.andThen (\_ -> readUntil "\n" "" talking.input)
+                                |> Task.andThen
+                                    (\answer ->
+                                        if answer == "go\n" then
+                                            say "built"
+
+                                        else
+                                            Task.succeed {}
+                                    )
+
+                        else
+                            say "built"
+                    )
+                |> Task.map (\_ -> done)
+        )
+
+
+{-| The program's side: it waits for `staged`, answers, and reads the rest,
+its input left open, as the front end leaves the backend's.
+-}
+holds : ChildProcess.Permission -> Task String {}
+holds cp =
+    let
+        spawnWith env =
+            ChildProcess.spawn cp "held" [] { (ChildProcess.defaultSpawnOptions ChildProcess.External) | environmentVariables = env }
+                |> Task.mapError (\e -> "held did not start: " ++ e.errorCode)
+
+        talk env answer =
+            spawnWith env
+                |> Task.andThen
+                    (\child ->
+                        when ChildProcess.streams child is
+                            Nothing ->
+                                Task.fail "held has no streams"
+
+                            Just io ->
+                                readUntil "staged\n" "" io.output
+                                    |> Task.andThen
+                                        (\before ->
+                                            Stream.write (Bytes.fromString answer) io.input
+                                                |> Task.mapError (\e -> "writing: " ++ Stream.errorToString e)
+                                                |> Task.andThen (\_ -> readUntil "\u{0000}" before io.output)
+                                        )
+                                    |> Task.andThen
+                                        (\out ->
+                                            ChildProcess.waitForExit child
+                                                |> Task.map (\ending -> out ++ ChildProcess.describeEnding ending)
+                                        )
+                    )
+    in
+    each
+        [ talk (ChildProcess.MergeWithEnvironmentVariables (Dict.singleton "HOLD" "1")) "go\n"
+            |> Task.andThen (expect "held, told go" "home /home/simulation\nstaged\nbuilt\nexited with status 0")
+        , talk (ChildProcess.MergeWithEnvironmentVariables (Dict.singleton "HOLD" "1")) "stop\n"
+            |> Task.andThen (expect "held, told stop" "home /home/simulation\nstaged\nexited with status 0")
+        , talk (ChildProcess.ReplaceEnvironmentVariables (Dict.singleton "HOLD" "1")) "go\n"
+            |> Task.andThen (expect "held, its environment replaced" "home none\nstaged\nbuilt\nexited with status 0")
+        , describe (ChildProcess.run cp "held" [] ChildProcess.defaultRunOptions)
+            |> Task.andThen (expect "held, run" "ok: home /home/simulation\nbuilt\n")
+        ]
+
+
 main : Task Never {}
 main =
     ChildProcess.initialize
@@ -196,6 +313,7 @@ main =
                             [ Simulation.programWithInput "cat" (\_ input -> { exitCode = 0, output = input, errors = Bytes.fromString "", milliseconds = 2 })
                             , Simulation.program "echo" (\arguments -> ends 0 (String.join " " arguments) "" 1)
                             ]
+                    , Simulation.task "a stand-in that talks" (holds cp) |> Simulation.withPrograms [ held ]
                     , Simulation.task "the first to end is the fast one" (race cp)
                         |> Simulation.withPrograms
                             [ Simulation.program "fast" (\_ -> ends 0 "fast" "" 10)

@@ -5,7 +5,9 @@
 # simulation without a function the program needs is refused, a beam program
 # is refused; geng simulate's search, report and replay (§SM14); and node's
 # file system simulated answers as the real one does (§SM15); and the compiler's
-# front end, a real program, under simulation (§SM19); and faults (§SM21).
+# front end, a real program, under simulation (§SM19); and faults (§SM21);
+# stand-ins that talk, a host's files, and geng make with a recorded backend
+# (§SM23).
 # Prints what failed; exit status 1 if anything did.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -48,7 +50,7 @@ want "a beam program is refused" "-- ONLY JAVASCRIPT IS SIMULATED" "$(cd "$work/
 # geng simulate (§SM14): the runner as the compiler carries it, the search
 # and its report, replay, and each way a run fails.
 if python3 "$C/simulate/embed.py" --check; then echo "ok   the compiler carries the runner as simulate/geng_simulate.js is"; else failed=1; fi
-for p in counter modes files programs streams listing install faults; do
+for p in counter modes files programs streams listing install faults seeded backend; do
     cp -r "$here/$p" "$work/$p"
     # A source directory must be relative to the manifest, a package's
     # path need not be: both are made relative to the copy.
@@ -80,6 +82,7 @@ programs=$(cd "$work/programs" && geng simulate Main --budget=6 2>&1); status=$?
 want "each way a run ends, as its stand-in says" "each way a run ends: passed, every path: 729 runs" "$(echo "$programs" | grep '^each way' | sed 's/ (.*//')"
 want "spawn, wait and kill" "spawn, wait and kill: passed, every path: 9 runs" "$(echo "$programs" | grep '^spawn' | sed 's/ (.*//')"
 want "a child's streams carry its input and output" "a child's streams: passed, every path" "$(echo "$programs" | grep "^a child's streams" | sed 's/: [0-9]* runs.*//')"
+want "a stand-in that talks answers as it is spoken to, with the child's environment" "a stand-in that talks: passed" "$(echo "$programs" | grep "^a stand-in that talks" | sed 's/, .*//')"
 want "the order programs end in is explored" "Found by the search, 1 departure from the first choice (run 5), and the task failed: the first to end: wanted fast, got steady" "$(echo "$programs" | grep '^Found')"
 want "and the race fails the command" "1" "$status"
 
@@ -134,4 +137,25 @@ want "the copy writes the lock in place" "1" "$(grep -c 'FileSystem.writeFile fs
 broken=$(cd "$work/install" && geng simulate Simulations --name="a build a fault broke does not stop the next" --budget=10 2>&1)
 want "a lock written in place is lost to one fault" "Found by the search, 1 departure from the first choice (run 3), and the task failed: after a build that failed, the next: it did not resolve:" "$(echo "$broken" | grep '^Found by')"
 want "and the next build refuses the empty lock" "    at lock-version: no such key" "$(echo "$broken" | grep 'no such key')"
+# A simulation that starts with a host directory's files (§SM23): each run
+# has its own copy, and one that is not there fails the simulation.
+seeded=$(cd "$work/seeded" && geng simulate Main --budget=2 2>&1)
+want "a run starts with the host's files, a copy of its own" "a run starts with the host's files: passed, every path: 2 runs" "$(echo "$seeded" | grep "^a run starts" | sed 's/ (.*//')"
+want "a host directory that is not there fails the simulation" "the task failed: the files of not-there could not be read: ENOENT: no such file or directory, lstat" "$(echo "$seeded" | grep -o 'the task failed: the files of not-there could not be read: ENOENT: no such file or directory, lstat')"
+# geng make from its command line (§SM23, Dgmk67): the front end, its
+# worker's requests served on its own thread, with a recording of the real
+# backend as the stand-in. The recordings must be what the backend and the
+# front end make now; the checker refuses the refused project in the
+# simulation as in the recording; and a project the recording was not made
+# from is refused as stale.
+ln -sfn "$R/std/core" "$work/backend/std-core"
+for p in hello refused; do
+    "$here/backend/record.sh" "$here/backend/projects/$p" "$work/recorded-$p"
+    want "the recording of $p is what the backend makes now" "" "$(diff -rq "$here/backend/recordings/$p" "$work/recorded-$p" 2>&1)"
+done
+for name in "geng make builds a program" "geng make refuses a call it cannot show"; do
+    want "the front end: $name" "$name: passed" "$(cd "$work/backend" && geng simulate Simulations --name="$name" --budget=15 2>&1 | grep -F "$name:" | sed 's/, .*//')"
+done
+sed -i 's/hello\\n/hello there\\n/' "$work/backend/projects/hello/src/Main.geng"
+want "a recording of another project is refused" "the command is not the one recorded, from character 541" "$(cd "$work/backend" && geng simulate Simulations --name="geng make builds a program" --budget=4 2>&1 | grep -o 'the command is not the one recorded, from character [0-9]*')"
 exit $failed

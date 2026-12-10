@@ -13,7 +13,9 @@ compiler's front end runs under it (§SM19), and a stand-in can be a task
 that writes the simulated file system (§SM20, Dgmk65); faults, within a
 budget each simulation sets, found that one fault left the front end's
 `geng.lock` empty, now fixed (§SM21, Dgmk66); the backend as a stand-in
-surveyed, with four questions for Gilbert (§SM22).** Gilbert asked
+surveyed (§SM22), and Gilbert's answers built: stand-ins that talk, a
+host's files, the worker served in-process, and `geng make` from its command
+line with a recording of the real backend (§SM23, Dgmk67).** Gilbert asked
 for it after `m4-model-check.md` §MK21. There, a TLA+ model found three
 faults in the Story Point Saloon's server that `Geng.Explore` could not
 reach, because the server does its effects inside `Task`s, and nothing ties
@@ -1278,3 +1280,165 @@ simulated has run.
    when it is simulated** (part 5). This is a change to `main` that only
    a simulation build takes, with a larger stack for the runner's node. I
    recommend it.
+
+## SM23 · `geng make` with a recorded backend (Dgmk67)
+
+**Dgmk67.** Gilbert answered §SM22's four questions yes: recordings of the
+real backend, a simulated file system seeded from the host, stand-ins that
+talk, and the worker's requests served in-process under simulation. All four
+are built, and `geng make`, from its command line to its end, runs under
+`geng simulate`.
+
+**Stand-ins that talk.** `Simulation.programTalking name answer` is a third
+kind of stand-in. `answer` is a task given a `Talking`: the arguments, the
+directory, the environment, and the child's input and output as streams.
+- **It runs from the moment the child starts.** It reads what the program
+  writes to the child as the program writes it. What it writes comes out on
+  the child's pipes at once, or on the program's own output for an
+  `Integrated` child.
+- **Under `ChildProcess.run`, with no streams,** its input is closed and
+  empty, and what it wrote is the run's output, before its `Ran`'s.
+- **Every stand-in is given the child's environment.** That is the program's
+  own, with the variables given, or only those, as node's `env` is
+  (`Inherit`, `MergeWith`, `Replace`). A task's `Started` has it too.
+- **The process environment now lives in the engine,** so that node's
+  `Node` and `ChildProcess` read one: `_GengSim.environment()`.
+- `harness/simulation/programs` has the backend's held exchange in small, a
+  simulation of its own. The stand-in says `HOME`, says `staged`, and waits
+  for `go` or `stop` on an input nobody closes. Told `go`, told `stop`, with
+  its environment replaced, and under `run`, it answers as it should, on
+  every run within 3 departures (2,730) and then 3,996 seeds. With the answer
+  ignored, the search finds it at run 1.
+
+**A host's files.** `Simulation.withFiles host simulated` starts a run's file
+system with a host directory's files in a simulated one.
+- **Read once, copied each run.** The host tree is read once in the runner's
+  process, the first time a run asks. Each run gets a copy of its own, since
+  the simulated file system changes bytes in place.
+- **What is copied:** files, directories and links, with their permissions.
+  Their times are the run's start. A host directory that is itself a link is
+  followed.
+- `harness/simulation/seeded` checks the files, a directory, a link, the
+  listing, and a write that the next run must not see: 2 runs, every path.
+  A host directory that is not there fails the simulation with node's
+  `ENOENT`.
+
+**A stand-in's own data is not the simulated world's.** The survey put the
+recording in the simulated file system (§SM22 part 4). Faults showed why not.
+Under `withFaults`, the stand-in's reads of its own recording would fail too,
+and a stand-in that fails fails the simulation as the simulation's mistake
+(§SM20). The real backend reads no recording, so such a fault stands for
+nothing real. `Simulation.hostFiles directory` therefore reads every file
+under a host directory outside the simulated world, once per process, and no
+fault reaches it. `withFiles` is for what the program under test reads: here
+the project and `core`.
+
+**Two more for simulations.**
+- `Simulation.withEnvironment` adds variables to the simulated process's
+  environment: here `GENG_BIN` and `GENG_STD`.
+- `Simulation.noMoreFaults` ends a run's faults part way, so that what a
+  fault broke can be checked against what comes after.
+
+**The worker, in-process.** `Terminal.BackendWorker.serveInProcess serve`
+serves every request `call` makes on the program's own thread, each in a
+process of its own, by the function a worker runs. In a real build it does
+nothing. `main` gives it `serveBackend` before it reads its environment.
+- **Under simulation,** `BackendWorker.run` emits the request to that
+  server as an event and answers when the server does.
+- **A simulation that never gave the function** still fails the request
+  with why, as before.
+- **The stack.** The worker exists for its 1 GiB stack (D645). §SM22
+  proposed starting the runner's node with `--stack-size`. A main thread's
+  stack cannot grow past what the operating system gave it, so
+  `geng_simulate.js` now runs every run on a worker thread of its own, with
+  a 1 GiB stack, and its main thread only starts that worker and takes its
+  status.
+- **What the front end exposes:** `start` and `serveBackend`, so that a
+  simulation can run `geng make` from its command line.
+
+**The recordings.** `harness/simulation/backend/record.sh PROJECT OUT` builds
+a copy of a project with `geng make Main --output=out.js` through
+`record-backend.py` (§SM22), with a cache of its own (`XDG_CACHE_HOME`). It
+writes what the stand-in replays:
+- the command, and the answer after the stage line;
+- the output before and after that line, the errors and the exit status;
+- the stage, and the files it wrote in the project (the recorder now copies
+  those).
+
+Paths become placeholders: `@PROJECT@`, `@CORE@`, `@CACHE@`, `@STAGE@`. So
+does the backend's build hash (`@BACKEND@`), in its cache directory's name
+and in the project's `.geng/<build>/`. That hash changes with every build of
+the backend, while a change in what it builds changes the stage itself. The
+first check.sh run after a backend rebuild found exactly that, with the hash
+still in the recording. `.gitignore` ignores `.geng/`, and lets the
+recordings' copies through.
+
+Two recordings are committed:
+- `hello`, a build;
+- `refused`, a call to a refined function the checker refuses, told `stop`.
+
+They come to about 250 files and 6.8 MB on disk. That is 70 distinct files,
+1.0 MB compressed, since both stages are mostly `core`'s Core, and the
+ownership stage repeats the refinement one. Recording twice gives the same
+bytes.
+
+**The stand-in** (`harness/simulation/backend/src/Recorded.geng`) is a stand-in
+that talks. Its steps:
+1. **The command.** It reads the command, puts the simulation's paths back
+   as placeholders, and fails the simulation unless it is the recorded one,
+   naming the first character where they part. A recording older than what
+   the front end sends would otherwise pass a build nothing checked.
+2. **The stage.** Held, it writes the stage where `GENG_REFINE_STAGE` says,
+   the placeholders put back in each file that is text. Then it writes its
+   output up to the stage line.
+3. **The answer.** It reads the answer, which must be the recorded one,
+   since what it replays next followed that answer.
+4. **The end.** Told `go`, it writes the project's files, the rest of its
+   output and its errors, and ends with the recorded status. Told `stop`, it
+   ends.
+
+A write that fails under a fault ends it with status 1, with the failure on
+its errors. That is a model: what the real binary does on `ENOSPC` is not
+recorded.
+
+**The simulations** (`harness/simulation/backend/src/Simulations.geng`) run
+`FrontEnd.start` with `make Main --output=out.js` in `/home/simulation/work`.
+The project is seeded from `projects/<name>`, `core` from the host's at
+`/geng/std/core`, and the backend from an empty `/geng/bin/geng` for the
+front end to find:
+
+| simulation | checks | measured |
+|---|---|---|
+| geng make builds a program | status 0, `out.js` says hello, `geng.lock` written, the stage directory gone | passes |
+| geng make refuses a call it cannot show | status 1, no `out.js`, the stage gone; the `stop` is the checker's, run in-process on the recording's stage, since a `go` would not be the recorded answer | passes |
+
+**Measured.**
+- **A run costs what the real build does:** about 3.5 s, against 3.7 s of
+  wall time for the real `geng make` of `hello`. The refinement and
+  ownership checks run in the run, and only the backend's own work is
+  replayed. A 60 s budget gives 9 runs a simulation.
+- **A run of `hello` has about 1,400 events,** most of them the front end
+  reading `core`'s sources, whose completions are choices.
+- **check.sh** records both again and compares, runs both simulations, and
+  builds a changed `hello`, which the stand-in refuses as not the recorded
+  command ("the command is not the one recorded, from character 541").
+  check.sh has 65 checks (57 before), all passing. The fork is compiler
+  c29e6697 and node 751a20b.
+- **Under one fault, measured once, not in check.sh.** "A build a fault
+  broke does not stop the next" builds `hello` with `withFaults 1`, then
+  calls `noMoreFaults` and builds again, which must end 0. In 1,800 s it
+  passed: 116 runs into the bound of one departure, then 233 seeds. That is
+  not every fault. Each of the build's file operations is a place one can
+  fall, and the depth-first search moves the last choice first, so its 116
+  runs put the fault late in the first build: the stand-in's writes,
+  `out.js`, the cleanup. A seed's fault, a coin at each operation, lands
+  early. The middle of the build is not reached at 3.5 s a run. A faster
+  run (a smaller `core`, or reads that are not choices) would reach it. The
+  simulation stays in `Simulations.geng` for a longer budget.
+
+**Left.**
+- **The BEAM and C builds.** Their stage (`GENG_STAGE_WRITE`) and backends
+  run in the front end, in-process now. They need `erlc`, `escript` and
+  `cc` as stand-ins that write their outputs.
+- **A recording is of one project and one command.** Another project is a
+  new recording, made with `record.sh`.

@@ -1,0 +1,67 @@
+module Main exposing (main)
+
+{-| A simulation that starts with a host directory's files
+(`Simulation.withFiles`, geng-lang m4-simulation.md §SM23), for `check.sh`:
+the files, a directory and a link are there, each run has a copy of its own,
+and a host directory that is not there fails the simulation.
+-}
+
+import Bytes
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Simulation
+import Task exposing (Task)
+
+
+expect : String -> String -> String -> Task String {}
+expect what wanted got =
+    if wanted == got then
+        Task.succeed {}
+
+    else
+        Task.fail (what ++ ": wanted " ++ wanted ++ ", got " ++ got)
+
+
+path : String -> Path
+path =
+    Path.fromPosixString
+
+
+read : FileSystem.Permission -> String -> Task String String
+read fs name =
+    FileSystem.readFile fs (path name)
+        |> Task.map (\bytes -> Bytes.toString bytes |> Maybe.withDefault "(not text)")
+        |> Task.mapError FileSystem.errorToString
+
+
+{-| What the host directory holds, read in the simulated one; then `a.txt`
+is changed, which the next run must not see.
+-}
+seeded : FileSystem.Permission -> Task String {}
+seeded fs =
+    read fs "project/a.txt"
+        |> Task.andThen (expect "a.txt" "alpha\n")
+        |> Task.andThen (\_ -> read fs "/home/simulation/work/project/sub/b.txt")
+        |> Task.andThen (expect "sub/b.txt" "beta\n")
+        |> Task.andThen (\_ -> FileSystem.readLink fs (path "project/link") |> Task.mapError FileSystem.errorToString)
+        |> Task.andThen (\target -> expect "link" "a.txt" (Path.toPosixString target))
+        |> Task.andThen (\_ -> read fs "project/link")
+        |> Task.andThen (expect "through the link" "alpha\n")
+        |> Task.andThen (\_ -> FileSystem.listDirectory fs (path "project") |> Task.mapError FileSystem.errorToString)
+        |> Task.andThen (\entries -> expect "the listing" "a.txt link sub" (entries |> Array.map (\e -> Path.toPosixString e.path) |> Array.sort |> String.join " "))
+        |> Task.andThen (\_ -> FileSystem.writeFile fs (Bytes.fromString "changed\n") (path "project/a.txt") |> Task.mapError FileSystem.errorToString)
+        |> Task.map (\_ -> {})
+
+
+main : Task Never {}
+main =
+    FileSystem.initialize
+        |> Task.andThen
+            (\fs ->
+                Simulation.run
+                    [ Simulation.task "a run starts with the host's files" (seeded fs)
+                        |> Simulation.withFiles "host" "project"
+                    , Simulation.task "a host directory that is not there" (Task.succeed {})
+                        |> Simulation.withFiles "not-there" "project"
+                    ]
+            )

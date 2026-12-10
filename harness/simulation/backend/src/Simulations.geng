@@ -1,0 +1,135 @@
+module Simulations exposing (main)
+
+{-| `geng make` under simulation, from its command line to its end
+(geng-lang m4-simulation.md §SM23, Dgmk67): the compiler's front end, with
+its backend worker's requests served on its own thread, building a project
+in the simulated file system, with a recording of the real backend binary as
+its stand-in (`Recorded`). The refinement and ownership checks run on the
+recording's stage, as they do on the real one's.
+-}
+
+import Bytes
+import Dict
+import FileSystem
+import FileSystem.Path as Path
+import Main as FrontEnd
+import Node
+import Recorded
+import Simulation
+import Task exposing (Task)
+import Terminal.BackendWorker
+
+
+work : String
+work =
+    "/home/simulation/work"
+
+
+backendPath : String
+backendPath =
+    "/geng/bin/geng"
+
+
+{-| A simulation of `geng make Main --output=out.js` in a project, which the
+host directory `projects/<name>` seeds, with the recording
+`recordings/<name>` as the backend; `check` is given its exit status.
+-}
+make : FileSystem.Permission -> String -> String -> (Int -> Task String {}) -> Simulation.Simulation
+make fs title name check =
+    Simulation.task title (build fs |> Task.andThen check)
+        |> Simulation.withFiles ("projects/" ++ name) work
+        |> Simulation.withFiles "std-core" "/geng/std/core"
+        |> Simulation.withFiles "bin" "/geng/bin"
+        |> Simulation.withEnvironment (Dict.singleton "GENG_BIN" backendPath |> Dict.set "GENG_STD" "/geng/std")
+        |> Simulation.withPrograms
+            [ Recorded.backend fs
+                { program = backendPath
+                , recording = "recordings/" ++ name
+                , project = work
+                , core = "/geng/std/core"
+                , cache = "/home/simulation/.cache"
+                }
+            ]
+
+
+{-| The front end's `main`, given the command line. The backend it starts is
+`/geng/bin/geng`, an empty file there for the front end to find, which the
+stand-in answers for. -}
+build : FileSystem.Permission -> Task String Int
+build fs =
+    Node.getEnvironment
+        |> Task.andThen (\env -> FrontEnd.start { env | args = [ "node", "/geng/app", "make", "Main", "--output=out.js" ] } |> Task.mapError never)
+
+
+read : FileSystem.Permission -> String -> Task String String
+read fs name =
+    FileSystem.readFile fs (Path.fromPosixString name)
+        |> Task.map (\bytes -> Bytes.toString bytes |> Maybe.withDefault "(not text)")
+        |> Task.mapError FileSystem.errorToString
+
+
+exists : FileSystem.Permission -> String -> Task String Bool
+exists fs name =
+    FileSystem.metadata fs { resolveLink = True } (Path.fromPosixString name)
+        |> Task.map (\_ -> True)
+        |> Task.onError (\_ -> Task.succeed False)
+
+
+expect : String -> String -> String -> Task String {}
+expect what wanted got =
+    if wanted == got then
+        Task.succeed {}
+
+    else
+        Task.fail (what ++ ": wanted " ++ wanted ++ ", got " ++ got)
+
+
+yes : Bool -> String
+yes b =
+    if b then
+        "yes"
+
+    else
+        "no"
+
+
+{-| The stage directory the build made under `/tmp` is gone. -}
+noStage : FileSystem.Permission -> Task String {}
+noStage fs =
+    FileSystem.listDirectory fs (Path.fromPosixString "/tmp")
+        |> Task.mapError FileSystem.errorToString
+        |> Task.andThen (\entries -> expect "what is left in /tmp" "" (entries |> Array.map (\e -> Path.toPosixString e.path) |> String.join " "))
+
+
+main : Task Never {}
+main =
+    Terminal.BackendWorker.serveInProcess FrontEnd.serveBackend
+        |> Task.andThen (\_ -> FileSystem.initialize)
+        |> Task.andThen
+            (\fs ->
+                Simulation.run
+                    [ make fs "geng make builds a program" "hello"
+                        (\status ->
+                            expect "the exit status" "0" (String.fromInt status)
+                                |> Task.andThen (\_ -> read fs (work ++ "/out.js"))
+                                |> Task.andThen (\js -> expect "out.js says hello" "yes" (yes (String.contains "hello" js)))
+                                |> Task.andThen (\_ -> exists fs (work ++ "/geng.lock"))
+                                |> Task.andThen (\b -> expect "geng.lock is written" "yes" (yes b))
+                                |> Task.andThen (\_ -> noStage fs)
+                        )
+                    , make fs "a build a fault broke does not stop the next" "hello"
+                        (\_ ->
+                            Simulation.noMoreFaults
+                                |> Task.andThen (\_ -> build fs)
+                                |> Task.andThen (\status -> expect "the next build's exit status" "0" (String.fromInt status))
+                        )
+                        |> Simulation.withFaults 1
+                    , make fs "geng make refuses a call it cannot show" "refused"
+                        (\status ->
+                            expect "the exit status" "1" (String.fromInt status)
+                                |> Task.andThen (\_ -> exists fs (work ++ "/out.js"))
+                                |> Task.andThen (\b -> expect "out.js is written" "no" (yes b))
+                                |> Task.andThen (\_ -> noStage fs)
+                        )
+                    ]
+            )
