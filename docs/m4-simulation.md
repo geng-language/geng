@@ -874,5 +874,87 @@ time after it starts.
 
 **Left:**
 - Watching, ownership, and node's HTTP servers and clients.
-- A real program under `geng simulate`.
+- A real program under `geng simulate` (§SM19).
 - A `geng help` page and the website's guide.
+
+## SM19 · A real program: the compiler's front end
+
+The front end is the largest Geng program on node. It reads manifests,
+lists source directories, reads every source, starts git, the backend and
+the toolchain, and writes the lock and the cache.
+
+**What it lacked.** `geng make Main --simulate` on the front end built
+everything else and refused 9 externs: node's `Node` (`init`, the
+environment, the platform, the exit status) and `Terminal` (`init`), and
+two of the front end's own, its backend worker and its terminal check.
+Each now has a simulation:
+- **`Node`.** The process is fixed, so that a run repeats: linux on x64,
+  `/home/simulation` as home, and a small environment (`HOME`, `LANG`,
+  `PATH`, `PWD`, `SHELL`, `USER`). A runner's `environment` and
+  `arguments` settings replace them.
+  - Its stdout and stderr are the engine's writables, whose text goes where
+    the console's does.
+  - Its stdin is empty and closed.
+  - A signal listener is installed and never called.
+  - `exitWithCode` under `geng simulate` fails the run ("it exited with
+    status N before the task finished"). Run on its own, it exits as
+    node's does.
+- **`Terminal`.** Not a terminal: no colors, no size, never resized.
+- **The terminal check** (`Terminal.Color`) answers no.
+- **The backend worker.** A worker is the program started again, which a
+  simulation cannot do. So the thread is always the main one, and a worker
+  asked for fails. The front end then reports THE BACKEND STOPPED. The
+  C and BEAM backends and the formatter are therefore not simulated.
+
+The whole front end builds simulated (7.8 MB) and runs. With no arguments
+it stops where a front end with no backend binary stops, saying the
+backend is not found in `/home/simulation/.cache/geng/0.6.6/bin/geng`.
+
+**A directory's order is a choice.** node lists a directory in the file
+system's order, which is neither sorted nor the same on every machine. A
+program that depends on the order works on one machine and fails on
+another. The simulated `listDirectory` gives two or more entries in name
+order or its reverse, a choice the search takes. `harness/simulation/listing/`
+assumes the first file listed is the first by name, and the search finds
+the failure at one departure (run 2).
+
+**The simulations.** `harness/simulation/install/` runs
+`Terminal.PackageInstall.run`, the step every build starts with, from the
+front end's own sources (its `source-directories` are the fork's `src` and
+`cli`).
+- **The project.** An application of four modules in two directories asks
+  for `a`; `a` asks for `b`. Both come from directories beside it through
+  `[sources]`, and `core` from a standard library directory of its own.
+- **Its three simulations:**
+
+| simulation | checks | runs |
+|---|---|---|
+| a project's local packages resolve and are locked | the packages chosen, the project's modules read, `geng.lock` as written | every path, 96 |
+| a build that changes nothing leaves the lock alone | the lock's modification time after a second resolution 1 s later | 957 within 3 departures, then 1,330 seeds |
+| two resolutions at once write one lock | both resolutions and the lock, two builds of one project started together | 1,337 within 1 departure, then 1,399 seeds |
+
+(the last two at a 20 s budget; `check.sh` gives them 6 s.)
+
+**Measured.**
+- All three pass. Their choices are the listing orders and the order in
+  which concurrent reads complete. The front end sorts what it lists and
+  keys what it reads, so no order changes what it does.
+- The front end's simulation build takes 18 s, as its real build does.
+  The search runs about 200 runs a second.
+- The work was the 9 externs and the simulation module; none of the front
+  end's code changed.
+- `accept/node-process` now passes under `geng-hs-sim`, which makes 401
+  (from 400). It prints the platform and the environment the simulated
+  `Node` gives.
+- `check.sh` has 38 checks, all of which pass: the listing order, and the
+  three simulations. The fork is node 4806721 and compiler 567c320f.
+
+**Left out.**
+- Hosted packages: git is a stand-in, and a stand-in cannot write files,
+  so a clone cannot be simulated yet.
+- The backend binary, for the same reason; a build past resolution needs
+  it.
+- `Node.getEnvironment`'s arguments reach `main` but not a simulation's
+  task. So `geng make` as a whole, from its command line, is not run;
+  its parts are.
+

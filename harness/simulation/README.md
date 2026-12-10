@@ -39,4 +39,7 @@ must print the same (§SM15). `programs/` runs child processes through
 stand-ins: each way a run ends, spawn, wait and kill, and a race between two
 programs that the search loses (§SM16). `streams/` runs `Stream`'s edge
 cases, what fails and when a write waits; `check.sh` holds them to node's
-answers on five seeds (§SM17).
+answers on five seeds (§SM17). `listing/` assumes a directory lists in name order,
+which the search finds is a choice (§SM19). `install/` is a real program:
+the compiler's front end, from its own sources, resolving a project's local
+packages and writing its lock, alone, twice, and two at once (§SM19).

@@ -4,7 +4,8 @@
 # reaches the race, a program's own extern takes its own simulation, a
 # simulation without a function the program needs is refused, a beam program
 # is refused; geng simulate's search, report and replay (§SM14); and node's
-# file system simulated answers as the real one does (§SM15). Prints what failed; exit status 1 if anything did.
+# file system simulated answers as the real one does (§SM15); and the compiler's
+# front end, a real program, under simulation (§SM19). Prints what failed; exit status 1 if anything did.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 R=$(cd "$here/../.." && pwd)
@@ -46,9 +47,11 @@ want "a beam program is refused" "-- ONLY JAVASCRIPT IS SIMULATED" "$(cd "$work/
 # geng simulate (§SM14): the runner as the compiler carries it, the search
 # and its report, replay, and each way a run fails.
 if python3 "$C/simulate/embed.py" --check; then echo "ok   the compiler carries the runner as simulate/geng_simulate.js is"; else failed=1; fi
-for p in counter modes files programs streams; do
+for p in counter modes files programs streams listing install; do
     cp -r "$here/$p" "$work/$p"
-    sed -i "s|../../../packages/simulation|$R/packages/simulation|" "$work/$p/geng.toml"
+    # A source directory must be relative to the manifest, a package's
+    # path need not be: both are made relative to the copy.
+    sed -i "s|\.\./\.\./\.\./|$(realpath --relative-to="$work/$p" "$R")/|g" "$work/$p/geng.toml"
 done
 counter=$(cd "$work/counter" && geng simulate Main --budget=4 2>&1); status=$?
 want "the search finds the lost update, at one departure" "Found by the search, 1 departure from the first choice (run 4), and the task failed: the counter is 1, not 2" "$(echo "$counter" | grep '^Found by')"
@@ -87,4 +90,14 @@ want "the stream comparison has something in it" "13" "$(echo "$real" | wc -l)"
 for seed in 1 2 3 4 5; do
     want "simulated streams answer as node's do, seed $seed" "$real" "$(run "$work/streams/sim.js" "$seed" 2)"
 done
+
+# A real program (§SM19): the compiler's front end resolving a project's local
+# packages and writing its lock, in the simulated file system, where a
+# directory's listing order is a choice.
+want "a listing's order is a choice the search takes" "Found by the search, 1 departure from the first choice (run 2), and the task failed: the first listed is b.txt" "$(cd "$work/listing" && geng simulate Main --budget=2 2>&1 | grep '^Found by')"
+install=$(cd "$work/install" && geng simulate Simulations --budget=6 2>&1); status=$?
+want "the front end resolves and locks a project on every path" "a project's local packages resolve and are locked: passed, every path: 96 runs" "$(echo "$install" | grep "^a project's" | sed 's/ (.*//')"
+want "and leaves an unchanged lock alone" "a build that changes nothing leaves the lock alone: passed" "$(echo "$install" | grep "^a build that" | sed 's/, .*//')"
+want "and two resolutions at once write one lock" "two resolutions at once write one lock: passed" "$(echo "$install" | grep "^two resolutions" | sed 's/, .*//')"
+want "and the front end's simulations pass, status 0" "0" "$status"
 exit $failed

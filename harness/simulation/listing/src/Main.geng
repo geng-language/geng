@@ -1,0 +1,47 @@
+module Main exposing (main)
+
+{-| A directory's listing order is one of the engine's choices (geng-lang
+m4-simulation.md §SM19), for `check.sh`: a program that takes the first file
+listed to be the first by name fails when the order departs from it.
+-}
+
+import Bytes
+import FileSystem
+import FileSystem.Path as Path
+import Simulation
+import Task exposing (Task)
+
+
+firstListed : FileSystem.Permission -> Task String {}
+firstListed fs =
+    let
+        dir =
+            Path.fromPosixString "/home/simulation/work/listed"
+
+        write name =
+            FileSystem.writeFile fs Bytes.empty (Path.append (Path.fromPosixString name) dir)
+    in
+    FileSystem.makeDirectory fs { recursive = False } dir
+        |> Task.andThen (\_ -> write "b.txt")
+        |> Task.andThen (\_ -> write "a.txt")
+        |> Task.andThen (\_ -> FileSystem.listDirectory fs dir)
+        |> Task.mapError FileSystem.errorToString
+        |> Task.andThen
+            (\entries ->
+                when Array.first entries is
+                    Just { path } ->
+                        if Path.filenameWithExtension path == "a.txt" then
+                            Task.succeed {}
+
+                        else
+                            Task.fail ("the first listed is " ++ Path.filenameWithExtension path)
+
+                    Nothing ->
+                        Task.fail "nothing is listed"
+            )
+
+
+main : Task Never {}
+main =
+    Task.await FileSystem.initialize <| \fs ->
+    Simulation.run [ Simulation.task "the first listed" (firstListed fs) ]
