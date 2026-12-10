@@ -11828,6 +11828,16 @@ below, as D439 put it, stays the bar for a release past alpha.
       (§DC19, Dgmk57).
       The standard library's doc comments no longer cite the design (§DC20,
       Dgmk58); `exposing (..)` (S6, S7) is still not enforced.
+- [ ] **After 0.1.0, from the Windows tool's notes (`releasing.md`
+      §RL14.15, Dnene147).** A package's C has no compile options of its own
+      (`cflags` or `defines` in its `[native]`), and is compiled on every
+      build: a cache of each package's objects, keyed by its sources, the
+      compiler, the flags and the platform, wants a measurement first (the
+      tool's 9.5 MB SQLite amalgamation). A finalizer for a resource a `c`
+      row owns, so that a forgotten `close` is not a leak. And `geng test`
+      linking only what the test modules reach, so that a project whose
+      packages are Windows-only tests its pure modules on Linux without a
+      second project.
       Next is piece 3b (search by type) or piece 5 (checked examples).
 - [ ] **`geng make --output=/dev/null` skips the target check**
       (`geng-doc.md` §DC13.4, found 2026-12-04). A check-only build stops

@@ -383,6 +383,96 @@ void geng_array_shrink(geng_array *array, int32_t length);
 static inline int32_t geng_array_length(void *array) { return ((geng_array *) array)->length; }
 static inline void *geng_array_items(void *array) { return GENG_ITEMS(array); }
 
+/* VALUES A ROW READS AND MAKES (geng-lang Dnene147). These, and the makers
+ * and readers `geng_rows.h` has for records and custom types (Dnene146), are
+ * what a package's C is promised; the structs above may change.
+ *
+ * A `String` and a `Bytes` are read alike: `geng_bytes_length` bytes from
+ * `geng_bytes_data`, which are not NUL-terminated and may hold a NUL. A
+ * `String`'s are valid UTF-8. A row may not write them, nor keep the pointer
+ * past its return: the collector moves values. Within the row, a value it
+ * holds in a variable is pinned where it is; a pointer into one is safe
+ * across making another only while the value itself is used after it.
+ *
+ * Each maker copies, and answers NULL for more than 2^31 - 1 bytes, which no
+ * Geng value holds; `geng_string_from_utf8` also for bytes that are not strict
+ * UTF-8, as `Bytes.toString` does. `geng_string_from_utf8_trusted` does not
+ * check: a row that answers a `String` it made of invalid UTF-8 breaks every
+ * string function that reads it. */
+static inline int32_t geng_bytes_length(void *b) { return ((geng_bytes *) b)->length; }
+static inline const uint8_t *geng_bytes_data(void *b) { return ((geng_bytes *) b)->data; }
+
+static inline void *geng_bytes_from(const void *data, size_t length) {
+    if (length > INT32_MAX) return NULL;
+    geng_bytes *b = geng_alloc_atomic(sizeof *b + length, GENG_HEADER_BYTES(sizeof *b + length));
+    b->length = (int32_t) length;
+    /* A string's count of characters, 0 being not yet counted. */
+    b->pad = 0;
+    b->data = (uint8_t *) (b + 1);
+    b->buffer = NULL;
+    b->block = NULL;
+    if (length > 0) __builtin_memcpy(b->data, data, length);
+    return b;
+}
+
+/* Strict UTF-8, as `TextDecoder`'s `fatal` mode: no overlong form, no
+ * surrogate, nothing past U+10FFFF, no truncated sequence (D209). */
+static inline int geng_utf8_valid(const uint8_t *p, int32_t n) {
+    for (int32_t k = 0; k < n;) {
+        uint32_t c = p[k];
+        int32_t len;
+        uint32_t min;
+        if (c < 0x80) { k++; continue; }
+        else if (c >= 0xC2 && c <= 0xDF) { len = 2; min = 0x80; c &= 0x1F; }
+        else if (c >= 0xE0 && c <= 0xEF) { len = 3; min = 0x800; c &= 0x0F; }
+        else if (c >= 0xF0 && c <= 0xF4) { len = 4; min = 0x10000; c &= 0x07; }
+        else return 0;
+        if (k + len > n) return 0;
+        for (int32_t j = 1; j < len; j++) {
+            if ((p[k + j] & 0xC0) != 0x80) return 0;
+            c = (c << 6) | (p[k + j] & 0x3F);
+        }
+        if (c < min || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) return 0;
+        k += len;
+    }
+    return 1;
+}
+
+static inline void *geng_string_from_utf8_trusted(const void *data, size_t length) { return geng_bytes_from(data, length); }
+
+static inline void *geng_string_from_utf8(const void *data, size_t length) {
+    if (length > INT32_MAX || !geng_utf8_valid((const uint8_t *) data, (int32_t) length)) return NULL;
+    return geng_bytes_from(data, length);
+}
+
+/* An `Array` is read as `geng_array_length` items from `geng_array_items`,
+ * each the size of its element's C type: `int32_t` for an `Int`, `double` for
+ * a `Float`, `void *` for a `String`, a record or any other pointer, as the
+ * row's prototype has them.
+ *
+ * `geng_array_of_pointers` makes an array of `length` pointers, each NULL
+ * until set; `geng_array_set_pointer` sets one, and is the only way to,
+ * since an array whose items are written after other values are made needs
+ * the collector told (the write barrier). Every item must be set before the
+ * array is answered. `geng_array_of(length, size)` makes one of scalars of
+ * `size` bytes each, zero, which a row writes through `geng_array_items`.
+ * Each answers NULL for a negative length. */
+static inline void *geng_array_of_pointers(int32_t length) {
+    if (length < 0) return NULL;
+    return geng_array_alloc(length, sizeof(void *), 0);
+}
+
+static inline void geng_array_set_pointer(void *array, int32_t i, void *value) {
+    void **items = (void **) GENG_ITEMS(array);
+    items[i] = value;
+    geng_write_barrier(array, &items[i], value);
+}
+
+static inline void *geng_array_of(int32_t length, size_t size) {
+    if (length < 0) return NULL;
+    return geng_array_alloc(length, size, 1);
+}
+
 /* C7's transient, JavaScript's `_ArrayPrim_Transient`: one handle on a
  * buffer, for as long as the builder lives (geng-lang m4-own.md D976). The
  * ownership checker refuses a program that uses a builder after giving it up
@@ -482,7 +572,11 @@ typedef struct geng_slot {
  * `geng_handle_box` makes one, as a row that hands a value out as a `Handle`
  * does, and the program opens one at the shape its type asks for, a boundary
  * crash naming the place when it holds another. A `Handle` a row made of
- * something else is the row's own, and is never opened. */
+ * something else is the row's own, and is never opened. It may be a pointer
+ * `malloc` made: the collectors copy and free only what they allocated, and
+ * leave any other pointer as it is. Nothing runs when Geng drops one, so a
+ * resource a row owns is closed by a row Geng calls, or leaked (geng-lang
+ * Dnene147: `help/native.md` has the pattern). */
 void *geng_handle_box(geng_slot value);
 
 /* `Bool`'s tags, which `core`'s declaration fixes and the program defines, for

@@ -1,0 +1,92 @@
+module Main exposing (main)
+
+{-| Values a `c` row reads and makes through `geng.h`'s helpers, and a C
+resource held across collections and released by `Task.bracket`
+(Dnene147).
+-}
+
+import Bytes
+import Bytes.Encode
+import Console
+import Task exposing (Task)
+import Values
+
+
+line : String -> Task x {}
+line s =
+    Console.write (s ++ "\n")
+
+
+showMaybe : Maybe String -> String
+showMaybe m =
+    when m is
+        Just s ->
+            "Just " ++ s
+
+        Nothing ->
+            "Nothing"
+
+
+{-| Enough garbage for many collections while a counter is held. -}
+churn : Int -> Int
+churn n =
+    Array.range 1 n
+        |> Array.map (\i -> String.fromInt i ++ "!")
+        |> String.join ","
+        |> String.count
+
+
+main : Task Never {}
+main =
+    line ("shout: " ++ Values.shout "héllo, world")
+        |> Task.andThen (\_ -> line ("decode: " ++ showMaybe (Values.decode (Bytes.fromString "ünï"))))
+        |> Task.andThen (\_ -> line ("decode bad: " ++ showMaybe (Values.decode (Bytes.Encode.encode (Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 104, Bytes.Encode.unsignedInt8 255 ])))))
+        |> Task.andThen (\_ -> line ("words: " ++ String.join "|" (Values.words "  one two   three ")))
+        |> Task.andThen (\_ -> line ("many words: " ++ String.fromInt (Array.length (Values.words (String.join " " (Array.map String.fromInt (Array.range 1 100000)))))))
+        |> Task.andThen (\_ -> line ("squares: " ++ String.join " " (Array.map String.fromInt (Values.squares 6))))
+        |> Task.andThen (\_ -> line ("no squares: " ++ String.fromInt (Array.length (Values.squares 0))))
+        |> Task.andThen (\_ -> line ("sum: " ++ String.fromFloat (Values.sum [ 1.5, 2.25, 3 ])))
+        |> Task.andThen (\_ -> line ("reversed: " ++ Maybe.withDefault "?" (Bytes.toString (Values.reverseBytes (Bytes.fromString "abc")))))
+        |> Task.andThen
+            (\_ ->
+                Values.withCounter 10
+                    (\c ->
+                        Values.bump c
+                            |> Task.andThen
+                                (\a ->
+                                    Values.live
+                                        |> Task.andThen
+                                            (\n ->
+                                                let
+                                                    garbage =
+                                                        churn 300000
+                                                in
+                                                Values.bump c
+                                                    |> Task.map (\b -> "counter: " ++ String.fromInt a ++ " " ++ String.fromInt b ++ ", open " ++ String.fromInt n ++ ", churned " ++ String.fromInt garbage)
+                                            )
+                                )
+                    )
+                    |> Task.onError (\e -> Task.succeed ("counter failed: " ++ e))
+                    |> Task.andThen line
+            )
+        |> Task.andThen (\_ -> Values.live |> Task.andThen (\n -> line ("open after: " ++ String.fromInt n)))
+        |> Task.andThen
+            (\_ ->
+                Values.raw 77
+                    |> Task.andThen
+                        (\h ->
+                            let
+                                garbage =
+                                    churn 300000
+                            in
+                            line ("raw: " ++ String.fromInt (Values.rawValue h) ++ ", churned " ++ String.fromInt garbage)
+                        )
+            )
+        |> Task.andThen
+            (\_ ->
+                Values.open 1
+                    |> Task.andThen (\c -> Values.close c |> Task.andThen (\_ -> Values.close c) |> Task.andThen (\_ -> Values.bump c))
+                    |> Task.map String.fromInt
+                    |> Task.onError (\e -> Task.succeed e)
+                    |> Task.andThen (\r -> line ("after close: " ++ r))
+            )

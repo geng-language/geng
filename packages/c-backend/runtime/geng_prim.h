@@ -587,30 +587,10 @@ static inline void *geng_prim_str_join(void *sep, void *array) {
 static inline void *geng_prim_str_to_utf8(void *s) { return s; }
 static inline void *geng_prim_str_from_utf8(void *b) { return b; }
 
-/* Strict UTF-8, as `TextDecoder`'s `fatal` mode: no overlong form, no
- * surrogate, nothing past U+10FFFF, no truncated sequence (D209). */
+/* Strict UTF-8 (geng.h's `geng_utf8_valid`, which a row calls too). */
 static inline int32_t geng_prim_str_utf8_valid(void *b) {
     geng_bytes *x = b;
-    const uint8_t *p = x->data;
-    int32_t n = x->length;
-    for (int32_t k = 0; k < n;) {
-        uint32_t c = p[k];
-        int32_t len;
-        uint32_t min;
-        if (c < 0x80) { k++; continue; }
-        else if (c >= 0xC2 && c <= 0xDF) { len = 2; min = 0x80; c &= 0x1F; }
-        else if (c >= 0xE0 && c <= 0xEF) { len = 3; min = 0x800; c &= 0x0F; }
-        else if (c >= 0xF0 && c <= 0xF4) { len = 4; min = 0x10000; c &= 0x07; }
-        else return GENG_FALSE;
-        if (k + len > n) return GENG_FALSE;
-        for (int32_t j = 1; j < len; j++) {
-            if ((p[k + j] & 0xC0) != 0x80) return GENG_FALSE;
-            c = (c << 6) | (p[k + j] & 0x3F);
-        }
-        if (c < min || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) return GENG_FALSE;
-        k += len;
-    }
-    return GENG_TRUE;
+    return GENG_BOOL(geng_utf8_valid(x->data, x->length));
 }
 
 static inline int32_t geng_prim_str_end(void *s) { return ((geng_bytes *) s)->length; }

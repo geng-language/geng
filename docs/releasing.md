@@ -1164,6 +1164,11 @@ it (§RL14.4).
   than pure work after the read, or the read is in a nested race
 - a record a `c` row takes or answers has a promised way in and out
   (Dnene146, §RL14.14)
+- from the Windows tool's notes (Dnene147, §RL14.15): building for
+  Windows is documented and finds its compiler; a `c` row has promised
+  helpers for strings, bytes and arrays, and a written pattern for a
+  resource it owns; a symlinked source is followed or named; and `geng
+  doc` finds a name without its module
 
 **Planned for 0.2:**
 - structured concurrency, with `Process.spawn` leaving `core` and
@@ -1379,6 +1384,112 @@ bookmarks need changing", the body naming both rules and the two profiles
 it looked at (Chrome and Edge, 0 bookmarks each), the "Open the report"
 command link from `buttons`, and the Close button that `closing` asks for.
 Every `DialogRow` field reached the task dialog through its reader.
+
+### RL14.15 · The Windows tool's other notes (2026-12-10, on nene)
+
+The rest of `~/prj/bookmarks/geng-suggestions.md` (gmktec7's, from the tool
+of §RL14.14), item by item against the tree as it stands.
+
+**Dnene147 · Items 1, 2, 3 (as documentation), 5 (symlinks and
+`source-directories`) and 7 are fixed before 0.1.0; 6, a finalizer, and a
+test build that links only what the tests reach, after** (Gilbert,
+2026-12-10). The ones before are where a user who follows the
+documentation is misled, or copies internals that become a contract; the
+ones after add something, and adding it later breaks nothing.
+
+**1. Building for Windows.** `help/native.md` said an executable runs only
+on the machine that built it and that `windows` is "a platform name with
+no runtime behind it"; both stopped being true at `m4-windows.md` §WN13 to
+§WN15. It has a section "Building for Windows" now: the compiler and
+`scripts/windows-toolchain.sh`, what the `.exe` is (static, the UCRT's DLLs
+and Windows' own, the manifest of Dnene1), `--platform` and a package's
+platform, `libraries` and `subsystem`, and what Wine can and cannot answer.
+And a build for Windows runs `x86_64-w64-mingw32-clang` when `GENG_CC`
+says nothing (`Terminal.Native.toolchain`), naming it when it is missing.
+
+Measured: the tool's build needed `GENG_CC` and `GENG_LDFLAGS`; with the
+toolchain on `PATH` it now needs neither. `GENG_LDFLAGS=-L<mcfgthreads>`
+was §WN2's fix for mingw *gcc*, whose thread model asks every link for
+`-lmcfgthread`; clang's link does not, and the `.exe` built without it
+imports only `KERNEL32`, `ADVAPI32`, `SHELL32`, `USER32`, `WS2_32` and the
+UCRT's sets, and its `--dry-run` under Wine wrote its report and ended
+with status 0. That
+`geng make` finds the toolchain itself, with no script, is step 1.7's,
+since the tarball decides where it lives.
+
+**2. Values a row makes.** The tool answered `Bytes` by copying the `os`
+package's private `geng_os_bytes_alloc`, setting `pad`, `buffer` and
+`block` itself, and filled arrays with `geng_write_barrier` by hand.
+`geng.h` has, under "VALUES A ROW READS AND MAKES", promised `static
+inline` helpers: `geng_bytes_length`, `geng_bytes_data`,
+`geng_bytes_from`, `geng_string_from_utf8` (strict, as `Bytes.toString`;
+the check moved here from `geng_prim.h`, which calls it),
+`geng_string_from_utf8_trusted`, `geng_array_of_pointers`,
+`geng_array_set_pointer`, which applies the barrier, and `geng_array_of`.
+Each maker answers NULL past 2^31 - 1 bytes or for a negative length.
+`help/native.md` has a table of them, and the collector's two rules: a
+value the row holds in a variable is pinned while the row runs (`geng.c`'s
+step 1 pins any young object a stack word points into), and a pointer into
+one is safe across making another only while the value is still used
+after it, since Boehm does not take an interior pointer deep in an object
+(D521). The tool's C now uses only these and `geng_rows.h`'s readers: its
+build, its e2e checks under Wine, its 16 unit tests and its dialog on the
+Windows machine are as before.
+
+**3. A resource a row owns.** Read from the runtime: the nursery copies
+only what is in its own range (`geng_young`), and Boehm marks only what is
+in its heap, so a pointer `malloc` made, answered as an `Extern.Handle`,
+is left alone; nothing runs when Geng drops one. `help/native.md` gives the
+pattern `os` follows: a box the collector owns, atomic, holding the
+pointer, emptied by `close`, so that a use after it fails, and
+`Task.bracket` around the work. A forgotten `close` leaks the resource and
+nothing else. A finalizer hook stays for after 0.1.0, in the register.
+
+`accept/c-row-values` holds 2 and 3: strings, bytes and arrays read and
+made, a `Maybe String` made with `geng_rows.h`'s makers, a counter in a
+box bumped across 300,000 allocations of churn and closed by `bracket`,
+then used after `close` (it fails, "closed"), and a raw `malloc` pointer
+held across the same churn. It passes on `geng-c`, `geng-c-gc` (nursery
+collected every 250 allocations, the heap every 1,000), `geng-c-gcc` and
+`geng-c-windows`.
+
+**5. Symlinks and `source-directories`.** `Compiler.Outline`'s
+`findSourceFilesHelp` kept a directory and a file and dropped anything
+else, so a symlinked module was "MODULE NOT FOUND" with no word of why. A
+link is now followed, to a file or a directory, as if its target stood
+there. One that cannot be followed is `SourceLinkNotFollowed`, naming the
+link and the reason: a link to nothing whose name is a `.geng` module, or
+a directory link that leads to a directory holding it. A broken link of
+any other name is skipped, since Emacs's lock file `.#Main.geng` is a link
+to nothing. Measured on a scratch application: a module linked from
+outside `src/` and a linked directory both build and run; a broken
+`Gone.geng` and a link `Up -> ..` each fail with their sentence; a lock
+file and a broken `notes.txt` are passed over. `source-directories` is now
+in `geng help hint init`, and MODULE NOT FOUND's hint names that page.
+
+**7. Small gaps.** `geng doc Bitwise` already listed `Bits`' methods (it
+did not at gmktec7's `258b827c`). What was left: `geng doc Bits` and
+`geng doc xor` found nothing, since a name with no module was looked up
+only as a module. Now it is looked for in every module, and when several
+have it the answer lists them by module, `geng doc Basics.xor` and the
+others, rather than by package (`corpus/doc/cases/bare-class`,
+`bare-modules`, `bare-packages`). `help/language.md`'s table says `Bits`
+is `Bitwise`'s. `~/prj/geng-hello`, which nothing links to and is not a
+repository, dropped its `os` lines, moved to `Os.Env.setExitCode`, and
+builds with the current variables.
+
+**Gates.** All but `fmt-fuzz`, no syntax having changed: 16 of 19 at first
+in 3,848 s. `suites` failed because gren-format's `ProjectOutline` matches
+every `FindSourceFilesError`, and the new variant was not among them; it
+has a branch now, as has gren-coverage-node's `Coverage.Index`, which no
+gate builds and which builds again. `docs` held two cases that print the
+`native` page's first sentence, which now names Windows; re-recording every
+case moved only that line. `scaling` waits for `suites`. The three again:
+53 of 53 suites, 50 of 50 doc cases, scaling with 0 failures.
+
+**After 0.1.0**, in the register: 4 is §RL14.14's; 6, a package's
+`cflags` and a cache of its objects; a finalizer for a row's resource; and
+`geng test` linking only what the test modules reach.
 
 ## RL15 · Step 1.1: the standard library beside the toolchain — **survey and design**
 

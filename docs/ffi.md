@@ -368,6 +368,18 @@ constant per constructor, a `_tag` reader, and per constructor a `_new` and
 a reader per field, by name for a flat one (D522) and by position otherwise;
 an enumeration has only the constants. `accept/c-row-records` holds it.
 
+*Amended again by Dnene147 (`releasing.md` §RL14.15, 2026-12-10), for the
+rest of what a `c` row reads and makes.* `geng.h` promises, beside those,
+`geng_bytes_length` and `geng_bytes_data` for a `String` or `Bytes`,
+`geng_bytes_from`, `geng_string_from_utf8` (checked, NULL when not UTF-8)
+and `geng_string_from_utf8_trusted` to make one, `geng_array_length` and
+`geng_array_items` for an `Array`, and `geng_array_of_pointers` with
+`geng_array_set_pointer`, which applies the write barrier, or
+`geng_array_of`, to make one. The `geng_bytes` and `geng_array` structs
+stay the runtime's. An `Extern.Handle` a row makes may be a pointer the
+collectors did not allocate, which they leave alone; nothing runs when one
+is dropped. `accept/c-row-values` holds both.
+
 Rejected: narrow on every host (one rule everywhere, but it throws away the free
 identity marshalling R2 hands us, so every DOM call and every OTP interop call
 would encode and decode structures already in the host's native shape); wide on

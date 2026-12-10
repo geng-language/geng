@@ -1,0 +1,117 @@
+module Values exposing
+    ( Counter
+    , bump
+    , close
+    , decode
+    , live
+    , open
+    , raw
+    , rawValue
+    , reverseBytes
+    , shout
+    , squares
+    , sum
+    , withCounter
+    , words
+    )
+
+{-| Rows that read and make `String`, `Bytes` and `Array` through `geng.h`'s
+helpers, and a counter that is a C resource: a `malloc`'d struct, held in
+Geng as an `Extern.Handle` that points at a collected box around it.
+
+@docs shout, decode, words, squares, sum, reverseBytes
+@docs Counter, open, bump, close, live, withCounter
+@docs raw, rawValue
+-}
+
+import Bytes exposing (Bytes)
+import Extern exposing (Handle)
+import Task exposing (Task)
+
+
+{-| ASCII letters upper-cased, made with `geng_string_from_utf8_trusted`. -}
+@externPure(c, "values_shout")
+shout : String -> String
+
+
+{-| The bytes as a `String`, or `Nothing` when they are not UTF-8, made with
+`geng_string_from_utf8` and `Maybe`'s makers. -}
+@externPure(c, "values_decode")
+decode : Bytes -> Maybe String
+
+
+{-| The words between spaces, made with `geng_array_of_pointers`. -}
+@externPure(c, "values_words")
+words : String -> Array String
+
+
+{-| The squares of 1 to n, made with `geng_array_of`. -}
+@externPure(c, "values_squares")
+squares : Int -> Array Int
+
+
+{-| The sum, read with `geng_array_items`. -}
+@externPure(c, "values_sum")
+sum : Array Float -> Float
+
+
+{-| The bytes backwards, made with `geng_bytes_from`. -}
+@externPure(c, "values_reverse")
+reverseBytes : Bytes -> Bytes
+
+
+{-| A counter the C side allocates and frees. -}
+type Counter
+    = Counter Handle
+
+
+@extern(c, "values_open")
+openRow : Int -> Task x Handle
+
+
+@extern(c, "values_bump")
+bumpRow : Handle -> Task String Int
+
+
+@extern(c, "values_close")
+closeRow : Handle -> Task x {}
+
+
+{-| A counter starting at a number. -}
+open : Int -> Task x Counter
+open start =
+    openRow start |> Task.map Counter
+
+
+{-| The next number, or an error once the counter is closed. -}
+bump : Counter -> Task String Int
+bump (Counter h) =
+    bumpRow h
+
+
+{-| Frees the counter. Closing one twice does nothing. -}
+close : Counter -> Task x {}
+close (Counter h) =
+    closeRow h
+
+
+{-| How many counters are open. -}
+@extern(c, "values_live")
+live : Task x Int
+
+
+{-| A counter for the length of a task, closed however it ends. -}
+withCounter : Int -> (Counter -> Task x a) -> Task x a
+withCounter start use =
+    Task.bracket (open start) close use
+
+
+{-| A pointer `malloc` made, answered as it is: no collector's, so none
+looks at it. -}
+@extern(c, "values_raw")
+raw : Int -> Task x Handle
+
+
+{-| What `raw` was given. -}
+@externPure(c, "values_raw_value")
+rawValue : Handle -> Int
