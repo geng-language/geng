@@ -1,4 +1,4 @@
-module Shapes exposing (Box, Label, Point, area, describe, later, make, opaque, total)
+module Shapes exposing (Box, Color(..), Label, Point, Shape(..), Wrap(..), area, colorCode, colorOf, describe, justPoint, later, make, makeShape, maybeX, opaque, shapeArea, total, unwrap)
 
 {-| Rows whose C reads and makes records with `geng_rows.h`'s makers and
 readers (Dnene146). -}
@@ -43,3 +43,51 @@ later : Int -> Task x Point
 
 @externPure(c, "shapes_opaque")
 opaque : Box -> Int
+
+
+{-| A custom type: a positional constructor, one whose one field is a record
+and so is laid out flat (D522), and one with no field. -}
+type Shape
+    = Circle Float
+    | Rect { w : Int, h : Int }
+    | Empty
+
+
+{-| An enumeration: a tag and nothing else. -}
+type Color
+    = Red
+    | Green
+    | Blue
+
+
+{-| A type's only constructor, which has no tag (Dnene7). -}
+type Wrap
+    = Wrap Int
+
+
+@externPure(c, "shapes_shape_area")
+shapeArea : Shape -> Int
+
+
+@externPure(c, "shapes_make_shape")
+makeShape : Int -> Shape
+
+
+@externPure(c, "shapes_color_code")
+colorCode : Color -> Int
+
+
+@externPure(c, "shapes_color_of")
+colorOf : Int -> Color
+
+
+@externPure(c, "shapes_unwrap")
+unwrap : Wrap -> Int
+
+
+@externPure(c, "shapes_maybe_x")
+maybeX : Maybe Point -> Int
+
+
+@externPure(c, "shapes_just_point")
+justPoint : Int -> Maybe Point

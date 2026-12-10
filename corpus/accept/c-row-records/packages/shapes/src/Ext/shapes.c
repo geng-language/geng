@@ -51,3 +51,39 @@ geng_cancel shapes_later(int32_t n, geng_wait *wait) {
 
 /* Box's `old` has its reader; `new` and the maker have none. */
 int32_t shapes_opaque(void *b) { return geng_Shapes_Box_old(b); }
+
+/* A Shape's area, by its tag and its fields' readers. */
+int32_t shapes_shape_area(void *s) {
+    switch (geng_Shapes_Shape_tag(s)) {
+    case geng_Shapes_Shape_Circle: return (int32_t) (3 * geng_Shapes_Shape_Circle_0(s) * geng_Shapes_Shape_Circle_0(s));
+    case geng_Shapes_Shape_Rect: return geng_Shapes_Shape_Rect_w(s) * geng_Shapes_Shape_Rect_h(s);
+    case geng_Shapes_Shape_Empty: return 0;
+    default: return -1;
+    }
+}
+
+void *shapes_make_shape(int32_t n) {
+    if (n == 0) return geng_Shapes_Shape_Empty_new();
+    if (n < 0) return geng_Shapes_Shape_Circle_new((double) -n);
+    return geng_Shapes_Shape_Rect_new(n + 1, n); /* h, then w: alphabetical */
+}
+
+int32_t shapes_color_code(int32_t c) {
+    return c == geng_Shapes_Color_Red ? 100 : c == geng_Shapes_Color_Green ? 200 : c == geng_Shapes_Color_Blue ? 300 : -1;
+}
+
+int32_t shapes_color_of(int32_t n) { return n == 1 ? geng_Shapes_Color_Green : geng_Shapes_Color_Blue; }
+
+int32_t shapes_unwrap(void *w) {
+    return geng_Shapes_Wrap_tag(w) == geng_Shapes_Wrap_Wrap ? geng_Shapes_Wrap_Wrap_0(w) : -1;
+}
+
+/* Maybe Point's Just holds the point: flat is a constructor whose declared
+ * field is a record (D522), and Just's is a type variable. */
+int32_t shapes_maybe_x(void *m) {
+    return geng_Maybe_Shapes_Point_tag(m) == geng_Maybe_Shapes_Point_Just ? geng_Shapes_Point_x(geng_Maybe_Shapes_Point_Just_0(m)) : -1;
+}
+
+void *shapes_just_point(int32_t n) {
+    return n > 0 ? geng_Maybe_Shapes_Point_Just_new(geng_Shapes_Point_new(n, n + 1)) : geng_Maybe_Shapes_Point_Nothing_new();
+}

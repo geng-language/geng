@@ -363,8 +363,10 @@ module but `core`'s: `geng_Shapes_Point_new`, `geng_Shapes_Point_x`, and
 Those names are the promise. The struct they read is in the header so that a
 read is one load, and its name, member order and header word are the
 compiler's to change. A `Bool` field is a tag, `geng_true` or `geng_false`,
-as at a row. A custom type still crosses as a pointer nothing may read.
-`accept/c-row-records` holds it.
+as at a row. A custom type whose module exposes its constructors has a
+constant per constructor, a `_tag` reader, and per constructor a `_new` and
+a reader per field, by name for a flat one (D522) and by position otherwise;
+an enumeration has only the constants. `accept/c-row-records` holds it.
 
 Rejected: narrow on every host (one rule everywhere, but it throws away the free
 identity marshalling R2 hands us, so every DOM call and every OTP interop call

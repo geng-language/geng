@@ -372,15 +372,20 @@ type alias Program =
     }
 
 
-{-| The records a program's `c` rows take or answer, anywhere in their types,
-which `geng_rows.h` gives a maker and a reader per field (Dnene146, `ffi.md`
-F2): `name` is the type as the embedding API spells it (D628, D630), each
-module named, `shown` is it as Geng writes it, and `layout` is the struct the
-program lays it out as. `clashes` are two of the header's names spelled the
-same, with what wants each: the header defines neither, and says why.
+{-| The records and custom types a program's `c` rows take or answer,
+anywhere in their types, which `geng_rows.h` gives makers and readers
+(Dnene146, `ffi.md` F2). `name` is a type as the embedding API spells it
+(D628, D630), each module named, and `shown` is it as Geng writes it. A
+record has `layout`, the struct the program lays it out as. A custom type
+has each constructor at the type's arguments, with its fields' names: a flat
+one's (D522) are its record's, and another's their positions. An
+enumeration is a tag and no struct, so it has only its constructors' tags.
+`clashes` are two of the header's names spelled the same, with what wants
+each: the header defines neither, and says why.
 -}
 type alias RowRecords =
     { records : Array { name : String, shown : String, layout : Array Field }
+    , customs : Array { name : String, shown : String, enum : Bool, ctors : Array { ctor : Ctor, fields : Array String } }
     , clashes : Array { name : String, whats : Array String }
     }
 

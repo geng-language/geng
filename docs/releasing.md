@@ -1340,11 +1340,37 @@ GENG_UNUSED static inline int32_t geng_Shapes_Point_x(void *geng_r) { … }
   The dialog was not seen: Wine runs it headless, and no one was signed in
   to the Windows machine.
 
-**Custom types are not built yet.** One still crosses as a pointer nothing
-may read; its makers and readers need the constructor layouts (a type's
-only constructor has no tag, Dnene7; a lone closed record is laid out flat,
-D522; a constructor without fields is a static object), which a record's do
-not.
+**Built for custom types, 2026-12-10.** The walk keeps, beside the records,
+each custom type `dataOf` lets a library's host look inside (D631: not the
+runtime's, not `Bool`, its constructors exposed) and each enumeration whose
+constructors are exposed, and walks a kept type's constructors' fields too,
+once, so that a recursive type ends. Each constructor is `ctorAt` at the
+type's arguments, the program's own layout, so the header follows its
+rules rather than restating them:
+
+- *Tags.* `enum { geng_Shapes_Shape_Circle = 0, … }` and
+  `geng_Shapes_Shape_tag(v)`, which reads the tag; a type's only
+  constructor has none (Dnene7), and its `_tag` answers the constant.
+- *Makers and readers.* `geng_Shapes_Shape_Circle_new(double)` and
+  `geng_Shapes_Shape_Circle_0(v)` by position; a flat constructor's
+  (D522) by its record's field names, in alphabetical order, so
+  `Rect { w, h }` is made by `geng_Shapes_Shape_Rect_new(h, w)`. Flat is a
+  constructor whose *declared* field is a record, so `Maybe Point`'s `Just`
+  holds a pointer to the point: a test that expected
+  `geng_Maybe_Shapes_Point_Just_x` was wrong, and the header right.
+- *No field.* A constructor without fields is a static object in the
+  program, which a row's C cannot name, so its `_new` allocates one, a tag
+  alone. Matching reads the tag and never compares the pointer (the static
+  is a union of its siblings only to quiet a gcc warning, §NA24).
+- *An enumeration* is an `Int`-shaped tag (`shapeOf`), so it has the
+  constants and nothing else: `geng_Win32_Icon_Shield`.
+
+`accept/c-row-records` grew a `Shape` of all three kinds of constructor, an
+enumeration, a type of one constructor and `Maybe Point`, each read and
+made in C, on the four native targets. The Windows tool's `DialogRow`
+carries `Closing` and `Icon` themselves now, and its C compares them with
+`geng_Win32_Closing_Cancel` and the rest instead of numbers it had to
+agree on with the Geng side; it builds and its Wine test passes.
 
 ## RL15 · Step 1.1: the standard library beside the toolchain — **survey and design**
 

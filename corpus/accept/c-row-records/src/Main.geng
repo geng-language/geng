@@ -54,7 +54,50 @@ main =
                         , "later: " ++ String.fromInt p.x ++ " " ++ String.fromInt p.y
                         , "many: " ++ String.fromInt many
                         , "opaque: " ++ String.fromInt (Shapes.opaque { new = 1, old = 2 })
+                        , "shapes: " ++ String.join " " (Array.map (\sh -> String.fromInt (Shapes.shapeArea sh)) [ Shapes.Circle 2, Shapes.Rect { w = 3, h = 4 }, Shapes.Empty ])
+                        , "made shapes: " ++ String.join " " (Array.map (\n -> showShape (Shapes.makeShape n)) [ -2, 0, 5 ])
+                        , "colors: " ++ String.join " " (Array.map (\c -> String.fromInt (Shapes.colorCode c)) [ Shapes.Red, Shapes.Green, Shapes.Blue ])
+                        , "color of: " ++ showColor (Shapes.colorOf 1) ++ " " ++ showColor (Shapes.colorOf 2)
+                        , "unwrap: " ++ String.fromInt (Shapes.unwrap (Shapes.Wrap 42))
+                        , "maybe: " ++ String.fromInt (Shapes.maybeX (Just { x = 8, y = 0 })) ++ " " ++ String.fromInt (Shapes.maybeX Nothing)
+                        , "just: " ++ showMaybe (Shapes.justPoint 3) ++ " " ++ showMaybe (Shapes.justPoint 0)
                         ]
                         ++ "\n"
                     )
             )
+
+
+showShape : Shapes.Shape -> String
+showShape shape =
+    when shape is
+        Shapes.Circle r ->
+            "Circle " ++ String.fromFloat r
+
+        Shapes.Rect r ->
+            "Rect " ++ String.fromInt r.w ++ "x" ++ String.fromInt r.h
+
+        Shapes.Empty ->
+            "Empty"
+
+
+showColor : Shapes.Color -> String
+showColor color =
+    when color is
+        Shapes.Red ->
+            "Red"
+
+        Shapes.Green ->
+            "Green"
+
+        Shapes.Blue ->
+            "Blue"
+
+
+showMaybe : Maybe { x : Int, y : Int } -> String
+showMaybe m =
+    when m is
+        Just p ->
+            "Just " ++ String.fromInt p.x ++ "," ++ String.fromInt p.y
+
+        Nothing ->
+            "Nothing"

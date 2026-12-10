@@ -1676,7 +1676,7 @@ that does not still does, as it did before records had these.
 -}
 rowRecordsC : Low.RowRecords -> String
 rowRecordsC rr =
-    if Array.length rr.records == 0 then
+    if Array.length rr.records == 0 && Array.length rr.customs == 0 then
         ""
 
     else
@@ -1724,6 +1724,120 @@ rowRecordsC rr =
                     , "\n"
                     ]
 
+            clashes name =
+                Array.any (\c -> c.name == name) rr.clashes
+
+            ctorStructs =
+                rr.customs
+                    |> Array.keepIf (\c -> not c.enum)
+                    |> Array.mapAndFlatten (\c -> Array.map .ctor c.ctors)
+                    |> Array.foldl (\k acc -> Dict.set (ctorStruct k) k acc) Dict.empty
+                    |> Dict.values
+
+            custom c =
+                let
+                    public =
+                        "geng_" ++ c.name
+
+                    tags =
+                        c.ctors
+                            |> Array.keepIf (\k -> not (clashes (public ++ "_" ++ k.ctor.name)))
+                            |> Array.map (\k -> "    " ++ public ++ "_" ++ k.ctor.name ++ " = " ++ String.fromInt k.ctor.tag ++ ",\n")
+
+                    tagReader =
+                        if c.enum || clashes (public ++ "_tag") then
+                            ""
+
+                        else
+                            when Array.first c.ctors is
+                                Just k ->
+                                    "GENG_UNUSED static inline int32_t "
+                                        ++ public
+                                        ++ "_tag(void *geng_v) { "
+                                        ++ (if k.ctor.tagged then
+                                                "return ((struct " ++ ctorStruct k.ctor ++ " *) geng_v)->tag; }\n"
+
+                                            else
+                                                "(void) geng_v; return " ++ String.fromInt k.ctor.tag ++ "; }\n"
+                                           )
+
+                                Nothing ->
+                                    ""
+
+                    perCtor k =
+                        let
+                            prefix =
+                                public ++ "_" ++ k.ctor.name
+
+                            named =
+                                Array.map2 (\name shape -> { name = name, shape = shape }) k.fields k.ctor.fields
+                                    |> Array.indexedMap (\i f -> { name = f.name, shape = f.shape, member = "f" ++ String.fromInt i })
+                        in
+                        (if clashes (prefix ++ "_new") then
+                            ""
+
+                         else
+                            String.join ""
+                                [ "GENG_UNUSED static inline void *"
+                                , prefix ++ "_new("
+                                , if Array.length named == 0 then
+                                    "void"
+
+                                  else
+                                    params (Array.map (\f -> decl f.shape (fieldName f.name)) named)
+                                , ") {\n    struct "
+                                , ctorStruct k.ctor
+                                , " *geng_it = "
+                                , allocator k.ctor.fields
+                                , "(sizeof *geng_it, "
+                                , header (ctorStruct k.ctor) (ctorMembers k.ctor)
+                                , if k.ctor.tagged then
+                                    ");\n    geng_it->tag = " ++ String.fromInt k.ctor.tag ++ ";\n"
+
+                                  else
+                                    ");\n"
+                                , String.join "" (Array.map (\f -> "    geng_it->" ++ f.member ++ " = " ++ fieldName f.name ++ ";\n") named)
+                                , "    return geng_it;\n}\n"
+                                ]
+                        )
+                            ++ String.join ""
+                                (named
+                                    |> Array.keepIf (\f -> not (clashes (prefix ++ "_" ++ f.name)))
+                                    |> Array.map
+                                        (\f ->
+                                            "GENG_UNUSED static inline "
+                                                ++ decl f.shape (prefix ++ "_" ++ f.name)
+                                                ++ "(void *geng_v) { return ((struct "
+                                                ++ ctorStruct k.ctor
+                                                ++ " *) geng_v)->"
+                                                ++ f.member
+                                                ++ "; }\n"
+                                        )
+                                )
+                in
+                String.join ""
+                    [ "/* "
+                        ++ c.shown
+                        ++ (if c.enum then
+                                ", an enumeration: a tag and nothing else */\n"
+
+                            else
+                                " */\n"
+                           )
+                    , if Array.length tags == 0 then
+                        ""
+
+                      else
+                        "enum {\n" ++ String.join "" tags ++ "};\n"
+                    , tagReader
+                    , if c.enum then
+                        ""
+
+                      else
+                        String.join "" (Array.map perCtor c.ctors)
+                    , "\n"
+                    ]
+
             makerC public struct layout =
                 String.join ""
                     [ "GENG_UNUSED static inline void *"
@@ -1741,13 +1855,17 @@ rowRecordsC rr =
                     ]
         in
         String.join ""
-            [ "/* The records these rows take or answer (ffi.md F2, Dnene146). Make one\n"
-            , " * with its _new, which takes the fields in alphabetical order, and read a\n"
-            , " * field with its reader. The structs below are the program's, for these\n"
-            , " * functions to use: their names, the order of their members and the word\n"
-            , " * before them may change from one release to the next, so read nothing\n"
-            , " * through them but by these functions. A Bool is a tag, as at a row:\n"
-            , " * geng_true or geng_false. */\n\n"
+            [ "/* The records and custom types these rows take or answer (ffi.md F2,\n"
+            , " * Dnene146). Make a record with its _new, which takes the fields in\n"
+            , " * alphabetical order, and read a field with its reader. A custom type has\n"
+            , " * a constant per constructor, a _tag reader answering one of them, and per\n"
+            , " * constructor a _new and a reader per field, by its name for a constructor\n"
+            , " * whose one field is a record and by its position otherwise. An\n"
+            , " * enumeration is a tag, and has only the constants. The structs below are\n"
+            , " * the program's, for these functions to use: their names, the order of\n"
+            , " * their members and the word before them may change from one release to\n"
+            , " * the next, so read nothing through them but by these functions. A Bool\n"
+            , " * is a tag, as at a row: geng_true or geng_false. */\n\n"
             , String.join "" (Array.map (\c -> "/* " ++ c.name ++ " is not defined, since two want it: " ++ String.join "; " c.whats ++ ". */\n") rr.clashes)
             , if Array.length rr.clashes == 0 then
                 ""
@@ -1755,7 +1873,9 @@ rowRecordsC rr =
               else
                 "\n"
             , String.join "" (Array.map recordStruct layouts)
+            , String.join "" (Array.map ctorStructDef ctorStructs)
             , String.join "" (Array.map one rr.records)
+            , String.join "" (Array.map custom rr.customs)
             ]
 
 
