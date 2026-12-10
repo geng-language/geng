@@ -1,0 +1,45 @@
+module Shapes exposing (Box, Label, Point, area, describe, later, make, opaque, total)
+
+{-| Rows whose C reads and makes records with `geng_rows.h`'s makers and
+readers (Dnene146). -}
+
+import Bytes exposing (Bytes)
+import Task exposing (Task)
+
+
+type alias Point =
+    { x : Int, y : Int }
+
+
+type alias Label =
+    { at : Point, text : Bytes, weight : Float, shown : Bool }
+
+
+{-| A field named `new`: its reader would be the maker's name, so the header
+defines neither, and C that reads neither still compiles. -}
+type alias Box =
+    { new : Int, old : Int }
+
+
+@externPure(c, "shapes_area")
+area : Point -> Int
+
+
+@externPure(c, "shapes_describe")
+describe : Label -> Int
+
+
+@externPure(c, "shapes_total")
+total : Array { sql : Bytes, params : Array Bytes } -> Int
+
+
+@externPure(c, "shapes_make")
+make : Int -> Label
+
+
+@extern(c, "shapes_later")
+later : Int -> Task x Point
+
+
+@externPure(c, "shapes_opaque")
+opaque : Box -> Int

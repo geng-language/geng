@@ -353,6 +353,19 @@ a package's own handle type is a one-field constructor around it and crosses by
 the rule above: `Beam.Process`'s `Pid` is `{pid, P}` and its `Timer` is
 `{timer, Ref}`.
 
+*Amended by Dnene146 (`releasing.md` §RL14.14, 2026-12-10), for C, where
+a record now crosses as more than a pointer.* For each record a `c` row
+takes or answers, anywhere in its type, `geng_rows.h` defines a maker taking
+the fields in alphabetical order and a reader per field, each `static
+inline`, named as the embedding API names a record (D628, D630), with every
+module but `core`'s: `geng_Shapes_Point_new`, `geng_Shapes_Point_x`, and
+`geng_rec2_params_Array_Bytes_sql_Bytes_sql` for a record no alias names.
+Those names are the promise. The struct they read is in the header so that a
+read is one load, and its name, member order and header word are the
+compiler's to change. A `Bool` field is a tag, `geng_true` or `geng_false`,
+as at a row. A custom type still crosses as a pointer nothing may read.
+`accept/c-row-records` holds it.
+
 Rejected: narrow on every host (one rule everywhere, but it throws away the free
 identity marshalling R2 hands us, so every DOM call and every OTP interop call
 would encode and decode structures already in the host's native shape); wide on

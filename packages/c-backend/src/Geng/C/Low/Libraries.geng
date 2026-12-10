@@ -6,6 +6,7 @@ module Geng.C.Low.Libraries exposing
     , primSuffix
     , rootType
     , rooted
+    , rowRecords
     , sourceName
     , tags
     , taskExtras
@@ -17,9 +18,9 @@ and the values it hands across. Part of the lowering to `Geng.C.Low`, split
 from it whole. -}
 
 import Dict exposing (Dict)
-import Geng.C.Low exposing (Cross(..), Ctx, Expr(..), Fun, Gate, HostFn, Library, Lit(..), Namer, Shape(..), Tables, TopBinding, shapeCode)
+import Geng.C.Low exposing (Cross(..), Ctx, Expr(..), Fun, Gate, HostFn, Library, Lit(..), Namer, RowRecords, Shape(..), Tables, TopBinding, shapeCode)
 import Geng.C.Low.Calls exposing (arrows)
-import Geng.C.Low.Names exposing (globalName, provided, shapeOf, substitute)
+import Geng.C.Low.Names exposing (globalName, provided, recordLayout, shapeOf, substitute)
 import Geng.Core as Core
 import Geng.Core.Link as Link
 import Set exposing (Set)
@@ -234,6 +235,136 @@ libraryOf t program =
         }
     , bindings = exportBindings ++ Array.mapAndFlatten .bindings looks
     }
+
+
+{-| The records a program's `c` rows take or answer (Dnene146): each closed
+record with a field and no type variable, met anywhere in a row's type, as an
+argument of a type, a function's or a field, first met first, each once. A
+record is spelled as a library's export spells it (D630), by the first alias
+whose body it is, the row's own module's aliases first, and otherwise by its
+fields (D628); unlike a library's, every name but `core`'s has its module, since
+one header holds every package's rows.
+-}
+rowRecords : Tables -> Link.Program -> RowRecords
+rowRecords t program =
+    let
+        nowhere =
+            { package = "", module_ = "" }
+
+        collect ty acc =
+            when unforall ty is
+                Core.TRecord r ->
+                    let
+                        here =
+                            if r.row == Nothing && Array.length r.fields > 0 && not (hasVariable ty) && not (Array.any (\seen -> typeKey seen == typeKey ty) acc) then
+                                Array.pushLast (unforall ty) acc
+
+                            else
+                                acc
+                    in
+                    Array.foldl (\f a -> collect f.type_ a) here r.fields
+
+                Core.TCon c ->
+                    Array.foldl collect acc c.args
+
+                Core.TFun f ->
+                    Array.foldl collect acc (Array.pushLast f.result f.args)
+
+                _ ->
+                    acc
+
+        found =
+            program.externs
+                |> Array.keepIf (\e -> Array.any (\impl -> impl.language == Core.ExternC) e.extern.impls)
+                |> Array.foldl
+                    (\e acc ->
+                        let
+                            namer =
+                                { home = nowhere
+                                , aliases =
+                                    Array.keepIf (\a -> a.name.home == e.home) program.aliases
+                                        ++ Array.keepIf (\a -> a.name.home /= e.home) program.aliases
+                                }
+                        in
+                        collect e.extern.binder.type_ []
+                            |> Array.foldl
+                                (\ty inner ->
+                                    if Array.any (\seen -> seen.key == typeKey ty) inner then
+                                        inner
+
+                                    else
+                                        Array.pushLast
+                                            { key = typeKey ty
+                                            , name = spell namer ty
+                                            , shown =
+                                                when unforall ty is
+                                                    Core.TRecord r ->
+                                                        let
+                                                            fields =
+                                                                "{ " ++ String.join ", " (Array.map (\f -> f.field ++ " : " ++ showType namer 0 f.type_) r.fields) ++ " }"
+
+                                                            short =
+                                                                showType namer 0 ty
+                                                        in
+                                                        if short == fields then
+                                                            fields
+
+                                                        else
+                                                            short ++ " = " ++ fields
+
+                                                    _ ->
+                                                        showType namer 0 ty
+                                            , layout = recordLayout t ty |> Maybe.withDefault []
+                                            }
+                                            inner
+                                )
+                                acc
+                    )
+                    []
+
+        named =
+            found
+                |> Array.mapAndFlatten
+                    (\r ->
+                        Array.pushFirst { name = r.name ++ "_new", what = r.shown ++ "'s maker" }
+                            (Array.map (\f -> { name = r.name ++ "_" ++ f.field, what = r.shown ++ "'s reader of " ++ f.field }) r.layout)
+                    )
+
+        clashes =
+            named
+                |> Array.foldl (\n acc -> Dict.update n.name (\was -> Just (Array.pushLast n.what (Maybe.withDefault [] was))) acc) Dict.empty
+                |> Dict.foldl
+                    (\name whats acc ->
+                        if Array.length whats > 1 then
+                            Array.pushLast { name = "geng_" ++ name, whats = whats } acc
+
+                        else
+                            acc
+                    )
+                    []
+    in
+    { records = Array.map (\r -> { name = r.name, shown = r.shown, layout = r.layout }) found
+    , clashes = clashes
+    }
+
+
+hasVariable : Core.Type -> Bool
+hasVariable type_ =
+    when type_ is
+        Core.TVar _ ->
+            True
+
+        Core.TCon c ->
+            Array.any hasVariable c.args
+
+        Core.TFun f ->
+            Array.any hasVariable (Array.pushLast f.result f.args)
+
+        Core.TRecord r ->
+            r.row /= Nothing || Array.any (\f -> hasVariable f.type_) r.fields
+
+        Core.TForall f ->
+            hasVariable f.body
 
 
 isFunction : Core.Type -> Bool

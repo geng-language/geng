@@ -1283,18 +1283,68 @@ its term shapes to `beam`-only packages (D367).
 (Gilbert, 2026-12-09). A half-offered contract, a `void *` a package could
 read, is what 0.1.0 should not ship.
 
-*Proposed shape, for Gilbert:* functions, not a layout. `geng_rows.h`
+*Proposed shape:* functions, not a layout. `geng_rows.h`
 declares, for each record type a package's rows take or answer, a maker
 taking the fields in alphabetical order and a reader per field, as the
 embedding API already generates for a library's exports (`m3-embed.md`
 §EM18, D630–D633: `gen_Point_new`, `gen_Point_x`). The struct, the header
 and the order stay the compiler's, free to change. A custom type whose
 module exposes its constructors gets §EM18's tag constants, tag reader and
-per-constructor makers and readers too, as the same generator makes them.
-Each reader is a call from the package's C into the program's, a
-separate compile, so a row that reads a record in a loop pays it each time;
-that cost is to be measured when this is built, against today's positional
-arguments.
+per-constructor makers and readers too.
+
+*Chosen (Gilbert, 2026-12-10): the makers and readers, with the readers
+`static inline`.* The other choice was a promised struct layout: `p->x`, and
+a C struct a library already has passed as it is, against freezing the
+field order (alphabetical, since a structural record has no other), the
+padding and the header word at 0.1.0, and a second promise still needed
+for fields that are not scalars and for custom types. Generated `static
+inline`, with the struct beside them in the header, the readers cost a load
+and promise nothing about the layout.
+
+**Built for records, 2026-12-10.** `Libraries.rowRecords` walks every `c`
+row's type, through a type's arguments, a function's and a record's fields,
+and keeps each closed record with a field and no type variable, first met
+first. Each is spelled as `spell` spells a library's (D628, D630), its
+row's own module's aliases first, but with every module but `core`'s, since
+one header holds every package's rows. `Print.rowRecordsC` writes the
+structs, deduplicated by their C names, and then per record its maker and
+readers, before the rows' prototypes:
+
+```c
+/* Point = { x : Int, y : Int } */
+GENG_UNUSED static inline void *geng_Shapes_Point_new(int32_t f_x, int32_t f_y) { … }
+GENG_UNUSED static inline int32_t geng_Shapes_Point_x(void *geng_r) { … }
+```
+
+- *The cost is a load.* A row `rows_sum (p) = geng_Main_Point_x(p) +
+  geng_Main_Point_y(p)` compiles to two `mov`s and an `add`, no call
+  (objdump of the built program).
+- *A `Bool` field is a tag*, as at a row (`geng_true`, `geng_false`,
+  `geng.h`): `core` declares `True` first, so it is 0, and a test reading
+  it as C's `1` read `False`. The header says so.
+- *A name two of them spell the same is defined for neither*, with a
+  comment naming what wants it: `{ new : Int }`'s reader of `new` would be
+  its maker, `geng_rec1_new_Int_new`. The first build made it an `#error`,
+  which stopped every C file of the program, the runtime's rows included,
+  and so a program whose C never reads that record, which built before.
+  Now C that calls the name fails as an undeclared function, and C that
+  does not still builds.
+- `accept/c-row-records` holds it, on `geng-c`, `geng-c-gc` (the
+  collector every 250 allocations, among 300,000 records C made), `geng-c-gcc`
+  and `geng-c-windows`.
+- *The Windows tool* (`~/prj/bookmarks`, rsynced from gmktec7): its
+  `Sqlite.writeAll` row takes `Array Statement` instead of two parallel
+  arrays, and `Win32.dialog`'s row one `DialogRow` instead of eight
+  arguments. It builds for Windows, its 16 unit tests pass, and its
+  end-to-end test under Wine passes all 11 checks, `writeAll` among them.
+  The dialog was not seen: Wine runs it headless, and no one was signed in
+  to the Windows machine.
+
+**Custom types are not built yet.** One still crosses as a pointer nothing
+may read; its makers and readers need the constructor layouts (a type's
+only constructor has no tag, Dnene7; a lone closed record is laid out flat,
+D522; a constructor without fields is a static object), which a record's do
+not.
 
 ## RL15 · Step 1.1: the standard library beside the toolchain — **survey and design**
 

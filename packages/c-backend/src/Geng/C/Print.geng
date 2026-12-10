@@ -624,6 +624,7 @@ program options low =
             , " * that a row defined at another type does not compile (ffi.md F1, D893).\n"
             , " * Do not edit. */\n\n"
             , "#ifndef GENG_ROWS_H\n#define GENG_ROWS_H\n\n#include \"geng.h\"\n\n"
+            , rowRecordsC low.rowRecords
             , String.join ""
                 (Dict.foldl
                     (\symbol sigs acc ->
@@ -1661,6 +1662,101 @@ applyHelper sig =
         ++ fewer
         ++ more
         ++ "    }\n}\n\n"
+
+
+{-| What `geng_rows.h` gives a package's C for each record its rows take or
+answer (Dnene146, `ffi.md` F2): a maker taking the fields in alphabetical
+order, and a reader per field, each `static inline`, so that a read is the
+load the program's own would be. The struct they read is the program's
+(`representation.md`), here so that they can, and is not the contract: its
+name, its members' order and its header word may change, and the makers and
+readers will not. A name two of them spell the same is defined for neither,
+and a comment says what wants it: C that calls it does not compile, and C
+that does not still does, as it did before records had these.
+-}
+rowRecordsC : Low.RowRecords -> String
+rowRecordsC rr =
+    if Array.length rr.records == 0 then
+        ""
+
+    else
+        let
+            layouts =
+                rr.records
+                    |> Array.foldl (\r acc -> Dict.set (Names.recordName r.layout) r.layout acc) Dict.empty
+                    |> Dict.values
+
+            one r =
+                let
+                    struct =
+                        Names.recordName r.layout
+
+                    public =
+                        "geng_" ++ r.name
+
+                    clashing name =
+                        Array.any (\c -> c.name == name) rr.clashes
+                in
+                String.join ""
+                    [ "/* " ++ r.shown ++ " */\n"
+                    , if clashing (public ++ "_new") then
+                        ""
+
+                      else
+                        makerC public struct r.layout
+                    , String.join ""
+                        (Array.map
+                            (\f ->
+                                if clashing (public ++ "_" ++ f.field) then
+                                    ""
+
+                                else
+                                    "GENG_UNUSED static inline "
+                                        ++ decl f.shape (public ++ "_" ++ f.field)
+                                        ++ "(void *geng_r) { return ((struct "
+                                        ++ struct
+                                        ++ " *) geng_r)->"
+                                        ++ fieldName f.field
+                                        ++ "; }\n"
+                            )
+                            r.layout
+                        )
+                    , "\n"
+                    ]
+
+            makerC public struct layout =
+                String.join ""
+                    [ "GENG_UNUSED static inline void *"
+                    , public ++ "_new("
+                    , params (Array.map (\f -> decl f.shape (fieldName f.field)) layout)
+                    , ") {\n    struct "
+                    , struct
+                    , " *geng_it = "
+                    , allocator (Array.map .shape layout)
+                    , "(sizeof *geng_it, "
+                    , header struct (recordMembers layout)
+                    , ");\n"
+                    , String.join "" (Array.map (\f -> "    geng_it->" ++ fieldName f.field ++ " = " ++ fieldName f.field ++ ";\n") layout)
+                    , "    return geng_it;\n}\n"
+                    ]
+        in
+        String.join ""
+            [ "/* The records these rows take or answer (ffi.md F2, Dnene146). Make one\n"
+            , " * with its _new, which takes the fields in alphabetical order, and read a\n"
+            , " * field with its reader. The structs below are the program's, for these\n"
+            , " * functions to use: their names, the order of their members and the word\n"
+            , " * before them may change from one release to the next, so read nothing\n"
+            , " * through them but by these functions. A Bool is a tag, as at a row:\n"
+            , " * geng_true or geng_false. */\n\n"
+            , String.join "" (Array.map (\c -> "/* " ++ c.name ++ " is not defined, since two want it: " ++ String.join "; " c.whats ++ ". */\n") rr.clashes)
+            , if Array.length rr.clashes == 0 then
+                ""
+
+              else
+                "\n"
+            , String.join "" (Array.map recordStruct layouts)
+            , String.join "" (Array.map one rr.records)
+            ]
 
 
 {-| A `c` row's prototype as the program calls it: a `Task` row takes its

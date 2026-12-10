@@ -1,0 +1,60 @@
+module Main exposing (main)
+
+import Bytes
+import Console
+import Shapes
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    let
+        made =
+            Shapes.make 7
+
+        -- Records C made, enough of them that the collector runs among them.
+        many =
+            Array.foldl
+                (\n acc ->
+                    acc
+                        + (Shapes.make n).at.y
+                        + (if (Shapes.make n).shown then
+                            1
+
+                           else
+                            0
+                          )
+                )
+                0
+                (Array.range 1 300000)
+    in
+    Shapes.later 5
+        |> Task.andThen
+            (\p ->
+                Console.write
+                    (String.join "\n"
+                        [ "area: " ++ String.fromInt (Shapes.area { x = 6, y = 7 })
+                        , "describe: " ++ String.fromInt (Shapes.describe { at = { x = 3, y = 4 }, text = Bytes.fromString "hello", weight = 2.5, shown = True })
+                        , "total: " ++ String.fromInt (Shapes.total [ { sql = Bytes.fromString "abc", params = [ Bytes.fromString "de" ] }, { sql = Bytes.fromString "f", params = [] } ])
+                        , "made: "
+                            ++ String.fromInt made.at.x
+                            ++ " "
+                            ++ String.fromInt made.at.y
+                            ++ " "
+                            ++ (Bytes.toString made.text |> Maybe.withDefault "?")
+                            ++ " "
+                            ++ String.fromFloat made.weight
+                            ++ " "
+                            ++ (if made.shown then
+                                    "shown"
+
+                                else
+                                    "hidden"
+                               )
+                        , "later: " ++ String.fromInt p.x ++ " " ++ String.fromInt p.y
+                        , "many: " ++ String.fromInt many
+                        , "opaque: " ++ String.fromInt (Shapes.opaque { new = 1, old = 2 })
+                        ]
+                        ++ "\n"
+                    )
+            )

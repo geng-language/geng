@@ -26,6 +26,7 @@ module Geng.C.Low exposing
     , Param
     , Path
     , Program
+    , RowRecords
     , Shape(..)
     , Tables
     , TopBinding
@@ -73,7 +74,7 @@ collects them; a build refuses a program holding any, naming each, as the BEAM
 backend refuses one holding what it has no Erlang for.
 
 @docs Shape, Field, Ctor, Lit, Expr, Arm, Crash, Param, Fun, Group
-@docs Entry, Library, Inside, Gate, HostFn, Cross, Program, Cannot, shapeCode
+@docs Entry, Library, Inside, Gate, HostFn, Cross, Program, RowRecords, Cannot, shapeCode
 
 What the lowering's modules (`Geng.C.Low.*`) hand each other:
 
@@ -367,6 +368,20 @@ type alias Program =
     , groups : Array Group
     , entry : Entry
     , defines : Array { name : String, value : Int }
+    , rowRecords : RowRecords
+    }
+
+
+{-| The records a program's `c` rows take or answer, anywhere in their types,
+which `geng_rows.h` gives a maker and a reader per field (Dnene146, `ffi.md`
+F2): `name` is the type as the embedding API spells it (D628, D630), each
+module named, `shown` is it as Geng writes it, and `layout` is the struct the
+program lays it out as. `clashes` are two of the header's names spelled the
+same, with what wants each: the header defines neither, and says why.
+-}
+type alias RowRecords =
+    { records : Array { name : String, shown : String, layout : Array Field }
+    , clashes : Array { name : String, whats : Array String }
     }
 
 
