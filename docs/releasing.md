@@ -1372,6 +1372,14 @@ carries `Closing` and `Icon` themselves now, and its C compares them with
 `geng_Win32_Closing_Cancel` and the rest instead of numbers it had to
 agree on with the Geng side; it builds and its Wine test passes.
 
+**Seen on Windows, 2026-12-10.** Started with no arguments on the Windows
+11 machine, signed in, the tool showed its dialog as it should: the title,
+the information icon (an `Icon` constant), the heading "None of your
+bookmarks need changing", the body naming both rules and the two profiles
+it looked at (Chrome and Edge, 0 bookmarks each), the "Open the report"
+command link from `buttons`, and the Close button that `closing` asks for.
+Every `DialogRow` field reached the task dialog through its reader.
+
 ## RL15 · Step 1.1: the standard library beside the toolchain — **survey and design**
 
 §RL14.12's first step, started 2026-12-05 on nene: the toolchain finds its
