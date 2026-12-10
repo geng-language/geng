@@ -11448,9 +11448,10 @@ the way to build the first Geng-written compiler from source.
       backend, a build and a refusal, about 3.5 s a run. BEAM and native
       builds with erlc, escript and clang replayed, and a refused BEAM
       build keeping the last good one (§SM24); erlc is not deterministic
-      on geng_rt.erl (erlang/otp#11748, closed). Then a `geng help` page and
-      the site's guide; watching, ownership and HTTP
-      are not simulated.
+      on geng_rt.erl (erlang/otp#11748, closed). `geng help simulation`
+      and the website's guide, whose example check.sh runs (§SM25);
+      recordings no longer change with the front end's build. Watching,
+      ownership and HTTP are not simulated.
       **The Saloon's server modelled in TLA+** (2026-12-09, §MK21): two
       creates pass the room limit; a room nobody joins, or one restarted
       after a crash, never ends; every ended room stays in its

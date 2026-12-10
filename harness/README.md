@@ -605,8 +605,9 @@ not what the standard packages' manifests make. `help/found` checks that
 `geng help` finds its pages on disk: beside the front end through a link to
 it, in the directory `GENG_HELP` names (a page added there is listed), and
 refused with exit 1 when `GENG_HELP` names nothing.
-`help/examples` compiles every `geng` block of the language guide, `--llm`'s
-page and the hints, each wrapped in a module exposing its names and built
+`help/examples` compiles every `geng` block of the language guide, the
+testing and simulation pages (the latter's with the simulation package,
+`m4-simulation.md` §SM25), `--llm`'s page and the hints, each wrapped in a module exposing its names and built
 under a `Main` to a file. `help/llm` holds `geng help --llm` to 48,000
 characters, outside a project and in one of every node package. A
 `corpus/doc/cases/` case with `command = "help"` runs `geng help`.

@@ -36,7 +36,14 @@ def snapshot(root):
             seen[os.path.relpath(full, root)] = (st.st_size, st.st_mtime_ns)
     return seen
 before = snapshot(os.getcwd())
-p = subprocess.Popen([os.environ[real]] + sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+# The ownership records' keys fold in the checker's fingerprint, the front
+# end's own script: the backend is told of a fixed file instead, so that a
+# recording stays the same across builds of the front end (§SM25). The
+# records are wherever the manifest says, so the front end finds them.
+child = dict(os.environ)
+if child.get("GENG_OWN_CHECKER"):
+    child["GENG_OWN_CHECKER"] = os.path.join(os.path.dirname(os.path.realpath(__file__)), "recorded-checker")
+p = subprocess.Popen([os.environ[real]] + sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=child)
 # What it wrote in the project before its stage line (§SM24): copied to
 # written-held/ when the line passes, before the front end hears it; what it
 # writes after is compared with that.

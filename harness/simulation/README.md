@@ -50,4 +50,9 @@ the simulated file system (§SM20). `faults/` saves files under faults
 real backend as its stand-in: `record.sh` makes a recording from one of its
 `projects/`, and check.sh records them again and compares (§SM23). BEAM and
 native builds replay `erlc`, `escript` and `clang` too, recorded through
-`record-erlc`, `record-escript` and `record-cc` (§SM24).
+`record-erlc`, `record-escript` and `record-cc` (§SM24). The recorder tells
+the real backend of `recorded-checker` in place of the front end's own script,
+since an ownership record's key folds in the checker's fingerprint, and a
+recording would otherwise change with every build of the front end (§SM25).
+check.sh also runs `geng help simulation`'s first example and holds its report
+to the page's (§SM25).

@@ -142,6 +142,20 @@ want "and the next build refuses the empty lock" "    at lock-version: no such k
 seeded=$(cd "$work/seeded" && geng simulate Main --budget=2 2>&1)
 want "a run starts with the host's files, a copy of its own" "a run starts with the host's files: passed, every path: 2 runs" "$(echo "$seeded" | grep "^a run starts" | sed 's/ (.*//')"
 want "a host directory that is not there fails the simulation" "the task failed: the files of not-there could not be read: ENOENT: no such file or directory, lstat" "$(echo "$seeded" | grep -o 'the task failed: the files of not-there could not be read: ENOENT: no such file or directory, lstat')"
+# geng help simulation (§SM25): the page's first example, run, prints the
+# report the page shows, line for line.
+mkdir -p "$work/guide/src"
+cp "$here/programs/geng.toml" "$work/guide/geng.toml"
+sed -i "s|\.\./\.\./\.\./|$(realpath --relative-to="$work/guide" "$R")/|g" "$work/guide/geng.toml"
+python3 - "$C/help/simulation.md" "$work/guide" <<'PY'
+import re, sys
+page = open(sys.argv[1]).read()
+open(sys.argv[2] + "/src/Main.geng", "w").write(re.findall(r"^```geng\n(.*?)^```", page, re.M | re.S)[0])
+open(sys.argv[2] + "/shown.txt", "w").write(re.findall(r"^```text\n(.*?)^```", page, re.M | re.S)[0])
+PY
+want "the simulation guide's example reports what the page shows" "$(cat "$work/guide/shown.txt")" "$(cd "$work/guide" && geng simulate Main --budget=2 2>&1)"
+want "and the replay it gives fails again" "Found by replaying the choices 0.0.0, and the task failed: the count is 1, not 2" "$(cd "$work/guide" && geng simulate Main --name="two bumps count two" --replay=0.0.0 2>&1 | grep '^Found by')"
+
 # geng make from its command line (§SM23, Dgmk67): the front end, its
 # worker's requests served on its own thread, with a recording of the real
 # backend as the stand-in. The recordings must be what the backend and the
@@ -156,9 +170,9 @@ for p in hello refused hello-beam refused-beam hello-native; do
     "$here/backend/record.sh" "$here/backend/projects/$p" "$work/recorded-$p" "$output"
     # erlc does not always compile geng_rt.erl to the same bytes (OTP 27;
     # erlang/otp#11748, closed since), so a BEAM recording's .beam files and
-    # the escript that holds them, and the .app whose geng_build is a hash of
-    # them, are compared by name, not content.
-    want "the recording of $p is what the backend makes now" "" "$(diff -rq "$here/backend/recordings/$p" "$work/recorded-$p" 2>&1 | grep -v -e '\.beam and .* differ$' -e '^Files .*-beam/tools/[0-9]*/written/app and .* differ$' -e '^Files .*-beam/tools/[0-9]*/written/app\.otp/ebin/app\.app and .* differ$')"
+    # the escript that holds them, and the .app and .app.src whose geng_build
+    # is a hash of them, are compared by name, not content.
+    want "the recording of $p is what the backend makes now" "" "$(diff -rq "$here/backend/recordings/$p" "$work/recorded-$p" 2>&1 | grep -v -e '\.beam and .* differ$' -e '^Files .*-beam/tools/[0-9]*/written/app and .* differ$' -e '^Files .*-beam/tools/[0-9]*/written/app\.otp/\(ebin/app\.app\|src/app\.app\.src\) and .* differ$')"
 done
 for name in "geng make builds a program" "geng make refuses a call it cannot show" "geng make builds a BEAM program" "a refused BEAM build keeps the last good one" "geng make builds a native program"; do
     want "the front end: $name" "$name: passed" "$(cd "$work/backend" && geng simulate Simulations --name="$name" --budget=15 2>&1 | grep -F "$name:" | sed 's/, .*//')"

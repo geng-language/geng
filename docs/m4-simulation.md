@@ -17,7 +17,8 @@ surveyed (§SM22), and Gilbert's answers built: stand-ins that talk, a
 host's files, the worker served in-process, and `geng make` from its command
 line with a recording of the real backend (§SM23, Dgmk67), BEAM and native
 builds with `erlc`, `escript` and `clang` replayed, and a refused BEAM build
-keeping the last good one (§SM24).** Gilbert asked
+keeping the last good one (§SM24); `geng help simulation` and the
+website's guide (§SM25).** Gilbert asked
 for it after `m4-model-check.md` §MK21. There, a TLA+ model found three
 faults in the Story Point Saloon's server that `Geng.Explore` could not
 reach, because the server does its effects inside `Task`s, and nothing ties
@@ -884,7 +885,7 @@ time after it starts.
 **Left:**
 - Watching, ownership, and node's HTTP servers and clients.
 - A real program under `geng simulate` (§SM19).
-- A `geng help` page and the website's guide.
+- A `geng help` page and the website's guide (built, §SM25).
 
 ## SM19 · A real program: the compiler's front end
 
@@ -1492,7 +1493,8 @@ register depends on atom creation order"), closed 2026-10-03; this machine's
 Erlang is OTP 27.3.4. It is Erlang's, and nothing in Geng to fix. So
 check.sh compares a BEAM recording's `.beam` files by name rather than by
 content. It does the same for the escript that holds them, and for the `.app`
-file, whose `geng_build` is an MD5 over the modules' `beam_lib:md5`. Every
+file and its `.app.src`, whose `geng_build` is an MD5 over the modules'
+`beam_lib:md5`. Every
 other file is compared byte for byte. The stand-in replays the recorded bytes either way.
 
 **When the backend writes into the project.** The backend writes the
@@ -1529,3 +1531,57 @@ leaves what the real one leaves.
   stages are most of it.
 - **check.sh** records all five again and compares, and runs all five
   `geng make` simulations: 71 checks (65 before), all passing.
+
+
+## SM25 · `geng help simulation` and the website's guide
+
+Built 2026-12-10 on gmktec7.
+
+**The help page.** `help/simulation.md` in the fork is a `geng help` topic,
+listed after `testing`. It has five parts:
+- a first simulation, a lost update, with the report `geng simulate` prints;
+- how the search works, and the flags;
+- what is simulated;
+- the four kinds of stand-in;
+- faults, seeded files and the environment.
+
+Its example is a whole program. Two tasks each read a count from a file,
+add one and write it back, and the search finds the lost update at run 1,
+0 departures. With `Task.sequence` in place of `Task.concurrent` the run
+passes on every path, 1 run.
+
+**The website's guide.** `content/docs/simulation.md` in
+`geng-language.github.io` follows the Explore guide, at weight 56, with the
+same example. It says how to add the package, how the search works, what the
+world is made of, stand-ins, faults (and the `geng.lock` bug that one fault
+found, §SM21), and the simulated compiler (§SM23, §SM24). The home page,
+the Explore guide and the tooling reference called `geng simulate` "coming
+soon", or did not list it; all three now link to the guide. `devbox run
+check` passes: 26 pages, no orphan.
+
+**What holds them.**
+- **The docs gate** compiles the page's `geng` blocks (`GATED_PAGES`), each
+  with the simulation package (`PAGE_PACKAGES`), and `help-list` and
+  `help-missing` were recorded again with the new topic's line: 47 of 47.
+- **check.sh** runs the page's first example and holds its report to the
+  page's printed one, line for line. It then runs the replay that report
+  gives, which must fail the same way.
+
+**A recording no longer changes with the front end.** Building the front end
+with the new page made all five recordings stale. The ownership records'
+keys fold in the fingerprint of the checker, which is the front end's own
+script (`GENG_OWN_CHECKER`, `Generate/Owing.hs`). Every key in
+`stage/ownership/manifest` moved by the 14 bytes of `'simulation', `.
+Every module has its own key, so no placeholder can stand for it.
+`record-backend.py` now tells the real backend of a fixed file,
+`harness/simulation/recorded-checker`, in its place. The front end finds the
+records wherever the manifest says, so a build reads them as before.
+Recording `hello` twice gives the same bytes.
+
+**`app.app.src` too.** The new recording's `geng_rt.beam` was the other of
+`erlc`'s two binaries (§SM24). `app.app.src` changed with it, since it
+carries the same `geng_build` hash as `app.app`. check.sh now compares it by
+name as well.
+
+**Measured.** check.sh 73 of 73 (71 before).
+
