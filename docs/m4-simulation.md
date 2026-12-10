@@ -5,7 +5,8 @@ Saloon the same day (§SM8); Gilbert answered §SM7: JavaScript first
 (Dgmk60), and every path as well as seeds (Dgmk61, §SM9). §SM8's two
 fixes built (§SM10, Dgmk62). Every path by replay measured (§SM11);
 the JavaScript simulator designed (§SM12); Gilbert agreed its names and
-directories (Dgmk63), and its first part is built (§SM13).** Gilbert asked
+directories (Dgmk63), and it is built: the build (§SM13), and
+`geng simulate` with `geng/simulation` (§SM14).** Gilbert asked
 for it after `m4-model-check.md` §MK21. There, a TLA+ model found three
 faults in the Story Point Saloon's server that `Geng.Explore` could not
 reach, because the server does its effects inside `Task`s, and nothing ties
@@ -535,3 +536,83 @@ checks, all passing:
 
 **Next:** §SM12 parts 4 and 5, `geng/simulation` and `geng simulate` with
 bounded search, seeds and replay.
+
+## SM14 · `geng simulate`, built
+
+§SM12 parts 4 and 5 (compiler f44d0d94 and daa2c887, core fcaeec9).
+
+**`geng/simulation`** (`packages/simulation`,
+`github.com/geng-language/simulation`) is one module, `Simulation`:
+`task : String -> Task String {} -> Simulation` names a task, and
+`run : Array Simulation -> Task Never {}` is a program's `main`. Its two
+externs tell `run` which simulation a run is of and report how it ended.
+Built without `--simulate`, as `geng run` builds it, `run` runs each
+simulation once, for real, and prints whether it passed. On the counter
+below that prints the lost update as a failure too, since real node loses
+it (§SM3).
+
+**`geng simulate Module`** builds the module with `--simulate` as
+`.geng/simulate`, writes the runner beside it, and starts the runner with
+node. The runner is `simulate/geng_simulate.js` in the compiler, carried as
+`Terminal.SimulateRunner`, which `simulate/embed.py` generates and
+`embed.py --check` holds to it. Its status is 1 when a simulation failed.
+Flags:
+- `--budget` (seconds, 10): shared equally among the simulations.
+- `--late` (ms, 2): how late a timer may fire, each lateness a choice. The
+  default is 2 because real node's timers are often a millisecond late,
+  which is what lost §SM3's update on every real run.
+- `--name`: one simulation.
+- `--replay`: one run, from a failure's choices, with its events printed.
+
+**What the runner does.** It evaluates the program once to learn the
+names, then once for each run, with the run's settings in
+`globalThis.__gengSimulation`. The program gets a `process` with no
+streams, so the scheduler adds no hooks and a crash is thrown to the
+runner. For each simulation the runner searches depth first within a
+delay bound of 0, 1, 2 and up, counting each run once across bounds. It
+stops at the first failure, when a bound kept nothing out (every path), or
+at half the simulation's budget; then it runs seeds 1, 2, 3 and up for the
+rest. A run fails when:
+- its task fails;
+- it crashes;
+- it stalls: the engine has nothing left to fire and the task has not
+  reported;
+- it does not end: 100,000 events.
+
+**The report** gives the failure, how it was found (the bound and run, or
+the seed), the events in order with their virtual times and the extern
+that made each, what the program wrote, the choices, and the
+`geng simulate` line that replays them. The engine now records a trace,
+and `core`'s simulations label their events (`Process.sleep 5 ms ends
+(1 ms late)`, one of 2 due).
+
+**Measured**, on `harness/simulation/counter`, §SM3's race as two
+simulations:
+
+| simulation | result |
+|---|---|
+| the counter ends at one or two | passed, every path: 102 runs, under 0.1 s |
+| both updates are kept | failed on run 4, at one departure |
+
+The failing run's events say why. The second worker wakes at 6 ms. The
+first worker's 5 ms sleep fires 1 ms late, also at 6 ms. The second worker
+goes first, reads 0, and both write 1. With `--late=0` both simulations
+pass on their only path.
+
+`harness/simulation/check.sh` now holds 19 checks, all passing. The 11 new
+ones:
+- the compiler carries the runner as its source is;
+- the search finds the lost update at one departure;
+- a simulation that holds on every path says so;
+- the report's replay line;
+- status 1 on a failure, 0 with exact timers;
+- a replay fails the same way;
+- a crash, a stall and a run that never ends each fail
+  (`harness/simulation/modes`);
+- a simulation with more orders than the search covers goes on to seeds
+  and passes.
+
+**Left:** simulations for `node`'s file system and child processes, then a
+real program under it (§SM12's order of building); a `geng help` page and
+the website's guide; partial-order reduction if a real program's search
+asks for it (§SM11).

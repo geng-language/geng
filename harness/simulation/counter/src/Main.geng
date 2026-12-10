@@ -1,0 +1,87 @@
+module Main exposing (main)
+
+{-| §SM3's race as simulations (geng-lang m4-simulation.md §SM14): two
+workers each read a counter, wait, and write back one more. "both updates
+are kept" fails on the runs where the second reads before the first writes;
+"the counter ends at one or two" holds on every run.
+-}
+
+import Process
+import Simulation
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+type Msg
+    = Get (Source Int)
+    | Set Int
+
+
+server : Source Msg -> Int -> Task x {}
+server inbox v =
+    Source.next inbox
+        |> Task.andThen
+            (\m ->
+                when m is
+                    Just (Get reply) ->
+                        Source.emit reply v |> Task.andThen (\_ -> server inbox v)
+
+                    Just (Set n) ->
+                        server inbox n
+
+                    Nothing ->
+                        Task.succeed {}
+            )
+
+
+get : Source Msg -> Task x Int
+get inbox =
+    Source.new
+        |> Task.andThen (\reply -> Source.emit inbox (Get reply) |> Task.andThen (\_ -> Source.next reply))
+        |> Task.map (Maybe.withDefault -1)
+
+
+worker : Source Msg -> Float -> Task x {}
+worker inbox start =
+    Process.sleep start
+        |> Task.andThen (\_ -> get inbox)
+        |> Task.andThen (\v -> Process.sleep 5 |> Task.andThen (\_ -> Source.emit inbox (Set (v + 1))))
+
+
+twoWorkers : Task x Int
+twoWorkers =
+    Source.new
+        |> Task.andThen
+            (\inbox ->
+                Process.spawn (server inbox 0)
+                    |> Task.andThen (\_ -> Task.concurrent [ worker inbox 0, worker inbox 6 ])
+                    |> Task.andThen (\_ -> get inbox)
+            )
+
+
+main : Task Never {}
+main =
+    Simulation.run
+        [ Simulation.task "the counter ends at one or two"
+            (twoWorkers
+                |> Task.andThen
+                    (\n ->
+                        if n == 1 || n == 2 then
+                            Task.succeed {}
+
+                        else
+                            Task.fail ("the counter is " ++ String.fromInt n)
+                    )
+            )
+        , Simulation.task "both updates are kept"
+            (twoWorkers
+                |> Task.andThen
+                    (\n ->
+                        if n == 2 then
+                            Task.succeed {}
+
+                        else
+                            Task.fail ("the counter is " ++ String.fromInt n ++ ", not 2")
+                    )
+            )
+        ]

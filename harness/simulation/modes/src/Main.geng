@@ -1,0 +1,32 @@
+module Main exposing (main)
+
+{-| Each way a simulation ends (geng-lang m4-simulation.md §SM14), for
+`check.sh`: a crash, a stall, a run that never ends, and one with too many
+orders for the search, which goes on to seeds and passes.
+-}
+
+import Process
+import Simulation
+import Source
+import Task exposing (Task)
+
+
+forever : Task x {}
+forever =
+    Process.sleep 1 |> Task.andThen (\_ -> forever)
+
+
+many : Task x {}
+many =
+    Task.concurrent (Array.repeat 12 (Process.sleep 1))
+        |> Task.map (\_ -> {})
+
+
+main : Task Never {}
+main =
+    Simulation.run
+        [ Simulation.task "crashes" (Process.sleep 3 |> Task.map (\_ -> Debug.todo "the third millisecond"))
+        , Simulation.task "stalls" (Source.new |> Task.andThen Source.next |> Task.map (\_ -> {}))
+        , Simulation.task "never ends" forever
+        , Simulation.task "many orders" many
+        ]

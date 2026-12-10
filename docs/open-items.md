@@ -11421,7 +11421,11 @@ the way to build the first Geng-written compiler from source.
       Gilbert agreed its names (Dgmk63). Built: `geng make --simulate`,
       the engine, `core`'s simulations and the refusals (§SM13; the
       `geng-hs-sim` target, 397 pass, and `harness/simulation/check.sh`).
-      Next: `geng/simulation` and `geng simulate` (§SM12 parts 4–5).
+      `geng simulate` and `geng/simulation` built (§SM14): bounded
+      search, then seeds, replay, and crash, stall and endless runs as
+      failures; `check.sh` 19 checks. Next: `node`'s file system and child
+      process simulations, a real program under it, a `geng help` page and
+      the site's guide.
       **The Saloon's server modelled in TLA+** (2026-12-09, §MK21): two
       creates pass the room limit; a room nobody joins, or one restarted
       after a crash, never ends; every ended room stays in its

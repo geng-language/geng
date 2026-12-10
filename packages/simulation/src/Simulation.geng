@@ -1,0 +1,123 @@
+module Simulation exposing
+    ( Simulation
+    , task
+    , run
+    )
+
+{-| Tasks run on a simulated clock, for `geng simulate` (geng-lang
+`m4-simulation.md` §SM12, §SM14).
+
+A simulation is a `Task` with a name. It passes when the task succeeds,
+and fails when the task fails, crashes, or stalls: work waiting and nothing
+left to happen. A module's `main` runs its simulations:
+
+    main : Task Never {}
+    main =
+        Simulation.run
+            [ Simulation.task "two workers keep both updates"
+                (Counter.twoWorkers |> Task.andThen (expectCount 2))
+            ]
+
+`geng simulate Main` builds the module with `--simulate`, so that each
+effect is its package's simulation on a virtual clock, and runs each
+simulation many times: every order of its events within a growing bound,
+then seeds, until its time is spent. A failing run is reported with the
+choices that made it, which `--replay` runs again.
+
+Built without `--simulate`, as `geng run` builds it, `run` runs each
+simulation once, for real, and prints whether it passed.
+
+@docs Simulation, task, run
+
+-}
+
+import Console
+import Task exposing (Task)
+
+
+{-| A named task to run under simulation. -}
+type Simulation
+    = Simulation { name : String, task : Task String {} }
+
+
+{-| A simulation: its name, and the task, which fails with what went wrong. -}
+task : String -> Task String {} -> Simulation
+task name theTask =
+    Simulation { name = name, task = theTask }
+
+
+{-| A program's `main`: the simulation `geng simulate` asks for, or under a
+real build each of them once.
+-}
+run : Array Simulation -> Task Never {}
+run simulations =
+    startExtern (Array.map nameOf simulations)
+        |> Task.andThen
+            (\chosen ->
+                if chosen == "*" then
+                    runEach simulations
+
+                else if chosen == "" then
+                    Task.succeed {}
+
+                else
+                    when Array.findFirst (\s -> nameOf s == chosen) simulations is
+                        Just { value } ->
+                            outcome value
+                                |> Task.andThen (\result -> reportExtern chosen result.ok result.message)
+
+                        Nothing ->
+                            reportExtern chosen False ("there is no simulation named " ++ chosen)
+            )
+
+
+runEach : Array Simulation -> Task Never {}
+runEach simulations =
+    when Array.popFirst simulations is
+        Nothing ->
+            Task.succeed {}
+
+        Just { first, rest } ->
+            outcome first
+                |> Task.andThen
+                    (\result ->
+                        Console.write
+                            (nameOf first
+                                ++ (if result.ok then
+                                        ": passed, run once for real\n"
+
+                                    else
+                                        ": FAILED, run once for real: " ++ result.message ++ "\n"
+                                   )
+                            )
+                    )
+                |> Task.andThen (\_ -> runEach rest)
+
+
+outcome : Simulation -> Task Never { ok : Bool, message : String }
+outcome (Simulation s) =
+    s.task
+        |> Task.map (\_ -> { ok = True, message = "" })
+        |> Task.onError (\problem -> Task.succeed { ok = False, message = problem })
+
+
+nameOf : Simulation -> String
+nameOf (Simulation s) =
+    s.name
+
+
+
+-- EXTERNS
+
+
+{-| The simulation to run, given every name: under `geng simulate`, the one
+its runner asks for, or none when it only asks for the names; under a real
+build, `"*"`, each of them.
+-}
+@extern(js, "Simulation", "start")
+startExtern : Array String -> Task x String
+
+
+{-| How a simulation ended, for the runner. -}
+@extern(js, "Simulation", "report")
+reportExtern : String -> Bool -> String -> Task x {}

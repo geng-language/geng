@@ -24,3 +24,12 @@ prefix, and the next prefix moves the last choice that has another option.
 Both rewrite the bundle's text, so a change to how core's `Process` or
 `Console` extern is written can break it; it says which pattern it did not
 find.
+
+## The simulation build and geng simulate (§SM13, §SM14)
+
+`check.sh` checks `geng make --simulate` and `geng simulate` (exit status
+1 if anything fails). `counter/` is the race as two simulations under
+`geng/simulation`, one that holds on every path and one that fails at one
+departure; `modes/` has a simulation that crashes, one that stalls, one
+that never ends, and one with more orders than the search covers. `own/`
+is a program with an extern of its own and its simulation.

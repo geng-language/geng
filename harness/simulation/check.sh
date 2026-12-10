@@ -41,4 +41,22 @@ want "an extern with no simulation is refused" "Main.ring: src/Ext/Sim/Bell.js i
 cp -r "$here/race" "$work/beam"
 sed -i 's/runtime = "node"/runtime = "beam"\ntarget = "beam"/' "$work/beam/geng.toml"
 want "a beam program is refused" "-- ONLY JAVASCRIPT IS SIMULATED" "$(cd "$work/beam" && geng make Main --simulate --output=app 2>&1 | grep -o -- '-- ONLY JAVASCRIPT IS SIMULATED')"
+# geng simulate (§SM14): the runner as the compiler carries it, the search
+# and its report, replay, and each way a run fails.
+if python3 "$C/simulate/embed.py" --check; then echo "ok   the compiler carries the runner as simulate/geng_simulate.js is"; else failed=1; fi
+for p in counter modes; do
+    cp -r "$here/$p" "$work/$p"
+    sed -i "s|../../../packages/simulation|$R/packages/simulation|" "$work/$p/geng.toml"
+done
+counter=$(cd "$work/counter" && geng simulate Main --budget=4 2>&1); status=$?
+want "the search finds the lost update, at one departure" "Found by the search, 1 departure from the first choice (run 4), and the task failed: the counter is 1, not 2" "$(echo "$counter" | grep '^Found by')"
+want "a simulation that holds on every path says so" "the counter ends at one or two: passed, every path: 102 runs" "$(echo "$counter" | grep '^the counter ends' | sed 's/ (.*//')"
+want "the report gives the replay" '  geng simulate Main --name="both updates are kept" --replay=0.0.1.0.0' "$(echo "$counter" | grep 'replay=')"
+want "a failure is status 1" "1" "$status"
+want "a replay fails the same way" "Found by replaying the choices 0.0.1.0.0, and the task failed: the counter is 1, not 2" "$(cd "$work/counter" && geng simulate Main --name="both updates are kept" --replay=0.0.1.0.0 2>&1 | grep '^Found by')"
+(cd "$work/counter" && geng simulate Main --late=0 --budget=2 >/dev/null 2>&1); want "with exact timers it passes, status 0" "0" "$?"
+want "a crash fails the run" "Found by the search, 0 departures from the first choice (run 1), and it crashed: Error: TODO in module \`Main\` on line 28" "$(cd "$work/modes" && geng simulate Main --name=crashes --budget=2 2>&1 | grep '^Found by')"
+want "a stall fails the run" "Found by the search, 0 departures from the first choice (run 1), and it stalled: the task never finished, and nothing was left to happen" "$(cd "$work/modes" && geng simulate Main --name=stalls --budget=2 2>&1 | grep '^Found by')"
+want "a run that never ends fails" "Found by the search, 0 departures from the first choice (run 1), and it did not end: 100000 events, and more to come" "$(cd "$work/modes" && geng simulate Main --name="never ends" --budget=2 2>&1 | grep '^Found by')"
+want "too many orders: the search, then seeds" "many orders: passed, runs within departures, then seeds" "$(cd "$work/modes" && geng simulate Main --name="many orders" --budget=2 2>&1 | sed 's/[0-9][0-9]* //g; s/ (.*//')"
 exit $failed
