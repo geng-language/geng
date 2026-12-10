@@ -4,7 +4,8 @@
 # reaches the race, a program's own extern takes its own simulation, a
 # simulation without a function the program needs is refused, a beam program
 # is refused; geng simulate's search, report and replay (§SM14); and node's
-# file system simulated answers as the real one does (§SM15). Prints what failed; exit status 1 if anything did.
+# file system simulated answers as the real one does (§SM15); and the compiler's
+# front end, a real program, under simulation (§SM19). Prints what failed; exit status 1 if anything did.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 R=$(cd "$here/../.." && pwd)
@@ -46,9 +47,11 @@ want "a beam program is refused" "-- ONLY JAVASCRIPT IS SIMULATED" "$(cd "$work/
 # geng simulate (§SM14): the runner as the compiler carries it, the search
 # and its report, replay, and each way a run fails.
 if python3 "$C/simulate/embed.py" --check; then echo "ok   the compiler carries the runner as simulate/geng_simulate.js is"; else failed=1; fi
-for p in counter modes files; do
+for p in counter modes files programs streams listing install; do
     cp -r "$here/$p" "$work/$p"
-    sed -i "s|../../../packages/simulation|$R/packages/simulation|" "$work/$p/geng.toml"
+    # A source directory must be relative to the manifest, a package's
+    # path need not be: both are made relative to the copy.
+    sed -i "s|\.\./\.\./\.\./|$(realpath --relative-to="$work/$p" "$R")/|g" "$work/$p/geng.toml"
 done
 counter=$(cd "$work/counter" && geng simulate Main --budget=4 2>&1); status=$?
 want "the search finds the lost update, at one departure" "Found by the search, 1 departure from the first choice (run 4), and the task failed: the counter is 1, not 2" "$(echo "$counter" | grep '^Found by')"
@@ -69,4 +72,43 @@ mkdir "$work/files/empty"
 real=$(cd "$work/files/empty" && node -e "require('../real.js').Geng.Main.init({})" 2>&1)
 want "the simulated file system answers as node's does" "$real" "$(run "$work/files/sim.js" 1 0)"
 want "and the comparison has something in it" "46" "$(echo "$real" | wc -l)"
+
+# Child processes (§SM16): a stand-in for each program, each way a run ends,
+# spawn, wait and kill, and the order in which two programs end as a choice.
+programs=$(cd "$work/programs" && geng simulate Main --budget=6 2>&1); status=$?
+want "each way a run ends, as its stand-in says" "each way a run ends: passed, every path: 729 runs" "$(echo "$programs" | grep '^each way' | sed 's/ (.*//')"
+want "spawn, wait and kill" "spawn, wait and kill: passed, every path: 9 runs" "$(echo "$programs" | grep '^spawn' | sed 's/ (.*//')"
+want "a child's streams carry its input and output" "a child's streams: passed, every path" "$(echo "$programs" | grep "^a child's streams" | sed 's/: [0-9]* runs.*//')"
+want "the order programs end in is explored" "Found by the search, 1 departure from the first choice (run 5), and the task failed: the first to end: wanted fast, got steady" "$(echo "$programs" | grep '^Found')"
+want "and the race fails the command" "1" "$status"
+
+# Streams (§SM17): their edge cases print the same simulated as for real, on
+# five seeds with late timers.
+(cd "$work/streams" && geng make Main --output=real.js >/dev/null 2>&1 && geng make Main --simulate --output=sim.js >/dev/null 2>&1)
+real=$(cd "$work/streams" && node -e "require('./real.js').Gren.Main.init({})" 2>&1)
+want "the stream comparison has something in it" "13" "$(echo "$real" | wc -l)"
+for seed in 1 2 3 4 5; do
+    want "simulated streams answer as node's do, seed $seed" "$real" "$(run "$work/streams/sim.js" "$seed" 2)"
+done
+
+# A real program (§SM19): the compiler's front end resolving a project's
+# packages and writing its lock, in the simulated file system, where a
+# directory's listing order is a choice; a hosted one through a git stand-in.
+want "a listing's order is a choice the search takes" "Found by the search, 1 departure from the first choice (run 2), and the task failed: the first listed is b.txt" "$(cd "$work/listing" && geng simulate Main --budget=2 2>&1 | grep '^Found by')"
+install=$(cd "$work/install" && geng simulate Simulations --budget=10 2>&1); status=$?
+for name in "a project's packages resolve and are locked" "a build that changes nothing leaves the lock alone" "two resolutions at once write one lock" "a hosted package is cloned once" "two builds at once leave one checkout"; do
+    want "the front end: $name" "$name: passed" "$(echo "$install" | grep -F "$name:" | sed 's/, .*//')"
+done
+want "and the front end's simulations pass, status 0" "0" "$status"
+
+# A stand-in that is a task (§SM20, Dgmk65): git clones into the simulated
+# file system, and two builds at once race to put the clone in place. With
+# Git.place's recovery removed, the search finds the refused rename.
+cp -r "$C/src" "$work/front-src"
+sed -i 's/                                            if nowPresent then/                                            if False \&\& nowPresent then/' "$work/front-src/Git.geng"
+sed -i "s|$(realpath --relative-to="$work/install" "$C")/src\"|$(realpath --relative-to="$work/install" "$work/front-src")\"|" "$work/install/geng.toml"
+want "the recovery is removed from the copy" "1" "$(grep -c 'if False && nowPresent then' "$work/front-src/Git.geng")"
+race=$(cd "$work/install" && geng simulate Simulations --name="two builds at once leave one checkout" --budget=10 2>&1)
+want "the race to place a clone is reached" "Found by the search, 0 departures from the first choice (run 1), and the task failed: it did not resolve:" "$(echo "$race" | grep '^Found by')"
+want "and the rename is refused as node refuses it" "ENOTEMPTY: directory not empty, rename" "$(echo "$race" | grep -o 'ENOTEMPTY: directory not empty, rename' | head -1)"
 exit $failed

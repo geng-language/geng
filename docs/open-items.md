@@ -11425,8 +11425,17 @@ the way to build the first Geng-written compiler from source.
       search, then seeds, replay, and crash, stall and endless runs as
       failures. node's file system simulated (§SM15), answering as node does
       on 46 steps; a simulation missing a function is refused at build
-      time; `check.sh` 22 checks. Next: `ChildProcess`, a real program under
-      it, a `geng help` page and the site's guide.
+      time. Child processes through stand-ins a simulation gives (§SM16,
+      Dgmk64). Streams as the engine's own (§SM17), and node's handles,
+      links, file streams and piped children (§SM18): core-stream,
+      node-filesystem and node-filehandle-metadata pass simulated. A real
+      program (§SM19): the compiler's front end builds simulated, and its
+      package resolution passes three simulations, one on every path; a
+      directory's listing order is now a choice. A stand-in can be a task
+      that writes the simulated file system (§SM20, Dgmk65): git's clone,
+      and two builds racing to place one, which the search reaches. Next:
+      the backend as a stand-in, a `geng help` page and the site's guide;
+      watching, ownership and HTTP are not simulated.
       **The Saloon's server modelled in TLA+** (2026-12-09, §MK21): two
       creates pass the room limit; a room nobody joins, or one restarted
       after a crash, never ends; every ended room stays in its

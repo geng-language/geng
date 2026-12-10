@@ -6,8 +6,11 @@ Saloon the same day (§SM8); Gilbert answered §SM7: JavaScript first
 fixes built (§SM10, Dgmk62). Every path by replay measured (§SM11);
 the JavaScript simulator designed (§SM12); Gilbert agreed its names and
 directories (Dgmk63), and it is built: the build (§SM13), and
-`geng simulate` with `geng/simulation` (§SM14), and node's file system
-(§SM15).** Gilbert asked
+`geng simulate` with `geng/simulation` (§SM14), node's file system
+(§SM15), child processes through stand-ins (§SM16, Dgmk64), streams (§SM17)
+and node's handles, links, file streams and piped children (§SM18); the
+compiler's front end runs under it (§SM19), and a stand-in can be a task
+that writes the simulated file system (§SM20, Dgmk65).** Gilbert asked
 for it after `m4-model-check.md` §MK21. There, a TLA+ model found three
 faults in the Story Point Saloon's server that `Geng.Explore` could not
 reach, because the server does its effects inside `Task`s, and nothing ties
@@ -679,3 +682,366 @@ holds the simulated operations.
 
 **Left:** `ChildProcess`. Then a real program under `geng simulate`, and
 file handles and streams if one needs them.
+
+## SM16 · Child processes: stand-ins (Dgmk64)
+
+**Dgmk64.** Under simulation, `ChildProcess` starts no real program.
+Each program is a **stand-in** that the simulation gives: a function from
+the arguments to how the program ended and how long it took. Gilbert chose
+this over two other options:
+- refusing child processes, as before this section;
+- running the real program, which loses determinism and with it replay.
+
+A stand-in is pure, so a run repeats. Its end is a timer, which may fire
+late as any timer may (§SM3), so the order in which programs end is among
+the choices the search explores.
+
+**The API** is in `geng/simulation`:
+- `Simulation.program : String -> (Array String -> Ran) -> Program`.
+- `Simulation.withPrograms : Array Program -> Simulation -> Simulation`.
+- `Ran` is `{ exitCode, output, errors, milliseconds }`.
+
+`Simulation.run` hands the chosen simulation's stand-ins to the engine
+before that simulation's task starts, through an extern that passes their
+names, one function from an index and arguments to a `Ran`, and four
+functions that read a `Ran`, since a record does not cross. A real build
+ignores them and starts the real programs.
+
+**The simulation** is `src/Ext/Sim/ChildProcess.js` in `node` (8b36625; the runner's `require`, compiler 35d75b27). The program
+is looked up as it was given. Under a shell, the command's first word is
+looked up too, and its other words come first among the arguments.
+
+For `run`:
+- No stand-in, no shell: `InitError` with `ENOENT`, as for a program that
+  is not installed.
+- No stand-in, under a shell: exit 127, with `/bin/sh`'s "not found" on
+  standard error.
+- A NUL in the program or an argument: `InitError` with
+  `ERR_INVALID_ARG_VALUE`.
+- A stand-in that takes longer than `runDuration`: `TimedOut`, at the
+  limit.
+- More output than `maximumBytesWrittenToStreams`: `WroteTooMuch`, with
+  the output cut at the limit.
+- Otherwise the stand-in's exit code: success at 0, `ExitedWith` the code
+  if not.
+
+For `spawn`:
+- A child starts as an event of its own.
+- Its exit is a timer.
+- Its output, when the child inherits the program's, is written when it
+  ends.
+- `kill` stops the timer, and the child ends by `SIGTERM` as an event of
+  its own.
+- A piped child is not simulated, since streams are not. It stops the run
+  with a message saying so.
+
+A run outside `Simulation.run` has no stand-ins at all. It stops with a
+message that names `Simulation.withPrograms`, and `run.py`'s `geng-hs-sim`
+target counts such a run as a skip ("starts a program, and has no
+stand-ins").
+
+**The runner** now gives the bundle `require`. A real extern file, sealed
+beside its simulation (§SM13), loads node's modules at its top.
+`ChildProcess.js` does, and under the runner it failed for want of
+`require`. Loading a module has no effect a run can see.
+
+**Measured** on `harness/simulation/programs`, under `geng simulate` with
+the default 2 ms of lateness:
+
+| simulation | result |
+|---|---|
+| each way a run ends (7 runs of `cc`, `ld`, `slow`, `chatty`) | passed, every path: 729 runs, 0.2 s |
+| spawn, wait and kill | passed, every path: 9 runs |
+| the first to end is the fast one (10 ms against 11 ms) | failed on run 5, at one departure: `fast` 2 ms late |
+
+The failing run's trace shows only `steady` ending at 11 ms. `fast` was due
+at 12 ms, and the race had already cancelled it, so it never fired. Its
+lateness is in the choices (`2.0`), not the events. `check.sh` holds all
+three, at 26 checks.
+
+**The corpus.**
+- `accept/node-childprocess` and `accept/node-childprocess-ending` now
+  build under simulation, and skip at run time for want of stand-ins.
+- `accept/node-childprocess-spawn` pipes its child, and is still refused
+  for `Stream.js`.
+
+**Left:** streams, which a piped child and file handles both wait on. Then
+a real program under `geng simulate`, a `geng help` page and the website's
+guide.
+
+## SM17 · Streams, simulated
+
+`Stream`'s externs in a simulation build are `packages/stream/src/Ext/Sim/
+Stream.js`.
+
+**Why not node's own streams.** A web stream answers in promise callbacks.
+`geng simulate`'s runner fires the engine's events itself, synchronously
+(§SM14), so a promise's callback would run outside any event. Its order
+would then be outside the search's choices, and a run waiting on one would
+look stalled. So the streams are the engine's own:
+- A readable is a queue a source pushes to.
+- A writable is a queue in front of a sink that takes one chunk at a time.
+- A transformation joins the two, with back-pressure by capacity, as a web
+  stream's high-water marks give it.
+
+Every answer to the program is an event, so reads, writes and pipes under
+way at once interleave as the engine chooses.
+
+The objects keep a web stream's shape where the real extern file reads it.
+A transformation has `readable` and `writable`, which the pure `readableOf`
+and `writableOf` read (a simulation build keeps a module's pure functions
+real, §SM13), and a stream has `locked`. node's simulations build their
+streams from `_GengSim.streams` (§SM18).
+
+**Behaviours matched to node's:**
+- Locking: a read holds the lock until it answers. A write holds it until
+  the stream is ready, and holds it forever when the stream fails first, as
+  a writer whose `ready` rejects is never released.
+- A write to a failed stream fails with the reason.
+- A close of a failed or closed stream fails with node's
+  `TypeError [ERR_INVALID_STATE]: Invalid state: WritableStream is closed`.
+- A custom transformation's `Close` closes the readable. The write that
+  closed it succeeds, and the writable fails after it ("TransformStream has
+  been terminated").
+- `Cancel` fails both sides.
+- `cancelReadable` fails the writable side; `cancelWritable` fails the
+  readable side.
+- A pipe closes, aborts or cancels the other end as `pipeTo` does.
+- The text encoder holds a high surrogate that ends a chunk.
+- The text decoder decodes in streaming mode.
+
+**Compression** keeps what it is given and sends it all when the writable
+closes: node's zlib, synchronously, as one chunk. A real
+`CompressionStream` may send it in more chunks, at other times. Read to the
+end, the bytes are the same, and the corpus reads to the end.
+
+**Checked against node.**
+- `corpus/accept/core-stream` now passes under `geng-hs-sim`, all 13 rows:
+  fromArray, custom transformations, cancelling, locks, pipes, text and
+  three compressions.
+- `harness/simulation/streams` runs 13 more steps: each failure above, a
+  capacity of one with three writes, and half a character to the decoder.
+  `check.sh` holds them to node's answers on five seeds with 2 ms of
+  lateness.
+
+The first comparison found three differences, each now fixed:
+- node prints its `TypeError`s with their code.
+- `terminate` fails the writable at once, where mine waited, and stalled
+  the next write behind a full readable.
+- A close of an aborted writable is refused as closed, not with the abort's
+  reason.
+
+## SM18 · node's handles, links, file streams and piped children
+
+**The file system** (`node`'s `src/Ext/Sim/FileSystem.js`, e81cfc4) gains:
+- **Symbolic links.** A lookup follows each link on the way, at most 40,
+  then `ELOOP`. It follows the last name too, except for `lstat`,
+  `readlink`, `unlink`, `rm`, `rename` and `lutimes`.
+- **Hard links:** one node under two names.
+- **File handles:** `open` with FileHandle's six flags; reads and writes at
+  an offset, a write past the end filled with zeros; `ftruncate`, `fstat`,
+  `fchmod`, `futimes`, and `fsync` with nothing to flush. A handle keeps its
+  node when the name is removed, as an open file does.
+- **Modes and times:** `chmod`, `utimes`, `lutimes`. A mode is what
+  `checkAccess` reads.
+- **File streams.** `readFileStream` gives 64 KiB chunks and opens the file
+  at the first read; a failure to open fails the stream, as node reports it.
+  `writeFileStream` empties, appends or replaces from an offset.
+
+Failures are now real `Error`s, so one that fails a stream prints as node's
+does.
+
+**A child's streams** (`ChildProcess.js`). A piped child's output and
+errors come out on its readables when it ends, and they close. Its input is
+collected. `Simulation.programWithInput` gives a stand-in that reads it:
+- such a stand-in is run when the input is closed, with all that was
+  written, and ends its time after that;
+- a time limit kills a child whose input is still open;
+- `kill` ends a child that is still waiting for its input.
+
+A stand-in made with `Simulation.program` ignores its input and ends its
+time after it starts.
+
+**Measured.**
+- `accept/node-filesystem` passes under `geng-hs-sim`, as does
+  `accept/node-filehandle-metadata`. Between them they cover handles,
+  links, offsets, truncation, read after close, and a file stream from an
+  offset.
+- `accept/node-childprocess-spawn` now builds. It needs stand-ins, so it
+  skips at run time.
+- `harness/simulation/programs` has a fourth simulation, "a child's
+  streams": `cat` given "hello" gives it back, `echo` writes its arguments
+  to its pipe, and a `cat` whose input stays open past 50 ms ends by
+  `SIGTERM`. It passes on every path, 27 runs.
+
+**Left:**
+- Watching, ownership, and node's HTTP servers and clients.
+- A real program under `geng simulate` (§SM19).
+- A `geng help` page and the website's guide.
+
+## SM19 · A real program: the compiler's front end
+
+The front end is the largest Geng program on node. It reads manifests,
+lists source directories, reads every source, starts git, the backend and
+the toolchain, and writes the lock and the cache.
+
+**What it lacked.** `geng make Main --simulate` on the front end built
+everything else and refused 9 externs: node's `Node` (`init`, the
+environment, the platform, the exit status) and `Terminal` (`init`), and
+two of the front end's own, its backend worker and its terminal check.
+Each now has a simulation:
+- **`Node`.** The process is fixed, so that a run repeats: linux on x64,
+  `/home/simulation` as home, and a small environment (`HOME`, `LANG`,
+  `PATH`, `PWD`, `SHELL`, `USER`). A runner's `environment` and
+  `arguments` settings replace them.
+  - Its stdout and stderr are the engine's writables, whose text goes where
+    the console's does.
+  - Its stdin is empty and closed.
+  - A signal listener is installed and never called.
+  - `exitWithCode` under `geng simulate` fails the run ("it exited with
+    status N before the task finished"). Run on its own, it exits as
+    node's does.
+- **`Terminal`.** Not a terminal: no colors, no size, never resized.
+- **The terminal check** (`Terminal.Color`) answers no.
+- **The backend worker.** A worker is the program started again, which a
+  simulation cannot do. So the thread is always the main one, and a worker
+  asked for fails. The front end then reports THE BACKEND STOPPED. The
+  C and BEAM backends and the formatter are therefore not simulated.
+
+The whole front end builds simulated (7.8 MB) and runs. With no arguments
+it stops where a front end with no backend binary stops, saying the
+backend is not found in `/home/simulation/.cache/geng/0.6.6/bin/geng`.
+
+**A directory's order is a choice.** node lists a directory in the file
+system's order, which is neither sorted nor the same on every machine. A
+program that depends on the order works on one machine and fails on
+another. The simulated `listDirectory` gives two or more entries in name
+order or its reverse, a choice the search takes. `harness/simulation/listing/`
+assumes the first file listed is the first by name, and the search finds
+the failure at one departure (run 2).
+
+**The simulations.** `harness/simulation/install/` runs
+`Terminal.PackageInstall.run`, the step every build starts with, from the
+front end's own sources (its `source-directories` are the fork's `src` and
+`cli`).
+- **The project.** An application of four modules in two directories asks
+  for `a`; `a` asks for `b`. Both come from directories beside it through
+  `[sources]`, and `core` from a standard library directory of its own.
+- **Its three simulations:**
+
+| simulation | checks | runs |
+|---|---|---|
+| a project's local packages resolve and are locked | the packages chosen, the project's modules read, `geng.lock` as written | every path, 96 |
+| a build that changes nothing leaves the lock alone | the lock's modification time after a second resolution 1 s later | 957 within 3 departures, then 1,330 seeds |
+| two resolutions at once write one lock | both resolutions and the lock, two builds of one project started together | 1,337 within 1 departure, then 1,399 seeds |
+
+(the last two at a 20 s budget; `check.sh` gives them 6 s.)
+
+**Measured.**
+- All three pass. Their choices are the listing orders and the order in
+  which concurrent reads complete. The front end sorts what it lists and
+  keys what it reads, so no order changes what it does.
+- The front end's simulation build takes 18 s, as its real build does.
+  The search runs about 200 runs a second.
+- The work was the 9 externs and the simulation module; none of the front
+  end's code changed.
+- `accept/node-process` now passes under `geng-hs-sim`, which makes 401
+  (from 400). It prints the platform and the environment the simulated
+  `Node` gives.
+- `check.sh` has 38 checks, all of which pass: the listing order, and the
+  three simulations. The fork is node 4806721 and compiler 567c320f.
+
+**Left out.**
+- Hosted packages: git is a stand-in, and a stand-in cannot write files,
+  so a clone cannot be simulated yet (built in §SM20).
+- The backend binary, for the same reason; a build past resolution needs
+  it.
+- `Node.getEnvironment`'s arguments reach `main` but not a simulation's
+  task. So `geng make` as a whole, from its command line, is not run;
+  its parts are.
+
+## SM20 · Stand-ins that do things (Dgmk65)
+
+**Dgmk65.** A stand-in may be a task, `Simulation.programTask`, which does
+to the simulated world what its program would: a stand-in for `git clone`
+writes the checkout with `FileSystem`. Gilbert agreed on 2026-12-10, after
+§SM19 found that a stand-in that only answers cannot be git or the backend.
+It widens Dgmk64 without replacing it: `program` and `programWithInput` are
+still pure, and a run still repeats, since the task's effects are the
+engine's.
+
+**The API:**
+- `Simulation.programTask : String -> (Started -> Task String Ran) -> Program`.
+- `Started` is `{ arguments, input, directory }`. The directory is where the
+  child runs, absolute, which `git rev-parse HEAD` in a checkout needs.
+- The child ends after the task's own virtual time and then its `Ran`'s
+  `milliseconds`. A time limit counts both.
+- A task that fails fails the simulation, with "the stand-in for "git"
+  failed: …". A stand-in that cannot do its part is the simulation's
+  mistake, not the program's, so the child does not end.
+
+**How a task runs.** ChildProcess's simulation runs in JavaScript, and a
+Geng task is not something it can start. So `Simulation`'s `outcome` makes
+a `Source` before the simulation's task, and serves it: each request is a
+child's stand-in, run in a process of its own, since children run at once.
+The simulation emits a request into the source as an event of its own
+("the stand-in for "git" starts"), and the stand-in's end is answered back
+by number (`Simulation.answer`). Plain stand-ins answer at once, as before,
+and the traces of `programs/` are unchanged: 729, 9 and 27 runs, and the
+race lost at run 5.
+
+**The simulations.** `harness/simulation/install/` gains a git stand-in
+that serves one repository, `github.com/example/c`, with three tags. It
+answers what `Git` runs:
+- `ls-remote --tags`;
+- a shallow clone at a tag, which writes the files and `.git/HEAD`;
+- `rev-parse HEAD`, which reads `.git/HEAD`;
+- `status --porcelain`, which lists nothing.
+
+Each clone leaves a mark in `/home/simulation/clones`, so a simulation can
+count them. The project now asks for `c` 1.0.0 and up, and `a` asks for
+1.1.0 and up. Minimal version selection reads 1.0.0 first and then
+chooses 1.1.0, so both are cloned, and the lock records 1.0.0 as
+`[[read]]`. My first expectations said one clone; the front end was right.
+
+| simulation | checks | runs at a 20 s budget |
+|---|---|---|
+| a project's packages resolve and are locked | packages, modules, the lock with `c`'s commit | 610 within 2 departures, then 846 seeds |
+| a build that changes nothing leaves the lock alone | the lock's time | 443 within 1, then 498 seeds |
+| two resolutions at once write one lock | both, and the lock | 458 within 1, then 505 seeds |
+| a hosted package is cloned once | 2 clones after two builds; the cache holds both commits | 457 within 1, then 471 seeds |
+| two builds at once leave one checkout | both resolve; the cache holds each commit once, no clone left beside it | 435 within 1, then 490 seeds |
+
+**The race.** Two builds with nothing cached each clone beside the cache
+and rename the clone into place (`Git.place`). The second rename is
+refused, because the directory is there and not empty. `place` then checks
+that the first build's checkout is whole and throws its own clone away.
+To check that the search reaches this, `check.sh` builds a copy of the
+front end with that recovery removed. The search fails it on its first
+run, with node's message:
+
+    ENOTEMPTY: directory not empty, rename '…/.clone-354657288' -> '…/aaaa…'
+
+With the recovery in place, all five simulations pass. No bug was found in
+the front end.
+
+**Measured.**
+- `check.sh` has 43 checks, all of which pass. It counts the five
+  simulations, and the race found against the broken copy, with node's
+  message.
+- `geng-hs-sim` and `geng-hs` are unchanged at 401 and 423 pass, and
+  `docs` at 47 of 47.
+- `check.sh`'s first try at the race check passed nothing. It piped
+  `geng simulate` into `grep -q` under `pipefail`: `grep` stops at its
+  first match, the pipeline then fails, and the check failed although the
+  race was found. It now compares the report's line.
+
+The fork is node b6a3bed.
+
+**Left:**
+- The backend binary as a task stand-in. It reads the stage the front end
+  writes and writes what a build writes, so a stand-in must model it.
+- `geng make` from its command line: a simulation's task does not see
+  `main`'s arguments.
+- A `geng help` page and the website's guide.
+

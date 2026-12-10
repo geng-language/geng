@@ -1,0 +1,391 @@
+module Simulations exposing (main)
+
+{-| The compiler's front end under simulation (geng-lang m4-simulation.md
+§SM19, §SM20): `Terminal.PackageInstall`, which reads a project's manifest,
+loads the packages its `[sources]` give from the disk and the others from
+their git servers, chooses their versions and writes `geng.lock`, run
+against a project in the simulated file system. `git` is a stand-in that
+serves one repository, `github.com/example/c`, and clones it into the
+simulated file system.
+-}
+
+import Bytes exposing (Bytes)
+import Cli.Report as Report
+import ChildProcess
+import Compiler.Lock as Lock
+import Compiler.Outline as Outline
+import Compiler.Paths
+import Dict
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Int64
+import Meta
+import Process
+import Time
+import Node
+import Simulation
+import Task exposing (Task)
+import Terminal.PackageInstall as PackageInstall
+
+
+work : String
+work =
+    "/home/simulation/work"
+
+
+manifest : String -> String -> String -> String -> String
+manifest name version exposed dependencies =
+    String.join "\n"
+        [ "[package]"
+        , "name = \"" ++ name ++ "\""
+        , "version = \"" ++ version ++ "\""
+        , "summary = \"A package for the simulation\""
+        , "license = \"BSD-3-Clause\""
+        , "geng = \"0.6.0 <= v < 0.7.0\""
+        , ""
+        , "[platform]"
+        , "runtime = \"any\""
+        , ""
+        , "[modules]"
+        , "exposed = [\"" ++ exposed ++ "\"]"
+        , ""
+        , "[dependencies]"
+        , dependencies
+        , ""
+        ]
+
+
+{-| A project whose application asks for `a`, which asks for `b`; both come
+from directories beside it, and `core` from the standard library's.
+-}
+files : Array { path : String, text : String }
+files =
+    [ { path = "project/geng.toml"
+      , text =
+            String.join "\n"
+                [ "[application]"
+                , "geng = \"0.6.0 <= v < 0.7.0\""
+                , "runtime = \"node\""
+                , "source-directories = [\"src\"]"
+                , ""
+                , "[dependencies]"
+                , "\"github.com/example/a\" = \"1.0.0 <= v < 2.0.0\""
+                , "\"github.com/example/c\" = \"1.0.0 <= v < 2.0.0\""
+                , ""
+                , "[sources]"
+                , "\"github.com/example/a\" = { path = \"../a\" }"
+                , "\"github.com/example/b\" = { path = \"../b\" }"
+                , ""
+                ]
+      }
+    , { path = "project/src/Main.geng", text = "module Main exposing (main)\n\nimport A\nimport Page.Home\n\nmain = A.a\n" }
+    , { path = "project/src/Page/Home.geng", text = "module Page.Home exposing (view)\n\nview = 1\n" }
+    , { path = "project/src/Page/About.geng", text = "module Page.About exposing (view)\n\nview = 2\n" }
+    , { path = "project/src/Style.geng", text = "module Style exposing (color)\n\ncolor = 3\n" }
+    , { path = "a/geng.toml", text = manifest "github.com/example/a" "1.2.0" "A" "\"github.com/example/b\" = \"2.0.0 <= v < 3.0.0\"\n\"github.com/example/c\" = \"1.1.0 <= v < 2.0.0\"" }
+    , { path = "a/src/A.geng", text = "module A exposing (a)\n\nimport B\n\na = B.b\n" }
+    , { path = "b/geng.toml", text = manifest "github.com/example/b" "2.1.0" "B" "" }
+    , { path = "b/src/B.geng", text = "module B exposing (b)\n\nb = 1\n" }
+    , { path = "std/core/geng.toml", text = manifest "core" "7.4.2" "C" "" }
+    , { path = "std/core/src/C.geng", text = "module C exposing (c)\n\nc = 1\n" }
+    ]
+
+
+at : String -> Path
+at relative =
+    Path.fromPosixString (work ++ "/" ++ relative)
+
+
+fsFailed : FileSystem.Error -> String
+fsFailed =
+    FileSystem.errorToString
+
+
+setUp : FileSystem.Permission -> Task String {}
+setUp fs =
+    files
+        |> Array.map
+            (\file ->
+                FileSystem.makeDirectory fs { recursive = True } (Path.parentPath (at file.path) |> Maybe.withDefault Path.empty)
+                    |> Task.andThen (\_ -> FileSystem.writeFile fs (Bytes.fromString file.text) (at file.path))
+                    |> Task.map (\_ -> {})
+            )
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+        |> Task.mapError fsFailed
+
+
+install : FileSystem.Permission -> ChildProcess.Permission -> Task String PackageInstall.PackageResolution
+install fs cp =
+    Task.await Node.getEnvironment <| \env ->
+    Task.await Node.getEnvironmentVariables <| \vars ->
+    Task.await (FileSystem.homeDirectory fs) <| \home ->
+    Task.await (PackageInstall.readOutline fs (at "project/geng.toml") |> Task.mapError fsFailed) <| \read ->
+    when read is
+        Err why ->
+            Task.fail ("the manifest does not read: " ++ why)
+
+        Ok outline ->
+            PackageInstall.run
+                { fsPermission = fs
+                , cpPermission = cp
+                , cacheRoot = Compiler.Paths.cacheRoot env.platform vars home Meta.version
+                , corePath = at "std/core"
+                , interactive = False
+                , useColor = False
+                , stdout = env.stdout
+                , stdin = env.stdin
+                }
+                { projectPath = at "project", outline = outline }
+                |> Task.mapError (\e -> "it did not resolve:\n" ++ Report.toString (Report.Terminal { useColor = False }) Path.toPosixString (PackageInstall.prettifyError e))
+
+
+expect : String -> String -> String -> Task String {}
+expect what wanted got =
+    if wanted == got then
+        Task.succeed {}
+
+    else
+        Task.fail (what ++ ":\n" ++ got ++ "\nnot\n" ++ wanted)
+
+
+readText : FileSystem.Permission -> String -> Task String String
+readText fs relative =
+    FileSystem.readFile fs (at relative)
+        |> Task.mapError fsFailed
+        |> Task.map (\bytes -> Bytes.toString bytes |> Maybe.withDefault "(not text)")
+
+
+-- THE REMOTE
+
+
+{-| `github.com/example/c`'s tags, each a commit and that commit's files. -}
+tags : Array { tag : String, commit : String, version : String }
+tags =
+    [ { tag = "v1.0.0", commit = String.repeat 40 "a", version = "1.0.0" }
+    , { tag = "v1.1.0", commit = String.repeat 40 "b", version = "1.1.0" }
+    , { tag = "v2.0.0", commit = String.repeat 40 "c", version = "2.0.0" }
+    ]
+
+
+url : String
+url =
+    "https://github.com/example/c"
+
+
+ran : Int -> String -> String -> Int -> Simulation.Ran
+ran code output errors milliseconds =
+    { exitCode = code, output = Bytes.fromString output, errors = Bytes.fromString errors, milliseconds = milliseconds }
+
+
+{-| Where each clone leaves a mark, so a simulation can count them. -}
+clones : Path
+clones =
+    Path.fromPosixString "/home/simulation/clones"
+
+
+write : FileSystem.Permission -> Path -> String -> Task FileSystem.Error {}
+write fs path text =
+    FileSystem.makeDirectory fs { recursive = True } (Path.parentPath path |> Maybe.withDefault Path.empty)
+        |> Task.andThen (\_ -> FileSystem.writeFile fs (Bytes.fromString text) path)
+        |> Task.map (\_ -> {})
+
+
+{-| `git`, for the commands `Git` runs: the remote's tags, a clone at a tag
+(its files, and `.git/HEAD` naming its commit, which `rev-parse` reads), and
+a status that lists nothing. Another repository is not found.
+-}
+git : FileSystem.Permission -> Simulation.Program
+git fs =
+    Simulation.programTask "git"
+        (\started ->
+            when started.arguments is
+                [ "ls-remote", "--tags", "--", remote ] ->
+                    if remote == url then
+                        Task.succeed (ran 0 (tags |> Array.map (\t -> t.commit ++ "\trefs/tags/" ++ t.tag ++ "\n") |> String.join "") "" 100)
+
+                    else
+                        Task.succeed (ran 128 "" "remote: Repository not found.\nfatal: repository not found\n" 100)
+
+                [ "clone", "--quiet", "--depth", "1", "--branch", tag, "--", remote, directory ] ->
+                    when Array.findFirst (\t -> t.tag == tag) tags is
+                        Just { value = found } ->
+                            if remote /= url then
+                                Task.succeed (ran 128 "" "fatal: repository not found\n" 100)
+
+                            else
+                                let
+                                    into =
+                                        Path.fromPosixString directory
+                                in
+                                write fs (Path.append (Path.fromPosixString ".git/HEAD") into) (found.commit ++ "\n")
+                                    |> Task.andThen (\_ -> write fs (Path.append (Path.fromPosixString "geng.toml") into) (manifest "github.com/example/c" found.version "C" ""))
+                                    |> Task.andThen (\_ -> write fs (Path.append (Path.fromPosixString "src/C.geng") into) "module C exposing (c)\n\nc = 3\n")
+                                    |> Task.andThen (\_ -> write fs (Path.append (Path.fromPosixString (Path.filenameWithExtension into)) clones) tag)
+                                    |> Task.mapError fsFailed
+                                    |> Task.map (\_ -> ran 0 "" "" 300)
+
+                        Nothing ->
+                            Task.succeed (ran 128 "" ("fatal: Remote branch " ++ tag ++ " not found in upstream origin\n") 100)
+
+                [ "rev-parse", "HEAD" ] ->
+                    FileSystem.readFile fs (Path.append (Path.fromPosixString ".git/HEAD") (Path.fromPosixString started.directory))
+                        |> Task.map (\bytes -> ran 0 (Bytes.toString bytes |> Maybe.withDefault "") "" 5)
+                        |> Task.onError (\_ -> Task.succeed (ran 128 "" "fatal: not a git repository\n" 5))
+
+                [ "--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--ignored" ] ->
+                    Task.succeed (ran 0 "" "" 5)
+
+                _ ->
+                    Task.fail ("git was run as the stand-in does not know: " ++ String.join " " started.arguments)
+        )
+
+
+wantedLock : String
+wantedLock =
+    String.join "\n"
+        [ "# Written by geng from geng.toml: the version of each package this project is"
+        , "# built with, and the commit its tag named when it was chosen. A tag that"
+        , "# names another commit later is refused. Commit this file for an application."
+        , "lock-version = 1"
+        , ""
+        , "[[package]]"
+        , "name = \"github.com/example/a\""
+        , "version = \"1.2.0\""
+        , "path = \"../a\""
+        , ""
+        , "[[package]]"
+        , "name = \"github.com/example/b\""
+        , "version = \"2.1.0\""
+        , "path = \"../b\""
+        , ""
+        , "[[package]]"
+        , "name = \"github.com/example/c\""
+        , "version = \"1.1.0\""
+        , "repository = \"github.com/example/c\""
+        , "commit = \"" ++ String.repeat 40 "b" ++ "\""
+        , ""
+        , "[[read]]"
+        , "name = \"github.com/example/c\""
+        , "version = \"1.0.0\""
+        , "repository = \"github.com/example/c\""
+        , "commit = \"" ++ String.repeat 40 "a" ++ "\""
+        , ""
+        ]
+
+
+{-| What a resolution chose, and the project's own modules it read. -}
+checkResolution : PackageInstall.PackageResolution -> Task String {}
+checkResolution resolution =
+    Task.await (expect "the packages" "core, github.com/example/a, github.com/example/b, github.com/example/c" (Dict.keys resolution.dependencies |> String.join ", ")) <| \_ ->
+    expect "the project's modules" "Main, Page.About, Page.Home, Style" (Dict.keys resolution.rootSources |> String.join ", ")
+
+
+resolves : FileSystem.Permission -> ChildProcess.Permission -> Task String {}
+resolves fs cp =
+    Task.await (setUp fs) <| \_ ->
+    Task.await (install fs cp) <| \resolution ->
+    Task.await (checkResolution resolution) <| \_ ->
+    Task.await (readText fs "project/geng.lock") <| \lock ->
+    expect "the lock" wantedLock lock
+
+
+modified : FileSystem.Permission -> String -> Task String String
+modified fs relative =
+    FileSystem.metadata fs { resolveLink = True } (at relative)
+        |> Task.mapError fsFailed
+        |> Task.map (\m -> String.fromInt (Int64.toInt (Time.posixToMillis m.lastModified)))
+
+
+{-| A build that changes nothing leaves `geng.lock` alone, timestamp and all
+(`PackageInstall.writeLock`).
+-}
+leavesTheLock : FileSystem.Permission -> ChildProcess.Permission -> Task String {}
+leavesTheLock fs cp =
+    Task.await (setUp fs) <| \_ ->
+    Task.await (install fs cp) <| \_ ->
+    Task.await (modified fs "project/geng.lock") <| \first ->
+    Task.await (Process.sleep 1000) <| \_ ->
+    Task.await (install fs cp) <| \_ ->
+    Task.await (modified fs "project/geng.lock") <| \second ->
+    expect "the lock's time" first second
+
+
+{-| Two resolutions of one project at once, as two builds started together
+are: each reads the lock that is not there yet and writes it, in any order.
+-}
+twoAtOnce : FileSystem.Permission -> ChildProcess.Permission -> Task String {}
+twoAtOnce fs cp =
+    Task.await (setUp fs) <| \_ ->
+    Task.await (Task.concurrent [ install fs cp, install fs cp ]) <| \resolutions ->
+    Task.await (resolutions |> Array.map checkResolution |> Task.sequence) <| \_ ->
+    Task.await (readText fs "project/geng.lock") <| \lock ->
+    expect "the lock" wantedLock lock
+
+
+cache : Path
+cache =
+    Path.fromPosixString "/home/simulation/.cache/geng/0.6.6/packages/github_dcom-example-c"
+
+
+{-| The checkouts in the cache: 1.0.0's and 1.1.0's, and no clone left
+beside them.
+-}
+cachedCommits : String
+cachedCommits =
+    String.repeat 40 "a" ++ ", " ++ String.repeat 40 "b"
+
+
+listed : FileSystem.Permission -> Path -> Task String String
+listed fs dir =
+    FileSystem.listDirectory fs dir
+        |> Task.mapError fsFailed
+        |> Task.map (\entries -> entries |> Array.map (\e -> Path.filenameWithExtension e.path) |> Array.sort |> String.join ", ")
+
+
+{-| A hosted package is cloned once: the application asks for `c` 1.0.0 and
+up, so minimal version selection reads 1.0.0 first, and `a` asks for 1.1.0,
+which is chosen; each is cloned. A second build finds both in the cache,
+whole, and clones nothing.
+-}
+clonedOnce : FileSystem.Permission -> ChildProcess.Permission -> Task String {}
+clonedOnce fs cp =
+    Task.await (setUp fs) <| \_ ->
+    Task.await (install fs cp) <| \_ ->
+    Task.await (install fs cp) <| \resolution ->
+    Task.await (checkResolution resolution) <| \_ ->
+    Task.await (FileSystem.listDirectory fs clones |> Task.mapError fsFailed) <| \made ->
+    Task.await (expect "the clones" "2" (String.fromInt (Array.length made))) <| \_ ->
+    Task.await (listed fs cache) <| \cached ->
+    expect "the cache" cachedCommits cached
+
+
+{-| Two builds at once with nothing cached each clone the package beside
+where it goes, and the second to rename it into place finds the first's
+there and throws its own away (`Git.place`): one checkout, nothing left
+over, and both builds resolve.
+-}
+twoClones : FileSystem.Permission -> ChildProcess.Permission -> Task String {}
+twoClones fs cp =
+    Task.await (setUp fs) <| \_ ->
+    Task.await (Task.concurrent [ install fs cp, install fs cp ]) <| \resolutions ->
+    Task.await (resolutions |> Array.map checkResolution |> Task.sequence) <| \_ ->
+    Task.await (listed fs cache) <| \cached ->
+    Task.await (expect "the cache" cachedCommits cached) <| \_ ->
+    Task.await (readText fs "project/geng.lock") <| \lock ->
+    expect "the lock" wantedLock lock
+
+
+main : Task Never {}
+main =
+    Task.await FileSystem.initialize <| \fs ->
+    Task.await ChildProcess.initialize <| \cp ->
+    Simulation.run
+        ([ Simulation.task "a project's packages resolve and are locked" (resolves fs cp)
+         , Simulation.task "a build that changes nothing leaves the lock alone" (leavesTheLock fs cp)
+         , Simulation.task "two resolutions at once write one lock" (twoAtOnce fs cp)
+         , Simulation.task "a hosted package is cloned once" (clonedOnce fs cp)
+         , Simulation.task "two builds at once leave one checkout" (twoClones fs cp)
+         ]
+            |> Array.map (Simulation.withPrograms [ git fs ])
+        )

@@ -1,0 +1,205 @@
+module Main exposing (main)
+
+{-| `ChildProcess` under simulation, with stand-ins (geng-lang
+m4-simulation.md §SM16), for `check.sh`: each way a run ends, spawn, wait and
+kill, and a race between two programs that only the order of their ends
+decides.
+-}
+
+import Bytes exposing (Bytes)
+import ChildProcess
+import Simulation exposing (Simulation)
+import Stream
+import Task exposing (Task)
+
+
+text : Bytes -> String
+text bytes =
+    Maybe.withDefault "(not text)" (Bytes.toString bytes)
+
+
+ends : Int -> String -> String -> Int -> Simulation.Ran
+ends code output errors milliseconds =
+    { exitCode = code, output = Bytes.fromString output, errors = Bytes.fromString errors, milliseconds = milliseconds }
+
+
+{-| `cc` succeeds unless given `bad.c`; `chatty` writes more than a small
+limit; `slow` takes a second.
+-}
+standIns : Array Simulation.Program
+standIns =
+    [ Simulation.program "cc"
+        (\arguments ->
+            if Array.member "bad.c" arguments then
+                ends 1 "" "bad.c:3: error\n" 40
+
+            else
+                ends 0 ("compiled " ++ String.join " " arguments) "" 40
+        )
+    , Simulation.program "chatty" (\_ -> ends 0 (String.repeat 100 "x") "" 1)
+    , Simulation.program "slow" (\_ -> ends 0 "" "" 1000)
+    , Simulation.program "fails" (\_ -> ends 3 "" "" 5)
+    ]
+
+
+describe : Task ChildProcess.FailedRun ChildProcess.SuccessfulRun -> Task x String
+describe theRun =
+    theRun
+        |> Task.map (\ok -> "ok: " ++ text ok.stdout)
+        |> Task.onError
+            (\failed ->
+                Task.succeed
+                    (when failed is
+                        ChildProcess.InitError e ->
+                            "did not start: " ++ e.errorCode
+
+                        ChildProcess.ProgramError e ->
+                            ChildProcess.describeEnding e.ending ++ ": " ++ text e.stderr ++ text e.stdout
+                    )
+            )
+
+
+expect : String -> String -> String -> Task String {}
+expect what wanted got =
+    if wanted == got then
+        Task.succeed {}
+
+    else
+        Task.fail (what ++ ": wanted " ++ wanted ++ ", got " ++ got)
+
+
+each : Array (Task String {}) -> Task String {}
+each tasks =
+    Array.foldl (\t acc -> acc |> Task.andThen (\_ -> t)) (Task.succeed {}) tasks
+
+
+runs : ChildProcess.Permission -> Task String {}
+runs cp =
+    let
+        options =
+            ChildProcess.defaultRunOptions
+
+        try name arguments opts wanted =
+            describe (ChildProcess.run cp name arguments opts)
+                |> Task.andThen (expect (name ++ " " ++ String.join " " arguments) wanted)
+    in
+    each
+        [ try "cc" [ "main.c" ] options "ok: compiled main.c"
+        , try "cc" [ "bad.c" ] options "exited with status 1: bad.c:3: error\n"
+        , try "ld" [ "main.o" ] options "did not start: ENOENT"
+        , try "cc -O2" [ "main.c" ] { options | shell = ChildProcess.DefaultShell } "ok: compiled -O2 main.c"
+        , try "ld main.o" [] { options | shell = ChildProcess.DefaultShell } "exited with status 127: /bin/sh: 1: ld: not found\n"
+        , try "slow" [] { options | runDuration = ChildProcess.Milliseconds 100 } "ran past its time limit, and was stopped: "
+        , try "chatty" [] { options | maximumBytesWrittenToStreams = 10 } "wrote more than its output limit, and was stopped: xxxxxxxxxx"
+        ]
+
+
+spawns : ChildProcess.Permission -> Task String {}
+spawns cp =
+    let
+        options =
+            ChildProcess.defaultSpawnOptions ChildProcess.Ignored
+
+        ending child =
+            ChildProcess.waitForExit child |> Task.map ChildProcess.describeEnding
+
+        spawned name =
+            ChildProcess.spawn cp name [] options
+                |> Task.mapError (\e -> name ++ " did not start: " ++ e.errorCode)
+    in
+    each
+        [ spawned "fails" |> Task.andThen ending |> Task.andThen (expect "fails" "exited with status 3")
+        , spawned "slow"
+            |> Task.andThen (\child -> ChildProcess.kill child |> Task.andThen (\_ -> ending child))
+            |> Task.andThen (expect "slow, killed" "was ended by SIGTERM")
+        , ChildProcess.spawn cp "ld" [] options
+            |> Task.map (\_ -> "started")
+            |> Task.onError (\e -> Task.succeed e.errorCode)
+            |> Task.andThen (expect "ld" "ENOENT")
+        ]
+
+
+{-| A child with its streams piped: `cat` gives back what it is written once
+its input is closed, `echo` writes its arguments whatever it is given, and a
+`cat` whose input stays open past its limit is stopped.
+-}
+pipes : ChildProcess.Permission -> Task String {}
+pipes cp =
+    let
+        options =
+            ChildProcess.defaultSpawnOptions ChildProcess.External
+
+        readAll readable =
+            Stream.readUntilClosed (\chunk acc -> Ok (acc ++ text chunk)) "" readable
+                |> Task.mapError (\e -> "reading: " ++ Stream.errorToString e)
+
+        talk name arguments opts input =
+            ChildProcess.spawn cp name arguments opts
+                |> Task.mapError (\e -> name ++ " did not start: " ++ e.errorCode)
+                |> Task.andThen
+                    (\child ->
+                        when ChildProcess.streams child is
+                            Nothing ->
+                                Task.fail (name ++ " has no streams")
+
+                            Just io ->
+                                (if input == "" then
+                                    Task.succeed {}
+
+                                 else
+                                    Stream.write (Bytes.fromString input) io.input
+                                        |> Task.andThen Stream.closeWritable
+                                        |> Task.mapError (\e -> "writing: " ++ Stream.errorToString e)
+                                )
+                                    |> Task.andThen (\_ -> readAll io.output)
+                                    |> Task.andThen
+                                        (\out ->
+                                            ChildProcess.waitForExit child
+                                                |> Task.map (\ending -> out ++ ", " ++ ChildProcess.describeEnding ending)
+                                        )
+                    )
+    in
+    each
+        [ talk "cat" [] options "hello" |> Task.andThen (expect "cat" "hello, exited with status 0")
+        , talk "echo" [ "two", "words" ] options "" |> Task.andThen (expect "echo" "two words, exited with status 0")
+        , talk "cat" [] { options | runDuration = ChildProcess.Milliseconds 50 } ""
+            |> Task.andThen (expect "cat, its input left open" ", was ended by SIGTERM")
+        ]
+
+
+{-| Two programs, the first due to end a millisecond before the second: a
+build that takes whichever ends first as the answer is right only while it
+does.
+-}
+race : ChildProcess.Permission -> Task String {}
+race cp =
+    let
+        answer name =
+            ChildProcess.run cp name [] ChildProcess.defaultRunOptions
+                |> Task.map (\ok -> text ok.stdout)
+                |> Task.mapError (\_ -> name ++ " failed")
+    in
+    Task.race (answer "fast") [ answer "steady" ]
+        |> Task.andThen (expect "the first to end" "fast")
+
+
+main : Task Never {}
+main =
+    ChildProcess.initialize
+        |> Task.andThen
+            (\cp ->
+                Simulation.run
+                    [ Simulation.task "each way a run ends" (runs cp) |> Simulation.withPrograms standIns
+                    , Simulation.task "spawn, wait and kill" (spawns cp) |> Simulation.withPrograms standIns
+                    , Simulation.task "a child's streams" (pipes cp)
+                        |> Simulation.withPrograms
+                            [ Simulation.programWithInput "cat" (\_ input -> { exitCode = 0, output = input, errors = Bytes.fromString "", milliseconds = 2 })
+                            , Simulation.program "echo" (\arguments -> ends 0 (String.join " " arguments) "" 1)
+                            ]
+                    , Simulation.task "the first to end is the fast one" (race cp)
+                        |> Simulation.withPrograms
+                            [ Simulation.program "fast" (\_ -> ends 0 "fast" "" 10)
+                            , Simulation.program "steady" (\_ -> ends 0 "steady" "" 11)
+                            ]
+                    ]
+            )

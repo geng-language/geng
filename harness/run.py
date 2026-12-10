@@ -468,6 +468,13 @@ class Target:
         `geng-c-gc` names one (D521)."""
         return None
 
+    def unanswered(self, run: subprocess.CompletedProcess) -> str | None:
+        """Why a run that finished is not an answer, as the reason to skip the
+        case; `None` for every run but those a target names. Only
+        `geng-hs-sim` names one: a program that starts processes, with no
+        stand-ins given (`docs/m4-simulation.md` §SM16)."""
+        return None
+
     def unrun(self) -> str | None:
         """Why a build that succeeded is not run, as the reason to skip the
         case; `None` for a target that runs what it builds.
@@ -969,7 +976,9 @@ class GengSimulate(GengHaskell):
     text in the same order, a sleep finishing in no real time. So every such
     case checks the simulations against the real externs. A case that reaches
     an extern with no simulation is refused at build time (EXTERN HAS NO
-    SIMULATION), and is a skip here, not a failure.
+    SIMULATION), and is a skip here, not a failure. So is one that starts a
+    program, which a simulation runs a stand-in for and a case gives none
+    (§SM16).
     """
 
     def __init__(self) -> None:
@@ -991,6 +1000,13 @@ class GengSimulate(GengHaskell):
         functions = sorted({line.rsplit(" does not declare ", 1)[1].strip() for line in text.splitlines() if " does not declare " in line})
         parts = (["no simulation of " + ", ".join(files)] if files else []) + (["simulations lack " + ", ".join(functions)] if functions else [])
         return "; ".join(parts)
+
+    def unanswered(self, run: subprocess.CompletedProcess) -> str | None:
+        # A case run as it is gives no stand-ins: its programs are only
+        # simulated under `geng simulate`, harness/simulation/programs.
+        if run.returncode != 0 and "this run was given none" in run.stderr:
+            return "starts a program, and has no stand-ins"
+        return None
 
 
 class GengWire(GengHaskell):
@@ -2316,6 +2332,10 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
             f"finished, and divergence.txt says {ws.target.name} hangs",
             normalize(run.stdout) + "\n",
         )
+
+    unanswered = ws.target.unanswered(run)
+    if unanswered is not None:
+        return Result(case, ws.target.name, SKIP, unanswered)
 
     got = normalize(case.stdout_text(run))
     want = normalize(case.expected())

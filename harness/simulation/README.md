@@ -35,4 +35,13 @@ that never ends, and one with more orders than the search covers. `own/`
 is a program with an extern of its own and its simulation. `files/` runs
 node's file system operations, each that succeeds and each way it fails;
 `check.sh` runs it for real in an empty directory and simulated, and the two
-must print the same (§SM15).
+must print the same (§SM15). `programs/` runs child processes through
+stand-ins: each way a run ends, spawn, wait and kill, and a race between two
+programs that the search loses (§SM16). `streams/` runs `Stream`'s edge
+cases, what fails and when a write waits; `check.sh` holds them to node's
+answers on five seeds (§SM17). `listing/` assumes a directory lists in name order,
+which the search finds is a choice (§SM19). `install/` is a real program:
+the compiler's front end, from its own sources, resolving a project's local
+packages and writing its lock, alone, twice, and two at once (§SM19), and
+a hosted package through a `git` stand-in that is a task and clones into
+the simulated file system (§SM20).
