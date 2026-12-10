@@ -85,7 +85,7 @@ want "and the race fails the command" "1" "$status"
 # Streams (§SM17): their edge cases print the same simulated as for real, on
 # five seeds with late timers.
 (cd "$work/streams" && geng make Main --output=real.js >/dev/null 2>&1 && geng make Main --simulate --output=sim.js >/dev/null 2>&1)
-real=$(cd "$work/streams" && node -e "require('./real.js').Gren.Main.init({})" 2>&1)
+real=$(cd "$work/streams" && node -e "require('./real.js').Geng.Main.init({})" 2>&1)
 want "the stream comparison has something in it" "13" "$(echo "$real" | wc -l)"
 for seed in 1 2 3 4 5; do
     want "simulated streams answer as node's do, seed $seed" "$real" "$(run "$work/streams/sim.js" "$seed" 2)"
