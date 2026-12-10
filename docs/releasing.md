@@ -1162,6 +1162,8 @@ it (§RL14.4).
 **Fixed before 0.1.0** (Dnene120, §RL14.13):
 - a race loses nothing a reader took, when the reading branch does more
   than pure work after the read, or the read is in a nested race
+- a record a `c` row takes or answers has a promised way in and out
+  (Dnene146, §RL14.14)
 
 **Planned for 0.2:**
 - structured concurrency, with `Process.spawn` leaving `core` and
@@ -1247,6 +1249,52 @@ followed by an emit and a race nested in a race:
 **Dnene120 · It goes on the plan** (Gilbert, 2026-12-06: "if worthwhile,
 put it on the pre-0.1.0 plan"). It is step 1.5, after the breaks. 1 is
 done in any case; the survey chooses among 2 to 4.
+
+### RL14.14 · Records at a `c` row (2026-12-09, on nene)
+
+From the notes of a Windows tool built on gmktec7 with two packages of `c`
+rows (`~/prj/bookmarks/geng-suggestions.md` there, item 4): `Win32.dialog`
+passes eight arguments to its row, and `Sqlite.writeAll` two parallel
+arrays where it means an array of records, because "records cannot cross
+to C".
+
+**Measured.** A record does cross, as nothing. A scratch program whose row
+is `recSum : { x : Int, y : Int } -> Int` (`@externPure(c, "rec_sum")`)
+compiles and runs. Its kept C (`--debug-info`) has:
+
+```c
+struct geng_r_x_I4__y_I4 { int32_t f_x; int32_t f_y; };   /* program.c */
+extern int32_t rec_sum(void *);                            /* geng_rows.h */
+```
+
+The struct is a monomorphized one with its fields in alphabetical order
+(`representation.md`), and it is defined only in `program.c`. The header a
+row's C is checked against says `void *`. So a row is handed a pointer it
+can keep or hand back, and nothing it may read, and nothing stops it reading
+the struct by guessing its name, its field order and where the object's
+header is. That would break silently the first time any of them changed.
+
+F2 as D192 amended it does not cover this. Its reason is JavaScript's:
+`--optimize` renames every field there from a table built for the whole
+program. The native backend renames nothing, and the BEAM already promises
+its term shapes to `beam`-only packages (D367).
+
+**Dnene146 · A record at a `c` row gets a promised interface before 0.1.0**
+(Gilbert, 2026-12-09). A half-offered contract, a `void *` a package could
+read, is what 0.1.0 should not ship.
+
+*Proposed shape, for Gilbert:* functions, not a layout. `geng_rows.h`
+declares, for each record type a package's rows take or answer, a maker
+taking the fields in alphabetical order and a reader per field, as the
+embedding API already generates for a library's exports (`m3-embed.md`
+§EM18, D630–D633: `gen_Point_new`, `gen_Point_x`). The struct, the header
+and the order stay the compiler's, free to change. A custom type whose
+module exposes its constructors gets §EM18's tag constants, tag reader and
+per-constructor makers and readers too, as the same generator makes them.
+Each reader is a call from the package's C into the program's, a
+separate compile, so a row that reads a record in a loop pays it each time;
+that cost is to be measured when this is built, against today's positional
+arguments.
 
 ## RL15 · Step 1.1: the standard library beside the toolchain — **survey and design**
 
