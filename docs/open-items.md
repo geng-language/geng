@@ -11431,9 +11431,11 @@ the way to build the first Geng-written compiler from source.
       node-filesystem and node-filehandle-metadata pass simulated. A real
       program (§SM19): the compiler's front end builds simulated, and its
       package resolution passes three simulations, one on every path; a
-      directory's listing order is now a choice. Next: stand-ins that
-      write files (git's clone, the backend), a `geng help` page and the
-      site's guide; watching, ownership and HTTP are not simulated.
+      directory's listing order is now a choice. A stand-in can be a task
+      that writes the simulated file system (§SM20, Dgmk65): git's clone,
+      and two builds racing to place one, which the search reaches. Next:
+      the backend as a stand-in, a `geng help` page and the site's guide;
+      watching, ownership and HTTP are not simulated.
       **The Saloon's server modelled in TLA+** (2026-12-09, §MK21): two
       creates pass the room limit; a room nobody joins, or one restarted
       after a crash, never ends; every ended room stays in its

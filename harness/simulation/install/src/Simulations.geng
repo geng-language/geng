@@ -1,12 +1,15 @@
 module Simulations exposing (main)
 
 {-| The compiler's front end under simulation (geng-lang m4-simulation.md
-§SM19): `Terminal.PackageInstall`, which reads a project's manifest, loads
-the packages its `[sources]` give from the disk, chooses their versions and
-writes `geng.lock`, run against a project in the simulated file system.
+§SM19, §SM20): `Terminal.PackageInstall`, which reads a project's manifest,
+loads the packages its `[sources]` give from the disk and the others from
+their git servers, chooses their versions and writes `geng.lock`, run
+against a project in the simulated file system. `git` is a stand-in that
+serves one repository, `github.com/example/c`, and clones it into the
+simulated file system.
 -}
 
-import Bytes
+import Bytes exposing (Bytes)
 import Cli.Report as Report
 import ChildProcess
 import Compiler.Lock as Lock
@@ -67,6 +70,7 @@ files =
                 , ""
                 , "[dependencies]"
                 , "\"github.com/example/a\" = \"1.0.0 <= v < 2.0.0\""
+                , "\"github.com/example/c\" = \"1.0.0 <= v < 2.0.0\""
                 , ""
                 , "[sources]"
                 , "\"github.com/example/a\" = { path = \"../a\" }"
@@ -78,7 +82,7 @@ files =
     , { path = "project/src/Page/Home.geng", text = "module Page.Home exposing (view)\n\nview = 1\n" }
     , { path = "project/src/Page/About.geng", text = "module Page.About exposing (view)\n\nview = 2\n" }
     , { path = "project/src/Style.geng", text = "module Style exposing (color)\n\ncolor = 3\n" }
-    , { path = "a/geng.toml", text = manifest "github.com/example/a" "1.2.0" "A" "\"github.com/example/b\" = \"2.0.0 <= v < 3.0.0\"" }
+    , { path = "a/geng.toml", text = manifest "github.com/example/a" "1.2.0" "A" "\"github.com/example/b\" = \"2.0.0 <= v < 3.0.0\"\n\"github.com/example/c\" = \"1.1.0 <= v < 2.0.0\"" }
     , { path = "a/src/A.geng", text = "module A exposing (a)\n\nimport B\n\na = B.b\n" }
     , { path = "b/geng.toml", text = manifest "github.com/example/b" "2.1.0" "B" "" }
     , { path = "b/src/B.geng", text = "module B exposing (b)\n\nb = 1\n" }
@@ -152,6 +156,91 @@ readText fs relative =
         |> Task.map (\bytes -> Bytes.toString bytes |> Maybe.withDefault "(not text)")
 
 
+-- THE REMOTE
+
+
+{-| `github.com/example/c`'s tags, each a commit and that commit's files. -}
+tags : Array { tag : String, commit : String, version : String }
+tags =
+    [ { tag = "v1.0.0", commit = String.repeat 40 "a", version = "1.0.0" }
+    , { tag = "v1.1.0", commit = String.repeat 40 "b", version = "1.1.0" }
+    , { tag = "v2.0.0", commit = String.repeat 40 "c", version = "2.0.0" }
+    ]
+
+
+url : String
+url =
+    "https://github.com/example/c"
+
+
+ran : Int -> String -> String -> Int -> Simulation.Ran
+ran code output errors milliseconds =
+    { exitCode = code, output = Bytes.fromString output, errors = Bytes.fromString errors, milliseconds = milliseconds }
+
+
+{-| Where each clone leaves a mark, so a simulation can count them. -}
+clones : Path
+clones =
+    Path.fromPosixString "/home/simulation/clones"
+
+
+write : FileSystem.Permission -> Path -> String -> Task FileSystem.Error {}
+write fs path text =
+    FileSystem.makeDirectory fs { recursive = True } (Path.parentPath path |> Maybe.withDefault Path.empty)
+        |> Task.andThen (\_ -> FileSystem.writeFile fs (Bytes.fromString text) path)
+        |> Task.map (\_ -> {})
+
+
+{-| `git`, for the commands `Git` runs: the remote's tags, a clone at a tag
+(its files, and `.git/HEAD` naming its commit, which `rev-parse` reads), and
+a status that lists nothing. Another repository is not found.
+-}
+git : FileSystem.Permission -> Simulation.Program
+git fs =
+    Simulation.programTask "git"
+        (\started ->
+            when started.arguments is
+                [ "ls-remote", "--tags", "--", remote ] ->
+                    if remote == url then
+                        Task.succeed (ran 0 (tags |> Array.map (\t -> t.commit ++ "\trefs/tags/" ++ t.tag ++ "\n") |> String.join "") "" 100)
+
+                    else
+                        Task.succeed (ran 128 "" "remote: Repository not found.\nfatal: repository not found\n" 100)
+
+                [ "clone", "--quiet", "--depth", "1", "--branch", tag, "--", remote, directory ] ->
+                    when Array.findFirst (\t -> t.tag == tag) tags is
+                        Just { value = found } ->
+                            if remote /= url then
+                                Task.succeed (ran 128 "" "fatal: repository not found\n" 100)
+
+                            else
+                                let
+                                    into =
+                                        Path.fromPosixString directory
+                                in
+                                write fs (Path.append (Path.fromPosixString ".git/HEAD") into) (found.commit ++ "\n")
+                                    |> Task.andThen (\_ -> write fs (Path.append (Path.fromPosixString "geng.toml") into) (manifest "github.com/example/c" found.version "C" ""))
+                                    |> Task.andThen (\_ -> write fs (Path.append (Path.fromPosixString "src/C.geng") into) "module C exposing (c)\n\nc = 3\n")
+                                    |> Task.andThen (\_ -> write fs (Path.append (Path.fromPosixString (Path.filenameWithExtension into)) clones) tag)
+                                    |> Task.mapError fsFailed
+                                    |> Task.map (\_ -> ran 0 "" "" 300)
+
+                        Nothing ->
+                            Task.succeed (ran 128 "" ("fatal: Remote branch " ++ tag ++ " not found in upstream origin\n") 100)
+
+                [ "rev-parse", "HEAD" ] ->
+                    FileSystem.readFile fs (Path.append (Path.fromPosixString ".git/HEAD") (Path.fromPosixString started.directory))
+                        |> Task.map (\bytes -> ran 0 (Bytes.toString bytes |> Maybe.withDefault "") "" 5)
+                        |> Task.onError (\_ -> Task.succeed (ran 128 "" "fatal: not a git repository\n" 5))
+
+                [ "--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--ignored" ] ->
+                    Task.succeed (ran 0 "" "" 5)
+
+                _ ->
+                    Task.fail ("git was run as the stand-in does not know: " ++ String.join " " started.arguments)
+        )
+
+
 wantedLock : String
 wantedLock =
     String.join "\n"
@@ -170,13 +259,25 @@ wantedLock =
         , "version = \"2.1.0\""
         , "path = \"../b\""
         , ""
+        , "[[package]]"
+        , "name = \"github.com/example/c\""
+        , "version = \"1.1.0\""
+        , "repository = \"github.com/example/c\""
+        , "commit = \"" ++ String.repeat 40 "b" ++ "\""
+        , ""
+        , "[[read]]"
+        , "name = \"github.com/example/c\""
+        , "version = \"1.0.0\""
+        , "repository = \"github.com/example/c\""
+        , "commit = \"" ++ String.repeat 40 "a" ++ "\""
+        , ""
         ]
 
 
 {-| What a resolution chose, and the project's own modules it read. -}
 checkResolution : PackageInstall.PackageResolution -> Task String {}
 checkResolution resolution =
-    Task.await (expect "the packages" "core, github.com/example/a, github.com/example/b" (Dict.keys resolution.dependencies |> String.join ", ")) <| \_ ->
+    Task.await (expect "the packages" "core, github.com/example/a, github.com/example/b, github.com/example/c" (Dict.keys resolution.dependencies |> String.join ", ")) <| \_ ->
     expect "the project's modules" "Main, Page.About, Page.Home, Style" (Dict.keys resolution.rootSources |> String.join ", ")
 
 
@@ -222,12 +323,69 @@ twoAtOnce fs cp =
     expect "the lock" wantedLock lock
 
 
+cache : Path
+cache =
+    Path.fromPosixString "/home/simulation/.cache/geng/0.6.6/packages/github_dcom-example-c"
+
+
+{-| The checkouts in the cache: 1.0.0's and 1.1.0's, and no clone left
+beside them.
+-}
+cachedCommits : String
+cachedCommits =
+    String.repeat 40 "a" ++ ", " ++ String.repeat 40 "b"
+
+
+listed : FileSystem.Permission -> Path -> Task String String
+listed fs dir =
+    FileSystem.listDirectory fs dir
+        |> Task.mapError fsFailed
+        |> Task.map (\entries -> entries |> Array.map (\e -> Path.filenameWithExtension e.path) |> Array.sort |> String.join ", ")
+
+
+{-| A hosted package is cloned once: the application asks for `c` 1.0.0 and
+up, so minimal version selection reads 1.0.0 first, and `a` asks for 1.1.0,
+which is chosen; each is cloned. A second build finds both in the cache,
+whole, and clones nothing.
+-}
+clonedOnce : FileSystem.Permission -> ChildProcess.Permission -> Task String {}
+clonedOnce fs cp =
+    Task.await (setUp fs) <| \_ ->
+    Task.await (install fs cp) <| \_ ->
+    Task.await (install fs cp) <| \resolution ->
+    Task.await (checkResolution resolution) <| \_ ->
+    Task.await (FileSystem.listDirectory fs clones |> Task.mapError fsFailed) <| \made ->
+    Task.await (expect "the clones" "2" (String.fromInt (Array.length made))) <| \_ ->
+    Task.await (listed fs cache) <| \cached ->
+    expect "the cache" cachedCommits cached
+
+
+{-| Two builds at once with nothing cached each clone the package beside
+where it goes, and the second to rename it into place finds the first's
+there and throws its own away (`Git.place`): one checkout, nothing left
+over, and both builds resolve.
+-}
+twoClones : FileSystem.Permission -> ChildProcess.Permission -> Task String {}
+twoClones fs cp =
+    Task.await (setUp fs) <| \_ ->
+    Task.await (Task.concurrent [ install fs cp, install fs cp ]) <| \resolutions ->
+    Task.await (resolutions |> Array.map checkResolution |> Task.sequence) <| \_ ->
+    Task.await (listed fs cache) <| \cached ->
+    Task.await (expect "the cache" cachedCommits cached) <| \_ ->
+    Task.await (readText fs "project/geng.lock") <| \lock ->
+    expect "the lock" wantedLock lock
+
+
 main : Task Never {}
 main =
     Task.await FileSystem.initialize <| \fs ->
     Task.await ChildProcess.initialize <| \cp ->
     Simulation.run
-        [ Simulation.task "a project's local packages resolve and are locked" (resolves fs cp)
-        , Simulation.task "a build that changes nothing leaves the lock alone" (leavesTheLock fs cp)
-        , Simulation.task "two resolutions at once write one lock" (twoAtOnce fs cp)
-        ]
+        ([ Simulation.task "a project's packages resolve and are locked" (resolves fs cp)
+         , Simulation.task "a build that changes nothing leaves the lock alone" (leavesTheLock fs cp)
+         , Simulation.task "two resolutions at once write one lock" (twoAtOnce fs cp)
+         , Simulation.task "a hosted package is cloned once" (clonedOnce fs cp)
+         , Simulation.task "two builds at once leave one checkout" (twoClones fs cp)
+         ]
+            |> Array.map (Simulation.withPrograms [ git fs ])
+        )

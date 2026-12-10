@@ -8,7 +8,9 @@ the JavaScript simulator designed (§SM12); Gilbert agreed its names and
 directories (Dgmk63), and it is built: the build (§SM13), and
 `geng simulate` with `geng/simulation` (§SM14), node's file system
 (§SM15), child processes through stand-ins (§SM16, Dgmk64), streams (§SM17)
-and node's handles, links, file streams and piped children (§SM18).** Gilbert asked
+and node's handles, links, file streams and piped children (§SM18); the
+compiler's front end runs under it (§SM19), and a stand-in can be a task
+that writes the simulated file system (§SM20, Dgmk65).** Gilbert asked
 for it after `m4-model-check.md` §MK21. There, a TLA+ model found three
 faults in the Story Point Saloon's server that `Geng.Explore` could not
 reach, because the server does its effects inside `Task`s, and nothing ties
@@ -951,10 +953,95 @@ front end's own sources (its `source-directories` are the fork's `src` and
 
 **Left out.**
 - Hosted packages: git is a stand-in, and a stand-in cannot write files,
-  so a clone cannot be simulated yet.
+  so a clone cannot be simulated yet (built in §SM20).
 - The backend binary, for the same reason; a build past resolution needs
   it.
 - `Node.getEnvironment`'s arguments reach `main` but not a simulation's
   task. So `geng make` as a whole, from its command line, is not run;
   its parts are.
+
+## SM20 · Stand-ins that do things (Dgmk65)
+
+**Dgmk65.** A stand-in may be a task, `Simulation.programTask`, which does
+to the simulated world what its program would: a stand-in for `git clone`
+writes the checkout with `FileSystem`. Gilbert agreed on 2026-12-10, after
+§SM19 found that a stand-in that only answers cannot be git or the backend.
+It widens Dgmk64 without replacing it: `program` and `programWithInput` are
+still pure, and a run still repeats, since the task's effects are the
+engine's.
+
+**The API:**
+- `Simulation.programTask : String -> (Started -> Task String Ran) -> Program`.
+- `Started` is `{ arguments, input, directory }`. The directory is where the
+  child runs, absolute, which `git rev-parse HEAD` in a checkout needs.
+- The child ends after the task's own virtual time and then its `Ran`'s
+  `milliseconds`. A time limit counts both.
+- A task that fails fails the simulation, with "the stand-in for "git"
+  failed: …". A stand-in that cannot do its part is the simulation's
+  mistake, not the program's, so the child does not end.
+
+**How a task runs.** ChildProcess's simulation runs in JavaScript, and a
+Geng task is not something it can start. So `Simulation`'s `outcome` makes
+a `Source` before the simulation's task, and serves it: each request is a
+child's stand-in, run in a process of its own, since children run at once.
+The simulation emits a request into the source as an event of its own
+("the stand-in for "git" starts"), and the stand-in's end is answered back
+by number (`Simulation.answer`). Plain stand-ins answer at once, as before,
+and the traces of `programs/` are unchanged: 729, 9 and 27 runs, and the
+race lost at run 5.
+
+**The simulations.** `harness/simulation/install/` gains a git stand-in
+that serves one repository, `github.com/example/c`, with three tags. It
+answers what `Git` runs:
+- `ls-remote --tags`;
+- a shallow clone at a tag, which writes the files and `.git/HEAD`;
+- `rev-parse HEAD`, which reads `.git/HEAD`;
+- `status --porcelain`, which lists nothing.
+
+Each clone leaves a mark in `/home/simulation/clones`, so a simulation can
+count them. The project now asks for `c` 1.0.0 and up, and `a` asks for
+1.1.0 and up. Minimal version selection reads 1.0.0 first and then
+chooses 1.1.0, so both are cloned, and the lock records 1.0.0 as
+`[[read]]`. My first expectations said one clone; the front end was right.
+
+| simulation | checks | runs at a 20 s budget |
+|---|---|---|
+| a project's packages resolve and are locked | packages, modules, the lock with `c`'s commit | 610 within 2 departures, then 846 seeds |
+| a build that changes nothing leaves the lock alone | the lock's time | 443 within 1, then 498 seeds |
+| two resolutions at once write one lock | both, and the lock | 458 within 1, then 505 seeds |
+| a hosted package is cloned once | 2 clones after two builds; the cache holds both commits | 457 within 1, then 471 seeds |
+| two builds at once leave one checkout | both resolve; the cache holds each commit once, no clone left beside it | 435 within 1, then 490 seeds |
+
+**The race.** Two builds with nothing cached each clone beside the cache
+and rename the clone into place (`Git.place`). The second rename is
+refused, because the directory is there and not empty. `place` then checks
+that the first build's checkout is whole and throws its own clone away.
+To check that the search reaches this, `check.sh` builds a copy of the
+front end with that recovery removed. The search fails it on its first
+run, with node's message:
+
+    ENOTEMPTY: directory not empty, rename '…/.clone-354657288' -> '…/aaaa…'
+
+With the recovery in place, all five simulations pass. No bug was found in
+the front end.
+
+**Measured.**
+- `check.sh` has 43 checks, all of which pass. It counts the five
+  simulations, and the race found against the broken copy, with node's
+  message.
+- `geng-hs-sim` and `geng-hs` are unchanged at 401 and 423 pass, and
+  `docs` at 47 of 47.
+- `check.sh`'s first try at the race check passed nothing. It piped
+  `geng simulate` into `grep -q` under `pipefail`: `grep` stops at its
+  first match, the pipeline then fails, and the check failed although the
+  race was found. It now compares the report's line.
+
+The fork is node b6a3bed.
+
+**Left:**
+- The backend binary as a task stand-in. It reads the stage the front end
+  writes and writes what a build writes, so a stand-in must model it.
+- `geng make` from its command line: a simulation's task does not see
+  `main`'s arguments.
+- A `geng help` page and the website's guide.
 

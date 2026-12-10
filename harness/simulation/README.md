@@ -42,4 +42,6 @@ cases, what fails and when a write waits; `check.sh` holds them to node's
 answers on five seeds (§SM17). `listing/` assumes a directory lists in name order,
 which the search finds is a choice (§SM19). `install/` is a real program:
 the compiler's front end, from its own sources, resolving a project's local
-packages and writing its lock, alone, twice, and two at once (§SM19).
+packages and writing its lock, alone, twice, and two at once (§SM19), and
+a hosted package through a `git` stand-in that is a task and clones into
+the simulated file system (§SM20).

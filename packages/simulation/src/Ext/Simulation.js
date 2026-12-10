@@ -9,6 +9,10 @@ function report(name, ok, message, succeed, fail) {
   succeed({});
 }
 
-function programs(names, takesInput, run, exitCode, output, errors, milliseconds, succeed, fail) {
+function programs(names, takesInput, isTask, run, exitCode, output, errors, milliseconds, requests, request, succeed, fail) {
+  succeed(false);
+}
+
+function answer(id, ok, problem, exitCode, output, errors, milliseconds, succeed, fail) {
   succeed({});
 }

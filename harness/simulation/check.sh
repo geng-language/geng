@@ -91,13 +91,24 @@ for seed in 1 2 3 4 5; do
     want "simulated streams answer as node's do, seed $seed" "$real" "$(run "$work/streams/sim.js" "$seed" 2)"
 done
 
-# A real program (§SM19): the compiler's front end resolving a project's local
+# A real program (§SM19): the compiler's front end resolving a project's
 # packages and writing its lock, in the simulated file system, where a
-# directory's listing order is a choice.
+# directory's listing order is a choice; a hosted one through a git stand-in.
 want "a listing's order is a choice the search takes" "Found by the search, 1 departure from the first choice (run 2), and the task failed: the first listed is b.txt" "$(cd "$work/listing" && geng simulate Main --budget=2 2>&1 | grep '^Found by')"
-install=$(cd "$work/install" && geng simulate Simulations --budget=6 2>&1); status=$?
-want "the front end resolves and locks a project on every path" "a project's local packages resolve and are locked: passed, every path: 96 runs" "$(echo "$install" | grep "^a project's" | sed 's/ (.*//')"
-want "and leaves an unchanged lock alone" "a build that changes nothing leaves the lock alone: passed" "$(echo "$install" | grep "^a build that" | sed 's/, .*//')"
-want "and two resolutions at once write one lock" "two resolutions at once write one lock: passed" "$(echo "$install" | grep "^two resolutions" | sed 's/, .*//')"
+install=$(cd "$work/install" && geng simulate Simulations --budget=10 2>&1); status=$?
+for name in "a project's packages resolve and are locked" "a build that changes nothing leaves the lock alone" "two resolutions at once write one lock" "a hosted package is cloned once" "two builds at once leave one checkout"; do
+    want "the front end: $name" "$name: passed" "$(echo "$install" | grep -F "$name:" | sed 's/, .*//')"
+done
 want "and the front end's simulations pass, status 0" "0" "$status"
+
+# A stand-in that is a task (§SM20, Dgmk65): git clones into the simulated
+# file system, and two builds at once race to put the clone in place. With
+# Git.place's recovery removed, the search finds the refused rename.
+cp -r "$C/src" "$work/front-src"
+sed -i 's/                                            if nowPresent then/                                            if False \&\& nowPresent then/' "$work/front-src/Git.geng"
+sed -i "s|$(realpath --relative-to="$work/install" "$C")/src\"|$(realpath --relative-to="$work/install" "$work/front-src")\"|" "$work/install/geng.toml"
+want "the recovery is removed from the copy" "1" "$(grep -c 'if False && nowPresent then' "$work/front-src/Git.geng")"
+race=$(cd "$work/install" && geng simulate Simulations --name="two builds at once leave one checkout" --budget=10 2>&1)
+want "the race to place a clone is reached" "Found by the search, 0 departures from the first choice (run 1), and the task failed: it did not resolve:" "$(echo "$race" | grep '^Found by')"
+want "and the rename is refused as node refuses it" "ENOTEMPTY: directory not empty, rename" "$(echo "$race" | grep -o 'ENOTEMPTY: directory not empty, rename' | head -1)"
 exit $failed

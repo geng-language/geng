@@ -2,7 +2,7 @@ module Simulation exposing
     ( Simulation
     , task
     , run
-    , Program, Ran, program, programWithInput, withPrograms
+    , Program, Ran, program, programWithInput, programTask, Started, withPrograms
     )
 
 {-| Tasks run on a simulated clock, for `geng simulate` (geng-lang
@@ -53,12 +53,18 @@ How long a stand-in takes is virtual time, and may run late as a timer does,
 so that the order in which programs end is one of the choices explored. Run
 for real, a simulation starts the real programs.
 
-@docs Program, Ran, program, programWithInput, withPrograms
+A stand-in that does something, as `git clone` writes a checkout, is a
+`Task` (`programTask`): it uses the simulated file system as the program
+would, and how long it takes is its own virtual time and then its `Ran`'s.
+
+@docs Program, Ran, program, programWithInput, programTask, Started, withPrograms
 
 -}
 
 import Bytes exposing (Bytes)
 import Console
+import Process
+import Source exposing (Source)
 import Task exposing (Task)
 
 
@@ -75,7 +81,12 @@ task name theTask =
 
 {-| A stand-in for a program a simulation starts. -}
 type Program
-    = Program { name : String, takesInput : Bool, run : Array String -> Bytes -> Ran }
+    = Program { name : String, takesInput : Bool, act : Act }
+
+
+type Act
+    = Answers (Array String -> Bytes -> Ran)
+    | Does (Started -> Task String Ran)
 
 
 {-| How a run of a stand-in ends: its exit code, what it wrote to its standard
@@ -96,7 +107,7 @@ arguments.
 -}
 program : String -> (Array String -> Ran) -> Program
 program name answer =
-    Program { name = name, takesInput = False, run = \arguments _ -> answer arguments }
+    Program { name = name, takesInput = False, act = Answers (\arguments _ -> answer arguments) }
 
 
 {-| A stand-in that reads its standard input: from its arguments and all that
@@ -110,7 +121,39 @@ is empty. `cat`:
 -}
 programWithInput : String -> (Array String -> Bytes -> Ran) -> Program
 programWithInput name answer =
-    Program { name = name, takesInput = True, run = answer }
+    Program { name = name, takesInput = True, act = Answers answer }
+
+
+{-| What a stand-in task is started with: its arguments, all that was
+written to its standard input, and the directory it runs in, absolute.
+-}
+type alias Started =
+    { arguments : Array String
+    , input : Bytes
+    , directory : String
+    }
+
+
+{-| A stand-in that is a task, from how it was started to how it ends. It
+does what the program would do
+to the simulated world: a stand-in for `git clone` writes the checkout with
+`FileSystem`, so the program that started it finds the files (geng-lang
+`m4-simulation.md` §SM20, Dgmk65). The child ends after the task's own
+virtual time and then its `Ran`'s `milliseconds`. A task that fails fails the
+simulation, with what it failed with: a stand-in that cannot do its part is
+the simulation's mistake, not the program's.
+
+    Simulation.programTask "git"
+        (\started ->
+            FileSystem.writeFile fs (Bytes.fromString "module A exposing (a)\n\na = 1\n") (checkout started.arguments)
+                |> Task.mapError FileSystem.errorToString
+                |> Task.map (\_ -> { exitCode = 0, output = Bytes.empty, errors = Bytes.empty, milliseconds = 300 })
+        )
+
+-}
+programTask : String -> (Started -> Task String Ran) -> Program
+programTask name answer =
+    Program { name = name, takesInput = True, act = Does answer }
 
 
 {-| The stand-ins for the programs a simulation starts. A later one of a name
@@ -171,24 +214,93 @@ runEach simulations =
 
 outcome : Simulation -> Task Never { ok : Bool, message : String }
 outcome (Simulation s) =
-    programsExtern
-        (Array.map (\(Program p) -> p.name) s.programs)
-        (Array.map (\(Program p) -> p.takesInput) s.programs)
-        (\index arguments input ->
-            when Array.get index s.programs is
-                Just (Program p) ->
-                    p.run arguments input
+    Task.await Source.new <| \requests ->
+    Task.await
+        (programsExtern
+            (Array.map (\(Program p) -> p.name) s.programs)
+            (Array.map (\(Program p) -> p.takesInput) s.programs)
+            (Array.map (\(Program p) -> isTask p.act) s.programs)
+            (\index arguments input ->
+                when Array.get index s.programs is
+                    Just (Program { act = Answers answer }) ->
+                        answer arguments input
 
-                Nothing ->
-                    { exitCode = 127, output = Bytes.fromString "", errors = Bytes.fromString "", milliseconds = 0 }
+                    _ ->
+                        noProgram
+            )
+            .exitCode
+            .output
+            .errors
+            .milliseconds
+            requests
+            (\id index arguments input directory -> { id = id, index = index, started = { arguments = arguments, input = input, directory = directory } })
         )
-        .exitCode
-        .output
-        .errors
-        .milliseconds
-        |> Task.andThen (\_ -> s.task)
+    <| \simulated ->
+    Task.await
+        (if simulated then
+            Process.spawn (serve s.programs requests) |> Task.map (\_ -> {})
+
+         else
+            Task.succeed {}
+        )
+    <| \_ ->
+    s.task
         |> Task.map (\_ -> { ok = True, message = "" })
         |> Task.onError (\problem -> Task.succeed { ok = False, message = problem })
+
+
+isTask : Act -> Bool
+isTask act =
+    when act is
+        Answers _ ->
+            False
+
+        Does _ ->
+            True
+
+
+noProgram : Ran
+noProgram =
+    { exitCode = 127, output = Bytes.empty, errors = Bytes.empty, milliseconds = 0 }
+
+
+{-| A child whose stand-in is a task, started by `ChildProcess`'s
+simulation: which one, with what, and the number its answer goes back with.
+-}
+type alias Request =
+    { id : Int, index : Int, started : Started }
+
+
+{-| Each stand-in task the simulation's children start, each in a process of
+its own, since children run at once; its end is answered to `ChildProcess`'s
+simulation, which ends the child.
+-}
+serve : Array Program -> Source Request -> Task Never {}
+serve programs requests =
+    Source.next requests
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Nothing ->
+                        Task.succeed {}
+
+                    Just request ->
+                        Process.spawn (standIn programs request)
+                            |> Task.andThen (\_ -> serve programs requests)
+            )
+
+
+standIn : Array Program -> Request -> Task Never {}
+standIn programs request =
+    (when Array.get request.index programs is
+        Just (Program { act = Does answer }) ->
+            answer request.started
+
+        _ ->
+            Task.succeed noProgram
+    )
+        |> Task.andThen (\ran -> answerExtern request.id True "" ran.exitCode ran.output ran.errors ran.milliseconds)
+        |> Task.onError (\problem -> answerExtern request.id False problem 0 Bytes.empty Bytes.empty 0)
 
 
 nameOf : Simulation -> String
@@ -209,21 +321,32 @@ startExtern : Array String -> Task x String
 
 
 {-| The stand-ins of the simulation about to run, for `ChildProcess`'s
-simulation: their names, which read their input, a function from one's
-index, arguments and input to how it ends, and how to read that, since a
-record does not cross. A real build starts
-real programs and ignores them.
+simulation: their names, which read their input, which are tasks, a function
+from a plain one's index, arguments and input to how it ends, and how to read
+that, since a record does not cross; and the source a task's request is
+emitted into, with how to make one. It answers whether the build is a
+simulation: a real build starts real programs and ignores them.
 -}
 @extern(js, "Simulation", "programs")
 programsExtern :
     Array String
+    -> Array Bool
     -> Array Bool
     -> (Int -> Array String -> Bytes -> ran)
     -> (ran -> Int)
     -> (ran -> Bytes)
     -> (ran -> Bytes)
     -> (ran -> Int)
-    -> Task x {}
+    -> Source request
+    -> (Int -> Int -> Array String -> Bytes -> String -> request)
+    -> Task x Bool
+
+
+{-| How a stand-in task ended, to the child waiting on it: whether it did its
+part, why not, and its `Ran`.
+-}
+@extern(js, "Simulation", "answer")
+answerExtern : Int -> Bool -> String -> Int -> Bytes -> Bytes -> Int -> Task x {}
 
 
 {-| How a simulation ended, for the runner. -}
