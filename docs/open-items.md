@@ -11450,8 +11450,10 @@ the way to build the first Geng-written compiler from source.
       build keeping the last good one (§SM24); erlc is not deterministic
       on geng_rt.erl (erlang/otp#11748, closed). `geng help simulation`
       and the website's guide, whose example check.sh runs (§SM25);
-      recordings no longer change with the front end's build. Watching,
-      ownership and HTTP are not simulated.
+      recordings no longer change with the front end's build. **The track
+      is finished (2026-12-10, §SM26).** HTTP, watching, ownership,
+      partial-order reduction, partial writes and BEAM faults are left
+      until a program needs them. §SM26 says what would reopen each.
       **The Saloon's server modelled in TLA+** (2026-12-09, §MK21): two
       creates pass the room limit; a room nobody joins, or one restarted
       after a crash, never ends; every ended room stays in its

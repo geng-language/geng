@@ -1,6 +1,7 @@
 # Survey: deterministic simulation of `Task` programs
 
-Status: **surveyed 2026-12-09 on gmktec7; Concuerror measured on the
+Status: **finished 2026-12-10, Gilbert agreeing; what would reopen it is
+§SM26.** Its history: **surveyed 2026-12-09 on gmktec7; Concuerror measured on the
 Saloon the same day (§SM8); Gilbert answered §SM7: JavaScript first
 (Dgmk60), and every path as well as seeds (Dgmk61, §SM9). §SM8's two
 fixes built (§SM10, Dgmk62). Every path by replay measured (§SM11);
@@ -1584,4 +1585,33 @@ carries the same `geng_build` hash as `app.app`. check.sh now compares it by
 name as well.
 
 **Measured.** check.sh 73 of 73 (71 before).
+
+
+## SM26 · The track finished, and what would reopen it
+
+Gilbert agreed on 2026-12-10 that the track is finished. Every piece of
+§SM12's plan is built:
+- **The simulator:** the clock, files, child processes and streams
+  (§SM13–§SM18).
+- **The search:** every order within a bound, then seeds, with exact
+  replay (§SM11, §SM14).
+- **Faults** (§SM21): one fault found the empty `geng.lock`.
+- **A real program:** the compiler, from `geng make` to a JavaScript, BEAM
+  or native program (§SM19–§SM24).
+- **The guides:** `geng help simulation` and the website's (§SM25).
+- **On the BEAM:** Concuerror, measured on the Saloon (§SM8), and the TLA+
+  model of its server (`m4-model-check.md` §MK21).
+
+What is left is each waiting on a program that needs it. Each is
+reopened when:
+
+| left | reopen when |
+|---|---|
+| Partial-order reduction (§SM11) | a real program's search is held back by orders that commute. One fault over a whole `geng make` reached only the build's early and late parts in 1,800 s, but at about 3.5 s a run, the cost there is the run, not repeated orders. |
+| HTTP servers and clients | a node program in Geng serves or fetches over HTTP. The compiler's one use, the backend's download, does not run under simulation, since the backend is a stand-in. This is the likeliest to be needed, and the largest: a request, its connection and its body are each events, and a server needs a stand-in for its clients. |
+| File watching | a program has a watch mode. None does. |
+| File ownership and mode | a program's correctness depends on them. No program uses them. |
+| A failed write leaving part of the new text (§SM21) | a reader checks less than "the file is whole". An empty file, which is simulated, is caught by the same checks. |
+| Faults on the BEAM through Concuerror's process kills (§SM21) | a BEAM program's crash handling needs checking past what a TLA+ model of it says. |
+| A recording is one project and one command (§SM23) | not a gap: a new case is a `record.sh` run. |
 
