@@ -6,8 +6,8 @@ Saloon the same day (§SM8); Gilbert answered §SM7: JavaScript first
 fixes built (§SM10, Dgmk62). Every path by replay measured (§SM11);
 the JavaScript simulator designed (§SM12); Gilbert agreed its names and
 directories (Dgmk63), and it is built: the build (§SM13), and
-`geng simulate` with `geng/simulation` (§SM14), and node's file system
-(§SM15).** Gilbert asked
+`geng simulate` with `geng/simulation` (§SM14), node's file system
+(§SM15) and child processes through stand-ins (§SM16, Dgmk64).** Gilbert asked
 for it after `m4-model-check.md` §MK21. There, a TLA+ model found three
 faults in the Story Point Saloon's server that `Geng.Explore` could not
 reach, because the server does its effects inside `Task`s, and nothing ties
@@ -679,3 +679,89 @@ holds the simulated operations.
 
 **Left:** `ChildProcess`. Then a real program under `geng simulate`, and
 file handles and streams if one needs them.
+
+## SM16 · Child processes: stand-ins (Dgmk64)
+
+**Dgmk64.** Under simulation, `ChildProcess` starts no real program.
+Each program is a **stand-in** that the simulation gives: a function from
+the arguments to how the program ended and how long it took. Gilbert chose
+this over two other options:
+- refusing child processes, as before this section;
+- running the real program, which loses determinism and with it replay.
+
+A stand-in is pure, so a run repeats. Its end is a timer, which may fire
+late as any timer may (§SM3), so the order in which programs end is among
+the choices the search explores.
+
+**The API** is in `geng/simulation`:
+- `Simulation.program : String -> (Array String -> Ran) -> Program`.
+- `Simulation.withPrograms : Array Program -> Simulation -> Simulation`.
+- `Ran` is `{ exitCode, output, errors, milliseconds }`.
+
+`Simulation.run` hands the chosen simulation's stand-ins to the engine
+before that simulation's task starts, through an extern that passes their
+names, one function from an index and arguments to a `Ran`, and four
+functions that read a `Ran`, since a record does not cross. A real build
+ignores them and starts the real programs.
+
+**The simulation** is `src/Ext/Sim/ChildProcess.js` in `node` (8b36625; the runner's `require`, compiler 35d75b27). The program
+is looked up as it was given. Under a shell, the command's first word is
+looked up too, and its other words come first among the arguments.
+
+For `run`:
+- No stand-in, no shell: `InitError` with `ENOENT`, as for a program that
+  is not installed.
+- No stand-in, under a shell: exit 127, with `/bin/sh`'s "not found" on
+  standard error.
+- A NUL in the program or an argument: `InitError` with
+  `ERR_INVALID_ARG_VALUE`.
+- A stand-in that takes longer than `runDuration`: `TimedOut`, at the
+  limit.
+- More output than `maximumBytesWrittenToStreams`: `WroteTooMuch`, with
+  the output cut at the limit.
+- Otherwise the stand-in's exit code: success at 0, `ExitedWith` the code
+  if not.
+
+For `spawn`:
+- A child starts as an event of its own.
+- Its exit is a timer.
+- Its output, when the child inherits the program's, is written when it
+  ends.
+- `kill` stops the timer, and the child ends by `SIGTERM` as an event of
+  its own.
+- A piped child is not simulated, since streams are not. It stops the run
+  with a message saying so.
+
+A run outside `Simulation.run` has no stand-ins at all. It stops with a
+message that names `Simulation.withPrograms`, and `run.py`'s `geng-hs-sim`
+target counts such a run as a skip ("starts a program, and has no
+stand-ins").
+
+**The runner** now gives the bundle `require`. A real extern file, sealed
+beside its simulation (§SM13), loads node's modules at its top.
+`ChildProcess.js` does, and under the runner it failed for want of
+`require`. Loading a module has no effect a run can see.
+
+**Measured** on `harness/simulation/programs`, under `geng simulate` with
+the default 2 ms of lateness:
+
+| simulation | result |
+|---|---|
+| each way a run ends (7 runs of `cc`, `ld`, `slow`, `chatty`) | passed, every path: 729 runs, 0.2 s |
+| spawn, wait and kill | passed, every path: 9 runs |
+| the first to end is the fast one (10 ms against 11 ms) | failed on run 5, at one departure: `fast` 2 ms late |
+
+The failing run's trace shows only `steady` ending at 11 ms. `fast` was due
+at 12 ms, and the race had already cancelled it, so it never fired. Its
+lateness is in the choices (`2.0`), not the events. `check.sh` holds all
+three, at 26 checks.
+
+**The corpus.**
+- `accept/node-childprocess` and `accept/node-childprocess-ending` now
+  build under simulation, and skip at run time for want of stand-ins.
+- `accept/node-childprocess-spawn` pipes its child, and is still refused
+  for `Stream.js`.
+
+**Left:** streams, which a piped child and file handles both wait on. Then
+a real program under `geng simulate`, a `geng help` page and the website's
+guide.

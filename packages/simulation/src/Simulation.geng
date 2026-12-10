@@ -2,6 +2,7 @@ module Simulation exposing
     ( Simulation
     , task
     , run
+    , Program, Ran, program, withPrograms
     )
 
 {-| Tasks run on a simulated clock, for `geng simulate` (geng-lang
@@ -29,21 +30,81 @@ simulation once, for real, and prints whether it passed.
 
 @docs Simulation, task, run
 
+
+## Programs
+
+A simulation does not start real programs: `ChildProcess` runs a stand-in for
+each, which the simulation gives (§SM16). A program without one fails to
+start, as one that is not installed does.
+
+    Simulation.task "the build reports a compiler error" buildTask
+        |> Simulation.withPrograms
+            [ Simulation.program "cc"
+                (\arguments ->
+                    { exitCode = 1
+                    , output = Bytes.fromString ""
+                    , errors = Bytes.fromString "main.c:3: error\n"
+                    , milliseconds = 40
+                    }
+                )
+            ]
+
+How long a stand-in takes is virtual time, and may run late as a timer does,
+so that the order in which programs end is one of the choices explored. Run
+for real, a simulation starts the real programs.
+
+@docs Program, Ran, program, withPrograms
+
 -}
 
+import Bytes exposing (Bytes)
 import Console
 import Task exposing (Task)
 
 
 {-| A named task to run under simulation. -}
 type Simulation
-    = Simulation { name : String, task : Task String {} }
+    = Simulation { name : String, task : Task String {}, programs : Array Program }
 
 
 {-| A simulation: its name, and the task, which fails with what went wrong. -}
 task : String -> Task String {} -> Simulation
 task name theTask =
-    Simulation { name = name, task = theTask }
+    Simulation { name = name, task = theTask, programs = [] }
+
+
+{-| A stand-in for a program a simulation starts. -}
+type Program
+    = Program { name : String, run : Array String -> Ran }
+
+
+{-| How a run of a stand-in ends: its exit code, what it wrote to its standard
+output and standard error, and how long it took.
+-}
+type alias Ran =
+    { exitCode : Int
+    , output : Bytes
+    , errors : Bytes
+    , milliseconds : Int
+    }
+
+
+{-| A stand-in for the program of this name, from its arguments to how it
+ends. The name is matched as `ChildProcess` is given it; under a shell, the
+command's first word is matched too, and its other words come first among the
+arguments.
+-}
+program : String -> (Array String -> Ran) -> Program
+program name answer =
+    Program { name = name, run = answer }
+
+
+{-| The stand-ins for the programs a simulation starts. A later one of a name
+replaces an earlier one.
+-}
+withPrograms : Array Program -> Simulation -> Simulation
+withPrograms programs (Simulation s) =
+    Simulation { s | programs = s.programs ++ programs }
 
 
 {-| A program's `main`: the simulation `geng simulate` asks for, or under a
@@ -96,7 +157,21 @@ runEach simulations =
 
 outcome : Simulation -> Task Never { ok : Bool, message : String }
 outcome (Simulation s) =
-    s.task
+    programsExtern
+        (Array.map (\(Program p) -> p.name) s.programs)
+        (\index arguments ->
+            when Array.get index s.programs is
+                Just (Program p) ->
+                    p.run arguments
+
+                Nothing ->
+                    { exitCode = 127, output = Bytes.fromString "", errors = Bytes.fromString "", milliseconds = 0 }
+        )
+        .exitCode
+        .output
+        .errors
+        .milliseconds
+        |> Task.andThen (\_ -> s.task)
         |> Task.map (\_ -> { ok = True, message = "" })
         |> Task.onError (\problem -> Task.succeed { ok = False, message = problem })
 
@@ -116,6 +191,22 @@ build, `"*"`, each of them.
 -}
 @extern(js, "Simulation", "start")
 startExtern : Array String -> Task x String
+
+
+{-| The stand-ins of the simulation about to run, for `ChildProcess`'s
+simulation: their names, a function from one's index and arguments to how it
+ends, and how to read that, since a record does not cross. A real build starts
+real programs and ignores them.
+-}
+@extern(js, "Simulation", "programs")
+programsExtern :
+    Array String
+    -> (Int -> Array String -> ran)
+    -> (ran -> Int)
+    -> (ran -> Bytes)
+    -> (ran -> Bytes)
+    -> (ran -> Int)
+    -> Task x {}
 
 
 {-| How a simulation ended, for the runner. -}

@@ -35,4 +35,6 @@ that never ends, and one with more orders than the search covers. `own/`
 is a program with an extern of its own and its simulation. `files/` runs
 node's file system operations, each that succeeds and each way it fails;
 `check.sh` runs it for real in an empty directory and simulated, and the two
-must print the same (§SM15).
+must print the same (§SM15). `programs/` runs child processes through
+stand-ins: each way a run ends, spawn, wait and kill, and a race between two
+programs that the search loses (§SM16).

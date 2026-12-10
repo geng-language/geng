@@ -8,3 +8,7 @@ function start(names, succeed, fail) {
 function report(name, ok, message, succeed, fail) {
   succeed({});
 }
+
+function programs(names, run, exitCode, output, errors, milliseconds, succeed, fail) {
+  succeed({});
+}

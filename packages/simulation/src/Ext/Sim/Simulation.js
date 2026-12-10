@@ -14,3 +14,24 @@ function report(name, ok, message, succeed, fail) {
   if (config.report) config.report(name, ok, message);
   succeed({});
 }
+
+// The stand-ins `ChildProcess`'s simulation runs (§SM16), by name: each a
+// function from the arguments to how it ended, read into a plain object. The
+// last of a name wins. Set before each simulation's task, so that one
+// simulation's stand-ins are never another's.
+function programs(names, run, exitCode, output, errors, milliseconds, succeed, fail) {
+  var table = new Map();
+  names.forEach(function (name, index) {
+    table.set(name, function (args) {
+      var ran = run(index, args);
+      return {
+        exitCode: exitCode(ran),
+        output: output(ran),
+        errors: errors(ran),
+        milliseconds: milliseconds(ran),
+      };
+    });
+  });
+  _GengSim.programs = table;
+  succeed({});
+}
