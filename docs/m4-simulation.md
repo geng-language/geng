@@ -1,6 +1,7 @@
 # Survey: deterministic simulation of `Task` programs
 
-Status: **surveyed 2026-12-09 on gmktec7; Concuerror measured on the
+Status: **finished 2026-12-10, Gilbert agreeing; what would reopen it is
+§SM26.** Its history: **surveyed 2026-12-09 on gmktec7; Concuerror measured on the
 Saloon the same day (§SM8); Gilbert answered §SM7: JavaScript first
 (Dgmk60), and every path as well as seeds (Dgmk61, §SM9). §SM8's two
 fixes built (§SM10, Dgmk62). Every path by replay measured (§SM11);
@@ -10,7 +11,15 @@ directories (Dgmk63), and it is built: the build (§SM13), and
 (§SM15), child processes through stand-ins (§SM16, Dgmk64), streams (§SM17)
 and node's handles, links, file streams and piped children (§SM18); the
 compiler's front end runs under it (§SM19), and a stand-in can be a task
-that writes the simulated file system (§SM20, Dgmk65).** Gilbert asked
+that writes the simulated file system (§SM20, Dgmk65); faults, within a
+budget each simulation sets, found that one fault left the front end's
+`geng.lock` empty, now fixed (§SM21, Dgmk66); the backend as a stand-in
+surveyed (§SM22), and Gilbert's answers built: stand-ins that talk, a
+host's files, the worker served in-process, and `geng make` from its command
+line with a recording of the real backend (§SM23, Dgmk67), BEAM and native
+builds with `erlc`, `escript` and `clang` replayed, and a refused BEAM build
+keeping the last good one (§SM24); `geng help simulation` and the
+website's guide (§SM25).** Gilbert asked
 for it after `m4-model-check.md` §MK21. There, a TLA+ model found three
 faults in the Story Point Saloon's server that `Geng.Explore` could not
 reach, because the server does its effects inside `Task`s, and nothing ties
@@ -877,7 +886,7 @@ time after it starts.
 **Left:**
 - Watching, ownership, and node's HTTP servers and clients.
 - A real program under `geng simulate` (§SM19).
-- A `geng help` page and the website's guide.
+- A `geng help` page and the website's guide (built, §SM25).
 
 ## SM19 · A real program: the compiler's front end
 
@@ -1044,4 +1053,565 @@ The fork is node b6a3bed.
 - `geng make` from its command line: a simulation's task does not see
   `main`'s arguments.
 - A `geng help` page and the website's guide.
+
+
+## SM21 · Faults (Dgmk66)
+
+§SM5.2 and §SM12 part 2 promised it: a simulated effect may fail where
+the real one can, within a budget of faults for each run. This
+generalizes puritty's fault injection (puritty `tla.md` TL14) from one
+hand-written explorer to any program. Built in compiler 0ff7a37c, node df0e8c6 and
+`geng/simulation`.
+
+**Dgmk66 · A fault is a choice of two, within a budget each simulation
+sets, and it leaves what the real failure leaves.**
+- **The budget.** `Simulation.withFaults n` sets how many faults a run
+  of the simulation may have. The default is none. The budget is the
+  simulation's own and not a flag, because what a simulation checks
+  under a fault is weaker than what it checks without one. TL14 found
+  the same: a save that fails can fairly lose the save, but it may not
+  lose the one before it.
+- **The choice.** While one fault is left, each operation that can fail
+  asks the engine's `fault`, which is a choice of two. The second option
+  is the fault, so it is a departure. The bounded search therefore tries
+  runs with the fewest faults first, and the report's choices replay one.
+  When the budget is spent, or was never given, `fault` asks nothing. A
+  run's choices are then the same as before this section, which is why
+  `geng-hs-sim` and `check.sh`'s counts did not move. A fault shows in
+  the events as `a fault: FileSystem.writeFile "…"`.
+- **What fails, and how.** Each file system operation fails with node's
+  code and message for its call. A read fails with `EIO`, a call that
+  takes space with `ENOSPC`, and an open with `EMFILE`. The message has
+  node's form: `ENOSPC: no space left on device, write`, which check.sh
+  compares with node 22's own failed write to `/dev/full`. Each chunk of
+  a file stream may fail, and a child may fail to start (`EAGAIN`).
+  Timers, the clock, the console and entropy do not fail.
+- **What a fault leaves.** A fault does nothing, except where the real
+  failure has already done something:
+  - A `writeFile` that fails has emptied the file, and an `appendFile`
+    has made it. node opens the file emptied before it writes. Measured
+    on node 22 with `prlimit --fsize=1024`: a 4096-byte `writeFile` over
+    a file fails with `EFBIG`, and the file holds the first 1024 bytes. A
+    real failure can therefore leave a part of the new text. The
+    simulation leaves none of it, which a check that the file is whole
+    catches the same way. (The system's node 18 answers *ok* for the
+    same write and leaves the same 1024 bytes. Geng runs on node 22.)
+  - A `close` that fails has still closed the file, since Linux lets go
+    of the descriptor whatever close answers. TL14 made the same rule
+    for puritty's explorer.
+
+**`harness/simulation/faults`**, seven simulations:
+
+| simulation | result |
+|---|---|
+| a save in place keeps the last one (one fault) | **fails**, run 3: the second save's write fails, and the file holds `""` |
+| a save by rename keeps the last one (one fault) | passes, every path: 6 runs |
+| both saves in place land / by rename land (no faults) | pass, 1 run each |
+| a failed write says what node's says (one fault) | passes, 2 runs |
+| a close that fails has closed the file (one fault) | passes, 5 runs |
+| a child that does not start says why (one fault) | passes, 4 runs |
+
+The two fault-free simulations are there because the first version of
+the rename save passed without saving anything. It gave `FileSystem.move`
+its paths in the wrong order, and its first save failed, so it checked
+nothing. **Each partial effect was checked to fail.** With the emptying
+removed, the in-place save passes. With the close's release removed,
+the close simulation fails: the handle still reads after its close.
+
+### What one fault found in the compiler's front end
+
+`harness/simulation/install` gains a sixth simulation, **a build a fault
+broke does not stop the next**, with one fault. A fault in setting up the
+project leaves nothing to check. A build that passes must have written
+the lock whole. A build that fails must leave nothing that stops the next
+build, which has no fault left: that build must resolve and write the
+lock the other simulations expect. The git stand-in now answers a clone
+it cannot write as git does. It removes the directory and exits 128 with
+`fatal: …`, rather than failing the simulation.
+
+**Its first run failed, on run 3.** The fault was in `writeLock`'s
+`writeFile` of `geng.lock`, which left the lock empty. The next build
+refused it:
+
+    -- PROBLEM WITH geng.lock -------------- /home/simulation/work/project/geng.lock
+    I could not use the lock file. The error is:
+        at lock-version: no such key
+
+On a real machine, a disk that fills up during a build leaves every later
+build failing until the user deletes `geng.lock`. `geng package install`
+and `geng package uninstall` write `geng.toml` the same way, so one fault
+there empties the user's manifest.
+
+**Fixed: `Terminal.WriteWhole`.** The three writes of a file the user
+keeps (the lock, and the manifest in install and in uninstall) now write
+a copy beside the file and rename it over the file. The copy is named
+`.<file>.<random>.tmp`, so two builds at once do not share one (`two
+resolutions at once write one lock` still passes). A copy that cannot be
+finished is removed. A copy that cannot be removed is left behind, which
+is a leak and not a loss. A link is followed and its target replaced, so
+a linked `geng.toml` stays a link. The new copy has the default mode.
+`Terminal.Format` already wrote this way (`atomicWrite`).
+
+**After the fix**, at a 120 s budget: 14,822 runs within 2 departures,
+then 158,396 seeds, and all pass. The search covers bound 1 completely,
+so every placement of the one fault passes. `check.sh` keeps the finding:
+it builds a copy of the front end with the lock written in place again,
+and the search finds the empty lock on run 3.
+
+**Measured.**
+- `check.sh` has 57 checks, all of which pass.
+- `geng-hs-sim` and `geng-hs` are unchanged at 401 and 423 pass.
+- `resolve` passes 25 of 25, and `docs` 47 of 47.
+
+**Left:**
+- Other files written in place, which are all made by the compiler and
+  written again by the next run: build outputs and `geng protobuf`'s
+  modules. The checkers' `verdicts` and facts files are not among the
+  files a user keeps. They hand one run's results to the next inside the
+  `geng-semver-*` or ownership temporary directory, which is removed when
+  the command ends, and a failed write fails the command
+  (`Terminal.Refine.compareVersions`, `Terminal.Own`). Their reports go
+  to the paths that `GENG_REFINE_*` names, and each run rewrites them.
+- A part of the new text left by a failed write, as a choice of how
+  much. An empty file is caught by the same checks.
+- Faults on the BEAM, through Concuerror's own process kills, are not
+  looked at.
+
+## SM22 · The backend as a stand-in: survey
+
+Surveyed, not built. §SM20 left the backend binary as the next stand-in.
+A simulated `geng make` stops where the front end starts it, so a
+simulation cannot reach what the front end does after it. That is a large
+part of the front end: the refinement and ownership checks, the BEAM and
+C backends (`packages/beam-backend`, `packages/c-backend`, run in the
+front end), and `erlc`, `escript` and `cc`. §SM21's faults make the
+question sharper, since a build that fails halfway is the case where an
+empty file stopped every later build.
+
+**How it was measured.** `harness/simulation/record-backend.py` stands
+in for the backend binary (`GENG_BIN`). It passes everything on to the
+real binary and records each run: its `GENG_*` environment, standard
+input, output, exit status, and a copy of the stage directories it was
+given. It was run on three programs: §SM3's counter as a JavaScript
+application, the same on the BEAM, and `corpus/refine/aliases`, which the
+checker refuses. My first recorder, a shell `tee`, hung on all three. The
+front end never closes the backend's input, so `tee` waited for an end of
+input that never came. The recorder has to end when the backend ends.
+
+**What the backend is given and does, measured:**
+- **Every build is a held run** (§RF37, D876), on every target. Its
+  environment has `GENG_REFINE_HOLD=1` and `GENG_REFINE_STAGE`, a
+  temporary directory; a BEAM build adds `GENG_STAGE_WRITE`
+  (`passed:app.otp/geng-build/stage`). The backend writes the stage, then
+  `\0geng-refine-staged\0` on its output, and waits for `go` or `stop` on
+  its input. The front end reads the stage, checks it on a worker, and
+  answers. After `go` the backend builds. After `stop` it exits 0, and
+  the front end reports the refusal and exits 1 (the `aliases` case).
+- **The command** is one JSON line on its input, 1,192,671 bytes for the
+  counter. It carries every module's source, `core`'s included.
+- **The stage** is 57 Core files and 1,070,366 bytes for the counter
+  (58 for `aliases`). The BEAM stage that `GENG_STAGE_WRITE` names is
+  another 56 files and 1,563,008 bytes.
+- **Paths.** The stage names one absolute path:
+  `ownership/manifest` names the user's cache directory for ownership
+  records. Nothing else in the stage, or in the JavaScript output, names
+  where it was made. A recording can therefore be replayed elsewhere,
+  with that one line rewritten.
+- **What it writes in the project:** `out.js` and `.geng/<version>/`'s
+  `d.dat`, `Main.greni` and `Main.grenc` for JavaScript. A BEAM build
+  leaves 62 files: those, `app.otp`'s Erlang sources, the `.beam` files
+  from `erlc` and the `app` escript.
+
+**What a simulation of it needs.** Each of these is new:
+1. **A stand-in that talks.** The held run writes a line, waits for an
+   answer, and goes on. A stand-in today is given all its input once
+   the input is closed (§SM18, §SM20), and the front end never closes
+   the backend's input. So a simulated build would stall. The stand-in
+   needs its input and output as streams, read and written as it runs.
+2. **The environment.** A stand-in is not given the child's environment
+   (`Started` has the arguments, input and directory), and the backend
+   is told almost everything through it: hold, the stage, the BEAM stage.
+3. **Real Core.** The checker and the BEAM and C backends read the stage
+   as Core. A stand-in cannot write it unless it is the backend, which is
+   Haskell. The faithful source is a recording of the real binary: the
+   stage it wrote, its output and the files it wrote, each written by the
+   stand-in at the same moment the real binary wrote it. A recording is
+   of one project and command. When the backend changes, the recording is
+   made again; check.sh can check that it still matches.
+4. **A recording in the simulated file system.** A run's file system
+   starts empty (§SM15). A recording is about 1 MB of stage and output for
+   the smallest program, so writing it from Geng code, as `setUp` writes
+   the project (§SM19), does not fit. The simulated file system would need
+   to start with a host directory's files, read once before the runs.
+   Runs still repeat while that directory does not change.
+5. **The worker.** The checker, the ownership check and both backends
+   run on `Terminal.BackendWorker`'s thread, which is the program started
+   again with a request, and a simulation refuses to start one (§SM19).
+   `main` dispatches the request to `serveBackend`. Under simulation, a
+   process `main` starts could serve the same requests from a source
+   instead, as `Simulation` serves task stand-ins (§SM20), and answer
+   them there. The worker exists for its 1 GiB stack (D645). A simulated
+   run would have node's default stack, so the runner would start node
+   with a larger `--stack-size`.
+6. **The toolchain.** `erlc` and `escript` for the BEAM (one `spawn` each,
+   `Terminal.Beam`), and `cc`, `pkg-config` and `llvm-profdata` for
+   native, are plain stand-ins that write their outputs.
+
+**What it would reach.** The held protocol's ordering: the stage line,
+the answer, and the end of the child, against the checker on a worker.
+The checker refusing, the binary stopping, and the stage directory
+removed, under faults. The BEAM build's stage, its Erlang, `erlc`'s
+outputs and the escript, with a fault at any of their writes. And
+`Terminal.Beam.abandon` and `forgetProgram`, the recovery code nothing
+simulated has run.
+
+### Questions for Gilbert
+
+1. **Recordings of the real backend.** A stand-in replays what the real
+   binary wrote for one project and command (part 3). The other choice is
+   to stop simulation at the backend. I recommend recordings. The bytes
+   are the real ones, and check.sh would make a recording again and
+   compare, so a stale recording fails.
+2. **A simulated file system that starts with a host directory's files**
+   (part 4), as `Simulation.withFiles hostDirectory simulatedDirectory`.
+   This would be useful past the backend too: a real project as a
+   simulation's input, instead of its files written out in Geng. I
+   recommend it.
+3. **Stand-ins that talk** (parts 1 and 2), as a third kind beside
+   `program` and `programTask`, given the arguments, the environment, the
+   directory, and the child's input and output as streams. I recommend it.
+4. **The front end serving its worker's requests in its own process
+   when it is simulated** (part 5). This is a change to `main` that only
+   a simulation build takes, with a larger stack for the runner's node. I
+   recommend it.
+
+## SM23 · `geng make` with a recorded backend (Dgmk67)
+
+**Dgmk67.** Gilbert answered §SM22's four questions yes: recordings of the
+real backend, a simulated file system seeded from the host, stand-ins that
+talk, and the worker's requests served in-process under simulation. All four
+are built, and `geng make`, from its command line to its end, runs under
+`geng simulate`.
+
+**Stand-ins that talk.** `Simulation.programTalking name answer` is a third
+kind of stand-in. `answer` is a task given a `Talking`: the arguments, the
+directory, the environment, and the child's input and output as streams.
+- **It runs from the moment the child starts.** It reads what the program
+  writes to the child as the program writes it. What it writes comes out on
+  the child's pipes at once, or on the program's own output for an
+  `Integrated` child.
+- **Under `ChildProcess.run`, with no streams,** its input is closed and
+  empty, and what it wrote is the run's output, before its `Ran`'s.
+- **Every stand-in is given the child's environment.** That is the program's
+  own, with the variables given, or only those, as node's `env` is
+  (`Inherit`, `MergeWith`, `Replace`). A task's `Started` has it too.
+- **The process environment now lives in the engine,** so that node's
+  `Node` and `ChildProcess` read one: `_GengSim.environment()`.
+- `harness/simulation/programs` has the backend's held exchange in small, a
+  simulation of its own. The stand-in says `HOME`, says `staged`, and waits
+  for `go` or `stop` on an input nobody closes. Told `go`, told `stop`, with
+  its environment replaced, and under `run`, it answers as it should, on
+  every run within 3 departures (2,730) and then 3,996 seeds. With the answer
+  ignored, the search finds it at run 1.
+
+**A host's files.** `Simulation.withFiles host simulated` starts a run's file
+system with a host directory's files in a simulated one.
+- **Read once, copied each run.** The host tree is read once in the runner's
+  process, the first time a run asks. Each run gets a copy of its own, since
+  the simulated file system changes bytes in place.
+- **What is copied:** files, directories and links, with their permissions.
+  Their times are the run's start. A host directory that is itself a link is
+  followed.
+- `harness/simulation/seeded` checks the files, a directory, a link, the
+  listing, and a write that the next run must not see: 2 runs, every path.
+  A host directory that is not there fails the simulation with node's
+  `ENOENT`.
+
+**A stand-in's own data is not the simulated world's.** The survey put the
+recording in the simulated file system (§SM22 part 4). Faults showed why not.
+Under `withFaults`, the stand-in's reads of its own recording would fail too,
+and a stand-in that fails fails the simulation as the simulation's mistake
+(§SM20). The real backend reads no recording, so such a fault stands for
+nothing real. `Simulation.hostFiles directory` therefore reads every file
+under a host directory outside the simulated world, once per process, and no
+fault reaches it. `withFiles` is for what the program under test reads: here
+the project and `core`.
+
+**Two more for simulations.**
+- `Simulation.withEnvironment` adds variables to the simulated process's
+  environment: here `GENG_BIN` and `GENG_STD`.
+- `Simulation.noMoreFaults` ends a run's faults part way, so that what a
+  fault broke can be checked against what comes after.
+
+**The worker, in-process.** `Terminal.BackendWorker.serveInProcess serve`
+serves every request `call` makes on the program's own thread, each in a
+process of its own, by the function a worker runs. In a real build it does
+nothing. `main` gives it `serveBackend` before it reads its environment.
+- **Under simulation,** `BackendWorker.run` emits the request to that
+  server as an event and answers when the server does.
+- **A simulation that never gave the function** still fails the request
+  with why, as before.
+- **The stack.** The worker exists for its 1 GiB stack (D645). §SM22
+  proposed starting the runner's node with `--stack-size`. A main thread's
+  stack cannot grow past what the operating system gave it, so
+  `geng_simulate.js` now runs every run on a worker thread of its own, with
+  a 1 GiB stack, and its main thread only starts that worker and takes its
+  status.
+- **What the front end exposes:** `start` and `serveBackend`, so that a
+  simulation can run `geng make` from its command line.
+
+**The recordings.** `harness/simulation/backend/record.sh PROJECT OUT` builds
+a copy of a project with `geng make Main --output=out.js` through
+`record-backend.py` (§SM22), with a cache of its own (`XDG_CACHE_HOME`). It
+writes what the stand-in replays:
+- the command, and the answer after the stage line;
+- the output before and after that line, the errors and the exit status;
+- the stage, and the files it wrote in the project (the recorder now copies
+  those).
+
+Paths become placeholders: `@PROJECT@`, `@CORE@`, `@CACHE@`, `@STAGE@`. So
+does the backend's build hash (`@BACKEND@`), in its cache directory's name
+and in the project's `.geng/<build>/`. That hash changes with every build of
+the backend, while a change in what it builds changes the stage itself. The
+first check.sh run after a backend rebuild found exactly that, with the hash
+still in the recording. `.gitignore` ignores `.geng/`, and lets the
+recordings' copies through.
+
+Two recordings are committed:
+- `hello`, a build;
+- `refused`, a call to a refined function the checker refuses, told `stop`.
+
+They come to about 250 files and 6.8 MB on disk. That is 70 distinct files,
+1.0 MB compressed, since both stages are mostly `core`'s Core, and the
+ownership stage repeats the refinement one. Recording twice gives the same
+bytes.
+
+**The stand-in** (`harness/simulation/backend/src/Recorded.geng`) is a stand-in
+that talks. Its steps:
+1. **The command.** It reads the command, puts the simulation's paths back
+   as placeholders, and fails the simulation unless it is the recorded one,
+   naming the first character where they part. A recording older than what
+   the front end sends would otherwise pass a build nothing checked.
+2. **The stage.** Held, it writes the stage where `GENG_REFINE_STAGE` says,
+   the placeholders put back in each file that is text. Then it writes its
+   output up to the stage line.
+3. **The answer.** It reads the answer, which must be the recorded one,
+   since what it replays next followed that answer.
+4. **The end.** Told `go`, it writes the project's files, the rest of its
+   output and its errors, and ends with the recorded status. Told `stop`, it
+   ends.
+
+A write that fails under a fault ends it with status 1, with the failure on
+its errors. That is a model: what the real binary does on `ENOSPC` is not
+recorded.
+
+**The simulations** (`harness/simulation/backend/src/Simulations.geng`) run
+`FrontEnd.start` with `make Main --output=out.js` in `/home/simulation/work`.
+The project is seeded from `projects/<name>`, `core` from the host's at
+`/geng/std/core`, and the backend from an empty `/geng/bin/geng` for the
+front end to find:
+
+| simulation | checks | measured |
+|---|---|---|
+| geng make builds a program | status 0, `out.js` says hello, `geng.lock` written, the stage directory gone | passes |
+| geng make refuses a call it cannot show | status 1, no `out.js`, the stage gone; the `stop` is the checker's, run in-process on the recording's stage, since a `go` would not be the recorded answer | passes |
+
+**Measured.**
+- **A run costs what the real build does:** about 3.5 s, against 3.7 s of
+  wall time for the real `geng make` of `hello`. The refinement and
+  ownership checks run in the run, and only the backend's own work is
+  replayed. A 60 s budget gives 9 runs a simulation.
+- **A run of `hello` has about 1,400 events,** most of them the front end
+  reading `core`'s sources, whose completions are choices.
+- **check.sh** records both again and compares, runs both simulations, and
+  builds a changed `hello`, which the stand-in refuses as not the recorded
+  command ("the command is not the one recorded, from character 541").
+  check.sh has 65 checks (57 before), all passing. The fork is compiler
+  c29e6697 and node 751a20b.
+- **Under one fault, measured once, not in check.sh.** "A build a fault
+  broke does not stop the next" builds `hello` with `withFaults 1`, then
+  calls `noMoreFaults` and builds again, which must end 0. In 1,800 s it
+  passed: 116 runs into the bound of one departure, then 233 seeds. That is
+  not every fault. Each of the build's file operations is a place one can
+  fall, and the depth-first search moves the last choice first, so its 116
+  runs put the fault late in the first build: the stand-in's writes,
+  `out.js`, the cleanup. A seed's fault, a coin at each operation, lands
+  early. The middle of the build is not reached at 3.5 s a run. A faster
+  run (a smaller `core`, or reads that are not choices) would reach it. The
+  simulation stays in `Simulations.geng` for a longer budget.
+
+**Left.**
+- **The BEAM and C builds** (built in §SM24).
+- **A recording is of one project and one command.** Another project is a
+  new recording, made with `record.sh`.
+
+## SM24 · BEAM and native builds, and the last good build
+
+§SM23 left the BEAM and native builds. Both are now simulated from `geng make`
+to their end, with their toolchains as recorded stand-ins.
+
+**What they run, measured** (`strace` over a real build of `hello` for each
+target):
+- **A BEAM build.** The backend writes the BEAM stage into the project
+  (`GENG_STAGE_WRITE`). The front end's BEAM backend, in-process now, writes
+  `app.otp`'s Erlang. Then `erlc` compiles twenty modules into `app.otp/ebin`,
+  some of them `core`'s `src/Ext/*.erl` by absolute path. Then come three
+  `escript`s: `geng_check` asks whether every extern's function is exported,
+  `geng_appfile` writes the `.app` file, and `geng_escript` packs the `app`
+  escript.
+- **A native build.** The backend writes its stage, the front end's C
+  backend writes `program.c`, and `clang` runs twice, once for the collector
+  and once for the program. The build directory is removed afterwards.
+
+**Recording them.** `record-backend.py` now records any program: run as
+`record-erlc`, `record-escript` or `record-cc`, links to it, it runs the
+program `REAL_ERLC`, `REAL_ESCRIPT` or `REAL_CC` names, and writes the
+arguments too. `record.sh PROJECT OUT [OUTPUT]` sets `GENG_ERLC`,
+`GENG_ESCRIPT` and `GENG_CC` to the links, so each tool run lands in
+`tools/<n>/`: which program, its arguments, the files it wrote, its output,
+errors and status.
+
+Two things kept a recording from repeating, both fixed in `record.sh`:
+- **The escript.** It is a header and a zip archive, whose entries carry the
+  time they were packed. They are written again with a fixed time.
+- **The compiled `.beam` files** carry their source path in their compile
+  information. Inside the zip that is compressed, so the placeholders did
+  not reach it. They are now applied to each entry too.
+
+With both, every recording repeats byte for byte, but for one file:
+
+**`erlc` is not deterministic on `geng_rt.erl`.** The first check.sh run
+found `hello-beam`'s `geng_rt.beam` different from the recording. The
+Erlang the front end writes was the same in four builds (one MD5). `erlc`,
+run on that one file in one directory, gave one of two binaries:
+- 6 of 20 compiles differed;
+- with `+deterministic`, 2 of 20;
+- the other nine modules of the build compiled the same in 6 of 6.
+
+The `Code` chunk differs by a few bytes, and so the `FunT` chunk and the
+module's MD5 follow. That is erlang/otp#11748 ("type annotation of a
+register depends on atom creation order"), closed 2026-10-03; this machine's
+Erlang is OTP 27.3.4. It is Erlang's, and nothing in Geng to fix. So
+check.sh compares a BEAM recording's `.beam` files by name rather than by
+content. It does the same for the escript that holds them, and for the `.app`
+file and its `.app.src`, whose `geng_build` is an MD5 over the modules'
+`beam_lib:md5`. Every
+other file is compared byte for byte. The stand-in replays the recorded bytes either way.
+
+**When the backend writes into the project.** The backend writes the
+project's `.geng/<build>/` before its stage line, and a build's outputs after
+`go`. The recorder now takes a second snapshot when the stage line passes,
+before the front end hears it. What was written by then goes to
+`written-held/`, and what was written after goes to `written/`. The stand-in
+writes the first with the stage and the second after `go`, so a refused build
+leaves what the real one leaves.
+
+**The stand-ins.**
+- **`Recorded.tools`** gives `erlc`, `escript` and `clang`. Each replays the
+  recorded run of its program whose arguments, with the paths as
+  placeholders, are the ones given, and fails the simulation when nothing
+  recorded matches. A changed `-o` in the recording fails at run 1 with
+  "nothing recorded runs erlc -o app.otp/ebin …".
+- **Several recordings.** A simulation may give the stand-ins several
+  recordings. The backend replays the one whose command matches, and each tool
+  replays the matching run in any of them, so that one simulation can run
+  two different builds.
+
+**The simulations**, added to §SM23's:
+
+| simulation | checks | measured |
+|---|---|---|
+| geng make builds a BEAM program | status 0, the `app` escript, `Main`'s Erlang as the front end wrote it, `app.app`, the stage gone | passes, about 4 s a run |
+| a refused BEAM build keeps the last good one | a good build, then the source changed to a refused call and built again: status 1, the escript byte for byte the good build's, `app.app` still there (`m2-interop.md` §EI18) | passes; with `Terminal.Beam.abandon` changed to remove the escript as well, it fails at run 1 with `ENOENT … open '/home/simulation/work/app'` |
+| geng make builds a native program | status 0, the program written, the build directory removed, the stage gone | passes |
+
+**Measured.**
+- **The recordings.** There are now five: `hello`, `refused`, `hello-beam`,
+  `refused-beam` and `hello-native`. They come to 773 files and 21 MB on
+  disk: 177 distinct files, 3.5 MB compressed. The native program and the
+  stages are most of it.
+- **check.sh** records all five again and compares, and runs all five
+  `geng make` simulations: 71 checks (65 before), all passing.
+
+
+## SM25 · `geng help simulation` and the website's guide
+
+Built 2026-12-10 on gmktec7.
+
+**The help page.** `help/simulation.md` in the fork is a `geng help` topic,
+listed after `testing`. It has five parts:
+- a first simulation, a lost update, with the report `geng simulate` prints;
+- how the search works, and the flags;
+- what is simulated;
+- the four kinds of stand-in;
+- faults, seeded files and the environment.
+
+Its example is a whole program. Two tasks each read a count from a file,
+add one and write it back, and the search finds the lost update at run 1,
+0 departures. With `Task.sequence` in place of `Task.concurrent` the run
+passes on every path, 1 run.
+
+**The website's guide.** `content/docs/simulation.md` in
+`geng-language.github.io` follows the Explore guide, at weight 56, with the
+same example. It says how to add the package, how the search works, what the
+world is made of, stand-ins, faults (and the `geng.lock` bug that one fault
+found, §SM21), and the simulated compiler (§SM23, §SM24). The home page,
+the Explore guide and the tooling reference called `geng simulate` "coming
+soon", or did not list it; all three now link to the guide. `devbox run
+check` passes: 26 pages, no orphan.
+
+**What holds them.**
+- **The docs gate** compiles the page's `geng` blocks (`GATED_PAGES`), each
+  with the simulation package (`PAGE_PACKAGES`), and `help-list` and
+  `help-missing` were recorded again with the new topic's line: 47 of 47.
+- **check.sh** runs the page's first example and holds its report to the
+  page's printed one, line for line. It then runs the replay that report
+  gives, which must fail the same way.
+
+**A recording no longer changes with the front end.** Building the front end
+with the new page made all five recordings stale. The ownership records'
+keys fold in the fingerprint of the checker, which is the front end's own
+script (`GENG_OWN_CHECKER`, `Generate/Owing.hs`). Every key in
+`stage/ownership/manifest` moved by the 14 bytes of `'simulation', `.
+Every module has its own key, so no placeholder can stand for it.
+`record-backend.py` now tells the real backend of a fixed file,
+`harness/simulation/recorded-checker`, in its place. The front end finds the
+records wherever the manifest says, so a build reads them as before.
+Recording `hello` twice gives the same bytes.
+
+**`app.app.src` too.** The new recording's `geng_rt.beam` was the other of
+`erlc`'s two binaries (§SM24). `app.app.src` changed with it, since it
+carries the same `geng_build` hash as `app.app`. check.sh now compares it by
+name as well.
+
+**Measured.** check.sh 73 of 73 (71 before).
+
+
+## SM26 · The track finished, and what would reopen it
+
+Gilbert agreed on 2026-12-10 that the track is finished. Every piece of
+§SM12's plan is built:
+- **The simulator:** the clock, files, child processes and streams
+  (§SM13–§SM18).
+- **The search:** every order within a bound, then seeds, with exact
+  replay (§SM11, §SM14).
+- **Faults** (§SM21): one fault found the empty `geng.lock`.
+- **A real program:** the compiler, from `geng make` to a JavaScript, BEAM
+  or native program (§SM19–§SM24).
+- **The guides:** `geng help simulation` and the website's (§SM25).
+- **On the BEAM:** Concuerror, measured on the Saloon (§SM8), and the TLA+
+  model of its server (`m4-model-check.md` §MK21).
+
+What is left is each waiting on a program that needs it. Each is
+reopened when:
+
+| left | reopen when |
+|---|---|
+| Partial-order reduction (§SM11) | a real program's search is held back by orders that commute. One fault over a whole `geng make` reached only the build's early and late parts in 1,800 s, but at about 3.5 s a run, the cost there is the run, not repeated orders. |
+| HTTP servers and clients | a node program in Geng serves or fetches over HTTP. The compiler's one use, the backend's download, does not run under simulation, since the backend is a stand-in. This is the likeliest to be needed, and the largest: a request, its connection and its body are each events, and a server needs a stand-in for its clients. |
+| File watching | a program has a watch mode. None does. |
+| File ownership and mode | a program's correctness depends on them. No program uses them. |
+| A failed write leaving part of the new text (§SM21) | a reader checks less than "the file is whole". An empty file, which is simulated, is caught by the same checks. |
+| Faults on the BEAM through Concuerror's process kills (§SM21) | a BEAM program's crash handling needs checking past what a TLA+ model of it says. |
+| A recording is one project and one command (§SM23) | not a gap: a new case is a `record.sh` run. |
 

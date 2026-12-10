@@ -1,0 +1,178 @@
+module Main exposing (main)
+
+{-| Faults (geng-lang m4-simulation.md §SM21), for `check.sh`. A save that
+writes the file in place loses the last save when its write fails, because a
+`writeFile` that fails has already emptied the file; one that writes a copy
+and renames it over the file keeps the last save whatever single operation
+fails. A child may not start, and the program is told why.
+-}
+
+import Bytes
+import ChildProcess
+import FileSystem
+import FileSystem.FileHandle as FileHandle
+import FileSystem.Path as Path exposing (Path)
+import Simulation
+import Task exposing (Task)
+
+
+saved : Path
+saved =
+    Path.fromPosixString "/home/simulation/work/saved.txt"
+
+
+inPlace : FileSystem.Permission -> String -> Task FileSystem.Error {}
+inPlace fs text =
+    FileSystem.writeFile fs (Bytes.fromString text) saved
+        |> Task.map (\_ -> {})
+
+
+byRename : FileSystem.Permission -> String -> Task FileSystem.Error {}
+byRename fs text =
+    let
+        copy =
+            Path.fromPosixString "/home/simulation/work/saved.txt.new"
+    in
+    FileSystem.writeFile fs (Bytes.fromString text) copy
+        |> Task.andThen (\_ -> FileSystem.move fs saved copy)
+        |> Task.map (\_ -> {})
+
+
+{-| Two saves, the second of which may fail: the file then holds one of
+them whole. A first save that fails, or a read that does, has spent the
+run's fault, and leaves nothing to check.
+-}
+keepsTheLast : (String -> Task FileSystem.Error {}) -> FileSystem.Permission -> Task String {}
+keepsTheLast save fs =
+    save "the first save"
+        |> Task.andThen (\_ -> save "the second save" |> Task.onError (\_ -> Task.succeed {}))
+        |> Task.andThen (\_ -> FileSystem.readFile fs saved)
+        |> Task.map Just
+        |> Task.onError (\_ -> Task.succeed Nothing)
+        |> Task.andThen
+            (\read ->
+                when read is
+                    Nothing ->
+                        Task.succeed {}
+
+                    Just bytes ->
+                        when Bytes.toString bytes is
+                            Just "the first save" ->
+                                Task.succeed {}
+
+                            Just "the second save" ->
+                                Task.succeed {}
+
+                            Just other ->
+                                Task.fail ("the file holds \"" ++ other ++ "\"")
+
+                            Nothing ->
+                                Task.fail "the file holds what is not text"
+            )
+
+
+{-| Two saves on a disk that never fails: the file holds the second. -}
+bothLand : (String -> Task FileSystem.Error {}) -> FileSystem.Permission -> Task String {}
+bothLand save fs =
+    save "the first save"
+        |> Task.andThen (\_ -> save "the second save")
+        |> Task.andThen (\_ -> FileSystem.readFile fs saved)
+        |> Task.mapError FileSystem.errorToString
+        |> Task.andThen
+            (\bytes ->
+                if Bytes.toString bytes == Just "the second save" then
+                    Task.succeed {}
+
+                else
+                    Task.fail "the file does not hold the second save"
+            )
+
+
+{-| A failed write says what node's says: `check.sh` holds node's own
+message, from a write to `/dev/full`, to the same text.
+-}
+saysWhatNodeSays : FileSystem.Permission -> Task String {}
+saysWhatNodeSays fs =
+    inPlace fs "a save"
+        |> Task.onError
+            (\e ->
+                if FileSystem.errorToString e == "ENOSPC: no space left on device, write" then
+                    Task.succeed {}
+
+                else
+                    Task.fail ("it failed with " ++ FileSystem.errorToString e)
+            )
+
+
+{-| A close that fails has still closed the file, as Linux's does: the
+handle reads nothing after it, whether the close answered an error or not.
+-}
+closedEitherWay : FileSystem.Permission -> Task String {}
+closedEitherWay fs =
+    inPlace fs "a save"
+        |> Task.andThen (\_ -> FileHandle.openForRead fs saved)
+        |> Task.map Just
+        |> Task.onError (\_ -> Task.succeed Nothing)
+        |> Task.andThen
+            (\opened ->
+                when opened is
+                    Nothing ->
+                        Task.succeed {}
+
+                    Just handle ->
+                        FileHandle.close handle
+                            |> Task.onError (\_ -> Task.succeed {})
+                            |> Task.andThen (\_ -> FileHandle.read handle)
+                            |> Task.map (\_ -> False)
+                            |> Task.onError (\_ -> Task.succeed True)
+                            |> Task.andThen
+                                (\refused ->
+                                    if refused then
+                                        Task.succeed {}
+
+                                    else
+                                        Task.fail "the handle still reads after its close"
+                                )
+            )
+
+
+{-| A child that does not start is an `InitError`, which says why. -}
+startsOrSaysWhy : ChildProcess.Permission -> Task String {}
+startsOrSaysWhy cp =
+    ChildProcess.run cp "true" [] ChildProcess.defaultRunOptions
+        |> Task.map (\_ -> {})
+        |> Task.onError
+            (\e ->
+                when e is
+                    ChildProcess.InitError { errorCode } ->
+                        if errorCode == "EAGAIN" then
+                            Task.succeed {}
+
+                        else
+                            Task.fail ("it did not start: " ++ errorCode)
+
+                    ChildProcess.ProgramError _ ->
+                        Task.fail "it ran and failed"
+            )
+
+
+main : Task Never {}
+main =
+    Task.await FileSystem.initialize <| \fs ->
+    Task.await ChildProcess.initialize <| \cp ->
+    Simulation.run
+        [ Simulation.task "a save in place keeps the last one" (keepsTheLast (inPlace fs) fs)
+            |> Simulation.withFaults 1
+        , Simulation.task "a save by rename keeps the last one" (keepsTheLast (byRename fs) fs)
+            |> Simulation.withFaults 1
+        , Simulation.task "both saves in place land" (bothLand (inPlace fs) fs)
+        , Simulation.task "both saves by rename land" (bothLand (byRename fs) fs)
+        , Simulation.task "a failed write says what node's says" (saysWhatNodeSays fs)
+            |> Simulation.withFaults 1
+        , Simulation.task "a close that fails has closed the file" (closedEitherWay fs)
+            |> Simulation.withFaults 1
+        , Simulation.task "a child that does not start says why" (startsOrSaysWhy cp)
+            |> Simulation.withPrograms
+                [ Simulation.program "true" (\_ -> { exitCode = 0, output = Bytes.empty, errors = Bytes.empty, milliseconds = 1 }) ]
+            |> Simulation.withFaults 1
+        ]

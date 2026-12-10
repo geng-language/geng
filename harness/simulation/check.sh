@@ -5,7 +5,10 @@
 # simulation without a function the program needs is refused, a beam program
 # is refused; geng simulate's search, report and replay (§SM14); and node's
 # file system simulated answers as the real one does (§SM15); and the compiler's
-# front end, a real program, under simulation (§SM19). Prints what failed; exit status 1 if anything did.
+# front end, a real program, under simulation (§SM19); and faults (§SM21);
+# stand-ins that talk, a host's files, and geng make with a recorded backend
+# (§SM23).
+# Prints what failed; exit status 1 if anything did.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 R=$(cd "$here/../.." && pwd)
@@ -47,7 +50,7 @@ want "a beam program is refused" "-- ONLY JAVASCRIPT IS SIMULATED" "$(cd "$work/
 # geng simulate (§SM14): the runner as the compiler carries it, the search
 # and its report, replay, and each way a run fails.
 if python3 "$C/simulate/embed.py" --check; then echo "ok   the compiler carries the runner as simulate/geng_simulate.js is"; else failed=1; fi
-for p in counter modes files programs streams listing install; do
+for p in counter modes files programs streams listing install faults seeded backend; do
     cp -r "$here/$p" "$work/$p"
     # A source directory must be relative to the manifest, a package's
     # path need not be: both are made relative to the copy.
@@ -79,6 +82,7 @@ programs=$(cd "$work/programs" && geng simulate Main --budget=6 2>&1); status=$?
 want "each way a run ends, as its stand-in says" "each way a run ends: passed, every path: 729 runs" "$(echo "$programs" | grep '^each way' | sed 's/ (.*//')"
 want "spawn, wait and kill" "spawn, wait and kill: passed, every path: 9 runs" "$(echo "$programs" | grep '^spawn' | sed 's/ (.*//')"
 want "a child's streams carry its input and output" "a child's streams: passed, every path" "$(echo "$programs" | grep "^a child's streams" | sed 's/: [0-9]* runs.*//')"
+want "a stand-in that talks answers as it is spoken to, with the child's environment" "a stand-in that talks: passed" "$(echo "$programs" | grep "^a stand-in that talks" | sed 's/, .*//')"
 want "the order programs end in is explored" "Found by the search, 1 departure from the first choice (run 5), and the task failed: the first to end: wanted fast, got steady" "$(echo "$programs" | grep '^Found')"
 want "and the race fails the command" "1" "$status"
 
@@ -96,7 +100,7 @@ done
 # directory's listing order is a choice; a hosted one through a git stand-in.
 want "a listing's order is a choice the search takes" "Found by the search, 1 departure from the first choice (run 2), and the task failed: the first listed is b.txt" "$(cd "$work/listing" && geng simulate Main --budget=2 2>&1 | grep '^Found by')"
 install=$(cd "$work/install" && geng simulate Simulations --budget=10 2>&1); status=$?
-for name in "a project's packages resolve and are locked" "a build that changes nothing leaves the lock alone" "two resolutions at once write one lock" "a hosted package is cloned once" "two builds at once leave one checkout"; do
+for name in "a project's packages resolve and are locked" "a build that changes nothing leaves the lock alone" "two resolutions at once write one lock" "a hosted package is cloned once" "two builds at once leave one checkout" "a build a fault broke does not stop the next"; do
     want "the front end: $name" "$name: passed" "$(echo "$install" | grep -F "$name:" | sed 's/, .*//')"
 done
 want "and the front end's simulations pass, status 0" "0" "$status"
@@ -111,4 +115,68 @@ want "the recovery is removed from the copy" "1" "$(grep -c 'if False && nowPres
 race=$(cd "$work/install" && geng simulate Simulations --name="two builds at once leave one checkout" --budget=10 2>&1)
 want "the race to place a clone is reached" "Found by the search, 0 departures from the first choice (run 1), and the task failed: it did not resolve:" "$(echo "$race" | grep '^Found by')"
 want "and the rename is refused as node refuses it" "ENOTEMPTY: directory not empty, rename" "$(echo "$race" | grep -o 'ENOTEMPTY: directory not empty, rename' | head -1)"
+
+# Faults (§SM21): a save in place loses the last save to one fault, since a
+# writeFile that fails has emptied the file; a save by rename keeps it; a
+# close that fails has closed the file; a child may not start. A failed
+# write says what node 22's does, which /dev/full shows.
+faults=$(cd "$work/faults" && geng simulate Main --budget=6 2>&1); status=$?
+want "one fault empties a file saved in place" "Found by the search, 1 departure from the first choice (run 3), and the task failed: the file holds \"\"" "$(echo "$faults" | grep '^Found by')"
+want "and the fault is in its events" '         0 ms  a fault: FileSystem.writeFile "/home/simulation/work/saved.txt"' "$(echo "$faults" | grep 'a fault:')"
+for line in "a save by rename keeps the last one: passed, every path: 6 runs" "both saves in place land: passed, every path: 1 run" "both saves by rename land: passed, every path: 1 run" "a failed write says what node's says: passed, every path: 2 runs" "a close that fails has closed the file: passed, every path: 5 runs" "a child that does not start says why: passed, every path: 4 runs"; do
+    want "faults: ${line%%:*}" "$line" "$(echo "$faults" | grep -F "${line%%:*}:" | sed 's/ (.*//')"
+done
+want "node's own failed write" "ENOSPC: no space left on device, write" "$(node -e "require('fs').promises.writeFile('/dev/full','x').catch(e=>console.log(e.message))")"
+want "and the faults fail the command" "1" "$status"
+
+# The front end's lock is replaced whole (Terminal.WriteWhole). With the lock
+# written in place again, one fault leaves it empty, and the next build
+# refuses it.
+sed -i 's/    FileSystem.writeFile fs bytes copy$/    FileSystem.writeFile fs bytes target/; s/FileSystem.move fs target copy/Task.succeed target/' "$work/front-src/Terminal/WriteWhole.geng"
+want "the copy writes the lock in place" "1" "$(grep -c 'FileSystem.writeFile fs bytes target' "$work/front-src/Terminal/WriteWhole.geng")"
+broken=$(cd "$work/install" && geng simulate Simulations --name="a build a fault broke does not stop the next" --budget=10 2>&1)
+want "a lock written in place is lost to one fault" "Found by the search, 1 departure from the first choice (run 3), and the task failed: after a build that failed, the next: it did not resolve:" "$(echo "$broken" | grep '^Found by')"
+want "and the next build refuses the empty lock" "    at lock-version: no such key" "$(echo "$broken" | grep 'no such key')"
+# A simulation that starts with a host directory's files (§SM23): each run
+# has its own copy, and one that is not there fails the simulation.
+seeded=$(cd "$work/seeded" && geng simulate Main --budget=2 2>&1)
+want "a run starts with the host's files, a copy of its own" "a run starts with the host's files: passed, every path: 2 runs" "$(echo "$seeded" | grep "^a run starts" | sed 's/ (.*//')"
+want "a host directory that is not there fails the simulation" "the task failed: the files of not-there could not be read: ENOENT: no such file or directory, lstat" "$(echo "$seeded" | grep -o 'the task failed: the files of not-there could not be read: ENOENT: no such file or directory, lstat')"
+# geng help simulation (§SM25): the page's first example, run, prints the
+# report the page shows, line for line.
+mkdir -p "$work/guide/src"
+cp "$here/programs/geng.toml" "$work/guide/geng.toml"
+sed -i "s|\.\./\.\./\.\./|$(realpath --relative-to="$work/guide" "$R")/|g" "$work/guide/geng.toml"
+python3 - "$C/help/simulation.md" "$work/guide" <<'PY'
+import re, sys
+page = open(sys.argv[1]).read()
+open(sys.argv[2] + "/src/Main.geng", "w").write(re.findall(r"^```geng\n(.*?)^```", page, re.M | re.S)[0])
+open(sys.argv[2] + "/shown.txt", "w").write(re.findall(r"^```text\n(.*?)^```", page, re.M | re.S)[0])
+PY
+want "the simulation guide's example reports what the page shows" "$(cat "$work/guide/shown.txt")" "$(cd "$work/guide" && geng simulate Main --budget=2 2>&1)"
+want "and the replay it gives fails again" "Found by replaying the choices 0.0.0, and the task failed: the count is 1, not 2" "$(cd "$work/guide" && geng simulate Main --name="two bumps count two" --replay=0.0.0 2>&1 | grep '^Found by')"
+
+# geng make from its command line (§SM23, Dgmk67): the front end, its
+# worker's requests served on its own thread, with a recording of the real
+# backend as the stand-in. The recordings must be what the backend and the
+# front end make now; the checker refuses the refused project in the
+# simulation as in the recording; and a project the recording was not made
+# from is refused as stale.
+ln -sfn "$R/std/core" "$work/backend/std-core"
+# BEAM and native builds replay erlc, escript and clang as well, and a
+# refused BEAM build leaves the last good one (§SM24).
+for p in hello refused hello-beam refused-beam hello-native; do
+    case $p in hello|refused) output=out.js ;; *) output=app ;; esac
+    "$here/backend/record.sh" "$here/backend/projects/$p" "$work/recorded-$p" "$output"
+    # erlc does not always compile geng_rt.erl to the same bytes (OTP 27;
+    # erlang/otp#11748, closed since), so a BEAM recording's .beam files and
+    # the escript that holds them, and the .app and .app.src whose geng_build
+    # is a hash of them, are compared by name, not content.
+    want "the recording of $p is what the backend makes now" "" "$(diff -rq "$here/backend/recordings/$p" "$work/recorded-$p" 2>&1 | grep -v -e '\.beam and .* differ$' -e '^Files .*-beam/tools/[0-9]*/written/app and .* differ$' -e '^Files .*-beam/tools/[0-9]*/written/app\.otp/\(ebin/app\.app\|src/app\.app\.src\) and .* differ$')"
+done
+for name in "geng make builds a program" "geng make refuses a call it cannot show" "geng make builds a BEAM program" "a refused BEAM build keeps the last good one" "geng make builds a native program"; do
+    want "the front end: $name" "$name: passed" "$(cd "$work/backend" && geng simulate Simulations --name="$name" --budget=15 2>&1 | grep -F "$name:" | sed 's/, .*//')"
+done
+sed -i 's/hello\\n/hello there\\n/' "$work/backend/projects/hello/src/Main.geng"
+want "a recording of another project is refused" "the command is not the one recorded, from character 541" "$(cd "$work/backend" && geng simulate Simulations --name="geng make builds a program" --budget=4 2>&1 | grep -o 'the command is not the one recorded, from character [0-9]*')"
 exit $failed

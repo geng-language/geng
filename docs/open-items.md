@@ -11433,9 +11433,27 @@ the way to build the first Geng-written compiler from source.
       package resolution passes three simulations, one on every path; a
       directory's listing order is now a choice. A stand-in can be a task
       that writes the simulated file system (§SM20, Dgmk65): git's clone,
-      and two builds racing to place one, which the search reaches. Next:
-      the backend as a stand-in, a `geng help` page and the site's guide;
-      watching, ownership and HTTP are not simulated.
+      and two builds racing to place one, which the search reaches.
+      Faults within a budget each simulation sets (§SM21, Dgmk66): a
+      failed writeFile leaves the file empty, as node's does, and one
+      fault left the front end's `geng.lock` empty, which stopped every
+      later build. The lock and the manifest are now written whole
+      (`Terminal.WriteWhole`). The backend as a stand-in surveyed
+      (§SM22): every build is a held run, the stage is about 1 MB of
+      real Core. Gilbert's answers built (§SM23, Dgmk67): stand-ins that
+      talk and see the child's environment, `Simulation.withFiles`,
+      `hostFiles`, `withEnvironment`, `noMoreFaults`, the worker's
+      requests served in-process on a runner thread with its 1 GiB stack,
+      and `geng make` from its command line with a recording of the real
+      backend, a build and a refusal, about 3.5 s a run. BEAM and native
+      builds with erlc, escript and clang replayed, and a refused BEAM
+      build keeping the last good one (§SM24); erlc is not deterministic
+      on geng_rt.erl (erlang/otp#11748, closed). `geng help simulation`
+      and the website's guide, whose example check.sh runs (§SM25);
+      recordings no longer change with the front end's build. **The track
+      is finished (2026-12-10, §SM26).** HTTP, watching, ownership,
+      partial-order reduction, partial writes and BEAM faults are left
+      until a program needs them. §SM26 says what would reopen each.
       **The Saloon's server modelled in TLA+** (2026-12-09, §MK21): two
       creates pass the room limit; a room nobody joins, or one restarted
       after a crash, never ends; every ended room stays in its

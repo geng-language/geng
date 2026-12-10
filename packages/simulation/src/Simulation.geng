@@ -1,14 +1,11 @@
 module Simulation exposing
-    ( Program
-    , Ran
-    , Simulation
-    , Started
-    , program
-    , programTask
-    , programWithInput
-    , run
+    ( Simulation
     , task
-    , withPrograms
+    , run
+    , Program, Ran, program, programWithInput, programTask, Started, programTalking, Talking, withPrograms
+    , withFaults, noMoreFaults
+    , withFiles, hostFiles
+    , withEnvironment
     )
 
 {-| Tasks run on a simulated clock, for `geng simulate` (geng-lang
@@ -63,26 +60,86 @@ A stand-in that does something, as `git clone` writes a checkout, is a
 `Task` (`programTask`): it uses the simulated file system as the program
 would, and how long it takes is its own virtual time and then its `Ran`'s.
 
-@docs Program, Ran, program, programWithInput, programTask, Started, withPrograms
+A stand-in that talks (`programTalking`) is a task given the child's
+streams: it reads what the program writes to the child as the program writes
+it, and what it writes the program reads at once, as a program that answers a
+question and waits for the next does.
+
+@docs Program, Ran, program, programWithInput, programTask, Started, programTalking, Talking, withPrograms
+
+
+## Faults
+
+A simulated effect may fail where the real one can: a disk read answers
+`EIO`, a write `ENOSPC`, a child does not start (geng-lang `m4-simulation.md`
+§SM21). A simulation allows a number of faults a run may have, none unless it
+says so; each operation that can fail is then a choice, and the search tries
+runs with the fewest faults first. A fault does what the real failure does: a
+`writeFile` that fails has emptied the file, as node's does, and a close that
+fails has still closed the file.
+
+    Simulation.task "a failed save keeps the last one" saveTwice
+        |> Simulation.withFaults 1
+
+Under a fault, check what must hold whatever the disk does, as a save that
+fails keeps the last one whole, rather than what a working disk gives.
+
+A task can end the faults part way, to check that what a fault broke does
+not break what comes after: `noMoreFaults`.
+
+@docs withFaults, noMoreFaults
+
+
+## Files
+
+A simulation's file system starts empty but for the home and working
+directories and `/tmp` (§SM15). One may start with a host directory's files
+instead, as a real project or a recording of what a program wrote (§SM23):
+
+    Simulation.task "the project builds" build
+        |> Simulation.withFiles "fixtures/project" "/home/simulation/work/project"
+
+The host directory is read once, the first time a run asks for it, and each
+run starts with a copy of its own.
+
+A stand-in's own data, as a recording of the program it stands in for, is
+not the simulated world's: it is read from the host with `hostFiles`, which
+no fault reaches.
+
+@docs withFiles, hostFiles
+
+
+## Environment
+
+A simulated process has a small fixed environment (`HOME`, `LANG`, `PATH`,
+`PWD`, `SHELL`, `USER`; §SM19), which a child inherits. A simulation may add
+to it, as a program is told where its tools are:
+
+    Simulation.task "geng make" make
+        |> Simulation.withEnvironment (Dict.singleton "GENG_BIN" "geng-backend")
+
+@docs withEnvironment
 
 -}
 
 import Bytes exposing (Bytes)
 import Console
+import Dict exposing (Dict)
 import Process
 import Source exposing (Source)
+import Stream
 import Task exposing (Task)
 
 
 {-| A named task to run under simulation. -}
 type Simulation
-    = Simulation { name : String, task : Task String {}, programs : Array Program }
+    = Simulation { name : String, task : Task String {}, programs : Array Program, faults : Int, files : Array { host : String, simulated : String }, environment : Dict String String }
 
 
 {-| A simulation: its name, and the task, which fails with what went wrong. -}
 task : String -> Task String {} -> Simulation
 task name theTask =
-    Simulation { name = name, task = theTask, programs = [] }
+    Simulation { name = name, task = theTask, programs = [], faults = 0, files = [], environment = Dict.empty }
 
 
 {-| A stand-in for a program a simulation starts. -}
@@ -93,6 +150,7 @@ type Program
 type Act
     = Answers (Array String -> Bytes -> Ran)
     | Does (Started -> Task String Ran)
+    | Talks (Talking -> Task String Ran)
 
 
 {-| How a run of a stand-in ends: its exit code, what it wrote to its standard
@@ -131,12 +189,14 @@ programWithInput name answer =
 
 
 {-| What a stand-in task is started with: its arguments, all that was
-written to its standard input, and the directory it runs in, absolute.
+written to its standard input, the directory it runs in, absolute, and its
+environment, as the program that started it gave it.
 -}
 type alias Started =
     { arguments : Array String
     , input : Bytes
     , directory : String
+    , environment : Dict String String
     }
 
 
@@ -162,12 +222,107 @@ programTask name answer =
     Program { name = name, takesInput = True, act = Does answer }
 
 
+{-| What a stand-in that talks is started with: its arguments, the directory
+it runs in, its environment, and its streams. `input` is what the program
+writes to the child, and closes when the program closes it; what is written to
+`output` and `errors` is the child's output, as it is written. Started without
+streams to it, as `ChildProcess.run` starts a program, its input is closed
+and empty, and what it writes is the output `run` answers.
+-}
+type alias Talking =
+    { arguments : Array String
+    , directory : String
+    , environment : Dict String String
+    , input : Stream.Readable Bytes
+    , output : Stream.Writable Bytes
+    , errors : Stream.Writable Bytes
+    }
+
+
+{-| A stand-in that talks: a task from how it was started to how it ends,
+which runs from the moment the child starts (geng-lang `m4-simulation.md`
+§SM23, Dgmk67). Its `Ran`'s `output` and `errors` come after what it wrote to
+its streams, and the child ends after its `milliseconds`. A program that
+answers each line it is given, and ends when its input does:
+
+    Simulation.programTalking "echo-lines"
+        (\talking -> echoEach talking.input talking.output
+            |> Task.map (\_ -> { exitCode = 0, output = Bytes.empty, errors = Bytes.empty, milliseconds = 0 })
+        )
+
+A task that fails fails the simulation, as `programTask`'s does.
+-}
+programTalking : String -> (Talking -> Task String Ran) -> Program
+programTalking name answer =
+    Program { name = name, takesInput = False, act = Talks answer }
+
+
 {-| The stand-ins for the programs a simulation starts. A later one of a name
 replaces an earlier one.
 -}
 withPrograms : Array Program -> Simulation -> Simulation
 withPrograms programs (Simulation s) =
     Simulation { s | programs = s.programs ++ programs }
+
+
+{-| How many faults a run of this simulation may have: each simulated
+operation that can fail, while one is left, fails or not as the run chooses.
+Run for real, it does nothing.
+-}
+withFaults : Int -> Simulation -> Simulation
+withFaults faults (Simulation s) =
+    Simulation { s | faults = max 0 faults }
+
+
+{-| Start the simulated file system with the files of a host directory, in
+the simulated directory given, which is made with its parents if need be;
+what is there already of a name is replaced. A relative host path is read
+from the directory the simulation runs in, and a relative simulated one from
+the simulated working directory. Files, directories and symbolic links are
+copied, with their permissions; their times are the run's start. A later one
+is put in after an earlier one. A host directory that cannot be read fails the
+simulation.
+
+Run for real, it does nothing: the program sees the real file system.
+-}
+withFiles : String -> String -> Simulation -> Simulation
+withFiles host simulated (Simulation s) =
+    Simulation { s | files = Array.pushLast { host = host, simulated = simulated } s.files }
+
+
+{-| Variables added to the simulated process's environment, replacing any of
+the same name; a later one replaces an earlier one. A child started with its
+parent's environment has them too. Run for real, it does nothing: the program
+sees the real environment.
+-}
+withEnvironment : Dict String String -> Simulation -> Simulation
+withEnvironment variables (Simulation s) =
+    Simulation { s | environment = Dict.union variables s.environment }
+
+
+{-| Every file under a host directory, by its path from that directory, in
+order, read outside the simulated world: a stand-in's data, as a recording of
+the program it stands in for (geng-lang `m4-simulation.md` §SM23). It is read
+once in the process that runs the simulation, and no fault reaches it, since
+it is the simulation's own and not the program's. Links are followed. A
+relative path is read from the directory the simulation runs in.
+-}
+hostFiles : String -> Task String (Array { path : String, bytes : Bytes })
+hostFiles directory =
+    hostFilesExtern directory (\path bytes -> { path = path, bytes = bytes })
+
+
+{-| From here on, the run has no faults, whatever was left of its budget:
+
+    Simulation.task "a build a fault broke does not stop the next"
+        (build |> Task.andThen (\_ -> Simulation.noMoreFaults) |> Task.andThen (\_ -> build) |> Task.andThen expectSuccess)
+        |> Simulation.withFaults 1
+
+Run for real, it does nothing.
+-}
+noMoreFaults : Task x {}
+noMoreFaults =
+    faultsExtern 0
 
 
 {-| A program's `main`: the simulation `geng simulate` asks for, or under a
@@ -225,7 +380,7 @@ outcome (Simulation s) =
         (programsExtern
             (Array.map (\(Program p) -> p.name) s.programs)
             (Array.map (\(Program p) -> p.takesInput) s.programs)
-            (Array.map (\(Program p) -> isTask p.act) s.programs)
+            (Array.map (\(Program p) -> kindOf p.act) s.programs)
             (\index arguments input ->
                 when Array.get index s.programs is
                     Just (Program { act = Answers answer }) ->
@@ -239,30 +394,58 @@ outcome (Simulation s) =
             .errors
             .milliseconds
             requests
-            (\id index arguments input directory -> { id = id, index = index, started = { arguments = arguments, input = input, directory = directory } })
-        ) <|
-        \simulated ->
-            Task.await
-                (if simulated then
-                    Process.spawn (serve s.programs requests) |> Task.map (\_ -> {})
+            (\id index arguments input directory keys values streamIn streamOut streamErr ->
+                { id = id
+                , index = index
+                , started = { arguments = arguments, input = input, directory = directory, environment = environmentOf keys values }
+                , input = streamIn
+                , output = streamOut
+                , errors = streamErr
+                }
+            )
+        )
+    <| \simulated ->
+    Task.await
+        (if simulated then
+            Process.spawn (serve s.programs requests) |> Task.map (\_ -> {})
 
-                 else
-                    Task.succeed {}
-                ) <|
-                \_ ->
-                    s.task
-                        |> Task.map (\_ -> { ok = True, message = "" })
-                        |> Task.onError (\problem -> Task.succeed { ok = False, message = problem })
+         else
+            Task.succeed {}
+        )
+    <| \_ ->
+    Task.await (faultsExtern s.faults)
+    <| \_ ->
+    environmentExtern (Dict.keys s.environment) (Dict.values s.environment)
+        |> Task.andThen (\_ -> seed s.files)
+        |> Task.andThen (\_ -> s.task)
+        |> Task.map (\_ -> { ok = True, message = "" })
+        |> Task.onError (\problem -> Task.succeed { ok = False, message = problem })
 
 
-isTask : Act -> Bool
-isTask act =
+seed : Array { host : String, simulated : String } -> Task String {}
+seed files =
+    Array.foldl (\f acc -> acc |> Task.andThen (\_ -> filesExtern f.host f.simulated)) (Task.succeed {}) files
+
+
+kindOf : Act -> Int
+kindOf act =
     when act is
         Answers _ ->
-            False
+            0
 
         Does _ ->
-            True
+            1
+
+        Talks _ ->
+            2
+
+
+environmentOf : Array String -> Array String -> Dict String String
+environmentOf keys values =
+    Array.indexedFoldl
+        (\at key env -> Dict.set key (Array.get at values |> Maybe.withDefault "") env)
+        Dict.empty
+        keys
 
 
 noProgram : Ran
@@ -271,10 +454,17 @@ noProgram =
 
 
 {-| A child whose stand-in is a task, started by `ChildProcess`'s
-simulation: which one, with what, and the number its answer goes back with.
+simulation: which one, with what, its streams, and the number its answer goes
+back with.
 -}
 type alias Request =
-    { id : Int, index : Int, started : Started }
+    { id : Int
+    , index : Int
+    , started : Started
+    , input : Stream.Readable Bytes
+    , output : Stream.Writable Bytes
+    , errors : Stream.Writable Bytes
+    }
 
 
 {-| Each stand-in task the simulation's children start, each in a process of
@@ -302,6 +492,16 @@ standIn programs request =
         Just (Program { act = Does answer }) ->
             answer request.started
 
+        Just (Program { act = Talks answer }) ->
+            answer
+                { arguments = request.started.arguments
+                , directory = request.started.directory
+                , environment = request.started.environment
+                , input = request.input
+                , output = request.output
+                , errors = request.errors
+                }
+
         _ ->
             Task.succeed noProgram
     )
@@ -312,6 +512,7 @@ standIn programs request =
 nameOf : Simulation -> String
 nameOf (Simulation s) =
     s.name
+
 
 
 -- EXTERNS
@@ -326,7 +527,8 @@ startExtern : Array String -> Task x String
 
 
 {-| The stand-ins of the simulation about to run, for `ChildProcess`'s
-simulation: their names, which read their input, which are tasks, a function
+simulation: their names, which read their input, their kinds (0 answers, 1 a
+task, 2 a task that talks), a function
 from a plain one's index, arguments and input to how it ends, and how to read
 that, since a record does not cross; and the source a task's request is
 emitted into, with how to make one. It answers whether the build is a
@@ -336,14 +538,14 @@ simulation: a real build starts real programs and ignores them.
 programsExtern :
     Array String
     -> Array Bool
-    -> Array Bool
+    -> Array Int
     -> (Int -> Array String -> Bytes -> ran)
     -> (ran -> Int)
     -> (ran -> Bytes)
     -> (ran -> Bytes)
     -> (ran -> Int)
     -> Source request
-    -> (Int -> Int -> Array String -> Bytes -> String -> request)
+    -> (Int -> Int -> Array String -> Bytes -> String -> Array String -> Array String -> readable -> writable -> writable -> request)
     -> Task x Bool
 
 
@@ -352,6 +554,28 @@ part, why not, and its `Ran`.
 -}
 @extern(js, "Simulation", "answer")
 answerExtern : Int -> Bool -> String -> Int -> Bytes -> Bytes -> Int -> Task x {}
+
+
+{-| How many faults the simulation about to run may have (§SM21). -}
+@extern(js, "Simulation", "faults")
+faultsExtern : Int -> Task x {}
+
+
+{-| A host directory's files put in a simulated directory (§SM23), or why
+not. -}
+@extern(js, "Simulation", "files")
+filesExtern : String -> String -> Task String {}
+
+
+{-| Variables added to the simulated process's environment, by name and
+value. -}
+@extern(js, "Simulation", "environment")
+environmentExtern : Array String -> Array String -> Task x {}
+
+
+{-| A host directory's files, each made with the function given. -}
+@extern(js, "Simulation", "hostFiles")
+hostFilesExtern : String -> (String -> Bytes -> file) -> Task String (Array file)
 
 
 {-| How a simulation ended, for the runner. -}

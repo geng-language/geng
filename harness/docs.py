@@ -425,7 +425,12 @@ NODE_STANDARD = ["node", "stream", "url", "log", "crypto", "protobuf", "test", "
 # language guide, testing's (releasing.md §RL17.7), `--llm`'s summary and the
 # hints. The pages moved from
 # geng-lang's docs/user/ show fragments too, and wait for piece 5 (§DC9, §DC18).
-GATED_PAGES = ["language.md", "testing.md", "llm.md"]
+GATED_PAGES = ["language.md", "testing.md", "simulation.md", "llm.md"]
+
+# The packages a gated page's examples use beyond `core`, by path: the
+# simulation guide's are `github.com/geng-language/simulation`'s
+# (m4-simulation.md §SM25).
+PAGE_PACKAGES = {"simulation.md": {"github.com/geng-language/simulation": REPO / "packages" / "simulation"}}
 
 
 def example_module(block: str, n: int) -> tuple[str, str]:
@@ -462,7 +467,7 @@ def help_examples() -> list[str]:
             # an indented block, inside a list item, is the same code
             block = "\n".join(line[2:] if line.startswith("  ") and all(l.startswith("  ") or not l.strip() for l in block.splitlines()) else line for line in block.splitlines()) + "\n"
             name, source = example_module(block, n)
-            doc_project(work, [])
+            doc_project(work, [], extra=PAGE_PACKAGES.get(page.name))
             target = work / "src" / (name.replace(".", "/") + ".geng")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(source)

@@ -1,0 +1,389 @@
+module Recorded exposing (Places, backend, tools)
+
+{-| The backend binary as a stand-in that replays a recording of the real one
+(geng-lang m4-simulation.md §SM23, Dgmk67), which `record.sh` made: the
+command it was given, its stage, its output before and after its stage line,
+the answer it was given there, its errors, its exit status, and the files it
+wrote in the project.
+
+It reads the command, and fails the simulation unless it is the one recorded,
+with the recording's paths put back as the simulation's: a recording made
+before the front end changed what it sends is stale, and replaying it would
+pass a build nothing checked. Held (`GENG_REFINE_HOLD`), it writes the stage
+where `GENG_REFINE_STAGE` says, and its output to the stage line, and waits
+for the answer, which must be the recorded one, since what follows it is.
+Told `stop`, it ends, as the real one does; told `go`, it writes the project's
+files and the rest of its output, and ends with the recorded status.
+
+A write that fails, under a fault, ends it with status 1 and the failure on
+its errors, as a backend that cannot write its output stops.
+
+A BEAM build's `erlc` and `escript`, and a native build's `clang`, are
+stand-ins too (`tools`, §SM24): each
+run replays the recorded run of that program with the same arguments, the
+recording's paths put back as the simulation's, and a run with arguments
+nothing recorded fails the simulation.
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import FileSystem
+import FileSystem.Path as Path
+import Simulation
+import Stream
+import Task exposing (Task)
+
+
+{-| Where the simulation has what the recording names: the project, `core`,
+the cache directory (`XDG_CACHE_HOME`'s place), and the recordings on the
+host, any of which a run may be.
+-}
+type alias Places =
+    { program : String
+    , recordings : Array String
+    , project : String
+    , core : String
+    , cache : String
+    }
+
+
+backend : FileSystem.Permission -> Places -> Simulation.Program
+backend fs places =
+    Simulation.programTalking places.program
+        (\talking ->
+            loadAll places
+                |> Task.andThen (\recordings -> replay fs places talking recordings)
+        )
+
+
+{-| Each recording, by the path of each of its files. -}
+loadAll : Places -> Task String (Array (Dict String Bytes))
+loadAll places =
+    Array.foldl
+        (\recording acc ->
+            acc
+                |> Task.andThen
+                    (\sofar ->
+                        Simulation.hostFiles recording
+                            |> Task.map (\files -> Array.pushLast (Array.foldl (\f d -> Dict.set f.path f.bytes d) Dict.empty files) sofar)
+                    )
+        )
+        (Task.succeed [])
+        places.recordings
+
+
+{-| The recording's names for the simulation's paths, both ways. -}
+placeholders : Places -> String -> { toRecorded : String -> String, fromRecorded : String -> String }
+placeholders places stage =
+    let
+        names =
+            [ { name = "@PROJECT@", value = places.project }
+            , { name = "@CORE@", value = places.core }
+            , { name = "@CACHE@", value = places.cache }
+            , { name = "@STAGE@", value = stage }
+            , { name = "@BACKEND@", value = "0.0.0-geng.simulated" }
+            ]
+                |> Array.keepIf (\n -> n.value /= "")
+    in
+    { toRecorded = \given -> Array.foldl (\n acc -> String.replace n.value n.name acc) given names
+    , fromRecorded = \given -> Array.foldl (\n acc -> String.replace n.name n.value acc) given names
+    }
+
+
+{-| `erlc`, `escript` and `clang`, each replaying the recorded run of that program
+whose arguments are the ones given. -}
+tools : FileSystem.Permission -> Places -> Array Simulation.Program
+tools fs places =
+    [ tool fs places "erlc", tool fs places "escript", tool fs places "clang" ]
+
+
+tool : FileSystem.Permission -> Places -> String -> Simulation.Program
+tool fs places name =
+    Simulation.programTask name
+        (\started ->
+            loadAll places
+                |> Task.andThen
+                    (\recordings ->
+                        let
+                            names =
+                                placeholders places ""
+
+                            given =
+                                Array.map names.toRecorded started.arguments
+
+                            recordedIn recording n file =
+                                Dict.get ("tools/" ++ String.fromInt n ++ "/" ++ file) recording |> Maybe.map text
+
+                            find recording n =
+                                when recordedIn recording n "program" is
+                                    Nothing ->
+                                        Nothing
+
+                                    Just program ->
+                                        if program == name ++ "\n" && recordedIn recording n "arguments" == Just (String.join "" (Array.map (\a -> a ++ "\n") given)) then
+                                            Just { recording = recording, n = n }
+
+                                        else
+                                            find recording (n + 1)
+
+                            found =
+                                Array.foldl
+                                    (\recording sofar ->
+                                        when sofar is
+                                            Just _ ->
+                                                sofar
+
+                                            Nothing ->
+                                                find recording 0
+                                    )
+                                    Nothing
+                                    recordings
+                        in
+                        when found is
+                            Nothing ->
+                                Task.fail ("nothing recorded runs " ++ name ++ " " ++ String.join " " given ++ "; record it again with harness/simulation/backend/record.sh")
+
+                            Just { recording, n } ->
+                                let
+                                    recorded =
+                                        recordedIn recording
+                                in
+                                writeTree fs names.fromRecorded ("tools/" ++ String.fromInt n ++ "/written/") started.directory recording
+                                    |> Task.map
+                                        (\wrote ->
+                                            when wrote is
+                                                Err problem ->
+                                                    { exitCode = 1, output = Bytes.empty, errors = Bytes.fromString (name ++ ": " ++ problem ++ "\n"), milliseconds = 10 }
+
+                                                Ok {} ->
+                                                    { exitCode = recorded n "status" |> Maybe.andThen (\st -> String.toInt (String.trim st)) |> Maybe.withDefault 1
+                                                    , output = Bytes.fromString (names.fromRecorded (recorded n "output" |> Maybe.withDefault ""))
+                                                    , errors = Bytes.fromString (names.fromRecorded (recorded n "errors" |> Maybe.withDefault ""))
+                                                    , milliseconds = 10
+                                                    }
+                                        )
+                    )
+        )
+
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault ""
+
+
+replay : FileSystem.Permission -> Places -> Simulation.Talking -> Array (Dict String Bytes) -> Task String Simulation.Ran
+replay fs places talking recordings =
+    let
+        stage =
+            Dict.get "GENG_REFINE_STAGE" talking.environment |> Maybe.withDefault ""
+
+        toRecorded =
+            (placeholders places stage).toRecorded
+
+        fromRecorded =
+            (placeholders places stage).fromRecorded
+
+        recordedIn recording name =
+            Dict.get name recording |> Maybe.map text |> Maybe.withDefault ""
+    in
+    readLine talking.input ""
+        |> Task.andThen
+            (\command ->
+                when Array.findFirst (\r -> recordedIn r "command" == toRecorded command) recordings is
+                    Just { value } ->
+                        Task.succeed value
+
+                    Nothing ->
+                        same "the command" (Array.first recordings |> Maybe.map (\r -> recordedIn r "command") |> Maybe.withDefault "") (toRecorded command)
+                            |> Task.map (\_ -> Dict.empty)
+            )
+        |> Task.andThen (\recording -> replayOne fs fromRecorded talking stage places (recordedIn recording) recording)
+
+
+{-| The run of one recording, whose command was the one given. -}
+replayOne : FileSystem.Permission -> (String -> String) -> Simulation.Talking -> String -> Places -> (String -> String) -> Dict String Bytes -> Task String Simulation.Ran
+replayOne fs fromRecorded talking stage places recorded recording =
+    let
+        say stream given =
+            if given == "" then
+                Task.succeed {}
+
+            else
+                Stream.write (Bytes.fromString (fromRecorded given)) stream
+                    |> Task.map (\_ -> {})
+                    |> Task.mapError (\e -> "writing: " ++ Stream.errorToString e)
+
+        ran code errors =
+            { exitCode = code, output = Bytes.empty, errors = Bytes.fromString errors, milliseconds = 10 }
+
+        andThenWrite next wrote =
+            when wrote is
+                Err _ ->
+                    Task.succeed wrote
+
+                Ok {} ->
+                    next
+    in
+    (if Dict.get "GENG_REFINE_HOLD" talking.environment /= Just "1" then
+        Task.fail "the backend was not held, and the recording was"
+
+     else
+        writeTree fs fromRecorded "written-held/" places.project recording
+            |> Task.andThen (andThenWrite (writeTree fs fromRecorded "stage/" stage recording))
+    )
+        |> Task.andThen
+            (\wrote ->
+                when wrote is
+                    Err problem ->
+                        Task.succeed (Err problem)
+
+                    Ok {} ->
+                        say talking.output (recorded "before")
+                            |> Task.andThen (\_ -> readLine talking.input "")
+                            |> Task.andThen (\answer -> same "the answer to the stage line" (recorded "answer") answer)
+                            |> Task.andThen
+                                (\_ ->
+                                    if recorded "answer" == "go\n" then
+                                        writeTree fs fromRecorded "written/" places.project recording
+
+                                    else
+                                        Task.succeed (Ok {})
+                                )
+            )
+        |> Task.andThen
+            (\wrote ->
+                when wrote is
+                    Err problem ->
+                        Task.succeed (ran 1 ("geng: " ++ problem ++ "\n"))
+
+                    Ok {} ->
+                        say talking.output (recorded "after")
+                            |> Task.andThen (\_ -> say talking.errors (recorded "errors"))
+                            |> Task.map (\_ -> ran (String.toInt (String.trim (recorded "status")) |> Maybe.withDefault 1) "")
+            )
+
+
+{-| The files of the recording under `prefix`, written under `directory`,
+the recording's names put back in each that is text; or why a write failed.
+-}
+writeTree : FileSystem.Permission -> (String -> String) -> String -> String -> Dict String Bytes -> Task String (Result String {})
+writeTree fs fromRecorded prefix directory recording =
+    Dict.foldl
+        (\name bytes acc ->
+            if String.startsWith prefix name then
+                acc
+                    |> Task.andThen
+                        (\sofar ->
+                            when sofar is
+                                Err _ ->
+                                    Task.succeed sofar
+
+                                Ok {} ->
+                                    let
+                                        target =
+                                            Path.fromPosixString (directory ++ "/" ++ fromRecorded (String.dropFirst (String.count prefix) name))
+
+                                        content =
+                                            when Bytes.toString bytes is
+                                                Just given ->
+                                                    Bytes.fromString (fromRecorded given)
+
+                                                Nothing ->
+                                                    bytes
+                                    in
+                                    (when Path.parentPath target is
+                                        Just parent ->
+                                            FileSystem.makeDirectory fs { recursive = True } parent |> Task.map (\_ -> {})
+
+                                        Nothing ->
+                                            Task.succeed {}
+                                    )
+                                        |> Task.andThen (\_ -> FileSystem.writeFile fs content target |> Task.map (\_ -> {}))
+                                        |> Task.map Ok
+                                        |> Task.onError (\e -> Task.succeed (Err (FileSystem.errorToString e)))
+                        )
+
+            else
+                acc
+        )
+        (Task.succeed (Ok {}))
+        recording
+
+
+{-| What the program gave is what the recording has, or the simulation fails
+with where they part. -}
+same : String -> String -> String -> Task String {}
+same what wanted given =
+    if wanted == given then
+        Task.succeed {}
+
+    else
+        let
+            at =
+                firstDifference wanted given 0
+        in
+        Task.fail
+            (what
+                ++ " is not the one recorded, from character "
+                ++ String.fromInt at
+                ++ ": the recording has "
+                ++ excerpt wanted at
+                ++ " and the program gave "
+                ++ excerpt given at
+                ++ "; record it again with harness/simulation/backend/record.sh"
+            )
+
+
+excerpt : String -> Int -> String
+excerpt s at =
+    "\"" ++ String.slice (max 0 (at - 20)) (at + 40) s ++ "\""
+
+
+firstDifference : String -> String -> Int -> Int
+firstDifference a b at =
+    let
+        step =
+            256
+    in
+    if String.slice at (at + step) a == String.slice at (at + step) b then
+        if at + step >= max (String.count a) (String.count b) then
+            at + step
+
+        else
+            firstDifference a b (at + step)
+
+    else if String.slice at (at + 1) a == String.slice at (at + 1) b then
+        firstDifference a b (at + 1)
+
+    else
+        at
+
+
+{-| Text read up to and with the first newline, after what was read before;
+or what was, when the input closed. -}
+readLine : Stream.Readable Bytes -> String -> Task String String
+readLine input before =
+    if String.contains "\n" before then
+        Task.succeed before
+
+    else
+            Stream.read input
+                |> Task.map Just
+                |> Task.onError
+                    (\e ->
+                        when e is
+                            Stream.Closed ->
+                                Task.succeed Nothing
+
+                            _ ->
+                                Task.fail ("reading the backend's input: " ++ Stream.errorToString e)
+                    )
+                |> Task.andThen
+                    (\read ->
+                        when read is
+                            Just chunk ->
+                                readLine input (before ++ text chunk)
+
+                            Nothing ->
+                                Task.succeed before
+                    )
