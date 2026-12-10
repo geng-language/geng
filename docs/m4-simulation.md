@@ -4,7 +4,8 @@ Status: **surveyed 2026-12-09 on gmktec7; Concuerror measured on the
 Saloon the same day (§SM8); Gilbert answered §SM7: JavaScript first
 (Dgmk60), and every path as well as seeds (Dgmk61, §SM9). §SM8's two
 fixes built (§SM10, Dgmk62). Every path by replay measured (§SM11);
-the JavaScript simulator designed (§SM12), not built.** Gilbert asked
+the JavaScript simulator designed (§SM12); Gilbert agreed its names and
+directories (Dgmk63), and its first part is built (§SM13).** Gilbert asked
 for it after `m4-model-check.md` §MK21. There, a TLA+ model found three
 faults in the Story Point Saloon's server that `Geng.Explore` could not
 reach, because the server does its effects inside `Task`s, and nothing ties
@@ -473,3 +474,64 @@ event happens before the run ends", can come later.
 `geng simulate` with seeds, search and replay (parts 4–5), with a corpus
 case for each and `harness/simulation`'s two programs ported to it; then
 `node`'s file system and child processes, and a real program under it.
+
+## SM13 · The simulation build, built
+
+**Dgmk63 · `geng simulate`, `geng/simulation` and `src/Ext/Sim/`
+(Gilbert, 2026-12-09).** Gilbert agreed §SM12's names and directories: a
+command of its own, `geng simulate`, rather than a part of `geng test`; a
+package `geng/simulation` for the `Simulation` declarations; and a
+package's simulations in `src/Ext/Sim/<Module>.js`.
+
+Parts 1 to 3 of §SM12 are built (compiler 258b827c, core ec6c35c,
+compiler-node 50da447):
+- **The build.** `geng make --simulate` is the flag, carried through the
+  front end's command to `Generate.Request`. A module from which the
+  program reaches a `Task` extern is its real file, sealed in a scope of
+  its own, followed by its simulation (`Generate.CoreJS.Simulation`,
+  `combined`). The pure externs the program reaches are the real ones. A
+  `Task` one the simulation does not declare stops the program when it
+  loads, naming the file, and nothing falls back to the real one.
+- **The refusals.** EXTERN HAS NO SIMULATION, at build time, for a `Task`
+  extern whose package has no simulation of its module. ONLY JAVASCRIPT IS
+  SIMULATED for another target, which points at Concuerror for the BEAM.
+- **The front end** reads `Ext/Sim/<Module>.js` as `Ext.Sim.<Module>`,
+  beside `Ext/<Module>.js` (`compiler-node`, `isExternCode`).
+- **The engine**, `_GengSim`, comes first in the bundle, as §SM12 part 2
+  describes it: `at`, `timer`, `choose`, `now`, `entropy`, `output`, and
+  `step` for a runner. Its settings come from `globalThis.__gengSimulation`
+  or the environment: `GENG_SIMULATION_SEED` (1), `GENG_SIMULATION_LATE`
+  (0 ms) and `GENG_SIMULATION_START`. Choices and entropy are separate
+  streams from the seed.
+- **`core`'s simulations**, in the `core` fork's `src/Ext/Sim/`:
+  `Process`, `Console`, `Time`, `Random` and `Bytes`.
+
+**Two settings the corpus decided.**
+- **The clock starts at 2030-01-01.** It is fixed, so a run repeats. It
+  started at 2026-01-01 at first, and `accept/core-time`, which checks that
+  the clock is past 2026-09-15, failed. A start later than the code was
+  written suits programs that compare the clock with a date they know.
+- **`Process.work` is the real CPU time**, the one simulated value that
+  differs between runs. Its only use is measuring how a function's work
+  grows, and the virtual clock does not move while a program computes, so
+  a simulated count did not grow and `accept/process-work` failed. It
+  answers at once, so it changes the order of nothing.
+
+**Measured.** The `geng-hs-sim` target builds every corpus case with
+`--simulate`: 397 case-runs give the output they give on `geng-hs`, none
+fail, and 74 skip. 29 of the skips are refusals, for the simulations
+not written yet: `node`'s `FileSystem`, `ChildProcess`, `HttpClient`,
+`HttpServer`, `Node` and `Signal`, `stream`'s `Stream`, `crypto`, `log`,
+and cases' own externs. `harness/simulation/check.sh` holds the rest, eight
+checks, all passing:
+- a seed repeats;
+- exact timers never lose the race's update over 100 seeds;
+- timers up to 2 ms late lose it on 54 (the prototype: 55);
+- the seed orders `order`'s two due timers 68 to 32;
+- a program's own extern takes its own `src/Ext/Sim/`;
+- a simulation without a function the program needs stops it at load;
+- an extern with no simulation is refused;
+- a beam program is refused.
+
+**Next:** §SM12 parts 4 and 5, `geng/simulation` and `geng simulate` with
+bounded search, seeds and replay.

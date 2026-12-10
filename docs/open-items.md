@@ -11418,7 +11418,10 @@ the way to build the first Geng-written compiler from source.
       (§SM11); the JavaScript simulator is designed in §SM12: a
       `--simulate` build from `src/Ext/Sim/`, one engine, `core`'s 12
       first, `geng simulate` with bounded search, seeds and replay.
-      Waiting for Gilbert's review before it is built.
+      Gilbert agreed its names (Dgmk63). Built: `geng make --simulate`,
+      the engine, `core`'s simulations and the refusals (§SM13; the
+      `geng-hs-sim` target, 397 pass, and `harness/simulation/check.sh`).
+      Next: `geng/simulation` and `geng simulate` (§SM12 parts 4–5).
       **The Saloon's server modelled in TLA+** (2026-12-09, §MK21): two
       creates pass the room limit; a room nobody joins, or one restarted
       after a crash, never ends; every ended room stays in its

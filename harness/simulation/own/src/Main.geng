@@ -1,0 +1,20 @@
+module Main exposing (main)
+
+{-| A program with an extern of its own, and its simulation in
+`src/Ext/Sim/` (geng-lang m4-simulation.md §SM12): built with `--simulate`,
+`ring` is the simulation's, which answers by the engine's clock.
+-}
+
+import Console
+import Task exposing (Task)
+
+
+@extern(js, "Bell", "ring")
+ring : String -> Task x String
+
+
+main : Task Never {}
+main =
+    ring "first"
+        |> Task.andThen (\a -> ring "second" |> Task.map (\b -> a ++ ", " ++ b))
+        |> Task.andThen (\both -> Console.write (both ++ "\n"))
