@@ -960,6 +960,39 @@ class GengArrayTransient(GengHaskell):
         return e
 
 
+class GengSimulate(GengHaskell):
+    """The fork with `--simulate`: every effect on the engine's virtual clock.
+
+    `docs/m4-simulation.md` §SM12, Dgmk63. A simulation build takes each
+    `Task` extern from its package's `src/Ext/Sim/`, and a case that reaches
+    only `core`'s effects answers here as it does on `geng-hs`: the console's
+    text in the same order, a sleep finishing in no real time. So every such
+    case checks the simulations against the real externs. A case that reaches
+    an extern with no simulation is refused at build time (EXTERN HAS NO
+    SIMULATION), and is a skip here, not a failure.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-hs-sim"
+        self.description = "the geng fork with --simulate: core's effects simulated, seed 1 -> node"
+
+    def compile_cmd(self, root_module: str, output: str | None) -> list[str]:
+        cmd = super().compile_cmd(root_module, output)
+        if output:
+            cmd.append("--simulate")
+        return cmd
+
+    def unbuilt(self, built: "Compile") -> str | None:
+        text = built.proc.stdout + built.proc.stderr
+        if "EXTERN HAS NO SIMULATION" not in text:
+            return None
+        files = sorted({line.split(": src/Ext/Sim/", 1)[1].split(" ", 1)[0] for line in text.splitlines() if " is not in its package" in line and ": src/Ext/Sim/" in line})
+        functions = sorted({line.rsplit(" does not declare ", 1)[1].strip() for line in text.splitlines() if " does not declare " in line})
+        parts = (["no simulation of " + ", ".join(files)] if files else []) + (["simulations lack " + ", ".join(functions)] if functions else [])
+        return "; ".join(parts)
+
+
 class GengWire(GengHaskell):
     """The fork with every module put through the Core wire format.
 
@@ -1744,6 +1777,7 @@ TARGETS: dict[str, Target] = {
         GengMono(),
         GengArrayTransient(),
         GengWire(),
+        GengSimulate(),
         GengBodies(),
         GengStaged(),
         GengBeam(),

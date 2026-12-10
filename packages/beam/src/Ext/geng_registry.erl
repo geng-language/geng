@@ -95,9 +95,14 @@ whereis(Registry, Key, Succeed, _Fail) ->
 count(Registry, Succeed, _Fail) ->
     Succeed(case existing(Registry) of
         {ok, Atom} ->
-            case ets:info(Atom, size) of
-                undefined -> 0;
-                Size -> Size
+            %% Not the table's size: a process that has ended keeps its row
+            %% until the registry handles its `'DOWN'`, and like `whereis`,
+            %% `count` does not see it (m4-simulation.md §SM8).
+            %% One `select` rather than `foldl`, which fixes the table and
+            %% which Concuerror does not support; it is faster too.
+            try ets:select(Atom, [{{'_', '$1', '_'}, [], ['$1']}]) of
+                Pids -> length([Pid || Pid <- Pids, erlang:is_process_alive(Pid)])
+            catch error:badarg -> 0
             end;
         error ->
             0

@@ -11364,6 +11364,75 @@ the way to build the first Geng-written compiler from source.
       the real program; `FakeTmux` keeps paused panes and none may be left
       paused; `RestoreMachine`'s tries refined. Left: a state-based key for
       the tmux explorer, before any loop there (puritty TK18).
+      **Tools for TLA+ models surveyed** (2026-12-09, §MK19).
+      - `Restore.tla` had already drifted: RV7 went into the code only.
+      - Trace validation (the real machine's walks, observed through the
+        files, checked by TLC against the spec) found that drift. It also
+        found an atomic step the spec assumes and the code doesn't.
+        With that step split, it accepts all 211 model-scenario walks.
+        Two mutants are rejected even in scenarios where every
+        property holds.
+      - A transitions report read from Core names 6 transitions that
+        neither checker covers, all I/O failures or id collisions.
+      - A vocabulary generated from types, and the AST as JSON, are not
+        worth building.
+      - The Saloon's `Room` explored: a round left waiting after every
+        engineer leaves and a voter rejoins (`Room.join` never settles),
+        found in 2.8 s; every other rule holds over 189,585 states.
+      Recommended: trace validation in puritty's `harness/tla/run.sh`; a
+      Core machine report as a diff against an explorer's coverage. The
+      Saloon fix is Gilbert's to decide.
+      **Built from it, and a report tried on LLMs** (2026-12-09, §MK20).
+      - Trace validation in puritty's `harness/tla/run.sh` (TL13); the
+        Saloon's `join` settles and its room explorer is a test; puritty's
+        explorer injects faults (TL14), which found a forget race, fixed.
+      - A machine report over Core, given to agents with the source, did
+        not change their scores on `RestoreMachine` (Sonnet and Haiku at
+        or near 12/12 and 20/20 either way). Dgmk59: it stays a
+        prototype in `harness/machine-report/`. The test still to run is
+        keeping a spec through a change, with the report's diff; run the
+        same day (§MK20.5): five changes, eight runs, no difference
+        (Sonnet 8/6 vs 8/8 of 8, Haiku 8/8 either way). Dgmk59 stands.
+      - Left for puritty after TL14, all three since done:
+        `notForgotten` answers `NotForgotten`, and a read that fails is
+        passed over (TL15); `fresh` closes and removes its `.lock.new`
+        when `TryLock` errors, held by the explorer's
+        `FreshLeavesNothing` (TL16, puritty fc0deb2).
+      **Deterministic simulation of `Task` programs surveyed**
+      (2026-12-09, `m4-simulation.md`): on JavaScript the scheduler is
+      already deterministic, and only the externs' callbacks are not; a
+      prototype that simulates `sleep` and `write` (`harness/simulation/`)
+      replays any seed and finds a lost update that exact timers hide.
+      Concuerror runs on Geng's BEAM output once it has debug info
+      (§SM8): it finds the room-limit race in the Saloon's old code on its
+      first interleaving, and the fix holds over 7,096 within a delay
+      bound of 4 (22 s). Dgmk60: Geng's simulator targets JavaScript
+      first, and the BEAM uses Concuerror; Dgmk61: seeds and every path,
+      the second bounded. Next: the simulator's design document.
+      - [x] `Beam.Registry.count` counts processes that have ended until
+        the registry handles their `DOWN` (§SM8); `whereis` does not.
+        Built: one `select`, each pid checked (§SM10).
+      - [x] `geng make` builds the BEAM without debug info; Concuerror
+        needs a flag for it (Dgmk60). Built: `--debug-info` (Dgmk62).
+      Every path by replay costs 0.04 to 0.2 ms a run in one node process
+      (§SM11); the JavaScript simulator is designed in §SM12: a
+      `--simulate` build from `src/Ext/Sim/`, one engine, `core`'s 12
+      first, `geng simulate` with bounded search, seeds and replay.
+      Gilbert agreed its names (Dgmk63). Built: `geng make --simulate`,
+      the engine, `core`'s simulations and the refusals (§SM13; the
+      `geng-hs-sim` target, 397 pass, and `harness/simulation/check.sh`).
+      `geng simulate` and `geng/simulation` built (§SM14): bounded
+      search, then seeds, replay, and crash, stall and endless runs as
+      failures. node's file system simulated (§SM15), answering as node does
+      on 46 steps; a simulation missing a function is refused at build
+      time; `check.sh` 22 checks. Next: `ChildProcess`, a real program under
+      it, a `geng help` page and the site's guide.
+      **The Saloon's server modelled in TLA+** (2026-12-09, §MK21): two
+      creates pass the room limit; a room nobody joins, or one restarted
+      after a crash, never ends; every ended room stays in its
+      supervisor. All three fixed in the Saloon, and the four properties
+      hold over 433,297 states (Saloon `server/tla/run.sh`, 32 s). The
+      model is not checked against the code as it changes.
 
 - [ ] **Wrapping arithmetic, bit operations and other integer types in
       the checker** (`m4-refine-wrap.md`, Dgmk5, 2026-11-15): remainders by

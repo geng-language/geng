@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# The simulation build's checks (geng-lang docs/m4-simulation.md §SM12, Dgmk63)
+# that the corpus under geng-hs-sim does not make: a seed repeats, lateness
+# reaches the race, a program's own extern takes its own simulation, a
+# simulation without a function the program needs is refused, a beam program
+# is refused; geng simulate's search, report and replay (§SM14); and node's
+# file system simulated answers as the real one does (§SM15). Prints what failed; exit status 1 if anything did.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+R=$(cd "$here/../.." && pwd)
+C=$R/vendor/gren-lang/compiler
+export PATH=$R/.devbox/nix/profile/default/bin:$PATH
+work=$(mktemp -d "${TMPDIR:-/tmp}/geng-simulation-check.XXXXXX")
+trap 'rm -rf "${work:?}"' EXIT
+failed=0
+geng() { GENG_BIN=$C/geng GENG_STD=$R/std node "$C/app" "$@"; }
+want() { # what, expected, actual
+    if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1"; echo "     want: $2"; echo "     got:  $3"; failed=1; fi
+}
+run() { # bundle, seed, late
+    GENG_SIMULATION_SEED=$2 GENG_SIMULATION_LATE=$3 node -e "require('$1').Gren.Main.init({})" 2>&1
+}
+for p in race order own; do
+    cp -r "$here/$p" "$work/$p"
+    (cd "$work/$p" && geng make Main --simulate --output=sim.js >/dev/null 2>&1) || { echo "FAIL $p did not build with --simulate"; failed=1; }
+done
+
+want "a seed repeats" "count 1|count 1|count 1" "$(for _ in 1 2 3; do run "$work/race/sim.js" 7 2; done | paste -sd'|')"
+want "exact timers never lose the update" "100 count 2" "$(for s in $(seq 1 100); do run "$work/race/sim.js" "$s" 0; done | sort | uniq -c | sed 's/^ *//' | paste -sd'|')"
+want "late timers lose it on some seeds" "54 count 1|46 count 2" "$(for s in $(seq 1 100); do run "$work/race/sim.js" "$s" 2; done | sort | uniq -c | sed 's/^ *//' | paste -sd'|')"
+want "the seed orders what is due at once" "68 b|32 c" "$(for s in $(seq 1 100); do run "$work/order/sim.js" "$s" 0 | head -1 | cut -c1; done | sort | uniq -c | sed 's/^ *//' | paste -sd'|')"
+want "a program's own extern is its simulation" "first rang at 1000 ms, second rang at 2000 ms" "$(run "$work/own/sim.js" 1 0)"
+
+rm "$work/own/src/Ext/Sim/Bell.js"
+echo "function other(succeed, fail) {}" > "$work/own/src/Ext/Sim/Bell.js"
+want "a simulation without the function is refused" "Main.ring: src/Ext/Sim/Bell.js does not declare ring" "$(cd "$work/own" && geng make Main --simulate --output=sim.js 2>&1 | grep -o 'Main.ring: .*')"
+echo "var ring = function (name, succeed, fail) { succeed(name); };" > "$work/own/src/Ext/Sim/Bell.js"
+want "one declared another way passes the build, and is found at load" "first, second" "$(cd "$work/own" && geng make Main --simulate --output=sim.js >/dev/null 2>&1; run "$work/own/sim.js" 1 0)"
+
+rm "$work/own/src/Ext/Sim/Bell.js"
+want "an extern with no simulation is refused" "Main.ring: src/Ext/Sim/Bell.js is not in its package" "$(cd "$work/own" && geng make Main --simulate --output=sim.js 2>&1 | grep -o 'Main.ring: .*')"
+
+cp -r "$here/race" "$work/beam"
+sed -i 's/runtime = "node"/runtime = "beam"\ntarget = "beam"/' "$work/beam/geng.toml"
+want "a beam program is refused" "-- ONLY JAVASCRIPT IS SIMULATED" "$(cd "$work/beam" && geng make Main --simulate --output=app 2>&1 | grep -o -- '-- ONLY JAVASCRIPT IS SIMULATED')"
+# geng simulate (§SM14): the runner as the compiler carries it, the search
+# and its report, replay, and each way a run fails.
+if python3 "$C/simulate/embed.py" --check; then echo "ok   the compiler carries the runner as simulate/geng_simulate.js is"; else failed=1; fi
+for p in counter modes files; do
+    cp -r "$here/$p" "$work/$p"
+    sed -i "s|../../../packages/simulation|$R/packages/simulation|" "$work/$p/geng.toml"
+done
+counter=$(cd "$work/counter" && geng simulate Main --budget=4 2>&1); status=$?
+want "the search finds the lost update, at one departure" "Found by the search, 1 departure from the first choice (run 4), and the task failed: the counter is 1, not 2" "$(echo "$counter" | grep '^Found by')"
+want "a simulation that holds on every path says so" "the counter ends at one or two: passed, every path: 102 runs" "$(echo "$counter" | grep '^the counter ends' | sed 's/ (.*//')"
+want "the report gives the replay" '  geng simulate Main --name="both updates are kept" --replay=0.0.1.0.0' "$(echo "$counter" | grep 'replay=')"
+want "a failure is status 1" "1" "$status"
+want "a replay fails the same way" "Found by replaying the choices 0.0.1.0.0, and the task failed: the counter is 1, not 2" "$(cd "$work/counter" && geng simulate Main --name="both updates are kept" --replay=0.0.1.0.0 2>&1 | grep '^Found by')"
+(cd "$work/counter" && geng simulate Main --late=0 --budget=2 >/dev/null 2>&1); want "with exact timers it passes, status 0" "0" "$?"
+want "a crash fails the run" "Found by the search, 0 departures from the first choice (run 1), and it crashed: Error: TODO in module \`Main\` on line 28" "$(cd "$work/modes" && geng simulate Main --name=crashes --budget=2 2>&1 | grep '^Found by')"
+want "a stall fails the run" "Found by the search, 0 departures from the first choice (run 1), and it stalled: the task never finished, and nothing was left to happen" "$(cd "$work/modes" && geng simulate Main --name=stalls --budget=2 2>&1 | grep '^Found by')"
+want "a run that never ends fails" "Found by the search, 0 departures from the first choice (run 1), and it did not end: 100000 events, and more to come" "$(cd "$work/modes" && geng simulate Main --name="never ends" --budget=2 2>&1 | grep '^Found by')"
+want "too many orders: the search, then seeds" "many orders: passed, runs within departures, then seeds" "$(cd "$work/modes" && geng simulate Main --name="many orders" --budget=2 2>&1 | sed 's/[0-9][0-9]* //g; s/ (.*//')"
+
+# node's file system (§SM15): each operation, and each way it fails, prints
+# the same simulated as it does for real in an empty directory.
+(cd "$work/files" && geng make Main --output=real.js >/dev/null 2>&1 && geng make Main --simulate --output=sim.js >/dev/null 2>&1)
+mkdir "$work/files/empty"
+real=$(cd "$work/files/empty" && node -e "require('../real.js').Gren.Main.init({})" 2>&1)
+want "the simulated file system answers as node's does" "$real" "$(run "$work/files/sim.js" 1 0)"
+want "and the comparison has something in it" "46" "$(echo "$real" | wc -l)"
+exit $failed

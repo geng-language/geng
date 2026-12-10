@@ -1,0 +1,30 @@
+--- /tmp/claude-1000/s/595223522701/scratchpad/dst/saloon-fixed/server/out/saloon.otp/src/ext/saloon_web.erl	2026-12-09 15:22:35.916009501 -0600
++++ fixed/src/saloon_web.erl	2026-12-09 15:22:36.174005624 -0600
+@@ -106,7 +106,8 @@
+ code(Succeed, _Fail) ->
+     Alphabet = <<"ABCDEFGHJKMNPQRSTUVWXYZ23456789">>,
+     Size = byte_size(Alphabet),
+-    Code = << <<(binary:at(Alphabet, B rem Size))>> || <<B>> <= crypto:strong_rand_bytes(6) >>,
++    %% Concuerror's copy: the code from the caller, so a run is the same each time
++    Code = << <<(binary:at(Alphabet, B rem Size))>> || <<B>> <= <<(erlang:phash2(self())):48>> >>,
+     Succeed(Code).
+ 
+ init(Req0, {page, Web}) ->
+@@ -177,9 +178,14 @@
+ 
+ %% A whole number above 0 from the environment variable, or the default.
+ number(Name, Default) ->
+-    case string:to_integer(os:getenv(Name, "")) of
+-        {N, ""} when N > 0 -> N;
+-        _ -> Default
++    %% Concuerror's copy: string:to_integer calls a built-in it does not support on OTP 27
++    case os:getenv(Name, "") of
++        "" -> Default;
++        Text ->
++            case lists:all(fun(C) -> C >= $0 andalso C =< $9 end, Text) of
++                true -> case lists:foldl(fun(C, A) -> A * 10 + (C - $0) end, 0, Text) of N when N > 0 -> N; _ -> Default end;
++                false -> Default
++            end
+     end.
+ 
+ websocket_init(State) ->

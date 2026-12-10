@@ -1,0 +1,38 @@
+# A deterministic simulation, prototyped
+
+`docs/m4-simulation.md` §SM3. `sim.js` runs a built node program with its
+`sleep` and `write` externs replaced: their completions go to an engine
+with a virtual clock, which fires the earliest pending event and chooses by
+a seed among those due at once. A timer may fire up to `jitter` ms late,
+also by the seed.
+
+    node sim.js BUNDLE SEED [JITTER]
+
+`run.sh [seeds]` builds `order/` and `race/` and prints what each gives
+over that many seeds, and what real runs give. `race/` loses an update
+whenever its second worker reads before the first one writes: every real
+run on node does, no simulated run with exact timers does, and with
+lateness most seeds do, each one replayably.
+
+`explore.js` (§SM11) runs every path instead of seeds: each run
+evaluates the bundle afresh in the same process, takes its choices from a
+prefix, and the next prefix moves the last choice that has another option.
+`BOUND` keeps the runs with at most that many choices other than the first.
+
+    node explore.js BUNDLE JITTER [BOUND]
+
+Both rewrite the bundle's text, so a change to how core's `Process` or
+`Console` extern is written can break it; it says which pattern it did not
+find.
+
+## The simulation build and geng simulate (§SM13, §SM14)
+
+`check.sh` checks `geng make --simulate` and `geng simulate` (exit status
+1 if anything fails). `counter/` is the race as two simulations under
+`geng/simulation`, one that holds on every path and one that fails at one
+departure; `modes/` has a simulation that crashes, one that stalls, one
+that never ends, and one with more orders than the search covers. `own/`
+is a program with an extern of its own and its simulation. `files/` runs
+node's file system operations, each that succeeds and each way it fails;
+`check.sh` runs it for real in an empty directory and simulated, and the two
+must print the same (§SM15).

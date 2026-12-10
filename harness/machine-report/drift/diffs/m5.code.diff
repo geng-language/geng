@@ -1,0 +1,12 @@
+--- RestoreMachine.geng
++++ RestoreMachine.geng
+@@ -670,7 +670,8 @@
+                     anyRunning o.rest
+ 
+                 Taken handle ->
+-                    ask (Exists (stateOf o.id)) (OthersLooking { id = o.id, rest = o.rest, handle = handle })
++                    -- a lock free is a window not running: let go
++                    ask (Close handle) (OthersClosing { rest = o.rest })
+ 
+ 
+ again : String -> Int -> String -> Step h e
