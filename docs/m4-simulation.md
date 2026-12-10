@@ -1158,10 +1158,13 @@ and the search finds the empty lock on run 3.
 
 **Left:**
 - Other files written in place, which are all made by the compiler and
-  written again by the next run: build outputs, `geng protobuf`'s
-  modules, and the checkers' facts files. Whether the refinement
-  checker's verdicts file is one a user keeps is a question for
-  `m4-refine.md`.
+  written again by the next run: build outputs and `geng protobuf`'s
+  modules. The checkers' `verdicts` and facts files are not among the
+  files a user keeps. They hand one run's results to the next inside the
+  `geng-semver-*` or ownership temporary directory, which is removed when
+  the command ends, and a failed write fails the command
+  (`Terminal.Refine.compareVersions`, `Terminal.Own`). Their reports go
+  to the paths that `GENG_REFINE_*` names, and each run rewrites them.
 - A part of the new text left by a failed write, as a choice of how
   much. An empty file is caught by the same checks.
 - Faults on the BEAM, through Concuerror's own process kills, are not
