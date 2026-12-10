@@ -48,4 +48,6 @@ the simulated file system (§SM20). `faults/` saves files under faults
 (§SM21). `seeded/` starts runs with a host directory's files (§SM23).
 `backend/` runs `geng make` from its command line with a recording of the
 real backend as its stand-in: `record.sh` makes a recording from one of its
-`projects/`, and check.sh records them again and compares (§SM23).
+`projects/`, and check.sh records them again and compares (§SM23). BEAM and
+native builds replay `erlc`, `escript` and `clang` too, recorded through
+`record-erlc`, `record-escript` and `record-cc` (§SM24).

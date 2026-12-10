@@ -15,7 +15,9 @@ budget each simulation sets, found that one fault left the front end's
 `geng.lock` empty, now fixed (§SM21, Dgmk66); the backend as a stand-in
 surveyed (§SM22), and Gilbert's answers built: stand-ins that talk, a
 host's files, the worker served in-process, and `geng make` from its command
-line with a recording of the real backend (§SM23, Dgmk67).** Gilbert asked
+line with a recording of the real backend (§SM23, Dgmk67), BEAM and native
+builds with `erlc`, `escript` and `clang` replayed, and a refused BEAM build
+keeping the last good one (§SM24).** Gilbert asked
 for it after `m4-model-check.md` §MK21. There, a TLA+ model found three
 faults in the Story Point Saloon's server that `Geng.Explore` could not
 reach, because the server does its effects inside `Task`s, and nothing ties
@@ -1437,8 +1439,93 @@ front end to find:
   simulation stays in `Simulations.geng` for a longer budget.
 
 **Left.**
-- **The BEAM and C builds.** Their stage (`GENG_STAGE_WRITE`) and backends
-  run in the front end, in-process now. They need `erlc`, `escript` and
-  `cc` as stand-ins that write their outputs.
+- **The BEAM and C builds** (built in §SM24).
 - **A recording is of one project and one command.** Another project is a
   new recording, made with `record.sh`.
+
+## SM24 · BEAM and native builds, and the last good build
+
+§SM23 left the BEAM and native builds. Both are now simulated from `geng make`
+to their end, with their toolchains as recorded stand-ins.
+
+**What they run, measured** (`strace` over a real build of `hello` for each
+target):
+- **A BEAM build.** The backend writes the BEAM stage into the project
+  (`GENG_STAGE_WRITE`). The front end's BEAM backend, in-process now, writes
+  `app.otp`'s Erlang. Then `erlc` compiles twenty modules into `app.otp/ebin`,
+  some of them `core`'s `src/Ext/*.erl` by absolute path. Then come three
+  `escript`s: `geng_check` asks whether every extern's function is exported,
+  `geng_appfile` writes the `.app` file, and `geng_escript` packs the `app`
+  escript.
+- **A native build.** The backend writes its stage, the front end's C
+  backend writes `program.c`, and `clang` runs twice, once for the collector
+  and once for the program. The build directory is removed afterwards.
+
+**Recording them.** `record-backend.py` now records any program: run as
+`record-erlc`, `record-escript` or `record-cc`, links to it, it runs the
+program `REAL_ERLC`, `REAL_ESCRIPT` or `REAL_CC` names, and writes the
+arguments too. `record.sh PROJECT OUT [OUTPUT]` sets `GENG_ERLC`,
+`GENG_ESCRIPT` and `GENG_CC` to the links, so each tool run lands in
+`tools/<n>/`: which program, its arguments, the files it wrote, its output,
+errors and status.
+
+Two things kept a recording from repeating, both fixed in `record.sh`:
+- **The escript.** It is a header and a zip archive, whose entries carry the
+  time they were packed. They are written again with a fixed time.
+- **The compiled `.beam` files** carry their source path in their compile
+  information. Inside the zip that is compressed, so the placeholders did
+  not reach it. They are now applied to each entry too.
+
+With both, every recording repeats byte for byte, but for one file:
+
+**`erlc` is not deterministic on `geng_rt.erl`.** The first check.sh run
+found `hello-beam`'s `geng_rt.beam` different from the recording. The
+Erlang the front end writes was the same in four builds (one MD5). `erlc`,
+run on that one file in one directory, gave one of two binaries:
+- 6 of 20 compiles differed;
+- with `+deterministic`, 2 of 20;
+- the other nine modules of the build compiled the same in 6 of 6.
+
+The `Code` chunk differs by a few bytes, and so the `FunT` chunk and the
+module's MD5 follow. That is erlang/otp#11748 ("type annotation of a
+register depends on atom creation order"), closed 2026-10-03; this machine's
+Erlang is OTP 27.3.4. It is Erlang's, and nothing in Geng to fix. So
+check.sh compares a BEAM recording's `.beam` files by name rather than by
+content. It does the same for the escript that holds them, and for the `.app`
+file, whose `geng_build` is an MD5 over the modules' `beam_lib:md5`. Every
+other file is compared byte for byte. The stand-in replays the recorded bytes either way.
+
+**When the backend writes into the project.** The backend writes the
+project's `.geng/<build>/` before its stage line, and a build's outputs after
+`go`. The recorder now takes a second snapshot when the stage line passes,
+before the front end hears it. What was written by then goes to
+`written-held/`, and what was written after goes to `written/`. The stand-in
+writes the first with the stage and the second after `go`, so a refused build
+leaves what the real one leaves.
+
+**The stand-ins.**
+- **`Recorded.tools`** gives `erlc`, `escript` and `clang`. Each replays the
+  recorded run of its program whose arguments, with the paths as
+  placeholders, are the ones given, and fails the simulation when nothing
+  recorded matches. A changed `-o` in the recording fails at run 1 with
+  "nothing recorded runs erlc -o app.otp/ebin …".
+- **Several recordings.** A simulation may give the stand-ins several
+  recordings. The backend replays the one whose command matches, and each tool
+  replays the matching run in any of them, so that one simulation can run
+  two different builds.
+
+**The simulations**, added to §SM23's:
+
+| simulation | checks | measured |
+|---|---|---|
+| geng make builds a BEAM program | status 0, the `app` escript, `Main`'s Erlang as the front end wrote it, `app.app`, the stage gone | passes, about 4 s a run |
+| a refused BEAM build keeps the last good one | a good build, then the source changed to a refused call and built again: status 1, the escript byte for byte the good build's, `app.app` still there (`m2-interop.md` §EI18) | passes; with `Terminal.Beam.abandon` changed to remove the escript as well, it fails at run 1 with `ENOENT … open '/home/simulation/work/app'` |
+| geng make builds a native program | status 0, the program written, the build directory removed, the stage gone | passes |
+
+**Measured.**
+- **The recordings.** There are now five: `hello`, `refused`, `hello-beam`,
+  `refused-beam` and `hello-native`. They come to 773 files and 21 MB on
+  disk: 177 distinct files, 3.5 MB compressed. The native program and the
+  stages are most of it.
+- **check.sh** records all five again and compares, and runs all five
+  `geng make` simulations: 71 checks (65 before), all passing.

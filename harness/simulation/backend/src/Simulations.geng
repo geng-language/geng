@@ -36,29 +36,42 @@ host directory `projects/<name>` seeds, with the recording
 -}
 make : FileSystem.Permission -> String -> String -> (Int -> Task String {}) -> Simulation.Simulation
 make fs title name check =
-    Simulation.task title (build fs |> Task.andThen check)
+    makeTo "out.js" fs title name check
+
+
+{-| `make`, with the output named. -}
+makeTo : String -> FileSystem.Permission -> String -> String -> (Int -> Task String {}) -> Simulation.Simulation
+makeTo output fs title name check =
+    makeWith output fs title name [ name ] check
+
+
+{-| `makeTo`, with the recordings the backend and the tools may replay. -}
+makeWith : String -> FileSystem.Permission -> String -> String -> Array String -> (Int -> Task String {}) -> Simulation.Simulation
+makeWith output fs title name names check =
+    let
+        places =
+            { program = backendPath
+            , recordings = Array.map (\n -> "recordings/" ++ n) names
+            , project = work
+            , core = "/geng/std/core"
+            , cache = "/home/simulation/.cache"
+            }
+    in
+    Simulation.task title (build output fs |> Task.andThen check)
         |> Simulation.withFiles ("projects/" ++ name) work
         |> Simulation.withFiles "std-core" "/geng/std/core"
         |> Simulation.withFiles "bin" "/geng/bin"
         |> Simulation.withEnvironment (Dict.singleton "GENG_BIN" backendPath |> Dict.set "GENG_STD" "/geng/std")
-        |> Simulation.withPrograms
-            [ Recorded.backend fs
-                { program = backendPath
-                , recording = "recordings/" ++ name
-                , project = work
-                , core = "/geng/std/core"
-                , cache = "/home/simulation/.cache"
-                }
-            ]
+        |> Simulation.withPrograms (Array.pushFirst (Recorded.backend fs places) (Recorded.tools fs places))
 
 
 {-| The front end's `main`, given the command line. The backend it starts is
 `/geng/bin/geng`, an empty file there for the front end to find, which the
 stand-in answers for. -}
-build : FileSystem.Permission -> Task String Int
-build fs =
+build : String -> FileSystem.Permission -> Task String Int
+build output fs =
     Node.getEnvironment
-        |> Task.andThen (\env -> FrontEnd.start { env | args = [ "node", "/geng/app", "make", "Main", "--output=out.js" ] } |> Task.mapError never)
+        |> Task.andThen (\env -> FrontEnd.start { env | args = [ "node", "/geng/app", "make", "Main", "--output=" ++ output ] } |> Task.mapError never)
 
 
 read : FileSystem.Permission -> String -> Task String String
@@ -120,10 +133,53 @@ main =
                     , make fs "a build a fault broke does not stop the next" "hello"
                         (\_ ->
                             Simulation.noMoreFaults
-                                |> Task.andThen (\_ -> build fs)
+                                |> Task.andThen (\_ -> build "out.js" fs)
                                 |> Task.andThen (\status -> expect "the next build's exit status" "0" (String.fromInt status))
                         )
                         |> Simulation.withFaults 1
+                    , makeTo "app" fs "geng make builds a BEAM program" "hello-beam"
+                        (\status ->
+                            expect "the exit status" "0" (String.fromInt status)
+                                |> Task.andThen (\_ -> exists fs (work ++ "/app"))
+                                |> Task.andThen (\b -> expect "the escript is written" "yes" (yes b))
+                                |> Task.andThen (\_ -> read fs (work ++ "/app.otp/src/app@Main.erl"))
+                                |> Task.andThen (\erl -> expect "the front end wrote Main's Erlang" "yes" (yes (String.contains "hello" erl)))
+                                |> Task.andThen (\_ -> exists fs (work ++ "/app.otp/ebin/app.app"))
+                                |> Task.andThen (\b -> expect "app.app is written" "yes" (yes b))
+                                |> Task.andThen (\_ -> noStage fs)
+                        )
+                    , makeWith "app" fs "a refused BEAM build keeps the last good one" "hello-beam" [ "hello-beam", "refused-beam" ]
+                        (\status ->
+                            expect "the first build's exit status" "0" (String.fromInt status)
+                                |> Task.andThen (\_ -> FileSystem.readFile fs (Path.fromPosixString (work ++ "/app")) |> Task.mapError FileSystem.errorToString)
+                                |> Task.andThen
+                                    (\good ->
+                                        Simulation.hostFiles "projects/refused-beam/src"
+                                            |> Task.andThen
+                                                (\files ->
+                                                    Array.foldl
+                                                        (\f acc -> acc |> Task.andThen (\_ -> FileSystem.writeFile fs f.bytes (Path.fromPosixString (work ++ "/src/" ++ f.path)) |> Task.map (\_ -> {}) |> Task.mapError FileSystem.errorToString))
+                                                        (Task.succeed {})
+                                                        files
+                                                )
+                                            |> Task.andThen (\_ -> build "app" fs)
+                                            |> Task.andThen (\again -> expect "the refused build's exit status" "1" (String.fromInt again))
+                                            |> Task.andThen (\_ -> FileSystem.readFile fs (Path.fromPosixString (work ++ "/app")) |> Task.mapError FileSystem.errorToString)
+                                            |> Task.andThen (\left -> expect "the escript is the good build's" "yes" (yes (left == good)))
+                                    )
+                                |> Task.andThen (\_ -> exists fs (work ++ "/app.otp/ebin/app.app"))
+                                |> Task.andThen (\b -> expect "app.app is the good build's" "yes" (yes b))
+                                |> Task.andThen (\_ -> noStage fs)
+                        )
+                    , makeTo "app" fs "geng make builds a native program" "hello-native"
+                        (\status ->
+                            expect "the exit status" "0" (String.fromInt status)
+                                |> Task.andThen (\_ -> exists fs (work ++ "/app"))
+                                |> Task.andThen (\b -> expect "the program is written" "yes" (yes b))
+                                |> Task.andThen (\_ -> exists fs (work ++ "/app.native-build"))
+                                |> Task.andThen (\b -> expect "the build directory is left" "no" (yes b))
+                                |> Task.andThen (\_ -> noStage fs)
+                        )
                     , make fs "geng make refuses a call it cannot show" "refused"
                         (\status ->
                             expect "the exit status" "1" (String.fromInt status)

@@ -11445,8 +11445,10 @@ the way to build the first Geng-written compiler from source.
       `hostFiles`, `withEnvironment`, `noMoreFaults`, the worker's
       requests served in-process on a runner thread with its 1 GiB stack,
       and `geng make` from its command line with a recording of the real
-      backend, a build and a refusal, about 3.5 s a run. Left: the BEAM
-      and C builds (erlc, escript, cc stand-ins), a `geng help` page and
+      backend, a build and a refusal, about 3.5 s a run. BEAM and native
+      builds with erlc, escript and clang replayed, and a refused BEAM
+      build keeping the last good one (§SM24); erlc is not deterministic
+      on geng_rt.erl (erlang/otp#11748, closed). Then a `geng help` page and
       the site's guide; watching, ownership and HTTP
       are not simulated.
       **The Saloon's server modelled in TLA+** (2026-12-09, §MK21): two

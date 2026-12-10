@@ -149,11 +149,18 @@ want "a host directory that is not there fails the simulation" "the task failed:
 # simulation as in the recording; and a project the recording was not made
 # from is refused as stale.
 ln -sfn "$R/std/core" "$work/backend/std-core"
-for p in hello refused; do
-    "$here/backend/record.sh" "$here/backend/projects/$p" "$work/recorded-$p"
-    want "the recording of $p is what the backend makes now" "" "$(diff -rq "$here/backend/recordings/$p" "$work/recorded-$p" 2>&1)"
+# BEAM and native builds replay erlc, escript and clang as well, and a
+# refused BEAM build leaves the last good one (§SM24).
+for p in hello refused hello-beam refused-beam hello-native; do
+    case $p in hello|refused) output=out.js ;; *) output=app ;; esac
+    "$here/backend/record.sh" "$here/backend/projects/$p" "$work/recorded-$p" "$output"
+    # erlc does not always compile geng_rt.erl to the same bytes (OTP 27;
+    # erlang/otp#11748, closed since), so a BEAM recording's .beam files and
+    # the escript that holds them, and the .app whose geng_build is a hash of
+    # them, are compared by name, not content.
+    want "the recording of $p is what the backend makes now" "" "$(diff -rq "$here/backend/recordings/$p" "$work/recorded-$p" 2>&1 | grep -v -e '\.beam and .* differ$' -e '^Files .*-beam/tools/[0-9]*/written/app and .* differ$' -e '^Files .*-beam/tools/[0-9]*/written/app\.otp/ebin/app\.app and .* differ$')"
 done
-for name in "geng make builds a program" "geng make refuses a call it cannot show"; do
+for name in "geng make builds a program" "geng make refuses a call it cannot show" "geng make builds a BEAM program" "a refused BEAM build keeps the last good one" "geng make builds a native program"; do
     want "the front end: $name" "$name: passed" "$(cd "$work/backend" && geng simulate Simulations --name="$name" --budget=15 2>&1 | grep -F "$name:" | sed 's/, .*//')"
 done
 sed -i 's/hello\\n/hello there\\n/' "$work/backend/projects/hello/src/Main.geng"
