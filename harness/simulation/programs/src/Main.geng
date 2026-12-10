@@ -9,6 +9,7 @@ decides.
 import Bytes exposing (Bytes)
 import ChildProcess
 import Simulation exposing (Simulation)
+import Stream
 import Task exposing (Task)
 
 
@@ -118,6 +119,54 @@ spawns cp =
         ]
 
 
+{-| A child with its streams piped: `cat` gives back what it is written once
+its input is closed, `echo` writes its arguments whatever it is given, and a
+`cat` whose input stays open past its limit is stopped.
+-}
+pipes : ChildProcess.Permission -> Task String {}
+pipes cp =
+    let
+        options =
+            ChildProcess.defaultSpawnOptions ChildProcess.External
+
+        readAll readable =
+            Stream.readUntilClosed (\chunk acc -> Ok (acc ++ text chunk)) "" readable
+                |> Task.mapError (\e -> "reading: " ++ Stream.errorToString e)
+
+        talk name arguments opts input =
+            ChildProcess.spawn cp name arguments opts
+                |> Task.mapError (\e -> name ++ " did not start: " ++ e.errorCode)
+                |> Task.andThen
+                    (\child ->
+                        when ChildProcess.streams child is
+                            Nothing ->
+                                Task.fail (name ++ " has no streams")
+
+                            Just io ->
+                                (if input == "" then
+                                    Task.succeed {}
+
+                                 else
+                                    Stream.write (Bytes.fromString input) io.input
+                                        |> Task.andThen Stream.closeWritable
+                                        |> Task.mapError (\e -> "writing: " ++ Stream.errorToString e)
+                                )
+                                    |> Task.andThen (\_ -> readAll io.output)
+                                    |> Task.andThen
+                                        (\out ->
+                                            ChildProcess.waitForExit child
+                                                |> Task.map (\ending -> out ++ ", " ++ ChildProcess.describeEnding ending)
+                                        )
+                    )
+    in
+    each
+        [ talk "cat" [] options "hello" |> Task.andThen (expect "cat" "hello, exited with status 0")
+        , talk "echo" [ "two", "words" ] options "" |> Task.andThen (expect "echo" "two words, exited with status 0")
+        , talk "cat" [] { options | runDuration = ChildProcess.Milliseconds 50 } ""
+            |> Task.andThen (expect "cat, its input left open" ", was ended by SIGTERM")
+        ]
+
+
 {-| Two programs, the first due to end a millisecond before the second: a
 build that takes whichever ends first as the answer is right only while it
 does.
@@ -142,6 +191,11 @@ main =
                 Simulation.run
                     [ Simulation.task "each way a run ends" (runs cp) |> Simulation.withPrograms standIns
                     , Simulation.task "spawn, wait and kill" (spawns cp) |> Simulation.withPrograms standIns
+                    , Simulation.task "a child's streams" (pipes cp)
+                        |> Simulation.withPrograms
+                            [ Simulation.programWithInput "cat" (\_ input -> { exitCode = 0, output = input, errors = Bytes.fromString "", milliseconds = 2 })
+                            , Simulation.program "echo" (\arguments -> ends 0 (String.join " " arguments) "" 1)
+                            ]
                     , Simulation.task "the first to end is the fast one" (race cp)
                         |> Simulation.withPrograms
                             [ Simulation.program "fast" (\_ -> ends 0 "fast" "" 10)

@@ -9,6 +9,6 @@ function report(name, ok, message, succeed, fail) {
   succeed({});
 }
 
-function programs(names, run, exitCode, output, errors, milliseconds, succeed, fail) {
+function programs(names, takesInput, run, exitCode, output, errors, milliseconds, succeed, fail) {
   succeed({});
 }

@@ -7,7 +7,8 @@ fixes built (§SM10, Dgmk62). Every path by replay measured (§SM11);
 the JavaScript simulator designed (§SM12); Gilbert agreed its names and
 directories (Dgmk63), and it is built: the build (§SM13), and
 `geng simulate` with `geng/simulation` (§SM14), node's file system
-(§SM15) and child processes through stand-ins (§SM16, Dgmk64).** Gilbert asked
+(§SM15), child processes through stand-ins (§SM16, Dgmk64), streams (§SM17)
+and node's handles, links, file streams and piped children (§SM18).** Gilbert asked
 for it after `m4-model-check.md` §MK21. There, a TLA+ model found three
 faults in the Story Point Saloon's server that `Geng.Explore` could not
 reach, because the server does its effects inside `Task`s, and nothing ties
@@ -765,3 +766,113 @@ three, at 26 checks.
 **Left:** streams, which a piped child and file handles both wait on. Then
 a real program under `geng simulate`, a `geng help` page and the website's
 guide.
+
+## SM17 · Streams, simulated
+
+`Stream`'s externs in a simulation build are `packages/stream/src/Ext/Sim/
+Stream.js`.
+
+**Why not node's own streams.** A web stream answers in promise callbacks.
+`geng simulate`'s runner fires the engine's events itself, synchronously
+(§SM14), so a promise's callback would run outside any event. Its order
+would then be outside the search's choices, and a run waiting on one would
+look stalled. So the streams are the engine's own:
+- A readable is a queue a source pushes to.
+- A writable is a queue in front of a sink that takes one chunk at a time.
+- A transformation joins the two, with back-pressure by capacity, as a web
+  stream's high-water marks give it.
+
+Every answer to the program is an event, so reads, writes and pipes under
+way at once interleave as the engine chooses.
+
+The objects keep a web stream's shape where the real extern file reads it.
+A transformation has `readable` and `writable`, which the pure `readableOf`
+and `writableOf` read (a simulation build keeps a module's pure functions
+real, §SM13), and a stream has `locked`. node's simulations build their
+streams from `_GengSim.streams` (§SM18).
+
+**Behaviours matched to node's:**
+- Locking: a read holds the lock until it answers. A write holds it until
+  the stream is ready, and holds it forever when the stream fails first, as
+  a writer whose `ready` rejects is never released.
+- A write to a failed stream fails with the reason.
+- A close of a failed or closed stream fails with node's
+  `TypeError [ERR_INVALID_STATE]: Invalid state: WritableStream is closed`.
+- A custom transformation's `Close` closes the readable. The write that
+  closed it succeeds, and the writable fails after it ("TransformStream has
+  been terminated").
+- `Cancel` fails both sides.
+- `cancelReadable` fails the writable side; `cancelWritable` fails the
+  readable side.
+- A pipe closes, aborts or cancels the other end as `pipeTo` does.
+- The text encoder holds a high surrogate that ends a chunk.
+- The text decoder decodes in streaming mode.
+
+**Compression** keeps what it is given and sends it all when the writable
+closes: node's zlib, synchronously, as one chunk. A real
+`CompressionStream` may send it in more chunks, at other times. Read to the
+end, the bytes are the same, and the corpus reads to the end.
+
+**Checked against node.**
+- `corpus/accept/core-stream` now passes under `geng-hs-sim`, all 13 rows:
+  fromArray, custom transformations, cancelling, locks, pipes, text and
+  three compressions.
+- `harness/simulation/streams` runs 13 more steps: each failure above, a
+  capacity of one with three writes, and half a character to the decoder.
+  `check.sh` holds them to node's answers on five seeds with 2 ms of
+  lateness.
+
+The first comparison found three differences, each now fixed:
+- node prints its `TypeError`s with their code.
+- `terminate` fails the writable at once, where mine waited, and stalled
+  the next write behind a full readable.
+- A close of an aborted writable is refused as closed, not with the abort's
+  reason.
+
+## SM18 · node's handles, links, file streams and piped children
+
+**The file system** (`node`'s `src/Ext/Sim/FileSystem.js`, e81cfc4) gains:
+- **Symbolic links.** A lookup follows each link on the way, at most 40,
+  then `ELOOP`. It follows the last name too, except for `lstat`,
+  `readlink`, `unlink`, `rm`, `rename` and `lutimes`.
+- **Hard links:** one node under two names.
+- **File handles:** `open` with FileHandle's six flags; reads and writes at
+  an offset, a write past the end filled with zeros; `ftruncate`, `fstat`,
+  `fchmod`, `futimes`, and `fsync` with nothing to flush. A handle keeps its
+  node when the name is removed, as an open file does.
+- **Modes and times:** `chmod`, `utimes`, `lutimes`. A mode is what
+  `checkAccess` reads.
+- **File streams.** `readFileStream` gives 64 KiB chunks and opens the file
+  at the first read; a failure to open fails the stream, as node reports it.
+  `writeFileStream` empties, appends or replaces from an offset.
+
+Failures are now real `Error`s, so one that fails a stream prints as node's
+does.
+
+**A child's streams** (`ChildProcess.js`). A piped child's output and
+errors come out on its readables when it ends, and they close. Its input is
+collected. `Simulation.programWithInput` gives a stand-in that reads it:
+- such a stand-in is run when the input is closed, with all that was
+  written, and ends its time after that;
+- a time limit kills a child whose input is still open;
+- `kill` ends a child that is still waiting for its input.
+
+A stand-in made with `Simulation.program` ignores its input and ends its
+time after it starts.
+
+**Measured.**
+- `accept/node-filesystem` passes under `geng-hs-sim`, as does
+  `accept/node-filehandle-metadata`. Between them they cover handles,
+  links, offsets, truncation, read after close, and a file stream from an
+  offset.
+- `accept/node-childprocess-spawn` now builds. It needs stand-ins, so it
+  skips at run time.
+- `harness/simulation/programs` has a fourth simulation, "a child's
+  streams": `cat` given "hello" gives it back, `echo` writes its arguments
+  to its pipe, and a `cat` whose input stays open past 50 ms ends by
+  `SIGTERM`. It passes on every path, 27 runs.
+
+**Left:**
+- Watching, ownership, and node's HTTP servers and clients.
+- A real program under `geng simulate`.
+- A `geng help` page and the website's guide.

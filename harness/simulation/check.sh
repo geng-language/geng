@@ -46,7 +46,7 @@ want "a beam program is refused" "-- ONLY JAVASCRIPT IS SIMULATED" "$(cd "$work/
 # geng simulate (§SM14): the runner as the compiler carries it, the search
 # and its report, replay, and each way a run fails.
 if python3 "$C/simulate/embed.py" --check; then echo "ok   the compiler carries the runner as simulate/geng_simulate.js is"; else failed=1; fi
-for p in counter modes files programs; do
+for p in counter modes files programs streams; do
     cp -r "$here/$p" "$work/$p"
     sed -i "s|../../../packages/simulation|$R/packages/simulation|" "$work/$p/geng.toml"
 done
@@ -75,6 +75,16 @@ want "and the comparison has something in it" "46" "$(echo "$real" | wc -l)"
 programs=$(cd "$work/programs" && geng simulate Main --budget=6 2>&1); status=$?
 want "each way a run ends, as its stand-in says" "each way a run ends: passed, every path: 729 runs" "$(echo "$programs" | grep '^each way' | sed 's/ (.*//')"
 want "spawn, wait and kill" "spawn, wait and kill: passed, every path: 9 runs" "$(echo "$programs" | grep '^spawn' | sed 's/ (.*//')"
+want "a child's streams carry its input and output" "a child's streams: passed, every path" "$(echo "$programs" | grep "^a child's streams" | sed 's/: [0-9]* runs.*//')"
 want "the order programs end in is explored" "Found by the search, 1 departure from the first choice (run 5), and the task failed: the first to end: wanted fast, got steady" "$(echo "$programs" | grep '^Found')"
 want "and the race fails the command" "1" "$status"
+
+# Streams (§SM17): their edge cases print the same simulated as for real, on
+# five seeds with late timers.
+(cd "$work/streams" && geng make Main --output=real.js >/dev/null 2>&1 && geng make Main --simulate --output=sim.js >/dev/null 2>&1)
+real=$(cd "$work/streams" && node -e "require('./real.js').Gren.Main.init({})" 2>&1)
+want "the stream comparison has something in it" "13" "$(echo "$real" | wc -l)"
+for seed in 1 2 3 4 5; do
+    want "simulated streams answer as node's do, seed $seed" "$real" "$(run "$work/streams/sim.js" "$seed" 2)"
+done
 exit $failed

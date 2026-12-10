@@ -1,0 +1,190 @@
+module Main exposing (main)
+
+{-| `Stream`'s edge cases, for `check.sh`: run for real and simulated, the two
+must print the same (geng-lang m4-simulation.md §SM17). `corpus/accept/
+core-stream` holds the ordinary uses; these are what fails, and when a write
+waits.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Stream
+import Task exposing (Task)
+
+
+text : String -> Bytes
+text =
+    Bytes.fromString
+
+
+readText : Stream.Readable Bytes -> Task Stream.Error String
+readText readable =
+    Stream.read readable |> Task.map (\b -> Maybe.withDefault "(not text)" (Bytes.toString b))
+
+
+identity2 : Task x (Stream.Transformation a a)
+identity2 =
+    Stream.identityTransformationWithOptions { readCapacity = 2, writeCapacity = 2 }
+
+
+done : Task Stream.Error a -> Task Stream.Error String
+done =
+    Task.map (\_ -> "done")
+
+
+{-| A step that closes on 0 and cancels on a negative number, as
+`core-stream`'s does.
+-}
+step : Int -> Bytes -> Stream.CustomTransformationAction Int Bytes
+step total chunk =
+    when Bytes.toString chunk is
+        Just "0" ->
+            Stream.Close [ text "closed" ]
+
+        Just "-" ->
+            Stream.Cancel "a negative"
+
+        _ ->
+            Stream.Send { state = total + 1, send = [ chunk ] }
+
+
+steps : Array { label : String, run : Task Stream.Error String }
+steps =
+    [ { label = "write after close"
+      , run =
+            identity2
+                |> Task.andThen (\t -> Stream.closeWritable (Stream.writable t) |> Task.andThen (\_ -> Stream.write (text "x") (Stream.writable t)))
+                |> done
+      }
+    , { label = "close twice"
+      , run =
+            identity2
+                |> Task.andThen (\t -> Stream.closeWritable (Stream.writable t) |> Task.andThen (\_ -> Stream.closeWritable (Stream.writable t)))
+                |> done
+      }
+    , { label = "read after close, with a chunk left"
+      , run =
+            identity2
+                |> Task.andThen
+                    (\t ->
+                        Stream.write (text "left") (Stream.writable t)
+                            |> Task.andThen Stream.closeWritable
+                            |> Task.andThen (\_ -> readText (Stream.readable t))
+                            |> Task.andThen (\first -> readText (Stream.readable t) |> Task.map (\second -> first ++ ", " ++ second))
+                    )
+      }
+    , { label = "write after a Close action"
+      , run =
+            Stream.customTransformation step 0
+                |> Task.andThen
+                    (\t ->
+                        Stream.write (text "0") (Stream.writable t)
+                            |> Task.andThen (Stream.write (text "1"))
+                    )
+                |> done
+      }
+    , { label = "read after a Close action"
+      , run =
+            Stream.customTransformationWithOptions step { initialState = 0, readCapacity = 2, writeCapacity = 2 }
+                |> Task.andThen
+                    (\t ->
+                        Stream.write (text "0") (Stream.writable t)
+                            |> Task.andThen (\_ -> readText (Stream.readable t))
+                            |> Task.andThen (\first -> readText (Stream.readable t) |> Task.map (\second -> first ++ ", " ++ second))
+                    )
+      }
+    , { label = "write after a Cancel action"
+      , run =
+            Stream.customTransformation step 0
+                |> Task.andThen
+                    (\t ->
+                        Stream.write (text "-") (Stream.writable t)
+                            |> Task.onError (\_ -> Task.succeed (Stream.writable t))
+                            |> Task.andThen (Stream.write (text "1"))
+                    )
+                |> done
+      }
+    , { label = "write after cancelReadable"
+      , run =
+            identity2
+                |> Task.andThen (\t -> Stream.cancelReadable "gone" (Stream.readable t) |> Task.andThen (\_ -> Stream.write (text "x") (Stream.writable t)))
+                |> done
+      }
+    , { label = "read after cancelWritable"
+      , run =
+            identity2
+                |> Task.andThen (\t -> Stream.cancelWritable "aborted" (Stream.writable t) |> Task.andThen (\_ -> readText (Stream.readable t)))
+      }
+    , { label = "close after cancelWritable"
+      , run =
+            identity2
+                |> Task.andThen (\t -> Stream.cancelWritable "aborted" (Stream.writable t) |> Task.andThen (\_ -> Stream.closeWritable (Stream.writable t)))
+                |> done
+      }
+    , { label = "pipeTo from a cancelled source"
+      , run =
+            Stream.customTransformation step 0
+                |> Task.andThen
+                    (\source ->
+                        identity2
+                            |> Task.andThen
+                                (\sink ->
+                                    Stream.write (text "-") (Stream.writable source)
+                                        |> Task.onError (\_ -> Task.succeed (Stream.writable source))
+                                        |> Task.andThen (\_ -> Stream.pipeTo (Stream.writable sink) (Stream.readable source))
+                                )
+                    )
+                |> done
+      }
+    , { label = "pipeTo a locked writable"
+      , run =
+            identity2
+                |> Task.andThen
+                    (\a ->
+                        identity2
+                            |> Task.andThen
+                                (\b ->
+                                    Stream.pipeThrough b (Stream.readable a)
+                                        |> Task.andThen (\_ -> Stream.pipeTo (Stream.writable b) (Stream.readable a))
+                                )
+                    )
+                |> done
+      }
+    , { label = "three writes, a capacity of one, then three reads"
+      , run =
+            Stream.identityTransformationWithOptions { readCapacity = 1, writeCapacity = 1 }
+                |> Task.andThen
+                    (\t ->
+                        Task.map2 (\_ read -> read)
+                            (Stream.write (text "a") (Stream.writable t)
+                                |> Task.andThen (Stream.write (text "b"))
+                                |> Task.andThen (Stream.write (text "c"))
+                                |> Task.andThen Stream.closeWritable
+                            )
+                            (Stream.readUntilClosed (\b acc -> Ok (acc ++ Maybe.withDefault "?" (Bytes.toString b))) "" (Stream.readable t))
+                    )
+      }
+    , { label = "a text decoder given half a character"
+      , run =
+            Stream.fromArray [ Bytes.fromString "h\u{00E9}" |> Bytes.slice 0 2 ]
+                |> Task.andThen (Stream.awaitAndPipeThrough Stream.textDecoder)
+                |> Task.andThen (Stream.readUntilClosed (\s acc -> Ok (acc ++ "[" ++ s ++ "]")) "")
+      }
+    ]
+
+
+main : Task Never {}
+main =
+    Array.foldl
+        (\s acc ->
+            acc
+                |> Task.andThen
+                    (\_ ->
+                        s.run
+                            |> Task.map (\answer -> s.label ++ ": " ++ answer)
+                            |> Task.onError (\e -> Task.succeed (s.label ++ ": fails, " ++ Stream.errorToString e))
+                            |> Task.andThen (\line -> Console.write (line ++ "\n"))
+                    )
+        )
+        (Task.succeed {})
+        steps

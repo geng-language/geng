@@ -2,7 +2,7 @@ module Simulation exposing
     ( Simulation
     , task
     , run
-    , Program, Ran, program, withPrograms
+    , Program, Ran, program, programWithInput, withPrograms
     )
 
 {-| Tasks run on a simulated clock, for `geng simulate` (geng-lang
@@ -53,7 +53,7 @@ How long a stand-in takes is virtual time, and may run late as a timer does,
 so that the order in which programs end is one of the choices explored. Run
 for real, a simulation starts the real programs.
 
-@docs Program, Ran, program, withPrograms
+@docs Program, Ran, program, programWithInput, withPrograms
 
 -}
 
@@ -75,7 +75,7 @@ task name theTask =
 
 {-| A stand-in for a program a simulation starts. -}
 type Program
-    = Program { name : String, run : Array String -> Ran }
+    = Program { name : String, takesInput : Bool, run : Array String -> Bytes -> Ran }
 
 
 {-| How a run of a stand-in ends: its exit code, what it wrote to its standard
@@ -96,7 +96,21 @@ arguments.
 -}
 program : String -> (Array String -> Ran) -> Program
 program name answer =
-    Program { name = name, run = answer }
+    Program { name = name, takesInput = False, run = \arguments _ -> answer arguments }
+
+
+{-| A stand-in that reads its standard input: from its arguments and all that
+was written to it, to how it ends. Started by `spawn` with its streams piped,
+it ends its time after its input is closed; started any other way, its input
+is empty. `cat`:
+
+    Simulation.programWithInput "cat"
+        (\_ input -> { exitCode = 0, output = input, errors = Bytes.fromString "", milliseconds = 1 })
+
+-}
+programWithInput : String -> (Array String -> Bytes -> Ran) -> Program
+programWithInput name answer =
+    Program { name = name, takesInput = True, run = answer }
 
 
 {-| The stand-ins for the programs a simulation starts. A later one of a name
@@ -159,10 +173,11 @@ outcome : Simulation -> Task Never { ok : Bool, message : String }
 outcome (Simulation s) =
     programsExtern
         (Array.map (\(Program p) -> p.name) s.programs)
-        (\index arguments ->
+        (Array.map (\(Program p) -> p.takesInput) s.programs)
+        (\index arguments input ->
             when Array.get index s.programs is
                 Just (Program p) ->
-                    p.run arguments
+                    p.run arguments input
 
                 Nothing ->
                     { exitCode = 127, output = Bytes.fromString "", errors = Bytes.fromString "", milliseconds = 0 }
@@ -194,14 +209,16 @@ startExtern : Array String -> Task x String
 
 
 {-| The stand-ins of the simulation about to run, for `ChildProcess`'s
-simulation: their names, a function from one's index and arguments to how it
-ends, and how to read that, since a record does not cross. A real build starts
+simulation: their names, which read their input, a function from one's
+index, arguments and input to how it ends, and how to read that, since a
+record does not cross. A real build starts
 real programs and ignores them.
 -}
 @extern(js, "Simulation", "programs")
 programsExtern :
     Array String
-    -> (Int -> Array String -> ran)
+    -> Array Bool
+    -> (Int -> Array String -> Bytes -> ran)
     -> (ran -> Int)
     -> (ran -> Bytes)
     -> (ran -> Bytes)

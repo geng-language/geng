@@ -11426,9 +11426,11 @@ the way to build the first Geng-written compiler from source.
       failures. node's file system simulated (§SM15), answering as node does
       on 46 steps; a simulation missing a function is refused at build
       time. Child processes through stand-ins a simulation gives (§SM16,
-      Dgmk64); `check.sh` 26 checks. Next: streams (a piped child, file
-      handles), a real program under it, a `geng help` page and the site's
-      guide.
+      Dgmk64). Streams as the engine's own (§SM17), and node's handles,
+      links, file streams and piped children (§SM18): core-stream,
+      node-filesystem and node-filehandle-metadata pass simulated. Next: a
+      real program under it, a `geng help` page and the site's guide;
+      watching, ownership and HTTP are not simulated.
       **The Saloon's server modelled in TLA+** (2026-12-09, §MK21): two
       creates pass the room limit; a room nobody joins, or one restarted
       after a crash, never ends; every ended room stays in its
