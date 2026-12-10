@@ -824,6 +824,34 @@ on. That costs the multi-repository releases §RL3 rejected.
   (the Haskell `Gren.*` modules, `gren.cabal`) can wait, since no user sees
   them.
 
+  *Done 2026-12-09* (compiler 9313065c, compiler-common b5d0cc3,
+  compiler-node bfd9a0b, core 921c9ae, format 192f48d). The version and `--help` already said Geng, and the
+  hints already point at `geng help hint`. What still said Gren and now says
+  Geng:
+  - the compiler's README;
+  - the global a JS program's `main`s are exported under: `Geng.Main.init`
+    in a page or a node script, as `geng make` writes them, and the message
+    for a page that loads two programs with one module name;
+  - the syntax error that pointed at `gren-lang/example-projects`, which
+    now points at `geng init` and `geng help language`;
+  - the summaries of `compiler-common`, `compiler-node` and `format`;
+  - 56 lines of doc comments in the standard packages that call the
+    language Gren in the present tense ("parsers for Gren patterns", "a
+    Gren `Int`").
+
+  What stays:
+  - the lines that compare Geng with Gren ("stock Gren", "where Gren had
+    one"), and the help pages for Elm and Gren programmers;
+  - names of Gren's own things (`Gren.Kernel.<Module>`, `gren-lang/core`);
+  - core's `Process` lost the two paragraphs in which Gren's author hoped
+    the Gren community would back a bolder concurrency model. The rest of
+    its "Future Plans" is that author's essay too, now naming no language.
+    Whether it stays is open.
+  - `Compiler.Backend.downloadUrl` still names
+    `github.com/gren-lang/compiler/releases`, but nothing calls it: the
+    front end never downloads a backend (`Main.geng`: it is `GENG_BIN` or
+    one found beside the front end). It goes with the internal names.
+
 ### RL14.5 · The order
 
 **A. Decide** §RL14.6.

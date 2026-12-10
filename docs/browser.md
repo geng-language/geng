@@ -248,9 +248,10 @@ Built 2026-11-05.
   and `node` classify `main` by the same rule and the same `BadTask` report
   (D1092).
 - `--output=x.js` on `browser`, with one `main`, writes a new shape,
-  `BrowserScript`: the bundle and `this.Gren.Main.init({})` after it, a
-  classic script since the bundle finds its global through `this`. Before,
-  it wrote `Bare`, which starts nothing.
+  `BrowserScript`: the bundle and `this.Geng.Main.init({})` after it
+  (`Gren` until 2026-12-09, §RL14.4), a classic script since the bundle
+  finds its global through `this`. Before, it wrote `Bare`, which starts
+  nothing.
 - The page (`index.html`, `--output=x.html`) loses what TEA left: the
   `<pre id="gren">` node it rendered into, the body's zero margin, and
   "Initialization Error" with its comment about bad flags. It calls

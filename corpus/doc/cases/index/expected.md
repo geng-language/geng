@@ -24,24 +24,24 @@ Calendar dates and clock times, with or without an offset from UTC
 
 ## compiler-common 3.0.0  (standard)
 
-Common functionality of the Gren compiler
+Common functionality of the Geng compiler
 
-- Compiler.Ast.Source: The Abstract Syntax Tree (AST) of Gren.
+- Compiler.Ast.Source: The Abstract Syntax Tree (AST) of Geng.
 - Compiler.Dependencies: Minimal version selection: which version of each package a project is built with.
 - Compiler.License: A module for working with OSI approved licenses, and `UNLICENSED`.
-- Compiler.ModuleName: A module for working with Gren module names.
+- Compiler.ModuleName: A module for working with Geng module names.
 - Compiler.PackageName: Functions for working with package identifiers.
-- Compiler.Parse.Context: This module defines the data which can be inferred from a Gren source file during parsing, but which won't end up in the resulting AST.
-- Compiler.Parse.Declaration: This module provides parsers for Gren declarations (values, types, etc.).
-- Compiler.Parse.Expression: This module provides parsers for Gren expressions.
-- Compiler.Parse.Module: This will let you parse entire modules of Gren code.
-- Compiler.Parse.Number: This module provides parsers for Gren numeric literals.
-- Compiler.Parse.Operator: This module provides parsers for Gren operators.
-- Compiler.Parse.Pattern: This module provides parsers for Gren patterns.
-- Compiler.Parse.Space: This module provides parsers for whitespace and comments in Gren code.
-- Compiler.Parse.String: This module provides parsers for Gren string and character literals.
-- Compiler.Parse.Type: This module provides parsers for Gren type expressions.
-- Compiler.Parse.Variable: This module provides parsers for Gren variables and identifiers.
+- Compiler.Parse.Context: This module defines the data which can be inferred from a Geng source file during parsing, but which won't end up in the resulting AST.
+- Compiler.Parse.Declaration: This module provides parsers for Geng declarations (values, types, etc.).
+- Compiler.Parse.Expression: This module provides parsers for Geng expressions.
+- Compiler.Parse.Module: This will let you parse entire modules of Geng code.
+- Compiler.Parse.Number: This module provides parsers for Geng numeric literals.
+- Compiler.Parse.Operator: This module provides parsers for Geng operators.
+- Compiler.Parse.Pattern: This module provides parsers for Geng patterns.
+- Compiler.Parse.Space: This module provides parsers for whitespace and comments in Geng code.
+- Compiler.Parse.String: This module provides parsers for Geng string and character literals.
+- Compiler.Parse.Type: This module provides parsers for Geng type expressions.
+- Compiler.Parse.Variable: This module provides parsers for Geng variables and identifiers.
 - Compiler.Platform: Functions for working with a project's target platform.
 - Compiler.Runtime: The runtime axis, D24's hierarchy.
 - Compiler.SourcePosition: Functions for working with `SourcePosition`s.
@@ -51,7 +51,7 @@ Common functionality of the Gren compiler
 
 ## compiler-node 5.0.0  (standard)
 
-Node specific functionality of the Gren compiler
+Node specific functionality of the Geng compiler
 
 - Compiler.Lock [js, wasm]: `geng.lock`: the versions a project was built with, and where each came from (Geng's `packaging.md` K8 and K9).
 - Compiler.Outline [js, wasm]: Module for working with `geng.toml` files.
@@ -66,9 +66,9 @@ Keys, encryption, signatures, key derivation and digests over WebCrypto
 
 ## format 1.1.1  (standard)
 
-The Gren Formatter Library
+The Geng formatter library
 
-- Formatter: The Formatter package takes a parsed Gren source file and produces a canonically formatted string.
+- Formatter: The Formatter package takes a parsed Geng source file and produces a canonically formatted string.
 
 ## log 0.1.0  (standard)
 
