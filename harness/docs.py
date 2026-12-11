@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`geng package docs`, held to the standard library and to its corpus.
+"""`geng generate docs`, held to the standard library and to its corpus.
 `docs/geng-doc.md` §DC11.
 
     ./harness/docs.py                  # the standard packages and corpus/docs/
@@ -10,7 +10,7 @@ Three things.
 
 **Every standard package generates its documentation** (Dgmk45, §DC2). The
 sixteen packages of `releasing.md` §RL3.1 are each copied out of the tree, their
-dependencies given as `[sources]` paths to the tree's checkouts, and `geng package docs`
+dependencies given as `[sources]` paths to the tree's checkouts, and `geng generate docs`
 run on them. A package that cannot, because a name is not in its `@docs` lines,
 a written instance has no doc comment, or the compiler fails, fails the gate, so
 a gap is found by the change that makes it.
@@ -26,10 +26,10 @@ derived and carries its `Ordering:` line (Dgmk46), `Array.sort` has its
 **Fixtures** (Dgmk43, Dgmk46), each a first-party package (only one can declare
 a class or an instance, D144):
 
-    corpus/docs/accept/<case>/src/…      `geng package docs` must succeed
+    corpus/docs/accept/<case>/src/…      `geng generate docs` must succeed
     corpus/docs/accept/<case>/expected.txt   and its classes, instances and
                                           contexts must read exactly this
-    corpus/docs/reject/<case>/src/…      `geng package docs` must fail
+    corpus/docs/reject/<case>/src/…      `geng generate docs` must fail
     corpus/docs/reject/<case>/expected.txt   with exactly this report
 
 A fixture's manifest is written here: `github.com/geng-language/docs-<case>`,
@@ -53,9 +53,9 @@ case does not move with every comment in `core`.
 
 **The reader shows what `docs.json` holds.** For every standard package, an
 application of its runtime depends on it, and `geng doc --json` on each of
-its modules must give the module `geng package docs` wrote, its `targets`
+its modules must give the module `geng generate docs` wrote, its `targets`
 and `limitedBy` included, and its ownership facts aside, which only
-`geng package docs` asks the checker for.
+`geng generate docs` asks the checker for.
 """
 
 from __future__ import annotations
@@ -130,11 +130,11 @@ def dependencies(path: Path, known: dict[str, Path], seen: set[str]) -> set[str]
 
 
 def docs(work: Path) -> tuple[int, str, dict | None]:
-    """`geng package docs` in `work`: its exit status, its output, and the JSON."""
+    """`geng generate docs` in `work`: its exit status, its output, and the JSON."""
     out = work / "docs.json"
     out.unlink(missing_ok=True)
     p = subprocess.run(
-        ["node", str(FORK / "app"), "package", "docs", f"--output={out}"],
+        ["node", str(FORK / "app"), "generate", "docs", f"--output={out}"],
         cwd=work,
         env=env(),
         capture_output=True,
@@ -156,7 +156,7 @@ def standard(name: str, path: Path, known: dict[str, Path]) -> tuple[list[str], 
     (work / "geng.toml").write_text(text)
     status, output, found = docs(work)
     if status != 0:
-        return [f"geng package docs failed:\n{output[-3000:]}"], None
+        return [f"geng generate docs failed:\n{output[-3000:]}"], None
     return [], found
 
 
@@ -229,7 +229,7 @@ def project(found: dict) -> str:
 
 
 def fixture(case: Path) -> tuple[bool, str]:
-    """Whether `geng package docs` did what the case's kind asks, and its output."""
+    """Whether `geng generate docs` did what the case's kind asks, and its output."""
     work = WORK / "fixtures" / case.parent.name / case.name
     shutil.rmtree(work, ignore_errors=True)
     shutil.copytree(case / "src", work / "src")
@@ -384,7 +384,7 @@ RUNTIME = {"node": "node", "test-runner-node": "node", "browser": "browser", "be
 
 
 def reader_checks(name: str, path: Path, written: dict, known: dict[str, Path]) -> list[str]:
-    """`geng doc --json` on each module gives what `geng package docs` wrote."""
+    """`geng doc --json` on each module gives what `geng generate docs` wrote."""
     if name == "core":
         return []  # every application reaches it: checked with each of the others
     work = WORK / "reader" / name
@@ -628,7 +628,7 @@ def main() -> None:
             print(f"ok   {name}")
         else:
             failed += 1
-            why = "" if ok else (" (geng package docs succeeded)" if case.parent.name == "reject" else " (geng package docs failed)")
+            why = "" if ok else (" (geng generate docs succeeded)" if case.parent.name == "reject" else " (geng generate docs failed)")
             print(f"FAIL {name}{why}")
             if a.verbose:
                 sys.stdout.write("".join(difflib.unified_diff(want.splitlines(True), output.splitlines(True), "expected.txt", "this build")))

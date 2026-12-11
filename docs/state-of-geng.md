@@ -492,7 +492,7 @@ exposed = ["Url", "Url.Builder", "Url.Parser", "Url.Parser.Query"]
   target is one string, `js` unless written, gated against every module the
   build refers to (D320), and a target with no backend is refused after that
   (D322).
-- **`geng protobuf`** generates Geng code from `.proto` files (D52); §2.10.
+- **`geng generate protobuf`** generates Geng code from `.proto` files (D52); §2.10.
 - **Gren package compatibility ends at the fork** (D23). Gilbert's ports of
   `gren-lang/test`, `test-runner-node`, `gren-unit-node`, `gren-toml`,
   `gren-bignum` and `gren-civil-time` build on the fork and pass their suites
@@ -516,7 +516,7 @@ the format Core itself travels in.
 
 **For user programs** (`packaging.md` K5, D52, `m1b-protobuf.md`):
 
-- **A compiler subcommand, `geng protobuf`**, not a `protoc` plugin or a
+- **A compiler subcommand, `geng generate protobuf`**, not a `protoc` plugin or a
   separate tool. The name mangling is then part of the language's specification
   rather than one generator's convention. It lives in the Geng front end
   (D185).
@@ -557,7 +557,7 @@ the format Core itself travels in.
 - **Built, three codecs held to one another:** the Haskell encoder and decoder,
   exercised on every corpus run by the `geng-hs-wire` target (D90); a second,
   independent codec in Python (`harness/wire.py`); and **`geng/core-wire`**, a
-  Geng reader over the module `geng protobuf` generates from `v5.proto`, which
+  Geng reader over the module `geng generate protobuf` generates from `v5.proto`, which
   reads a `.corepb` with its header, the canonical profile and every Core rule
   the Haskell decoder enforces (§Q19, D191). **M2 has a Geng reader of Core.**
 
@@ -898,7 +898,7 @@ order:
 | item | where | built |
 |---|---|---|
 | 1 · rename the command to `geng` | D174, K10 | 2026-09-13 |
-| 2 · `geng protobuf`, `geng/protobuf`, `geng/core-wire` | D175–D191, `m1b-protobuf.md` §Q10–§Q19 | 2026-09-14 |
+| 2 · `geng generate protobuf`, `geng/protobuf`, `geng/core-wire` | D175–D191, `m1b-protobuf.md` §Q10–§Q19 | 2026-09-14 |
 | 3 · `@extern`, and every `@prim` group | D192–D243, `m1b-extern.md`, `m1b-str-prim.md`, `m1b-bytes-prim.md`, `m1b-arr-prim.md`, `m1b-json.md` | 2026-09-15 |
 | 4 · `Source`, `main : Task Never {}`, `Console`, `@capability`, `core`'s shrink | D244–D288, `m1b-source.md` | 2026-09-16 |
 | 5 · `geng.toml`, URL identifiers, `geng.lock`, resolution, `runtime` and `target`, `.geng` | D289, D290, D295–D326, `m1b-manifest.md` | 2026-09-17 |
@@ -1043,7 +1043,7 @@ vendored checkout sitting on the wrong branch silently builds the wrong thing.
 | `geng release` | an OTP release with ERTS, a tarball, a start script, and appups (`m2-otp-app.md`) |
 | `--debug-info` | native only: `-g`, and the C and the runtime's sources kept, for gdb, perf and gcov (D512) |
 | `geng fmt [--check]` | canonical and zero-option (D62); keeps the author's flat-or-expanded choice |
-| `geng protobuf` | reads proto3 and generates one Geng module per file |
+| `geng generate protobuf` | reads proto3 and generates one Geng module per file |
 | `geng docs` | a package's documentation |
 | `geng init`, `geng package …` | project creation, and install, uninstall, outdated, validate, bump, diff |
 
@@ -1063,7 +1063,7 @@ not tooling yet: the migration tool (D61).
 | `harness/native.py` | the C kernel's primitives against JavaScript's, and twelve programs through the C backend under clang, gcc and UBSan (`m3-native.md` §NA21) |
 | `harness/wire.py` | the Haskell codec held to C10 by an independent Python codec, and the generated Geng codec and `geng/core-wire` held to both |
 | `harness/cache.py` | builds twice and demands the same bytes |
-| `harness/proto.py` | `geng protobuf`'s reader and generator against `corpus/proto/` |
+| `harness/proto.py` | `geng generate protobuf`'s reader and generator against `corpus/proto/` |
 | `harness/resolve.py` | the resolver and `geng.lock` against `corpus/resolve/`, over a local git daemon |
 | `harness/suites.py` | 38 suites: every ported package's own, held to its exact count (D327) and to the bindings the specializer gives up on in it (D356), five of them also on the BEAM (D459) and natively (D759) |
 | `harness/beam.py` | the BEAM runtime and §E18's rules, the Geng linker against the compiler's own link, the primitive table, every `-file` attribute, `dialyzer` against the emitted `-spec`s, and `corpus/interop` |

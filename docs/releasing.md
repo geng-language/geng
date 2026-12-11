@@ -150,7 +150,7 @@ could be released on its own schedule is hosted.
 | `stream`, `url` | `node` needs both; Go has `net/url` |
 | `log` | OTP's logger on the BEAM, standard error elsewhere; Go has `log` |
 | `crypto` | externs per runtime; Go keeps crypto standard |
-| `protobuf` | `geng protobuf` is in the toolchain and writes code against it, so the two version together (Go keeps protobuf out because its generator is out too) |
+| `protobuf` | `geng generate protobuf` is in the toolchain and writes code against it, so the two version together (Go keeps protobuf out because its generator is out too) |
 | `test`, `test-tasks`, `test-runner-node`, `test-runner-beam`, `test-runner-os`, `test-tasks-node` | Go's `testing` is standard; the runners are per runtime |
 
 **Internal,** built into the toolchain: `beam-backend`, `c-backend`,
@@ -713,7 +713,7 @@ version is the toolchain's:
 | `node`, `browser`, `beam`, `os` | the platforms; 34 of their modules hold the runtimes' externs |
 | `stream`, `url` | `node` needs them |
 | `crypto`, `log` | an extern per runtime |
-| `protobuf` | `geng protobuf` writes code against it |
+| `protobuf` | `geng generate protobuf` writes code against it |
 | `test`, `test-tasks`, `test-tasks-node`, `test-runner-node`, `test-runner-beam`, `test-runner-os` | the test runners are per runtime, and `test` is what they run |
 | `compiler-common` | the parser and syntax tree, for programs that read Geng (Dnene93, §RL14.7) |
 | `format`, `compiler-node` | proposed with it (§RL14.7) |
@@ -1238,7 +1238,7 @@ followed by an emit and a race nested in a race:
 2. **Carry the give-back through a race.** A race whose winning child
    answered straight from a reader, with only pure frames after it, gives
    that answer back when it is killed itself. This covers nested races.
-3. **Report the shape** in `geng checks`: a task given to `Task.race` in
+3. **Report the shape** in `geng report proofs`: a task given to `Task.race` in
    which a reader's answer is followed by a binding. It can't be a
    compiler warning, which Gilbert rules out, but it can be a checks row.
 4. **Let the first branch to take something win** (not in the
@@ -1490,6 +1490,61 @@ case moved only that line. `scaling` waits for `suites`. The three again:
 **After 0.1.0**, in the register: 4 is §RL14.14's; 6, a package's
 `cflags` and a cache of its objects; a finalizer for a row's resource; and
 `geng test` linking only what the test modules reach.
+
+### RL14.16 · The commands are named for what they do (2026-12-10, on nene)
+
+Gilbert, on `geng --help`: every command was a verb but `checks`, and that
+bothered him. Asked what the commands and their sub-commands were, he
+grouped the two that read reports out of the compiler, and the two that
+write files from something else:
+
+**Dnene148 · `geng report proofs`, `geng report decisions`, `geng generate
+docs`, `geng generate protobuf`; an unknown command names what was meant.**
+
+| was | is |
+|---|---|
+| `geng checks` | `geng report proofs` |
+| `geng decisions` | `geng report decisions` |
+| `geng package docs` | `geng generate docs` |
+| `geng protobuf` | `geng generate protobuf` |
+
+`profile` stays: it builds and runs a program, and says where its
+instructions go, which is more than a report of what the compiler decided.
+"Document" was turned down for `docs` (Gilbert), and `generate docs` taken
+over `package gen-docs`. The help topic `checks` is `proofs`, and
+`docs/user/checks.md` is `docs/user/proofs.md`. The site's case study moved
+to `/docs/proofs-report/`, with the old address kept as a Zola alias, and
+its preview image (`og.png`) was rendered again.
+
+There are no aliases, since Geng has no users to migrate yet (the "no
+users, no migration" rule, §RL13.4). Instead a command `geng` does not know is answered
+with what it may have meant (`Terminal.Unknown` in the fork):
+
+- by meaning: `docs` names `doc` and `generate docs`; `checks`, `check`,
+  `proofs` name `report proofs`; `decisions`, `protobuf`, `package docs`
+  their new names; `build` and `compile` name `make`, `format` names `fmt`,
+  and `install`, `diff`, `bump` and the rest name their `package` command;
+- by spelling: a command within two edits (one for a word of four letters or
+  fewer), or two neighboring letters swapped, of what was typed, compared
+  over the first word and the first two (`geng reprot proofs`);
+- a known group with an unknown sub-command lists the group's commands.
+
+What was measured, by hand against the built fork:
+
+| typed | answered |
+|---|---|
+| `geng docs` | `geng doc`, `geng generate docs` |
+| `geng checks Main` | `geng report proofs` |
+| `geng mkae`, `geng tset` | `geng make`, `geng test` |
+| `geng reprot proofs` | `geng report proofs` |
+| `geng generate doc` | `geng generate docs` |
+| `geng build` | `geng make` |
+| `geng frob` | `geng --help lists every command.` |
+
+A workspace runs `report proofs` over every member as it ran `checks`, now
+that its dispatch reads a group's two words as the command (`Main.geng`).
+Historical design documents and the simulation track's recordings keep
+the old names, as written then.
 
 ## RL15 · Step 1.1: the standard library beside the toolchain — **survey and design**
 
@@ -2762,7 +2817,7 @@ were listed:
    - **Cost:** one field per process and a store per stepped answer. The C
      and BEAM schedulers have the same three places: the step, the race's
      success, and the kill. Not built in either yet.
-3. **Report the shape in `geng checks`.** Not prototyped, because it is
+3. **Report the shape in `geng report proofs`.** Not prototyped, because it is
    the most expensive of the four:
    - **Tracking:** the branches of a race are task values built anywhere.
      puritty's loop joins six arrays of them (`Main.geng` 1793), made in

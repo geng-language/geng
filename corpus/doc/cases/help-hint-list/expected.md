@@ -5,7 +5,7 @@ exit 0
 
 - `bad-recursion`: A value defined in terms of itself, with nothing in between, never finishes being defined.
 - `custom-types`: A `when` expression handles one type of value; to handle values of several kinds, make a custom type with a constructor for each.
-- `docs`: What `geng package docs` asks of a package's documentation, and how to write it so `geng doc` shows something useful.
+- `docs`: What `geng generate docs` asks of a package's documentation, and how to write it so `geng doc` shows something useful.
 - `implicit-casts`: Geng never converts between number types on its own: an `Int` and a `Float` do not mix until you convert one.
 - `import-cycles`: Modules may not import each other in a circle, directly or through others; the compiler shows the cycle it found.
 - `imports`: How `import` works in Geng: qualified names, `as`, and an `exposing` list that names what it brings in.

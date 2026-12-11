@@ -191,7 +191,7 @@ the same whichever member you build. So if `core` asks for a library at
 |---|---|
 | in a member's directory | `geng make`, `run`, `test`, `checks` and `fmt` act on that member |
 | anywhere in the workspace, with `--member=game` | the command acts on `game` |
-| at the root: `geng test`, `geng checks`, `geng fmt` | every member in turn, each under a line `-- core`, failing if any fails; a member with no tests says `no tests` |
+| at the root: `geng test`, `geng report proofs`, `geng fmt` | every member in turn, each under a line `-- core`, failing if any fails; a member with no tests says `no tests` |
 | at the root: `geng make` or `geng run` | asks you to name a member |
 
 Builds keep their cache under the root's `.geng/members/`. `geng run`'s
@@ -222,7 +222,7 @@ prints its errors in full, under the file's path, and a refinement it
 fails does not say "its author can fix it". A package in a repository of
 its own, even one checked out inside yours, is still someone else's: it
 says only that it does not compile, until `GENG_DEP_ERRORS=1` is set.
-`geng checks` draws the same line.
+`geng report proofs` draws the same line.
 
 **Paths are relative.** Write `path = "../i18n"`, not an absolute path.
 Then the repository builds wherever it is checked out.

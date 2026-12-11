@@ -236,7 +236,7 @@ Six checks, and two of them are reports rather than pass/fail:
   not read as "the codec is exercised". The ones it cannot reach are covered by
   hand in `tests/Core/WireSpec.hs` in the fork.
 - **The generated codec and Core's Geng reader** (`docs/m1b-protobuf.md` §Q18,
-  §Q19). A third codec, the module `geng protobuf` writes from `v7.proto`, and
+  §Q19). A third codec, the module `geng generate protobuf` writes from `v7.proto`, and
   `Geng.Core.Wire.read` over it, both in `packages/core-wire`, compiled with
   `harness/wire-codec/Main.geng`. Every distinct module must decode, encode
   back to the same bytes, pass `canonical` and be read. Each malformed file must
@@ -303,14 +303,14 @@ that never hits also does. It is also why `core-golden.py` throws **both** cache
 away before any compile that dumps Core — it compares what was lowered against
 what the backend was handed, and a build that reuses anything lowers a subset.
 
-## `geng protobuf`
+## `geng generate protobuf`
 
-`./harness/proto.py` is `geng protobuf`'s gate (`docs/m1b-protobuf.md` §Q17, §Q18).
+`./harness/proto.py` is `geng generate protobuf`'s gate (`docs/m1b-protobuf.md` §Q17, §Q18).
 `corpus/proto/accept/` holds `.proto` files beside the authored output of
-`geng protobuf --describe`, and `corpus/proto/reject/` holds files beside the
+`geng generate protobuf --describe`, and `corpus/proto/reject/` holds files beside the
 authored refusals, one line each, `file:line:column: reason`. Every file's
 first line says whether `protoc` accepts it, since some files are refused only
-because `geng protobuf` does not read them yet. `--protoc` checks those lines,
+because `geng generate protobuf` does not read them yet. `--protoc` checks those lines,
 and each accepted file's description, against `protoc` itself, given a Python
 with `grpcio-tools`; the gate does not need one. `schema/geng/core/v7.proto`
 must be accepted as well.
@@ -463,7 +463,7 @@ as they are now, which is how each file is checked by hand before it is written.
 `corpus/own/semver/` holds the semver cases (§OW33, D970–D974): two versions of
 a package's one module, published and compared as `refine.py`'s are, by its own
 `semver`. `geng package diff 1.0.0` must print `expected.txt`, `bump` and then
-`validate` `versions.txt`, and `geng package docs` in the new version must give its
+`validate` `versions.txt`, and `geng generate docs` in the new version must give its
 values the `ownership` facts `docs.txt` holds. `--show-semver CASE` prints all
 three as they are now.
 
@@ -575,7 +575,7 @@ missing, to be read before it is committed. It takes about 12 s.
 
 ## The standard library's documentation: `docs.py`
 
-`geng package docs` on each of `releasing.md` §RL3.1's sixteen standard packages,
+`geng generate docs` on each of `releasing.md` §RL3.1's sixteen standard packages,
 copied out of the tree with their dependencies as `[sources]` paths: each must
 generate, so a name left out of a module's `@docs` lines, a written instance
 with no doc comment, or an abstract type deriving `Ord` with no `Ordering:`
@@ -606,7 +606,7 @@ pseudo-terminal too. `expected.md`, `expected.json` and `expected.tty` hold
 the exit status and the answer. `--show-doc CASE` prints them as they are now,
 and `--record-doc` writes them all. For every standard package, an application
 of its runtime depends on it, and `geng doc --json` on each module must give
-what `geng package docs` wrote, ownership facts aside.
+what `geng generate docs` wrote, ownership facts aside.
 
 It holds `geng help` too (§DC18, §DC19). `help/pages` runs
 `scripts/help-pages.js --check`, which fails when an error message names a

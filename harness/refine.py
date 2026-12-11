@@ -513,7 +513,7 @@ CHECKS = CORPUS / "checks"
 
 
 def checks(case: Path) -> tuple[str | None, str]:
-    """`geng checks Main` in a checks case's `app` (m4-proof-report.md PR15,
+    """`geng report proofs Main` in a checks case's `app` (m4-proof-report.md PR15,
     Dnene34), its text with the exit status, and `--json` and `--html` held
     to being written: the JSON parses with its totals, and the page has the
     data in place of its placeholder. A `baseline.tsv` in the case is the
@@ -529,7 +529,7 @@ def checks(case: Path) -> tuple[str | None, str]:
     e.pop("GENG_UNCHECKED_REFINEMENTS", None)
     e.pop("GENG_REFINE_REPORT", None)
     e.pop("GENG_REFINE_ERRORS", None)
-    command = ["node", str(FORK / "app"), "checks", "Main", "--json", "out.json", "--html", "page"]
+    command = ["node", str(FORK / "app"), "report", "proofs", "Main", "--json", "out.json", "--html", "page"]
     if (work / "baseline.tsv").exists():
         command += ["--baseline", "../baseline.tsv"]
     try:

@@ -230,7 +230,7 @@ and `Float32` are real types. Overflow wraps, division by zero is total, and
 a `checked` family returns `Maybe` when you want to know. The result is that
 `int32`, `int64`, `uint32`, `uint64`, `fixed32` and `fixed64` in a `.proto`
 file map to native types with no library emulation, and the compiler ships
-its own `geng protobuf` generator with a specified name mangling so every
+its own `geng generate protobuf` generator with a specified name mangling so every
 generated codebase agrees. Floats are IEEE 754 everywhere, including on the
 BEAM, which cannot natively represent NaN or infinity and gets a tagged
 representation to make it honest.

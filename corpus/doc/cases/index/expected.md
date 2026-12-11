@@ -94,7 +94,7 @@ Run Geng on Node.js
 
 ## protobuf 0.1.0  (standard)
 
-The protobuf runtime that code from geng protobuf is written against
+The protobuf runtime that code from geng generate protobuf is written against
 
 - Protobuf.Decode: Reading protobuf's binary format.
 - Protobuf.Encode: Writing protobuf's binary format.

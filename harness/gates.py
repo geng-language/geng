@@ -94,7 +94,7 @@ GATES = {
     # corpus/browser/ in Playwright's Chromium, Firefox and WebKit (browser.md
     # §BR8, D1098).
     "browser": ["browser.py"],
-    # `geng package docs` on every standard package, and corpus/docs/ (geng-doc.md
+    # `geng generate docs` on every standard package, and corpus/docs/ (geng-doc.md
     # §DC11, Dgmk43-Dgmk46).
     "docs": ["docs.py"],
     "suites": ["suites.py"],
