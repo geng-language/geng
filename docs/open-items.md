@@ -4329,13 +4329,17 @@ referenced rather than repeated.
       an `if`, not `compareOver`, which measured slower than the kernel call;
       a `<` loop is 0.55× what it was and below stock, no `Ord` method was
       needed, `Utils.js` is deleted and so are `Json.Value`'s helpers.*
-- [ ] **An extern's `String` check needs node 20**: `_Extern_String` calls
+- [x] **An extern's `String` check needs node 20**: `_Extern_String` calls
       `String.prototype.isWellFormed`, which node 18 does not have, so a
       program whose extern answers a `String` crashes on node 18 with
       `v.isWellFormed is not a function` (seen 2026-09-15 running the front end
       with the system node, 18.19.1). Every program reaches one, since
       `FileSystem.Path` is an extern. Either state node 20 as the floor in
       packaging, or check well-formedness without it.
+      *Done 2026-12-11 as Dgmk69 (`m1a-js-on-core.md` §J19): node 20 is the
+      floor, and every program checks for `isWellFormed` before it runs,
+      stopping with an error that names Node.js 20, Chrome 111, Firefox 119
+      and Safari 16.4.*
 - [x] **`Debug.todo` does not crash — it answers a closure, at any type**
       (`m1b-extern.md` §H18.4, found 2026-09-15 by step 8's census). `v : String
       ; v = Debug.todo "boom"` compiles, runs, and prints the *source of a
@@ -11971,6 +11975,9 @@ below, as D439 put it, stays the bar for a release past alpha.
       show: where the target behaves differently from the others, what it
       cannot see, and what it leaves to the program. Gathered from the
       register and the milestone documents as they stand then. Known entries:
+      - *JavaScript:* a program needs Node.js 20 or later, or Chrome 111,
+        Firefox 119, Safari 16.4 or later; on an older runtime it stops before
+        it runs, with an error that says so (Dgmk69, `m1a-js-on-core.md` §J19).
       - *The BEAM:* a source Geng sends to Erlang code on this node, which
         forwards it to another node, can be closed while it is used there
         (D572, `m3-outbound-door-choice.md` Example C); Erlang code is meant

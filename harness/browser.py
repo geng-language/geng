@@ -8,6 +8,7 @@ loaded in Playwright's Chromium, Firefox and WebKit. What the page shows, and
 every uncaught error and console.error after it (harness/browser-runner/run.mjs),
 must be the case's expected.txt, in every engine and both shapes. A case's
 `actions` in case.json (clicks, typing) are done first; run.mjs lists them.
+Its `before` is a script run in the page ahead of the page's own.
 
 The runner is an npm package pinned to one Playwright release:
 
@@ -102,12 +103,13 @@ def build(case: Path) -> tuple[dict[str, Path], str]:
     return {"page": work / "index.html", "script": work / "script.html"}, ""
 
 
-def load(engine: str, page: Path, actions: list | None = None, server: str = "") -> tuple[str | None, str]:
+def load(engine: str, page: Path, actions: list | None = None, server: str = "", before: str = "") -> tuple[str | None, str]:
     """What the page shows in the engine after the actions, with the runner's
-    WebSocket server ("websocket") or HTTP servers ("http") if asked for; None
-    and why if it could not run."""
+    WebSocket server ("websocket") or HTTP servers ("http") if asked for, and
+    the case's `before` script run ahead of the page's own; None and why if it
+    could not run."""
     proc = subprocess.run(
-        ["node", str(RUNNER / "run.mjs"), engine, page.as_uri(), json.dumps(actions or []), server],
+        ["node", str(RUNNER / "run.mjs"), engine, page.as_uri(), json.dumps(actions or []), server, before],
         cwd=RUNNER,
         env=env(),
         capture_output=True,
@@ -165,14 +167,21 @@ def main() -> int:
         spec = json.loads((case / "case.json").read_text())
         actions = spec.get("actions", [])
         server = "websocket" if spec.get("websocket-server") else "http" if spec.get("http-server") else ""
+        # a script run in the page before the page's own (§BR19)
+        before = spec.get("before", "")
         for engine in runnable:
             # An engine whose page shows something the others' do not has
             # an expected file of its own (§BR13: WebKit reports a refused
             # WebSocket URL as an error the page threw, though it caught it).
             own = case / f"expected.{engine}.txt"
-            expected = (own if own.exists() else case / "expected.txt").read_text()
             for shape, page in pages.items():
-                shown, why = load(engine, page, actions, server)
+                # and a shape whose page shows something the other's does not
+                # has one of its own: `geng make`'s index.html shows an error
+                # its script threw while loading, a bare script page does not
+                # (§BR19)
+                shaped = case / f"expected.{shape}.txt"
+                expected = (own if own.exists() else shaped if shaped.exists() else case / "expected.txt").read_text()
+                shown, why = load(engine, page, actions, server, before)
                 label = f"{case.name} [{engine}, {shape}]"
                 if shown == expected:
                     passed += 1

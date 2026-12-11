@@ -506,7 +506,11 @@ inside the runner, at `ws://geng.test/` (§BR13). One with `"http-server":
 true` is loaded over HTTP instead of from its file: the runner serves the
 case's pages at `http://127.0.0.1:8781/`, plays another origin at port 8782,
 and answers fixed paths on both (`run.mjs` lists them), since Playwright's
-request routing skips CORS (§BR18). `-f` picks cases, `-v` prints diffs.
+request routing skips CORS (§BR18). A case's `before` is a script run in the
+page ahead of the page's own, and a shape whose page shows something the
+other's does not has an `expected.page.txt` or `expected.script.txt`, used
+where there is no `expected.<engine>.txt` (§BR19). `-f` picks cases, `-v`
+prints diffs.
 Seconds per case.
 
 ## The checker's solver against Z3: `oracle.py`
