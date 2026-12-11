@@ -119,6 +119,19 @@ static void slow_enter(void);
 static __thread int caught_exhausted;
 #endif
 
+/* The retention oracle's hooks (m3-remset.md §RS16): nothing unless built
+ * with -DGENG_ORACLE and bench/memory/oracle on the include path. */
+#if defined(GENG_ORACLE) && !defined(GENG_NO_NURSERY)
+static void oracle_old(void *it, geng_header h, int atomic);
+static void oracle_freed(void *it, int site);
+static void oracle_start(void);
+static void oracle_tick(void);
+static void oracle_minor(int in);
+#define ORACLE(x) x
+#else
+#define ORACLE(x) ((void) 0)
+#endif
+
 /* MEMORY
  *
  * Every allocation is handed its header word (geng.h, D559). Boehm's objects
@@ -207,6 +220,7 @@ static void *old_alloc(size_t bytes, geng_header header, int atomic) {
     void *it = atomic || GENG_HEADER_KIND(header) == GENG_KIND_RAW ? GENG_MALLOC_ATOMIC(bytes, header) : GENG_MALLOC(bytes, header);
     SLOW_LEAVE();
     if (it == NULL) geng_crash("out of memory");
+    ORACLE(oracle_old(it, header, atomic));
     return it;
 }
 
@@ -439,6 +453,13 @@ static size_t body_of(geng_header h, const char *object) {
 
 static void fill(char *from, char *to) {
     *(geng_header *) from = ((geng_header) (to - from - 8) << 3) | GENG_KIND_FILLER;
+#ifdef GENG_GC_STRESS
+    /* Dead space poisoned as a free chunk is: a pointer into the nursery
+     * that is to no object, which check_object refuses and a program reads
+     * as garbage, so that a live object a minor took for dead shows at once,
+     * not when its chunk is next reused (m3-remset.md §RS16). */
+    for (uintptr_t *w = (uintptr_t *) (from + 8); (char *) (w + 1) <= to; w++) *w = geng_nursery_base + 4;
+#endif
 }
 
 /* `ANY` OBJECTS */
@@ -562,6 +583,7 @@ void *geng_alloc_slow(size_t bytes, geng_header header, int atomic) {
 }
 
 static void *alloc_slow(size_t bytes, geng_header header, int atomic) {
+    ORACLE(oracle_tick());
 #ifdef GENG_GC_STRESS
     if (geng_stress_countdown == 0) {
         geng_stress_countdown = (GENG_GC_STRESS) / 4;
@@ -738,6 +760,7 @@ static void check_object(const char *p) {
     char *at = chunk_at(chunk_of(p));
     while (at + 8 < p) at += 8 + body_of(*(geng_header *) at, at + 8);
     if (at + 8 != p) geng_crash("geng-c-gc: a pointer into the middle of an object in the nursery");
+    if (GENG_HEADER_KIND(*(geng_header *) at) == GENG_KIND_FILLER) geng_crash("geng-c-gc: a pointer to dead space in the nursery, a filler's");
 }
 #endif
 
@@ -782,7 +805,7 @@ static void *atomic_take(size_t granules) {
 static unsigned long stress_copies;
 #endif
 
-static void *copy_alloc(size_t body, geng_header h, int atomic) {
+static void *copy_alloc_from(size_t body, geng_header h, int atomic) {
 #ifdef GENG_GC_STRESS
     /* A full collection inside a minor one, which Boehm may start at any
      * copy, now and then: what the weak entries' `reading` is for. */
@@ -802,6 +825,12 @@ static void *copy_alloc(size_t body, geng_header h, int atomic) {
     if (atomic && granules <= LISTS) return atomic_take(granules);
 #endif
     return old_alloc(body, h, atomic);
+}
+
+static void *copy_alloc(size_t body, geng_header h, int atomic) {
+    void *it = copy_alloc_from(body, h, atomic);
+    ORACLE(oracle_old(it, h, atomic));
+    return it;
 }
 
 /* Most objects are a few words, and a call to `memcpy` for each cost more
@@ -1388,6 +1417,7 @@ static void pauses_start(void) {
 /* The registers pushed into this frame, which `minor_scan` scans from below. */
 static __attribute__((noinline)) void minor(void) {
     __builtin_unwind_init();
+    ORACLE(oracle_minor(1));
     if (P.on) {
         uint64_t promoted = N.promoted, start = pause_clock();
         P.in_minor = 1;
@@ -1397,6 +1427,7 @@ static __attribute__((noinline)) void minor(void) {
     } else {
         minor_scan();
     }
+    ORACLE(oracle_minor(0));
     __asm__ volatile("" ::: "memory");
 }
 
@@ -1534,6 +1565,7 @@ static void nursery_start(void) {
     geng_nursery_base = (uintptr_t) reserve;
     geng_nursery_span = RESERVE;
     take_stock();
+    ORACLE(oracle_start());
 }
 
 /* The program thread's stack, which a collection scans to its top. */
@@ -1550,6 +1582,10 @@ uint64_t geng_nursery_minors(void) { return N.minors; }
  * end of every object for a pointer one past it. A pointer on a stack or in a
  * register keeps any object it points into, which Boehm always allows. */
 #define GENG_DISPLACEMENTS 4096
+
+#if defined(GENG_ORACLE) && !defined(GENG_NO_NURSERY)
+#include "geng-oracle.c"
+#endif
 
 #ifdef GENG_LIBRARY
 
@@ -1816,6 +1852,10 @@ void geng_tr_drop(void *transient) {
     t->room = 0;
     t->link = &dropped_buffers_of[which];
     t->items = dropped_buffers_of[which].data;
+#ifdef GENG_GC_STRESS
+    memset((void *) buffer, 0xA5, bytes);
+#endif
+    ORACLE(oracle_freed(buffer, 1));
     GC_free(buffer);
     dropped_buffers++;
     dropped_bytes += bytes;
@@ -1830,6 +1870,10 @@ void geng_tr_outgrown(void *buffer) {
     geng_array *old = buffer;
     if (old->pointers != 0 || geng_young(old) || GC_base(old) != (void *) old) return;
     size_t bytes = GC_size(old);
+#ifdef GENG_GC_STRESS
+    memset((void *) old, 0xA5, bytes);
+#endif
+    ORACLE(oracle_freed(old, 2));
     GC_free(old);
     outgrown_buffers++;
     outgrown_bytes += bytes;
@@ -1849,6 +1893,7 @@ void geng_u_outgrown(void *block) {
      * not the allocator hands the block out again. */
     memset(block, 0xA5, bytes);
 #endif
+    ORACLE(oracle_freed(block, 3));
     GC_free(block);
     appended_buffers++;
     appended_bytes += bytes;
@@ -1881,6 +1926,10 @@ void geng_bo_drop(void *owned) {
     o->length = 0;
     o->data = (uint8_t *) bo_none;
     o->block = NULL;
+#ifdef GENG_GC_STRESS
+    memset(block, 0xA5, bytes);
+#endif
+    ORACLE(oracle_freed(block, 4));
     GC_free(block);
     dropped_owned++;
     dropped_owned_bytes += bytes;

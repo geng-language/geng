@@ -669,3 +669,214 @@ collections where there were five, and 6.6% more instructions against the
 old runtime from the same C and profile. Its record and `long-10000`'s are
 written again; `long-10000` was already 2.6% over its record before the
 change.
+
+## RS16 · What else the collector keeps or misses: an oracle and poison, 2026-12-10
+
+**Why.** Gilbert, on §RS14: a leak found this late means its relatives may be
+hidden too. The gates hold every program's answer, and `geng-c-gc` (D521,
+D561) holds that the collector never frees what a program still reads.
+Nothing held the other direction: that it frees what no program can read.
+Six corpus cases bound their peak memory, and §RS14's leak showed only as a
+spread of peaks between layouts. He asked for two instruments: a retention
+oracle, and poison where dead memory can still be read.
+
+### RS16.1 · The instruments
+
+**Poison, in `geng-c-gc`** (`geng.c`, under `GENG_GC_STRESS`). The stress
+build already filled a free chunk with a pointer into the nursery that is to
+no object, and `check_object` refused one. Three places it did not cover:
+
+- `fill`, which makes a kept chunk's dead space a filler, writes only the
+  header, so a minor that took a live object for dead left its words
+  readable until the chunk was next taken. Every filler's body is now
+  poisoned as a free chunk is: the space between pinned objects, a closed
+  chunk's tail, and the tail of an array shrunk in place.
+- `check_object` passed a pointer to the first dead object under a filler,
+  whose header is the filler's. It now refuses a pointer whose header is a
+  filler's.
+- Of the four calls that give a block back to Boehm on an ownership proof,
+  only `geng_u_outgrown` filled it first. `geng_tr_drop`, `geng_tr_outgrown`
+  and `geng_bo_drop` now fill theirs with `0xA5` too.
+
+**The oracle** (`bench/memory/oracle/geng-oracle.c`, included by
+`-DGENG_ORACLE` with the directory on the include path; `geng.c`'s hooks are
+`ORACLE(...)`, nothing otherwise). It keeps a table of every old object's
+header from `old_alloc` and `copy_alloc`, since Boehm's objects keep none
+(D560), and marks a block an ownership call frees. At the end of each full
+collection's mark phase it traces the heap again: from the program thread's
+stack above the frame marking began in, the statics and the CAFs, read as
+Boehm reads a root, and then through each object only by its header's
+pointers, young by the header before it, old by the table. Boehm's kind
+(`GC_get_kind_and_size`) says which objects it reads at all. It reports:
+
+| report | meaning |
+|---|---|
+| `under` | an old object the trace reaches and Boehm did not mark: a free of a live object |
+| `freed` | a block an ownership call gave back, reached through a pointer field |
+| `filler-ptr`, `bad-young` | a pointer field into a filler, past the bump pointer, into a free chunk or into an object's middle |
+| `disagree` | a header the table holds for an object Boehm's kind says has no pointers |
+| retained | an object Boehm marked that the trace does not reach, charged to the first word outside the retained set that keeps it |
+
+A retained object is charged to one kind of word:
+
+| kind | the word |
+|---|---|
+| `lists` | the nursery's lists (`slots`, `remembered`, `copied`), roots until the next minor |
+| `dead-young` | a young object the trace does not reach: every chunk object is a root until a minor (D592) |
+| `young-word` | a reached young object's word that is not a pointer: its bytes, a buffer's room |
+| `derived` | an array's or a bytes' `data`, a layout's pointer into the items of the field before it (D1014) |
+| `old-word`, `old-slack` | a reached old object's word that is not a pointer, or past its body in Boehm's granule |
+| `below-stack` | a stack word below the frame marking began in |
+| `unrooted` | none of these |
+
+`GENG_ORACLE=DIR` writes a report per run; `GENG_ORACLE_EVERY=N` forces a
+full collection at every Nth slow allocation (a chunk's worth of young
+allocation, or a large one). `summarize.py DIR` adds the reports up. A survey
+run of the corpus passed `GENG_RUN_CFLAGS="-DGENG_ORACLE -I…/oracle"`, and a
+`run.py` edited for the run only named each case in `GENG_ORACLE_CASE`.
+
+**What the oracle got wrong first, and why it is right now.** Three false
+reports, each traced to the oracle and fixed in it, not in the runtime:
+
+- `under`, from reading the stack where Boehm's own marking frames were.
+  Boehm never read those as roots. The trace now starts above the frame the
+  mark phase began in (`GC_EVENT_MARK_START`).
+- `under` and `freed`, from stale table entries. A dead object's address
+  reused for an object the runtime does not see allocated (a free list's)
+  was read by the old header. Entries of what a collection frees now leave
+  the table at its end, and the objects Boehm does not read are told by its
+  kind, not by the table.
+- `unrooted`, 8.1 GB summed over a forced run. The oracle had counted
+  `data` as a pointer it followed, but it does not follow it. Finding where
+  the 467,050 objects of one collection hung took a probe of every word of
+  the process. All 467,050 hung from one 16-byte head, and the words holding
+  it were an empty array's `data` and a layout's interior pointer
+  (§RS16.3, F1). Charged as `derived`, `unrooted` is 50 MB summed.
+
+### RS16.2 · What was measured
+
+**Faults: none.**
+
+| run | programs | full collections | `under` | `freed` | `filler-ptr`, `bad-young` | `disagree` |
+|---|---|---|---|---|---|---|
+| corpus `accept`, nursery 128 KB, a full collection every 16th slow allocation | 268 | 17,612 | 0 | 0 | 0 | 0 |
+| the same, every 4th | 269 | 40,742 | 0 | 834 collections of `json-deep` | 0 | 0 |
+| corpus `accept`, defaults, Boehm's own collections only | 268 | 175 | 0 | 0 | 0 | 0 |
+| puritty `core-bench`: 8 resize runs, 13 throughput inputs, defaults | 21 | 53 | 0 | 0 | 0 | 0 |
+| puritty resize `long-10000`, every 16th | 1 | 200 | 0 | 0 | 0 | 0 |
+
+The `freed` reports in `json-deep` were a young `geng_bytes` struct whose
+`buffer` was a block `geng_u_outgrown` had given back: the accumulator's
+version before it outgrew the block, reached from the stack by a word of a
+100,000-level recursion. They depend on layout. A second run at the same
+cadence checked 3,878 and 6,461 collections without one. The case built
+with `-DGENG_GC_STRESS=1000`, which fills the freed block with `0xA5` and
+collects every 250 allocations, gives the right answer. (`geng-c-gc` skips
+it as too slow; on `geng-c` with the flag and an hour's timeout, it passes.)
+A dead struct a stale stack word keeps, then, not a read after a free.
+
+**Poison: nothing found.** `geng-c-gc` over `accept`: 266 pass, 41 skip, and
+`let-generalized-log`'s known divergence (§CL3.1), as before. `json-deep`
+and `json-deep-order` pass under the flag as above.
+
+**Retention.** At defaults, with only the collections Boehm starts itself,
+most corpus programs never collect. The 175 collections that ran kept
+933 MB of 1,410 MB marked, summed, that the trace does not reach. The
+forced run's figures are larger, since every kind that lasts until the next
+minor is met more often:
+
+| kind | defaults: summed | defaults: most at one collection | forced (every 16th): summed | forced: most at one |
+|---|---|---|---|---|
+| `lists` | 653,565,424 | 9,939,904 | 15,412,930,544 | 16,783,008 |
+| `dead-young` | 226,186,320 | 23,922,464 | 20,188,333,728 | 27,687,616 |
+| `young-word` | 46,254,688 | 21,530,160 | 14,670,699,088 | 10,461,920 |
+| `derived` | 1,925,584 | 661,712 | 2,589,974,496 | 17,893,440 |
+| `below-stack` | 128 | 32 | 565,294,640 | 20,483,328 |
+| `unrooted` | 5,541,280 | 163,872 | 50,416,144 | 5,600,064 |
+| `old-word`, `old-slack`, `forwarded`, `unknown` | 0 | 0 | 0 | 0 |
+
+The programs that kept the most at one collection, at defaults:
+
+| case | kept | of marked | by |
+|---|---|---|---|
+| `json-deep` | 33.7 MB | 41.4 MB | `young-word` 21.5, `dead-young` 11.5, `derived` 0.7 |
+| `remembered-pinned-copies` | 24.9 MB | 25.1 MB | `dead-young` 15.0, `lists` 9.7 |
+| `gc-leftover-words` | 24.0 MB | 40.7 MB | `dead-young` 23.9 |
+| `c-row-values` | 5.6 MB | 13.1 MB | `dead-young` 5.6 |
+| `task-scope-many` | 3.5 MB | 3.6 MB | `dead-young` 3.1 |
+
+**puritty** keeps little. Over its 21 runs at defaults, 2.84% of the bytes
+marked were retained, summed, and the most at one collection was 2.5 MB of
+7.2 MB (`resize long-10000`, unlimited scrollback), nearly all `dead-young`.
+Its throughput inputs keep about 1 KB at a collection.
+
+### RS16.3 · The findings
+
+**F1 · A pointer one past an object's end keeps the next object (new).**
+An empty exact array's `data` is its inline items, `GENG_INLINE_ITEMS`,
+which for no items is the array's end. D521 turned off Boehm's end byte, so
+that address is the start of the next object in the same block, and Boehm
+keeps that object. A minor promotes objects into consecutive slots of one
+Boehm block (`copy_alloc`'s free lists), so a run of empty arrays keeps a
+run of objects, each the next one's holder. A layout's interior pointer to
+an empty array's items (D1014) does the same. `json-deep-order` kept
+10.5 MB this way at one forced collection; at defaults `json-deep` kept
+0.66 MB. D521 recorded the other half: such a pointer no longer keeps the
+object it is one past (`m3-native.md` §NA32.4), which only matters if nothing else holds
+it. A bytes' `data` at its end and an empty view at its block's end are the
+same shape; the oracle charges them as `derived` too, and they did not show
+apart from arrays.
+
+**F2 · Boehm reads every word of a young object, pointers or not.**
+`push_chunk_objects` pushes runs of objects, so a young string's bytes, a
+pointer-free array's items, and a buffer's room outside `front` to `used`
+are roots until a minor. The largest single holders were young `RAW`
+objects (`gc-leftover-words`, 6.5 MB from one word at a forced collection)
+and young buffers' room (`remembered-pinned-copies`). It is D898's
+leftover-word leak, which D898 closed for promoted copies, still open in
+the nursery. `json-deep` kept 21.5 MB this way at a collection Boehm
+started.
+
+**F3 · Dead young objects are roots until a minor** (D592, known). The
+largest kind at defaults: `gc-leftover-words` kept 23.9 MB of 40.7 MB
+marked, `remembered-pinned-copies` 15.0 MB of 25.1 MB. Boehm sizes its heap
+by what it marks, so what this keeps also moves the next collection's
+trigger.
+
+**F4 · The nursery's lists are roots until a minor.** `remembered` and
+`copied` hold old objects strongly, so a large array allocated old and dead
+at once lives to the next minor: 9.7 MB in `remembered-pinned-copies` at
+defaults, 16.8 MB in `c-row-values` forced. D766 already made the
+remembered *slots* weak.
+
+**F5 · Stale stack below the marking frames.** Boehm reads its own frames,
+whose unwritten slots hold what a deeper, returned call left. Only
+`json-deep`'s 100,000-level recursion shows it: 20.5 MB at a forced
+collection, 32 bytes at defaults.
+
+### RS16.4 · What could be done, not yet decided
+
+| finding | change | cost, as far as measured |
+|---|---|---|
+| F1 | an empty array's, bytes' or view's `data` set to a static empty item, never its own end; or every empty array the one static empty array | a test where an empty one is made; no extra memory |
+| F2 | `push_chunk_objects` skips a young object with no pointers (`RAW`, a pointer-free array, a bytes without `buffer` or `block`, as `forward`'s `atomic` test says) and pushes a buffer's struct and its `front`..`used` alone | Dnene149's walk already reads each header; more `push` calls, only at a full collection |
+| F3 | a minor before a full collection Boehm is about to start, where the budget allows | not measured: Boehm decides inside an allocation, where a minor cannot run |
+| F4 | `remembered` and `copied` weak, as D766 made the slots | a disappearing link per large old object |
+| F5 | clear the stack below a deep return, as Boehm's `GC_clear_stack` does | only `json-deep` shows it |
+
+**Recommended:** F1 and F2 first, since each is a few lines, is measured
+here, and closes a leak whose size a program cannot see coming. Then measure
+F3 and F4 with the oracle on a program that allocates large old arrays.
+None is a crash; per Gilbert's ordering (a crash worst, a leak second),
+they come after any fault, and this survey found none.
+
+**What this does not cover.** The oracle reads stacks as Boehm does, so a
+stale word on a live frame keeps an object in both and is not reported; the
+stack direction of the crash check is as conservative as Boehm. It runs only
+where a collection happens on the program thread, and only at the end of
+marking: a free between collections (an ownership call's) is checked only
+when a pointer to the freed block is next traced. The earlier list's other
+items, a layout sweep, long-run plateau tests and the conservative-scan
+audit, were not done here; the oracle answers part of the audit (`old-word`
+and `old-slack` are zero everywhere: no old object's non-pointer word or
+granule slack kept anything).

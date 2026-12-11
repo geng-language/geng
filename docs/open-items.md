@@ -8689,6 +8689,18 @@ survey, every open item read for what bears on native.
       gates. W, Boehm given a chunk's objects alone, takes its median from
       140 MB to 83 MB at no cost on puritty's throughput. *Built
       2026-12-10 as Dnene149 (§RS15); the case is held to 130 MB.*
+- [ ] **What else the collector keeps: an oracle's findings** (`m3-remset.md`
+      §RS16, surveyed 2026-12-10). A precise trace checked against Boehm's
+      marks at every full collection found no fault in 268 corpus programs
+      and puritty (no live object unmarked, no freed block read), and
+      `geng-c-gc` now poisons fillers and every ownership free. It found
+      what Boehm keeps that nothing reads: F1, a pointer one past an empty
+      array's end keeps the next object, and a run of them a chain (10.5 MB
+      in `json-deep-order`); F2, a young object's bytes and a buffer's room
+      read as pointers (21.5 MB in `json-deep`); F3 and F4, dead young
+      objects and the nursery's lists as roots until a minor (up to 24 MB);
+      F5, stale stack below a deep return. puritty keeps 2.84%. F1 and F2
+      are recommended first; none is decided.
 - [x] **Polymorphic recursion natively, D654** (D762, §CL3.1). *Built
       2026-10-17 as D763 (`m3-closeout.md` §CL12).*
 - [ ] **A `let` in an expression on JavaScript is a function called on the
