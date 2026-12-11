@@ -8699,8 +8699,11 @@ survey, every open item read for what bears on native.
       in `json-deep-order`); F2, a young object's bytes and a buffer's room
       read as pointers (21.5 MB in `json-deep`); F3 and F4, dead young
       objects and the nursery's lists as roots until a minor (up to 24 MB);
-      F5, stale stack below a deep return. puritty keeps 2.84%. F1 and F2
-      are recommended first; none is decided.
+      F5, stale stack below a deep return. puritty keeps 2.84%. *F1 and F2
+      built 2026-12-11 as Dnene150 (§RS17): `derived` retention is gone and
+      `young-word` fell from 14.7 GB to 6 MB summed over a forced corpus
+      run; puritty keeps 1.59%. F3, F4 and F5 are open, F3 and F4 now most
+      of what is kept.*
 - [x] **Polymorphic recursion natively, D654** (D762, §CL3.1). *Built
       2026-10-17 as D763 (`m3-closeout.md` §CL12).*
 - [ ] **A `let` in an expression on JavaScript is a function called on the

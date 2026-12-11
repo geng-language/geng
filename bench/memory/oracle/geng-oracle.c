@@ -676,13 +676,17 @@ static void oracle_run(void) {
         charge_range(N.slots_next.items, N.slots_next.items + N.slots_next.count, BY_LISTS);
         charge_range(N.remembered.items, N.remembered.items + N.remembered.count, BY_LISTS);
         charge_range(N.copied.items, N.copied.items + N.copied.count, BY_LISTS);
-        /* the chunks' objects, which push_chunk_objects gives Boehm whole */
+        /* the chunks' objects, as much of each as push_chunk_objects gives
+         * Boehm (young_read) */
         for (size_t i = 0; i < OR_Y.count; i++) {
             young_object *o = &OR_Y.items[i];
             int by = !y_reached[i] ? BY_DEAD_YOUNG : GENG_HEADER_KIND(o->h) == GENG_KIND_FORWARDED ? BY_FORWARDED : BY_YOUNG_WORD;
             charging_h = o->h;
             charging_form = GENG_HEADER_KIND(o->h) == GENG_KIND_ARRAY ? ((geng_array *) o->object)->form : -1;
-            charge_range(o->object - 8, o->end, by);
+            char *from, *to;
+            char *read = young_read(o->object - 8, o->end, &from, &to);
+            charge_range(o->object - 8, read, by);
+            if (from < to) charge_range(from, to, by);
         }
         /* the reached old objects Boehm scans whole */
         for (size_t i = 0; i < reached_old.cap; i++) {

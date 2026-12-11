@@ -880,3 +880,87 @@ items, a layout sweep, long-run plateau tests and the conservative-scan
 audit, were not done here; the oracle answers part of the audit (`old-word`
 and `old-slack` are zero everywhere: no old object's non-pointer word or
 granule slack kept anything).
+
+## RS17 · F1 and F2 built, Dnene150, 2026-12-11
+
+**Dnene150: an empty array points at no next object, and Boehm reads only
+a young object's pointers.** Gilbert agreed to §RS16.4's recommendation.
+
+**F1.** A promoted empty exact array's `data`, and an empty bytes view's,
+point at `geng_no_items`, a static nothing reads or writes, and not at their
+own end, which D521 makes the next object's start. `forward` sets a copy's
+(`GENG_EXACT_ITEMS`), and `geng_bytes_view` makes an empty view with no
+block, so that it is atomic when promoted. An empty array `old_alloc` makes
+(when pinned objects fill the nursery, or there is none) gets a word past its
+end instead, so its `data` stays inside its own block. `empty_context`
+points at the static too. A young one is left alone: its end is the
+nursery's, which Boehm does not read as one of its own objects, and a
+layout's interior pointer to its items is taken again from `data` when the
+layout is scanned (D1014).
+
+**F2.** `young_read` says what of a young object Boehm is given, and
+`push_chunk_objects` pushes that. An object `forward` would copy atomic is
+skipped (`RAW`, a pointer-free array, a bytes with neither `buffer` nor
+`block`), a view or a bytes struct is pushed without what follows it, and a
+buffer of pointers as its struct and its items from `front` up to `used`.
+Records, layouts and forwarding headers are pushed whole, as before. The
+oracle charges a young object by the same function.
+
+**The first form cost more than it saved.** Setting an empty array's
+`data` in `geng_array_alloc_unset`, a select on every allocation, and then
+an unlikely test there, each moved puritty's resize counts by 1 to 4%, and
+the test raised gitlog's pins from 12,653 to 12,972: what the allocation's
+frame left on the stack changed what the minors pinned. The rare old case
+moved into `old_alloc`, which is slow already, and `geng_array_alloc_unset`
+is as it was. Plain builds from the same C, against the runtime before:
+
+| resize input | before | F2 alone | F1 tested at allocation | final |
+|---|---:|---:|---:|---:|
+| `gitlog` | 4,264.0 M | 4,266 M | 4,323 M | 4,273.4 M (+0.22%) |
+| `short-100000` | 1,408.3 M | 1,410.1 M | 1,434.7 M | 1,410.4 M (+0.15%) |
+| `short-10000` | 349.3 M | 354.0 M | 349.7 M | 354.3 M (+1.4%) |
+
+In the final form every input pins as many objects and runs as many full
+collections as before.
+
+**The oracle, again** (forced, every 16th slow allocation, nursery 128 KB, the
+`accept` cases, the form with the allocation test, which differs from the
+final only in where a young empty array points):
+
+| kind | §RS16: summed | §RS16: most at one | now: summed | now: most at one |
+|---|---:|---:|---:|---:|
+| `derived` | 2,589,974,496 | 17,893,440 | 0 | 0 |
+| `young-word` | 14,670,699,088 | 10,461,920 | 5,885,952 | 12,288 |
+| `dead-young` | 20,188,333,728 | 27,687,616 | 8,663,847,328 | 21,957,936 |
+| `lists` | 15,412,930,544 | 16,783,008 | 15,455,257,264 | 16,783,008 |
+| `below-stack` | 565,294,640 | 20,483,328 | 669,262,624 | 9,663,648 |
+| `unrooted` | 50,416,144 | 5,600,064 | 42,560,192 | 517,552 |
+
+`dead-young` fell too, since a dead young string or number array no longer
+keeps anything. No `under`, `filler-ptr`, `bad-young` or `disagree` report;
+`json-deep`'s `freed` reports came back at this cadence (538 collections), the
+same field of the same dead accumulator §RS16.2 traced, which depends on
+layout. At defaults (196 collections) 899 MB of 1,433 MB marked was
+retained, summed, against 933 of 1,410: what is left is `lists` (726 MB) and
+`dead-young` (159 MB), F3 and F4. `json-deep` keeps 10.7 MB of 17.1 at one
+collection, where it kept 33.7 of 41.4. One `gc-leftover-words` collection
+that ran inside a minor charged 7.8 MB to a forwarding header, which names
+its copy; what the words F2 dropped had held first is now charged to it.
+
+`geng-c-gc` over `accept`: 266 pass, 41 skip, `let-generalized-log`'s known
+divergence, as before.
+
+**puritty.** Its perf records hold, all within: the thirteen throughput
+inputs, plain and profiled, and the resizes, of which three count lower than
+recorded (`long-10000` plain, 6.6%; profiled default `long-100000`, 3.6%)
+and the records are left as they are. The oracle over the eight resize runs,
+gitlog's two and the thirteen throughput inputs at defaults: 1.59% of the
+bytes marked retained, summed, where §RS16's 21 runs kept 2.84%, nearly all
+of it `dead-young`; no fault report.
+
+**Gates:** every gate but fmt-fuzz on the first form, 19 of 19 in 4,137 s;
+then `run`, `native`, `embed` and `cache` on the final form, 4 of 4 in
+2,365 s, `run` 9,308 case-runs pass, as before.
+
+**Left open:** F3 and F4 (dead young objects and the nursery's lists as
+roots until a minor), which are now most of what is retained, and F5.

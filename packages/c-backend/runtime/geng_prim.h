@@ -315,6 +315,11 @@ static inline geng_bytes *geng_bytes_view(geng_bytes *of, int32_t from, int32_t 
                 : of->buffer                       ? (void *) of->buffer
                 : of->data == (uint8_t *) (of + 1) ? (void *) of
                                                    : NULL;
+    /* An empty one keeps nothing, and points at no block's end (Dnene150). */
+    if (to == from) {
+        it->data = (uint8_t *) geng_no_items;
+        it->block = NULL;
+    }
     return it;
 }
 

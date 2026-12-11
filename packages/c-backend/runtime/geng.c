@@ -104,6 +104,8 @@ static uint8_t one_ascii_bytes[128] = {ONE_BYTE64(0), ONE_BYTE64(64)};
 #define ONE64(c) ONE16(c), ONE16(c + 16), ONE16(c + 32), ONE16(c + 48)
 geng_bytes geng_one_ascii[128] = {ONE64(0), ONE64(64)};
 
+char geng_no_items[16] __attribute__((aligned(16)));
+
 /* CATCHING (D764): the catch `geng_catch` is inside on this thread, if any,
  * and how deep in the runtime's slow path the thread is, where a crash may
  * leave a collection half done and so is never caught. */
@@ -216,6 +218,15 @@ static void *geng_typed(size_t bytes, geng_header header, int atomic) {
 
 /* An object in Boehm, the old generation. */
 static void *old_alloc(size_t bytes, geng_header header, int atomic) {
+    /* An empty exact array, the only array this small, allocated old (when
+     * pinned objects fill the nursery, or there is none) is given a word
+     * past its end, so that its `data` points into itself and not at the
+     * next object (geng-lang Dnene150, m3-remset.md §RS17). Here and not in
+     * `geng_array_alloc_unset`, where even an unlikely test changed what the
+     * hot path leaves on the stack, and the minors pinned more. A young
+     * one's end is the nursery's, which Boehm does not read as its own, and
+     * `forward` points a copy's at `geng_no_items`. */
+    if (GENG_HEADER_KIND(header) == GENG_KIND_ARRAY && bytes == sizeof(geng_array)) bytes += sizeof(void *);
     SLOW_ENTER();
     void *it = atomic || GENG_HEADER_KIND(header) == GENG_KIND_RAW ? GENG_MALLOC_ATOMIC(bytes, header) : GENG_MALLOC(bytes, header);
     SLOW_LEAVE();
@@ -932,7 +943,7 @@ static void *forward(void *p) {
             copy->size = v->a.size;
             copy->pointers = v->a.pointers;
             copy->form = GENG_ARRAY_EXACT;
-            copy->data = GENG_INLINE_ITEMS(copy);
+            copy->data = GENG_EXACT_ITEMS(copy, items);
             memcpy(copy->data, v->a.data, items);
             ((geng_header *) object)[-1] = (geng_header) (uintptr_t) copy | GENG_KIND_FORWARDED;
             *(uint64_t *) object = body;
@@ -960,7 +971,7 @@ static void *forward(void *p) {
     if (GENG_HEADER_KIND(h) == GENG_KIND_ARRAY) {
         /* An exact array's or a buffer's items are in itself, and move with it. */
         geng_array *a = (geng_array *) copy;
-        if (a->form == GENG_ARRAY_EXACT) a->data = GENG_INLINE_ITEMS(a);
+        if (a->form == GENG_ARRAY_EXACT) a->data = GENG_EXACT_ITEMS(a, (size_t) a->length * a->size);
         else if (GENG_IS_BUFFER(a->form)) {
             a->data = GENG_BUFFER_ITEMS(a);
             /* An append writes only from `front` to `used`. */
@@ -1440,15 +1451,61 @@ static GC_push_other_roots_proc pushed_before;
  * before this runs (D787, m3-closeout.md §CL28). In `geng_gc.c`. */
 extern void geng_gc_push_range(void *bottom, void *top);
 
+/* What of a young object, its header at `p` and its end at `next`, Boehm
+ * reads at a full collection: from `p` to the answer, which is `p` for
+ * nothing, and from `*from` to `*to` besides. Only its pointers, as far as
+ * its header tells them cheaply (geng-lang Dnene150, m3-remset.md §RS17,
+ * F2 of §RS16): an object `forward` would copy atomic is not read, a view
+ * or a bytes struct is read without what follows it, and a buffer of
+ * pointers is read as its struct and its items from `front` up to `used`,
+ * the only ones an append writes. A young string's bytes, a number array's
+ * items and a buffer's room had been read whole, and a word among them that
+ * was an old object's address kept it: D898's leftover word, which D898
+ * closed for a promoted copy, in the nursery. A record's words are read
+ * whole, as before, and so is a forwarding header, which names its copy. */
+static char *young_read(char *p, char *next, char **from, char **to) {
+    geng_header h = *(geng_header *) p;
+    char *object = p + 8, *end = next;
+    *from = *to = NULL;
+    switch (GENG_HEADER_KIND(h)) {
+    case GENG_KIND_FILLER:
+    case GENG_KIND_RAW: return p;
+    case GENG_KIND_BYTES: {
+        geng_bytes *b = (geng_bytes *) object;
+        if (b->buffer == NULL && b->block == NULL) return p;
+        end = object + sizeof(geng_bytes);
+        break;
+    }
+    case GENG_KIND_ARRAY: {
+        geng_array *a = (geng_array *) object;
+        if (a->form == GENG_ARRAY_VIEW) {
+            end = object + sizeof(geng_array_view);
+            break;
+        }
+        if (!a->pointers) return p;
+        if (GENG_IS_BUFFER(a->form)) {
+            geng_array_buffer *buf = (geng_array_buffer *) a;
+            *from = GENG_BUFFER_ITEMS(buf) + (size_t) buf->front * a->size;
+            *to = GENG_BUFFER_ITEMS(buf) + (size_t) buf->used * a->size;
+            end = object + sizeof(geng_array_buffer);
+        }
+        break;
+    }
+    default: break;
+    }
+    return end < next ? end : next;
+}
+
 /* A chunk's objects as Boehm's roots: not its fillers, nor, in the chunk
  * being allocated in, what is past the bump pointer (geng-lang Dnene149,
- * m3-remset.md §RS14). A filler covers dead objects whose words a minor
- * leaves in place, and a reused chunk holds its last use's words past the
- * bump pointer; while the chunk is kept, those words would hold whatever
- * Boehm later allocates at the address they name. Walked by the headers
- * from the chunk's start, as the minor's own pinning walk does; a
- * forwarding header, which a full collection inside a minor meets, gives
- * its object's size as a filler does. */
+ * m3-remset.md §RS14), nor what of an object is not a pointer (Dnene150,
+ * `young_read`). A filler covers dead objects whose words a minor leaves in
+ * place, and a reused chunk holds its last use's words past the bump
+ * pointer; while the chunk is kept, those words would hold whatever Boehm
+ * later allocates at the address they name. Walked by the headers from the
+ * chunk's start, as the minor's own pinning walk does; a forwarding header,
+ * which a full collection inside a minor meets, gives its object's size as a
+ * filler does. Runs of objects read whole are pushed as one range. */
 static void push_chunk_objects(size_t c) {
     char *p = chunk_at(c), *end = p + CHUNK;
     char *limit = (geng_nursery_next != NULL && (char *) geng_nursery_limit == end) ? geng_nursery_next : end;
@@ -1457,14 +1514,14 @@ static void push_chunk_objects(size_t c) {
         geng_header h = *(geng_header *) p;
         char *next = p + 8 + body_of(h, p + 8);
         if (next > limit) next = limit;
-        if (GENG_HEADER_KIND(h) == GENG_KIND_FILLER) {
-            if (run != NULL) {
-                geng_gc_push_range(run, p);
-                run = NULL;
-            }
-        } else if (run == NULL) {
-            run = p;
+        char *from, *to;
+        char *read = young_read(p, next, &from, &to);
+        if (read > p && run == NULL) run = p;
+        if (read < next && run != NULL) {
+            if (read > run) geng_gc_push_range(run, read);
+            run = NULL;
         }
+        if (from < to) geng_gc_push_range(from, to);
         p = next;
     }
     if (run != NULL) geng_gc_push_range(run, p);
