@@ -7334,10 +7334,18 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 - [ ] **A top-level array constant's elements** (`m4-refine-wrap.md`
       §WR102.1): an unannotated `table = [ 1, 2, 3 ]` has its length known
       and not its elements (`constantOf` keeps only `ConstSized`).
-- [ ] **Error texts that cite decision numbers to the user**: the
+- [x] **Error texts that cite decision numbers to the user**: the
       MISPLACED REFINEMENT error ("D869, Dnene14, …"), `geng protobuf`'s
       refusals (D176–D186), and `geng release`'s and an `erlang` row's
       (D387, D413, D432, D437).
+      *Done 2026-12-11: no message a user reads cites a decision or a
+      design document's section any more, 48 in all: the front end's
+      refusals, the builder's exits, the API diff, `geng protobuf`, the BEAM commands,
+      the refinement report's "not checked" reason, a refused `update` of
+      a Geng process, the extern check in `geng_check.erl` and the
+      library runtime's `#error`. Comments written into generated files
+      (the Erlang and C runtimes' headers) still cite them, since they are
+      for the reader of the source, as this repository's are.*
 - [x] **A write cannot be raced** (`m3-os.md` §OS30, puritty
       `phase3-input.md` §5): a pty takes 15–37 KB, and a loop that waits
       on `File.write` hangs on a paste into a program that echoes; a write

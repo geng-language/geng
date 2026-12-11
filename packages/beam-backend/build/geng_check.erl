@@ -94,7 +94,7 @@ no_function(Extern, Module, Function, Arity, Exports, Whose) ->
         "The extern ~s calls ~s:~s/~b,~n"
         "and ~s exports ~s.~n"
         "A Task extern's Erlang function takes its arguments and then a Succeed~n"
-        "and a Fail; an @externPure's takes its arguments (D387).~n",
+        "and a Fail; an @externPure's takes its arguments.~n",
         [Extern, Module, Function, Arity, Whose, Has]).
 
 %% Erlang/OTP's module, or the build's own, which is what an author can act
