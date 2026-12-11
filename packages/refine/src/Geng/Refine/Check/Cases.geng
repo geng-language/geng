@@ -18,7 +18,7 @@ import Geng.Refine.Check.Apply exposing (fieldOf, freshFor)
 import Geng.Refine.Check.Elements exposing (madeOf, madeOfBranches, payloadKnown)
 import Geng.Refine.Check.Facts exposing (define, factOf, isCore, qualKey)
 import Geng.Refine.Check.Types exposing (Branch, Condition, Context, Custom, Fact, Known, Record, State, Value(..), Walked)
-import Geng.Refine.Check.Values exposing (constantTag, customPart, elementAtom, freshKey, freshKeyAs, knowElements, lazyValue, measureOf, nameTag, noteMeasure, recordPart, retypeKey, valueKeys)
+import Geng.Refine.Check.Values exposing (constantTag, customPart, elementAtom, freshKey, freshKeyAs, keysOf, knowElements, lazyValue, measureOf, nameTag, noteMeasure, recordPart, retypeKey, valueKeys)
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin)
 import UInt32
@@ -260,6 +260,10 @@ mergeValue display line at type_ branches state =
                                     -- and, when that knows nothing, each
                                     -- branch's under its condition (R26)
                                     |> madeOfBranches made.key origin (Array.map (\b -> { condition = b.condition, key = b.x }) ks)
+                                    -- and a `Dict`'s keys the same, each one
+                                    -- of a branch's (§WR102.1)
+                                    |> madeOf (keysKey made.key) origin [] (Array.map (\b -> keysOf (VContainer b.x)) ks)
+                                    |> madeOfBranches (keysKey made.key) origin (Array.map (\b -> { condition = b.condition, key = keysKey b.x }) ks)
                             }
 
                         else
@@ -282,6 +286,17 @@ mergeValue display line at type_ branches state =
 
                     _ ->
                         unknown
+
+
+{-| The key of the keys of the `Dict` `key` names (`Values.keysOf`). -}
+keysKey : String -> String
+keysKey key =
+    when keysOf (VContainer key) is
+        VContainer k ->
+            k
+
+        _ ->
+            key
 
 
 {-| A custom type's values merged under one key: its tag is each branch's
@@ -324,7 +339,10 @@ mergeCustoms origin keyed cs state0 =
 
         -- A branch that built another constructor in place says nothing
         -- of this one's argument; one whose constructor is not known
-        -- reads it from its own key.
+        -- reads it from its own key. One whose elements are known says
+        -- what it holds there, and an atom of its key would know nothing
+        -- and hide them, so the merge is left to its elements, below
+        -- (§WR102.1: `if c then m else Just 1`).
         intOf at c =
             when Dict.get at c.x.known is
                 Just (VInt l) ->
@@ -336,6 +354,9 @@ mergeCustoms origin keyed cs state0 =
                 Nothing ->
                     if Lin.isConstant c.x.tag then
                         Just Nothing
+
+                    else if Dict.member c.x.key state0.elements then
+                        Nothing
 
                     else
                         Just (Just (Lin.variable (c.x.key ++ "." ++ at)))

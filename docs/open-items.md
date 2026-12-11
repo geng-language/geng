@@ -7319,17 +7319,25 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 - [x] **An empty `Set` or `Dict` met no `Int` element's refinement**
       (`m4-refine-wrap.md` §WR102). *Built 2026-12-10:
       `refine/empty-containers`.*
-- [ ] **Six refusals of true element claims** (`m4-refine-wrap.md`
+- [x] **Six refusals of true element claims** (`m4-refine-wrap.md`
       §WR102.1): a join of sides with no element, a record element of a
       non-literal array, a record element through a new container, a
       `Dict` row's record values, a `Dict` merge's keys, and a `Maybe` or
-      `Result` merge with a written `Just` or `Ok`. Each is a refusal, not
-      a false proof; each has a probe and a named cause.
-- [ ] **`core` functions with no element row** (`m4-refine-wrap.md`
+      `Result` merge with a written `Just` or `Ok`. *Built 2026-12-10
+      (§WR102.2): `refine/join-empty-sides`, `record-elements-asked`,
+      `dict-merge-keys`, `payload-merge-written`.*
+- [x] **`core` functions with no element row** (`m4-refine-wrap.md`
       §WR102.1): `Array.minimum`, `maximum`, `popFirst`, `popLast`,
       `flatten`, the `withDefaultLazy`s, `Result.onError`,
-      `Array.Builder.moveWithin` and `appendSlice`; and a top-level array
-      constant's elements.
+      `Array.Builder.moveWithin` and `appendSlice`. *Built 2026-12-10
+      (§WR102.2): `refine/element-rows`.*
+- [ ] **A top-level array constant's elements** (`m4-refine-wrap.md`
+      §WR102.1): an unannotated `table = [ 1, 2, 3 ]` has its length known
+      and not its elements (`constantOf` keeps only `ConstSized`).
+- [ ] **Error texts that cite decision numbers to the user**: the
+      MISPLACED REFINEMENT error ("D869, Dnene14, …"), `geng protobuf`'s
+      refusals (D176–D186), and `geng release`'s and an `erlang` row's
+      (D387, D413, D432, D437).
 - [x] **A write cannot be raced** (`m3-os.md` §OS30, puritty
       `phase3-input.md` §5): a pty takes 15–37 KB, and a loop that waits
       on `File.write` hangs on a paste into a program that echoes; a write

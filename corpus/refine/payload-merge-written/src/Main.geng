@@ -1,0 +1,64 @@
+module Main exposing (main)
+
+{-| A `Maybe` or `Result` merged with a `Just` or `Ok` written in a branch
+keeps what the other branch's payload is known to be (`m4-refine-wrap.md`
+§WR102.1).
+-}
+
+import Array
+import Task exposing (Task)
+
+
+type alias Nat =
+    (n : Int where 0 <= n)
+
+
+takeM : Maybe Nat -> Int
+takeM m =
+    Maybe.withDefault 0 m
+
+
+takeR : Result String Nat -> Int
+takeR r =
+    Result.withDefault 0 r
+
+
+{-| An argument and a `Just` written here. -}
+argumentOrJust : Bool -> Maybe Nat -> Int
+argumentOrJust c m =
+    takeM (if c then m else Just 1)
+
+
+{-| The written `Just` first. -}
+justOrArgument : Bool -> Maybe Nat -> Int
+justOrArgument c m =
+    takeM (if c then Just 2 else m)
+
+
+{-| An element read out of an array, or a `Just`. -}
+getOrJust : Bool -> Array Nat -> Int
+getOrJust c a =
+    takeM (if c then Array.get 0 a else Just 1)
+
+
+{-| A `Result` and an `Ok`. -}
+argumentOrOk : Bool -> Result String Nat -> Int
+argumentOrOk c r =
+    takeR (if c then r else Ok 1)
+
+
+{-| Not with `Just -1`: refuted. -}
+argumentOrBad : Bool -> Maybe Nat -> Int
+argumentOrBad c m =
+    takeM (if c then m else Just -1)
+
+
+{-| Not with an argument that may hold -1: refuted. -}
+plainOrJust : Bool -> Maybe Int -> Int
+plainOrJust c m =
+    takeM (if c then m else Just 1)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -1,0 +1,59 @@
+module Main exposing (main)
+
+{-| A container joined from sides that hold no element still meets any
+refinement of its elements (`m4-refine-wrap.md` §WR102.1): an empty side, or
+a callback that keeps nothing, adds nothing that could break it.
+-}
+
+import Array
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+type alias Nat =
+    (n : Int where 0 <= n)
+
+
+countV : Dict String Nat -> Int
+countV d =
+    Dict.count d
+
+
+countArr : Array Nat -> Int
+countArr a =
+    Array.length a
+
+
+{-| `update` on an empty `Dict`, its callback keeping what it is handed. -}
+updateEmpty : Int
+updateEmpty =
+    countV (Dict.update "a" (\m -> m) Dict.empty)
+
+
+{-| `update` whose callback removes. -}
+updateRemoving : Int
+updateRemoving =
+    countV (Dict.update "a" (\m -> Nothing) Dict.empty)
+
+
+{-| `[]` after a `mapAndKeepJust` that keeps nothing. -}
+appendNothing : Array Int -> Int
+appendNothing xs =
+    countArr (Array.append (Array.mapAndKeepJust (\x -> Nothing) xs) [])
+
+
+{-| A `mapAndFlatten` whose callback gives `[]`, after `[]`. -}
+appendFlattenedEmpty : Array Int -> Int
+appendFlattenedEmpty xs =
+    countArr (Array.append [] (Array.mapAndFlatten (\x -> []) xs))
+
+
+{-| Not with -1 on one side: refuted. -}
+appendBad : Array Int -> Int
+appendBad xs =
+    countArr (Array.append (Array.mapAndKeepJust (\x -> Nothing) xs) [ -1 ])
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

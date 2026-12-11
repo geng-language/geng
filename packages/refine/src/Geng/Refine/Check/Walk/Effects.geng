@@ -23,8 +23,8 @@ import Geng.Refine.Check.Arith exposing (remainder, retypeLin, truncatedQuotient
 import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, asLambda, callbacksAt, handedCallback, handedKeys, handedOf, justTag, knowPayload, knowWithin, madeOf, madeOfRecords, payloadKnown, resultTail)
 import Geng.Refine.Check.Facts exposing (enter, factOf, headOf, knowHere)
 import Geng.Refine.Check.Table as Table
-import Geng.Refine.Check.Types exposing (Constant(..), Context, Env, Integral(..), Operation(..), State, Value(..), evalWith)
-import Geng.Refine.Check.Values exposing (containerKey, elementAtom, elementTypeOf, elementsAs, keysOf, knowElements, nameTag, recordFormula)
+import Geng.Refine.Check.Types exposing (Constant(..), Context, Env, Integral(..), Kind(..), Operation(..), State, Value(..), evalWith)
+import Geng.Refine.Check.Values exposing (containerKey, containerOrInt, elementAtom, elementTypeOf, elementsAs, intKeyFor, keysOf, knowElements, nameTag, recordElementsAs, recordFormula)
 import Geng.Refine.Check.Walk.Read exposing (argumentElements, argumentFacts, argumentMembers, bindFresh, readElement, walkMade)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
@@ -589,8 +589,18 @@ elementTable ctx env e exprs args result state =
         Just (Table.Kept i) ->
             within i (made [] [ i ])
 
+        -- its values records field by field as well (§WR98, §WR102.1)
         Just (Table.MadeKeyed m) ->
-            madeKeys (made m.values m.from) m.keys m.keysFrom
+            madeKeys
+                (when { key = containerKey result, element = valueTypeOf e.type_ } is
+                    { key = Just key, element = Just element } ->
+                        madeOfRecords key ("from what `" ++ calleeName ++ "` is given") element (Array.map arg m.values) (Array.map arg m.from) (made m.values m.from)
+
+                    _ ->
+                        made m.values m.from
+                )
+                m.keys
+                m.keysFrom
 
         Just (Table.KeysMade m) ->
             madeKeys state m.keys m.keysFrom
@@ -612,6 +622,129 @@ elementTable ctx env e exprs args result state =
 
                     else
                         state
+
+        -- `popFirst`'s and `popLast`'s `Just`: its record's `one` one of
+        -- the container's elements, where there is a `Just`, and its `rest`
+        -- holding only them (§WR102.2)
+        Just (Table.Pops p) ->
+            when { from = arg p.from, result = result, element = Array.get p.from exprs |> Maybe.andThen (\x -> elementTypeOf x.type_) } is
+                { from = VContainer key, result = VCustom c, element = Just element } ->
+                    let
+                        origin =
+                            "from what `" ++ calleeName ++ "` is given"
+
+                        payload =
+                            c.key ++ "." ++ c.payload ++ ".0"
+
+                        oneKey =
+                            payload ++ "." ++ p.one
+
+                        restKey =
+                            payload ++ "." ++ p.rest
+
+                        isJust =
+                            F.eq c.tag (Lin.fromInt justTag)
+
+                        one =
+                            when containerOrInt element is
+                                IsInt ->
+                                    elementsAs state key (Lin.variable (intKeyFor element oneKey)) |> Maybe.map .formula
+
+                                IsRecord ->
+                                    recordElementsAs state key { key = oneKey, from = oneKey, known = Dict.empty } |> Maybe.map .formula
+
+                                _ ->
+                                    Nothing
+
+                        withOne =
+                            when one is
+                                Just f ->
+                                    knowHere env (F.any [ F.not isJust, f ]) origin state
+
+                                Nothing ->
+                                    state
+                    in
+                    knowWithin restKey key withOne
+                        |> madeOf restKey origin [] [ VContainer key ]
+
+                _ ->
+                    state
+
+        -- each element one of an element's of the container at `i`: what
+        -- an element of it is known to be, said of one inner container
+        -- standing for them all, of whose elements these are made (§WR102.2)
+        Just (Table.Flattens i) ->
+            when { from = arg i, into = containerKey result } is
+                { from = VContainer key, into = Just into } ->
+                    let
+                        origin =
+                            "from what `" ++ calleeName ++ "` is given"
+
+                        inner =
+                            into ++ "#inner"
+                    in
+                    when Dict.get key state.madeContainers is
+                        -- its elements the containers written in it: each
+                        -- element one of theirs
+                        Just { values, from } ->
+                            if Array.isEmpty from then
+                                madeOf into origin [] (Array.map VContainer values) state
+
+                            else
+                                knowPayload env key (VContainer inner) state
+                                    |> madeOf into origin [] [ VContainer inner ]
+
+                        Nothing ->
+                            knowPayload env key (VContainer inner) state
+                                |> madeOf into origin [] [ VContainer inner ]
+
+                _ ->
+                    state
+
+        -- `onError`'s payload: the one given's, or the payload of what its
+        -- callback answers for the error, about which nothing is known
+        -- (§WR102.2)
+        Just (Table.Recovered r) ->
+            when { m = maybeAt r.from, result = result, callback = Array.get r.callback exprs |> Maybe.andThen asLambda } is
+                { m = Just m, result = VCustom c, callback = Just callback } ->
+                    let
+                        origin =
+                            "from what `" ++ calleeName ++ "` is given, or its callback answers"
+
+                        recovered =
+                            c.key ++ "#recovered"
+
+                        first =
+                            elementAtom m.state
+
+                        withCallback =
+                            knowElements recovered
+                                { atom = first.atom
+                                , formula = F.all []
+                                , origin = origin
+                                , made =
+                                    [ { ctx = ctx
+                                      , env = env
+                                      , callback = callback
+                                      , element = Nothing
+                                      , key = Nothing
+                                      , index = Nothing
+                                      , flatten = True
+                                      , orElement = False
+                                      , origin = origin
+                                      }
+                                    ]
+                                , oneOf = []
+                                }
+                                first.state
+
+                        second =
+                            elementAtom withCallback
+                    in
+                    knowElements c.key { atom = second.atom, formula = F.all [], origin = origin, made = [], oneOf = [ { keys = [ m.key, recovered ], values = [] } ] } second.state
+
+                _ ->
+                    state
 
         -- its values the dictionary's, or the payload of what its callback
         -- answers for a `Maybe` of one of them (§WR56)
@@ -773,3 +906,23 @@ callbackLambda ctx env callee names callbacks handed lambda state =
 
 
 -- CASES
+
+
+{-| A `Dict`'s value type, its second argument, as `elementTypeOf` is an
+array's element type. -}
+valueTypeOf : Core.Type -> Maybe Core.Type
+valueTypeOf type_ =
+    when type_ is
+        Core.TCon { args } ->
+            when args is
+                [ _, value ] ->
+                    Just value
+
+                _ ->
+                    Nothing
+
+        Core.TForall { body } ->
+            valueTypeOf body
+
+        _ ->
+            Nothing

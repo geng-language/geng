@@ -48,6 +48,7 @@ import Geng.Refine.Check.Results exposing (requires)
 import Geng.Refine.Check.Types exposing (Callable, Constant(..), CtorContract, Env, Fact, Integral(..), Made, OneOf, Operation(..), Record, State, Tail, Value(..), evalWith)
 import Geng.Refine.Check.Values exposing (containerKey, customPart, elementsAs, fieldValue, lazyValue, memberFormula, memberIdentity, recordElementsAs, recordPart, recordsEqual)
 import Geng.Refine.Formula as F
+import Geng.Refine.Omega as Omega
 import Geng.Refine.Goal exposing (About(..), Outcome(..), TypeInvariant)
 import Geng.Refine.Lin as Lin exposing (Lin)
 import Geng.Refine.Width as Width exposing (Width)
@@ -339,12 +340,30 @@ knowOneOf env e sets state =
                                     Array.dropFirst before after.known
                                         |> Array.keepIf (\x -> x.scope == entered.env.scope)
                                         |> Array.map .formula
+
+                                -- a side that can hold no element, an
+                                -- empty one or one whose callback keeps
+                                -- nothing, says nothing of `e`, and an `or`
+                                -- with it would name no atom of `e`'s and
+                                -- be left out of the goal's cone: it is
+                                -- left out of the join (§WR102.1)
+                                side =
+                                    F.all learned
                             in
-                            { state = after, disjuncts = Array.pushLast (F.all learned) acc.disjuncts }
+                            { state = after
+                            , disjuncts =
+                                when F.satisfiable [ side ] is
+                                    Omega.Unsat ->
+                                        acc.disjuncts
+
+                                    _ ->
+                                        Array.pushLast side acc.disjuncts
+                            }
                         )
                         { state = st, disjuncts = Array.map (\v -> F.eq e v) set.values }
                         set.keys
             in
+            -- no side with an element: there is none to be `e`
             knowHere env (F.any walked.disjuncts) "from one of the arrays joined" walked.state
         )
         state
@@ -532,6 +551,13 @@ owesElements env span about names named container state =
 
                                         VContainer element ->
                                             containerElementFacts entered.env key element made.state
+
+                                        -- a record, field by field (§WR98,
+                                        -- §WR102.1)
+                                        VRecord r ->
+                                            recordElementsAs made.state key r
+                                                |> Maybe.map (\k -> [ factOf k.formula k.origin ])
+                                                |> Maybe.withDefault []
 
                                         _ ->
                                             []

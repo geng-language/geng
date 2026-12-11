@@ -313,6 +313,25 @@ piped fn args e =
             else if isCore "Basics" "apR" q then
                 applied second first
 
+            else if isCore "Maybe" "withDefaultLazy" q || isCore "Result" "withDefaultLazy" q then
+                -- `withDefaultLazy (\u -> d) m` is `withDefault d m`, `u`
+                -- bound to the `{}` it would be handed: the same value, in
+                -- pure code, and `withDefault`'s row then says what it is
+                -- (§WR102.2)
+                when first.node is
+                    ELam { binders = [ binder ], body } ->
+                        let
+                            unit =
+                                { node = ERecord { fields = [] }, type_ = binder.type_, span = binder.span }
+
+                            default =
+                                { body | node = ELet { binds = [ { binder = binder, value = unit } ], body = body } }
+                        in
+                        Just { e | node = EApp { fn = { fn | node = EGlobal { q | name = "withDefault" } }, args = [ default, second ] } }
+
+                    _ ->
+                        Nothing
+
             else
                 Nothing
 

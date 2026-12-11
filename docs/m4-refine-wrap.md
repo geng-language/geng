@@ -6491,8 +6491,8 @@ programs that must be refuted) found six more refusals of true claims. It
 found no false proof: folds, recursion and builder loops that add `-1` to
 an empty container, `update`s that write `-1`, a shared `Set.empty` beside
 `Set.set -1 Set.empty`, merges with one bad side, and bad keys and values
-in `set`, `union` and `singleton` were each refuted. None of the six is
-fixed yet:
+in `set`, `union` and `singleton` were each refuted. All six are fixed in
+§WR102.2:
 
 1. **A join whose sides hold no element loses its fact.**
    `Dict.update "a" (\m -> m) Dict.empty`, and `Array.append` of `[]` and
@@ -6527,6 +6527,53 @@ rows for `Array.minimum`, `maximum`, `popFirst`, `popLast` and `flatten`,
 sibling is proved; an unannotated top-level array constant, whose length
 is known and its elements not; and `Array.isEmpty a` true, which does not
 make `a`'s elements vacuous.
+
+### WR102.2 · The six, and the missing rows, fixed
+
+Each with a case of its own in `corpus/refine/`, holding what must be
+proved and what must still be refuted:
+
+1. **A join's empty sides** (`join-empty-sides`). `knowOneOf` leaves out a
+   side whose facts alone cannot be satisfied, an empty one or one whose
+   callback keeps nothing, so the `or` that is left names the element's
+   atom; with no side left there is no element, and the fact is `False`.
+2. **A record element asked of an array not written out**
+   (`record-elements-asked`). `owesElements` reads a record element by
+   `recordElementsAs`, as a read does (§WR98).
+3. **A record element through a new container** (the same case).
+   `elementsFromNamed` says a record element's refinement of the
+   placeholder's fields too, an element fact as `madeOfRecords` writes one,
+   besides the payload fact a read used, so `set`, `values` and the other
+   rows that make a container from one carry it.
+4. **`Dict` rows' record values** (the same case). The `MadeKeyed` branch
+   calls `madeOfRecords` for the values, of the `Dict`'s value type
+   (`valueTypeOf`), as `Made` does.
+5. **A `Dict` merge's keys** (`dict-merge-keys`). The merge calls `madeOf`
+   and `madeOfBranches` for the keys too. A `when` of more than two
+   branches is not merged, for keys as for anything (`m4-refine.md`), so
+   the case's `when` has two.
+6. **A `Maybe` or `Result` merge with a written payload**
+   (`payload-merge-written`). `mergeCustoms`'s `intOf` answers nothing for
+   a branch whose elements are known, so the merge is the `oneOf` over the
+   branches' elements, as it is for two arguments.
+
+**The rows** (`element-rows`). `Array.minimum` and `maximum` are `first`'s
+`MaybeGives`. `Array.Builder.appendSlice` is made of both builders and
+`moveWithin` of its builder and the vacated value. Three effects are new:
+`Pops`, `popFirst`'s and `popLast`'s record, whose `first` or `last` is one
+of the elements where there is a `Just`, and whose `rest` or `initial`
+holds only them; `Flattens`, each element one of an element's, read from
+the containers a literal was written with or, failing that, from what an
+element of it is known to be; and `Recovered`, `onError`'s payload, the
+given one's or what the callback answers for an error nothing is known of.
+`Maybe.withDefaultLazy` and `Result.withDefaultLazy` with a lambda are
+rewritten where pipes are (`Calls.piped`) to `withDefault` of the lambda's
+body, its parameter bound to `{}`.
+
+**Measured.** The six cases and `empty-containers` report as they should;
+the probe's soundness sweep still refutes every program that must be. The
+refine gate's `element-table` case holds the new rows to `core`'s
+signatures.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 

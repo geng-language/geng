@@ -1,0 +1,54 @@
+module Main exposing (main)
+
+{-| An `if` or `when` of two `Dict`s keeps their keys' refinements as it
+keeps their values' (`m4-refine-wrap.md` §WR102.1): each key is one of a
+branch's.
+-}
+
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+type alias Nat =
+    (n : Int where 0 <= n)
+
+
+countK : Dict Nat Int -> Int
+countK d =
+    Dict.count d
+
+
+{-| Two arguments' keys, merged. -}
+fromArguments : Bool -> Dict Nat Int -> Dict Nat Int -> Int
+fromArguments b x y =
+    countK (if b then x else y)
+
+
+{-| Two dictionaries written here. -}
+written : Bool -> Int
+written b =
+    countK (if b then Dict.singleton 1 0 else Dict.singleton 2 0)
+
+
+{-| A `when` of an argument and an empty `Dict`. -}
+whenEmpty : Maybe Int -> Dict Nat Int -> Int
+whenEmpty m x =
+    countK
+        (when m is
+            Just _ ->
+                x
+
+            Nothing ->
+                Dict.empty
+        )
+
+
+{-| Not with a key of -1 on one side: refuted. -}
+oneBad : Bool -> Dict Nat Int -> Int
+oneBad b x =
+    countK (if b then x else Dict.singleton -1 0)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

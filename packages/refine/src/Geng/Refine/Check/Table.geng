@@ -76,6 +76,13 @@ type Role
     value; `flatten`, a `Just`'s payload of it (§WR51).
   - `DictUpdated`: `Dict.update`'s values, the dictionary's or the payload
     the callback answers for one (§WR56).
+  - `Pops`: `popFirst`'s and `popLast`'s `Just`, a record whose field `one`
+    is one of the elements of the container at `from` and whose field
+    `rest` holds only its elements (§WR102.2).
+  - `Flattens`: each element one of the elements of an element of the
+    container at the position (§WR102.2).
+  - `Recovered`: `Result.onError`'s payload, the one given's or the payload
+    of what the callback answers for its error (§WR102.2).
 
 -}
 type Effect
@@ -98,6 +105,9 @@ type Effect
     | KeysOf Int
     | DictByCallback { callback : Int, from : Int, flatten : Bool }
     | DictUpdated { key : Int, callback : Int, from : Int }
+    | Pops { from : Int, one : String, rest : String }
+    | Flattens Int
+    | Recovered { callback : Int, from : Int }
 
 
 {-| A fold walked as a loop: what each turn is handed besides the
@@ -274,6 +284,11 @@ rows =
       row "Array" "getProven" [ Value, Container ] Value |> does (Gives 1)
     , row "Array" "get" [ Value, Container ] Container |> does (MaybeGives 1)
     , row "Array" "first" [ Container ] Container |> does (MaybeGives 0)
+    , row "Array" "minimum" [ Container ] Container |> does (MaybeGives 0)
+    , row "Array" "maximum" [ Container ] Container |> does (MaybeGives 0)
+    , row "Array" "popFirst" [ Container ] Container |> does (Pops { from = 0, one = "first", rest = "rest" })
+    , row "Array" "popLast" [ Container ] Container |> does (Pops { from = 0, one = "last", rest = "initial" })
+    , row "Array" "flatten" [ Container ] Container |> does (Flattens 0)
     , row "Array" "last" [ Container ] Container |> does (MaybeGives 0)
     , row "Array" "findFirst" [ Callback, Container ] Container |> does (Finds 1) |> hands one
     , row "Array" "findLast" [ Callback, Container ] Container |> does (Finds 1) |> hands one
@@ -327,6 +342,8 @@ rows =
     , row "Array.Builder" "fill" [ Value, Value, Value, Container ] Container |> does (made [ 2 ] [ 3 ])
     , row "Array.Builder" "update" [ Value, Callback, Container ] Container |> does (Updated { callback = 1, from = 2 }) |> hands { callback = 1, elements = [ { binder = 0, from = 2, keys = False } ] }
     , row "Array.Builder" "append" [ Container, Container ] Container |> does (made [] [ 0, 1 ])
+    , row "Array.Builder" "appendSlice" [ Value, Value, Container, Container ] Container |> does (made [] [ 2, 3 ])
+    , row "Array.Builder" "moveWithin" [ Value, Value, Value, Value, Container ] Container |> does (made [ 3 ] [ 4 ])
     , row "Array.Builder" "setMany" [ Value, Container, Container ] Container |> does (made [] [ 1, 2 ])
     , row "Array.Builder" "fromArray" [ Container ] Container |> does (Kept 0)
     , row "Array.Builder" "toArray" [ Container ] Container |> does (Kept 0)
@@ -342,6 +359,7 @@ rows =
     , row "Maybe" "withDefault" [ Value, Container ] Value |> does Defaulted
     , row "Result" "map" [ Callback, Container ] Container |> does (PayloadByCallback { callback = 0, from = 1, flatten = False }) |> hands one
     , row "Result" "andThen" [ Callback, Container ] Container |> does (PayloadByCallback { callback = 0, from = 1, flatten = True }) |> hands one
+    , row "Result" "onError" [ Callback, Container ] Container |> does (Recovered { callback = 0, from = 1 })
     , row "Result" "mapError" [ Callback, Container ] Container |> does (made [] [ 1 ])
     , row "Result" "toMaybe" [ Container ] Container |> does (made [] [ 0 ])
     , row "Result" "fromMaybe" [ Value, Container ] Container |> does (made [] [ 1 ])
@@ -500,6 +518,15 @@ uses r =
 
                 Just (DictUpdated d) ->
                     [ at Value "DictUpdated's key" d.key, at Callback "DictUpdated's callback" d.callback, at Container "DictUpdated's from" d.from ]
+
+                Just (Pops p) ->
+                    [ at Container "Pops' from" p.from ]
+
+                Just (Flattens i) ->
+                    [ at Container "Flattens" i ]
+
+                Just (Recovered rec) ->
+                    [ at Callback "Recovered's callback" rec.callback, at Container "Recovered's from" rec.from ]
 
         handedUses =
             when r.handed is
