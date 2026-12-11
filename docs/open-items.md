@@ -8680,6 +8680,14 @@ survey, every open item read for what bears on native.
       Only clearing stale words (§RS9 option D) would end it, and nothing
       measured asks for that. Fix if a program is found where a stale pin's
       reachable graph is large.
+- [ ] **Stale words under a nursery filler keep dead arrays** (`m3-remset.md`
+      §RS14, surveyed 2026-12-10). Boehm scans a kept chunk whole, fillers
+      and all, and a chunk being allocated in past its bump pointer. Dead
+      views' words there hold whatever array is later allocated at their
+      address: `accept/remembered-pinned-copies` keeps 34 to 51 MB of dead
+      copies and peaks at 132 to 198 MB by layout, 210 MB once under the
+      gates. W, Boehm given a chunk's objects alone, takes its median from
+      140 MB to 83 MB at no cost on puritty's throughput. Waiting on Gilbert.
 - [x] **Polymorphic recursion natively, D654** (D762, §CL3.1). *Built
       2026-10-17 as D763 (`m3-closeout.md` §CL12).*
 - [ ] **A `let` in an expression on JavaScript is a function called on the

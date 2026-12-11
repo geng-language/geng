@@ -497,3 +497,147 @@ program leaked gigabytes depended on whether a collection happened to clear
 one dead stack slot in a window of a few minors. That is why no size
 threshold for the leak could be found, and why 64,000 sat below sizes that
 failed.
+
+## RS14 · Stale words under a filler: a survey, 2026-12-10
+
+**What started it.** The gates after gmktec7's simulation merge failed one
+case-run: `accept/remembered-pinned-copies` on geng-c peaked at 210 MB under
+the full load, against its 200 MB bound. Alone it passed. Gilbert asked for
+the reason rather than a retry.
+
+**The peak is the layout's.** The program's output is the same on every run,
+and so is the nursery's work: 2,020 pins, 308 chunks, 356 minors on every
+run measured. Yet over 120 runs, six at a time, the peak was:
+
+| | min | median | p90 | p99 | max |
+|---|---:|---:|---:|---:|---:|
+| peak resident, KB | 131,712 | 140,396 | 173,060 | 189,984 | 198,460 |
+
+With address randomization off (`setarch -R`) it was 164,356 to 165,684 KB
+over fifteen runs. Thirty copies at once with randomization off peaked at
+165,392 to 165,932 KB each. Load does not move it: Boehm marks on one thread
+(`GC_set_markers_count(1)`), so nothing here depends on timing. The 210 MB
+was a layout in the distribution's tail.
+
+**Dead copies are kept.** Under `GC_PRINT_STATS`, 40 runs: the most Boehm
+found in use after a full collection was 34 to 37 MB in the runs that peaked
+near 140 MB, and 45 to 51 MB in those that peaked at 174 to 190 MB. The heap
+and the peak follow it. What the program holds is one array of at most
+12,000 pointers and 12,000 two-word records, well under 1 MB.
+
+**Who holds them.** `bench/memory/remset/filler-probe.patch` adds a probe at
+Boehm's `GC_EVENT_MARK_END`. It keeps every object of 16 KB or more that the
+nursery allocates old. After each marking it lists those still marked, and
+looks for a word that points into the first 4 KB of each: the runtime
+registers displacements 1 to 4,095 (`GENG_DISPLACEMENTS`), so Boehm takes
+any such word for a pointer to the object. It searches the program thread's
+stack, the data and bss segments, every chunk in use, the nursery's four
+lists, the top-level values' section, and the marked large objects
+themselves. Run without randomization, at every one of the 63 full
+collections nearly every marked large object has a holder in a chunk in
+use: at the 46th, 816 of 816 (48,500 KB). The stack held one or two, the
+lists none that the chunks did not also hold.
+
+Walking the chunks by their headers says what holds them:
+
+| full collection | chunks in use | words in a filler | in a view | in an array | past the bump pointer |
+|---|---:|---:|---:|---:|---:|
+| 2nd, first fold | 195 | 86 | 482 | 322 | 1 |
+| 34th, second fold | 3 | 163 | 21 | 0 | 149 |
+| 46th, second fold | 250 | 660 | 411 | 443 | 0 |
+
+- **A view** (`GENG_ARRAY_VIEW`) is what `Array.slice` and an append answer:
+  a small young object whose `block` points at the array it reads. The fold
+  leaves several dead ones each step. The chunks allocated since the last
+  minor are Boehm's roots whole, so a full collection keeps the arrays the
+  dead views point at. This is the nursery's design: what a minor has not
+  yet looked at is not known to be dead.
+- **A filler** is not. A minor keeps a chunk that holds a pinned object
+  (`neutralize`), and makes each run of dead objects around it a filler by
+  writing one header (`fill`). The dead objects' words stay under it, and
+  Boehm scans the chunk whole. In this case the anchor record is pinned for
+  a whole fold, so its chunk is kept for thousands of steps, with a few
+  hundred dead views' words under its fillers.
+- **Past the bump pointer** is the chunk being allocated in. A chunk taken
+  from the free list still holds what its last use left there, and Boehm
+  scans it whole.
+
+The stale words never change while their chunk is kept. Each holds whatever
+array Boehm later allocates with its first 4 KB at that address. Which
+arrays those are depends on where Boehm's heap lies, and that is the spread
+over layouts. In the second fold three chunks are in use, and about 300
+stale words in them hold about 200 arrays.
+
+This is not §RS13's stale stack word, nor anything D766 bounds. D766 made a
+pin cost what the pinned object reaches. A filler's words are no object's,
+and they hold what they happen to point at.
+
+**Four ways to stop it**, each built over the same generated C (the kept
+`--debug-info` directory's `compile.sh`), 24 runs each:
+
+| | what it does | peak min / median / max, KB | time |
+|---|---|---|---:|
+| base | the runtime as it is | 139,116 / 140,232 / 182,004 | 1.13 s |
+| F | `fill` zeroes what it covers | 74,004 / 82,916 / 107,772 | 1.01 s |
+| T | `take_chunk` zeroes a chunk it takes | 106,768 / 115,216 / 115,924 | 1.06 s |
+| F+T | both | 74,244 / 90,900 / 107,688 | 1.01 s |
+| W | Boehm is given a chunk's objects, not its fillers nor what is past the bump pointer | 74,528 / 83,044 / 99,640 | 0.95 s |
+
+W with randomization off: 82,672 to 83,084 KB over ten runs. Under F+T the
+probe finds at most 8,698 KB of large objects held at any full collection,
+all by dead views since the last minor and by the arrays allocated old since
+then that the nursery holds strongly until it runs. Both are bounded by a
+minor's budget.
+
+**What each costs puritty.** `core-bench` built with `harness/bench/build.sh
+--debug-info` and compiled again with each variant: perf.py's 23 cases,
+counted as perf.py counts them (instructions with randomization off, the
+median of five cycle counts, a resize's twenty resizes less the feed alone),
+with the least peak of three runs. Instructions, against base:
+
+| | throughput, 13 inputs | resizes, 10 cases |
+|---|---|---|
+| F | 0.00% to +2.14% (`cup`, `vte-cursor_motion` +2.13, `gitlog` +1.23) | −1.04% to +4.07% (`long-10000`) |
+| F with the current chunk pushed only to the bump pointer | the same as F | −1.06% to +3.93% |
+| F+T | up to +2.66% | −0.14% to +4.80% |
+| W | −0.04% to −0.00% | −0.81% to +5.30% (`long-10000`) |
+
+perf.py holds throughput to 1% over its record and a resize to 3%. F fails
+four cases at those tolerances. F zeroes at every minor, which runs often,
+to stop what only a full collection reads. W walks the chunks only when
+Boehm marks: two full collections in each throughput case. Its cycles were
+within −0.84% to +1.79% of base on the thirteen inputs, run-to-run noise.
+
+W's peaks against base, where they moved:
+
+| case | base, KB | W, KB | full collections |
+|---|---:|---:|---|
+| `resize/default/long-10000` | 42,716 | 30,152 | 9 → 12 |
+| `resize/unlimited/long-10000` | 42,460 | 30,172 | 9 → 12 |
+| `resize/default/long-100000` | 52,940 | 50,348 | 8 → 8 |
+| `resize/default/short-100000` | 33,756 | 31,916 | 7 → 8 |
+| `resize/default/gitlog` | 53,164 | 51,372 | 6 → 6 |
+
+Every other case is within 600 KB. `long-10000`'s 5.3% more instructions are
+its three more full collections: a heap a third smaller is collected more
+often. Its cycles moved −0.33% and +1.39%.
+
+**Safety.** `GENG_GC_STRESS=64` (a minor before every 16th allocation, a
+full collection after every fourth minor), W and base: the right output from
+both, in 18.2 and 18.5 s. W walks a chunk by its headers from its start, as
+the minor's pinning walk already does (§MM12); an array's size is read from
+its body as well as its header, so W needs every object's header and size
+words written before the next allocation, which the pinning walk needs too.
+A full collection can start inside a minor, while chunks hold forwarding
+headers, which `body_of` reads. The corpus under geng-c-gc
+(`GENG_GC_STRESS=1000`) is the check that matters, and is for the build.
+
+**Not measured.** The whole puritty application over a long session: only
+the core, through `core-bench`. A program whose pinned chunks are kept for
+long, as this case's are, is where the stale words cost most.
+
+**Recommendation.** W, as `bench/memory/remset/filler-walk.patch` has it
+(the `FIX_WALK` branch made the only one), a new Dnene decision, and the
+case's bound lowered from 200 MB to 130 MB, which W's worst of 24 runs
+(99,640 KB) is well inside, and base's median (140 MB) is not. perf.py's
+`long-10000` records would be updated for their three more collections.
