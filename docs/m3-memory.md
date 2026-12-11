@@ -560,6 +560,12 @@ in `geng.c` behind `geng_alloc`, the allocation inline in `geng.h`. Nothing in
   pointers: not a string's bytes, a number array's items or a buffer's
   room (Dnene150, §RS17). An empty array's `data` points at no next
   object, since D521 adds no end byte (Dnene150).
+- **A full collection runs after a minor**: Boehm is disabled inside a
+  minor, collects when one ends if what remains of its room is less than
+  that minor promoted, and an old allocation that makes one due runs a
+  minor first when the nursery holds an eighth of Boehm's heap in use; so
+  dead young objects and the nursery's lists are not a full collection's
+  roots (Dnene151, `m3-remset.md` §RS18, §RS19).
 - **The budget follows the roots**: a collection scans the whole stack, so
   the next budget is at least the bytes of roots the last one scanned, which
   keeps a deep recursion from making every collection the depth of its

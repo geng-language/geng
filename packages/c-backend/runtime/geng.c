@@ -553,6 +553,32 @@ static void cells_release(void) {
 
 static void minor(void);
 
+/* A FULL COLLECTION AFTER A MINOR (geng-lang Dnene151, m3-remset.md §RS19).
+ * Every object in a chunk in use is Boehm's root until a minor collection,
+ * the dead ones too (D592), and so is every list of old objects the nursery
+ * keeps; at a full collection they had kept 62% of what Boehm marked across
+ * the corpus, where the oracle's trace reached the rest (§RS18). So a full
+ * collection runs after a minor, when what Boehm reads of the nursery is
+ * what the minor pinned:
+ *
+ *   - no full collection starts inside a minor: Boehm is disabled for its
+ *     length, and where it must grow meanwhile it grows by a sixteenth of the
+ *     heap, not by the whole heap its divisor of 1 (D520) would take;
+ *   - when a minor ends, it collects if Boehm's room before its own test
+ *     makes one due (`geng_gc_room`) is less than that minor promoted: a
+ *     collection that would fall due in the next minor is run now, a minor
+ *     early, rather than at its end, past its trigger by what it promoted;
+ *   - an allocation made old that makes one due runs a minor first, if the
+ *     nursery holds an eighth of what Boehm holds; with less, a minor costs
+ *     its roots' scan for little, and Boehm collects as it allocates. */
+extern size_t geng_gc_room(void);
+
+/* What Boehm holds: its heap less its free blocks, both kept as counts. */
+static size_t boehm_in_use(void) { return GC_get_heap_size() - GC_get_free_bytes(); }
+#define DURING_MINOR_DIVISOR 16
+#define EARLY_MINOR_SHARE 8
+static unsigned long long fulls_after_minor, early_minors;
+
 static int take_chunk(void) {
     if (N.taken >= N.budget || N.free_count == 0) return 0;
     size_t c = N.free[--N.free_count];
@@ -572,6 +598,10 @@ static void close_chunk(void) {
 /* What does not go in the nursery: old from the start, and scanned at the
  * next collection when it may hold pointers, since it is built after this. */
 static void *old_object_alloc(size_t bytes, geng_header header, int atomic) {
+    if (geng_nursery_span != 0 && N.taken * CHUNK * EARLY_MINOR_SHARE >= boehm_in_use() && geng_gc_room() < bytes) {
+        early_minors++;
+        minor();
+    }
     if (GENG_HEADER_KIND(header) == GENG_KIND_ANY) {
         void *it = old_alloc(bytes, header, 0);
         N.any_bytes += bytes;
@@ -640,6 +670,10 @@ static void *alloc_slow(size_t bytes, geng_header header, int atomic) {
 /* Old from the start, by the runtime's choice (geng.h); scanned at the next
  * collection, as a large object is, since it is written after this. */
 void *geng_alloc_old(size_t bytes, geng_header header) {
+    if (geng_nursery_span != 0 && N.taken * CHUNK * EARLY_MINOR_SHARE >= boehm_in_use() && geng_gc_room() < bytes) {
+        early_minors++;
+        minor();
+    }
     void *it = old_alloc(bytes, header, 0);
     N.old_bytes += bytes;
     if (GENG_HEADER_KIND(header) == GENG_KIND_ANY) any_register(it);
@@ -1428,6 +1462,10 @@ static void pauses_start(void) {
 /* The registers pushed into this frame, which `minor_scan` scans from below. */
 static __attribute__((noinline)) void minor(void) {
     __builtin_unwind_init();
+    GC_word divisor = GC_get_free_space_divisor();
+    unsigned long long promoted = N.promoted;
+    GC_disable();
+    GC_set_free_space_divisor(DURING_MINOR_DIVISOR);
     ORACLE(oracle_minor(1));
     if (P.on) {
         uint64_t promoted = N.promoted, start = pause_clock();
@@ -1439,6 +1477,12 @@ static __attribute__((noinline)) void minor(void) {
         minor_scan();
     }
     ORACLE(oracle_minor(0));
+    GC_set_free_space_divisor(divisor);
+    GC_enable();
+    if (geng_gc_room() <= N.promoted - promoted) {
+        fulls_after_minor++;
+        GC_gcollect();
+    }
     __asm__ volatile("" ::: "memory");
 }
 
@@ -1590,6 +1634,7 @@ static void write_stats(void) {
     fprintf(out, "minors %llu\nold_minors %llu\npromoted_bytes %llu\npinned %llu\nchunks %zu\ncollections %lu\nheap_bytes %lu\nlarge_bytes %llu\nany_bytes %llu\n", N.minors, N.old_minors, N.promoted,
             N.pinned_total, N.active, (unsigned long) GC_get_gc_no(), (unsigned long) GC_get_heap_size(), N.large, N.any_bytes);
     fprintf(out, "weak_dropped %llu\ncells_most %llu\n", N.weak_dropped, N.cells_most);
+    fprintf(out, "fulls_after_minor %llu\nearly_minors %llu\n", fulls_after_minor, early_minors);
     fprintf(out, "dropped_buffers %llu\ndropped_bytes %llu\n", dropped_buffers, dropped_bytes);
     fprintf(out, "dropped_owned %llu\ndropped_owned_bytes %llu\n", dropped_owned, dropped_owned_bytes);
     fprintf(out, "outgrown_buffers %llu\noutgrown_bytes %llu\n", outgrown_buffers, outgrown_bytes);

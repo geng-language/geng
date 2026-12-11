@@ -8709,7 +8709,11 @@ survey, every open item read for what bears on native.
       it costs `remembered-pinned-copies` 24% more instructions and
       `json-deep-order` 20% more peak. F4 alone keeps as much (dead young
       objects hold what the lists did). F3, refined for those costs, is
-      recommended; nothing is decided.*
+      recommended; nothing is decided.* *F3 built 2026-12-11 as Dnene151
+      (§RS19): what a full collection keeps falls to 1.85% of what it
+      marks, every case measured runs fewer instructions but one short
+      program, and the longest stop is about halved. F4 not built. F5
+      (stale stack below a deep return, `json-deep`) is what is left.*
 - [x] **Polymorphic recursion natively, D654** (D762, §CL3.1). *Built
       2026-10-17 as D763 (`m3-closeout.md` §CL12).*
 - [ ] **A `let` in an expression on JavaScript is a function called on the

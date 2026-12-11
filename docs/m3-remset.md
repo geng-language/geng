@@ -1078,3 +1078,91 @@ is built: it is the one change here that frees what F3 and F4 found, and it
 shortens pauses (G7) where it does. F4 not, since F3 leaves it nothing to
 do. F5 (stale stack below a deep return) stays open; only `json-deep` shows
 it.
+
+## RS19 · A full collection after a minor, Dnene151, 2026-12-11
+
+**Dnene151: Boehm collects after a minor collection, not inside one or
+before one.** Gilbert agreed to §RS18.4's recommendation: F3, refined for
+its two costs, and not F4.
+
+**What it does** (`geng.c`, "A FULL COLLECTION AFTER A MINOR"):
+
+- Boehm is disabled for the length of a minor, and its free-space divisor
+  is 16 meanwhile, so that where it must grow it grows by a sixteenth of the
+  heap and not by the whole heap D520's divisor of 1 takes.
+- When a minor ends, it collects if `geng_gc_room`, the bytes Boehm may
+  still allocate before its own test makes a collection due, is no more
+  than that minor promoted. A collection that the next minor would make due
+  runs now, one minor early.
+- An allocation made old that makes one due runs a minor first, if the
+  nursery's chunks hold an eighth of what Boehm holds (its heap less its
+  free blocks); otherwise Boehm collects as it allocates, as before.
+
+`geng_gc_room` is new in `geng_gc.c`, the runtime's one unit of Boehm,
+since what it reads (`min_bytes_allocd`, `GC_adj_bytes_allocd`) is static
+there. The nursery's statistics count `fulls_after_minor` and
+`early_minors`.
+
+**Getting there.** §RS18's prototype cost `remembered-pinned-copies` 24%
+and `json-deep-order` 20% of its peak. Two versions on the way, measured:
+
+- Only the eighth rule for early minors: `remembered-pinned-copies` 6%
+  fewer instructions than before, its 287 early minors down to 16, since
+  164 of them had found one 32 KB chunk in use. But `source-race-shapes`
+  counted 12.6 G instructions where it had counted 5.3 G: the rule's
+  `GC_get_memory_use` walks every heap block, on every old allocation. It
+  is the heap less its free bytes now, two counts.
+- `json-deep-order` still peaked at 128 MB: a collection due in a minor
+  waited for the minor's end, 72 MB allocated past the last where Boehm
+  would have collected at 59. Collecting a minor early, by the room, took it
+  to 90 MB, under the 106 MB before.
+
+**Measured** (the cases built as the harness builds them, against
+Dnene150's runtime; the stop is the longest minor, full collection, or
+minor and the full collection after it):
+
+| case | peak, KB | instructions | longest stop, ms |
+|---|---|---|---|
+| `gc-leftover-words` | 105,776 → 60,976 | 33,762 M → 32,628 M (−3.4%) | 13.0 → 4.4 |
+| `remembered-pinned-copies` | 66,188 → 58,112 | 32,929 M → 28,001 M (−15%) | 5.3 → 3.0 |
+| `c-row-values` | 59,916 → 58,048 | 2,977 M → 2,833 M (−4.8%) | 6.6 → 4.2 |
+| `json-deep-order` | 106,324 → 89,940 | 8,625 M → 7,371 M (−15%) | 27.2 → 11.1 |
+| `task-scope-many` | 58,048 → 57,856 | 1,319 M → 1,202 M (−8.9%) | 7.5 → 3.5 |
+| `source-race-shapes` | 57,856 → 57,920 | 5,269 M → 3,514 M (−33%) | 8.3 → 4.2 |
+| `os-race-give-back` | 57,664 → 57,832 | 729 M → 550 M (−25%) | |
+| `append-loop-entry` | 58,048 → 58,048 | 303 M → 373 M (+23%) | |
+
+`append-loop-entry` is the cost: a short program that ended before its
+first full collection was due now runs it, a minor early, with two early
+minors.
+
+The oracle over `accept` at defaults: 16.1 MB of 866 MB marked retained,
+summed over 239 collections (1.85%), where Dnene150 kept 839 MB of 1,355
+(61.9%); no fault report. Most of what is left is F5: `json-deep` keeps
+7.9 MB below the marking frame at one collection, its 100,000-level
+recursion's stale stack, which `dead-young` had been charged with first.
+`geng-c-gc` over `accept`: 266 pass, 41 skip, the known divergence.
+
+**puritty** (its core-bench from the same C, no profile): the thirteen
+throughput inputs within 0.1%, peaks the same. The resizes:
+
+| resize | instructions | longest stop, ms |
+|---|---|---|
+| `long-10000` | 231.6 M → 214.6 M (−7.3%) | |
+| `long-100000` | 274.0 M → 263.2 M (−3.9%) | |
+| `long-100000`, unlimited | 685.6 M → 683.4 M | 0.48 → 0.67 |
+| `short-10000` | 342.8 M → 319.1 M (−6.9%) | |
+| `short-100000` | 1,419.9 M → 1,361.8 M (−4.1%) | 0.85 → 0.30 |
+| `short-100000`, unlimited | 1,831.2 M → 1,836.9 M (+0.3%) | |
+| `gitlog` | 4,274.4 M → 4,237.0 M (−0.9%) | |
+| `gitlog`, unlimited | 25,097 M → 25,026 M (−0.3%) | 1.03 → 0.45 |
+
+Every resize peaks within 1 MB of before but `gitlog` unlimited, 90,436 KB
+→ 93,852 KB (+3.8%).
+
+**Gates:** all but fmt-fuzz, 19 of 19 in 4,128 s; `run` 9,308 case-runs
+pass, as before. puritty's perf records hold, and the twelve resize counts
+that fell are recorded again (its `vt-core.md` §VC87).
+
+**Left open:** F5, the stale stack below a deep return, now the largest
+thing a full collection keeps in the corpus (`json-deep`, 7.9 MB at one).
