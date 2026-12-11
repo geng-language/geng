@@ -1,0 +1,1020 @@
+module Main exposing (main)
+
+{-| A `when`'s value merged from more than two branches (§WR103). Up to
+32 branches, each value under its branch's condition, as an `if`'s two
+are; past 32, an `Int`, or a container's length and elements, one of the
+branches' with no condition. A branch that breaks the claim is still
+refuted, below the cap and above it, and so is a claim that needs a
+branch's condition past the cap.
+-}
+
+import Array
+import Task exposing (Task)
+
+
+type alias Nat =
+    (n : Int where 0 <= n)
+
+
+type Color
+    = Red
+    | Green
+    | Blue
+
+
+useNat : Nat -> Int
+useNat n =
+    n
+
+
+usePos : (n : Int where 1 <= n) -> Int
+usePos n =
+    n
+
+
+threeWay : Color -> Int
+threeWay c =
+    let
+        x =
+            when c is
+                Red ->
+                    1
+
+                Green ->
+                    2
+
+                Blue ->
+                    3
+    in
+    useNat x
+
+
+-- Blue's -3 breaks it: refuted
+threeWayBad : Color -> Int
+threeWayBad c =
+    let
+        x =
+            when c is
+                Red ->
+                    1
+
+                Green ->
+                    2
+
+                Blue ->
+                    -3
+    in
+    useNat x
+
+
+-- the fallback's condition says k is past 1, so k is positive there
+conditionNeeded : Nat -> Int
+conditionNeeded k =
+    let
+        x =
+            when k is
+                0 ->
+                    1
+
+                1 ->
+                    2
+
+                _ ->
+                    k
+    in
+    usePos x
+
+
+-- the same past the cap, where the conditions are dropped: refuted
+conditionNeededForty : Nat -> Int
+conditionNeededForty k =
+    let
+        x =
+            when k is
+                0 ->
+                    1
+
+                1 ->
+                    2
+
+                2 ->
+                    3
+
+                3 ->
+                    4
+
+                4 ->
+                    5
+
+                5 ->
+                    6
+
+                6 ->
+                    7
+
+                7 ->
+                    8
+
+                8 ->
+                    9
+
+                9 ->
+                    10
+
+                10 ->
+                    11
+
+                11 ->
+                    12
+
+                12 ->
+                    13
+
+                13 ->
+                    14
+
+                14 ->
+                    15
+
+                15 ->
+                    16
+
+                16 ->
+                    17
+
+                17 ->
+                    18
+
+                18 ->
+                    19
+
+                19 ->
+                    20
+
+                20 ->
+                    21
+
+                21 ->
+                    22
+
+                22 ->
+                    23
+
+                23 ->
+                    24
+
+                24 ->
+                    25
+
+                25 ->
+                    26
+
+                26 ->
+                    27
+
+                27 ->
+                    28
+
+                28 ->
+                    29
+
+                29 ->
+                    30
+
+                30 ->
+                    31
+
+                31 ->
+                    32
+
+                32 ->
+                    33
+
+                33 ->
+                    34
+
+                34 ->
+                    35
+
+                35 ->
+                    36
+
+                36 ->
+                    37
+
+                37 ->
+                    38
+
+                38 ->
+                    39
+
+                _ ->
+                    k
+    in
+    usePos x
+
+
+-- the result is the argument itself in the fallback: refuted
+fallbackArgument : Int -> Int
+fallbackArgument k =
+    let
+        x =
+            when k is
+                0 ->
+                    1
+
+                1 ->
+                    2
+
+                _ ->
+                    k
+    in
+    useNat x
+
+
+-- past the cap: one of the values, with no condition
+fortyWays : Array Int -> Int -> Int
+fortyWays a k =
+    let
+        x =
+            when k is
+                0 ->
+                    0
+
+                1 ->
+                    37
+
+                2 ->
+                    74
+
+                3 ->
+                    111
+
+                4 ->
+                    148
+
+                5 ->
+                    185
+
+                6 ->
+                    222
+
+                7 ->
+                    259
+
+                8 ->
+                    296
+
+                9 ->
+                    333
+
+                10 ->
+                    370
+
+                11 ->
+                    407
+
+                12 ->
+                    444
+
+                13 ->
+                    481
+
+                14 ->
+                    518
+
+                15 ->
+                    555
+
+                16 ->
+                    592
+
+                17 ->
+                    629
+
+                18 ->
+                    666
+
+                19 ->
+                    703
+
+                20 ->
+                    740
+
+                21 ->
+                    777
+
+                22 ->
+                    814
+
+                23 ->
+                    851
+
+                24 ->
+                    888
+
+                25 ->
+                    925
+
+                26 ->
+                    962
+
+                27 ->
+                    999
+
+                28 ->
+                    36
+
+                29 ->
+                    73
+
+                30 ->
+                    110
+
+                31 ->
+                    147
+
+                32 ->
+                    184
+
+                33 ->
+                    221
+
+                34 ->
+                    258
+
+                35 ->
+                    295
+
+                36 ->
+                    332
+
+                37 ->
+                    369
+
+                38 ->
+                    406
+
+                _ ->
+                    0
+    in
+    if x < Array.length a then
+        Array.getProven x a
+
+    else
+        0
+
+
+-- past the cap, a branch of -1 among them: refuted
+fortyWaysBad : Int -> Int
+fortyWaysBad k =
+    let
+        x =
+            when k is
+                0 ->
+                    0
+
+                1 ->
+                    37
+
+                2 ->
+                    74
+
+                3 ->
+                    111
+
+                4 ->
+                    148
+
+                5 ->
+                    185
+
+                6 ->
+                    222
+
+                7 ->
+                    259
+
+                8 ->
+                    296
+
+                9 ->
+                    333
+
+                10 ->
+                    370
+
+                11 ->
+                    407
+
+                12 ->
+                    444
+
+                13 ->
+                    481
+
+                14 ->
+                    518
+
+                15 ->
+                    555
+
+                16 ->
+                    592
+
+                17 ->
+                    629
+
+                18 ->
+                    666
+
+                19 ->
+                    703
+
+                20 ->
+                    740
+
+                21 ->
+                    777
+
+                22 ->
+                    814
+
+                23 ->
+                    851
+
+                24 ->
+                    888
+
+                25 ->
+                    925
+
+                26 ->
+                    962
+
+                27 ->
+                    999
+
+                28 ->
+                    36
+
+                29 ->
+                    73
+
+                30 ->
+                    110
+
+                31 ->
+                    147
+
+                32 ->
+                    184
+
+                33 ->
+                    221
+
+                34 ->
+                    258
+
+                35 ->
+                    295
+
+                36 ->
+                    332
+
+                37 ->
+                    369
+
+                38 ->
+                    406
+
+                _ ->
+                    -1
+    in
+    useNat x
+
+
+-- past the cap: each array's length is one of the branches'
+fortyArrays : Int -> Int
+fortyArrays k =
+    let
+        xs =
+            when k is
+                0 ->
+                    [ 0, 1 ]
+
+                1 ->
+                    [ 1, 2 ]
+
+                2 ->
+                    [ 2, 3 ]
+
+                3 ->
+                    [ 3, 4 ]
+
+                4 ->
+                    [ 4, 5 ]
+
+                5 ->
+                    [ 5, 6 ]
+
+                6 ->
+                    [ 6, 7 ]
+
+                7 ->
+                    [ 7, 8 ]
+
+                8 ->
+                    [ 8, 9 ]
+
+                9 ->
+                    [ 9, 10 ]
+
+                10 ->
+                    [ 10, 11 ]
+
+                11 ->
+                    [ 11, 12 ]
+
+                12 ->
+                    [ 12, 13 ]
+
+                13 ->
+                    [ 13, 14 ]
+
+                14 ->
+                    [ 14, 15 ]
+
+                15 ->
+                    [ 15, 16 ]
+
+                16 ->
+                    [ 16, 17 ]
+
+                17 ->
+                    [ 17, 18 ]
+
+                18 ->
+                    [ 18, 19 ]
+
+                19 ->
+                    [ 19, 20 ]
+
+                20 ->
+                    [ 20, 21 ]
+
+                21 ->
+                    [ 21, 22 ]
+
+                22 ->
+                    [ 22, 23 ]
+
+                23 ->
+                    [ 23, 24 ]
+
+                24 ->
+                    [ 24, 25 ]
+
+                25 ->
+                    [ 25, 26 ]
+
+                26 ->
+                    [ 26, 27 ]
+
+                27 ->
+                    [ 27, 28 ]
+
+                28 ->
+                    [ 28, 29 ]
+
+                29 ->
+                    [ 29, 30 ]
+
+                30 ->
+                    [ 30, 31 ]
+
+                31 ->
+                    [ 31, 32 ]
+
+                32 ->
+                    [ 32, 33 ]
+
+                33 ->
+                    [ 33, 34 ]
+
+                34 ->
+                    [ 34, 35 ]
+
+                35 ->
+                    [ 35, 36 ]
+
+                36 ->
+                    [ 36, 37 ]
+
+                37 ->
+                    [ 37, 38 ]
+
+                38 ->
+                    [ 38, 39 ]
+
+                _ ->
+                    [ 0 ]
+    in
+    Array.getProven 0 xs
+
+
+-- past the cap, one branch's array empty: refuted
+fortyArraysBad : Int -> Int
+fortyArraysBad k =
+    let
+        xs =
+            when k is
+                0 ->
+                    [ 0, 1 ]
+
+                1 ->
+                    [ 1, 2 ]
+
+                2 ->
+                    [ 2, 3 ]
+
+                3 ->
+                    [ 3, 4 ]
+
+                4 ->
+                    [ 4, 5 ]
+
+                5 ->
+                    [ 5, 6 ]
+
+                6 ->
+                    [ 6, 7 ]
+
+                7 ->
+                    [ 7, 8 ]
+
+                8 ->
+                    [ 8, 9 ]
+
+                9 ->
+                    [ 9, 10 ]
+
+                10 ->
+                    [ 10, 11 ]
+
+                11 ->
+                    [ 11, 12 ]
+
+                12 ->
+                    [ 12, 13 ]
+
+                13 ->
+                    [ 13, 14 ]
+
+                14 ->
+                    [ 14, 15 ]
+
+                15 ->
+                    [ 15, 16 ]
+
+                16 ->
+                    [ 16, 17 ]
+
+                17 ->
+                    [ 17, 18 ]
+
+                18 ->
+                    [ 18, 19 ]
+
+                19 ->
+                    [ 19, 20 ]
+
+                20 ->
+                    [ 20, 21 ]
+
+                21 ->
+                    [ 21, 22 ]
+
+                22 ->
+                    [ 22, 23 ]
+
+                23 ->
+                    [ 23, 24 ]
+
+                24 ->
+                    [ 24, 25 ]
+
+                25 ->
+                    [ 25, 26 ]
+
+                26 ->
+                    [ 26, 27 ]
+
+                27 ->
+                    [ 27, 28 ]
+
+                28 ->
+                    [ 28, 29 ]
+
+                29 ->
+                    [ 29, 30 ]
+
+                30 ->
+                    [ 30, 31 ]
+
+                31 ->
+                    [ 31, 32 ]
+
+                32 ->
+                    [ 32, 33 ]
+
+                33 ->
+                    [ 33, 34 ]
+
+                34 ->
+                    [ 34, 35 ]
+
+                35 ->
+                    [ 35, 36 ]
+
+                36 ->
+                    [ 36, 37 ]
+
+                37 ->
+                    [ 37, 38 ]
+
+                38 ->
+                    [ 38, 39 ]
+
+                _ ->
+                    []
+    in
+    Array.getProven 0 xs
+
+
+-- past the cap, the elements: each is one of a branch's
+fortyElements : Int -> Int
+fortyElements k =
+    let
+        xs =
+            when k is
+                0 ->
+                    [ 0, 1 ]
+
+                1 ->
+                    [ 1, 2 ]
+
+                2 ->
+                    [ 2, 3 ]
+
+                3 ->
+                    [ 3, 4 ]
+
+                4 ->
+                    [ 4, 5 ]
+
+                5 ->
+                    [ 5, 6 ]
+
+                6 ->
+                    [ 6, 7 ]
+
+                7 ->
+                    [ 7, 8 ]
+
+                8 ->
+                    [ 8, 9 ]
+
+                9 ->
+                    [ 9, 10 ]
+
+                10 ->
+                    [ 10, 11 ]
+
+                11 ->
+                    [ 11, 12 ]
+
+                12 ->
+                    [ 12, 13 ]
+
+                13 ->
+                    [ 13, 14 ]
+
+                14 ->
+                    [ 14, 15 ]
+
+                15 ->
+                    [ 15, 16 ]
+
+                16 ->
+                    [ 16, 17 ]
+
+                17 ->
+                    [ 17, 18 ]
+
+                18 ->
+                    [ 18, 19 ]
+
+                19 ->
+                    [ 19, 20 ]
+
+                20 ->
+                    [ 20, 21 ]
+
+                21 ->
+                    [ 21, 22 ]
+
+                22 ->
+                    [ 22, 23 ]
+
+                23 ->
+                    [ 23, 24 ]
+
+                24 ->
+                    [ 24, 25 ]
+
+                25 ->
+                    [ 25, 26 ]
+
+                26 ->
+                    [ 26, 27 ]
+
+                27 ->
+                    [ 27, 28 ]
+
+                28 ->
+                    [ 28, 29 ]
+
+                29 ->
+                    [ 29, 30 ]
+
+                30 ->
+                    [ 30, 31 ]
+
+                31 ->
+                    [ 31, 32 ]
+
+                32 ->
+                    [ 32, 33 ]
+
+                33 ->
+                    [ 33, 34 ]
+
+                34 ->
+                    [ 34, 35 ]
+
+                35 ->
+                    [ 35, 36 ]
+
+                36 ->
+                    [ 36, 37 ]
+
+                37 ->
+                    [ 37, 38 ]
+
+                38 ->
+                    [ 38, 39 ]
+
+                _ ->
+                    [ 0 ]
+    in
+    countNats xs
+
+
+-- past the cap, one branch's element -1: refuted
+fortyElementsBad : Int -> Int
+fortyElementsBad k =
+    let
+        xs =
+            when k is
+                0 ->
+                    [ 0, 1 ]
+
+                1 ->
+                    [ 1, 2 ]
+
+                2 ->
+                    [ 2, 3 ]
+
+                3 ->
+                    [ 3, 4 ]
+
+                4 ->
+                    [ 4, 5 ]
+
+                5 ->
+                    [ 5, 6 ]
+
+                6 ->
+                    [ 6, 7 ]
+
+                7 ->
+                    [ 7, 8 ]
+
+                8 ->
+                    [ 8, 9 ]
+
+                9 ->
+                    [ 9, 10 ]
+
+                10 ->
+                    [ 10, 11 ]
+
+                11 ->
+                    [ 11, 12 ]
+
+                12 ->
+                    [ 12, 13 ]
+
+                13 ->
+                    [ 13, 14 ]
+
+                14 ->
+                    [ 14, 15 ]
+
+                15 ->
+                    [ 15, 16 ]
+
+                16 ->
+                    [ 16, 17 ]
+
+                17 ->
+                    [ 17, 18 ]
+
+                18 ->
+                    [ 18, 19 ]
+
+                19 ->
+                    [ 19, 20 ]
+
+                20 ->
+                    [ 20, 21 ]
+
+                21 ->
+                    [ 21, 22 ]
+
+                22 ->
+                    [ 22, 23 ]
+
+                23 ->
+                    [ 23, 24 ]
+
+                24 ->
+                    [ 24, 25 ]
+
+                25 ->
+                    [ 25, 26 ]
+
+                26 ->
+                    [ 26, 27 ]
+
+                27 ->
+                    [ 27, 28 ]
+
+                28 ->
+                    [ 28, 29 ]
+
+                29 ->
+                    [ 29, 30 ]
+
+                30 ->
+                    [ 30, 31 ]
+
+                31 ->
+                    [ 31, 32 ]
+
+                32 ->
+                    [ 32, 33 ]
+
+                33 ->
+                    [ 33, 34 ]
+
+                34 ->
+                    [ 34, 35 ]
+
+                35 ->
+                    [ 35, 36 ]
+
+                36 ->
+                    [ 36, 37 ]
+
+                37 ->
+                    [ 37, 38 ]
+
+                38 ->
+                    [ 38, 39 ]
+
+                _ ->
+                    [ -1 ]
+    in
+    countNats xs
+
+
+countNats : Array Nat -> Int
+countNats a =
+    Array.length a
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

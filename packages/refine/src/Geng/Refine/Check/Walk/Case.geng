@@ -13,7 +13,7 @@ reached through the `Context` (`Types.evalWith`, `definitionWith`).
 
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Check.Apply exposing (freshFor)
-import Geng.Refine.Check.Cases exposing (leaveBranch, mergeValue, noteDropped, patternFacts)
+import Geng.Refine.Check.Cases exposing (leaveBranch, mergeCap, mergeValue, noteDropped, pastCap, patternFacts)
 import Geng.Refine.Check.Elements exposing (Asked(..))
 import Geng.Refine.Check.Facts exposing (define, enter, factOf, knowHere, spanText)
 import Geng.Refine.Check.Goals exposing (askFallback, caseOrigin, catchAll, fallbackKind, markTaken)
@@ -160,12 +160,14 @@ evalCase ctx env tail e scrutinee alts fallback state =
             { value = VBool (F.any fs), state = settled.state }
 
         { formula = Nothing, ints = Just ls } ->
-            -- Only an `if`'s two branches: a `when` over many literals, as
-            -- `core`'s tables are, would be a disjunction of hundreds that
-            -- every question reaching it splits on. Not in the probe walk:
+            -- Up to `mergeCap` branches, each value under its branch's
+            -- condition; past it, a `when` over many literals as `core`'s
+            -- tables are, one of the values and no condition, since the
+            -- conditions made a question reaching it grow as the fourth
+            -- power of the branches (§WR103). Not in the probe walk:
             -- inference asks a question for each candidate at each call, and
             -- over `core` the merged values made that 25 s from 4.
-            if (Array.length ls /= 2 && Array.isEmpty settled.state.unfolding) || settled.state.probing then
+            if Array.length ls < 2 || settled.state.probing then
                 freshFor ("the case at " ++ spanText e.span) e.type_ settled.state
 
             else
@@ -175,12 +177,29 @@ evalCase ctx env tail e scrutinee alts fallback state =
 
                     r =
                         Lin.variable made.key
+
+                    -- a measure's definition unfolded keeps them all
+                    conditioned =
+                        Array.length ls <= mergeCap || Basics.not (Array.isEmpty settled.state.unfolding)
                 in
                 { value = VInt r
                 , state =
                     define made.key
-                        (F.any (Array.map (\b -> F.all [ b.condition, F.eq r b.value ]) ls))
-                        ("from the case on line " ++ String.fromInt (UInt32.toInt e.span.startRow))
+                        (if conditioned then
+                            F.any (Array.map (\b -> F.all [ b.condition, F.eq r b.value ]) ls)
+
+                         else
+                            F.any (Array.map (\b -> F.eq r b.value) ls)
+                        )
+                        ("from the case on line "
+                            ++ String.fromInt (UInt32.toInt e.span.startRow)
+                            ++ (if conditioned then
+                                    ""
+
+                                else
+                                    pastCap (Array.length ls)
+                               )
+                        )
                         made.state
                 }
 

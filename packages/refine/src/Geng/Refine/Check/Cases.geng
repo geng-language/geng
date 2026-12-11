@@ -1,6 +1,8 @@
 module Geng.Refine.Check.Cases exposing
     ( distinct
     , leaveBranch
+    , mergeCap
+    , pastCap
     , mergeValue
     , noteDropped
     , notePart
@@ -154,8 +156,8 @@ noteDropped exact e dropped state =
 
 {-| A `case`'s value from its branches' values, each under its branch's
 condition: the one value every branch gives; an `Int`, or a container's
-measure, equal to each branch's under that branch's condition, from an
-`if`'s two branches as D850 merges an `Int`; and a record field by
+measure, equal to each branch's under that branch's condition, from up to
+`mergeCap` branches as D850 merged an `if`'s `Int` (§WR103); and a record field by
 field, so that `t = if c then { t1 | x = 0 } else t1` keeps what is known of
 `t1`'s other fields (`m4-refine-t1.md` TO6). Any other is a value nothing is
 known of. `at` is the key a record's field is merged under, `room.count`; a
@@ -166,13 +168,16 @@ mergeValue display line at type_ branches state =
     let
         -- A branch's condition holds wherever the branch runs, whether or
         -- not it is all that does (`known`), so each value under its
-        -- branch's condition is sound with either; only two branches, as
-        -- D850's `Int` is, and not in the probe walk.
-        two =
-            Array.length branches == 2 && Basics.not state.probing
+        -- branch's condition is sound with either; up to `mergeCap`
+        -- branches (§WR103), and not in the probe walk.
+        merges =
+            many && Array.length branches <= mergeCap
+
+        many =
+            Array.length branches >= 2 && Basics.not state.probing
 
         origin =
-            "from the case on line " ++ String.fromInt line
+            "from the case on line " ++ String.fromInt line ++ pastCap (Array.length branches)
 
         keyed st =
             when at is
@@ -221,7 +226,7 @@ mergeValue display line at type_ branches state =
                     }
                 is
                     { ints = Just ls } ->
-                        if two then
+                        if merges then
                             let
                                 made =
                                     keyed state |> retypeKey type_
@@ -237,7 +242,7 @@ mergeValue display line at type_ branches state =
                             unknown
 
                     { containers = Just ks, measure = Just m } ->
-                        if two then
+                        if many then
                             let
                                 made =
                                     keyed state
@@ -247,11 +252,28 @@ mergeValue display line at type_ branches state =
 
                                 size k =
                                     Lin.variable (measureKey m k)
+
+                                -- past `mergeCap` branches, the measure one
+                                -- of the branches' with no condition, as an
+                                -- `Int` is (§WR103)
+                                underCondition c =
+                                    if merges then
+                                        [ c ]
+
+                                    else
+                                        []
+
+                                madeBranches key bs st =
+                                    if merges then
+                                        madeOfBranches key origin bs st
+
+                                    else
+                                        st
                             in
                             { value = VContainer made.key
                             , state =
                                 define atom
-                                    (F.any (Array.map (\b -> F.all [ b.condition, F.eq (Lin.variable atom) (size b.x) ]) ks))
+                                    (F.any (Array.map (\b -> F.all (underCondition b.condition ++ [ F.eq (Lin.variable atom) (size b.x) ])) ks))
                                     origin
                                     (noteMeasure made.key type_ made.state)
                                     -- and each element one of a branch's
@@ -259,18 +281,18 @@ mergeValue display line at type_ branches state =
                                     |> madeOf made.key origin [] (Array.map (\b -> VContainer b.x) ks)
                                     -- and, when that knows nothing, each
                                     -- branch's under its condition (R26)
-                                    |> madeOfBranches made.key origin (Array.map (\b -> { condition = b.condition, key = b.x }) ks)
+                                    |> madeBranches made.key (Array.map (\b -> { condition = b.condition, key = b.x }) ks)
                                     -- and a `Dict`'s keys the same, each one
                                     -- of a branch's (§WR102.1)
                                     |> madeOf (keysKey made.key) origin [] (Array.map (\b -> keysOf (VContainer b.x)) ks)
-                                    |> madeOfBranches (keysKey made.key) origin (Array.map (\b -> { condition = b.condition, key = keysKey b.x }) ks)
+                                    |> madeBranches (keysKey made.key) (Array.map (\b -> { condition = b.condition, key = keysKey b.x }) ks)
                             }
 
                         else
                             unknown
 
                     { customs = Just cs } ->
-                        if two then
+                        if merges then
                             mergeCustoms origin keyed cs state
 
                         else
@@ -279,13 +301,36 @@ mergeValue display line at type_ branches state =
                     { records = Just rs } ->
                         when type_ is
                             Core.TRecord { fields } ->
-                                mergeRecords display line keyed fields branches rs two state
+                                mergeRecords display line keyed fields branches rs merges state
 
                             _ ->
                                 unknown
 
                     _ ->
                         unknown
+
+
+{-| The most branches a `case`'s value is merged from, each under its
+branch's condition (§WR103): up to 32, a question that reaches the value
+costs nothing measurable; at 64 it costs 0.8 s, at 128 13 s, growing as the
+fourth power of the branches. Past it an `Int` is one of the branches'
+values with no condition (`Walk.Case`), a container's measure and elements
+the same, and any other value is unknown. -}
+mergeCap : Int
+mergeCap =
+    32
+
+
+{-| What a merged value's origin adds when its `case` has more than
+`mergeCap` branches, so that a report says why a branch's condition is not
+known with its value. -}
+pastCap : Int -> String
+pastCap count =
+    if count > mergeCap then
+        " (" ++ String.fromInt count ++ " branches: not which gave which)"
+
+    else
+        ""
 
 
 {-| The key of the keys of the `Dict` `key` names (`Values.keysOf`). -}
@@ -461,13 +506,13 @@ field by field were past the solver's budget in
 `Bytes.Builder.pushCodePoint`.
 -}
 mergeRecords : String -> Int -> (State -> { key : String, state : State }) -> Array Core.FieldType -> Array Branch -> Array { condition : Formula, x : Record } -> Bool -> State -> Walked
-mergeRecords display line keyed fields branches0 rs two state0 =
+mergeRecords display line keyed fields branches0 rs merges state0 =
     let
         made =
             keyed state0
 
         selected =
-            if two then
+            if merges then
                 let
                     branch =
                         freshKeyAs Atom.branchKey (display ++ "'s branch") made.state

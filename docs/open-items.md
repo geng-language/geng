@@ -7346,6 +7346,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       library runtime's `#error`. Comments written into generated files
       (the Erlang and C runtimes' headers) still cite them, since they are
       for the reader of the source, as this repository's are.*
+- [x] **A `when` over more than two branches is not merged** (`m4-refine.md`
+      §RF27, D850; `m4-refine-wrap.md` §WR102.1): its value, an `Int`, a
+      container, a record or a custom type, is unknown, so a claim that
+      reads it is refused.
+      *Built 2026-12-11 as Dgmk68 (§WR103): up to 32 branches merged under
+      their conditions, past 32 an `Int` or a container one of the
+      branches' values; `refine/many-branches`.*
 - [x] **A write cannot be raced** (`m3-os.md` §OS30, puritty
       `phase3-input.md` §5): a pty takes 15–37 KB, and a loop that waits
       on `File.write` hangs on a paste into a program that echoes; a write

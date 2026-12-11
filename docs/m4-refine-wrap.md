@@ -6575,6 +6575,93 @@ the probe's soundness sweep still refutes every program that must be. The
 refine gate's `element-table` case holds the new rows to `core`'s
 signatures.
 
+## WR103 · A `when`'s value merged from up to 32 branches, and past them with no condition (2026-12-11)
+
+**A `case`'s value is merged from up to 32 branches, each value under its
+branch's condition, where D850 merged an `if`'s two. Past 32 an `Int`, or a
+container's measure, elements and keys, is one of the branches' values with
+no condition, and a record or a custom type is unknown, as before (Dgmk68).
+`corpus/refine/many-branches`.**
+
+D850 merged only two branches because "a `when` over many literals, as
+`core`'s tables are, would be a disjunction of hundreds". That was a
+guess at the cost. This section measures it. There were two limits, not one:
+`Cases.mergeValue`'s `two` for containers, records and custom types, and
+`Walk.Case`'s own test for an `Int`-valued `case`, which merged any number
+only while a measure's definition was unfolded.
+
+**The cost, with the conditions.** Each limit raised with no cap, a
+program whose one claim reads a `when` of N literal `Int` branches
+(`getProven x a` behind `x < Array.length a`), `geng make` of it, wall
+time:
+
+| branches | seconds |
+|---|---|
+| 3 to 32 | 0.70 to 0.74 |
+| 48 | 0.95 |
+| 64 | 1.55 |
+| 96 | 5.07 |
+| 128 | 13.93 |
+| 192 | 70.39 |
+| 300 | 684.6 |
+
+The baseline is 0.7 s. Above it the cost grows as the fourth power of the
+branches: 64 to 128 is 16 times, 128 to 192 is 5.3 times (1.5⁴ is 5.1).
+The values' disjunction is not the cost; their conditions are. The fallback
+branch's condition is that the scrutinee is none of the N - 1 literals, and
+each `!=` is a split.
+
+**The cost, with no condition.** With the result only one of the values,
+64, 128 and 192 branches take 0.71 to 0.75 s, and the 300-branch
+program 0.83 s against 684.6. The 300-branch program's other claim,
+`useNat (table k)` with `table` the same `when` and no signature, is
+proved as well, where with the conditions it was refuted. An array's
+length and elements past the cap, the same way: 33 and 64 branches 0.72 s,
+192 branches 1.53 s.
+
+**So the rule is two-sided.** Up to `Cases.mergeCap`, 32, every branch's
+value under its condition, as an `if`'s are. A claim that relates the
+result to the scrutinee, `when k is 0 -> 1; 1 -> 2; _ -> k` read as
+positive for a `Nat` `k`, holds. Past 32, where a `when` is a table, the
+value is one of the branches', which is what a table's claims need (a
+bound, an index), and costs nothing measurable. A record or a custom type
+past 32 stays unknown: its merge reads the conditions for each field and
+tag, and none of the measured programs had one. The probe walk merges
+nothing, as D850 has it.
+
+A refusal past the cap says why: the fact's origin is "from the case on
+line 93 (40 branches: not which gave which)", so a reader sees why the
+condition is missing.
+
+**`corpus/refine/many-branches`**, 11 goals. Proved: a three-way `when`
+over a custom type, a claim that needs the fallback's condition, 40
+branches read as an index, 40 arrays' lengths and their elements. Refuted,
+with their values: a branch of -3 among three, a fallback that answers its
+argument, a branch of -1 among 40, an empty array among 40, an element of
+-1 among 40, and the claim that needs the fallback's condition, past the
+cap, a false refusal kept to show the cap.
+
+**What it changed.** puritty's `geng checks` (`app/linux`): 3,355 checks
+hold before and 3,360 after, `menuPlace`'s sums that cannot wrap 11 to 16;
+of the fallback lines that run, four now name values they run under
+(`draw`, `sceneWith`, `fill`, `dispatchOther`) and three name more of
+them (`terminalMain`, `askOf`, `readied`), and nothing else moves. All of that is the containers' and records' merge; the
+`Int` merge moved nothing there. Its time is noise: 114.7 s at 1.27 GB peak with the checker before, 118.4 s at 1.23 GB after, and 113.5, 115.5 and 116.2 s in three runs of the new merge on the way. The refine gate's 136 cases
+report as they did, in 306 s before and 313.5 s after with the new case; the refine
+suite in 23 s and 21 s; `core`'s 807 goals are proved as before, and `oracle` holds, 121 programs.
+
+## Dgmk68 · A `case`'s value is merged from up to 32 branches under their conditions, and past them with none
+
+D850's two branches were a guess at the cost. Measured (§WR103), the
+conditions cost nothing to 32 branches and grow as the fourth power past
+it, while a merge without them costs nothing at 300. So up to
+`Cases.mergeCap`, 32, each value is under its branch's condition; past it
+an `Int`, a container's measure, its elements and a `Dict`'s keys are one
+of the branches' values, and a record or a custom type is unknown. A
+refusal past the cap names the branches in its fact's origin. Rejected: a
+cap with nothing past it, since the 300-branch table then proves nothing
+it reads; and no cap, since a 192-branch table took 70 s.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
@@ -7098,3 +7185,7 @@ goals in `toInt` and `toIntProven` proved (the refine gate's `core` case).
   invariant is open in `geng checks`, at the sum, with its values and the
   candidates it cost, and never refuses a build (§WR99); an opt-in to owe
   every sum is to be measured first.
+- **Dgmk68** — a `case`'s value is merged from up to 32 branches, each
+  under its condition; past 32 an `Int` or a container is one of the
+  branches' with no condition, and a record or a custom type unknown
+  (§WR103).

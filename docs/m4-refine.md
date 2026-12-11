@@ -2657,7 +2657,10 @@ The gates moved in four places, each re-recorded and read:
   each site's obligation is still owed under its own facts, and is not
   built.
 - **A `when` over more than two branches is not merged**, nor is an `if`
-  in the probe walk (D850).
+  in the probe walk (D850). *Since `m4-refine-wrap.md` §WR103 (Dgmk68), up
+  to 32 branches are, each under its condition, and past 32 an `Int` or a
+  container's measure and elements is one of the branches' with no
+  condition.*
 
 ## RF28 · Step 7's second piece: `core`'s API
 
