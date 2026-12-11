@@ -641,3 +641,31 @@ long, as this case's are, is where the stale words cost most.
 case's bound lowered from 200 MB to 130 MB, which W's worst of 24 runs
 (99,640 KB) is well inside, and base's median (140 MB) is not. perf.py's
 `long-10000` records would be updated for their three more collections.
+
+## RS15 · The fix built, Dnene149, 2026-12-10
+
+**Dnene149: Boehm is given a chunk's objects, not the chunk.** Gilbert
+agreed to §RS14's recommendation. `push_nursery` hands Boehm each chunk in
+use by `push_chunk_objects`, which walks it by its headers from its start
+and pushes the runs of objects between its fillers. In the chunk being
+allocated in, it stops at the bump pointer. A filler's words, and a reused
+chunk's words past the bump pointer, are no longer roots. Dead objects
+allocated since the last minor still are, as before: a full collection does
+not know them dead until a minor has looked. It is §RS14's W with the
+`FIX_WALK` branch made the only one.
+
+`accept/remembered-pinned-copies` is held to 130 MB, where it was 200. Under
+the harness's geng-c build (UBSan, `-O1`) five runs peaked at 75,740 to
+100,316 KB, and the case passes on geng-c, geng-c-gc and geng-c-gcc.
+
+**Gates:** all but fmt-fuzz, 19 of 19 in 4,123 s; `run` 9,308 case-runs pass,
+one more than the gates before it, which had failed this case.
+
+**puritty** (its `vt-core.md` §VC86): the thirteen throughput inputs count
+within 0.2% of their record, plain and profiled, and every time is within
+its budget. Profiled `short-100000` at the default limit, which §RS14 did
+not measure, peaks at 32.0 MB where it peaked at 48.1, with nine full
+collections where there were five, and 6.6% more instructions against the
+old runtime from the same C and profile. Its record and `long-10000`'s are
+written again; `long-10000` was already 2.6% over its record before the
+change.

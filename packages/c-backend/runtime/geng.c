@@ -269,8 +269,9 @@ static void nursery_thread(char *stack_high) { (void) stack_high; }
  * no header describes, is allocated old. An `ANY` object is never moved, so
  * what it points at in the nursery is pinned (step 1); one allocated large
  * with pointers is scanned at the next collection, by which time it is built.
- * Boehm sees the chunks in use, and the lists here but the weak ones, as
- * roots. A top-level value's static slot (`GENG_CAF`) is a precise root, and
+ * Boehm sees the objects in the chunks in use, not their fillers nor what
+ * is past the bump pointer (Dnene149), and the lists here but the weak ones,
+ * as roots. A top-level value's static slot (`GENG_CAF`) is a precise root, and
  * not one of the words of step 1 (D767).
  *
  * A collection that frees no chunk because pinned objects fill them is not
@@ -1408,21 +1409,43 @@ static GC_push_other_roots_proc pushed_before;
  * before this runs (D787, m3-closeout.md §CL28). In `geng_gc.c`. */
 extern void geng_gc_push_range(void *bottom, void *top);
 
+/* A chunk's objects as Boehm's roots: not its fillers, nor, in the chunk
+ * being allocated in, what is past the bump pointer (geng-lang Dnene149,
+ * m3-remset.md §RS14). A filler covers dead objects whose words a minor
+ * leaves in place, and a reused chunk holds its last use's words past the
+ * bump pointer; while the chunk is kept, those words would hold whatever
+ * Boehm later allocates at the address they name. Walked by the headers
+ * from the chunk's start, as the minor's own pinning walk does; a
+ * forwarding header, which a full collection inside a minor meets, gives
+ * its object's size as a filler does. */
+static void push_chunk_objects(size_t c) {
+    char *p = chunk_at(c), *end = p + CHUNK;
+    char *limit = (geng_nursery_next != NULL && (char *) geng_nursery_limit == end) ? geng_nursery_next : end;
+    char *run = NULL;
+    while (p + 8 <= limit) {
+        geng_header h = *(geng_header *) p;
+        char *next = p + 8 + body_of(h, p + 8);
+        if (next > limit) next = limit;
+        if (GENG_HEADER_KIND(h) == GENG_KIND_FILLER) {
+            if (run != NULL) {
+                geng_gc_push_range(run, p);
+                run = NULL;
+            }
+        } else if (run == NULL) {
+            run = p;
+        }
+        p = next;
+    }
+    if (run != NULL) geng_gc_push_range(run, p);
+}
+
 static void push_nursery(void) {
     if (pushed_before) pushed_before();
 #ifdef GENG_LIBRARY
     geng_embed_push_roots();
 #endif
-    size_t k = 0;
-    while (k < N.active) {
-        if (N.state[k] == CHUNK_FREE) {
-            k++;
-            continue;
-        }
-        size_t from = k;
-        while (k < N.active && N.state[k] != CHUNK_FREE) k++;
-        geng_gc_push_range(chunk_at(from), chunk_at(k));
-    }
+    for (size_t k = 0; k < N.active; k++)
+        if (N.state[k] != CHUNK_FREE) push_chunk_objects(k);
 #define PUSH_VECTOR(v) \
     if ((v).count) geng_gc_push_range((v).items, (v).items + (v).count)
     PUSH_VECTOR(N.slots);

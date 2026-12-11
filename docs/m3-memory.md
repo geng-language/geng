@@ -552,9 +552,11 @@ in `geng.c` behind `geng_alloc`, the allocation inline in `geng.h`. Nothing in
   array to be scanned whole at every collection. The runtime allocates
   `empty_context` and `scope_run`'s scope old (`geng_alloc_old`), since a
   static or a C frame holds each while the program allocates.
-- **What Boehm sees**: the chunks in use and the remembered lists, pushed as
-  roots (`GC_set_push_other_roots`), so an old object only a young one points
-  at is kept.
+- **What Boehm sees**: the objects in the chunks in use and the remembered
+  lists, pushed as roots (`GC_set_push_other_roots`), so an old object only a
+  young one points at is kept. Not a chunk's fillers, nor what is past the
+  bump pointer in the chunk being allocated in, whose words are no object's
+  (Dnene149, `m3-remset.md` §RS14, §RS15).
 - **The budget follows the roots**: a collection scans the whole stack, so
   the next budget is at least the bytes of roots the last one scanned, which
   keeps a deep recursion from making every collection the depth of its
