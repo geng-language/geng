@@ -566,6 +566,9 @@ in `geng.c` behind `geng_alloc`, the allocation inline in `geng.h`. Nothing in
   minor first when the nursery holds an eighth of Boehm's heap in use; so
   dead young objects and the nursery's lists are not a full collection's
   roots (Dnene151, `m3-remset.md` §RS18, §RS19).
+- **The page of stack below the marking frame is zeroed** when Boehm starts
+  marking, so the frames it builds to push the stacks hold no stale words
+  from deeper calls that had returned (Dnene152, §RS20).
 - **The budget follows the roots**: a collection scans the whole stack, so
   the next budget is at least the bytes of roots the last one scanned, which
   keeps a deep recursion from making every collection the depth of its

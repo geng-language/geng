@@ -1141,6 +1141,8 @@ summed over 239 collections (1.85%), where Dnene150 kept 839 MB of 1,355
 (61.9%); no fault report. Most of what is left is F5: `json-deep` keeps
 7.9 MB below the marking frame at one collection, its 100,000-level
 recursion's stale stack, which `dead-young` had been charged with first.
+(§RS20 found this charge was the oracle's: it read that stack after
+marking. Read as Boehm read it, the same objects are `unrooted`.)
 `geng-c-gc` over `accept`: 266 pass, 41 skip, the known divergence.
 
 **puritty** (its core-bench from the same C, no profile): the thirteen
@@ -1166,3 +1168,62 @@ that fell are recorded again (its `vt-core.md` §VC87).
 
 **Left open:** F5, the stale stack below a deep return, now the largest
 thing a full collection keeps in the corpus (`json-deep`, 7.9 MB at one).
+Built as Dnene152 (§RS20).
+
+## RS20 · The stack below the mark, cleared: F5, Dnene152, 2026-12-11
+
+**Dnene152: when marking starts, the page of stack below the collection
+event's frame is zeroed, on the program's thread.** §RS16's F5, the last
+retention §RS19 left.
+
+**The oracle first measured the wrong stack.** It charged `below-stack`
+from the words between its own frame and the marking frame as they were
+at the end of marking: Boehm's own frames, written while it marked, not
+what it had read. A 64 KB clear measured that way halved `json-deep`'s
+charge at defaults and doubled it with a collection forced every 16th
+slow allocation. The oracle now copies that range when Boehm pushes the
+stacks (`oracle_stack_read`, called from `push_nursery` before
+`GC_push_all_stacks`) and charges the copy. Read so, Dnene151 keeps
+nothing below the marking frame: `push_nursery`'s frame is 32 bytes under
+it. What the stale words keep turns up as `unrooted` instead, objects no
+word the oracle copies reaches, since they sit in the frames
+`GC_push_all_stacks` builds below `push_nursery` (its own, and the
+callee-saved registers it stores) before it reads from its stack pointer.
+
+**What it does** (`geng.c`, "THE STACK BELOW THE MARK, CLEARED"): at
+`GC_EVENT_MARK_START` the runtime zeroes 4 KB below the event's frame,
+when the frame is on the program thread's stack and 68 KB above its
+floor. Boehm's frames for the push are built there afterward, and their
+unwritten slots read zero. A library's host stack has no known floor, and
+is not cleared; nor is a build without the nursery.
+
+**Size.** On `json-deep` at defaults, with the oracle corrected:
+
+| clear | retained, summed | `unrooted`, most at one | `young-word`, most at one |
+|---|---|---|---|
+| none (Dnene151) | 9,993,904 (5.07%) | 3,902,768 | 5,424,720 |
+| 1 KB | 432 | 80 | 64 |
+| 4 KB | 352 | 80 | 16 |
+| 16 KB | 10,334,288 (4.89%) | 80 | 5,424,720 |
+| 64 KB | 47,280 (0.02%) | 80 | 46,848 |
+
+Every size removes the `unrooted` retention. The `young-word` one, an
+array in the nursery whose word at +16 keeps 5.4 MB, comes and goes with
+the size and is not explained: the young array is kept by a minor's scan
+of the program's live frames, which a clear below the mark does not
+reach, and the program's later frames are built over what was cleared or
+not. 4 KB is chosen: one page, and past every unrooted word.
+
+**Measured.** The oracle over `accept` at defaults, both with the
+corrected charge: retained 29.5 MB of 865 MB summed (3.41%) before,
+6.2 MB of 862 MB (0.72%) after; `unrooted` most at one collection
+9,299,024 → 322,272; `json-deep` 18.7 MB kept at one collection → 47 KB.
+No fault report. `json-deep`'s peak 152,364 KB → 136,748 KB (−10.2%),
+12,602 M instructions → 12,590 M. Seven other cases (§RS19's) count
+within 0.03% of Dnene151 and peak within 1 MB. `geng-c-gc` over
+`accept`: 266 pass, 41 skip, the known divergence.
+
+What the oracle still finds is `remembered-pinned-copies`' 2.6 MB of its
+own remembered set, and `unrooted` words in programs with threads
+(`source-race-shapes` 0.32 MB), whose other threads' stacks are not
+cleared.

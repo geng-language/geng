@@ -129,6 +129,7 @@ static void oracle_freed(void *it, int site);
 static void oracle_start(void);
 static void oracle_tick(void);
 static void oracle_minor(int in);
+static void oracle_stack_read(const char *from);
 #define ORACLE(x) x
 #else
 #define ORACLE(x) ((void) 0)
@@ -1571,7 +1572,40 @@ static void push_chunk_objects(size_t c) {
     if (run != NULL) geng_gc_push_range(run, p);
 }
 
+/* THE STACK BELOW THE MARK, CLEARED (geng-lang Dnene152, m3-remset.md §RS20).
+ * Boehm reads the collecting thread's stack from inside the frames it builds
+ * to push it, a few hundred bytes below the frame the collection event runs
+ * in; their unwritten slots hold what deeper calls, since returned, left
+ * there, and a full collection kept what those words point to: 9.3 MB of
+ * json-deep's 29 MB at one. The page below the event's frame is zeroed when
+ * marking starts, on the program's thread, where the runtime knows the
+ * stack's floor; in a library the host's stack is not known, and is left. */
+#define BELOW_MARK_CLEARED ((size_t) 4 << 10)
+static GC_on_collection_event_proc mark_event_before;
+#ifndef GENG_LIBRARY
+/* The lowest address of the program thread's stack, above its guard. */
+static char *stack_low;
+
+static __attribute__((noinline)) void clear_below(size_t bytes) {
+    volatile char *below = __builtin_alloca(bytes);
+    memset((char *) below, 0, bytes);
+    __asm__ volatile("" : : "r"(below) : "memory");
+}
+#endif
+
+static void mark_event(GC_EventType event) {
+    if (mark_event_before) mark_event_before(event);
+#ifndef GENG_LIBRARY
+    if (event != GC_EVENT_MARK_START) return;
+    char *sp = __builtin_frame_address(0);
+    if (N.stack_high != NULL && stack_low != NULL && sp < N.stack_high && sp > stack_low &&
+        (size_t) (sp - stack_low) > BELOW_MARK_CLEARED + ((size_t) 64 << 10))
+        clear_below(BELOW_MARK_CLEARED);
+#endif
+}
+
 static void push_nursery(void) {
+    ORACLE(oracle_stack_read(__builtin_frame_address(0)));
     if (pushed_before) pushed_before();
 #ifdef GENG_LIBRARY
     geng_embed_push_roots();
@@ -1667,6 +1701,8 @@ static void nursery_start(void) {
     geng_nursery_base = (uintptr_t) reserve;
     geng_nursery_span = RESERVE;
     take_stock();
+    mark_event_before = GC_get_on_collection_event();
+    GC_set_on_collection_event(mark_event);
     ORACLE(oracle_start());
 }
 
@@ -1724,8 +1760,8 @@ void geng_library_collect(void) {
 
 /* THE PROGRAM'S THREAD (D489), which the platform makes (`geng_sys.h`). */
 
-/* The lowest address of the program thread's stack, above its guard. */
-static char *stack_low;
+/* The lowest address of the program thread's stack, above its guard:
+ * `stack_low`, declared with the clearing below the mark. */
 
 static const char exhausted[] = "stack exhausted: the program recursed deeper than its 1 GiB stack";
 

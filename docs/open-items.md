@@ -8714,6 +8714,11 @@ survey, every open item read for what bears on native.
       marks, every case measured runs fewer instructions but one short
       program, and the longest stop is about halved. F4 not built. F5
       (stale stack below a deep return, `json-deep`) is what is left.*
+      *F5 built 2026-12-11 as Dnene152 (§RS20): 4 KB below the marking
+      frame zeroed; retained over `accept` 3.41% → 0.72% with the oracle
+      corrected, `json-deep`'s peak −10%. Left: `remembered-pinned-copies`'
+      remembered set, other threads' stale stacks, and a `young-word`
+      retention in `json-deep` that varies with the clear's size.*
 - [x] **Polymorphic recursion natively, D654** (D762, §CL3.1). *Built
       2026-10-17 as D763 (`m3-closeout.md` §CL12).*
 - [ ] **A `let` in an expression on JavaScript is a function called on the

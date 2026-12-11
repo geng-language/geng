@@ -433,8 +433,8 @@ enum {
                        field before it; one past the end of what it is into
                        is the next object, since D521 adds Boehm no end byte */
     BY_UNKNOWN,     /* an old object the side table does not know */
-    BY_BELOW,       /* a stack word below the frame marking began in: Boehm's
-                       own frames, and what earlier, deeper calls left there */
+    BY_BELOW,       /* a stack word below the frame marking began in, as
+                       Boehm read it when it pushed the stacks (§RS20) */
     BY_NOTHING,     /* no word this file reads: another root */
     BY_KINDS
 };
@@ -506,6 +506,26 @@ static FILE *oracle_out;
 
 static int probed;
 static uintptr_t oracle_mark_sp;
+
+/* The stack below the frame marking began in, as Boehm read it: copied when
+ * it pushes the stacks, from the frame that calls it, before its marking
+ * writes there (§RS20). Charged as BY_BELOW. */
+static uintptr_t *below_read;
+static size_t below_count, below_cap;
+
+static void oracle_stack_read(const char *from) {
+    uintptr_t lo = ((uintptr_t) from + 7) & ~(uintptr_t) 7;
+    below_count = 0;
+    if (oracle_mark_sp == 0 || lo >= oracle_mark_sp || oracle_mark_sp - lo > ((uintptr_t) 1 << 24)) return;
+    size_t n = (oracle_mark_sp - lo) / sizeof(uintptr_t);
+    if (n > below_cap) {
+        below_cap = n * 2;
+        below_read = realloc(below_read, below_cap * sizeof *below_read);
+        if (below_read == NULL) abort();
+    }
+    memcpy(below_read, (const void *) lo, n * sizeof(uintptr_t));
+    below_count = n;
+}
 
 /* Whether `a` is in one of the oracle's own tables, which hold every
  * address it has seen. */
@@ -716,12 +736,11 @@ static void oracle_run(void) {
                 charge(*(uintptr_t *) (o + k), derived ? BY_DERIVED : k < body ? BY_OLD_WORD : BY_OLD_SLACK);
             }
         }
-        /* the stack below where marking began, as it is now: Boehm read
-         * from deeper than the oracle does */
-        char deepest;
+        /* the stack below where marking began, as Boehm read it when it
+         * pushed the stacks: from deeper than the oracle reads */
         charging_h = 0;
         charging_form = -1;
-        if ((uintptr_t) &deepest < sp) charge_range((void *) (((uintptr_t) &deepest + 7) & ~(uintptr_t) 7), (void *) sp, BY_BELOW);
+        if (below_count) charge_range(below_read, below_read + below_count, BY_BELOW);
         for (size_t i = 0; i < retained.cap; i++) {
             uintptr_t o = retained.e[i];
             if (o == 0 || aset_has(&charged, o)) continue;
