@@ -16,7 +16,7 @@ from collections import defaultdict
 from pathlib import Path
 
 FAULTS = ["under", "freed", "filler-ptr", "bad-young", "disagree"]
-KINDS = ["lists", "dead-young", "young-word", "forwarded", "old-word", "old-slack", "derived", "unknown", "below-stack", "unrooted"]
+KINDS = ["lists", "slots", "remembered", "copied", "dead-young", "young-word", "forwarded", "old-word", "old-slack", "derived", "unknown", "below-stack", "unrooted"]
 
 
 def program(exe: str) -> str:

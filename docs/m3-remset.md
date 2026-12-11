@@ -964,3 +964,117 @@ then `run`, `native`, `embed` and `cache` on the final form, 4 of 4 in
 
 **Left open:** F3 and F4 (dead young objects and the nursery's lists as
 roots until a minor), which are now most of what is retained, and F5.
+
+## RS18 · F3 and F4 measured, 2026-12-11
+
+**Why.** After Dnene150, §RS16's F3 (dead young objects are Boehm's roots
+until a minor) and F4 (the nursery's lists are) were most of what a full
+collection kept that nothing reads. Gilbert asked for them measured.
+
+### RS18.1 · The prototypes
+
+Both are in `bench/memory/remset/f3-f4.patch`, against Dnene150's runtime,
+behind a define each; none is in the runtime.
+
+- **F3, `GENG_PROTO_F3`: a minor before a full collection.** Boehm is
+  disabled for the length of a minor (`GC_disable`), so that no full
+  collection starts inside one; when the minor ends, and before anything is
+  allocated old, Boehm's own test (`GC_should_collect`, which a function
+  added to `geng_gc.c` reaches, since it is static in the one unit) says
+  whether its next allocation would collect, and if so a minor runs first and
+  then `GC_gcollect`. The nursery Boehm then reads holds only what the minor
+  pinned.
+- **F4, `GENG_PROTO_F4`: the lists not roots.** `slots`, `slots_next` and
+  `remembered` are not pushed. At `GC_EVENT_RECLAIM_END`, when the marks are
+  final (the runtime registers no finalizer), an entry whose object Boehm did
+  not mark is emptied, and the minor passes it by. An entry whose object is
+  not Boehm's at all, a static top-level value's slot, is left alone: the
+  first version read Boehm's header for one and failed
+  `remembered-pinned-copies` under UBSan, which the guard (`GC_is_heap_ptr`)
+  fixed. D766's disappearing links, the other way to make an entry weak,
+  were not used: a cell taken outside a minor can be held twice and
+  released twice.
+
+The oracle now charges the lists apart (`slots`, `remembered`, `copied`),
+and not at all under F4. Both prototypes, alone and together, pass `accept`
+on `geng-c` and on `geng-c-gc` (266 pass, 41 skip, the known divergence).
+
+### RS18.2 · What they keep
+
+The oracle at defaults (Boehm's own collections) over `accept`'s 268
+programs; no `under`, `freed`, `filler-ptr`, `bad-young` or `disagree`
+report in any of the four.
+
+| | collections | retained of marked, summed | by kind, summed (most at one) |
+|---|---:|---|---|
+| Dnene150 | 193 | 839 MB of 1,355 MB, 61.9% | `remembered` 636 MB (9.8 MB), `dead-young` 181 MB (20.8 MB), `slots` 17 MB (2.0 MB), `unrooted` 4.7 MB |
+| F4 | 201 | 925 MB of 1,448 MB, 63.9% | `dead-young` 916 MB (18.8 MB), `copied` 4.4 MB, `unrooted` 4.7 MB |
+| F3 | 336 | 5.4 MB of 827 MB, 0.65% | `unrooted` 4.9 MB (0.45 MB), `below-stack` 0.4 MB |
+| F3 and F4 | 335 | 5.0 MB of 842 MB, 0.59% | `unrooted` 4.7 MB, `below-stack` 0.3 MB |
+
+**F4 alone keeps as much.** What the lists held, dead young objects point
+at too, and are charged with once the lists are not roots; the next minor
+frees it in both. **F3 takes nearly all of it**, since a minor empties the
+lists and leaves no dead young object. With F3, F4 adds nothing measurable.
+
+### RS18.3 · What they cost
+
+The corpus cases that kept most, built as the harness builds them (UBSan,
+`-O1`), three runs each; peak resident, instructions, full collections, and
+the longest stop, a minor (which in the runtime before may hold a full
+collection inside it), a full collection, or a minor and the full one F3 runs
+after it:
+
+| case | peak, KB: before → F3 | instructions | full collections | longest stop, ms |
+|---|---|---|---|---|
+| `gc-leftover-words` | 105,776 → 67,888 | 33,762 M → 32,572 M (−3.5%) | 16 → 28 | 13.3 → 4.5 |
+| `remembered-pinned-copies` | 66,188 → 57,528 | 32,929 M → 40,822 M (+24%) | 149 → 287 | 5.3 → 2.3 |
+| `c-row-values` | 59,916 → 57,236 | 2,977 M → 2,847 M (−4.4%) | 2 → 3 | 6.5 → 4.3 |
+| `json-deep-order` | 106,324 → 128,084 | 8,625 M → 7,393 M (−14%) | 3 → 3 | 25.3 → 12.8 |
+| `task-scope-many` | 58,048 → 57,332 | 1,319 M → 1,188 M (−9.9%) | 1 → 2 | 7.5 → 3.5 |
+| `source-race-shapes` | 57,856 → 57,864 | 5,269 M → 3,562 M (−32%) | 17 → 6 | 10.3 → 4.5 |
+| `os-race-give-back` | 57,664 → 57,600 | 729 M → 554 M (−24%) | 1 → 1 | |
+| `append-loop-entry` | 58,048 → 57,744 | 303 M → 328 M (+8.5%) | 0 → 1 | |
+
+A full collection after a minor reads a nursery that is nearly empty, so it
+marks less and stops for less; that is where the instructions go. The two
+costs are of other kinds:
+
+- **`remembered-pinned-copies`, +24%:** it allocates its arrays old, and
+  every one of its 287 full collections was due at an old allocation, each
+  with a minor run early for it: 589 minors where there were 356.
+- **`json-deep-order`, peak +20%:** with Boehm disabled inside a minor, a
+  minor that promotes much grows the heap where it would have collected.
+
+F4 alone moves little but one peak: `remembered-pinned-copies` peaks at
+58,112 KB where it peaked at 66,188, its arrays freed one collection sooner.
+
+**puritty** (its core-bench, built from the same C with each define, no
+profile): every throughput input counts within 0.3%, F3 or not, with its
+peak unchanged. The resizes with F3:
+
+| resize | instructions | peak, KB | longest stop, ms |
+|---|---|---|---|
+| `short-100000` | 1,419.9 M → 1,361.6 M (−4.1%) | 58,112 → 57,792 | 0.85 → 0.21 |
+| `short-10000` | 342.8 M → 318.2 M (−7.2%) | 58,116 → 57,600 | |
+| `long-10000` | 231.6 M → 214.7 M (−7.3%) | 57,356 → 58,112 | |
+| `long-100000` | 274.0 M → 264.5 M (−3.5%) | 57,280 → 63,644 | |
+| `long-100000`, unlimited | 685.6 M → 685.1 M | 75,164 → 75,420 | 0.52 → 0.42 |
+| `gitlog`, unlimited | 25,097 M → 25,023 M (−0.3%) | 90,780 → 93,596 | 1.02 → 0.41 |
+
+F4 changed none of puritty's counts by more than 0.1 M.
+
+### RS18.4 · What could be done, not yet decided
+
+| option | for | against |
+|---|---|---|
+| F3 as prototyped | retention at a full collection from 62% to under 1% of what is marked; the longest stop about halved in every program measured; most programs and puritty's resizes count fewer instructions | `remembered-pinned-copies` +24% from early minors; `json-deep-order` +20% and puritty's `long-100000` +11% peak, from a heap grown inside a minor |
+| F3 refined | the same, with an early minor only where the nursery holds enough to be worth one (its bytes since the last minor against what the full collection will mark), and Boehm allowed to collect inside a minor that has promoted past a bound | not measured |
+| F4 | nothing F3 does not do; one peak lower alone | a scan of the lists at every full collection; a crash for an entry it empties wrongly |
+| neither | no change | the 62% |
+
+**Recommended:** F3, refined for its two costs and measured again before it
+is built: it is the one change here that frees what F3 and F4 found, and it
+shortens pauses (G7) where it does. F4 not, since F3 leaves it nothing to
+do. F5 (stale stack below a deep return) stays open; only `json-deep` shows
+it.

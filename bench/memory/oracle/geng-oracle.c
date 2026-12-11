@@ -419,7 +419,10 @@ static int is_pointer_word(char *object, geng_header h, size_t k) {
 /* --- what is retained, and by what ----------------------------------------- */
 
 enum {
-    BY_LISTS,       /* the nursery's lists of old objects, until the next minor */
+    /* the nursery's lists, roots until the next minor: */
+    BY_SLOTS,       /* `slots`, `slots_next`: old objects the barrier remembered a slot of */
+    BY_LISTS,       /* `remembered`: old objects allocated old, or remembered whole */
+    BY_COPIED,      /* `copied`: a minor's copies, at a collection inside it */
     BY_DEAD_YOUNG,  /* a young object the trace does not reach */
     BY_YOUNG_WORD,  /* a reached young object's word that is not a pointer */
     BY_FORWARDED,   /* a forwarded young object's leftover words */
@@ -435,7 +438,7 @@ enum {
     BY_NOTHING,     /* no word this file reads: another root */
     BY_KINDS
 };
-static const char *const by_name[BY_KINDS] = {"lists", "dead-young", "young-word", "forwarded", "old-word", "old-slack", "derived", "unknown", "below-stack", "unrooted"};
+static const char *const by_name[BY_KINDS] = {"slots", "remembered", "copied", "dead-young", "young-word", "forwarded", "old-word", "old-slack", "derived", "unknown", "below-stack", "unrooted"};
 
 typedef struct {
     uintptr_t base;
@@ -672,10 +675,12 @@ static void oracle_run(void) {
         /* the nursery's lists, which Boehm is given as roots */
         charging_h = 0;
         charging_form = -1;
-        charge_range(N.slots.items, N.slots.items + N.slots.count, BY_LISTS);
-        charge_range(N.slots_next.items, N.slots_next.items + N.slots_next.count, BY_LISTS);
+#ifndef GENG_PROTO_F4 /* which does not give Boehm these */
+        charge_range(N.slots.items, N.slots.items + N.slots.count, BY_SLOTS);
+        charge_range(N.slots_next.items, N.slots_next.items + N.slots_next.count, BY_SLOTS);
         charge_range(N.remembered.items, N.remembered.items + N.remembered.count, BY_LISTS);
-        charge_range(N.copied.items, N.copied.items + N.copied.count, BY_LISTS);
+#endif
+        charge_range(N.copied.items, N.copied.items + N.copied.count, BY_COPIED);
         /* the chunks' objects, as much of each as push_chunk_objects gives
          * Boehm (young_read) */
         for (size_t i = 0; i < OR_Y.count; i++) {

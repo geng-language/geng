@@ -8703,7 +8703,13 @@ survey, every open item read for what bears on native.
       built 2026-12-11 as Dnene150 (§RS17): `derived` retention is gone and
       `young-word` fell from 14.7 GB to 6 MB summed over a forced corpus
       run; puritty keeps 1.59%. F3, F4 and F5 are open, F3 and F4 now most
-      of what is kept.*
+      of what is kept.* *F3 and F4 measured 2026-12-11 (§RS18): a minor
+      before each full collection (F3) takes what is kept from 62% to 0.65%
+      of what is marked over the corpus and about halves the longest stop;
+      it costs `remembered-pinned-copies` 24% more instructions and
+      `json-deep-order` 20% more peak. F4 alone keeps as much (dead young
+      objects hold what the lists did). F3, refined for those costs, is
+      recommended; nothing is decided.*
 - [x] **Polymorphic recursion natively, D654** (D762, §CL3.1). *Built
       2026-10-17 as D763 (`m3-closeout.md` §CL12).*
 - [ ] **A `let` in an expression on JavaScript is a function called on the
