@@ -6462,6 +6462,72 @@ same way.
   only exposed (`geng-doc.md` §DC21). It passes once that is fixed.
 - **The rest pass unmoved.**
 
+## WR102 · An empty `Set` or `Dict` holds nothing of any kind, and six refusals like it (2026-12-10)
+
+*Why.* The website's review compiled `f : Set Nat -> …` called as
+`f Set.empty` and was refused, `CANNOT SHOW A REFINEMENT … 0 <= n`, with
+`n = -1`; `Dict.empty` for a `Dict Int Nat` the same. `[]` for an
+`Array Nat` was proved.
+
+**The cause.** Dnene65 (above) has `core`'s `Set.empty` and
+`Dict.empty` made of nothing, so anything holds of their elements. It
+recorded that in `madeContainers` alone, the place an element that is
+itself a container is asked, and not where an `Int` element is
+(`madeOfInts`), nor for a `Dict`'s keys (`#keys`). `[]` goes through
+`madeOf`, which does both kinds. `globalValueOf`'s empty case now calls
+`madeOf` for the container and for its keys.
+
+**Measured.** `corpus/refine/empty-containers`: `Set.empty`, `Dict.empty`
+for keys and values, and `[]` given where `Nat` elements are asked, and
+`Set.empty` as a result whose elements are refined, proved;
+`Set.singleton -1`, refuted with `n = -1`. Before the change the `Dict`'s
+keys were refuted. The refine gate passes, 131 of 131.
+
+### WR102.1 · A probe for the same kind of gap
+
+A probe (`Set`, `Dict` keys and values, `Array`, `Array.Builder`, `Maybe`
+and `Result` payloads, records as elements, joins, merges, and a sweep of
+programs that must be refuted) found six more refusals of true claims. It
+found no false proof: folds, recursion and builder loops that add `-1` to
+an empty container, `update`s that write `-1`, a shared `Set.empty` beside
+`Set.set -1 Set.empty`, merges with one bad side, and bad keys and values
+in `set`, `union` and `singleton` were each refuted. None of the six is
+fixed yet:
+
+1. **A join whose sides hold no element loses its fact.**
+   `Dict.update "a" (\m -> m) Dict.empty`, and `Array.append` of `[]` and
+   a `mapAndKeepJust` whose callback answers `Nothing`, are refuted.
+   `knowOneOf` (`Walk/Read.geng`) makes one disjunct a side, an empty side's
+   is `False` and a `Nothing` side's names only its tag, so the whole fact
+   names no element atom and `F.cone` drops it.
+2. **A record element asked of an array that is not a literal** is never
+   proved, `countArr a` for `a` of the very type asked among them.
+   `owesElements` (`Walk/Read.geng`) answers an `Int` element and a
+   container element, and nothing for a record.
+3. **A record element known of an argument is lost by a function that
+   makes a new container** (`Array.set`, `Dict.values`). `elementsFromNamed`
+   (`Invariants.geng`) keeps it in `payloadFacts` only, which
+   `madeOfInts` and `madeOfRecords` do not read.
+4. **`Dict.set`, `singleton` and `union` keep no record value.** The
+   `Table.Made` branch calls `madeOfRecords` (`Walk/Effects.geng`); the
+   `Table.MadeKeyed` branch, which every `Dict` row takes, does not.
+5. **An `if` or `when` of two `Dict`s drops their keys.** `Cases.geng`'s
+   merge calls `madeOf` and `madeOfBranches` for the values only: the
+   omission this section fixed for `Dict.empty`.
+6. **A merge of a `Maybe` with a written `Just`, or a `Result` with `Ok`,
+   loses the payload** (`if c then m else Just 1`). `mergeCustoms`'s
+   `intOf` names the payload of the branch that did not write it, an atom
+   nothing is known of, and records it as known, so the `oneOf` over the
+   branches' elements is skipped.
+
+Five gaps it met are not in any list of what is not followed: `Table`
+rows for `Array.minimum`, `maximum`, `popFirst`, `popLast` and `flatten`,
+`Maybe.withDefaultLazy`, `Result.withDefaultLazy` and `Result.onError`, and
+`Array.Builder.moveWithin` and `appendSlice`, each refused where its
+sibling is proved; an unannotated top-level array constant, whose length
+is known and its elements not; and `Array.isEmpty a` true, which does not
+make `a`'s elements vacuous.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
