@@ -623,7 +623,11 @@ refused with exit 1 when `GENG_HELP` names nothing.
 testing and simulation pages (the latter's with the simulation package,
 `m4-simulation.md` §SM25), `--llm`'s page and the hints, each wrapped in a module exposing its names and built
 under a `Main` to a file. `help/llm` holds `geng help --llm` to 48,000
-characters, outside a project and in one of every node package. A
+characters, outside a project and in one of every node package, and holds
+every module's and package's one-line summary in those and in a project on
+`os` and on `beam` to read as a sentence about it: not a heading or `@docs`
+line, not ending in a colon, with no Markdown link and no decision or
+document section (`geng-doc.md` §DC23). A
 `corpus/doc/cases/` case with `command = "help"` runs `geng help`.
 
 ## The packages' own suites

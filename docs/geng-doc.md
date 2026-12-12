@@ -1535,3 +1535,49 @@ Alternatives not taken:
   the change: 948 modules unchanged, 52 gained 61 method docs, none
   differed otherwise. Seeds 310000–312999 are clean, 108 of the 3,000
   modules with 133 method docs between them.
+
+## DC23 · Dnene154 · A module's summary is a sentence about it (2026-12-11)
+
+Gilbert ran `geng help --llm` in a project and found, three times over in
+the `url` package's index, "In [the URI spec](https://tools.ietf.org/html/rfc3986),
+Tim Berners-Lee says a URL looks like this:". The index gives each module
+the first sentence of its doc comment, and `Url.Builder`, `Url.Parser` and
+`Url.Parser.Query` all open, as Elm's `url` did, with that sentence and the
+diagram it introduces.
+
+**Every summary, read.** `--llm` in an empty project on `node`, `os` and
+`beam` reaches every standard package between them (Dnene107). Of the 163
+lines, besides the three:
+
+- `Url`: `# URLs @docs Url, Protocol, toString, fromString`. The comment has
+  no prose, and `firstSentence` took its first paragraph whatever it was.
+- `Test.Distribution`: `## Distribution`, the same way.
+- `Beam.StateMachine`: cut at 117 characters inside a Markdown link,
+  `` [`Se... ``; `Bitwise` and `String.EditDistance` showed their links'
+  targets.
+- `Compiler.Runtime`, "The runtime axis, D24's hierarchy.", and
+  `Compiler.Lock`, "(Geng's `packaging.md` K8 and K9)": design citations
+  that §DC20's sweep of the standard library's docs did not catch.
+- "an 16-bit" in `Int16` and `UInt16`, "let's you" in `Stream.Log`, "The
+  functions in this module allows" in `Array.Builder`, and no period after
+  `Math`'s.
+
+**Dnene154: the summarizer takes the first paragraph of prose, without
+links, and the docs gate holds every summary to read as a sentence about the
+module.**
+
+- `firstSentence` (the fork's `Terminal/Doc.geng`) passes over headings,
+  `@docs` lines, fenced examples and indented ones before the first prose,
+  and ends the paragraph at any of them after it; a comment with none gives
+  no summary, which the index already shows as the module's name alone.
+  Markdown links become their text before the summary is cut to length.
+- The four `url` modules, `Test.Distribution`, `Compiler.Runtime` and
+  `Compiler.Lock` have a first sentence of their own; the diagram stays
+  below `url`'s. The grammar is fixed where it was written.
+- `harness/docs.py`'s `help_budget` also asks `--llm` in a project on `os`
+  and on `beam`, and fails a summary in any of the four answers that starts
+  with `#` or `@docs`, ends in a colon, holds `](`, or cites a decision, a
+  section mark or a document (`SUMMARY_FAULTS`). Run against the three
+  pages captured before the fix, it reported 13 distinct faults in 10
+  modules: all of the above but the grammar, which it does not judge.
+  After the fix it reports none on any runtime.

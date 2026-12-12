@@ -486,9 +486,38 @@ def help_examples() -> list[str]:
     return problems
 
 
+# A summary in `geng help --llm`'s index of modules and packages, one line
+# each, that reads as something other than a sentence about the module: a
+# heading or an `@docs` line taken for prose, a sentence that ends introducing
+# an example, Markdown's link syntax, or a decision or a design document's
+# section, which mean nothing to the reader (geng-doc.md §DC23, Dnene154).
+SUMMARY_LINE = re.compile(r"^- ([A-Za-z][\w.-]*)(?: \[[^\]]*\])?: (.*)$")
+SUMMARY_FAULTS = [
+    (re.compile(r"^(#|@docs)"), "a heading or @docs line"),
+    (re.compile(r":$"), "a sentence that ends in a colon"),
+    (re.compile(r"\]\("), "a Markdown link"),
+    (re.compile(r"\bD(nene|gmk)?\d+\b|§|\.md\b"), "a decision or a document's section"),
+]
+
+
+def summary_problems(where: str, out: str) -> list[str]:
+    """Each summary line of a `geng help --llm` answer, held to `SUMMARY_FAULTS`."""
+    problems = []
+    for line in out.splitlines():
+        m = SUMMARY_LINE.match(line)
+        if not m:
+            continue
+        for fault, what in SUMMARY_FAULTS:
+            if fault.search(m.group(2)):
+                problems.append(f"geng help --llm {where}: {m.group(1)}'s summary is {what}: {m.group(2)[:100]}")
+    return problems
+
+
 def help_budget(known: dict[str, Path]) -> list[str]:
     """`geng help --llm` stays under `LLM_BUDGET`, outside a project and in
-    one that depends on every node package of the standard library."""
+    one that depends on every node package of the standard library; and in
+    those, and in a project on each other runtime, every module's and
+    package's summary reads as a sentence about it (`SUMMARY_FAULTS`)."""
     import tempfile
 
     problems = []
@@ -509,10 +538,19 @@ def help_budget(known: dict[str, Path]) -> list[str]:
     doc_project(work, [], "node", extra)
     status, out = doc(work, ["--llm"], "help")
     answers.append(("in a project of every node package", status, out))
-    for where, status, out in answers:
+    budgeted = len(answers)
+    for runtime in ["os", "beam"]:
+        doc_project(WORK / f"llm-{runtime}", [], runtime)
+        status, out = doc(WORK / f"llm-{runtime}", ["--llm"], "help")
+        answers.append((f"in a project on {runtime}", status, out))
+    for k, (where, status, out) in enumerate(answers):
         if status != 0:
             problems.append(f"geng help --llm {where}: exit {status}: {out[-800:]}")
-        elif len(out) > LLM_BUDGET:
+            continue
+        problems += summary_problems(where, out)
+        if k >= budgeted:
+            continue
+        if len(out) > LLM_BUDGET:
             problems.append(f"geng help --llm {where} is {len(out)} characters, over {LLM_BUDGET}")
         else:
             print(f"     geng help --llm {where}: {len(out)} characters of {LLM_BUDGET}")
