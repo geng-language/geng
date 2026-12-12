@@ -530,7 +530,9 @@ and its `c-flags`, `cxx-flags` and `link-flags`, passed as they are, the
 first two to its C and its C++ after every flag of the build's own, the last
 to the link after every object. A package with any of them is compiled on its
 own, as one with `pkg-config` modules is, so that its flags reach its C and
-no one else's.
+no one else's. Each value may name an environment variable as `${NAME}`,
+which `Terminal.Native` replaces when it builds (Dgmk74); a directory that
+begins with one may be outside the package.
 -}
 type alias NativeFlags =
     { includeDirectories : Array Path
@@ -676,7 +678,7 @@ nativeDirDecoder key =
                     Decode.fail (key ++ " has an empty directory")
 
                 else if path.root /= "" then
-                    Decode.fail (key ++ " is relative to the manifest, and " ++ text ++ " is absolute: a directory outside the package goes in c-flags or link-flags, as -I or -L")
+                    Decode.fail (key ++ " is relative to the manifest, and " ++ text ++ " is absolute: a directory outside the package begins with a variable, as ${SDK_DIR}/include does, or goes in c-flags or link-flags, as -I or -L")
 
                 else
                     Decode.succeed path
