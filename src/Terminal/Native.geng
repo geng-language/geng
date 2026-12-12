@@ -112,7 +112,8 @@ search path is the environment's (`PKG_CONFIG_PATH`). A module it does not
 know is a report naming the package and the module.
 
 **A package may be C++** (geng-lang `ffi.md` F9, Dgmk70). Its `src/Ext/*.cpp`,
-`*.cc` and `*.cxx` are compiled by `GENG_CXX`, else `clang++` (or
+`*.cc` and `*.cxx` are compiled by `GENG_CXX`, else the C++ compiler of `GENG_CC`'s family
+when it names one (`g++` for `gcc`, Dgmk73), else `clang++` (or
 `x86_64-w64-mingw32-clang++` for Windows), each to an object of its own, with
 the C's flags but `-std=c++17` for `-std=c11`, then `GENG_CXXFLAGS`; the C is
 compiled by the C compiler, each file to an object, and the objects linked by
@@ -303,7 +304,8 @@ sourceMaps toString project =
 
 
 {-| `GENG_CC`, else `clang`, or `x86_64-w64-mingw32-clang` for a build for
-Windows, which is a cross-compile; `GENG_CXX` likewise, `clang++` or
+Windows, which is a cross-compile; `GENG_CXX`, else the C++ compiler of
+`GENG_CC`'s family where it names one (Dgmk73), else `clang++` or
 `x86_64-w64-mingw32-clang++` (Dgmk70); `GENG_CFLAGS`, `GENG_CXXFLAGS` and
 `GENG_LDFLAGS`, split on spaces; and `GENG_PKG_CONFIG`, else `pkg-config`
 (D890). -}
@@ -317,7 +319,16 @@ toolchain platform envVars =
                 |> Array.keepIf (\flag -> flag /= "")
     in
     { cc = Maybe.withDefault (defaultCc platform) (Dict.get "GENG_CC" envVars)
-    , cxx = Maybe.withDefault (defaultCc platform ++ "++") (Dict.get "GENG_CXX" envVars)
+    , cxx =
+        when { cxx = Dict.get "GENG_CXX" envVars, cc = Dict.get "GENG_CC" envVars } is
+            { cxx = Just named } ->
+                named
+
+            { cc = Just named } ->
+                cxxOf named |> Maybe.withDefault (defaultCc platform ++ "++")
+
+            _ ->
+                defaultCc platform ++ "++"
     , pkgConfig = Maybe.withDefault "pkg-config" (Dict.get "GENG_PKG_CONFIG" envVars)
     , profdata = Maybe.withDefault "llvm-profdata" (Dict.get "GENG_LLVM_PROFDATA" envVars)
     , flags = words "GENG_CFLAGS"
@@ -325,6 +336,51 @@ toolchain platform envVars =
     , linkFlags = words "GENG_LDFLAGS"
     , includes = []
     }
+
+
+{-| The C++ compiler of a C compiler's family, named as it is: `gcc` gives
+`g++`, `x86_64-w64-mingw32-gcc-13` gives `x86_64-w64-mingw32-g++-13`, `clang-21`
+gives `clang++-21` and `cc` gives `c++`; a directory before the name is kept.
+`Nothing` for a name none of these is in (geng-lang Dgmk73). The C is
+compiled by the one and linked with the C++ by the other, and two families
+disagree on what the C's objects are: gcc built as position-dependent where
+clang++ linked as position-independent, and the link failed. -}
+cxxOf : String -> Maybe String
+cxxOf named =
+    let
+        parts =
+            String.split "/" named
+
+        base =
+            Array.last parts |> Maybe.withDefault named
+
+        directory =
+            String.dropLast (String.count base) named
+
+        replaceFirst word with text =
+            when String.split word text is
+                [ _ ] ->
+                    Nothing
+
+                pieces ->
+                    Just ((Array.first pieces |> Maybe.withDefault "") ++ with ++ String.join word (Array.dropFirst 1 pieces))
+    in
+    (if String.contains "++" base then
+        Nothing
+
+     else if String.contains "clang" base then
+        replaceFirst "clang" "clang++" base
+
+     else if String.contains "gcc" base then
+        replaceFirst "gcc" "g++" base
+
+     else if base == "cc" || String.endsWith "-cc" base then
+        Just (String.dropLast 2 base ++ "c++")
+
+     else
+        Nothing
+    )
+        |> Maybe.map (\found -> directory ++ found)
 
 
 defaultCc : Runtime.Runtime -> String
@@ -1473,7 +1529,7 @@ runSteps config theSteps =
                 |> Task.andThen
                     (\_ ->
                         if step.cxx then
-                            cxx config step.args
+                            cxxLink config step.args
 
                         else
                             cc config step.args
@@ -1713,15 +1769,33 @@ exports config thePlan name compiled =
 
 cc : Config -> Array String -> Task Report {}
 cc config args =
-    compiler config { tool = config.tools.cc, variable = "GENG_CC", language = "C", default = defaultCc config.platform } args
+    compiler config { tool = config.tools.cc, variable = "GENG_CC", language = "C", default = defaultCc config.platform, blame = "What is left for it to refuse once the backend has printed every binding is a src/Ext/*.c file of one of your packages, or a defect in the backend." } args
 
 
 cxx : Config -> Array String -> Task Report {}
 cxx config args =
-    compiler config { tool = config.tools.cxx, variable = "GENG_CXX", language = "C++", default = defaultCc config.platform ++ "++" } args
+    compiler config { tool = config.tools.cxx, variable = "GENG_CXX", language = "C++", default = defaultCc config.platform ++ "++", blame = "What is left for it to refuse once the backend has printed every binding is a C++ file in src/Ext of one of your packages, or a defect in the backend." } args
 
 
-compiler : Config -> { tool : String, variable : String, language : String, default : String } -> Array String -> Task Report {}
+{-| The link of a program with C++, which the C++ compiler does, over the C
+objects the C compiler made: what it refuses may be neither file's fault
+(Dgmk73). -}
+cxxLink : Config -> Array String -> Task Report {}
+cxxLink config args =
+    compiler config
+        { tool = config.tools.cxx
+        , variable = "GENG_CXX"
+        , language = "C++"
+        , default = defaultCc config.platform ++ "++"
+        , blame =
+            "This was the link: a program with C++ is linked by the C++ compiler, over objects the C compiler ("
+                ++ config.tools.cc
+                ++ ") made. What it refused may be a C++ file in src/Ext of one of your packages, a [native] table's link-flags, or objects the two compilers disagree on, as gcc and clang++ can on position-independent code: GENG_CC and GENG_CXX should name compilers of one family. Or it is a defect in the backend."
+        }
+        args
+
+
+compiler : Config -> { tool : String, variable : String, language : String, default : String, blame : String } -> Array String -> Task Report {}
 compiler config which args =
     { (ChildProcess.defaultSpawnOptions ChildProcess.Integrated)
         | shell = ChildProcess.NoShell
@@ -1760,7 +1834,7 @@ compiler config which args =
                             (PP.verticalBlock
                                 [ PP.words (which.tool ++ " " ++ ChildProcess.describeEnding ending ++ ", and what it printed is above.")
                                 , PP.empty
-                                , PP.words ("What is left for it to refuse once the backend has printed every binding is " ++ (if which.language == "C" then "a src/Ext/*.c file" else "a C++ file in src/Ext") ++ " of one of your packages, or a defect in the backend.")
+                                , PP.words which.blame
                                 ]
                             )
             )

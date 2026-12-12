@@ -40,7 +40,11 @@ clang 21 is the default. The test gates run every program with gcc too,
 the machine's own: gcc 13.3 on Ubuntu 24.04 when this was written. Other
 versions are not tested; gcc 11.5 has been seen to build and run a program.
 A package's C++ is compiled by `clang++`, or the compiler `GENG_CXX` names,
-and then the program is linked by it (see *C++* below).
+and then the program is linked by it (see *C++* below). When `GENG_CC` is
+set and `GENG_CXX` is not, the C++ compiler is the one of `GENG_CC`'s
+family: `g++` for `gcc`, `clang++-21` for `clang-21`, `c++` for `cc`. The C
+and the C++ compilers should be of one family, since a link by the one of
+objects made by the other can fail.
 Every build passes `-ffp-contract=off -fno-fast-math
 -fstack-clash-protection` whatever else is asked, since the math
 functions' bit-for-bit results depend on them, and the target is x86-64's
@@ -355,6 +359,17 @@ Each flag is one argument, so `-isystem` and its directory are two. A
 directory outside the package, `/opt/sdk/include`, is refused under
 `include-directories`, since a package is wherever it was fetched to; it
 goes in `c-flags` as `-I/opt/sdk/include`.
+
+A vendor's C++ library that comes as static archives, each needing the
+others, is linked by naming the archives in `link-flags` between
+`--start-group` and `--end-group`, so the linker reads them again until
+nothing is left undefined:
+
+```toml
+[native]
+cxx-flags = ["-I/opt/sdk/include"]
+link-flags = ["-Wl,--start-group", "/opt/sdk/lib/libsdk_core.a", "/opt/sdk/lib/libsdk_util.a", "-Wl,--end-group"]
+```
 
 *A Windows program with a window* is built for the GUI subsystem, so that
 Windows opens no console beside it when it is started from the desktop. An
