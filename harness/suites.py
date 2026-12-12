@@ -274,8 +274,9 @@ SUITES = [
         # 76 since 2026-12-04: a command under a prefix names the prefix in its
         # help's usage line (geng-doc.md §DC12). The fork's own since
         # releasing.md Dnene118 moved Cli.* out of compiler-node, whose tests
-        # they were.
-        [Run("Main", {"passed": 76, "failed": 0})],
+        # they were. 78 since Dgmk72: -h is --help, before a command, after
+        # one and after a prefix, and not after --.
+        [Run("Main", {"passed": 78, "failed": 0})],
     ),
     # 5 since releasing.md Dnene118 deleted FileSystem.Lock and its six
     # tests: geng.toml found and parsed.
