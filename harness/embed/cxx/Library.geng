@@ -1,0 +1,23 @@
+module Library exposing (summary)
+
+-- harness/embed.py's C++ library check (Dgmk70): an export whose rows are C++.
+
+import Scan
+
+
+summary : Int -> String
+summary n =
+    let
+        made =
+            Scan.entries n
+    in
+    String.fromInt (Array.length made)
+        ++ " entries, "
+        ++ String.fromInt (Array.foldl (\e acc -> acc + e.size) 0 made)
+        ++ " units, "
+        ++ (Array.first made |> Maybe.map .name |> Maybe.withDefault "none")
+        ++ ", "
+        ++ String.fromInt (Scan.number "12")
+        ++ " "
+        ++ String.fromInt (Scan.number "many")
+        ++ "\n"

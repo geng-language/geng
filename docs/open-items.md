@@ -12088,6 +12088,14 @@ below, as D439 put it, stays the bar for a release past alpha.
         a record where a `String` is asked for, is read as the type says and
         can corrupt memory, and a `Bool` or enum tag out of range is a wrong
         answer. A row's author holds it to its declared type.
+      - *Native, C++:* a package's C++ is compiled and the program linked by
+        `clang++` or `GENG_CXX` (`ffi.md` F9, Dgmk70). An exception that
+        leaves a row ends the program (`std::terminate`, measured), and a
+        Geng value held in a C++ container across making another is not seen
+        by the collector: a row catches its exceptions and makes Geng values
+        straight into Geng arrays. A program with C++ links the C++ runtime,
+        dynamically on Linux; for Windows the C++ compiler has to be one that
+        links its own runtime, which nixpkgs' cross `clang++` does not.
       - *Native, a library:* bytes `string_to_utf8` lends are good until
         the handle's release, and no longer: a young String's are a copy
         the release frees (D639, `m3-embed.md` §EM21). A host keeping a

@@ -1768,6 +1768,15 @@ the commit that makes it.
   pins both to older commits, gets a standard library of its own with the
   two exported at those commits and their manifests renamed
   (`sweep.fmt_std`).
+- **A bare name no standard package has** (2026-12-11, on gmktec7). A name
+  with no `/` is a standard package's, and a manifest listing one was told
+  it "comes with the toolchain" whatever the name was: a dependency written
+  `inventory` was told to delete the line, as if Geng had an `inventory`. The
+  report now reads the standard library's directory when it is made, and a
+  name that is none of its packages is `NO SUCH STANDARD PACKAGE`: how a
+  package from elsewhere is named, and the standard packages there are
+  (`reject/bare-name-not-standard`). `STANDARD PACKAGE LISTED` is as it
+  was for a name that is one.
 
 ## RL16 · Step 1.2: `toml` and `civil-time` move into this tree — **survey and design**
 

@@ -1024,3 +1024,119 @@ here.
 - **A Go host** exercising the handle table under `GOGC=1`, per F4. This is the
   proof obligation for the whole embedding design and it belongs early, not at
   the end of M3.
+
+---
+
+## F9 · C++ — **DECIDED (Dgmk70)**
+
+*Asked 2026-12-11:* Gilbert, wrapping a C++ library in Geng to make a native
+Linux library, found it "possible, but laborious", and the assistant Gilbert
+worked with listed what stood in the way and four changes, most useful first:
+`geng.h` and `geng_rows.h` usable from C++; `src/Ext/*.cpp` compiled by the
+C++ compiler and the program linked by it; `[native]` setting compile and link
+flags without `pkg-config`; and a rule or a helper for a C++ exception. It
+asked that the backend's output stay C and that a binding keep a small `extern
+"C"` layer, which this keeps.
+
+### F9.1 · What was measured before the change
+
+- `geng.h` included by a one-line `.cpp`: 9 errors under g++ 13.3 (`_Noreturn`
+  five times, `void *` to `geng_bytes *` three times, `_Static_assert`), 3
+  under clang++ 21, which takes `_Noreturn` and `_Static_assert` as extensions.
+  The slot makers are C compound literals with a nested designator, which
+  C++ has neither of; nothing in the header used one, so no error showed
+  until a `.cpp` called `geng_slot_I4`. No `extern "C"`.
+- `geng_rows.h` of `accept/c-row-records`: 9 more, every maker's `geng_alloc`
+  assigned to a struct pointer. Its field names are all `f_` and a name, so
+  no field is a C++ keyword.
+- A package's `.cpp` was not compiled (only `*.c` was listed), so its rows
+  were undefined at the link, and nothing linked the C++ runtime.
+- `[native]` had `pkg-config`, `libraries` and `subsystem`. An include
+  directory, a define, a C++ standard or a prebuilt archive's directory had
+  no place but a `.pc` file written for it.
+
+### F9.2 · What a build does now
+
+- **The headers are C++ as well as C.** `geng.h` spells `_Noreturn` and
+  `_Static_assert` through `GENG_NORETURN` and `GENG_STATIC_ASSERT`, casts
+  where C converts `void *` silently, defines the slot makers as functions of
+  the macros' names under C++, and is `extern "C"` throughout; `geng_rows.h`'s
+  makers cast, and the header is `extern "C"`. Clean under `-Wall -Wextra
+  -pedantic` as C++11, 17 and 20 with g++ 13 and clang++ 21, and as C11.
+  The library header was `extern "C"` already.
+- **A package's C++ is compiled by the C++ compiler.** `src/Ext/*.cpp`, `*.cc`
+  and `*.cxx`, and the platform directory's, are found beside the `*.c`. Each
+  is compiled to an object by `GENG_CXX`, else `clang++`
+  (`x86_64-w64-mingw32-clang++` for Windows), with the C's flags but
+  `-std=c++17` for `-std=c11`, then `GENG_CXXFLAGS`, then the package's
+  `cxx-flags`. `GENG_CFLAGS` reach the C++ too, so a gate's UBSan and
+  `-Werror` hold it. The row check (D893) is the same: the file through a
+  wrapper of its own language that includes it and then `geng_rows.h`. A row
+  at the wrong type does not compile, and neither does one defined without
+  `extern "C"` in a file that does not include `geng_rows.h` first ("different
+  language linkage"); one that does include it first inherits the header's
+  linkage, which is right.
+- **The link is the C++ compiler's** when any object is C++. The C is still
+  compiled by the C compiler, each file to an object, and the objects are
+  linked by the C++ one, so its runtime is linked as it links it. The first
+  build handed the C to the C++ compiler with `-x c`; measured, g++ 13 and 15
+  read only the first file after `-x c` as C and the rest as C++, where
+  clang++ reads them all as C, and with mingw a C++ compiler of another family
+  would have compiled the runtime. A program with no C++ is compiled and
+  linked in one command, as before. `compile.sh` (D1002) holds each command.
+- **A library with C++ exports its own names alone.** libstdc++'s headers give
+  `std` default visibility, so a `std::vector` the package's C++ instantiates
+  was exported past `-fvisibility=hidden` (measured, two weak symbols in a
+  probe library). Its link takes a version script, `<name>_*` global and the
+  rest local. A library without C++ is linked as before.
+- **`[native]` takes flags.** `include-directories` and `library-directories`
+  (relative to the manifest, as `-I` and `-L` with the package's directory in
+  front; an absolute one is refused when the manifest is read, since a
+  package is wherever it was fetched to), and `c-flags`, `cxx-flags` and
+  `link-flags`, each element one argument. A package with any of them is
+  compiled apart, as one with `pkg-config` modules is (D890), so that its
+  flags reach its C and C++ and no other package's. Link flags come after
+  every object and every `pkg-config` library, before `libraries`. A flag with
+  a relative path in it is relative to where `geng make` runs, which is why
+  the directories are keys of their own.
+
+### F9.3 · The rules C++ adds
+
+Written in `geng help native`, *C++*:
+
+- **No exception leaves a row.** Measured: one thrown out of a pure row ends
+  the program, `terminate called after throwing an instance of
+  'std::runtime_error'`, status 134. A `Task` row answers a caught one with
+  `geng_fail`; a pure one with a value its type has room for. No helper is
+  added: the `try` is three lines and the right answer is the row's to choose,
+  which a helper turning every exception into one failure would hide.
+- **No Geng value in a C++ container across making another.** F4: memory from
+  `malloc` is not scanned, and a `std::vector<void *>` is that. A row walks its
+  library's own structure and makes Geng values straight into a Geng array,
+  as `accept/c-row-cxx` does for 200,000 records under `geng-c-gc`'s collection
+  every 250 allocations.
+- **`geng_cancel{}`** for "nothing to cancel", C's compound literal not being
+  C++.
+
+### F9.4 · What holds it
+
+- `corpus/accept/c-row-cxx`: a package whose rows are C++ (records holding
+  arrays of records made from a `std::vector` structure, a `std::string`, a
+  `Task` row's failure from a caught exception, by its type since `what()` is
+  the C++ library's text), its C beside it, and the `[native]` table's
+  `include-directories`, `cxx-flags` (`-std=c++20`, checked by
+  `__cplusplus`), `c-flags` (each checked to reach its own language alone)
+  and `link-flags` (a `--defsym` alias without which the link fails); a
+  second package with a `.cc` and no `[native]` table. Passes on `geng-c`,
+  `geng-c-gc`, `geng-c-gcc` (g++ 13.3) and `geng-c-windows` under Wine.
+- `corpus/reject/native-include-directory-absolute`.
+- `harness/embed.py`'s C++ check: a library whose rows are C++, under UBSan
+  and with GENG_GC_STRESS, exporting `scan_*` and nothing else, called by a
+  C++ host from 4 `std::thread`s.
+
+The harness gives each native target its C++ compiler: `geng-c` the devbox's
+`clang++`, `geng-c-gcc` the machine's `g++`, and `geng-c-windows` mingw's
+`x86_64-w64-mingw32-g++`. nixpkgs' cross `clang++` has the mingw gcc's C++
+headers and links neither its `libstdc++.a` nor the mcfgthread that was built
+against, which its g++ does; this is the toolchain's, not Geng's, and a
+person building for Windows names their C++ compiler as they name their C one.

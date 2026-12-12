@@ -868,7 +868,11 @@ from `(NULL, 0)`, which UBSan holds to copying nothing (§EM23). Every case's
 header is the same, so the hosts are built once,
 against a probe library's, and each case's is held to it. Then two cases are
 loaded as two libraries in one process (`embed/host2.c`), and `bench/embed
-generated` is built and its C and Go hosts run. Its work directory is
+generated` is built and its C and Go hosts run. Last, `embed/cxx`'s
+package, whose rows are C++, is built as the library `scan`, under UBSan and
+again with `GENG_GC_STRESS`, held to exporting `scan_*` alone, and called
+from 4 `std::thread`s by `embed/cxxhost.cpp`, which includes its header as
+C++ (`ffi.md` F9, Dgmk70). Its work directory is
 `.harness-work/embed-gate`, and `-j` is cases at once.
 
 ```bash

@@ -49,6 +49,11 @@ After the cases, two checks that are not cases:
 - **`bench/embed generated`** (§EM17, §EM18): its library and its C and Go
   hosts, which check every export, status, maker, reader and caller the header
   has, a crash, `Debug.todo`, the stack exhausted and a call that reenters.
+- **A library with C++** (`ffi.md` F9, Dgmk70): `embed/cxx`'s package, whose
+  rows are C++ given a `[native]` table's `cxx-flags`, as the library `scan`,
+  under UBSan and again with GENG_GC_STRESS; it exports `scan_*` and nothing
+  else, and `embed/cxxhost.cpp` includes its header as C++ and calls it from
+  4 `std::thread`s.
 """
 
 from __future__ import annotations
@@ -249,6 +254,34 @@ def check_generated() -> str | None:
     return None
 
 
+def check_cxx() -> str | None:
+    """A library whose package's rows are C++ (Dgmk70), called from C++."""
+    cxx = str(run.devbox_bin() / "clang++")
+    for stress in (False, True):
+        where = WORK / "cxx" / ("stress" if stress else "ubsan")
+        shutil.rmtree(where, ignore_errors=True)
+        (where / "src").mkdir(parents=True)
+        shutil.copy(HOSTS / "cxx" / "Library.geng", where / "src" / "Library.geng")
+        manifest, text = TARGET.manifest(packages={"example.com/geng-harness/scan": HOSTS / "cxx" / "scan"}, application={"runtime": "host"})
+        (where / manifest).write_text(text)
+        proc = sh(TARGET.gren() + ["make", "Library", "--output=libscan.so"], where, {**env(stress), "GENG_CXX": cxx})
+        if proc.returncode != 0:
+            return ("with GENG_GC_STRESS, " if stress else "") + "did not build\n" + run.normalize(proc.stdout + proc.stderr)
+        exported = sh(["nm", "-D", "--defined-only", "libscan.so"], where)
+        names = [line.split()[-1] for line in exported.stdout.splitlines() if line.split()]
+        strays = [n for n in names if not n.startswith("scan_")]
+        if exported.returncode != 0 or strays:
+            return "libscan.so exports what is not its own: " + " ".join(strays) + exported.stderr
+        ubsan = ["-fsanitize=undefined,float-cast-overflow", "-fno-sanitize-recover=all"]
+        proc = sh([cxx, "-std=c++17", "-O1", "-g", *ubsan, *WARNINGS, "-I.", "-o", "cxxhost", str(HOSTS / "cxxhost.cpp"), "-L.", "-lscan", "-lpthread"], where)
+        if proc.returncode != 0:
+            return "cxxhost.cpp did not build\n" + proc.stderr
+        failure = held(where, [str(where / "cxxhost"), "4", "3"], run.normalize("200000 entries, 799994 units, e0, 12 -1\n"))
+        if failure:
+            return ("with GENG_GC_STRESS, " if stress else "") + failure
+    return None
+
+
 def indent(text: str) -> str:
     return "\n".join("    " + line for line in text.rstrip().splitlines())
 
@@ -279,7 +312,11 @@ def main() -> int:
     failures = [o for o in outcomes if o.status == "FAIL"]
     others = 0
     if not args.filter:
-        for name, checker in (("two libraries in one process", check_two), ("bench/embed generated, its C and Go hosts", check_generated)):
+        for name, checker in (
+            ("two libraries in one process", check_two),
+            ("bench/embed generated, its C and Go hosts", check_generated),
+            ("a library with C++, called from C++", check_cxx),
+        ):
             failure = checker()
             if failure:
                 others += 1
@@ -292,7 +329,7 @@ def main() -> int:
     print()
     print(
         f"{len(outcomes)} pure cases as libraries: {passed} pass, {len(failures)} fail, {skipped} skip"
-        + ("; two libraries, generated: FAIL" if others else "")
+        + ("; two libraries, generated, C++: FAIL" if others else "")
     )
     return 1 if failures or others else 0
 
