@@ -1,0 +1,64 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`countDV` requires this of its argument `r`:
+
+    0 <= r.x
+
+and I cannot show it here:
+
+114|     countDV (Dict.singleton "a" { x = -1 })
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+What I know here:
+
+    r.x + 1 == 0    from what `singleton` is given
+
+With `r.x = -1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`countArr` requires this of its argument `r`:
+
+    0 <= r.x
+
+and I cannot show it here:
+
+120|     countArr a
+         ^^^^^^^^^^
+
+I know nothing here that bears on it.
+
+With `r.x = -1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`need` requires this of its argument `k`:
+
+    0 <= k
+
+and I cannot show it here:
+
+105|             need r.x
+                 ^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= get's result at 103:10.Just.0.x
+
+What I know here:
+
+    get's result at 103:10 is Just    from the patterns on line 103
+    Array.length a == Array.length set's result at 103:22
+        from the result refinement of `set`
+    get's result at 103:10 is Just == (0 < Array.length set's result at 103:22 &
+& 0 <= Array.length set's result at 103:22)
+        from the result refinement of `get`
+    get's result at 103:10.Just.0.x + 3 == 0
+        || 0 <= get's result at 103:10.Just.0.x
+        from what `set` is given
+
+With `Array.length a = 1`, `Array.length set's result at 103:22 = 1` and `get's
+result at 103:10.Just.0.x = -3`, it is False.
+

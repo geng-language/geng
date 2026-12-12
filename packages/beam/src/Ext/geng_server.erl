@@ -297,8 +297,7 @@ what(handleInfo) -> <<"message">>.
 % What an `update` of a Geng process answers, `geng_statem`'s too.
 upgrade_refused() ->
     <<"a Geng application is upgraded by the appup `geng release` writes, which loads the whole "
-      "new build and finds every process's callbacks again in it; this update is not one "
-      "(D452, D457)">>.
+      "new build and finds every process's callbacks again in it; this update is not one">>.
 
 % `gen_server`'s parent, as `gen` finds it: the process that started this one,
 %% which `proc_lib` records by name when it has one.

@@ -45,7 +45,7 @@
 #include <sys/mman.h>
 
 #if !defined(__x86_64__)
-#error "a library's stack switch is written for x86-64 only (m3-embed.md D615)"
+#error "a library's stack switch is written for x86-64 only"
 #endif
 
 /* GENG_EMBED_STACK in the environment sets it, for a harness's crash tests: a

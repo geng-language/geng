@@ -1,5 +1,7 @@
 (function(scope){
 'use strict';
+if (typeof String.prototype.isWellFormed !== 'function') throw new Error('This program was built with Geng and needs Node.js 20 or later, or Chrome 111, Firefox 119, Safari 16.4 or later. This JavaScript runtime is older: it has no String.prototype.isWellFormed.');
+
 
 /* @__NO_SIDE_EFFECTS__ */
 function F2(fun) {

@@ -1520,3 +1520,49 @@ binary.
 Not the pipeline. `geng fmt` (D62), the Core → C spike (D22), and the wire
 format (C10) — which is now also what the artifact cache is waiting on, since a
 module's `.greni` has no Core beside it and `.greno` is not coming back.
+
+## J19 · The oldest JavaScript a program runs on (Dgmk69, 2026-12-11)
+
+**Found.** hangil-collab's model tests, rebuilt on 2026-12-11 and started
+with the system's node (18.19.1), stopped with `TypeError: v.isWellFormed is
+not a function`, from `_Extern_String`. The register had carried it since
+2026-09-15 ("An extern's `String` check needs node 20"). Every program
+reaches an extern that answers a `String`, so on node 18 every program
+stopped, and the error said nothing about why.
+
+**What the runtime needs.** A scan of the emitted JavaScript of three
+programs (a page, a node program and a test runner) and of every `.js` file
+in `std/`, for the language features added since ES2022, found two:
+`String.prototype.isWellFormed`, which `_Extern_String` checks with, and
+`toWellFormed`, which `Json` makes strings whole with. `Array.prototype.at`
+is used by the simulations only, and has been in node since 16.6. Both
+string methods came in together: Node.js 20, Chrome 111, Firefox 119 and
+Safari 16.4. Node 18 left support in April 2025.
+
+**Dgmk69 · Node.js 20 is the floor, and a program checks it first.**
+`Generate.CoreJS.prelude` writes one line after `'use strict'`: if
+`String.prototype.isWellFormed` is not a function, the program throws an
+error that says it was built with Geng and names Node.js 20, Chrome 111,
+Firefox 119 and Safari 16.4. Nothing of the program runs before it. Node 18
+is not supported by a fallback, since a runtime past its end of support
+would be the only one to use it.
+
+What a person sees:
+
+- **node**, the program's own wrapper catches the error and prints it with
+  its stack, and the exit status is 1. Seen with the system's node 18.19.1
+  on hangil-collab's model tests, which pass on node 22.
+- **a page `geng make` wrote**, the message is shown on the page in a
+  `<pre>`, as any error thrown while the script loads is, and is the page's
+  uncaught error.
+- **a script on a page of one's own**, the uncaught error only.
+
+**Checked.** `corpus/browser/runtime-floor` deletes `isWellFormed` before
+the page loads (the browser gate's `before`, `browser.md` §BR19) and expects
+the error in Chromium, Firefox and WebKit, in both shapes. With `before`
+emptied the case fails, since the program runs. The front end is a Geng
+program too, so it now refuses node 18 the same way.
+
+**What moved.** Every emitted program is one line longer.
+`harness/simulation/backend/recordings/hello/written/out.js`, the recorded
+backend's output, is re-recorded; the line is its only change.

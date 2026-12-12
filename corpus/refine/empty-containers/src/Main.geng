@@ -1,0 +1,54 @@
+module Main exposing (main)
+
+{-| `core`'s empty containers given where refined elements are asked:
+`Set.empty` and `Dict.empty` hold nothing, so anything holds
+of their elements, `Int`s as well as containers, as `[]` already did. A
+container with an element that breaks the rule is still refuted.
+-}
+
+import Array
+import Dict exposing (Dict)
+import Set exposing (Set)
+import Task exposing (Task)
+
+
+type alias Nat =
+    (n : Int where 0 <= n)
+
+
+countSet : Set Nat -> Int
+countSet s =
+    Set.count s
+
+
+countDict : Dict Nat Nat -> Int
+countDict d =
+    Dict.count d
+
+
+countArray : Array Nat -> Int
+countArray a =
+    Array.length a
+
+
+{-| Each empty container meets its elements' rule. -}
+givenEmpty : Int
+givenEmpty =
+    countSet Set.empty + countDict Dict.empty + countArray []
+
+
+{-| An empty container as a result whose elements are refined. -}
+noneYet : Set (d : Int where 0 <= d && d < 16)
+noneYet =
+    Set.empty
+
+
+{-| Not one holding -1: refuted. -}
+givenNegative : Int
+givenNegative =
+    countSet (Set.singleton -1)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

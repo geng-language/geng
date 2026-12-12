@@ -32,9 +32,10 @@ pins="$root/scripts/vendor-pins.tsv"
 backup_remote="gilramir"
 
 # Repositories outside this checkout that a build uses: puritty and the Story
-# Point Saloon, whose apps are built against this repository's compiler.
-# Ordinary clones; their current branch is what is pulled.
-siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon")
+# Point Saloon, whose apps are built against this repository's compiler, and
+# the site, geng-language.github.io, whose pages document it. Ordinary clones;
+# their current branch is what is pulled.
+siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon" "$HOME/prj/geng-language.github.io")
 
 dry_run=0
 do_siblings=1

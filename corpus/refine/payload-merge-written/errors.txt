@@ -1,0 +1,51 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`takeM` requires this of its argument `n`:
+
+    0 <= n
+
+and I cannot show it here:
+
+53|     takeM (if c then m else Just -1)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= the case at 53:11.Just.0
+
+What I know here:
+
+    the case at 53:11 is Just    where it is `Just`
+    (member (the case at 53:11.Just.0) m && 0 <= the case at 53:11.Just.0)
+        || (member (the case at 53:11.Just.0) the constructor at 53:29 && the ca
+se at 53:11.Just.0 + 1 == 0)
+        from one of the arrays joined
+
+With `c = False`, `member (the case at 53:11.Just.0) m = False`, `member (the
+case at 53:11.Just.0) the constructor at 53:29 = True` and `the case at
+53:11.Just.0 = -1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`takeM` requires this of its argument `n`:
+
+    0 <= n
+
+and I cannot show it here:
+
+59|     takeM (if c then m else Just 1)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= the case at 59:11.Just.0
+
+What I know here:
+
+    the case at 59:11 is Just    where it is `Just`
+    True                         from the `Just` written here
+
+With `c = True`, `m.Just.0 = -1` and `the case at 59:11.Just.0 = -1`, it is
+False.
+

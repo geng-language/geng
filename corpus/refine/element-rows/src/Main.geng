@@ -1,0 +1,143 @@
+module Main exposing (main)
+
+{-| `core` functions whose elements the checker follows as their siblings'
+(`m4-refine-wrap.md` §WR102.2): `minimum` and `maximum` as `first`,
+`popFirst` and `popLast`'s record, `flatten`, the `withDefaultLazy`s as
+`withDefault`, `Result.onError`, and `Array.Builder`'s `appendSlice` and
+`moveWithin`.
+-}
+
+import Array
+import Array.Builder as Builder exposing (Builder)
+import Task exposing (Task)
+
+
+type alias Nat =
+    (n : Int where 0 <= n)
+
+
+need : Nat -> Int
+need k =
+    k
+
+
+countArr : Array Nat -> Int
+countArr a =
+    Array.length a
+
+
+countBuilder : Builder Nat -> Int
+countBuilder b =
+    Builder.length b
+
+
+least : Array Nat -> Int
+least a =
+    when Array.minimum a is
+        Just n ->
+            need n
+
+        Nothing ->
+            0
+
+
+most : Array Nat -> Int
+most a =
+    when Array.maximum a is
+        Just n ->
+            need n
+
+        Nothing ->
+            0
+
+
+{-| `popFirst`'s `first`, and its `rest` given where `Nat`s are asked. -}
+popped : Array Nat -> Int
+popped a =
+    when Array.popFirst a is
+        Just { first, rest } ->
+            need first + countArr rest
+
+        Nothing ->
+            0
+
+
+poppedLast : Array Nat -> Int
+poppedLast a =
+    when Array.popLast a is
+        Just { last, initial } ->
+            need last + countArr initial
+
+        Nothing ->
+            0
+
+
+{-| Rows written here, flattened. -}
+flattened : Int
+flattened =
+    countArr (Array.flatten [ [ 1, 2 ], [], [ 3 ] ])
+
+
+{-| Not with -1 in a row: refuted. -}
+flattenedBad : Int
+flattenedBad =
+    countArr (Array.flatten [ [ 1 ], [ -1 ] ])
+
+
+lazyMaybe : Maybe Nat -> Int
+lazyMaybe m =
+    need (Maybe.withDefaultLazy (\_ -> 0) m)
+
+
+lazyResult : Result String Nat -> Int
+lazyResult r =
+    need (Result.withDefaultLazy (\_ -> 1) r)
+
+
+recovered : Result String Nat -> Int
+recovered r =
+    need (Result.withDefault 0 (Result.onError (\_ -> Ok 5) r))
+
+
+sliced : Builder Nat -> (taken b : Builder Nat) -> Int
+sliced source b =
+    countBuilder (Builder.appendSlice 0 1 source b)
+
+
+moved : (taken b : Builder Nat) -> Int
+moved b =
+    countBuilder (Builder.moveWithin 0 1 2 0 b)
+
+
+{-| Not a default of -1: refuted. -}
+lazyBad : Maybe Nat -> Int
+lazyBad m =
+    need (Maybe.withDefaultLazy (\_ -> -1) m)
+
+
+{-| Not a recovery to -5: refuted. -}
+recoveredBad : Result String Nat -> Int
+recoveredBad r =
+    need (Result.withDefault 0 (Result.onError (\_ -> Ok -5) r))
+
+
+{-| Not a vacated -1: refuted. -}
+movedBad : (taken b : Builder Nat) -> Int
+movedBad b =
+    countBuilder (Builder.moveWithin 0 1 2 -1 b)
+
+
+{-| Not the least of plain `Int`s: refuted. -}
+leastPlain : Array Int -> Int
+leastPlain a =
+    when Array.minimum a is
+        Just n ->
+            need n
+
+        Nothing ->
+            0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

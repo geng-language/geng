@@ -37,8 +37,37 @@ predicate, read with `names` and the element's name for any one of them. -}
 elementsFromNamed : String -> Dict String Value -> Core.Named -> Value -> State -> State
 elementsFromNamed origin names named container state =
     when { container = containerKey container, predicate = named.predicate, kind = containerOrInt named.binder.type_ } is
-        { container = Just key, predicate = Just _, kind = IsRecord } ->
-            payloadRefined key origin names named container state
+        { container = Just key, predicate = Just p, kind = IsRecord } ->
+            let
+                refined =
+                    payloadRefined key origin names named container state
+            in
+            when container is
+                -- an array's, a `Set`'s or a `Dict`'s records: said of the
+                -- placeholder's fields too, as `madeOfRecords` says what a
+                -- container is made of, so that what is made of these
+                -- elements knows it and a container given where they are
+                -- asked meets it (§WR98, §WR102.1)
+                VContainer _ ->
+                    let
+                        placeholder =
+                            elementAtom refined
+
+                        record =
+                            VRecord { key = placeholder.atom, from = placeholder.atom, known = Dict.empty }
+
+                        unfolded =
+                            unfoldMeasures placeholder.state (Dict.set named.binder.name record names) p
+                    in
+                    when predicate unfolded.names unfolded.expr is
+                        Just f ->
+                            knowElements key { atom = placeholder.atom, formula = f, origin = origin, made = [], oneOf = [] } unfolded.state
+
+                        Nothing ->
+                            refined
+
+                _ ->
+                    refined
 
         { container = Just key, predicate = Just _, kind = IsContainer } ->
             payloadRefined key origin names named container state

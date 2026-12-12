@@ -60,7 +60,9 @@ const SETTLE = 250;
 const LIMIT = 5000;
 const engines = { chromium, firefox, webkit };
 
-const [engine, url, actionsJson, server] = process.argv.slice(2);
+// `before` is a case's script run in the page ahead of the page's own, to
+// make the page older or poorer than the engine is (browser.md §BR19).
+const [engine, url, actionsJson, server, before] = process.argv.slice(2);
 const actions = actionsJson ? JSON.parse(actionsJson) : [];
 
 function shown(page) {
@@ -201,6 +203,7 @@ try {
   page.on("console", (m) => {
     if (m.type() === "error") events.push(`console.error: ${m.text()}`);
   });
+  if (before) await page.addInitScript(before);
   if (server === "websocket") await page.routeWebSocket(/^wss?:\/\/geng\.test\//, serve);
   await page.goto(pageUrl);
   let last = await settle(page);

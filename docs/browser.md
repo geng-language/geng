@@ -1102,3 +1102,21 @@ listens.
   `init`, and the model keeps it.
 - A word book's message carries a `Result HttpClient.Error String`, and the
   debug log says why a book was not had.
+
+## BR19 · A script before the page's own, and an expected file per shape (2026-12-11)
+
+`m1a-js-on-core.md` §J19 (Dgmk69) has every program check, before anything
+else runs, that its runtime has `String.prototype.isWellFormed`. To see
+that check fail, a case's page must lack the method from the start, before
+any of the program loads, so an extern cannot do it. A case's `case.json`
+can now give `before`, a script that `run.mjs` runs in the page ahead of the
+page's own (Playwright's `addInitScript`). `corpus/browser/runtime-floor`'s
+is `delete String.prototype.isWellFormed;`.
+
+The two shapes then show different things. The `index.html` that `geng make`
+writes catches an error thrown while its script loads, shows it in a `<pre>`,
+and throws it again. A bare script page shows only the uncaught error. So a
+case may have an `expected.<shape>.txt`, `expected.page.txt` or
+`expected.script.txt`, used where there is no `expected.<engine>.txt`.
+`runtime-floor` has an `expected.page.txt`, and both shapes pass in all three
+engines.

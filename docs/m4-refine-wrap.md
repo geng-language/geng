@@ -6462,6 +6462,206 @@ same way.
   only exposed (`geng-doc.md` §DC21). It passes once that is fixed.
 - **The rest pass unmoved.**
 
+## WR102 · An empty `Set` or `Dict` holds nothing of any kind, and six refusals like it (2026-12-10)
+
+*Why.* The website's review compiled `f : Set Nat -> …` called as
+`f Set.empty` and was refused, `CANNOT SHOW A REFINEMENT … 0 <= n`, with
+`n = -1`; `Dict.empty` for a `Dict Int Nat` the same. `[]` for an
+`Array Nat` was proved.
+
+**The cause.** Dnene65 (above) has `core`'s `Set.empty` and
+`Dict.empty` made of nothing, so anything holds of their elements. It
+recorded that in `madeContainers` alone, the place an element that is
+itself a container is asked, and not where an `Int` element is
+(`madeOfInts`), nor for a `Dict`'s keys (`#keys`). `[]` goes through
+`madeOf`, which does both kinds. `globalValueOf`'s empty case now calls
+`madeOf` for the container and for its keys.
+
+**Measured.** `corpus/refine/empty-containers`: `Set.empty`, `Dict.empty`
+for keys and values, and `[]` given where `Nat` elements are asked, and
+`Set.empty` as a result whose elements are refined, proved;
+`Set.singleton -1`, refuted with `n = -1`. Before the change the `Dict`'s
+keys were refuted. The refine gate passes, 131 of 131.
+
+### WR102.1 · A probe for the same kind of gap
+
+A probe (`Set`, `Dict` keys and values, `Array`, `Array.Builder`, `Maybe`
+and `Result` payloads, records as elements, joins, merges, and a sweep of
+programs that must be refuted) found six more refusals of true claims. It
+found no false proof: folds, recursion and builder loops that add `-1` to
+an empty container, `update`s that write `-1`, a shared `Set.empty` beside
+`Set.set -1 Set.empty`, merges with one bad side, and bad keys and values
+in `set`, `union` and `singleton` were each refuted. All six are fixed in
+§WR102.2:
+
+1. **A join whose sides hold no element loses its fact.**
+   `Dict.update "a" (\m -> m) Dict.empty`, and `Array.append` of `[]` and
+   a `mapAndKeepJust` whose callback answers `Nothing`, are refuted.
+   `knowOneOf` (`Walk/Read.geng`) makes one disjunct a side, an empty side's
+   is `False` and a `Nothing` side's names only its tag, so the whole fact
+   names no element atom and `F.cone` drops it.
+2. **A record element asked of an array that is not a literal** is never
+   proved, `countArr a` for `a` of the very type asked among them.
+   `owesElements` (`Walk/Read.geng`) answers an `Int` element and a
+   container element, and nothing for a record.
+3. **A record element known of an argument is lost by a function that
+   makes a new container** (`Array.set`, `Dict.values`). `elementsFromNamed`
+   (`Invariants.geng`) keeps it in `payloadFacts` only, which
+   `madeOfInts` and `madeOfRecords` do not read.
+4. **`Dict.set`, `singleton` and `union` keep no record value.** The
+   `Table.Made` branch calls `madeOfRecords` (`Walk/Effects.geng`); the
+   `Table.MadeKeyed` branch, which every `Dict` row takes, does not.
+5. **An `if` or `when` of two `Dict`s drops their keys.** `Cases.geng`'s
+   merge calls `madeOf` and `madeOfBranches` for the values only: the
+   omission this section fixed for `Dict.empty`.
+6. **A merge of a `Maybe` with a written `Just`, or a `Result` with `Ok`,
+   loses the payload** (`if c then m else Just 1`). `mergeCustoms`'s
+   `intOf` names the payload of the branch that did not write it, an atom
+   nothing is known of, and records it as known, so the `oneOf` over the
+   branches' elements is skipped.
+
+Five gaps it met are not in any list of what is not followed: `Table`
+rows for `Array.minimum`, `maximum`, `popFirst`, `popLast` and `flatten`,
+`Maybe.withDefaultLazy`, `Result.withDefaultLazy` and `Result.onError`, and
+`Array.Builder.moveWithin` and `appendSlice`, each refused where its
+sibling is proved; an unannotated top-level array constant, whose length
+is known and its elements not; and `Array.isEmpty a` true, which does not
+make `a`'s elements vacuous.
+
+### WR102.2 · The six, and the missing rows, fixed
+
+Each with a case of its own in `corpus/refine/`, holding what must be
+proved and what must still be refuted:
+
+1. **A join's empty sides** (`join-empty-sides`). `knowOneOf` leaves out a
+   side whose facts alone cannot be satisfied, an empty one or one whose
+   callback keeps nothing, so the `or` that is left names the element's
+   atom; with no side left there is no element, and the fact is `False`.
+2. **A record element asked of an array not written out**
+   (`record-elements-asked`). `owesElements` reads a record element by
+   `recordElementsAs`, as a read does (§WR98).
+3. **A record element through a new container** (the same case).
+   `elementsFromNamed` says a record element's refinement of the
+   placeholder's fields too, an element fact as `madeOfRecords` writes one,
+   besides the payload fact a read used, so `set`, `values` and the other
+   rows that make a container from one carry it.
+4. **`Dict` rows' record values** (the same case). The `MadeKeyed` branch
+   calls `madeOfRecords` for the values, of the `Dict`'s value type
+   (`valueTypeOf`), as `Made` does.
+5. **A `Dict` merge's keys** (`dict-merge-keys`). The merge calls `madeOf`
+   and `madeOfBranches` for the keys too. A `when` of more than two
+   branches is not merged, for keys as for anything (`m4-refine.md`), so
+   the case's `when` has two.
+6. **A `Maybe` or `Result` merge with a written payload**
+   (`payload-merge-written`). `mergeCustoms`'s `intOf` answers nothing for
+   a branch whose elements are known, so the merge is the `oneOf` over the
+   branches' elements, as it is for two arguments.
+
+**The rows** (`element-rows`). `Array.minimum` and `maximum` are `first`'s
+`MaybeGives`. `Array.Builder.appendSlice` is made of both builders and
+`moveWithin` of its builder and the vacated value. Three effects are new:
+`Pops`, `popFirst`'s and `popLast`'s record, whose `first` or `last` is one
+of the elements where there is a `Just`, and whose `rest` or `initial`
+holds only them; `Flattens`, each element one of an element's, read from
+the containers a literal was written with or, failing that, from what an
+element of it is known to be; and `Recovered`, `onError`'s payload, the
+given one's or what the callback answers for an error nothing is known of.
+`Maybe.withDefaultLazy` and `Result.withDefaultLazy` with a lambda are
+rewritten where pipes are (`Calls.piped`) to `withDefault` of the lambda's
+body, its parameter bound to `{}`.
+
+**Measured.** The six cases and `empty-containers` report as they should;
+the probe's soundness sweep still refutes every program that must be. The
+refine gate's `element-table` case holds the new rows to `core`'s
+signatures.
+
+## WR103 · A `when`'s value merged from up to 32 branches, and past them with no condition (2026-12-11)
+
+**A `case`'s value is merged from up to 32 branches, each value under its
+branch's condition, where D850 merged an `if`'s two. Past 32 an `Int`, or a
+container's measure, elements and keys, is one of the branches' values with
+no condition, and a record or a custom type is unknown, as before (Dgmk68).
+`corpus/refine/many-branches`.**
+
+D850 merged only two branches because "a `when` over many literals, as
+`core`'s tables are, would be a disjunction of hundreds". That was a
+guess at the cost. This section measures it. There were two limits, not one:
+`Cases.mergeValue`'s `two` for containers, records and custom types, and
+`Walk.Case`'s own test for an `Int`-valued `case`, which merged any number
+only while a measure's definition was unfolded.
+
+**The cost, with the conditions.** Each limit raised with no cap, a
+program whose one claim reads a `when` of N literal `Int` branches
+(`getProven x a` behind `x < Array.length a`), `geng make` of it, wall
+time:
+
+| branches | seconds |
+|---|---|
+| 3 to 32 | 0.70 to 0.74 |
+| 48 | 0.95 |
+| 64 | 1.55 |
+| 96 | 5.07 |
+| 128 | 13.93 |
+| 192 | 70.39 |
+| 300 | 684.6 |
+
+The baseline is 0.7 s. Above it the cost grows as the fourth power of the
+branches: 64 to 128 is 16 times, 128 to 192 is 5.3 times (1.5⁴ is 5.1).
+The values' disjunction is not the cost; their conditions are. The fallback
+branch's condition is that the scrutinee is none of the N - 1 literals, and
+each `!=` is a split.
+
+**The cost, with no condition.** With the result only one of the values,
+64, 128 and 192 branches take 0.71 to 0.75 s, and the 300-branch
+program 0.83 s against 684.6. The 300-branch program's other claim,
+`useNat (table k)` with `table` the same `when` and no signature, is
+proved as well, where with the conditions it was refuted. An array's
+length and elements past the cap, the same way: 33 and 64 branches 0.72 s,
+192 branches 1.53 s.
+
+**So the rule is two-sided.** Up to `Cases.mergeCap`, 32, every branch's
+value under its condition, as an `if`'s are. A claim that relates the
+result to the scrutinee, `when k is 0 -> 1; 1 -> 2; _ -> k` read as
+positive for a `Nat` `k`, holds. Past 32, where a `when` is a table, the
+value is one of the branches', which is what a table's claims need (a
+bound, an index), and costs nothing measurable. A record or a custom type
+past 32 stays unknown: its merge reads the conditions for each field and
+tag, and none of the measured programs had one. The probe walk merges
+nothing, as D850 has it.
+
+A refusal past the cap says why: the fact's origin is "from the case on
+line 93 (40 branches: not which gave which)", so a reader sees why the
+condition is missing.
+
+**`corpus/refine/many-branches`**, 11 goals. Proved: a three-way `when`
+over a custom type, a claim that needs the fallback's condition, 40
+branches read as an index, 40 arrays' lengths and their elements. Refuted,
+with their values: a branch of -3 among three, a fallback that answers its
+argument, a branch of -1 among 40, an empty array among 40, an element of
+-1 among 40, and the claim that needs the fallback's condition, past the
+cap, a false refusal kept to show the cap.
+
+**What it changed.** puritty's `geng checks` (`app/linux`): 3,355 checks
+hold before and 3,360 after, `menuPlace`'s sums that cannot wrap 11 to 16;
+of the fallback lines that run, four now name values they run under
+(`draw`, `sceneWith`, `fill`, `dispatchOther`) and three name more of
+them (`terminalMain`, `askOf`, `readied`), and nothing else moves. All of that is the containers' and records' merge; the
+`Int` merge moved nothing there. Its time is noise: 114.7 s at 1.27 GB peak with the checker before, 118.4 s at 1.23 GB after, and 113.5, 115.5 and 116.2 s in three runs of the new merge on the way. The refine gate's 136 cases
+report as they did, in 306 s before and 313.5 s after with the new case; the refine
+suite in 23 s and 21 s; `core`'s 807 goals are proved as before, and `oracle` holds, 121 programs.
+
+## Dgmk68 · A `case`'s value is merged from up to 32 branches under their conditions, and past them with none
+
+D850's two branches were a guess at the cost. Measured (§WR103), the
+conditions cost nothing to 32 branches and grow as the fourth power past
+it, while a merge without them costs nothing at 300. So up to
+`Cases.mergeCap`, 32, each value is under its branch's condition; past it
+an `Int`, a container's measure, its elements and a `Dict`'s keys are one
+of the branches' values, and a record or a custom type is unknown. A
+refusal past the cap names the branches in its fact's origin. Rejected: a
+cap with nothing past it, since the 300-branch table then proves nothing
+it reads; and no cap, since a 192-branch table took 70 s.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
@@ -6985,3 +7185,7 @@ goals in `toInt` and `toIntProven` proved (the refine gate's `core` case).
   invariant is open in `geng checks`, at the sum, with its values and the
   candidates it cost, and never refuses a build (§WR99); an opt-in to owe
   every sum is to be measured first.
+- **Dgmk68** — a `case`'s value is merged from up to 32 branches, each
+  under its condition; past 32 an `Int` or a container is one of the
+  branches' with no condition, and a record or a custom type unknown
+  (§WR103).

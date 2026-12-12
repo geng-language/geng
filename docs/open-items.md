@@ -4329,13 +4329,17 @@ referenced rather than repeated.
       an `if`, not `compareOver`, which measured slower than the kernel call;
       a `<` loop is 0.55× what it was and below stock, no `Ord` method was
       needed, `Utils.js` is deleted and so are `Json.Value`'s helpers.*
-- [ ] **An extern's `String` check needs node 20**: `_Extern_String` calls
+- [x] **An extern's `String` check needs node 20**: `_Extern_String` calls
       `String.prototype.isWellFormed`, which node 18 does not have, so a
       program whose extern answers a `String` crashes on node 18 with
       `v.isWellFormed is not a function` (seen 2026-09-15 running the front end
       with the system node, 18.19.1). Every program reaches one, since
       `FileSystem.Path` is an extern. Either state node 20 as the floor in
       packaging, or check well-formedness without it.
+      *Done 2026-12-11 as Dgmk69 (`m1a-js-on-core.md` §J19): node 20 is the
+      floor, and every program checks for `isWellFormed` before it runs,
+      stopping with an error that names Node.js 20, Chrome 111, Firefox 119
+      and Safari 16.4.*
 - [x] **`Debug.todo` does not crash — it answers a closure, at any type**
       (`m1b-extern.md` §H18.4, found 2026-09-15 by step 8's census). `v : String
       ; v = Debug.todo "boom"` compiles, runs, and prints the *source of a
@@ -7316,6 +7320,43 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       count. The ohnotype game used `Array`'s. Doing the others needs
       either a body that counts, which costs time, or a fact the checker
       takes on trust.
+- [x] **An empty `Set` or `Dict` met no `Int` element's refinement**
+      (`m4-refine-wrap.md` §WR102). *Built 2026-12-10:
+      `refine/empty-containers`.*
+- [x] **Six refusals of true element claims** (`m4-refine-wrap.md`
+      §WR102.1): a join of sides with no element, a record element of a
+      non-literal array, a record element through a new container, a
+      `Dict` row's record values, a `Dict` merge's keys, and a `Maybe` or
+      `Result` merge with a written `Just` or `Ok`. *Built 2026-12-10
+      (§WR102.2): `refine/join-empty-sides`, `record-elements-asked`,
+      `dict-merge-keys`, `payload-merge-written`.*
+- [x] **`core` functions with no element row** (`m4-refine-wrap.md`
+      §WR102.1): `Array.minimum`, `maximum`, `popFirst`, `popLast`,
+      `flatten`, the `withDefaultLazy`s, `Result.onError`,
+      `Array.Builder.moveWithin` and `appendSlice`. *Built 2026-12-10
+      (§WR102.2): `refine/element-rows`.*
+- [ ] **A top-level array constant's elements** (`m4-refine-wrap.md`
+      §WR102.1): an unannotated `table = [ 1, 2, 3 ]` has its length known
+      and not its elements (`constantOf` keeps only `ConstSized`).
+- [x] **Error texts that cite decision numbers to the user**: the
+      MISPLACED REFINEMENT error ("D869, Dnene14, …"), `geng protobuf`'s
+      refusals (D176–D186), and `geng release`'s and an `erlang` row's
+      (D387, D413, D432, D437).
+      *Done 2026-12-11: no message a user reads cites a decision or a
+      design document's section any more, 48 in all: the front end's
+      refusals, the builder's exits, the API diff, `geng protobuf`, the BEAM commands,
+      the refinement report's "not checked" reason, a refused `update` of
+      a Geng process, the extern check in `geng_check.erl` and the
+      library runtime's `#error`. Comments written into generated files
+      (the Erlang and C runtimes' headers) still cite them, since they are
+      for the reader of the source, as this repository's are.*
+- [x] **A `when` over more than two branches is not merged** (`m4-refine.md`
+      §RF27, D850; `m4-refine-wrap.md` §WR102.1): its value, an `Int`, a
+      container, a record or a custom type, is unknown, so a claim that
+      reads it is refused.
+      *Built 2026-12-11 as Dgmk68 (§WR103): up to 32 branches merged under
+      their conditions, past 32 an `Int` or a container one of the
+      branches' values; `refine/many-branches`.*
 - [x] **A write cannot be raced** (`m3-os.md` §OS30, puritty
       `phase3-input.md` §5): a pty takes 15–37 KB, and a loop that waits
       on `File.write` hangs on a paste into a program that echoes; a write
@@ -11981,6 +12022,9 @@ below, as D439 put it, stays the bar for a release past alpha.
       show: where the target behaves differently from the others, what it
       cannot see, and what it leaves to the program. Gathered from the
       register and the milestone documents as they stand then. Known entries:
+      - *JavaScript:* a program needs Node.js 20 or later, or Chrome 111,
+        Firefox 119, Safari 16.4 or later; on an older runtime it stops before
+        it runs, with an error that says so (Dgmk69, `m1a-js-on-core.md` §J19).
       - *The BEAM:* a source Geng sends to Erlang code on this node, which
         forwards it to another node, can be closed while it is used there
         (D572, `m3-outbound-door-choice.md` Example C); Erlang code is meant

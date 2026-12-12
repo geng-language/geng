@@ -455,7 +455,8 @@ globalValueOf ctx env e q state =
 
                         -- `core`'s empty containers: none of their measure,
                         -- and made of nothing, so that anything holds of an
-                        -- element (Dnene65)
+                        -- element, an `Int` as well as a container, and of a
+                        -- `Dict`'s keys as of its values (Dnene65)
                         withEmpty =
                             when { empty = q.home.package == "core" && q.name == "empty" && Array.member q.home.module_ [ "Dict", "Set", "Array" ], value = made.value } is
                                 { empty = True, value = VContainer key } ->
@@ -468,7 +469,19 @@ globalValueOf ctx env e q state =
                                                 Nothing ->
                                                     withLength
                                     in
-                                    { counted | madeContainers = Dict.set key { values = [], from = [] } counted.madeContainers }
+                                    let
+                                        origin =
+                                            "from the definition of `" ++ q.name ++ "`"
+
+                                        values =
+                                            madeOf key origin [] [] counted
+                                    in
+                                    when keysOf made.value is
+                                        VContainer keys ->
+                                            madeOf keys origin [] [] values
+
+                                        _ ->
+                                            values
 
                                 _ ->
                                     withLength

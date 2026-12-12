@@ -1,0 +1,113 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`countArr` requires this of its argument `n`:
+
+    0 <= n
+
+and I cannot show it here:
+
+84|     countArr (Array.flatten [ [ 1 ], [ -1 ] ])
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+What I know here:
+
+    n == 1 || n + 1 == 0    from what `flatten` is given
+
+With `n = -1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`countBuilder` requires this of its argument `n`:
+
+    0 <= n
+
+and I cannot show it here:
+
+127|     countBuilder (Builder.moveWithin 0 1 2 -1 b)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+What I know here:
+
+    n + 1 == 0 || 0 <= n    from what `moveWithin` is given
+
+With `n = -1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`need` requires this of its argument `n`:
+
+    0 <= n
+
+and I cannot show it here:
+
+115|     need (Maybe.withDefaultLazy (\_ -> -1) m)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= the call at 115:10
+
+What I know here:
+
+    (m is not Just && the call at 115:10 + 1 == 0)
+        || (m is Just && 0 <= the call at 115:10)
+        the default or from the refinement on `n`
+
+With `the call at 115:10 = -1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`need` requires this of its argument `n`:
+
+    0 <= n
+
+and I cannot show it here:
+
+135|             need n
+                 ^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= minimum's result at 133:10.Just.0
+
+What I know here:
+
+    minimum's result at 133:10 is Just    from the patterns on line 133
+    minimum's result at 133:10 is Just == (0 < Array.length a)
+        from the result refinement of `minimum`
+
+With `Array.length a = 1` and `minimum's result at 133:10.Just.0 = -1`, it is
+False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`need` requires this of its argument `n`:
+
+    0 <= n
+
+and I cannot show it here:
+
+121|     need (Result.withDefault 0 (Result.onError (\_ -> Ok -5) r))
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= the call at 121:10
+
+What I know here:
+
+    (the call at 121:32 is not Ok && the call at 121:10 == 0)
+        || (the call at 121:32 is Ok && an element 10 == the call at 121:10 && (
+(member (an element 10) r && 0 <= an element 10) || (member (an element 10) v6#r
+ecovered && member (an element 10) the constructor at 121:55 && an element 10 + 
+5 == 0)))
+        the default or from what `onError` is given, or its callback answers
+
+With `an element 10 = -5`, `member (an element 10) r = False`, `member (an
+element 10) the constructor at 121:55 = True`, `member (an element 10)
+v6#recovered = True` and `the call at 121:10 = -5`, it is False.
+

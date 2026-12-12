@@ -9,8 +9,9 @@ remote `gilramir`. Changes there are committed there; changes here are committed
 here, and a piece of work usually touches both.
 
 `scripts/vendor.sh` sets the checkouts up, `scripts/push.sh` backs them up,
-and `scripts/pull.sh` brings another machine's checkouts, puritty's and the
-Story Point Saloon's too, up to what was pushed (fast-forward only; a dirty
+and `scripts/pull.sh` brings another machine's checkouts, puritty's, the
+Story Point Saloon's and the site's (`~/prj/geng-language.github.io`) too, up
+to what was pushed (fast-forward only; a dirty
 or diverged checkout is reported).
 `scripts/fetch.sh` fetches the same checkouts and only reports: behind,
 ahead or diverged, with nothing moved.

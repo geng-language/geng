@@ -1,0 +1,125 @@
+module Main exposing (main)
+
+{-| A refinement of an array's or a `Dict`'s record elements, asked of a
+container that is not written out, and kept through the functions that make
+a new container (`m4-refine-wrap.md` §WR102.1).
+-}
+
+import Array
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+type alias R =
+    { x : Int }
+
+
+countArr : Array (r : R where 0 <= r.x) -> Int
+countArr a =
+    Array.length a
+
+
+countDV : Dict String (r : R where 0 <= r.x) -> Int
+countDV d =
+    Dict.count d
+
+
+need : (k : Int where 0 <= k) -> Int
+need k =
+    k
+
+
+{-| An argument of the very type asked. -}
+pass : Array (r : R where 0 <= r.x) -> Int
+pass a =
+    countArr a
+
+
+{-| Reversed. -}
+passReverse : Array (r : R where 0 <= r.x) -> Int
+passReverse a =
+    countArr (Array.reverse a)
+
+
+{-| Empty, and a `Dict`'s values. -}
+empties : Dict String (r : R where 0 <= r.x) -> Int
+empties d =
+    countArr [] + countDV Dict.empty + countDV d
+
+
+{-| A record set into an argument, read back. -}
+readArrSet : Array (r : R where 0 <= r.x) -> Int
+readArrSet a =
+    when Array.get 0 (Array.set 0 { x = 3 } a) is
+        Just r ->
+            need r.x
+
+        Nothing ->
+            0
+
+
+{-| A `Dict`'s values made into an array, one read back. -}
+readValues : Dict String (r : R where 0 <= r.x) -> Int
+readValues d =
+    when Array.first (Dict.values d) is
+        Just r ->
+            need r.x
+
+        Nothing ->
+            0
+
+
+{-| A record set into an empty `Dict`, read back. -}
+readDictSet : Int
+readDictSet =
+    when Dict.get "a" (Dict.set "a" { x = 3 } Dict.empty) is
+        Just r ->
+            need r.x
+
+        Nothing ->
+            0
+
+
+{-| One made by `singleton`. -}
+readDictSingleton : Int
+readDictSingleton =
+    when Dict.get "a" (Dict.singleton "a" { x = 3 }) is
+        Just r ->
+            need r.x
+
+        Nothing ->
+            0
+
+
+{-| Two joined by `union`, given where they are asked. -}
+unionGiven : Dict String (r : R where 0 <= r.x) -> Int
+unionGiven d =
+    countDV (Dict.union d (Dict.singleton "b" { x = 4 }))
+
+
+{-| Not a record of -3 set into it: refuted. -}
+setBad : Array (r : R where 0 <= r.x) -> Int
+setBad a =
+    when Array.get 0 (Array.set 0 { x = -3 } a) is
+        Just r ->
+            need r.x
+
+        Nothing ->
+            0
+
+
+{-| Not a `Dict` with a value of -1 given: refuted. -}
+dictBad : Int
+dictBad =
+    countDV (Dict.singleton "a" { x = -1 })
+
+
+{-| Not an array of plain records: refuted. -}
+plain : Array R -> Int
+plain a =
+    countArr a
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
