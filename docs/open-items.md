@@ -8719,6 +8719,14 @@ survey, every open item read for what bears on native.
       corrected, `json-deep`'s peak −10%. Left: `remembered-pinned-copies`'
       remembered set, other threads' stale stacks, and a `young-word`
       retention in `json-deep` that varies with the clear's size.*
+      *Closed 2026-12-11, the two left not pursued: the remembered set's
+      2.6 MB is one stress case's, about 0.3% of what is marked over
+      `accept`, and freeing it is F4, measured and dropped (§RS18); other
+      threads' stale stacks keep at most 0.32 MB (`source-race-shapes`),
+      and below a stopped thread's stack pointer runs Boehm's suspend
+      handler, so clearing there needs each thread's own cooperation, a
+      crash risk for a fraction of a megabyte. What a full collection
+      keeps unread is 0.72% of what it marks, from 61.9% before Dnene151.*
 - [x] **Polymorphic recursion natively, D654** (D762, §CL3.1). *Built
       2026-10-17 as D763 (`m3-closeout.md` §CL12).*
 - [ ] **A `let` in an expression on JavaScript is a function called on the
