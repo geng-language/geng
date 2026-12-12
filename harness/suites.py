@@ -533,8 +533,10 @@ SUITES += [
         "geng-test-node",
         "harness/geng-test/node",
         # 9 since 2026-10-16: D755's Test.Scaling measured on node (m3-cost.md §CO13).
+        # 10 since 2026-12-12: Twice, a module with an extern in src/Ext/, which
+        # `geng test` read as a module header (releasing.md §RL17.9, Dgmk71).
         [
-            Run("geng test", {"passed": 9, "failed": 0}),
+            Run("geng test", {"passed": 10, "failed": 0}),
             # A pattern selects what is listed as it does what is run
             # (releasing.md §RL17): a test inside a suite, by its qualified name.
             Run("geng test --list", {}, args=["--list", "arithmetic / m*"], listed=["arithmetic / multiplies"]),

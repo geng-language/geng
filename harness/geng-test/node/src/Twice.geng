@@ -1,0 +1,32 @@
+module Twice exposing (suites, twice)
+
+{-| A module whose extern is `src/Ext/Twice.js`, under the source directory
+`geng test` reads for the modules that expose `suites`. The JavaScript is not
+a module, and its header was read as one: the run stopped with "Ext.Twice's
+does not parse" before any test ran (releasing.md §RL17.9).
+-}
+
+import Expect
+import Task exposing (Task)
+import Test exposing (Suite)
+
+
+{-| Twice the number, from JavaScript. -}
+@extern(js, "Twice", "twice")
+twice : Int -> Task x Int
+
+
+suites : Array Suite
+suites =
+    [ Test.suite
+        { name = "extern"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ Test.test "twice 21 is 42, from JavaScript" <| \_ ->
+                twice 21 |> Task.map (Expect.equal 42)
+            ]
+        }
+    ]

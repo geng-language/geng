@@ -2108,6 +2108,34 @@ both series again. The 4,096-module build went from 16.5 s to 6.6 s.
 year-0 tests that were only in the generated file, and `gen-dates.py`
 writes `tests/src/Dates.geng` byte for byte.
 
+### RL17.9 · An extern is not a module to `geng test` (2026-12-12, on gmktec7, Dgmk71)
+
+**Found:** an application in a browser (`hanzi-cards`) kept its pure logic in
+`src/` beside a module with a `js` extern, `src/Ext/Sound.js`. Its tests'
+project listed `../src` as a source directory, and `geng test` stopped before
+any test ran:
+
+    I read each module's header to find the ones that expose `suites`, and
+    Ext.Sound's does not parse: ... Expected keyword 'module'
+
+`Outline.findSourceFiles` returns the externs under a source directory's `Ext/`
+as well as its `.geng` modules, since the build needs both, and
+`Terminal.Test.testModules` read every file it returned as a module header. The
+JavaScript has none. `geng format` already kept only `.geng` files from the
+same list.
+
+**Dgmk71: `geng test` reads the headers of `.geng` files alone.** The filter is
+in `Terminal.Test`, where `geng format` has its own, and not in
+`findSourceFiles`, whose other callers (the build, the standard library's
+inclusion) need the externs. An extern cannot expose `suites`, so no test is
+lost.
+
+**Held:** `harness/geng-test/node` gains `Twice`, whose extern
+`src/Ext/Twice.js` begins with a comment as `Sound.js` did. Before the fix
+the fixture stopped with "Ext.Twice's does not parse"; after it, its count is
+10 passed where it was 9, the tenth the extern's own test. `hanzi-cards`' tests,
+with `../src` back in their source directories, pass 12 of 12.
+
 ## RL18 · Step 1.4: the breaks before 0.1.0 — **survey**
 
 §RL14.12's fourth step, started 2026-12-06 on nene. It makes the breaks

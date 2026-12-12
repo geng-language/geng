@@ -657,7 +657,9 @@ to announcing itself before the first result; their task tests (D462, D463,
 §TT36) start servers, receive from them and wait; and `harness/geng-test/failing`
 is held to three failures, exit status 1, and the reason each one gives.
 `geng-test-node` also runs `geng test --list` with a pattern, held to the one
-name it selects (`docs/releasing.md` §RL17.7).
+name it selects (`docs/releasing.md` §RL17.7), and its `Twice` has an extern,
+`src/Ext/Twice.js`, which `geng test` must not read as a module (§RL17.9,
+Dgmk71).
 Every suite is on the one framework, `test` (`docs/releasing.md` §RL17,
 Dnene104): each `Main` runs its suites with its platform's runner, and each
 report ends with `OK — N passed` or `FAILED — P passed, F failed, E errored`,
