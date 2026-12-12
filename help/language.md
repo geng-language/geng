@@ -264,4 +264,5 @@ what each operation costs.
   and `geng doc --search fold` finds names.
 - `geng help` lists the topics of this guide.
 - `geng help --llm` is what a language model should read first.
-- Each command takes `--help`.
+- `geng --help` lists the commands, and each command takes `--help`;
+  `-h` is the same.
