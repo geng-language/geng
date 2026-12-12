@@ -2138,11 +2138,18 @@ nativeMakeBuild context compilerPath flags resolved ordinary =
             ordinary
 
         Ok (Just thePlan) ->
-            when Terminal.Native.stageEnvironment context.pathToString context.envVars thePlan is
-                Err report ->
+            when
+                { staging = Terminal.Native.stageEnvironment context.pathToString context.envVars thePlan
+                , expanded = Terminal.Native.expandLinked context.envVars (nativeLinked resolved)
+                }
+            is
+                { staging = Err report } ->
                     Task.fail report
 
-                Ok staged ->
+                { expanded = Err report } ->
+                    Task.fail report
+
+                { staging = Ok staged, expanded = Ok linked } ->
                     let
                         -- With --debug-info the Inline pass's account of the
                         -- calls it left calls, and the in-place pass's of the
@@ -2190,7 +2197,7 @@ nativeMakeBuild context compilerPath flags resolved ordinary =
                                         , debugInfo = flags.debugInfo
                                         , profile = flags.profile
                                         , packages = beamPackages context resolved
-                                        , linked = nativeLinked resolved
+                                        , linked = linked
                                         , subsystem =
                                             when resolved.outline is
                                                 Outline.App app ->

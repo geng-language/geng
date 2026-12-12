@@ -358,7 +358,27 @@ link-flags = ["-Wl,--as-needed"]
 Each flag is one argument, so `-isystem` and its directory are two. A
 directory outside the package, `/opt/sdk/include`, is refused under
 `include-directories`, since a package is wherever it was fetched to; it
-goes in `c-flags` as `-I/opt/sdk/include`.
+goes in `c-flags` as `-I/opt/sdk/include`, or names a variable (below).
+
+*Where a library is installed differs from one machine to another*, so a
+`[native]` value may name an environment variable as `${NAME}`, which the
+build replaces with the variable's value. A variable that is not set, or is
+empty, stops the build before anything is compiled, with a report naming
+the package, the key and the variable. A directory that a variable makes
+absolute is used as it is; one it leaves relative is the package's:
+
+```toml
+[native]
+include-directories = ["${SDK_DIR}/include"]
+link-flags = ["${SDK_DIR}/lib/libsdk.a"]
+```
+
+```sh
+export SDK_DIR=/opt/sdk/2026.11
+```
+
+Variables are read in the five keys above alone; `${` not followed by a
+name and a `}` is passed as it is written.
 
 A vendor's C++ library that comes as static archives, each needing the
 others, is linked by naming the archives in `link-flags` between
@@ -367,8 +387,8 @@ nothing is left undefined:
 
 ```toml
 [native]
-cxx-flags = ["-I/opt/sdk/include"]
-link-flags = ["-Wl,--start-group", "/opt/sdk/lib/libsdk_core.a", "/opt/sdk/lib/libsdk_util.a", "-Wl,--end-group"]
+include-directories = ["${SDK_DIR}/include"]
+link-flags = ["-Wl,--start-group", "${SDK_DIR}/lib/libsdk_core.a", "${SDK_DIR}/lib/libsdk_util.a", "-Wl,--end-group"]
 ```
 
 *A Windows program with a window* is built for the GUI subsystem, so that

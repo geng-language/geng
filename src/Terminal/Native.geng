@@ -5,6 +5,7 @@ module Terminal.Native exposing
     , Profile(..)
     , abandon
     , build
+    , expandLinked
     , isTarget
     , otherPlatform
     , plan
@@ -122,7 +123,9 @@ with C++ exports `<name>_*` alone, by a version script. A
 `[native]` table's `include-directories`, `library-directories`, `c-flags`,
 `cxx-flags` and `link-flags` reach that package's C and C++ and the link
 (`Compiler.Outline.NativeFlags`), and such a package is compiled apart, as one
-with `pkg-config` modules is.
+with `pkg-config` modules is. Their `${NAME}`s are the environment's
+variables, replaced before anything is compiled, and one that is not set is
+a report (`expandLinked`, Dgmk74).
 
 -}
 
@@ -336,6 +339,114 @@ toolchain platform envVars =
     , linkFlags = words "GENG_LDFLAGS"
     , includes = []
     }
+
+
+{-| Each `[native]` table's flags and directories with `${NAME}` replaced by
+the environment's `NAME` (geng-lang `ffi.md` §F9.6, Dgmk74), so that a
+package names where a vendor's library is installed on each machine without
+saying where. A variable that is not set, or is empty, is a report naming
+the package, the key and the variable, before anything is compiled. `${` not
+followed by a name and a `}` is left as it is written.
+-}
+expandLinked : Dict String String -> Array Linked -> Result Report (Array Linked)
+expandLinked envVars linked =
+    Result.sequenceMap (\one -> expandFlags envVars one |> Result.map (\flags -> { one | flags = flags })) linked
+
+
+expandFlags : Dict String String -> Linked -> Result Report Outline.NativeFlags
+expandFlags envVars linked =
+    let
+        texts key values =
+            Result.sequenceMap (\value -> expandText envVars value |> Result.mapError (unsetVariable linked key value)) values
+
+        directories key values =
+            texts key (Array.map Path.toPosixString values)
+                |> Result.map (Array.map Path.fromPosixString)
+
+        flags =
+            linked.flags
+    in
+    Ok
+        (\includes libraries c cplusplus link ->
+            { includeDirectories = includes
+            , libraryDirectories = libraries
+            , cFlags = c
+            , cxxFlags = cplusplus
+            , linkFlags = link
+            }
+        )
+        |> Result.andMap (directories "include-directories" flags.includeDirectories)
+        |> Result.andMap (directories "library-directories" flags.libraryDirectories)
+        |> Result.andMap (texts "c-flags" flags.cFlags)
+        |> Result.andMap (texts "cxx-flags" flags.cxxFlags)
+        |> Result.andMap (texts "link-flags" flags.linkFlags)
+
+
+{-| `text` with each `${NAME}` replaced, or the first name that is not set. -}
+expandText : Dict String String -> String -> Result String String
+expandText envVars text =
+    let
+        isName name =
+            when String.popFirst name is
+                Just { first, rest } ->
+                    (Char.isAlpha first || first == '_') && String.all (\c -> Char.isAlphaNum c || c == '_') rest
+
+                Nothing ->
+                    False
+
+        piece part acc =
+            Result.andThen
+                (\done ->
+                    when String.split "}" part is
+                        [ _ ] ->
+                            Ok (done ++ "${" ++ part)
+
+                        pieces ->
+                            let
+                                name =
+                                    Array.first pieces |> Maybe.withDefault ""
+
+                                after =
+                                    String.join "}" (Array.dropFirst 1 pieces)
+                            in
+                            if not (isName name) then
+                                Ok (done ++ "${" ++ part)
+
+                            else
+                                when Dict.get name envVars is
+                                    Just value ->
+                                        if value == "" then
+                                            Err name
+
+                                        else
+                                            Ok (done ++ value ++ after)
+
+                                    Nothing ->
+                                        Err name
+                )
+                acc
+    in
+    when String.split "${" text is
+        [] ->
+            Ok text
+
+        parts ->
+            Array.foldl piece (Ok (Array.first parts |> Maybe.withDefault "")) (Array.dropFirst 1 parts)
+
+
+unsetVariable : Linked -> String -> String -> String -> Report
+unsetVariable linked key value name =
+    Report.create
+        "AN ENVIRONMENT VARIABLE IS NOT SET"
+        Nothing
+        (PP.verticalBlock
+            [ PP.words ("The [native] table of " ++ linked.name ++ " has " ++ value ++ " in its " ++ key ++ ", and " ++ name ++ " is not set, or is empty.")
+            , PP.empty
+            , PP.words ("A [native] value names a variable for what differs from one machine to another, as where a library is installed. Set " ++ name ++ " to that before building:")
+            , PP.empty
+            , PP.indent (PP.color PP.Cyan (PP.text ("export " ++ name ++ "=/path/to/it")))
+            ]
+        )
 
 
 {-| The C++ compiler of a C compiler's family, named as it is: `gcc` gives
@@ -1204,8 +1315,13 @@ compileApart config thePlan flags externs checked =
             Dict.get (config.toString file) checked
                 |> Maybe.withDefault file
 
+        -- a directory a variable made absolute is the machine's own (Dgmk74)
         under root dir =
-            config.toString (Path.prepend root dir)
+            if dir.root /= "" then
+                config.toString dir
+
+            else
+                config.toString (Path.prepend root dir)
 
         object prefix file =
             config.toString
