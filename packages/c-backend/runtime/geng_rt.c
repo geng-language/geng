@@ -1281,7 +1281,7 @@ int geng_run_main(int argc, char **argv, void *task) {
     empty->size = sizeof(void *);
     empty->pointers = 1;
     empty->form = GENG_ARRAY_EXACT;
-    empty->data = GENG_INLINE_ITEMS(empty);
+    empty->data = geng_no_items;
     empty_context = empty;
     raw_spawn(then(T_AND_THEN, c_cont(main_ended, NULL), task));
     while (!main_done) {

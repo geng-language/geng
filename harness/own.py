@@ -42,7 +42,7 @@ passes that once failed it, `floatin` and `arraytr`.
 versions of a package's one module, `old.geng` and `new.geng`, published and
 compared as `harness/refine.py`'s semver cases are, by its own `semver`: `geng
 package diff 1.0.0` must print `expected.txt`, and `bump` then `validate` the
-case's `versions.txt`. Then `geng package docs` in the new version must give its
+case's `versions.txt`. Then `geng generate docs` in the new version must give its
 values the facts `docs.txt` holds, a line for each value with any, its
 `ownership` field as JSON, and a line for each `@affine` type.
 """
@@ -237,7 +237,7 @@ def refine_module():
 
 
 def semver_outputs(case: Path) -> tuple[str, str, str] | str:
-    """`diff`'s, `bump` and `validate`'s and `geng package docs`'s output for a semver
+    """`diff`'s, `bump` and `validate`'s and `geng generate docs`'s output for a semver
     case, or why they could not be had."""
     refine = refine_module()
     diff, versions = refine.semver(case, root=WORK)
@@ -246,7 +246,7 @@ def semver_outputs(case: Path) -> tuple[str, str, str] | str:
     work = WORK / "semver" / case.name
     out = work / "docs.json"
     proc = subprocess.run(
-        ["node", str(FORK / "app"), "package", "docs", f"--output={out}"],
+        ["node", str(FORK / "app"), "generate", "docs", f"--output={out}"],
         cwd=work / "repo",
         env=refine.semver_env(work),
         stdin=subprocess.DEVNULL,
@@ -254,7 +254,7 @@ def semver_outputs(case: Path) -> tuple[str, str, str] | str:
         timeout=600,
     )
     if proc.returncode != 0:
-        return "geng package docs failed:\n" + (proc.stdout + proc.stderr).decode("utf-8", "replace")
+        return "geng generate docs failed:\n" + (proc.stdout + proc.stderr).decode("utf-8", "replace")
     docs = json.loads(out.read_text())
     lines = []
     for name, module in sorted(docs.items()):

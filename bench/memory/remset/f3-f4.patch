@@ -1,0 +1,168 @@
+diff --git a/packages/c-backend/boehm/geng_gc.c b/packages/c-backend/boehm/geng_gc.c
+index 243f9347..eae73957 100644
+--- a/packages/c-backend/boehm/geng_gc.c
++++ b/packages/c-backend/boehm/geng_gc.c
+@@ -150,3 +150,12 @@ void geng_gc_push_range(void *bottom, void *top)
+         GC_push_all_eager(bottom, top);
+     }
+ }
++
++/* Boehm's own test of whether its next allocation collects, for the F3
++ * prototype (geng-lang m3-remset.md §RS18), which runs a minor collection
++ * first: GC_should_collect is static in this one unit. */
++static void *geng_gc_due(void *unused) {
++    (void) unused;
++    return GC_should_collect() ? (void *) 1 : NULL;
++}
++int geng_gc_should_collect(void) { return GC_call_with_alloc_lock(geng_gc_due, NULL) != NULL; }
+diff --git a/packages/c-backend/runtime/geng.c b/packages/c-backend/runtime/geng.c
+index e4b419a7..7164464e 100644
+--- a/packages/c-backend/runtime/geng.c
++++ b/packages/c-backend/runtime/geng.c
+@@ -553,6 +553,15 @@ static void cells_release(void) {
+ 
+ static void minor(void);
+ 
++#ifdef GENG_PROTO_F3
++/* PROTOTYPE (m3-remset.md §RS18, F3): no full collection inside a minor;
++ * and when Boehm's own test says one is due, a minor first, so that the dead
++ * young objects are no roots. */
++extern int geng_gc_should_collect(void);
++static int f3_due(void) { return geng_gc_should_collect(); }
++static unsigned long long f3_fulls, f3_early;
++#endif
++
+ static int take_chunk(void) {
+     if (N.taken >= N.budget || N.free_count == 0) return 0;
+     size_t c = N.free[--N.free_count];
+@@ -572,6 +581,12 @@ static void close_chunk(void) {
+ /* What does not go in the nursery: old from the start, and scanned at the
+  * next collection when it may hold pointers, since it is built after this. */
+ static void *old_object_alloc(size_t bytes, geng_header header, int atomic) {
++#ifdef GENG_PROTO_F3
++    if (geng_nursery_span != 0 && f3_due()) {
++        f3_early++;
++        minor();
++    }
++#endif
+     if (GENG_HEADER_KIND(header) == GENG_KIND_ANY) {
+         void *it = old_alloc(bytes, header, 0);
+         N.any_bytes += bytes;
+@@ -640,6 +655,12 @@ static void *alloc_slow(size_t bytes, geng_header header, int atomic) {
+ /* Old from the start, by the runtime's choice (geng.h); scanned at the next
+  * collection, as a large object is, since it is written after this. */
+ void *geng_alloc_old(size_t bytes, geng_header header) {
++#ifdef GENG_PROTO_F3
++    if (geng_nursery_span != 0 && f3_due()) {
++        f3_early++;
++        minor();
++    }
++#endif
+     void *it = old_alloc(bytes, header, 0);
+     N.old_bytes += bytes;
+     if (GENG_HEADER_KIND(header) == GENG_KIND_ANY) any_register(it);
+@@ -1279,6 +1300,9 @@ static __attribute__((noinline)) void minor_scan(void) {
+     }
+     for (size_t i = 0; i < N.slots.count; i++) {
+         old_slot s = N.slots.items[i];
++#ifdef GENG_PROTO_F4
++        if (s.object == NULL) continue;
++#endif
+         void **at = s.slot;
+         if ((uintptr_t) s.slot & 1) {
+             /* A `geng_slot` (geng_write_barrier_slot), a pointer only while
+@@ -1310,6 +1334,9 @@ static __attribute__((noinline)) void minor_scan(void) {
+     }
+     for (size_t i = 0; i < N.remembered.count; i++) {
+         old_object o = N.remembered.items[i];
++#ifdef GENG_PROTO_F4
++        if (o.object == NULL) continue;
++#endif
+ #ifdef GENG_GC_STRESS
+         scanning_from = "remembered";
+ #endif
+@@ -1428,6 +1455,9 @@ static void pauses_start(void) {
+ /* The registers pushed into this frame, which `minor_scan` scans from below. */
+ static __attribute__((noinline)) void minor(void) {
+     __builtin_unwind_init();
++#ifdef GENG_PROTO_F3
++    GC_disable();
++#endif
+     ORACLE(oracle_minor(1));
+     if (P.on) {
+         uint64_t promoted = N.promoted, start = pause_clock();
+@@ -1439,6 +1469,13 @@ static __attribute__((noinline)) void minor(void) {
+         minor_scan();
+     }
+     ORACLE(oracle_minor(0));
++#ifdef GENG_PROTO_F3
++    GC_enable();
++    if (f3_due()) {
++        f3_fulls++;
++        GC_gcollect();
++    }
++#endif
+     __asm__ volatile("" ::: "memory");
+ }
+ 
+@@ -1536,12 +1573,39 @@ static void push_nursery(void) {
+         if (N.state[k] != CHUNK_FREE) push_chunk_objects(k);
+ #define PUSH_VECTOR(v) \
+     if ((v).count) geng_gc_push_range((v).items, (v).items + (v).count)
++#ifndef GENG_PROTO_F4
+     PUSH_VECTOR(N.slots);
+     PUSH_VECTOR(N.slots_next);
+     PUSH_VECTOR(N.remembered);
++#endif
+     PUSH_VECTOR(N.copied);
+ }
+ 
++#ifdef GENG_PROTO_F4
++/* PROTOTYPE (m3-remset.md §RS18, F4): the lists of old objects are not
++ * roots; once a full collection has marked, an entry whose object it did not
++ * mark is emptied, and a minor passes it by. No finalizer is registered, so
++ * nothing is marked after this. */
++static GC_on_collection_event_proc f4_before;
++/* An entry's object may be no object of Boehm's: the barrier remembers a
++ * static top-level value's slot too, which is a root anyway. */
++static int f4_dead(void *object) { return object != NULL && GC_is_heap_ptr(object) && !GC_is_marked(object); }
++static void f4_drop(void) {
++    for (size_t i = 0; i < N.remembered.count; i++)
++        if (f4_dead(N.remembered.items[i].object)) N.remembered.items[i].object = NULL;
++    for (size_t i = 0; i < N.slots.count; i++)
++        if (f4_dead(N.slots.items[i].object)) N.slots.items[i].object = NULL;
++    for (size_t i = 0; i < N.slots_next.count; i++)
++        if (f4_dead(N.slots_next.items[i].object)) N.slots_next.items[i].object = NULL;
++}
++static void f4_event(GC_EventType event) {
++    if (f4_before) f4_before(event);
++    if (event == GC_EVENT_RECLAIM_END) f4_drop();
++}
++#endif
++
++
++
+ /* The writable segments of the object this runtime is in, which `data`, an
+  * address in it, finds: the program's executable, or a library's `.so`, whose
+  * static slots hold its top-level values (m3-embed.md §EM3). The other
+@@ -1590,6 +1654,9 @@ static void write_stats(void) {
+     fprintf(out, "minors %llu\nold_minors %llu\npromoted_bytes %llu\npinned %llu\nchunks %zu\ncollections %lu\nheap_bytes %lu\nlarge_bytes %llu\nany_bytes %llu\n", N.minors, N.old_minors, N.promoted,
+             N.pinned_total, N.active, (unsigned long) GC_get_gc_no(), (unsigned long) GC_get_heap_size(), N.large, N.any_bytes);
+     fprintf(out, "weak_dropped %llu\ncells_most %llu\n", N.weak_dropped, N.cells_most);
++#ifdef GENG_PROTO_F3
++    fprintf(out, "f3_fulls %llu\nf3_early %llu\n", f3_fulls, f3_early);
++#endif
+     fprintf(out, "dropped_buffers %llu\ndropped_bytes %llu\n", dropped_buffers, dropped_bytes);
+     fprintf(out, "dropped_owned %llu\ndropped_owned_bytes %llu\n", dropped_owned, dropped_owned_bytes);
+     fprintf(out, "outgrown_buffers %llu\noutgrown_bytes %llu\n", outgrown_buffers, outgrown_bytes);
+@@ -1619,6 +1686,10 @@ static void nursery_start(void) {
+     GC_set_push_other_roots(push_nursery);
+     if (runtime_env("GENG_NURSERY_STATS")) atexit(write_stats);
+     pauses_start();
++#ifdef GENG_PROTO_F4
++    f4_before = GC_get_on_collection_event();
++    GC_set_on_collection_event(f4_event);
++#endif
+     geng_nursery_base = (uintptr_t) reserve;
+     geng_nursery_span = RESERVE;
+     take_stock();

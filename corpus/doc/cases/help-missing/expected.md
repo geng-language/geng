@@ -10,7 +10,7 @@ There is no help topic `nothing`.
 - `simulation`: `geng simulate` runs a program's tasks on a simulated clock, file system and child processes, through every order their events can complete in, and replays any failure it finds exactly.
 - `refinements`: A refinement is a fact about an argument or a result, written in its type, that the compiler proves at every call before the program runs.
 - `ownership`: A value of an affine type, such as `Array.Builder`, can be used only once, so that Geng can always write it in place.
-- `checks`: `geng checks` says, function by function, what the compiler proved about your program and where the program falls back to a default.
+- `proofs`: `geng report proofs` says, function by function, what the compiler proved about your program and where the program falls back to a default.
 - `performance`: Most slow Geng code is quadratic through a few common mistakes; this page shows what each costs on each target and what to write instead.
 - `quadratic`: `GENG_QUAD_REPORT` has the compiler list the places where your program has one of the shapes most quadratic code is written in.
 - `memory`: Geng's values never change, but underneath it writes some in place; this page says where, what makes that safe, and how each target frees memory.

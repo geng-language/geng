@@ -39,6 +39,8 @@ results): the largest three sizes in a row whose largest point took at most
 0.5 s (2 s for `front` and `passes` and 8 s for the native build, whose smallest
 point must also be clear of its baseline: 1% of its bytes for `front` and
 `passes`, 0.25% for `native-bin`, 5% of its instructions for `native-make`), or the smallest three when none is that fast.
+A probe may give a target a cap of its own (`chosen_seconds`, `m3-scaling.md`
+§SG14), where the target's chooses sizes its growth has not settled at.
 `harness/scaling/expected.tsv` is every flag the gate must raise: the quadratic
 canaries (D730), and the known-open steps of the register (D692's per-node
 types, §SW35.3's comment placement). A flag not on the list fails the gate, and
@@ -684,7 +686,7 @@ def choose(args) -> int:
         probe = probes.get(pid)
         if probe is None or target not in METRICS:
             continue
-        cap = CAP.get(target, CAP_DEFAULT)
+        cap = probe.chosen_seconds.get(target, CAP.get(target, CAP_DEFAULT))
         base_size = BASE_SIZE.get(probe.kind)
         base = by_size.get(base_size) if base_size else None
         declared = probe.size_steps(False)

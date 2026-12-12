@@ -3,7 +3,7 @@
 `docs/m1b-protobuf.md` §Q17. `corpus/proto/reject/` groups rules by theme, and
 `protoc` stops at its first parse-level error, so a themed file only tells
 whether `protoc` refuses the file. This writes one file per rule and prints what
-`protoc` says, so that "a rule `protoc` holds" and "a thing `geng protobuf` does
+`protoc` says, so that "a rule `protoc` holds" and "a thing `geng generate protobuf` does
 not read yet" are each measured rather than asserted.
 
     python rules.py        # needs grpcio-tools

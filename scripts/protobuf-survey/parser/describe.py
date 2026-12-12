@@ -1,4 +1,4 @@
-"""`protoc`'s reading of a .proto file, written in `geng protobuf --describe`'s format.
+"""`protoc`'s reading of a .proto file, written in `geng generate protobuf --describe`'s format.
 
 `docs/m1b-protobuf.md` §Q17. `Proto.Schema.describe` in the fork's front end
 prints what `Proto.Check` resolved; this prints the same lines from the

@@ -1,0 +1,47 @@
+--- a/packages/c-backend/runtime/geng.c
++++ b/packages/c-backend/runtime/geng.c
+@@ -1408,6 +1408,29 @@
+  * before this runs (D787, m3-closeout.md §CL28). In `geng_gc.c`. */
+ extern void geng_gc_push_range(void *bottom, void *top);
+ 
++#ifdef FIX_WALK
++/* A chunk's objects as Boehm's roots, without its fillers or, for the chunk
++ * being allocated in, what is past the bump pointer: the words a minor left
++ * under a filler, or an earlier use left in a reused chunk, are no one's. */
++static void push_chunk_objects(size_t c) {
++    char *p = chunk_at(c), *end = p + CHUNK;
++    char *limit = (geng_nursery_next != NULL && (char *) geng_nursery_limit == end) ? geng_nursery_next : end;
++    char *run = NULL;
++    while (p + 8 <= limit) {
++        geng_header h = *(geng_header *) p;
++        char *next = p + 8 + body_of(h, p + 8);
++        if (next > limit) next = limit;
++        if (GENG_HEADER_KIND(h) == GENG_KIND_FILLER) {
++            if (run != NULL) { geng_gc_push_range(run, p); run = NULL; }
++        } else if (run == NULL) {
++            run = p;
++        }
++        p = next;
++    }
++    if (run != NULL) geng_gc_push_range(run, p);
++}
++#endif
++
+ static void push_nursery(void) {
+     if (pushed_before) pushed_before();
+ #ifdef GENG_LIBRARY
+@@ -1419,9 +1442,14 @@
+             k++;
+             continue;
+         }
++#ifdef FIX_WALK
++        push_chunk_objects(k);
++        k++;
++#else
+         size_t from = k;
+         while (k < N.active && N.state[k] != CHUNK_FREE) k++;
+         geng_gc_push_range(chunk_at(from), chunk_at(k));
++#endif
+     }
+ #define PUSH_VECTOR(v) \
+     if ((v).count) geng_gc_push_range((v).items, (v).items + (v).count)

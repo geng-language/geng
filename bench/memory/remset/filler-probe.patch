@@ -1,0 +1,123 @@
+--- a/packages/c-backend/runtime/geng.c
++++ b/packages/c-backend/runtime/geng.c
+@@ -538,6 +538,7 @@
+ 
+ /* What does not go in the nursery: old from the start, and scanned at the
+  * next collection when it may hold pointers, since it is built after this. */
++static void probe_track(void *it, size_t bytes);
+ static void *old_object_alloc(size_t bytes, geng_header header, int atomic) {
+     if (GENG_HEADER_KIND(header) == GENG_KIND_ANY) {
+         void *it = old_alloc(bytes, header, 0);
+@@ -547,6 +548,7 @@
+     }
+     void *it = old_alloc(bytes, header, atomic);
+     N.large += bytes;
++    probe_track(it, bytes);
+     if (!atomic && GENG_HEADER_KIND(header) != GENG_KIND_RAW) PUSH(N.remembered, ((old_object) {it, header}));
+     return it;
+ }
+@@ -1487,6 +1489,96 @@
+     fclose(out);
+ }
+ 
++
++/* ---- PROBE (investigation only): who holds the large arrays still marked ---- */
++#include <stdio.h>
++typedef struct { char *base; size_t bytes; unsigned long seq; } probe_obj;
++static probe_obj *probe_objs; static size_t probe_n, probe_cap; static unsigned long probe_seq;
++static void probe_track(void *it, size_t bytes) {
++    if (bytes < 16384) return;
++    if (probe_n == probe_cap) { probe_cap = probe_cap ? probe_cap * 2 : 1024; probe_objs = realloc(probe_objs, probe_cap * sizeof *probe_objs); }
++    probe_objs[probe_n++] = (probe_obj) {it, bytes, ++probe_seq};
++}
++static int probe_cmp(const void *a, const void *b) { const probe_obj *x = a, *y = b; return x->base < y->base ? -1 : x->base > y->base; }
++static long probe_find(uintptr_t w) {
++    size_t lo = 0, hi = probe_n;
++    while (lo < hi) { size_t mid = (lo + hi) / 2; if ((uintptr_t) probe_objs[mid].base <= w) lo = mid + 1; else hi = mid; }
++    if (lo == 0) return -1;
++    probe_obj *o = &probe_objs[lo - 1];
++    if (w < (uintptr_t) o->base + 4096 && w < (uintptr_t) o->base + o->bytes) return (long) (lo - 1);
++    return -1;
++}
++enum { H_STACK, H_DATA, H_CHUNK, H_SLOTS, H_SLOTSN, H_REM, H_COPIED, H_CAF, H_ARRAY, H_KINDS };
++static const char *probe_names[] = {"stack", "data", "chunk", "slots", "slots_next", "remembered", "copied", "caf", "array"};
++static unsigned short *probe_held;
++static void probe_scan(const void *lo, const void *hi, int kind, long self) {
++    if (lo == NULL || hi == NULL) return;
++    for (const uintptr_t *w = (const uintptr_t *) (((uintptr_t) lo + 7) & ~(uintptr_t) 7); (const void *) (w + 1) <= hi; w++) {
++        long i = probe_find(*w);
++        if (i >= 0 && i != self) probe_held[i] |= (unsigned short) (1u << kind);
++    }
++}
++extern char __data_start[], _end[];
++static void probe_event(GC_EventType e) {
++    if (e != GC_EVENT_MARK_END) return;
++    qsort(probe_objs, probe_n, sizeof *probe_objs, probe_cmp);
++    size_t k = 0;
++    for (size_t i = 0; i < probe_n; i++) if (GC_is_marked(probe_objs[i].base)) probe_objs[k++] = probe_objs[i];
++    probe_n = k;
++    probe_held = calloc(probe_n ? probe_n : 1, sizeof *probe_held);
++    char here = 0; probe_scan(&here, N.stack_high, H_STACK, -1);
++    probe_scan(__data_start, _end, H_DATA, -1);
++    static unsigned long where[16]; memset(where, 0, sizeof where);
++    for (size_t c = 0; c < N.active; c++) {
++        if (N.state[c] == CHUNK_FREE) continue;
++        char *p = chunk_at(c), *end = chunk_at(c + 1);
++        char *limit = (geng_nursery_next != NULL && geng_nursery_limit == end) ? geng_nursery_next : end;
++        while (p + 8 <= limit) {
++            geng_header h = *(geng_header *) p;
++            char *object = p + 8;
++            size_t body = body_of(h, object);
++            char *next = object + body;
++            if (body == 0 || next > end) { next = limit; }
++            int cls;
++            int kind = GENG_HEADER_KIND(h);
++            if (kind == GENG_KIND_FILLER) cls = 0;
++            else if (kind == GENG_KIND_FORWARDED) cls = 1;
++            else if (kind == GENG_KIND_ARRAY && ((geng_array *) object)->form == GENG_ARRAY_VIEW) cls = 2;
++            else if (kind == GENG_KIND_ARRAY) cls = 3;
++            else cls = 4 + kind;
++            for (uintptr_t *w = (uintptr_t *) object; (char *) (w + 1) <= next; w++) {
++                long i = probe_find(*w);
++                if (i >= 0) { probe_held[i] |= (unsigned short) (1u << H_CHUNK); where[cls]++; }
++            }
++            p = next;
++        }
++        if (limit < end) for (uintptr_t *w = (uintptr_t *) limit; (char *) (w + 1) <= end; w++) {
++            long i = probe_find(*w);
++            if (i >= 0) { probe_held[i] |= (unsigned short) (1u << H_CHUNK); where[15]++; }
++        }
++    }
++    fprintf(stderr, "PROBEW filler=%lu forwarded=%lu view=%lu array=%lu words=%lu raw=%lu bytes=%lu layout=%lu tail=%lu pinned_chunks=", where[0], where[1], where[2], where[3], where[4], where[5], where[7], where[8], where[15]);
++    { unsigned long pc = 0; for (size_t c = 0; c < N.active; c++) if (N.state[c] != CHUNK_FREE) pc++; fprintf(stderr, "%lu\n", pc); }
++    probe_scan(N.slots.items, N.slots.items + N.slots.count, H_SLOTS, -1);
++    probe_scan(N.slots_next.items, N.slots_next.items + N.slots_next.count, H_SLOTSN, -1);
++    probe_scan(N.remembered.items, N.remembered.items + N.remembered.count, H_REM, -1);
++    probe_scan(N.copied.items, N.copied.items + N.copied.count, H_COPIED, -1);
++    probe_scan(__start_geng_cafs, __stop_geng_cafs, H_CAF, -1);
++    for (size_t i = 0; i < probe_n; i++) probe_scan(probe_objs[i].base, probe_objs[i].base + probe_objs[i].bytes, H_ARRAY, (long) i);
++    unsigned long counts[H_KINDS] = {0}, none = 0, only_array = 0; size_t bytes = 0;
++    for (size_t i = 0; i < probe_n; i++) {
++        bytes += probe_objs[i].bytes;
++        if (!probe_held[i]) none++;
++        if (probe_held[i] == (1u << H_ARRAY)) only_array++;
++        for (int b = 0; b < H_KINDS; b++) if (probe_held[i] & (1u << b)) counts[b]++;
++    }
++    fprintf(stderr, "PROBE gc=%lu marked_large=%zu bytes=%zuK none=%lu only_array=%lu", (unsigned long) GC_get_gc_no(), probe_n, bytes >> 10, none, only_array);
++    for (int b = 0; b < H_KINDS; b++) fprintf(stderr, " %s=%lu", probe_names[b], counts[b]);
++    fprintf(stderr, "\n");
++    if (getenv("PROBE_DETAIL")) for (size_t i = 0; i < probe_n; i++) fprintf(stderr, "  obj %p seq=%lu bytes=%zu held=%x\n", (void *) probe_objs[i].base, probe_objs[i].seq, probe_objs[i].bytes, probe_held[i]);
++    free(probe_held);
++}
++/* ---- END PROBE ---- */
+ static void nursery_start(void) {
+     const char *budget = runtime_env("GENG_NURSERY");
+     size_t bytes = budget ? strtoull(budget, NULL, 10) : BUDGET;
+@@ -1507,6 +1599,7 @@
+     pushed_before = GC_get_push_other_roots();
+     GC_set_push_other_roots(push_nursery);
+     if (runtime_env("GENG_NURSERY_STATS")) atexit(write_stats);
++    if (getenv("PROBE")) GC_set_on_collection_event(probe_event);
+     pauses_start();
+     geng_nursery_base = (uintptr_t) reserve;
+     geng_nursery_span = RESERVE;

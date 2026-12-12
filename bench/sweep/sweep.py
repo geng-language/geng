@@ -267,6 +267,11 @@ class Probe:
     # the checkers, which run in node after the Haskell front end and so
     # are not in its bytes.
     judged: dict[str, list[str]] = field(default_factory=dict)
+    # The scaling gate's cap on a series' largest point, in seconds, by
+    # target, where the target's own (`scaling.py`'s CAP) chooses sizes too
+    # small for the probe's growth to show: `chosen_seconds = { native = 5.0 }`
+    # (m3-scaling.md §SG14, Dnene153).
+    chosen_seconds: dict[str, float] = field(default_factory=dict)
 
     @property
     def id(self) -> str:
@@ -321,6 +326,7 @@ def load_probes() -> list[Probe]:
                 shape=meta.get("shape", "pure"),
                 rebuild=meta.get("rebuild", False),
                 judged=meta.get("judged", {}),
+                chosen_seconds=meta.get("chosen_seconds", {}),
             )
         )
     return found

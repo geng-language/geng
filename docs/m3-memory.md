@@ -552,9 +552,23 @@ in `geng.c` behind `geng_alloc`, the allocation inline in `geng.h`. Nothing in
   array to be scanned whole at every collection. The runtime allocates
   `empty_context` and `scope_run`'s scope old (`geng_alloc_old`), since a
   static or a C frame holds each while the program allocates.
-- **What Boehm sees**: the chunks in use and the remembered lists, pushed as
-  roots (`GC_set_push_other_roots`), so an old object only a young one points
-  at is kept.
+- **What Boehm sees**: the objects in the chunks in use and the remembered
+  lists, pushed as roots (`GC_set_push_other_roots`), so an old object only a
+  young one points at is kept. Not a chunk's fillers, nor what is past the
+  bump pointer in the chunk being allocated in, whose words are no object's
+  (Dnene149, `m3-remset.md` §RS14, §RS15), and of each object only its
+  pointers: not a string's bytes, a number array's items or a buffer's
+  room (Dnene150, §RS17). An empty array's `data` points at no next
+  object, since D521 adds no end byte (Dnene150).
+- **A full collection runs after a minor**: Boehm is disabled inside a
+  minor, collects when one ends if what remains of its room is less than
+  that minor promoted, and an old allocation that makes one due runs a
+  minor first when the nursery holds an eighth of Boehm's heap in use; so
+  dead young objects and the nursery's lists are not a full collection's
+  roots (Dnene151, `m3-remset.md` §RS18, §RS19).
+- **The page of stack below the marking frame is zeroed** when Boehm starts
+  marking, so the frames it builds to push the stacks hold no stale words
+  from deeper calls that had returned (Dnene152, §RS20).
 - **The budget follows the roots**: a collection scans the whole stack, so
   the next budget is at least the bytes of roots the last one scanned, which
   keeps a deep recursion from making every collection the depth of its

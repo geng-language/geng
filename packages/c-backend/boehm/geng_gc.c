@@ -150,3 +150,19 @@ void geng_gc_push_range(void *bottom, void *top)
         GC_push_all_eager(bottom, top);
     }
 }
+
+/* Not the release's: the bytes Boehm may still allocate before its next
+ * allocation collects, 0 when one is due, by the test GC_should_collect
+ * makes from functions static in this one unit. The runtime runs a full
+ * collection after a minor one, and early enough that the next minor will not
+ * make one due inside it (geng-lang Dnene151, m3-remset.md §RS19). Taken
+ * with the allocation lock, as Boehm takes it. */
+static void *geng_gc_room_locked(void *unused) {
+    word need, done;
+    (void) unused;
+    if (GC_heapsize >= GC_collect_at_heapsize) return NULL;
+    need = min_bytes_allocd();
+    done = GC_adj_bytes_allocd();
+    return done >= need ? NULL : (void *) (need - done);
+}
+size_t geng_gc_room(void) { return (size_t) (uintptr_t) GC_call_with_alloc_lock(geng_gc_room_locked, NULL); }

@@ -240,7 +240,7 @@ def suite_programs() -> tuple[list[Program], list[str]]:
 
 def codec_program(run) -> tuple[list[Program], list[str]]:
     """`wire.py`'s sixth and seventh checks as programs: `core-wire`'s reader,
-    the codec `geng protobuf` generates and the round trip through `Geng.Core`,
+    the codec `geng generate protobuf` generates and the round trip through `Geng.Core`,
     over every `.corepb` the last `wire.py` run left, every corpus module and
     every malformed file. `core-wire` is M2's front door and nothing else runs
     it."""

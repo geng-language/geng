@@ -43,17 +43,17 @@ Common functionality of the Geng compiler
 - Compiler.Parse.Type: This module provides parsers for Geng type expressions.
 - Compiler.Parse.Variable: This module provides parsers for Geng variables and identifiers.
 - Compiler.Platform: Functions for working with a project's target platform.
-- Compiler.Runtime: The runtime axis, D24's hierarchy.
+- Compiler.Runtime: The runtimes a package can declare, from the most general to the most particular.
 - Compiler.SourcePosition: Functions for working with `SourcePosition`s.
 - SemanticVersion: Semantic versions consist of three numbers, each having a specific meaning.
 - SemanticVersionRange: A module for working with ranges of semantic versions, like `1.0.0 <= v < 2.0.0`, or `1.0.0 <= v` for a range with no...
-- String.EditDistance: Functions for working with [Levenshtein distance](https://en.wikipedia.org/wiki/Levenshtein_distance) on `String`s.
+- String.EditDistance: Functions for working with Levenshtein distance on `String`s.
 
 ## compiler-node 5.0.0  (standard)
 
 Node specific functionality of the Geng compiler
 
-- Compiler.Lock [js, wasm]: `geng.lock`: the versions a project was built with, and where each came from (Geng's `packaging.md` K8 and K9).
+- Compiler.Lock [js, wasm]: `geng.lock`: the versions a project was built with, and where each came from.
 - Compiler.Outline [js, wasm]: Module for working with `geng.toml` files.
 - Compiler.Package [js, wasm]: A module for loading and saving the outline and source code of packages (projects whose `geng.toml` has a `[package]`...
 - Compiler.Paths [js, wasm]: Paths commonly used by the compiler.
@@ -94,7 +94,7 @@ Run Geng on Node.js
 
 ## protobuf 0.1.0  (standard)
 
-The protobuf runtime that code from geng protobuf is written against
+The protobuf runtime that code from geng generate protobuf is written against
 
 - Protobuf.Decode: Reading protobuf's binary format.
 - Protobuf.Encode: Writing protobuf's binary format.
@@ -106,7 +106,7 @@ The protobuf runtime that code from geng protobuf is written against
 Web Streams: readable, writable and transforming streams of values
 
 - Stream [js, wasm]: When moving a lot of data out and into memory, it's rare for the entire chunk of data to be moved in a single piece.
-- Stream.Log [js, wasm]: The functions in this module let's you send data to streams on a best effort basis.
+- Stream.Log [js, wasm]: The functions in this module let you send data to streams on a best effort basis.
 
 ## test 5.0.0  (standard)
 
@@ -115,7 +115,7 @@ Write unit and fuzz tests for Geng code.
 - Expect: A library to create `Expectation`s, which describe a claim to be tested.
 - Fuzz: This is a library of _fuzzers_ you can use to supply values to your fuzz tests.
 - Test: Suites of tests: unit tests, tests that are tasks, and fuzz tests.
-- Test.Distribution: ## Distribution
+- Test.Distribution: Requirements on how a fuzzer's values are distributed, and the report of how they were.
 - Test.Run: What a test runner is made of.
 - Test.Runner: This is an "experts only" module, for a test of a test framework: running a test's expectations without a runner, and fuzzers outside a fuzz test.
 - Test.Runner.Failure: The reason a test failed.
@@ -143,10 +143,10 @@ A TOML 1.1 parser that preserves comments and formatting
 
 Create and parse URLs.
 
-- Url: # URLs @docs Url, Protocol, toString, fromString
-- Url.Builder: In [the URI spec](https://tools.ietf.org/html/rfc3986), Tim Berners-Lee says a URL looks like this:
-- Url.Parser: In [the URI spec](https://tools.ietf.org/html/rfc3986), Tim Berners-Lee says a URL looks like this:
-- Url.Parser.Query: In [the URI spec](https://tools.ietf.org/html/rfc3986), Tim Berners-Lee says a URL looks like this:
+- Url: A URL taken apart into its protocol, host, port, path, query and fragment, and put back together; and percent-encoding.
+- Url.Builder: Building a URL's path and query as a string, percent-encoding each part.
+- Url.Parser: Parsing a URL's path, and its query and fragment, into your own types.
+- Url.Parser.Query: Parsing a URL's query, its `?name=value` pairs, for `Url.Parser`.
 
 ## github.com/geng-language/doc-inner 1.0.0  (indirect)
 

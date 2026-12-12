@@ -7,8 +7,12 @@
 # the bound). From 8,000, where every copy is past a chunk, so the scaling gate
 # counts the copying and not the step past the chunk. Natively larger and
 # slower than node at these sizes, with or without the pin: the old-array scan
-# and Boehm's heap over large copies (§RS7, register).
+# and Boehm's heap over large copies (§RS7, register). Natively from 16,000
+# (m3-scaling.md §SG14, Dnene153): below it the full collections' count grows
+# faster than the copying, as Boehm's trigger leaves its fixed roots behind,
+# and a step from 8,000 counts 28 to 32 where the bound is 24; node from 8,000.
 expect = "2"
+chosen_seconds = { native = 5.0 }
 sizes = [8000, 16000, 64000]
 targets = ["native", "node"]
 variants = { ANCHOR = ["pinned", "free"] }

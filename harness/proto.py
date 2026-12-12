@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`geng protobuf`, held to its corpus. `docs/m1b-protobuf.md` §Q17, §Q18.
+"""`geng generate protobuf`, held to its corpus. `docs/m1b-protobuf.md` §Q17, §Q18.
 
     ./harness/proto.py                 # every file under corpus/proto/
     ./harness/proto.py -f enum -v      # the ones whose name contains "enum", with diffs
@@ -7,16 +7,16 @@
 
 Two directories of `.proto` files, each beside an authored `.expected` (D68):
 
-    corpus/proto/accept/<name>.proto     `geng protobuf --describe` must exit 0
+    corpus/proto/accept/<name>.proto     `geng generate protobuf --describe` must exit 0
     corpus/proto/accept/<name>.expected  and print exactly this
-    corpus/proto/reject/<name>.proto     `geng protobuf --output=DIR` must exit 1
+    corpus/proto/reject/<name>.proto     `geng generate protobuf --output=DIR` must exit 1
     corpus/proto/reject/<name>.expected  and print exactly this to stderr
 
 A refusal names the file as it was given, so each is run from its own directory
 and the lines read `<name>.proto:line:col: reason`.
 
 Every file's first line says what `protoc` does with it, `// protoc: accepts`
-or `// protoc: refuses`, since `geng protobuf` refuses some files `protoc`
+or `// protoc: refuses`, since `geng generate protobuf` refuses some files `protoc`
 takes (proto2, imports, services; D178, D186) and the corpus should say which.
 `--protoc` checks that line against `protoc`, and for an accepted file checks
 the `.expected` against `scripts/protobuf-survey/parser/describe.py`, which
@@ -72,7 +72,7 @@ def env() -> dict[str, str]:
 
 def geng(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [str(DEVBOX_BIN / "node"), str(FORK / "app"), "protobuf", *args],
+        [str(DEVBOX_BIN / "node"), str(FORK / "app"), "generate", "protobuf", *args],
         cwd=cwd,
         env=env(),
         capture_output=True,

@@ -8721,6 +8721,53 @@ survey, every open item read for what bears on native.
       Only clearing stale words (§RS9 option D) would end it, and nothing
       measured asks for that. Fix if a program is found where a stale pin's
       reachable graph is large.
+- [x] **Stale words under a nursery filler keep dead arrays** (`m3-remset.md`
+      §RS14, surveyed 2026-12-10). Boehm scans a kept chunk whole, fillers
+      and all, and a chunk being allocated in past its bump pointer. Dead
+      views' words there hold whatever array is later allocated at their
+      address: `accept/remembered-pinned-copies` keeps 34 to 51 MB of dead
+      copies and peaks at 132 to 198 MB by layout, 210 MB once under the
+      gates. W, Boehm given a chunk's objects alone, takes its median from
+      140 MB to 83 MB at no cost on puritty's throughput. *Built
+      2026-12-10 as Dnene149 (§RS15); the case is held to 130 MB.*
+- [ ] **What else the collector keeps: an oracle's findings** (`m3-remset.md`
+      §RS16, surveyed 2026-12-10). A precise trace checked against Boehm's
+      marks at every full collection found no fault in 268 corpus programs
+      and puritty (no live object unmarked, no freed block read), and
+      `geng-c-gc` now poisons fillers and every ownership free. It found
+      what Boehm keeps that nothing reads: F1, a pointer one past an empty
+      array's end keeps the next object, and a run of them a chain (10.5 MB
+      in `json-deep-order`); F2, a young object's bytes and a buffer's room
+      read as pointers (21.5 MB in `json-deep`); F3 and F4, dead young
+      objects and the nursery's lists as roots until a minor (up to 24 MB);
+      F5, stale stack below a deep return. puritty keeps 2.84%. *F1 and F2
+      built 2026-12-11 as Dnene150 (§RS17): `derived` retention is gone and
+      `young-word` fell from 14.7 GB to 6 MB summed over a forced corpus
+      run; puritty keeps 1.59%. F3, F4 and F5 are open, F3 and F4 now most
+      of what is kept.* *F3 and F4 measured 2026-12-11 (§RS18): a minor
+      before each full collection (F3) takes what is kept from 62% to 0.65%
+      of what is marked over the corpus and about halves the longest stop;
+      it costs `remembered-pinned-copies` 24% more instructions and
+      `json-deep-order` 20% more peak. F4 alone keeps as much (dead young
+      objects hold what the lists did). F3, refined for those costs, is
+      recommended; nothing is decided.* *F3 built 2026-12-11 as Dnene151
+      (§RS19): what a full collection keeps falls to 1.85% of what it
+      marks, every case measured runs fewer instructions but one short
+      program, and the longest stop is about halved. F4 not built. F5
+      (stale stack below a deep return, `json-deep`) is what is left.*
+      *F5 built 2026-12-11 as Dnene152 (§RS20): 4 KB below the marking
+      frame zeroed; retained over `accept` 3.41% → 0.72% with the oracle
+      corrected, `json-deep`'s peak −10%. Left: `remembered-pinned-copies`'
+      remembered set, other threads' stale stacks, and a `young-word`
+      retention in `json-deep` that varies with the clear's size.*
+      *Closed 2026-12-11, the two left not pursued: the remembered set's
+      2.6 MB is one stress case's, about 0.3% of what is marked over
+      `accept`, and freeing it is F4, measured and dropped (§RS18); other
+      threads' stale stacks keep at most 0.32 MB (`source-race-shapes`),
+      and below a stopped thread's stack pointer runs Boehm's suspend
+      handler, so clearing there needs each thread's own cooperation, a
+      crash risk for a fraction of a megabyte. What a full collection
+      keeps unread is 0.72% of what it marks, from 61.9% before Dnene151.*
 - [x] **Polymorphic recursion natively, D654** (D762, §CL3.1). *Built
       2026-10-17 as D763 (`m3-closeout.md` §CL12).*
 - [ ] **A `let` in an expression on JavaScript is a function called on the

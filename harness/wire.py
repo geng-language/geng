@@ -62,7 +62,7 @@ proves (D833). A probe's
 module goes through checks 1, 2 and 6 to 9 and is read back by the Haskell
 reader, and stays out of the reports, which measure the corpus.
   6. **The generated codec and Core's Geng reader** (`docs/m1b-protobuf.md` §Q6
-     gate 1, §Q18, §Q19). A third codec, the one `geng protobuf` writes from
+     gate 1, §Q18, §Q19). A third codec, the one `geng generate protobuf` writes from
      `v7.proto`, and `Geng.Core.Wire.read` over it, both in
      `packages/core-wire`, compiled with `harness/wire-codec/Main.geng` on
      `geng-hs`. Every distinct module must decode, encode back to the same
@@ -1778,7 +1778,7 @@ class Compiler:
 
 
 def build_codec(harness) -> Path:
-    """`geng protobuf`'s codec for `v7.proto`, compiled with the program that
+    """`geng generate protobuf`'s codec for `v7.proto`, compiled with the program that
     drives it. Check 6."""
     target = harness.TARGETS["geng-hs"]
     project = WORK / "codec"

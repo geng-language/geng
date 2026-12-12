@@ -104,6 +104,8 @@ static uint8_t one_ascii_bytes[128] = {ONE_BYTE64(0), ONE_BYTE64(64)};
 #define ONE64(c) ONE16(c), ONE16(c + 16), ONE16(c + 32), ONE16(c + 48)
 geng_bytes geng_one_ascii[128] = {ONE64(0), ONE64(64)};
 
+char geng_no_items[16] __attribute__((aligned(16)));
+
 /* CATCHING (D764): the catch `geng_catch` is inside on this thread, if any,
  * and how deep in the runtime's slow path the thread is, where a crash may
  * leave a collection half done and so is never caught. */
@@ -117,6 +119,20 @@ static void slow_enter(void);
 /* The crash was the stack exhausted, whose pages below the catch are given
  * back: a gigabyte otherwise stays resident for the rest of the run. */
 static __thread int caught_exhausted;
+#endif
+
+/* The retention oracle's hooks (m3-remset.md §RS16): nothing unless built
+ * with -DGENG_ORACLE and bench/memory/oracle on the include path. */
+#if defined(GENG_ORACLE) && !defined(GENG_NO_NURSERY)
+static void oracle_old(void *it, geng_header h, int atomic);
+static void oracle_freed(void *it, int site);
+static void oracle_start(void);
+static void oracle_tick(void);
+static void oracle_minor(int in);
+static void oracle_stack_read(const char *from);
+#define ORACLE(x) x
+#else
+#define ORACLE(x) ((void) 0)
 #endif
 
 /* MEMORY
@@ -203,10 +219,20 @@ static void *geng_typed(size_t bytes, geng_header header, int atomic) {
 
 /* An object in Boehm, the old generation. */
 static void *old_alloc(size_t bytes, geng_header header, int atomic) {
+    /* An empty exact array, the only array this small, allocated old (when
+     * pinned objects fill the nursery, or there is none) is given a word
+     * past its end, so that its `data` points into itself and not at the
+     * next object (geng-lang Dnene150, m3-remset.md §RS17). Here and not in
+     * `geng_array_alloc_unset`, where even an unlikely test changed what the
+     * hot path leaves on the stack, and the minors pinned more. A young
+     * one's end is the nursery's, which Boehm does not read as its own, and
+     * `forward` points a copy's at `geng_no_items`. */
+    if (GENG_HEADER_KIND(header) == GENG_KIND_ARRAY && bytes == sizeof(geng_array)) bytes += sizeof(void *);
     SLOW_ENTER();
     void *it = atomic || GENG_HEADER_KIND(header) == GENG_KIND_RAW ? GENG_MALLOC_ATOMIC(bytes, header) : GENG_MALLOC(bytes, header);
     SLOW_LEAVE();
     if (it == NULL) geng_crash("out of memory");
+    ORACLE(oracle_old(it, header, atomic));
     return it;
 }
 
@@ -269,8 +295,9 @@ static void nursery_thread(char *stack_high) { (void) stack_high; }
  * no header describes, is allocated old. An `ANY` object is never moved, so
  * what it points at in the nursery is pinned (step 1); one allocated large
  * with pointers is scanned at the next collection, by which time it is built.
- * Boehm sees the chunks in use, and the lists here but the weak ones, as
- * roots. A top-level value's static slot (`GENG_CAF`) is a precise root, and
+ * Boehm sees the objects in the chunks in use, not their fillers nor what
+ * is past the bump pointer (Dnene149), and the lists here but the weak ones,
+ * as roots. A top-level value's static slot (`GENG_CAF`) is a precise root, and
  * not one of the words of step 1 (D767).
  *
  * A collection that frees no chunk because pinned objects fill them is not
@@ -438,6 +465,13 @@ static size_t body_of(geng_header h, const char *object) {
 
 static void fill(char *from, char *to) {
     *(geng_header *) from = ((geng_header) (to - from - 8) << 3) | GENG_KIND_FILLER;
+#ifdef GENG_GC_STRESS
+    /* Dead space poisoned as a free chunk is: a pointer into the nursery
+     * that is to no object, which check_object refuses and a program reads
+     * as garbage, so that a live object a minor took for dead shows at once,
+     * not when its chunk is next reused (m3-remset.md §RS16). */
+    for (uintptr_t *w = (uintptr_t *) (from + 8); (char *) (w + 1) <= to; w++) *w = geng_nursery_base + 4;
+#endif
 }
 
 /* `ANY` OBJECTS */
@@ -520,6 +554,32 @@ static void cells_release(void) {
 
 static void minor(void);
 
+/* A FULL COLLECTION AFTER A MINOR (geng-lang Dnene151, m3-remset.md §RS19).
+ * Every object in a chunk in use is Boehm's root until a minor collection,
+ * the dead ones too (D592), and so is every list of old objects the nursery
+ * keeps; at a full collection they had kept 62% of what Boehm marked across
+ * the corpus, where the oracle's trace reached the rest (§RS18). So a full
+ * collection runs after a minor, when what Boehm reads of the nursery is
+ * what the minor pinned:
+ *
+ *   - no full collection starts inside a minor: Boehm is disabled for its
+ *     length, and where it must grow meanwhile it grows by a sixteenth of the
+ *     heap, not by the whole heap its divisor of 1 (D520) would take;
+ *   - when a minor ends, it collects if Boehm's room before its own test
+ *     makes one due (`geng_gc_room`) is less than that minor promoted: a
+ *     collection that would fall due in the next minor is run now, a minor
+ *     early, rather than at its end, past its trigger by what it promoted;
+ *   - an allocation made old that makes one due runs a minor first, if the
+ *     nursery holds an eighth of what Boehm holds; with less, a minor costs
+ *     its roots' scan for little, and Boehm collects as it allocates. */
+extern size_t geng_gc_room(void);
+
+/* What Boehm holds: its heap less its free blocks, both kept as counts. */
+static size_t boehm_in_use(void) { return GC_get_heap_size() - GC_get_free_bytes(); }
+#define DURING_MINOR_DIVISOR 16
+#define EARLY_MINOR_SHARE 8
+static unsigned long long fulls_after_minor, early_minors;
+
 static int take_chunk(void) {
     if (N.taken >= N.budget || N.free_count == 0) return 0;
     size_t c = N.free[--N.free_count];
@@ -539,6 +599,10 @@ static void close_chunk(void) {
 /* What does not go in the nursery: old from the start, and scanned at the
  * next collection when it may hold pointers, since it is built after this. */
 static void *old_object_alloc(size_t bytes, geng_header header, int atomic) {
+    if (geng_nursery_span != 0 && N.taken * CHUNK * EARLY_MINOR_SHARE >= boehm_in_use() && geng_gc_room() < bytes) {
+        early_minors++;
+        minor();
+    }
     if (GENG_HEADER_KIND(header) == GENG_KIND_ANY) {
         void *it = old_alloc(bytes, header, 0);
         N.any_bytes += bytes;
@@ -561,6 +625,7 @@ void *geng_alloc_slow(size_t bytes, geng_header header, int atomic) {
 }
 
 static void *alloc_slow(size_t bytes, geng_header header, int atomic) {
+    ORACLE(oracle_tick());
 #ifdef GENG_GC_STRESS
     if (geng_stress_countdown == 0) {
         geng_stress_countdown = (GENG_GC_STRESS) / 4;
@@ -606,6 +671,10 @@ static void *alloc_slow(size_t bytes, geng_header header, int atomic) {
 /* Old from the start, by the runtime's choice (geng.h); scanned at the next
  * collection, as a large object is, since it is written after this. */
 void *geng_alloc_old(size_t bytes, geng_header header) {
+    if (geng_nursery_span != 0 && N.taken * CHUNK * EARLY_MINOR_SHARE >= boehm_in_use() && geng_gc_room() < bytes) {
+        early_minors++;
+        minor();
+    }
     void *it = old_alloc(bytes, header, 0);
     N.old_bytes += bytes;
     if (GENG_HEADER_KIND(header) == GENG_KIND_ANY) any_register(it);
@@ -737,6 +806,7 @@ static void check_object(const char *p) {
     char *at = chunk_at(chunk_of(p));
     while (at + 8 < p) at += 8 + body_of(*(geng_header *) at, at + 8);
     if (at + 8 != p) geng_crash("geng-c-gc: a pointer into the middle of an object in the nursery");
+    if (GENG_HEADER_KIND(*(geng_header *) at) == GENG_KIND_FILLER) geng_crash("geng-c-gc: a pointer to dead space in the nursery, a filler's");
 }
 #endif
 
@@ -781,7 +851,7 @@ static void *atomic_take(size_t granules) {
 static unsigned long stress_copies;
 #endif
 
-static void *copy_alloc(size_t body, geng_header h, int atomic) {
+static void *copy_alloc_from(size_t body, geng_header h, int atomic) {
 #ifdef GENG_GC_STRESS
     /* A full collection inside a minor one, which Boehm may start at any
      * copy, now and then: what the weak entries' `reading` is for. */
@@ -801,6 +871,12 @@ static void *copy_alloc(size_t body, geng_header h, int atomic) {
     if (atomic && granules <= LISTS) return atomic_take(granules);
 #endif
     return old_alloc(body, h, atomic);
+}
+
+static void *copy_alloc(size_t body, geng_header h, int atomic) {
+    void *it = copy_alloc_from(body, h, atomic);
+    ORACLE(oracle_old(it, h, atomic));
+    return it;
 }
 
 /* Most objects are a few words, and a call to `memcpy` for each cost more
@@ -902,7 +978,7 @@ static void *forward(void *p) {
             copy->size = v->a.size;
             copy->pointers = v->a.pointers;
             copy->form = GENG_ARRAY_EXACT;
-            copy->data = GENG_INLINE_ITEMS(copy);
+            copy->data = GENG_EXACT_ITEMS(copy, items);
             memcpy(copy->data, v->a.data, items);
             ((geng_header *) object)[-1] = (geng_header) (uintptr_t) copy | GENG_KIND_FORWARDED;
             *(uint64_t *) object = body;
@@ -930,7 +1006,7 @@ static void *forward(void *p) {
     if (GENG_HEADER_KIND(h) == GENG_KIND_ARRAY) {
         /* An exact array's or a buffer's items are in itself, and move with it. */
         geng_array *a = (geng_array *) copy;
-        if (a->form == GENG_ARRAY_EXACT) a->data = GENG_INLINE_ITEMS(a);
+        if (a->form == GENG_ARRAY_EXACT) a->data = GENG_EXACT_ITEMS(a, (size_t) a->length * a->size);
         else if (GENG_IS_BUFFER(a->form)) {
             a->data = GENG_BUFFER_ITEMS(a);
             /* An append writes only from `front` to `used`. */
@@ -1387,6 +1463,11 @@ static void pauses_start(void) {
 /* The registers pushed into this frame, which `minor_scan` scans from below. */
 static __attribute__((noinline)) void minor(void) {
     __builtin_unwind_init();
+    GC_word divisor = GC_get_free_space_divisor();
+    unsigned long long promoted = N.promoted;
+    GC_disable();
+    GC_set_free_space_divisor(DURING_MINOR_DIVISOR);
+    ORACLE(oracle_minor(1));
     if (P.on) {
         uint64_t promoted = N.promoted, start = pause_clock();
         P.in_minor = 1;
@@ -1395,6 +1476,13 @@ static __attribute__((noinline)) void minor(void) {
         PUSH(P.log, ((gc_pause) {'m', 0, start, pause_clock() - start, 0, N.promoted - promoted}));
     } else {
         minor_scan();
+    }
+    ORACLE(oracle_minor(0));
+    GC_set_free_space_divisor(divisor);
+    GC_enable();
+    if (geng_gc_room() <= N.promoted - promoted) {
+        fulls_after_minor++;
+        GC_gcollect();
     }
     __asm__ volatile("" ::: "memory");
 }
@@ -1408,21 +1496,122 @@ static GC_push_other_roots_proc pushed_before;
  * before this runs (D787, m3-closeout.md §CL28). In `geng_gc.c`. */
 extern void geng_gc_push_range(void *bottom, void *top);
 
+/* What of a young object, its header at `p` and its end at `next`, Boehm
+ * reads at a full collection: from `p` to the answer, which is `p` for
+ * nothing, and from `*from` to `*to` besides. Only its pointers, as far as
+ * its header tells them cheaply (geng-lang Dnene150, m3-remset.md §RS17,
+ * F2 of §RS16): an object `forward` would copy atomic is not read, a view
+ * or a bytes struct is read without what follows it, and a buffer of
+ * pointers is read as its struct and its items from `front` up to `used`,
+ * the only ones an append writes. A young string's bytes, a number array's
+ * items and a buffer's room had been read whole, and a word among them that
+ * was an old object's address kept it: D898's leftover word, which D898
+ * closed for a promoted copy, in the nursery. A record's words are read
+ * whole, as before, and so is a forwarding header, which names its copy. */
+static char *young_read(char *p, char *next, char **from, char **to) {
+    geng_header h = *(geng_header *) p;
+    char *object = p + 8, *end = next;
+    *from = *to = NULL;
+    switch (GENG_HEADER_KIND(h)) {
+    case GENG_KIND_FILLER:
+    case GENG_KIND_RAW: return p;
+    case GENG_KIND_BYTES: {
+        geng_bytes *b = (geng_bytes *) object;
+        if (b->buffer == NULL && b->block == NULL) return p;
+        end = object + sizeof(geng_bytes);
+        break;
+    }
+    case GENG_KIND_ARRAY: {
+        geng_array *a = (geng_array *) object;
+        if (a->form == GENG_ARRAY_VIEW) {
+            end = object + sizeof(geng_array_view);
+            break;
+        }
+        if (!a->pointers) return p;
+        if (GENG_IS_BUFFER(a->form)) {
+            geng_array_buffer *buf = (geng_array_buffer *) a;
+            *from = GENG_BUFFER_ITEMS(buf) + (size_t) buf->front * a->size;
+            *to = GENG_BUFFER_ITEMS(buf) + (size_t) buf->used * a->size;
+            end = object + sizeof(geng_array_buffer);
+        }
+        break;
+    }
+    default: break;
+    }
+    return end < next ? end : next;
+}
+
+/* A chunk's objects as Boehm's roots: not its fillers, nor, in the chunk
+ * being allocated in, what is past the bump pointer (geng-lang Dnene149,
+ * m3-remset.md §RS14), nor what of an object is not a pointer (Dnene150,
+ * `young_read`). A filler covers dead objects whose words a minor leaves in
+ * place, and a reused chunk holds its last use's words past the bump
+ * pointer; while the chunk is kept, those words would hold whatever Boehm
+ * later allocates at the address they name. Walked by the headers from the
+ * chunk's start, as the minor's own pinning walk does; a forwarding header,
+ * which a full collection inside a minor meets, gives its object's size as a
+ * filler does. Runs of objects read whole are pushed as one range. */
+static void push_chunk_objects(size_t c) {
+    char *p = chunk_at(c), *end = p + CHUNK;
+    char *limit = (geng_nursery_next != NULL && (char *) geng_nursery_limit == end) ? geng_nursery_next : end;
+    char *run = NULL;
+    while (p + 8 <= limit) {
+        geng_header h = *(geng_header *) p;
+        char *next = p + 8 + body_of(h, p + 8);
+        if (next > limit) next = limit;
+        char *from, *to;
+        char *read = young_read(p, next, &from, &to);
+        if (read > p && run == NULL) run = p;
+        if (read < next && run != NULL) {
+            if (read > run) geng_gc_push_range(run, read);
+            run = NULL;
+        }
+        if (from < to) geng_gc_push_range(from, to);
+        p = next;
+    }
+    if (run != NULL) geng_gc_push_range(run, p);
+}
+
+/* THE STACK BELOW THE MARK, CLEARED (geng-lang Dnene152, m3-remset.md §RS20).
+ * Boehm reads the collecting thread's stack from inside the frames it builds
+ * to push it, a few hundred bytes below the frame the collection event runs
+ * in; their unwritten slots hold what deeper calls, since returned, left
+ * there, and a full collection kept what those words point to: 9.3 MB of
+ * json-deep's 29 MB at one. The page below the event's frame is zeroed when
+ * marking starts, on the program's thread, where the runtime knows the
+ * stack's floor; in a library the host's stack is not known, and is left. */
+#define BELOW_MARK_CLEARED ((size_t) 4 << 10)
+static GC_on_collection_event_proc mark_event_before;
+#ifndef GENG_LIBRARY
+/* The lowest address of the program thread's stack, above its guard. */
+static char *stack_low;
+
+static __attribute__((noinline)) void clear_below(size_t bytes) {
+    volatile char *below = __builtin_alloca(bytes);
+    memset((char *) below, 0, bytes);
+    __asm__ volatile("" : : "r"(below) : "memory");
+}
+#endif
+
+static void mark_event(GC_EventType event) {
+    if (mark_event_before) mark_event_before(event);
+#ifndef GENG_LIBRARY
+    if (event != GC_EVENT_MARK_START) return;
+    char *sp = __builtin_frame_address(0);
+    if (N.stack_high != NULL && stack_low != NULL && sp < N.stack_high && sp > stack_low &&
+        (size_t) (sp - stack_low) > BELOW_MARK_CLEARED + ((size_t) 64 << 10))
+        clear_below(BELOW_MARK_CLEARED);
+#endif
+}
+
 static void push_nursery(void) {
+    ORACLE(oracle_stack_read(__builtin_frame_address(0)));
     if (pushed_before) pushed_before();
 #ifdef GENG_LIBRARY
     geng_embed_push_roots();
 #endif
-    size_t k = 0;
-    while (k < N.active) {
-        if (N.state[k] == CHUNK_FREE) {
-            k++;
-            continue;
-        }
-        size_t from = k;
-        while (k < N.active && N.state[k] != CHUNK_FREE) k++;
-        geng_gc_push_range(chunk_at(from), chunk_at(k));
-    }
+    for (size_t k = 0; k < N.active; k++)
+        if (N.state[k] != CHUNK_FREE) push_chunk_objects(k);
 #define PUSH_VECTOR(v) \
     if ((v).count) geng_gc_push_range((v).items, (v).items + (v).count)
     PUSH_VECTOR(N.slots);
@@ -1479,6 +1668,7 @@ static void write_stats(void) {
     fprintf(out, "minors %llu\nold_minors %llu\npromoted_bytes %llu\npinned %llu\nchunks %zu\ncollections %lu\nheap_bytes %lu\nlarge_bytes %llu\nany_bytes %llu\n", N.minors, N.old_minors, N.promoted,
             N.pinned_total, N.active, (unsigned long) GC_get_gc_no(), (unsigned long) GC_get_heap_size(), N.large, N.any_bytes);
     fprintf(out, "weak_dropped %llu\ncells_most %llu\n", N.weak_dropped, N.cells_most);
+    fprintf(out, "fulls_after_minor %llu\nearly_minors %llu\n", fulls_after_minor, early_minors);
     fprintf(out, "dropped_buffers %llu\ndropped_bytes %llu\n", dropped_buffers, dropped_bytes);
     fprintf(out, "dropped_owned %llu\ndropped_owned_bytes %llu\n", dropped_owned, dropped_owned_bytes);
     fprintf(out, "outgrown_buffers %llu\noutgrown_bytes %llu\n", outgrown_buffers, outgrown_bytes);
@@ -1511,6 +1701,9 @@ static void nursery_start(void) {
     geng_nursery_base = (uintptr_t) reserve;
     geng_nursery_span = RESERVE;
     take_stock();
+    mark_event_before = GC_get_on_collection_event();
+    GC_set_on_collection_event(mark_event);
+    ORACLE(oracle_start());
 }
 
 /* The program thread's stack, which a collection scans to its top. */
@@ -1527,6 +1720,10 @@ uint64_t geng_nursery_minors(void) { return N.minors; }
  * end of every object for a pointer one past it. A pointer on a stack or in a
  * register keeps any object it points into, which Boehm always allows. */
 #define GENG_DISPLACEMENTS 4096
+
+#if defined(GENG_ORACLE) && !defined(GENG_NO_NURSERY)
+#include "geng-oracle.c"
+#endif
 
 #ifdef GENG_LIBRARY
 
@@ -1563,8 +1760,8 @@ void geng_library_collect(void) {
 
 /* THE PROGRAM'S THREAD (D489), which the platform makes (`geng_sys.h`). */
 
-/* The lowest address of the program thread's stack, above its guard. */
-static char *stack_low;
+/* The lowest address of the program thread's stack, above its guard:
+ * `stack_low`, declared with the clearing below the mark. */
 
 static const char exhausted[] = "stack exhausted: the program recursed deeper than its 1 GiB stack";
 
@@ -1793,6 +1990,10 @@ void geng_tr_drop(void *transient) {
     t->room = 0;
     t->link = &dropped_buffers_of[which];
     t->items = dropped_buffers_of[which].data;
+#ifdef GENG_GC_STRESS
+    memset((void *) buffer, 0xA5, bytes);
+#endif
+    ORACLE(oracle_freed(buffer, 1));
     GC_free(buffer);
     dropped_buffers++;
     dropped_bytes += bytes;
@@ -1807,6 +2008,10 @@ void geng_tr_outgrown(void *buffer) {
     geng_array *old = buffer;
     if (old->pointers != 0 || geng_young(old) || GC_base(old) != (void *) old) return;
     size_t bytes = GC_size(old);
+#ifdef GENG_GC_STRESS
+    memset((void *) old, 0xA5, bytes);
+#endif
+    ORACLE(oracle_freed(old, 2));
     GC_free(old);
     outgrown_buffers++;
     outgrown_bytes += bytes;
@@ -1826,6 +2031,7 @@ void geng_u_outgrown(void *block) {
      * not the allocator hands the block out again. */
     memset(block, 0xA5, bytes);
 #endif
+    ORACLE(oracle_freed(block, 3));
     GC_free(block);
     appended_buffers++;
     appended_bytes += bytes;
@@ -1858,6 +2064,10 @@ void geng_bo_drop(void *owned) {
     o->length = 0;
     o->data = (uint8_t *) bo_none;
     o->block = NULL;
+#ifdef GENG_GC_STRESS
+    memset(block, 0xA5, bytes);
+#endif
+    ORACLE(oracle_freed(block, 4));
     GC_free(block);
     dropped_owned++;
     dropped_owned_bytes += bytes;

@@ -374,6 +374,17 @@ typedef struct geng_array_buffer {
 #define GENG_INLINE_ITEMS(a) ((char *) (a) + sizeof(geng_array))
 #define GENG_BUFFER_ITEMS(b) ((char *) (b) + sizeof(geng_array_buffer))
 
+/* Where an old array with no items' bytes, or an empty bytes view, points:
+ * not its own end. With Boehm's end byte off (D521) that is the next
+ * object's start, which a pointer there keeps, and a run of empty arrays
+ * promoted side by side kept a chain of whatever followed (geng-lang
+ * Dnene150, m3-remset.md §RS17, F1 of §RS16). `forward` points a copy here;
+ * one allocated old has a word of its own past its end instead (`old_alloc`),
+ * and a young one's end is the nursery's, which Boehm does not read as its
+ * own. Nothing is read or written here. */
+extern char geng_no_items[];
+#define GENG_EXACT_ITEMS(a, bytes) ((bytes) > 0 ? GENG_INLINE_ITEMS(a) : geng_no_items)
+
 /* An array whose items are zero, as Boehm's memory is and the nursery's is
  * not (D561), for a caller that fills them one at a time and may allocate
  * between; and one whose items are left as they are, for the primitives

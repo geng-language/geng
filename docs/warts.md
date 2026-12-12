@@ -1036,7 +1036,7 @@ will read these documents, so each one is a wrong answer waiting for a reader.
 | `m1a-c-spike.md` §X13: 17 derived, 2 assumed, 1 absent | `harness/spike/FINDING.txt`: 25, 2, 0 | *fixed 2026-09-18* |
 | `m1b-json.md` §O12.7 and `m1b-arr-prim.md` §AR16.4: eight kernel files, `Platform.js`, `Scheduler.js` and `Time.js` among them | five, four since D333 | *fixed 2026-09-18; §O12.7 had already been amended* |
 | `core.md` C13 and `jvm.md` §V2: "about 150 primitives" | 170 codes, 162 live | *fixed 2026-09-18* |
-| `open-items.md` "Named risks": `Source`, `geng protobuf`, the `@prim` type table and `geng.lock` unchecked | all built | *ticked 2026-09-18* |
+| `open-items.md` "Named risks": `Source`, `geng generate protobuf`, the `@prim` type table and `geng.lock` unchecked | all built | *ticked 2026-09-18* |
 | `open-items.md`: "the three package ports (D23)" may run beside M2 | ported, except `gren-argparse`'s examples and suite | *fixed 2026-09-18* |
 | `packaging.md` K10 step 3: the formatter's fixtures keep `.gren` | `.geng` since D325 | *fixed 2026-09-18* |
 | `docs/upstream/README.md`: 45 reports, 21 waiting | 46, 22 waiting | *not so: the README carries no count, and `state-of-geng.md`'s is 46 and 22 already* |
@@ -1483,7 +1483,7 @@ first piece. *Surveyed 2026-09-19 in `m2-seam.md`.*
 
 *Corrected 2026-09-18.* This entry first said the BEAM backend's language was
 undecided and put the choice to Gilbert. It was decided in D1, repeated where
-M1b took on `geng protobuf` because the backend is a Geng program, and built
+M1b took on `geng generate protobuf` because the backend is a Geng program, and built
 on by `packages/core-wire` and D336. Gilbert confirmed D1 stands.
 
 **X21 · Twenty-three kernel names are live in `core`, not X3's four.** A

@@ -946,3 +946,41 @@ and every other series of the run passed. The change under test touched
 only `Os.File` (§OS35), which the probe's program does not import. Seen
 once; not chased. If it comes again, the place to look is how
 `native-bin allocated` is read back when the machine is loaded.
+
+## SG14 · A probe's own cap: `canary/remembered-pinned` natively from 16,000 (2026-12-11, Dnene153)
+
+**Dnene153: a probe may give a target its own cap on the largest point's
+time (`chosen_seconds` in `probe.toml`), and `canary/remembered-pinned`
+gives native 5 s, so its native series start at 16,000 and not 8,000.**
+
+The gate failed `canary/remembered-pinned`'s native instructions after
+`m3-remset.md`'s Dnene151 (a full collection after a minor), though no size
+got slower. Counted at each size, `ANCHOR=free`:
+
+| n | Dnene150 | Dnene152 |
+|---|---|---|
+| 8,000 | 1,209 M | 812 M (−33%) |
+| 16,000 | 6,534 M | 4,513 M (−31%) |
+| 32,000 | 29,853 M | 22,317 M (−25%) |
+| 64,000 | 130,060 M | 103,119 M (−21%) |
+
+The smallest size gained the most, so the gate's step from it is steeper:
+scaled to a step of 4, 31.6, 27.4 and 17.8 from 8,000 up (`ANCHOR=pinned`
+29.5, 28.1, 16.3), where the bound for a quadratic probe is 24. Dnene150
+was already at the bound: 20 to 26 from 8,000, flagged in one run of three.
+Its full collections, not its copying, grow faster than n² at these sizes
+(Dnene152: 142, 691, 2,850 and 7,427 from 8,000 to 64,000, a minor's end
+nearly every time), since Boehm's trigger counts the live heap plus fixed
+roots and the live heap overtakes the roots only from about 32,000; the
+step falls toward 16 past it.
+
+Native's three sizes at the 0.5 s cap were already the fallback, the
+smallest three, since 32,000 takes 0.9 s. A start of 16,000 takes 4.2 s at
+64,000, so the probe's native cap is 5 s; node keeps the target's own cap
+and 8,000, where it is not flagged (9.3 and 70.5, and from 16,000 it would
+be: 70.5 and 29.1). Measured (`scaling.py measure`, then `choose --merge`)
+and run three times: native steps from 16,000 of 24.5 to 29.9 and then 15.9
+to 21.1, not flagged under the two-step rule; node as before. The gate
+runs about 10 s more of points. Judging the probe's native series on its
+allocated bytes alone would have held the copying and dropped the
+collector's instructions, which the gates count; it is not done.

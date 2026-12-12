@@ -497,3 +497,733 @@ program leaked gigabytes depended on whether a collection happened to clear
 one dead stack slot in a window of a few minors. That is why no size
 threshold for the leak could be found, and why 64,000 sat below sizes that
 failed.
+
+## RS14 · Stale words under a filler: a survey, 2026-12-10
+
+**What started it.** The gates after gmktec7's simulation merge failed one
+case-run: `accept/remembered-pinned-copies` on geng-c peaked at 210 MB under
+the full load, against its 200 MB bound. Alone it passed. Gilbert asked for
+the reason rather than a retry.
+
+**The peak is the layout's.** The program's output is the same on every run,
+and so is the nursery's work: 2,020 pins, 308 chunks, 356 minors on every
+run measured. Yet over 120 runs, six at a time, the peak was:
+
+| | min | median | p90 | p99 | max |
+|---|---:|---:|---:|---:|---:|
+| peak resident, KB | 131,712 | 140,396 | 173,060 | 189,984 | 198,460 |
+
+With address randomization off (`setarch -R`) it was 164,356 to 165,684 KB
+over fifteen runs. Thirty copies at once with randomization off peaked at
+165,392 to 165,932 KB each. Load does not move it: Boehm marks on one thread
+(`GC_set_markers_count(1)`), so nothing here depends on timing. The 210 MB
+was a layout in the distribution's tail.
+
+**Dead copies are kept.** Under `GC_PRINT_STATS`, 40 runs: the most Boehm
+found in use after a full collection was 34 to 37 MB in the runs that peaked
+near 140 MB, and 45 to 51 MB in those that peaked at 174 to 190 MB. The heap
+and the peak follow it. What the program holds is one array of at most
+12,000 pointers and 12,000 two-word records, well under 1 MB.
+
+**Who holds them.** `bench/memory/remset/filler-probe.patch` adds a probe at
+Boehm's `GC_EVENT_MARK_END`. It keeps every object of 16 KB or more that the
+nursery allocates old. After each marking it lists those still marked, and
+looks for a word that points into the first 4 KB of each: the runtime
+registers displacements 1 to 4,095 (`GENG_DISPLACEMENTS`), so Boehm takes
+any such word for a pointer to the object. It searches the program thread's
+stack, the data and bss segments, every chunk in use, the nursery's four
+lists, the top-level values' section, and the marked large objects
+themselves. Run without randomization, at every one of the 63 full
+collections nearly every marked large object has a holder in a chunk in
+use: at the 46th, 816 of 816 (48,500 KB). The stack held one or two, the
+lists none that the chunks did not also hold.
+
+Walking the chunks by their headers says what holds them:
+
+| full collection | chunks in use | words in a filler | in a view | in an array | past the bump pointer |
+|---|---:|---:|---:|---:|---:|
+| 2nd, first fold | 195 | 86 | 482 | 322 | 1 |
+| 34th, second fold | 3 | 163 | 21 | 0 | 149 |
+| 46th, second fold | 250 | 660 | 411 | 443 | 0 |
+
+- **A view** (`GENG_ARRAY_VIEW`) is what `Array.slice` and an append answer:
+  a small young object whose `block` points at the array it reads. The fold
+  leaves several dead ones each step. The chunks allocated since the last
+  minor are Boehm's roots whole, so a full collection keeps the arrays the
+  dead views point at. This is the nursery's design: what a minor has not
+  yet looked at is not known to be dead.
+- **A filler** is not. A minor keeps a chunk that holds a pinned object
+  (`neutralize`), and makes each run of dead objects around it a filler by
+  writing one header (`fill`). The dead objects' words stay under it, and
+  Boehm scans the chunk whole. In this case the anchor record is pinned for
+  a whole fold, so its chunk is kept for thousands of steps, with a few
+  hundred dead views' words under its fillers.
+- **Past the bump pointer** is the chunk being allocated in. A chunk taken
+  from the free list still holds what its last use left there, and Boehm
+  scans it whole.
+
+The stale words never change while their chunk is kept. Each holds whatever
+array Boehm later allocates with its first 4 KB at that address. Which
+arrays those are depends on where Boehm's heap lies, and that is the spread
+over layouts. In the second fold three chunks are in use, and about 300
+stale words in them hold about 200 arrays.
+
+This is not §RS13's stale stack word, nor anything D766 bounds. D766 made a
+pin cost what the pinned object reaches. A filler's words are no object's,
+and they hold what they happen to point at.
+
+**Four ways to stop it**, each built over the same generated C (the kept
+`--debug-info` directory's `compile.sh`), 24 runs each:
+
+| | what it does | peak min / median / max, KB | time |
+|---|---|---|---:|
+| base | the runtime as it is | 139,116 / 140,232 / 182,004 | 1.13 s |
+| F | `fill` zeroes what it covers | 74,004 / 82,916 / 107,772 | 1.01 s |
+| T | `take_chunk` zeroes a chunk it takes | 106,768 / 115,216 / 115,924 | 1.06 s |
+| F+T | both | 74,244 / 90,900 / 107,688 | 1.01 s |
+| W | Boehm is given a chunk's objects, not its fillers nor what is past the bump pointer | 74,528 / 83,044 / 99,640 | 0.95 s |
+
+W with randomization off: 82,672 to 83,084 KB over ten runs. Under F+T the
+probe finds at most 8,698 KB of large objects held at any full collection,
+all by dead views since the last minor and by the arrays allocated old since
+then that the nursery holds strongly until it runs. Both are bounded by a
+minor's budget.
+
+**What each costs puritty.** `core-bench` built with `harness/bench/build.sh
+--debug-info` and compiled again with each variant: perf.py's 23 cases,
+counted as perf.py counts them (instructions with randomization off, the
+median of five cycle counts, a resize's twenty resizes less the feed alone),
+with the least peak of three runs. Instructions, against base:
+
+| | throughput, 13 inputs | resizes, 10 cases |
+|---|---|---|
+| F | 0.00% to +2.14% (`cup`, `vte-cursor_motion` +2.13, `gitlog` +1.23) | −1.04% to +4.07% (`long-10000`) |
+| F with the current chunk pushed only to the bump pointer | the same as F | −1.06% to +3.93% |
+| F+T | up to +2.66% | −0.14% to +4.80% |
+| W | −0.04% to −0.00% | −0.81% to +5.30% (`long-10000`) |
+
+perf.py holds throughput to 1% over its record and a resize to 3%. F fails
+four cases at those tolerances. F zeroes at every minor, which runs often,
+to stop what only a full collection reads. W walks the chunks only when
+Boehm marks: two full collections in each throughput case. Its cycles were
+within −0.84% to +1.79% of base on the thirteen inputs, run-to-run noise.
+
+W's peaks against base, where they moved:
+
+| case | base, KB | W, KB | full collections |
+|---|---:|---:|---|
+| `resize/default/long-10000` | 42,716 | 30,152 | 9 → 12 |
+| `resize/unlimited/long-10000` | 42,460 | 30,172 | 9 → 12 |
+| `resize/default/long-100000` | 52,940 | 50,348 | 8 → 8 |
+| `resize/default/short-100000` | 33,756 | 31,916 | 7 → 8 |
+| `resize/default/gitlog` | 53,164 | 51,372 | 6 → 6 |
+
+Every other case is within 600 KB. `long-10000`'s 5.3% more instructions are
+its three more full collections: a heap a third smaller is collected more
+often. Its cycles moved −0.33% and +1.39%.
+
+**Safety.** `GENG_GC_STRESS=64` (a minor before every 16th allocation, a
+full collection after every fourth minor), W and base: the right output from
+both, in 18.2 and 18.5 s. W walks a chunk by its headers from its start, as
+the minor's pinning walk already does (§MM12); an array's size is read from
+its body as well as its header, so W needs every object's header and size
+words written before the next allocation, which the pinning walk needs too.
+A full collection can start inside a minor, while chunks hold forwarding
+headers, which `body_of` reads. The corpus under geng-c-gc
+(`GENG_GC_STRESS=1000`) is the check that matters, and is for the build.
+
+**Not measured.** The whole puritty application over a long session: only
+the core, through `core-bench`. A program whose pinned chunks are kept for
+long, as this case's are, is where the stale words cost most.
+
+**Recommendation.** W, as `bench/memory/remset/filler-walk.patch` has it
+(the `FIX_WALK` branch made the only one), a new Dnene decision, and the
+case's bound lowered from 200 MB to 130 MB, which W's worst of 24 runs
+(99,640 KB) is well inside, and base's median (140 MB) is not. perf.py's
+`long-10000` records would be updated for their three more collections.
+
+## RS15 · The fix built, Dnene149, 2026-12-10
+
+**Dnene149: Boehm is given a chunk's objects, not the chunk.** Gilbert
+agreed to §RS14's recommendation. `push_nursery` hands Boehm each chunk in
+use by `push_chunk_objects`, which walks it by its headers from its start
+and pushes the runs of objects between its fillers. In the chunk being
+allocated in, it stops at the bump pointer. A filler's words, and a reused
+chunk's words past the bump pointer, are no longer roots. Dead objects
+allocated since the last minor still are, as before: a full collection does
+not know them dead until a minor has looked. It is §RS14's W with the
+`FIX_WALK` branch made the only one.
+
+`accept/remembered-pinned-copies` is held to 130 MB, where it was 200. Under
+the harness's geng-c build (UBSan, `-O1`) five runs peaked at 75,740 to
+100,316 KB, and the case passes on geng-c, geng-c-gc and geng-c-gcc.
+
+**Gates:** all but fmt-fuzz, 19 of 19 in 4,123 s; `run` 9,308 case-runs pass,
+one more than the gates before it, which had failed this case.
+
+**puritty** (its `vt-core.md` §VC86): the thirteen throughput inputs count
+within 0.2% of their record, plain and profiled, and every time is within
+its budget. Profiled `short-100000` at the default limit, which §RS14 did
+not measure, peaks at 32.0 MB where it peaked at 48.1, with nine full
+collections where there were five, and 6.6% more instructions against the
+old runtime from the same C and profile. Its record and `long-10000`'s are
+written again; `long-10000` was already 2.6% over its record before the
+change.
+
+## RS16 · What else the collector keeps or misses: an oracle and poison, 2026-12-10
+
+**Why.** Gilbert, on §RS14: a leak found this late means its relatives may be
+hidden too. The gates hold every program's answer, and `geng-c-gc` (D521,
+D561) holds that the collector never frees what a program still reads.
+Nothing held the other direction: that it frees what no program can read.
+Six corpus cases bound their peak memory, and §RS14's leak showed only as a
+spread of peaks between layouts. He asked for two instruments: a retention
+oracle, and poison where dead memory can still be read.
+
+### RS16.1 · The instruments
+
+**Poison, in `geng-c-gc`** (`geng.c`, under `GENG_GC_STRESS`). The stress
+build already filled a free chunk with a pointer into the nursery that is to
+no object, and `check_object` refused one. Three places it did not cover:
+
+- `fill`, which makes a kept chunk's dead space a filler, writes only the
+  header, so a minor that took a live object for dead left its words
+  readable until the chunk was next taken. Every filler's body is now
+  poisoned as a free chunk is: the space between pinned objects, a closed
+  chunk's tail, and the tail of an array shrunk in place.
+- `check_object` passed a pointer to the first dead object under a filler,
+  whose header is the filler's. It now refuses a pointer whose header is a
+  filler's.
+- Of the four calls that give a block back to Boehm on an ownership proof,
+  only `geng_u_outgrown` filled it first. `geng_tr_drop`, `geng_tr_outgrown`
+  and `geng_bo_drop` now fill theirs with `0xA5` too.
+
+**The oracle** (`bench/memory/oracle/geng-oracle.c`, included by
+`-DGENG_ORACLE` with the directory on the include path; `geng.c`'s hooks are
+`ORACLE(...)`, nothing otherwise). It keeps a table of every old object's
+header from `old_alloc` and `copy_alloc`, since Boehm's objects keep none
+(D560), and marks a block an ownership call frees. At the end of each full
+collection's mark phase it traces the heap again: from the program thread's
+stack above the frame marking began in, the statics and the CAFs, read as
+Boehm reads a root, and then through each object only by its header's
+pointers, young by the header before it, old by the table. Boehm's kind
+(`GC_get_kind_and_size`) says which objects it reads at all. It reports:
+
+| report | meaning |
+|---|---|
+| `under` | an old object the trace reaches and Boehm did not mark: a free of a live object |
+| `freed` | a block an ownership call gave back, reached through a pointer field |
+| `filler-ptr`, `bad-young` | a pointer field into a filler, past the bump pointer, into a free chunk or into an object's middle |
+| `disagree` | a header the table holds for an object Boehm's kind says has no pointers |
+| retained | an object Boehm marked that the trace does not reach, charged to the first word outside the retained set that keeps it |
+
+A retained object is charged to one kind of word:
+
+| kind | the word |
+|---|---|
+| `lists` | the nursery's lists (`slots`, `remembered`, `copied`), roots until the next minor |
+| `dead-young` | a young object the trace does not reach: every chunk object is a root until a minor (D592) |
+| `young-word` | a reached young object's word that is not a pointer: its bytes, a buffer's room |
+| `derived` | an array's or a bytes' `data`, a layout's pointer into the items of the field before it (D1014) |
+| `old-word`, `old-slack` | a reached old object's word that is not a pointer, or past its body in Boehm's granule |
+| `below-stack` | a stack word below the frame marking began in |
+| `unrooted` | none of these |
+
+`GENG_ORACLE=DIR` writes a report per run; `GENG_ORACLE_EVERY=N` forces a
+full collection at every Nth slow allocation (a chunk's worth of young
+allocation, or a large one). `summarize.py DIR` adds the reports up. A survey
+run of the corpus passed `GENG_RUN_CFLAGS="-DGENG_ORACLE -I…/oracle"`, and a
+`run.py` edited for the run only named each case in `GENG_ORACLE_CASE`.
+
+**What the oracle got wrong first, and why it is right now.** Three false
+reports, each traced to the oracle and fixed in it, not in the runtime:
+
+- `under`, from reading the stack where Boehm's own marking frames were.
+  Boehm never read those as roots. The trace now starts above the frame the
+  mark phase began in (`GC_EVENT_MARK_START`).
+- `under` and `freed`, from stale table entries. A dead object's address
+  reused for an object the runtime does not see allocated (a free list's)
+  was read by the old header. Entries of what a collection frees now leave
+  the table at its end, and the objects Boehm does not read are told by its
+  kind, not by the table.
+- `unrooted`, 8.1 GB summed over a forced run. The oracle had counted
+  `data` as a pointer it followed, but it does not follow it. Finding where
+  the 467,050 objects of one collection hung took a probe of every word of
+  the process. All 467,050 hung from one 16-byte head, and the words holding
+  it were an empty array's `data` and a layout's interior pointer
+  (§RS16.3, F1). Charged as `derived`, `unrooted` is 50 MB summed.
+
+### RS16.2 · What was measured
+
+**Faults: none.**
+
+| run | programs | full collections | `under` | `freed` | `filler-ptr`, `bad-young` | `disagree` |
+|---|---|---|---|---|---|---|
+| corpus `accept`, nursery 128 KB, a full collection every 16th slow allocation | 268 | 17,612 | 0 | 0 | 0 | 0 |
+| the same, every 4th | 269 | 40,742 | 0 | 834 collections of `json-deep` | 0 | 0 |
+| corpus `accept`, defaults, Boehm's own collections only | 268 | 175 | 0 | 0 | 0 | 0 |
+| puritty `core-bench`: 8 resize runs, 13 throughput inputs, defaults | 21 | 53 | 0 | 0 | 0 | 0 |
+| puritty resize `long-10000`, every 16th | 1 | 200 | 0 | 0 | 0 | 0 |
+
+The `freed` reports in `json-deep` were a young `geng_bytes` struct whose
+`buffer` was a block `geng_u_outgrown` had given back: the accumulator's
+version before it outgrew the block, reached from the stack by a word of a
+100,000-level recursion. They depend on layout. A second run at the same
+cadence checked 3,878 and 6,461 collections without one. The case built
+with `-DGENG_GC_STRESS=1000`, which fills the freed block with `0xA5` and
+collects every 250 allocations, gives the right answer. (`geng-c-gc` skips
+it as too slow; on `geng-c` with the flag and an hour's timeout, it passes.)
+A dead struct a stale stack word keeps, then, not a read after a free.
+
+**Poison: nothing found.** `geng-c-gc` over `accept`: 266 pass, 41 skip, and
+`let-generalized-log`'s known divergence (§CL3.1), as before. `json-deep`
+and `json-deep-order` pass under the flag as above.
+
+**Retention.** At defaults, with only the collections Boehm starts itself,
+most corpus programs never collect. The 175 collections that ran kept
+933 MB of 1,410 MB marked, summed, that the trace does not reach. The
+forced run's figures are larger, since every kind that lasts until the next
+minor is met more often:
+
+| kind | defaults: summed | defaults: most at one collection | forced (every 16th): summed | forced: most at one |
+|---|---|---|---|---|
+| `lists` | 653,565,424 | 9,939,904 | 15,412,930,544 | 16,783,008 |
+| `dead-young` | 226,186,320 | 23,922,464 | 20,188,333,728 | 27,687,616 |
+| `young-word` | 46,254,688 | 21,530,160 | 14,670,699,088 | 10,461,920 |
+| `derived` | 1,925,584 | 661,712 | 2,589,974,496 | 17,893,440 |
+| `below-stack` | 128 | 32 | 565,294,640 | 20,483,328 |
+| `unrooted` | 5,541,280 | 163,872 | 50,416,144 | 5,600,064 |
+| `old-word`, `old-slack`, `forwarded`, `unknown` | 0 | 0 | 0 | 0 |
+
+The programs that kept the most at one collection, at defaults:
+
+| case | kept | of marked | by |
+|---|---|---|---|
+| `json-deep` | 33.7 MB | 41.4 MB | `young-word` 21.5, `dead-young` 11.5, `derived` 0.7 |
+| `remembered-pinned-copies` | 24.9 MB | 25.1 MB | `dead-young` 15.0, `lists` 9.7 |
+| `gc-leftover-words` | 24.0 MB | 40.7 MB | `dead-young` 23.9 |
+| `c-row-values` | 5.6 MB | 13.1 MB | `dead-young` 5.6 |
+| `task-scope-many` | 3.5 MB | 3.6 MB | `dead-young` 3.1 |
+
+**puritty** keeps little. Over its 21 runs at defaults, 2.84% of the bytes
+marked were retained, summed, and the most at one collection was 2.5 MB of
+7.2 MB (`resize long-10000`, unlimited scrollback), nearly all `dead-young`.
+Its throughput inputs keep about 1 KB at a collection.
+
+### RS16.3 · The findings
+
+**F1 · A pointer one past an object's end keeps the next object (new).**
+An empty exact array's `data` is its inline items, `GENG_INLINE_ITEMS`,
+which for no items is the array's end. D521 turned off Boehm's end byte, so
+that address is the start of the next object in the same block, and Boehm
+keeps that object. A minor promotes objects into consecutive slots of one
+Boehm block (`copy_alloc`'s free lists), so a run of empty arrays keeps a
+run of objects, each the next one's holder. A layout's interior pointer to
+an empty array's items (D1014) does the same. `json-deep-order` kept
+10.5 MB this way at one forced collection; at defaults `json-deep` kept
+0.66 MB. D521 recorded the other half: such a pointer no longer keeps the
+object it is one past (`m3-native.md` §NA32.4), which only matters if nothing else holds
+it. A bytes' `data` at its end and an empty view at its block's end are the
+same shape; the oracle charges them as `derived` too, and they did not show
+apart from arrays.
+
+**F2 · Boehm reads every word of a young object, pointers or not.**
+`push_chunk_objects` pushes runs of objects, so a young string's bytes, a
+pointer-free array's items, and a buffer's room outside `front` to `used`
+are roots until a minor. The largest single holders were young `RAW`
+objects (`gc-leftover-words`, 6.5 MB from one word at a forced collection)
+and young buffers' room (`remembered-pinned-copies`). It is D898's
+leftover-word leak, which D898 closed for promoted copies, still open in
+the nursery. `json-deep` kept 21.5 MB this way at a collection Boehm
+started.
+
+**F3 · Dead young objects are roots until a minor** (D592, known). The
+largest kind at defaults: `gc-leftover-words` kept 23.9 MB of 40.7 MB
+marked, `remembered-pinned-copies` 15.0 MB of 25.1 MB. Boehm sizes its heap
+by what it marks, so what this keeps also moves the next collection's
+trigger.
+
+**F4 · The nursery's lists are roots until a minor.** `remembered` and
+`copied` hold old objects strongly, so a large array allocated old and dead
+at once lives to the next minor: 9.7 MB in `remembered-pinned-copies` at
+defaults, 16.8 MB in `c-row-values` forced. D766 already made the
+remembered *slots* weak.
+
+**F5 · Stale stack below the marking frames.** Boehm reads its own frames,
+whose unwritten slots hold what a deeper, returned call left. Only
+`json-deep`'s 100,000-level recursion shows it: 20.5 MB at a forced
+collection, 32 bytes at defaults.
+
+### RS16.4 · What could be done, not yet decided
+
+| finding | change | cost, as far as measured |
+|---|---|---|
+| F1 | an empty array's, bytes' or view's `data` set to a static empty item, never its own end; or every empty array the one static empty array | a test where an empty one is made; no extra memory |
+| F2 | `push_chunk_objects` skips a young object with no pointers (`RAW`, a pointer-free array, a bytes without `buffer` or `block`, as `forward`'s `atomic` test says) and pushes a buffer's struct and its `front`..`used` alone | Dnene149's walk already reads each header; more `push` calls, only at a full collection |
+| F3 | a minor before a full collection Boehm is about to start, where the budget allows | not measured: Boehm decides inside an allocation, where a minor cannot run |
+| F4 | `remembered` and `copied` weak, as D766 made the slots | a disappearing link per large old object |
+| F5 | clear the stack below a deep return, as Boehm's `GC_clear_stack` does | only `json-deep` shows it |
+
+**Recommended:** F1 and F2 first, since each is a few lines, is measured
+here, and closes a leak whose size a program cannot see coming. Then measure
+F3 and F4 with the oracle on a program that allocates large old arrays.
+None is a crash; per Gilbert's ordering (a crash worst, a leak second),
+they come after any fault, and this survey found none.
+
+**What this does not cover.** The oracle reads stacks as Boehm does, so a
+stale word on a live frame keeps an object in both and is not reported; the
+stack direction of the crash check is as conservative as Boehm. It runs only
+where a collection happens on the program thread, and only at the end of
+marking: a free between collections (an ownership call's) is checked only
+when a pointer to the freed block is next traced. The earlier list's other
+items, a layout sweep, long-run plateau tests and the conservative-scan
+audit, were not done here; the oracle answers part of the audit (`old-word`
+and `old-slack` are zero everywhere: no old object's non-pointer word or
+granule slack kept anything).
+
+## RS17 · F1 and F2 built, Dnene150, 2026-12-11
+
+**Dnene150: an empty array points at no next object, and Boehm reads only
+a young object's pointers.** Gilbert agreed to §RS16.4's recommendation.
+
+**F1.** A promoted empty exact array's `data`, and an empty bytes view's,
+point at `geng_no_items`, a static nothing reads or writes, and not at their
+own end, which D521 makes the next object's start. `forward` sets a copy's
+(`GENG_EXACT_ITEMS`), and `geng_bytes_view` makes an empty view with no
+block, so that it is atomic when promoted. An empty array `old_alloc` makes
+(when pinned objects fill the nursery, or there is none) gets a word past its
+end instead, so its `data` stays inside its own block. `empty_context`
+points at the static too. A young one is left alone: its end is the
+nursery's, which Boehm does not read as one of its own objects, and a
+layout's interior pointer to its items is taken again from `data` when the
+layout is scanned (D1014).
+
+**F2.** `young_read` says what of a young object Boehm is given, and
+`push_chunk_objects` pushes that. An object `forward` would copy atomic is
+skipped (`RAW`, a pointer-free array, a bytes with neither `buffer` nor
+`block`), a view or a bytes struct is pushed without what follows it, and a
+buffer of pointers as its struct and its items from `front` up to `used`.
+Records, layouts and forwarding headers are pushed whole, as before. The
+oracle charges a young object by the same function.
+
+**The first form cost more than it saved.** Setting an empty array's
+`data` in `geng_array_alloc_unset`, a select on every allocation, and then
+an unlikely test there, each moved puritty's resize counts by 1 to 4%, and
+the test raised gitlog's pins from 12,653 to 12,972: what the allocation's
+frame left on the stack changed what the minors pinned. The rare old case
+moved into `old_alloc`, which is slow already, and `geng_array_alloc_unset`
+is as it was. Plain builds from the same C, against the runtime before:
+
+| resize input | before | F2 alone | F1 tested at allocation | final |
+|---|---:|---:|---:|---:|
+| `gitlog` | 4,264.0 M | 4,266 M | 4,323 M | 4,273.4 M (+0.22%) |
+| `short-100000` | 1,408.3 M | 1,410.1 M | 1,434.7 M | 1,410.4 M (+0.15%) |
+| `short-10000` | 349.3 M | 354.0 M | 349.7 M | 354.3 M (+1.4%) |
+
+In the final form every input pins as many objects and runs as many full
+collections as before.
+
+**The oracle, again** (forced, every 16th slow allocation, nursery 128 KB, the
+`accept` cases, the form with the allocation test, which differs from the
+final only in where a young empty array points):
+
+| kind | §RS16: summed | §RS16: most at one | now: summed | now: most at one |
+|---|---:|---:|---:|---:|
+| `derived` | 2,589,974,496 | 17,893,440 | 0 | 0 |
+| `young-word` | 14,670,699,088 | 10,461,920 | 5,885,952 | 12,288 |
+| `dead-young` | 20,188,333,728 | 27,687,616 | 8,663,847,328 | 21,957,936 |
+| `lists` | 15,412,930,544 | 16,783,008 | 15,455,257,264 | 16,783,008 |
+| `below-stack` | 565,294,640 | 20,483,328 | 669,262,624 | 9,663,648 |
+| `unrooted` | 50,416,144 | 5,600,064 | 42,560,192 | 517,552 |
+
+`dead-young` fell too, since a dead young string or number array no longer
+keeps anything. No `under`, `filler-ptr`, `bad-young` or `disagree` report;
+`json-deep`'s `freed` reports came back at this cadence (538 collections), the
+same field of the same dead accumulator §RS16.2 traced, which depends on
+layout. At defaults (196 collections) 899 MB of 1,433 MB marked was
+retained, summed, against 933 of 1,410: what is left is `lists` (726 MB) and
+`dead-young` (159 MB), F3 and F4. `json-deep` keeps 10.7 MB of 17.1 at one
+collection, where it kept 33.7 of 41.4. One `gc-leftover-words` collection
+that ran inside a minor charged 7.8 MB to a forwarding header, which names
+its copy; what the words F2 dropped had held first is now charged to it.
+
+`geng-c-gc` over `accept`: 266 pass, 41 skip, `let-generalized-log`'s known
+divergence, as before.
+
+**puritty.** Its perf records hold, all within: the thirteen throughput
+inputs, plain and profiled, and the resizes, of which three count lower than
+recorded (`long-10000` plain, 6.6%; profiled default `long-100000`, 3.6%)
+and the records are left as they are. The oracle over the eight resize runs,
+gitlog's two and the thirteen throughput inputs at defaults: 1.59% of the
+bytes marked retained, summed, where §RS16's 21 runs kept 2.84%, nearly all
+of it `dead-young`; no fault report.
+
+**Gates:** every gate but fmt-fuzz on the first form, 19 of 19 in 4,137 s;
+then `run`, `native`, `embed` and `cache` on the final form, 4 of 4 in
+2,365 s, `run` 9,308 case-runs pass, as before.
+
+**Left open:** F3 and F4 (dead young objects and the nursery's lists as
+roots until a minor), which are now most of what is retained, and F5.
+
+## RS18 · F3 and F4 measured, 2026-12-11
+
+**Why.** After Dnene150, §RS16's F3 (dead young objects are Boehm's roots
+until a minor) and F4 (the nursery's lists are) were most of what a full
+collection kept that nothing reads. Gilbert asked for them measured.
+
+### RS18.1 · The prototypes
+
+Both are in `bench/memory/remset/f3-f4.patch`, against Dnene150's runtime,
+behind a define each; none is in the runtime.
+
+- **F3, `GENG_PROTO_F3`: a minor before a full collection.** Boehm is
+  disabled for the length of a minor (`GC_disable`), so that no full
+  collection starts inside one; when the minor ends, and before anything is
+  allocated old, Boehm's own test (`GC_should_collect`, which a function
+  added to `geng_gc.c` reaches, since it is static in the one unit) says
+  whether its next allocation would collect, and if so a minor runs first and
+  then `GC_gcollect`. The nursery Boehm then reads holds only what the minor
+  pinned.
+- **F4, `GENG_PROTO_F4`: the lists not roots.** `slots`, `slots_next` and
+  `remembered` are not pushed. At `GC_EVENT_RECLAIM_END`, when the marks are
+  final (the runtime registers no finalizer), an entry whose object Boehm did
+  not mark is emptied, and the minor passes it by. An entry whose object is
+  not Boehm's at all, a static top-level value's slot, is left alone: the
+  first version read Boehm's header for one and failed
+  `remembered-pinned-copies` under UBSan, which the guard (`GC_is_heap_ptr`)
+  fixed. D766's disappearing links, the other way to make an entry weak,
+  were not used: a cell taken outside a minor can be held twice and
+  released twice.
+
+The oracle now charges the lists apart (`slots`, `remembered`, `copied`),
+and not at all under F4. Both prototypes, alone and together, pass `accept`
+on `geng-c` and on `geng-c-gc` (266 pass, 41 skip, the known divergence).
+
+### RS18.2 · What they keep
+
+The oracle at defaults (Boehm's own collections) over `accept`'s 268
+programs; no `under`, `freed`, `filler-ptr`, `bad-young` or `disagree`
+report in any of the four.
+
+| | collections | retained of marked, summed | by kind, summed (most at one) |
+|---|---:|---|---|
+| Dnene150 | 193 | 839 MB of 1,355 MB, 61.9% | `remembered` 636 MB (9.8 MB), `dead-young` 181 MB (20.8 MB), `slots` 17 MB (2.0 MB), `unrooted` 4.7 MB |
+| F4 | 201 | 925 MB of 1,448 MB, 63.9% | `dead-young` 916 MB (18.8 MB), `copied` 4.4 MB, `unrooted` 4.7 MB |
+| F3 | 336 | 5.4 MB of 827 MB, 0.65% | `unrooted` 4.9 MB (0.45 MB), `below-stack` 0.4 MB |
+| F3 and F4 | 335 | 5.0 MB of 842 MB, 0.59% | `unrooted` 4.7 MB, `below-stack` 0.3 MB |
+
+**F4 alone keeps as much.** What the lists held, dead young objects point
+at too, and are charged with once the lists are not roots; the next minor
+frees it in both. **F3 takes nearly all of it**, since a minor empties the
+lists and leaves no dead young object. With F3, F4 adds nothing measurable.
+
+### RS18.3 · What they cost
+
+The corpus cases that kept most, built as the harness builds them (UBSan,
+`-O1`), three runs each; peak resident, instructions, full collections, and
+the longest stop, a minor (which in the runtime before may hold a full
+collection inside it), a full collection, or a minor and the full one F3 runs
+after it:
+
+| case | peak, KB: before → F3 | instructions | full collections | longest stop, ms |
+|---|---|---|---|---|
+| `gc-leftover-words` | 105,776 → 67,888 | 33,762 M → 32,572 M (−3.5%) | 16 → 28 | 13.3 → 4.5 |
+| `remembered-pinned-copies` | 66,188 → 57,528 | 32,929 M → 40,822 M (+24%) | 149 → 287 | 5.3 → 2.3 |
+| `c-row-values` | 59,916 → 57,236 | 2,977 M → 2,847 M (−4.4%) | 2 → 3 | 6.5 → 4.3 |
+| `json-deep-order` | 106,324 → 128,084 | 8,625 M → 7,393 M (−14%) | 3 → 3 | 25.3 → 12.8 |
+| `task-scope-many` | 58,048 → 57,332 | 1,319 M → 1,188 M (−9.9%) | 1 → 2 | 7.5 → 3.5 |
+| `source-race-shapes` | 57,856 → 57,864 | 5,269 M → 3,562 M (−32%) | 17 → 6 | 10.3 → 4.5 |
+| `os-race-give-back` | 57,664 → 57,600 | 729 M → 554 M (−24%) | 1 → 1 | |
+| `append-loop-entry` | 58,048 → 57,744 | 303 M → 328 M (+8.5%) | 0 → 1 | |
+
+A full collection after a minor reads a nursery that is nearly empty, so it
+marks less and stops for less; that is where the instructions go. The two
+costs are of other kinds:
+
+- **`remembered-pinned-copies`, +24%:** it allocates its arrays old, and
+  every one of its 287 full collections was due at an old allocation, each
+  with a minor run early for it: 589 minors where there were 356.
+- **`json-deep-order`, peak +20%:** with Boehm disabled inside a minor, a
+  minor that promotes much grows the heap where it would have collected.
+
+F4 alone moves little but one peak: `remembered-pinned-copies` peaks at
+58,112 KB where it peaked at 66,188, its arrays freed one collection sooner.
+
+**puritty** (its core-bench, built from the same C with each define, no
+profile): every throughput input counts within 0.3%, F3 or not, with its
+peak unchanged. The resizes with F3:
+
+| resize | instructions | peak, KB | longest stop, ms |
+|---|---|---|---|
+| `short-100000` | 1,419.9 M → 1,361.6 M (−4.1%) | 58,112 → 57,792 | 0.85 → 0.21 |
+| `short-10000` | 342.8 M → 318.2 M (−7.2%) | 58,116 → 57,600 | |
+| `long-10000` | 231.6 M → 214.7 M (−7.3%) | 57,356 → 58,112 | |
+| `long-100000` | 274.0 M → 264.5 M (−3.5%) | 57,280 → 63,644 | |
+| `long-100000`, unlimited | 685.6 M → 685.1 M | 75,164 → 75,420 | 0.52 → 0.42 |
+| `gitlog`, unlimited | 25,097 M → 25,023 M (−0.3%) | 90,780 → 93,596 | 1.02 → 0.41 |
+
+F4 changed none of puritty's counts by more than 0.1 M.
+
+### RS18.4 · What could be done, not yet decided
+
+| option | for | against |
+|---|---|---|
+| F3 as prototyped | retention at a full collection from 62% to under 1% of what is marked; the longest stop about halved in every program measured; most programs and puritty's resizes count fewer instructions | `remembered-pinned-copies` +24% from early minors; `json-deep-order` +20% and puritty's `long-100000` +11% peak, from a heap grown inside a minor |
+| F3 refined | the same, with an early minor only where the nursery holds enough to be worth one (its bytes since the last minor against what the full collection will mark), and Boehm allowed to collect inside a minor that has promoted past a bound | not measured |
+| F4 | nothing F3 does not do; one peak lower alone | a scan of the lists at every full collection; a crash for an entry it empties wrongly |
+| neither | no change | the 62% |
+
+**Recommended:** F3, refined for its two costs and measured again before it
+is built: it is the one change here that frees what F3 and F4 found, and it
+shortens pauses (G7) where it does. F4 not, since F3 leaves it nothing to
+do. F5 (stale stack below a deep return) stays open; only `json-deep` shows
+it.
+
+## RS19 · A full collection after a minor, Dnene151, 2026-12-11
+
+**Dnene151: Boehm collects after a minor collection, not inside one or
+before one.** Gilbert agreed to §RS18.4's recommendation: F3, refined for
+its two costs, and not F4.
+
+**What it does** (`geng.c`, "A FULL COLLECTION AFTER A MINOR"):
+
+- Boehm is disabled for the length of a minor, and its free-space divisor
+  is 16 meanwhile, so that where it must grow it grows by a sixteenth of the
+  heap and not by the whole heap D520's divisor of 1 takes.
+- When a minor ends, it collects if `geng_gc_room`, the bytes Boehm may
+  still allocate before its own test makes a collection due, is no more
+  than that minor promoted. A collection that the next minor would make due
+  runs now, one minor early.
+- An allocation made old that makes one due runs a minor first, if the
+  nursery's chunks hold an eighth of what Boehm holds (its heap less its
+  free blocks); otherwise Boehm collects as it allocates, as before.
+
+`geng_gc_room` is new in `geng_gc.c`, the runtime's one unit of Boehm,
+since what it reads (`min_bytes_allocd`, `GC_adj_bytes_allocd`) is static
+there. The nursery's statistics count `fulls_after_minor` and
+`early_minors`.
+
+**Getting there.** §RS18's prototype cost `remembered-pinned-copies` 24%
+and `json-deep-order` 20% of its peak. Two versions on the way, measured:
+
+- Only the eighth rule for early minors: `remembered-pinned-copies` 6%
+  fewer instructions than before, its 287 early minors down to 16, since
+  164 of them had found one 32 KB chunk in use. But `source-race-shapes`
+  counted 12.6 G instructions where it had counted 5.3 G: the rule's
+  `GC_get_memory_use` walks every heap block, on every old allocation. It
+  is the heap less its free bytes now, two counts.
+- `json-deep-order` still peaked at 128 MB: a collection due in a minor
+  waited for the minor's end, 72 MB allocated past the last where Boehm
+  would have collected at 59. Collecting a minor early, by the room, took it
+  to 90 MB, under the 106 MB before.
+
+**Measured** (the cases built as the harness builds them, against
+Dnene150's runtime; the stop is the longest minor, full collection, or
+minor and the full collection after it):
+
+| case | peak, KB | instructions | longest stop, ms |
+|---|---|---|---|
+| `gc-leftover-words` | 105,776 → 60,976 | 33,762 M → 32,628 M (−3.4%) | 13.0 → 4.4 |
+| `remembered-pinned-copies` | 66,188 → 58,112 | 32,929 M → 28,001 M (−15%) | 5.3 → 3.0 |
+| `c-row-values` | 59,916 → 58,048 | 2,977 M → 2,833 M (−4.8%) | 6.6 → 4.2 |
+| `json-deep-order` | 106,324 → 89,940 | 8,625 M → 7,371 M (−15%) | 27.2 → 11.1 |
+| `task-scope-many` | 58,048 → 57,856 | 1,319 M → 1,202 M (−8.9%) | 7.5 → 3.5 |
+| `source-race-shapes` | 57,856 → 57,920 | 5,269 M → 3,514 M (−33%) | 8.3 → 4.2 |
+| `os-race-give-back` | 57,664 → 57,832 | 729 M → 550 M (−25%) | |
+| `append-loop-entry` | 58,048 → 58,048 | 303 M → 373 M (+23%) | |
+
+`append-loop-entry` is the cost: a short program that ended before its
+first full collection was due now runs it, a minor early, with two early
+minors.
+
+The oracle over `accept` at defaults: 16.1 MB of 866 MB marked retained,
+summed over 239 collections (1.85%), where Dnene150 kept 839 MB of 1,355
+(61.9%); no fault report. Most of what is left is F5: `json-deep` keeps
+7.9 MB below the marking frame at one collection, its 100,000-level
+recursion's stale stack, which `dead-young` had been charged with first.
+(§RS20 found this charge was the oracle's: it read that stack after
+marking. Read as Boehm read it, the same objects are `unrooted`.)
+`geng-c-gc` over `accept`: 266 pass, 41 skip, the known divergence.
+
+**puritty** (its core-bench from the same C, no profile): the thirteen
+throughput inputs within 0.1%, peaks the same. The resizes:
+
+| resize | instructions | longest stop, ms |
+|---|---|---|
+| `long-10000` | 231.6 M → 214.6 M (−7.3%) | |
+| `long-100000` | 274.0 M → 263.2 M (−3.9%) | |
+| `long-100000`, unlimited | 685.6 M → 683.4 M | 0.48 → 0.67 |
+| `short-10000` | 342.8 M → 319.1 M (−6.9%) | |
+| `short-100000` | 1,419.9 M → 1,361.8 M (−4.1%) | 0.85 → 0.30 |
+| `short-100000`, unlimited | 1,831.2 M → 1,836.9 M (+0.3%) | |
+| `gitlog` | 4,274.4 M → 4,237.0 M (−0.9%) | |
+| `gitlog`, unlimited | 25,097 M → 25,026 M (−0.3%) | 1.03 → 0.45 |
+
+Every resize peaks within 1 MB of before but `gitlog` unlimited, 90,436 KB
+→ 93,852 KB (+3.8%).
+
+**Gates:** all but fmt-fuzz, 19 of 19 in 4,128 s; `run` 9,308 case-runs
+pass, as before. puritty's perf records hold, and the twelve resize counts
+that fell are recorded again (its `vt-core.md` §VC87).
+
+**Left open:** F5, the stale stack below a deep return, now the largest
+thing a full collection keeps in the corpus (`json-deep`, 7.9 MB at one).
+Built as Dnene152 (§RS20).
+
+## RS20 · The stack below the mark, cleared: F5, Dnene152, 2026-12-11
+
+**Dnene152: when marking starts, the page of stack below the collection
+event's frame is zeroed, on the program's thread.** §RS16's F5, the last
+retention §RS19 left.
+
+**The oracle first measured the wrong stack.** It charged `below-stack`
+from the words between its own frame and the marking frame as they were
+at the end of marking: Boehm's own frames, written while it marked, not
+what it had read. A 64 KB clear measured that way halved `json-deep`'s
+charge at defaults and doubled it with a collection forced every 16th
+slow allocation. The oracle now copies that range when Boehm pushes the
+stacks (`oracle_stack_read`, called from `push_nursery` before
+`GC_push_all_stacks`) and charges the copy. Read so, Dnene151 keeps
+nothing below the marking frame: `push_nursery`'s frame is 32 bytes under
+it. What the stale words keep turns up as `unrooted` instead, objects no
+word the oracle copies reaches, since they sit in the frames
+`GC_push_all_stacks` builds below `push_nursery` (its own, and the
+callee-saved registers it stores) before it reads from its stack pointer.
+
+**What it does** (`geng.c`, "THE STACK BELOW THE MARK, CLEARED"): at
+`GC_EVENT_MARK_START` the runtime zeroes 4 KB below the event's frame,
+when the frame is on the program thread's stack and 68 KB above its
+floor. Boehm's frames for the push are built there afterward, and their
+unwritten slots read zero. A library's host stack has no known floor, and
+is not cleared; nor is a build without the nursery.
+
+**Size.** On `json-deep` at defaults, with the oracle corrected:
+
+| clear | retained, summed | `unrooted`, most at one | `young-word`, most at one |
+|---|---|---|---|
+| none (Dnene151) | 9,993,904 (5.07%) | 3,902,768 | 5,424,720 |
+| 1 KB | 432 | 80 | 64 |
+| 4 KB | 352 | 80 | 16 |
+| 16 KB | 10,334,288 (4.89%) | 80 | 5,424,720 |
+| 64 KB | 47,280 (0.02%) | 80 | 46,848 |
+
+Every size removes the `unrooted` retention. The `young-word` one, an
+array in the nursery whose word at +16 keeps 5.4 MB, comes and goes with
+the size and is not explained: the young array is kept by a minor's scan
+of the program's live frames, which a clear below the mark does not
+reach, and the program's later frames are built over what was cleared or
+not. 4 KB is chosen: one page, and past every unrooted word.
+
+**Measured.** The oracle over `accept` at defaults, both with the
+corrected charge: retained 29.5 MB of 865 MB summed (3.41%) before,
+6.2 MB of 862 MB (0.72%) after; `unrooted` most at one collection
+9,299,024 → 322,272; `json-deep` 18.7 MB kept at one collection → 47 KB.
+No fault report. `json-deep`'s peak 152,364 KB → 136,748 KB (−10.2%),
+12,602 M instructions → 12,590 M. Seven other cases (§RS19's) count
+within 0.03% of Dnene151 and peak within 1 MB. `geng-c-gc` over
+`accept`: 266 pass, 41 skip, the known divergence.
+
+What the oracle still finds is `remembered-pinned-copies`' 2.6 MB of its
+own remembered set, and `unrooted` words in programs with threads
+(`source-race-shapes` 0.32 MB), whose other threads' stacks are not
+cleared.
