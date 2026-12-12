@@ -77,6 +77,15 @@ describe("compiler-node", () => {
           assert.deepStrictEqual(JSON.parse(result.stdout), expected);
         });
     });
+
+    it("A source whose key has no / in it is told how a package from elsewhere is named", () => {
+      return runner()
+        .cwd(path.join(rootDir, "test/bare-source"))
+        .fork(path.join(appDir, "app"), ["parse geng.toml"], {})
+        .stdout(/inventory has no \/ in it/)
+        .stdout(/github\.com\/someone\/inventory/)
+        .notStdout(/comes with the toolchain, in its standard library/);
+    });
   });
 
 });
