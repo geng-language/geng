@@ -1486,6 +1486,9 @@ class GengC(GengHaskell):
         e = super().env()
         e["GENG_MONO_STRICT"] = "1"
         e["GENG_CC"] = str(devbox_bin() / "clang")
+        # a package's C++ (Dgmk70, `accept/c-row-cxx`), by the C compiler's
+        # own C++ driver; GENG_CFLAGS reach it too
+        e["GENG_CXX"] = str(devbox_bin() / "clang++")
         e.update(pkg_config_env())
         e["GENG_CFLAGS"] = " ".join(
             [*C_UBSAN, "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument"]
@@ -1588,6 +1591,7 @@ class GengCGcc(GengC):
     def env(self) -> dict[str, str]:
         e = super().env()
         e["GENG_CC"] = shutil.which("gcc") or "gcc"
+        e["GENG_CXX"] = shutil.which("g++") or "g++"
         # gcc's C says "no return statement" of a function whose body is a
         # loop that never ends (`Basics.never`), where clang says nothing;
         # `geng-c` holds the backend's returns to clang's -Werror
@@ -1683,6 +1687,10 @@ class GengCWindows(GengC):
     def env(self) -> dict[str, str]:
         e = super().env()
         e["GENG_CC"] = "x86_64-w64-mingw32-clang"
+        # a package's C++ (Dgmk70) by mingw's own g++: nixpkgs' cross
+        # clang++ has its libstdc++'s headers and links neither that nor the
+        # mcfgthread it was built against
+        e["GENG_CXX"] = "x86_64-w64-mingw32-g++"
         e["GENG_CFLAGS"] = " ".join(
             [
                 "-O1",
@@ -1696,7 +1704,7 @@ class GengCWindows(GengC):
             ]
         )
         e["GENG_LDFLAGS"] = f"-L{(WINDOWS_TOOLS / 'mcf').resolve()}/lib"
-        e["PATH"] = f"{WINDOWS_TOOLS / 'clang' / 'bin'}:{WINDOWS_TOOLS / 'wine' / 'bin'}:{e['PATH']}"
+        e["PATH"] = f"{WINDOWS_TOOLS / 'clang' / 'bin'}:{WINDOWS_TOOLS / 'gcc' / 'bin'}:{WINDOWS_TOOLS / 'wine' / 'bin'}:{e['PATH']}"
         # `pkg-config` is nixpkgs' wrapper for the Windows target, answering
         # from the Windows libraries alone: the devbox profile's wrapper and
         # its `.pc` files are Linux's (D890, `accept/native-pkg-config`).

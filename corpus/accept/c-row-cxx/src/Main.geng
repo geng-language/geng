@@ -1,0 +1,42 @@
+module Main exposing (main)
+
+import Catalog
+import Console
+import PlainCxx
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    let
+        few =
+            Catalog.shelves 6
+
+        -- enough records that the collector runs while C++ makes them
+        many =
+            Catalog.shelves 200000
+                |> Array.foldl (\m acc -> acc + Array.length m.parts + String.count m.name) 0
+
+        counts =
+            [ "8", "x", "99999999999", "12z" ]
+                |> Array.map (\w -> Catalog.parseCount w |> Task.map String.fromInt |> Task.onError Task.succeed)
+                |> Task.sequence
+    in
+    counts
+        |> Task.andThen
+            (\parsed ->
+                Console.write
+                    (String.join "\n"
+                        ([ "shelves: " ++ String.fromInt (Array.length few) ]
+                            ++ Array.map Catalog.describe few
+                            ++ [ "many: " ++ String.fromInt many
+                               , "counts: " ++ String.join " | " parsed
+                               , "scaled: " ++ String.fromInt (Catalog.scaled 14)
+                               , "from c: " ++ String.fromInt (Catalog.fromC 31)
+                               , "linked: " ++ String.fromInt (Catalog.linkedValue {})
+                               , "plain: " ++ String.fromInt (PlainCxx.sumTo 100)
+                               ]
+                        )
+                        ++ "\n"
+                    )
+            )

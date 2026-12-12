@@ -32,6 +32,19 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* C++ (ffi.md F9, Dgmk70): a package's C++ in `src/Ext` includes this header
+ * and `geng_rows.h` as its C does, so both are C++ as well as C. What C has
+ * and C++ spells otherwise is spelled by these two; every name is C's, and
+ * the slot makers below, macros in C, are functions in C++. */
+#ifdef __cplusplus
+#define GENG_NORETURN [[noreturn]]
+#define GENG_STATIC_ASSERT static_assert
+extern "C" {
+#else
+#define GENG_NORETURN _Noreturn
+#define GENG_STATIC_ASSERT _Static_assert
+#endif
+
 /* Every generated function is `static`, and a program links what it reaches
  * rather than what it calls, so some are not called: a trampolined member
  * nothing outside its group enters, a join nothing jumps to. */
@@ -243,8 +256,8 @@ static inline void geng_write_barrier(void *object, void *slot, void *value) {
 void *geng_alloc_old(size_t bytes, geng_header header);
 
 /* A crash: the message, and exit 1 (P8). */
-_Noreturn void geng_crash(const char *message);
-_Noreturn void geng_crash_todo(const char *where, void *message);
+GENG_NORETURN void geng_crash(const char *message);
+GENG_NORETURN void geng_crash_todo(const char *where, void *message);
 
 /* `job(arg)`, run so that a crash in it comes back here instead of ending the
  * program, for a test runner's row (m3-closeout.md D764): `NULL` when the job
@@ -301,8 +314,8 @@ typedef struct geng_bytes {
 extern geng_bytes geng_one_ascii[128];
 
 static inline int geng_string_equal(void *a, void *b) {
-    geng_bytes *x = a;
-    geng_bytes *y = b;
+    geng_bytes *x = (geng_bytes *) a;
+    geng_bytes *y = (geng_bytes *) b;
     return x->length == y->length && (x->length == 0 || __builtin_memcmp(x->data, y->data, (size_t) x->length) == 0);
 }
 
@@ -404,7 +417,7 @@ static inline const uint8_t *geng_bytes_data(void *b) { return ((geng_bytes *) b
 
 static inline void *geng_bytes_from(const void *data, size_t length) {
     if (length > INT32_MAX) return NULL;
-    geng_bytes *b = geng_alloc_atomic(sizeof *b + length, GENG_HEADER_BYTES(sizeof *b + length));
+    geng_bytes *b = (geng_bytes *) geng_alloc_atomic(sizeof *b + length, GENG_HEADER_BYTES(sizeof *b + length));
     b->length = (int32_t) length;
     /* A string's count of characters, 0 being not yet counted. */
     b->pad = 0;
@@ -523,7 +536,7 @@ typedef struct geng_transient {
  * header) keeps in Boehm's 32-byte class, two to a cache line. 8 bytes more,
  * read by nothing, cost puritty's probe 6-15% of a scroll's cycles
  * (m4-puritty.md §VA34.2): a field added here has to answer for that. */
-_Static_assert(sizeof(geng_transient) == 32, "geng_transient grew past 32 bytes (m4-puritty.md §VA34.2)");
+GENG_STATIC_ASSERT(sizeof(geng_transient) == 32, "geng_transient grew past 32 bytes (m4-puritty.md §VA34.2)");
 
 extern const uint32_t geng_transient_layout[];
 
@@ -547,6 +560,27 @@ typedef struct geng_slot {
     int32_t shape;
 } geng_slot;
 
+#ifdef __cplusplus
+/* C++ has no compound literal with a nested designator: the same slots, made
+ * by functions of the macros' names. */
+#define GENG_SLOT_FN(S, field, T)                                                                             \
+    static inline geng_slot geng_slot_##S(T x) {                                                              \
+        geng_slot s;                                                                                          \
+        s.v.i = 0;                                                                                            \
+        s.v.field = x;                                                                                        \
+        s.shape = GENG_##S;                                                                                   \
+        return s;                                                                                             \
+    }
+GENG_SLOT_FN(I1, i, int64_t)
+GENG_SLOT_FN(I2, i, int64_t)
+GENG_SLOT_FN(I4, i, int64_t)
+GENG_SLOT_FN(I8, i, int64_t)
+GENG_SLOT_FN(F4, f4, float)
+GENG_SLOT_FN(F8, f8, double)
+GENG_SLOT_FN(U, i, int64_t)
+GENG_SLOT_FN(P, p, void *)
+#undef GENG_SLOT_FN
+#else
 #define GENG_SLOT(S, field, x) ((geng_slot) {.v.field = (x), .shape = GENG_##S})
 #define geng_slot_I1(x) GENG_SLOT(I1, i, (int64_t) (x))
 #define geng_slot_I2(x) GENG_SLOT(I2, i, (int64_t) (x))
@@ -556,6 +590,7 @@ typedef struct geng_slot {
 #define geng_slot_F8(x) GENG_SLOT(F8, f8, (x))
 #define geng_slot_U(x) GENG_SLOT(U, i, (int64_t) (x))
 #define geng_slot_P(x) GENG_SLOT(P, p, (x))
+#endif
 #define geng_get_I1(s) ((int8_t) (s).v.i)
 #define geng_get_I2(s) ((int16_t) (s).v.i)
 #define geng_get_I4(s) ((int32_t) (s).v.i)
@@ -655,7 +690,7 @@ void geng_succeed_giving_back(geng_wait *wait, geng_slot value, void (*give_back
  * row is followed by the adapter for the shapes its use calls it at (D757),
  * every argument at once and the answer a slot, so a builder answering the
  * user's `msg` answers a `Float` as a `Float`. */
-_Noreturn void geng_crash(const char *message);
+GENG_NORETURN void geng_crash(const char *message);
 
 static inline geng_slot geng_call(void *f, void *adapter, geng_slot *args) {
     return ((geng_adapter *) adapter)->call(f, args);
@@ -673,7 +708,7 @@ geng_task *geng_source_emit_task(void *source, geng_slot value);
 geng_task *geng_source_deliver(void *source, geng_slot value, geng_slot yes, geng_slot no);
 
 /* That crash, the runtime's. */
-_Noreturn void geng_crash_emitted(int32_t held, int32_t asked);
+GENG_NORETURN void geng_crash_emitted(int32_t held, int32_t asked);
 
 /* F4's other half: a row closes the source it was handed, as `Source.close`
  * does, and a reader parked on it is answered `Nothing`. Closing twice is not
@@ -827,6 +862,10 @@ void geng_set_exit_status(int32_t status);
 /* End the program now with `status`, from a row (`Os.Env.exitWithCode`,
  * m3-os.md §OS18): what stdio holds is written through, as when `main`
  * completes, and nothing still running is waited for. */
-_Noreturn void geng_exit(int32_t status);
+GENG_NORETURN void geng_exit(int32_t status);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

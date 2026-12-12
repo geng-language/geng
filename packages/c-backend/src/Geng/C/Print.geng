@@ -623,7 +623,7 @@ program options low =
             , " * calls them, which the build includes after each package's C files so\n"
             , " * that a row defined at another type does not compile (ffi.md F1, D893).\n"
             , " * Do not edit. */\n\n"
-            , "#ifndef GENG_ROWS_H\n#define GENG_ROWS_H\n\n#include \"geng.h\"\n\n"
+            , "#ifndef GENG_ROWS_H\n#define GENG_ROWS_H\n\n#include \"geng.h\"\n\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n"
             , rowRecordsC low.rowRecords
             , String.join ""
                 (Dict.foldl
@@ -638,7 +638,7 @@ program options low =
                     []
                     found.externs
                 )
-            , "\n#endif\n"
+            , "\n#ifdef __cplusplus\n}\n#endif\n\n#endif\n"
             ]
     }
 
@@ -1787,7 +1787,9 @@ rowRecordsC rr =
                                     params (Array.map (\f -> decl f.shape (fieldName f.name)) named)
                                 , ") {\n    struct "
                                 , ctorStruct k.ctor
-                                , " *geng_it = "
+                                , " *geng_it = (struct "
+                                , ctorStruct k.ctor
+                                , " *) "
                                 , allocator k.ctor.fields
                                 , "(sizeof *geng_it, "
                                 , header (ctorStruct k.ctor) (ctorMembers k.ctor)
@@ -1845,7 +1847,9 @@ rowRecordsC rr =
                     , params (Array.map (\f -> decl f.shape (fieldName f.field)) layout)
                     , ") {\n    struct "
                     , struct
-                    , " *geng_it = "
+                    , " *geng_it = (struct "
+                    , struct
+                    , " *) "
                     , allocator (Array.map .shape layout)
                     , "(sizeof *geng_it, "
                     , header struct (recordMembers layout)

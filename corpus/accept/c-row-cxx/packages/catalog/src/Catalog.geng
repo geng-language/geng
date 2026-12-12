@@ -1,0 +1,45 @@
+module Catalog exposing (Part, Shelf, describe, fromC, linkedValue, parseCount, scaled, shelves)
+
+{-| Rows written in C++ (Dgmk70, `ffi.md` F9). -}
+
+import Task exposing (Task)
+
+
+type alias Part =
+    { name : String, count : Int }
+
+
+type alias Shelf =
+    { name : String, parts : Array Part }
+
+
+{-| `n` shelves, each with its index's count of parts, made by C++ from a
+structure of its own. -}
+@externPure(c, "catalog_shelves")
+shelves : Int -> Array Shelf
+
+
+{-| A shelf as one line, made with a `std::string`. -}
+@externPure(c, "catalog_describe")
+describe : Shelf -> String
+
+
+{-| A count parsed by `std::stoi`, whose exception is the task's failure. -}
+@extern(c, "catalog_parse_count")
+parseCount : String -> Task String Int
+
+
+{-| `n` times `CATALOG_SCALE`, which `cxx-flags` defines, by a template in
+a header `include-directories` finds. -}
+@externPure(c, "catalog_scaled")
+scaled : Int -> Int
+
+
+{-| `n` plus `CATALOG_FROM_C`, which `c-flags` defines, from the package's C. -}
+@externPure(c, "catalog_from_c")
+fromC : Int -> Int
+
+
+{-| 42, through a symbol only `link-flags` defines. -}
+@externPure(c, "catalog_linked")
+linkedValue : {} -> Int
