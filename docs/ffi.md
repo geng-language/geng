@@ -1140,3 +1140,46 @@ The harness gives each native target its C++ compiler: `geng-c` the devbox's
 headers and links neither its `libstdc++.a` nor the mcfgthread that was built
 against, which its g++ does; this is the toolchain's, not Geng's, and a
 person building for Windows names their C++ compiler as they name their C one.
+
+### F9.5 · Found by a first user (2026-12-12, on gmktec7)
+
+An LLM wrapping a vendor's C++ library, given the RHEL 9 one-off build
+(lib/geng carrying llvm-mingw, whose `bin` is first on the wrapper's `PATH`),
+reported four things.
+
+**`GENG_CC=gcc` without `GENG_CXX` failed at the link, and the report blamed
+the package's C++.** The C++ compiler was then `clang++`, llvm-mingw's for
+the host, which links position-independent; the C, gcc's, was not, and the
+link said `relocation R_X86_64_32S ... recompile with -fPIE`. The report
+said what is left to refuse is "a C++ file in src/Ext".
+
+**Dgmk73 · Without `GENG_CXX`, the C++ compiler is `GENG_CC`'s family's,
+and a C++ link that fails says it was the link.** `Terminal.Native.cxxOf`:
+`gcc` gives `g++`, `x86_64-w64-mingw32-gcc-13` gives
+`x86_64-w64-mingw32-g++-13`, `clang-21` gives `clang++-21`, `cc` gives `c++`,
+a directory before the name kept; a name none of these is in leaves the
+default. The link's report names the C compiler, and says that what was
+refused may be the package's C++, a `[native]` table's `link-flags`, or
+objects two compilers' families disagree on. Measured on `geng-c-gcc`'s
+case with `GENG_CXX` unset and a `clang++` that always fails first on
+`PATH`: the build ran `g++` and passed; with a C++ compiler that fails at the
+link alone, the report is the new one.
+
+**A `[sources]` key with no `/` was told it "comes with the toolchain, in
+its standard library".** Dgmk70 changed the message for `[dependencies]`
+(`reject/bare-name-not-standard`) and not for `[sources]`, which
+`Compiler.Outline` reads before the toolchain's list is known. It now says a
+name without a `/` is kept for the standard packages, and that a package
+from anywhere else is named by where it lives, as
+`github.com/someone/inventory` is. `compiler-node`'s integration tests hold
+it (6, one more).
+
+**`geng help native` had no example of a vendor's static archives.** It has
+one now: the archives in `link-flags` between `-Wl,--start-group` and
+`-Wl,--end-group`. Measured on the same build: `link-flags` are passed as
+written, so a GNU ld flag is refused by llvm-mingw's lld (`--defsym`, which
+`accept/c-row-cxx` uses, is `-Wl,-Xlink=-alternatename:` there).
+
+The fourth, a path to a vendor's install that differs per machine, is open:
+`include-directories` refuses a directory outside the package, and the
+flags have no variables, so the package's `geng.toml` names the path.
