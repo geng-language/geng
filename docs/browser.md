@@ -8,7 +8,7 @@ for `init`, and `Browser.Storage`, are §BR16 (2026-12-09, Dnene141);
 listeners that prevent the default are §BR17 (Dnene142). `HttpClient` is
 §BR18: the survey, then built as Dnene143 (§BR18.4). `Browser.Dom` is
 §BR20: the survey, then built as Dnene158 and Dnene159 (§BR20.4,
-2026-12-13).** §BR5 had
+2026-12-13). The gate builds with `--optimize` too, in Chromium (§BR21).** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
 This is the first step of **D1066** (`open-items.md`): the collaboration site,
@@ -1350,3 +1350,31 @@ The browser gate passes 192 of 192 over 32 cases, where it was 186 of 186
 over 31. Dnene158 moved no other case. The docs gate passes 51 of 51.
 `Task`'s list of common tasks has `focus` back, linked to
 `Browser.Dom#focus` (core), the line §DC24.4 had taken out.
+
+## BR21 · The browser gate builds with `--optimize` too (2026-12-13)
+
+Gilbert asked why the browser gate does not build with `--optimize`, and
+whether another gate is needed. No reason was ever recorded. §BR8 set the
+gate up with two shapes, and neither of them was optimized. The `optimize`
+gate runs the accept cases on geng-hs, geng-beam and geng-c, never
+`corpus/browser/`. Yet `--optimize` renames record fields and numbers
+constructors, which breaks an extern that reads or builds a Geng value by
+name (D192), and the browser package is mostly externs. This is the bug in
+Elm 63 and Gren 20 (§BR20.1), which `dom-focus` was checked for by hand.
+
+**Measured first.** All 32 cases were built with `--optimize` and loaded in
+all three engines against their own expected files. All 96 runs passed, in
+271 s.
+
+**What is built: a third shape, not another gate.** `browser.py` builds
+each case's page a third time, with `--optimize`, from a copy of its own,
+since it is also `index.html`. It loads that page in Chromium alone
+(`OPTIMIZED_ENGINE`). What `--optimize` changes is the JavaScript, which
+is the same in every engine, and the other two shapes already hold the
+engines to each other. The shape takes the same expected file as `geng
+make`'s page: `expected.<engine>.txt`, then `expected.page.txt`, then
+`expected.txt`. With `-e` leaving Chromium out, the shape is skipped.
+
+The gate passes 224 of 224: the 192 it had, and 32 optimized. It took 677
+s on nene, where the previous version took 538 s in the same hour, so the
+shape costs 139 s, a quarter more. Most of that is the 32 extra builds.
