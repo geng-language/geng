@@ -21,7 +21,7 @@ The short version:
    never shorter.
 5. One thread runs every task. `Task.parallel` is `Task.concurrent`
    natively.
-6. `stream`, `crypto` and `node` have no native implementation, so a
+6. `web-streams`, `crypto` and `node` have no native implementation, so a
    program that imports one does not build.
 7. Native is faster than node on most workloads. Where it is not, the
    reasons are below.
@@ -405,7 +405,7 @@ program started from the desktop has no console, so what it writes to its
 standard output goes nowhere: the write answers an error, and the program
 goes on.
 
-*`stream`, `crypto` and `node` have no `c` rows*, so a native program that
+*`web-streams`, `crypto` and `node` have no `c` rows*, so a native program that
 imports one is refused before any C is written, as
 `EXTERNS DO NOT SERVE THE TARGET`, naming what it reached. `node` is the
 node runtime's package; `os` is native's. `url` builds natively, its two

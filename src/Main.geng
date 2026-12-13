@@ -22,8 +22,8 @@ import Meta
 import Node
 import SemanticVersion exposing (SemanticVersion)
 import SemanticVersionRange
-import Stream
-import Stream.Log
+import WebStream
+import WebStream.Log
 import Task exposing (Task)
 import UInt8
 import Terminal
@@ -133,9 +133,9 @@ serveBackend request =
 
 type alias Context =
     { args : Array String
-    , stdout : Stream.Writable Bytes
-    , stderr : Stream.Writable Bytes
-    , stdin : Stream.Readable Bytes
+    , stdout : WebStream.Writable Bytes
+    , stderr : WebStream.Writable Bytes
+    , stdin : WebStream.Readable Bytes
     , useColor : Bool
     , interactive : Bool
     , cacheRoot : Compiler.Paths.CacheRoot
@@ -245,7 +245,7 @@ start env =
             |> Task.andThen (parseUserArgs context)
             |> Task.onError
                 (\_ ->
-                    Stream.Log.line context.stderr
+                    WebStream.Log.line context.stderr
                         ("Compiler backend not found at "
                             ++ context.pathToString backendPath
                             ++ ". Set GENG_BIN to the `geng` a build of the compiler produced."
@@ -403,7 +403,7 @@ parseUserArgs context compilerPath =
                     )
                 |> Task.onError
                     (\err ->
-                        Stream.Log.line context.stderr ("I could not run geng again in " ++ context.pathToString directory ++ ": " ++ err.errorCode)
+                        WebStream.Log.line context.stderr ("I could not run geng again in " ++ context.pathToString directory ++ ": " ++ err.errorCode)
                             |> Task.map (\_ -> 1)
                     )
 
@@ -425,12 +425,12 @@ parseUserArgs context compilerPath =
                                         rerun False memberPath
 
                                     Nothing ->
-                                        Stream.Log.line context.stderr
+                                        WebStream.Log.line context.stderr
                                             ("The workspace at " ++ context.pathToString ws.root ++ " has no member " ++ dir ++ ". Its members are: " ++ String.join ", " (Terminal.Workspace.memberNames ws) ++ ".")
                                             |> Task.map (\_ -> 1)
 
                             Nothing ->
-                                Stream.Log.line context.stderr "--member names a member of a workspace, and this directory is not in one."
+                                WebStream.Log.line context.stderr "--member names a member of a workspace, and this directory is not in one."
                                     |> Task.map (\_ -> 1)
                     )
 
@@ -447,7 +447,7 @@ parseUserArgs context compilerPath =
                                                 soFar
                                                     |> Task.andThen
                                                         (\failed ->
-                                                            Stream.Log.line context.stdout (heading ws one.path)
+                                                            WebStream.Log.line context.stdout (heading ws one.path)
                                                                 |> Task.andThen (\_ -> rerunMember one)
                                                                 |> Task.map (\code -> failed || code /= 0)
                                                         )
@@ -457,7 +457,7 @@ parseUserArgs context compilerPath =
                                             |> Task.map (\failed -> if failed then 1 else 0)
 
                                     else
-                                        Stream.Log.line context.stderr
+                                        WebStream.Log.line context.stderr
                                             ("This is a workspace's root, and `geng " ++ command ++ "` acts on one member: run it in the member's directory, or name one with --member=<dir>. The members are: " ++ String.join ", " (Terminal.Workspace.memberNames ws) ++ ".")
                                             |> Task.map (\_ -> 1)
 
@@ -502,7 +502,7 @@ parseCommand context compilerPath =
         Cli.Parser.HelpText prettifiedText ->
             prettifiedText
                 |> Report.prettyPrint printOpts
-                |> Stream.Log.line context.stdout
+                |> WebStream.Log.line context.stdout
                 |> succeeded
 
         Cli.Parser.Success parsedCommand ->
@@ -562,7 +562,7 @@ parseCommand context compilerPath =
                         }
                         opts.old
                         opts.new
-                        |> Task.andThen (\text -> Stream.Log.string context.stdout text |> Task.map (\_ -> 0))
+                        |> Task.andThen (\text -> WebStream.Log.string context.stdout text |> Task.map (\_ -> 0))
 
                 CliParser.Test opts ->
                     commandTest context compilerPath opts
@@ -725,7 +725,7 @@ parseCommand context compilerPath =
                         , protoPath = protobufFlags.protoPath
                         , output = protobufFlags.output
                         }
-                        |> Task.andThen (Stream.Log.string context.stdout)
+                        |> Task.andThen (WebStream.Log.string context.stdout)
                         |> succeeded
                         |> Task.onError endWithErrorString
 
@@ -752,7 +752,7 @@ parseCommand context compilerPath =
                                     }
                                     |> Task.mapError Terminal.Format.prettifyError
                             )
-                        |> Task.andThen (Stream.Log.line context.stdout)
+                        |> Task.andThen (WebStream.Log.line context.stdout)
                         |> succeeded
                         |> Task.onError (endWithErrorReport (Report.Terminal printOpts))
 
@@ -820,7 +820,7 @@ endWithErrorIn context prettyErr =
 {-| An error's text on stderr, and the exit code 1. -}
 endWithErrorStringIn : Context -> String -> Task x Int
 endWithErrorStringIn context stringErr =
-    Stream.Log.string context.stderr stringErr
+    WebStream.Log.string context.stderr stringErr
         |> Task.map (\_ -> 1)
 
 
@@ -956,7 +956,7 @@ commandMake context compilerPath flags =
                     -- We only want to print the actual generated JS
                     -- in this case, ignoring everything else
                     Terminal.Help.getNullStream
-                        |> Task.map Stream.writable
+                        |> Task.map WebStream.writable
 
                 _ ->
                     Task.succeed context.stdout
@@ -1470,7 +1470,7 @@ commandProfile context compilerPath opts =
                                             )
                                         |> Task.andThen
                                             (\profiled ->
-                                                Stream.Log.string context.stdout profiled.text
+                                                WebStream.Log.string context.stdout profiled.text
                                                     |> Task.map (\_ -> profiled.exitCode)
                                             )
                             )
@@ -1632,7 +1632,7 @@ commandTest context compilerPath opts =
                 -- root, is said so and passes (Dnene124)
                 when { err = err, everyMember = Dict.get "GENG_EVERY_MEMBER" context.envVars } is
                     { err = Terminal.Test.NoTests, everyMember = Just "1" } ->
-                        Stream.Log.line context.stdout "no tests"
+                        WebStream.Log.line context.stdout "no tests"
                             |> Task.map (\_ -> [])
 
                     _ ->
@@ -1652,7 +1652,7 @@ commandTest context compilerPath opts =
                                     (when made.runtime is
                                         Just runtime ->
                                             if Array.length mades > 1 then
-                                                Stream.Log.line context.stdout ("-- tests on " ++ runtime)
+                                                WebStream.Log.line context.stdout ("-- tests on " ++ runtime)
 
                                             else
                                                 Task.succeed {}
@@ -1696,7 +1696,7 @@ commandDocs context compilerPath flags =
                     -- We only want to print the actual generated JS
                     -- in this case, ignoring everything else
                     Terminal.Help.getNullStream
-                        |> Task.map Stream.writable
+                        |> Task.map WebStream.writable
 
                 _ ->
                     Task.succeed context.stdout
@@ -1850,13 +1850,13 @@ commandHelp context compilerPath opts =
                         answered =
                             Terminal.Guide.answer style pages opts.topic
                     in
-                    Stream.Log.string context.stdout answered.output
+                    WebStream.Log.string context.stdout answered.output
                         |> Task.map (\_ -> answered.status)
                         |> Task.onError (\_ -> Task.succeed 1)
             )
         |> Task.onError
             (\message ->
-                Stream.Log.line context.stderr message
+                WebStream.Log.line context.stderr message
                     |> Task.map (\_ -> 1)
                     |> Task.onError (\_ -> Task.succeed 1)
             )
@@ -1903,7 +1903,7 @@ withLookup context compilerPath json respond =
 
         quiet =
             Terminal.Help.getNullStream
-                |> Task.map Stream.writable
+                |> Task.map WebStream.writable
 
         install outputStream options =
             Terminal.PackageInstall.run
@@ -2035,7 +2035,7 @@ withLookup context compilerPath json respond =
                                                                 { direct = directOf found.resolution.outline, inProject = found.inProject }
                                                                 (Bytes.toString bytes |> Maybe.withDefault "")
                                                     in
-                                                    Stream.Log.string context.stdout answered.output
+                                                    WebStream.Log.string context.stdout answered.output
                                                         |> Task.map (\_ -> answered.status)
                                                         |> Task.mapError (\_ -> Report.create "CANNOT WRITE THE ANSWER" Nothing (PP.words "stdout closed."))
                                                 )
@@ -2756,7 +2756,7 @@ talkHeld context { headless, encodedCommand } verdict child =
                         |> Task.onError (\report -> Task.succeed { line = "stop\n", refusal = Just report })
                         |> Task.andThen
                             (\decided ->
-                                Stream.write (Bytes.fromString decided.line) streams.input
+                                WebStream.write (Bytes.fromString decided.line) streams.input
                                     |> Task.map (\_ -> decided.refusal)
                                     |> Task.onError (\_ -> Task.succeed decided.refusal)
                             )
@@ -2769,7 +2769,7 @@ talkHeld context { headless, encodedCommand } verdict child =
                         Just context.stdout
 
                 logged error =
-                    Stream.Log.line context.stderr ("Something went wrong when communicating with compiler backend: " ++ Stream.errorToString error)
+                    WebStream.Log.line context.stderr ("Something went wrong when communicating with compiler backend: " ++ WebStream.errorToString error)
                         |> Task.map (\_ -> Nothing)
             in
             -- Standard error waits for standard output to close, as in
@@ -2779,7 +2779,7 @@ talkHeld context { headless, encodedCommand } verdict child =
             -- (geng-lang releasing.md RL20, row 07).
             Task.map2 (\results errorChunks -> { results = results, errorChunks = errorChunks })
                 (Task.concurrent
-                    [ Stream.write encodedCommand streams.input
+                    [ WebStream.write encodedCommand streams.input
                         |> Task.map (\_ -> Nothing)
                         |> Task.onError logged
                     , watchFor stagedLine streams.output shown answer
@@ -2816,7 +2816,7 @@ target, leaving out the first `line` and running `onLine` when it comes. A
 chunk can end inside the line, so the bytes that could be its start are kept
 back until the next chunk says whether they are.
 -}
-watchFor : Bytes -> Stream.Readable Bytes -> Maybe (Stream.Writable Bytes) -> Task Stream.Error (Maybe a) -> Task Stream.Error (Maybe a)
+watchFor : Bytes -> WebStream.Readable Bytes -> Maybe (WebStream.Writable Bytes) -> Task WebStream.Error (Maybe a) -> Task WebStream.Error (Maybe a)
 watchFor line source target onLine =
     let
         size =
@@ -2829,7 +2829,7 @@ watchFor line source target onLine =
                         Task.succeed {}
 
                     else
-                        Stream.write bytes writable |> Task.map (\_ -> {})
+                        WebStream.write bytes writable |> Task.map (\_ -> {})
 
                 Nothing ->
                     Task.succeed {}
@@ -2843,12 +2843,12 @@ watchFor line source target onLine =
                     drain source
 
         loop held =
-            Stream.read source
+            WebStream.read source
                 |> Task.map Just
                 |> Task.onError
                     (\error ->
                         when error is
-                            Stream.Closed ->
+                            WebStream.Closed ->
                                 Task.succeed Nothing
 
                             _ ->
@@ -2925,14 +2925,14 @@ findBytes needle haystack =
 
 
 {-| Read `source` until it closes, keeping nothing. -}
-drain : Stream.Readable Bytes -> Task Stream.Error {}
+drain : WebStream.Readable Bytes -> Task WebStream.Error {}
 drain source =
-    Stream.read source
+    WebStream.read source
         |> Task.map Just
         |> Task.onError
             (\error ->
                 when error is
-                    Stream.Closed ->
+                    WebStream.Closed ->
                         Task.succeed Nothing
 
                     _ ->
@@ -3044,7 +3044,7 @@ talkWith context { headless, encodedCommand, readInput } child =
         Just streams ->
             let
                 input =
-                    Stream.write encodedCommand streams.input
+                    WebStream.write encodedCommand streams.input
                         |> Task.andThen
                             (\_ ->
                                 if readInput then
@@ -3078,21 +3078,21 @@ talkWith context { headless, encodedCommand, readInput } child =
                 |> Task.andThen (\_ -> exited)
                 |> Task.onError
                     (\error ->
-                        Stream.Log.line context.stderr ("Something went wrong when communicating with compiler backend: " ++ Stream.errorToString error)
+                        WebStream.Log.line context.stderr ("Something went wrong when communicating with compiler backend: " ++ WebStream.errorToString error)
                             |> Task.map (\_ -> 1)
                     )
 
 
 {-| Copy chunks from `source` to `target` until `source` closes.
 -}
-copy : Stream.Readable Bytes -> Stream.Writable Bytes -> Task Stream.Error {}
+copy : WebStream.Readable Bytes -> WebStream.Writable Bytes -> Task WebStream.Error {}
 copy source target =
-    Stream.read source
+    WebStream.read source
         |> Task.map Just
         |> Task.onError
             (\error ->
                 when error is
-                    Stream.Closed ->
+                    WebStream.Closed ->
                         Task.succeed Nothing
 
                     _ ->
@@ -3102,7 +3102,7 @@ copy source target =
             (\chunk ->
                 when chunk is
                     Just bytes ->
-                        Stream.write bytes target
+                        WebStream.write bytes target
                             |> Task.andThen (\_ -> copy source target)
 
                     Nothing ->
@@ -3111,14 +3111,14 @@ copy source target =
 
 
 {-| Read `source` until it closes, keeping its chunks in order. -}
-collect : Stream.Readable Bytes -> Array Bytes -> Task Stream.Error (Array Bytes)
+collect : WebStream.Readable Bytes -> Array Bytes -> Task WebStream.Error (Array Bytes)
 collect source chunks =
-    Stream.read source
+    WebStream.read source
         |> Task.map Just
         |> Task.onError
             (\error ->
                 when error is
-                    Stream.Closed ->
+                    WebStream.Closed ->
                         Task.succeed Nothing
 
                     _ ->
@@ -3136,10 +3136,10 @@ collect source chunks =
 
 
 {-| Write each chunk to `target`, in order. -}
-writeAll : Stream.Writable Bytes -> Array Bytes -> Task Stream.Error {}
+writeAll : WebStream.Writable Bytes -> Array Bytes -> Task WebStream.Error {}
 writeAll target chunks =
     Array.foldl
-        (\bytes previous -> previous |> Task.andThen (\_ -> Stream.write bytes target |> Task.map (\_ -> {})))
+        (\bytes previous -> previous |> Task.andThen (\_ -> WebStream.write bytes target |> Task.map (\_ -> {})))
         (Task.succeed {})
         chunks
 

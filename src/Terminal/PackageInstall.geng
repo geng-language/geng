@@ -52,8 +52,8 @@ import Compiler.Package as Package
 import Git
 import Node
 import Terminal.Workspace as Workspace exposing (Workspace)
-import Stream
-import Stream.Log
+import WebStream
+import WebStream.Log
 import Task exposing (Task)
 import Dict exposing (Dict)
 import FileSystem
@@ -76,8 +76,8 @@ type alias Config =
     , corePath : Path
     , interactive : Bool
     , useColor : Bool
-    , stdout : Stream.Writable Bytes
-    , stdin : Stream.Readable Bytes
+    , stdout : WebStream.Writable Bytes
+    , stdin : WebStream.Readable Bytes
     }
 
 
@@ -1996,7 +1996,7 @@ newerVersions config ({ outline } as options) =
 
 type AddPackageError
     = AddPackageAlreadyInstalled
-    | AddPackagePromptError Stream.Error
+    | AddPackagePromptError WebStream.Error
     | AddPackageUserCancelled
     | AddPackageWriteOutlineError FileSystem.Error
     | AddPackageEditOutlineError String
@@ -2213,7 +2213,7 @@ prettifyAddPackageError error =
                     , PP.empty
                     , PP.words "The error is:"
                     , PP.empty
-                    , PP.words (Stream.errorToString streamErr)
+                    , PP.words (WebStream.errorToString streamErr)
                         |> PP.indent
                     , PP.empty
                     , PP.words "This is most definetly a bug. Please report it."

@@ -38,16 +38,16 @@ import FileSystem
 import FileSystem.Path as Path exposing (Path)
 import Geng.Refine.Goal as Goal
 import Json.Encode as Encode
-import Stream
-import Stream.Log
 import Task exposing (Task)
 import Terminal.ChecksPage
 import UInt32
+import WebStream
+import WebStream.Log
 
 
 type alias Config =
     { fs : FileSystem.Permission
-    , stdout : Stream.Writable Bytes.Bytes
+    , stdout : WebStream.Writable Bytes.Bytes
     , fromString : String -> Path
     , toString : Path -> String
     , program : String
@@ -269,7 +269,7 @@ report config goals =
         text =
             render config.program items
     in
-    Stream.Log.string config.stdout text
+    WebStream.Log.string config.stdout text
         |> Task.onError (\_ -> Task.succeed {})
         |> Task.andThen (\_ -> writeJson config items)
         |> Task.andThen (\_ -> writeHtml config items)
@@ -1275,7 +1275,7 @@ total d =
 
 say : Config -> String -> Task Report {}
 say config text =
-    Stream.Log.string config.stdout text
+    WebStream.Log.string config.stdout text
         |> Task.onError (\_ -> Task.succeed {})
 
 
