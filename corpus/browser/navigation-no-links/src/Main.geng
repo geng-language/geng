@@ -1,0 +1,95 @@
+module Main exposing (main)
+
+import Browser
+import Browser.Navigation as Navigation
+import Browser.Storage as Storage
+import Command exposing (Command)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events
+import Task exposing (Task)
+
+
+type Msg
+    = Started { loads : Int, path : String, supported : Bool }
+    | Changed Navigation.Change
+    | Listening
+    | LoadPart
+    | Noted
+
+
+type alias Model =
+    { lines : Array String
+    , loads : Int
+    , ready : Bool
+    }
+
+
+{-| How many times the page has loaded in this tab, kept in session storage. -}
+loads : Task Never Int
+loads =
+    Storage.get Storage.Session "loads"
+        |> Task.map (\kept -> kept |> Maybe.andThen String.toInt |> Maybe.withDefault 0 |> (\n -> n + 1))
+        |> Task.onError (\_ -> Task.succeed 0)
+
+
+start : Task Never Msg
+start =
+    Task.map3 (\n path supported -> Started { loads = n, path = path, supported = supported })
+        loads
+        (Navigation.address |> Task.map .path |> Task.onError (\_ -> Task.succeed "?"))
+        Navigation.supported
+
+
+update : Msg -> Model -> { model : Model, command : Command Msg }
+update msg model =
+    when msg is
+        Started s ->
+            { model =
+                { model
+                    | loads = s.loads
+                    , lines =
+                        [ "load " ++ String.fromInt s.loads ++ " at " ++ s.path
+                        , "supported: " ++ (if s.supported then "yes" else "no")
+                        ]
+                }
+            , command =
+                Command.batch
+                    [ Command.perform (Storage.set Storage.Session "loads" (String.fromInt s.loads) |> Task.map (\_ -> Noted) |> Task.onError (\_ -> Task.succeed Noted))
+                    , Command.listen (Navigation.onChange Navigation.NoLinks Changed) (\_ -> Listening)
+                    ]
+            }
+
+        Changed change ->
+            { model = { model | lines = Array.pushLast ("heard " ++ change.url.path) model.lines }, command = Command.none }
+
+        Listening ->
+            { model = { model | ready = True }, command = Command.none }
+
+        LoadPart ->
+            { model = model, command = Command.perform (Navigation.load "#part" |> Task.map never |> Task.onError (\_ -> Task.succeed Noted)) }
+
+        Noted ->
+            { model = model, command = Command.none }
+
+
+view : Model -> Html Msg
+view model =
+    Html.div []
+        ([ Html.a [ Attr.id "next", Attr.href "/app/next" ] [ Html.text "next" ]
+         , Html.button [ Attr.id "load-part", Html.Events.onClick LoadPart ] [ Html.text "load #part" ]
+         ]
+            ++ Array.map (\line -> Html.p [] [ Html.text line ]) model.lines
+            ++ (if model.ready then [ Html.p [ Attr.id "ready" ] [] ] else [])
+            ++ [ Html.p [ Attr.id ("loads-" ++ String.fromInt model.loads) ] [] ]
+        )
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init = { model = { lines = [], loads = 0, ready = False }, command = Command.perform start }
+        , update = update
+        , view = view
+        }

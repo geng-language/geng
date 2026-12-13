@@ -10,7 +10,7 @@ listeners that prevent the default are §BR17 (Dnene142). `HttpClient` is
 §BR20: the survey, then built as Dnene158 and Dnene159 (§BR20.4,
 2026-12-13). The gate builds with `--optimize` too, in Chromium (§BR21).
 `focusWithoutScrolling` is §BR22 (Dnene160). The page's address is §BR23,
-a survey with five questions for Gilbert (2026-12-13).** §BR5 had
+the survey, then built as Dnene161 (§BR23.4, 2026-12-13).** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
 This is the first step of **D1066** (`open-items.md`): the collaboration site,
@@ -1663,3 +1663,83 @@ position after Back.
    links? A form that posts is always left to the browser. *Leaning: yes,
    under the same `Links` rule, since a search form whose results the
    program shows is the case.*
+
+### BR23.4 · What Gilbert decided, and what is built (Dnene161)
+
+Gilbert answered yes to all five of §BR23.3's questions on 2026-12-13.
+
+**Dnene161: `Browser.Navigation`, on the Navigation API, for
+`Browser.element`.** There is no `Browser.application` and no `Key`
+(question 4). `pushUrl` and `replaceUrl` change no model; the change comes
+back through `onChange` (question 2). `Links` is `AllLinks`,
+`LinksUnder path` or `NoLinks` (question 3). Forms that get are taken under
+the same rule as links (question 5). The module is `address`, `pushUrl`,
+`replaceUrl`, `back`, `forward`, `load`, `reload`, `onChange`, `supported`,
+`Links`, `Change`, `How` and `Error`.
+
+**What building changed from §BR23.2:**
+
+- **No `Unsupported`; `supported` instead.** `Command.listen` takes a
+  listener whose task cannot fail, so `onChange` cannot fail. In a browser
+  without the API it succeeds, hears nothing and takes no link over, so the
+  program's links load pages. That is question 1's answer, reached without
+  an error. `supported : Task x Bool` tells a program which case it is in,
+  if it cares.
+- **`Refused String`** is added to `Error`, for a browser that throws when
+  the address is changed (as some do for `file:` pages), with its reason.
+- **`How` is `Pushed`, `Replaced` or `Traversed`.** `Reloaded` is gone: a
+  reload is never taken over, so the program it would be sent to is gone.
+- **The program's own changes are not taken over.** A `navigate` event that
+  `pushUrl` or `replaceUrl` causes is reported and not intercepted, since
+  intercepting it would scroll the page to the top. A flag set around
+  `history.pushState` tells it apart, since `navigate` fires within that
+  call. `userInitiated` cannot tell it apart: it reads the other way in
+  WebKit (§BR23.1). A fragment is reported and not intercepted, so the
+  browser jumps to its anchor. A same-document traversal is intercepted, for
+  its scroll. A traversal to another document, a reload, a download (by
+  `downloadRequest` or the link's `download` attribute, for Firefox's second
+  event), a post, and another origin are left alone.
+- **The scroll waits for the draw.** `VirtualDom.js`'s `redraw` runs what is
+  waiting under `globalThis[Symbol.for("geng.browser.drawn")]`, so no extern
+  names another. The intercept's promise is resolved there. **Found while
+  testing:** the wait has to begin in the `navigate` listener, before the
+  change is sent. `intercept` calls its handler later, after the program has
+  already drawn the change, so a wait begun in the handler ended one draw
+  late. The page then scrolled for the change before, in all three
+  engines.
+- **`load`** of a URL that differs from the page's only in its fragment
+  replaces the address and reloads (Elm 128, Gren 2). Any other URL is
+  `location.assign`. Both set a flag so that `onChange` leaves the
+  navigation alone.
+
+**The runner** serves a case's page at every path under `/app/` (and
+`main.js` beside it, for the script shape), so a reload at a pushed address
+finds the program, and serves a plain page at `/elsewhere`. It has the
+actions `back`, `forward`, `reload` and `scroll` (`harness/README.md`).
+
+**Measured in three cases**, served over HTTP:
+
+- `navigation`, under `LinksUnder "/app/"`, logs to session storage so the
+  log survives its last step, a reload. Clicking a link scrolls to the top
+  once drawn. Scrolling to 600 and clicking another link: top. Back: 600,
+  restored. `Browser.Navigation.forward`: top, as that entry was left. At
+  600, `pushUrl "/app/pushed"` and `replaceUrl "?r=2"`: still 600. `#part`:
+  pushed with its fragment and scrolled down to the anchor. A download link
+  and an `<a>` with no `href`: nothing. `pushUrl "http://example.com/"`:
+  `OtherOrigin http://example.com/`. `pushUrl "http://["`: `NotAUrl`. A form
+  that gets: pushed `/app/search?q=hi`, top. Reload: the program starts
+  again and reads `/app/search?q=hi` from `address`.
+- `navigation-no-links`, under `NoLinks`: a link to `/app/next` loads the
+  page there, and the program starts again. `load "#part"` loads the page
+  again. `supported` is true.
+- `navigation-elsewhere`, under `LinksUnder "/app/"`: a link to
+  `/elsewhere` is left to the browser, which loads it.
+
+All three agree in three engines, both shapes, and the optimized page
+(§BR21). The browser gate is 35 cases and 245 runs. In one full run, the 32
+cases other than these passed with `VirtualDom.js`'s change. The three, which
+were changed during that run, then passed 21 of 21 on their own. The docs
+gate passes 51 of 51, and `url`'s suites pass 122 on JS, the BEAM and
+native. `url`'s `Url` and `Url.Parser` docs name
+`Browser.Navigation.address` and `Change` beside `HttpServer.Request`,
+where §DC24.4 had taken out Elm's `Browser.application`.

@@ -62,7 +62,13 @@ there.
   Geng's browser package has `Browser`, `Html`, `VirtualDom`,
   `Browser.Events`, `Command` and `WebSocket`, and none of the following.
   When one is ported, its issues should be read again.
-  - `Browser.Navigation`: 2, 7, 8, 9, 12, 16, 19, 58, 61.
+  - `Browser.Navigation`: 2, 7, 8, 9, 12, 16, 19, 58, 61. *Ported
+    2026-12-13 on the Navigation API (`browser.md` §BR23): 2 is fixed by
+    `load`'s reload, 7 and 8 by resolving as an `href` does, 9, 12, 19 and 58
+    do not arise since the browser decides what navigates (measured in
+    three engines, `corpus/browser/navigation`), 16 has no guide to be wrong,
+    and 61 (Elm `html` 160, a blur sent to a view that is gone) was not
+    measured.*
   - `Browser.Dom`: 10, 15, 20. *Ported 2026-12-13 (`browser.md` §BR20):
     10 is fixed by `NotFocusable`, 15 by `Element`'s field names, and 20
     cannot arise, since a record or error is built in Geng (D192).*
