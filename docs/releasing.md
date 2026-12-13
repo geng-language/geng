@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -3515,3 +3515,71 @@ modules, re-recorded in 87ad38f6. After that, all nineteen pass.
 row 16, is in stock too, and is written up in
 `upstream/node-httpclient-bad-url-is-unknown-error.md`, filed as node#87
 on 2026-12-09.
+
+## RL21 · Step 2: the repositories — **plan decided, 2026-12-13, on gmktec7**
+
+§RL14.12's step 2, revisited before it starts.
+
+### RL21.1 · What has changed since §RL14
+
+- `toml` and `civil-time` are already in this tree with their history
+  (Dnene109), and the standard names have lost their host (§RL15).
+- The test framework is one, the standard `test` (Dnene104), so
+  `gren-unit-node` and `unit` are not carried over.
+- `gren-format-lib`, the standard `format`, is still a checkout under
+  `vendor/gilramir/`; it is a fold like the seven forks.
+- `explore` is `packages/explore` in this tree, so its repository is split
+  out of this history, not pushed from a `geng` branch.
+- `geng-language` holds the site and `packages.geng-lang.org` (Dnene156).
+- Measured: no file or commit of this tree or the compiler fork names the
+  users whose reports §F9.6–§F9.9 of `ffi.md` answer; they are "the same
+  user" throughout.
+
+### RL21.2 · The order
+
+1. **Freeze.** Every machine pushes; no commit in `vendor/` until step 3
+   is done. nene is pushed, and no work is done there until it is.
+2. **Scan** (Dnene94): the tree and every fork's `geng` branch, with
+   gitleaks or trufflehog and a grep for other people's details. Claude
+   scans and fixes; Gilbert reads the findings.
+3. **Fold, in `gilramir/geng-lang`, still private:** the seven forks and
+   `format-lib` with their history (`git subtree add`, unsquashed);
+   §RL14.3's layout (`compiler/`, `std/<name>` as directories,
+   `internal/<name>`, `tools/coverage`); every `[sources]` and harness
+   path rewritten; `vendor.sh`, `push.sh`, `pull.sh` and `fetch.sh` for one
+   repository and its siblings; `upstream-drift.sh` and
+   `upstream-seen.tsv` retired (Dnene98). Gated; then each machine clones
+   again.
+4. **Transfer** `gilramir/geng-lang` to `geng-language/geng` (Gilbert's
+   step), private.
+5. **The separate packages:** `explore` split out with its history;
+   `argparse`, `i18next` and `diff` from their `geng` branches (Dnene105);
+   each old home gets a last commit pointing at the new one.
+6. **The rest of step 1, in `geng-language/geng`:** 0.1.0 and the renames
+   (§RL14.12 1.6), and the gate that builds from an installed tarball
+   (1.7).
+7. **§RL14.12's remaining steps:** the `https://` resolver gate and CI;
+   the applications drop their paths into this tree; the tag `v0.1.0`;
+   then the repository goes public, and the release.
+
+### RL21.3 · Gilbert's answers (2026-12-13, on gmktec7)
+
+**Dgmk78 · The fold comes before 0.1.0 and the renames.** The renames touch
+the compiler, `core`, `node` and the rest: after the fold they are one gated
+commit, before it eight, each pushed and backed up apart. §RL14.12's order
+put step 1 whole before step 2.
+
+**Dgmk79 · `geng-language/geng` stays private until the release.** The
+transfer keeps it private; it goes public with the tag, so the history is
+not public while 0.1.0's breaks are being made. Dnene94 stands: it goes
+public with its full history, after the scan.
+
+**Dgmk80 · `format-lib` folds into `std/format` with its history**, as
+`toml` and `civil-time` did (Dnene109).
+
+**Dgmk81 · puritty and the Story Point Saloon stay on `gilramir`**: they are
+applications written in Geng, not part of it.
+
+**Dgmk82 · nene is frozen until step 3 is done.** Everything there is
+pushed (Gilbert, 2026-12-13), and no work is done there until the fold
+lands and nene clones again.
