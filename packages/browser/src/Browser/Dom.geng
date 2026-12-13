@@ -4,6 +4,7 @@ module Browser.Dom exposing
     , Viewport
     , blur
     , focus
+    , focusWithoutScrolling
     , getElement
     , getViewport
     , getViewportOf
@@ -40,7 +41,7 @@ inside a shadow root is not found by id.
 
 ## Focus
 
-@docs focus, blur, Error
+@docs focus, focusWithoutScrolling, blur, Error
 
 ## Scrolling
 
@@ -76,10 +77,35 @@ type Error
 {-| Give the element with this id the keyboard's focus, scrolling it into
 view if it is not. Fails with `NotFocusable` when the element did not take
 the focus, rather than answering as if it had.
+
+Where the browser scrolls it to is the browser's own choice, and they differ.
+Chromium and Firefox bring the element to the middle of each scrolled box it is
+in, before the task answers. WebKit brings it to the middle of a scrolled box
+but only to the nearest edge of the page, and does so after the task has
+answered. For the same scroll everywhere, see
+[`focusWithoutScrolling`](#focusWithoutScrolling).
 -}
 focus : String -> Task Error {}
 focus id =
     focusExtern NotFound NotFocusable id
+
+
+{-| Give the element with this id the keyboard's focus and scroll nothing,
+even when the element is out of view. Fails as `focus` does.
+
+A program that wants the same scroll in every browser focuses without
+scrolling and then scrolls for itself, with
+[`scrollIntoView`](#scrollIntoView), which goes only as far as it must. A
+list moved through by keyboard, a focus put back on a button the reader has
+scrolled away from, and a panel the program scrolls to itself all want this:
+
+    Browser.Dom.focusWithoutScrolling id
+        |> Task.andThen (\_ -> Browser.Dom.scrollIntoView id)
+
+-}
+focusWithoutScrolling : String -> Task Error {}
+focusWithoutScrolling id =
+    focusWithoutScrollingExtern NotFound NotFocusable id
 
 
 {-| Take the keyboard's focus away from the element with this id. An element
@@ -175,6 +201,10 @@ element x y width height page =
 
 @extern(js, "BrowserDom", "focus")
 focusExtern : (String -> e) -> (String -> e) -> String -> Task e {}
+
+
+@extern(js, "BrowserDom", "focusWithoutScrolling")
+focusWithoutScrollingExtern : (String -> e) -> (String -> e) -> String -> Task e {}
 
 
 @extern(js, "BrowserDom", "blur")

@@ -6,6 +6,7 @@ import Command exposing (Command)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
+import Process
 import Task exposing (Task)
 
 
@@ -83,6 +84,20 @@ opened =
     , attempt "scroll the list back" (Browser.Dom.setViewportOf "list" { x = 0, y = 0 })
     , check "list back at its top"
         (Browser.Dom.getViewportOf "list" |> Task.map (\list -> list.viewport.y == 0))
+    , attempt "focus item 15 without scrolling" (Browser.Dom.focusWithoutScrolling "item-15")
+    , check "list still at its top 100 ms later"
+        (Process.sleep 100
+            |> Task.andThen (\_ -> Browser.Dom.getViewportOf "list")
+            |> Task.map (\list -> list.viewport.y == 0)
+        )
+    , attempt "then scroll it into view" (Browser.Dom.scrollIntoView "item-15")
+    , check "item 15 at the list's bottom edge, 100 ms later"
+        (Process.sleep 100
+            |> Task.andThen (\_ -> Browser.Dom.getViewportOf "list")
+            |> Task.map (\list -> list.viewport.y == 220)
+        )
+    , attempt "focus the disabled button without scrolling" (Browser.Dom.focusWithoutScrolling "disabled")
+    , attempt "focus a missing id without scrolling" (Browser.Dom.focusWithoutScrolling "missing")
     , attempt "scroll a missing id" (Browser.Dom.scrollIntoView "missing")
     , check "tall page's scene is taller than its window"
         (Browser.Dom.getViewport |> Task.map (\page -> page.scene.height > page.viewport.height))
@@ -125,7 +140,7 @@ view model =
                     , Html.button [ Attr.id "disabled", Attr.disabled True ] [ Html.text "disabled" ]
                     , Html.div [ Attr.id "plain" ] [ Html.text "plain" ]
                     , Html.div [ Attr.id "list", Attr.style "height" "100px", Attr.style "overflow" "auto" ]
-                        (Array.initialize 20 0 (\i -> Html.div [ Attr.id ("item-" ++ String.fromInt i), Attr.style "height" "20px" ] [ Html.text ("item " ++ String.fromInt i) ]))
+                        (Array.initialize 20 0 (\i -> Html.div [ Attr.id ("item-" ++ String.fromInt i), Attr.attribute "tabindex" "-1", Attr.style "height" "20px" ] [ Html.text ("item " ++ String.fromInt i) ]))
                     , Html.div [ Attr.style "height" "3000px" ] []
                     ]
 

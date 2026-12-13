@@ -22,18 +22,27 @@ function _BrowserDom_with(notFound, id, body, succeed, fail) {
   succeed(body(element));
 }
 
-function focus(notFound, notFocusable, id, succeed, fail) {
+function _BrowserDom_focus(notFound, notFocusable, id, options, succeed, fail) {
   var element = document.getElementById(id);
   if (element === null) {
     fail(notFound(id));
     return;
   }
-  element.focus();
+  element.focus(options);
   if (document.activeElement === element) {
     succeed({});
   } else {
     fail(notFocusable(id));
   }
+}
+
+function focus(notFound, notFocusable, id, succeed, fail) {
+  _BrowserDom_focus(notFound, notFocusable, id, undefined, succeed, fail);
+}
+
+// preventScroll: Chrome 64, Firefox 68, Safari 15 (browser.md §BR22).
+function focusWithoutScrolling(notFound, notFocusable, id, succeed, fail) {
+  _BrowserDom_focus(notFound, notFocusable, id, { preventScroll: true }, succeed, fail);
 }
 
 function blur(notFound, id, succeed, fail) {

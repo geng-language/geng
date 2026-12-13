@@ -8,7 +8,8 @@ for `init`, and `Browser.Storage`, are §BR16 (2026-12-09, Dnene141);
 listeners that prevent the default are §BR17 (Dnene142). `HttpClient` is
 §BR18: the survey, then built as Dnene143 (§BR18.4). `Browser.Dom` is
 §BR20: the survey, then built as Dnene158 and Dnene159 (§BR20.4,
-2026-12-13). The gate builds with `--optimize` too, in Chromium (§BR21).** §BR5 had
+2026-12-13). The gate builds with `--optimize` too, in Chromium (§BR21).
+`focusWithoutScrolling` is §BR22 (Dnene160).** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
 This is the first step of **D1066** (`open-items.md`): the collaboration site,
@@ -1271,7 +1272,8 @@ type alias Element =
   in the standards mode Geng's page is always in. Elm 8 and 118 are cases
   for the gate to measure in three engines, on a short page and a tall
   one.
-- **Left out for now:** `focus` with `preventScroll`, selecting an input's
+- **Left out for now:** `focus` with `preventScroll` (*added as
+  `focusWithoutScrolling`, Dnene160, §BR22*), selecting an input's
   text, and SVG's `getBBox`. Each is one more task if a program asks for
   it. Elements inside a shadow root are not found by id, which the doc
   says.
@@ -1378,3 +1380,51 @@ make`'s page: `expected.<engine>.txt`, then `expected.page.txt`, then
 The gate passes 224 of 224: the 192 it had, and 32 optimized. It took 677
 s on nene, where the previous version took 538 s in the same hour, so the
 shape costs 139 s, a quarter more. Most of that is the 32 extra builds.
+
+## BR22 · `focusWithoutScrolling` (Dnene160, 2026-12-13)
+
+§BR20.2 left out focusing without scrolling until a program asked for it.
+Gilbert asked whether to add it, and then to add it with a measurement and
+a test.
+
+**Measured first**, with a probe case (since removed) in three engines.
+The probe had a 100 px list of 20 items of 20 px, each with
+`tabindex="-1"`, and an input at 2000 px down a 3000 px page, in a
+720 px window. It read the scroll position at once, and again 100 ms
+later:
+
+| | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| `focus` item 10 (200–220), list at 0 | 160, at once | 160, at once | 0 at once, 160 after 100 ms |
+| `focus` the input at 2000, page at 0 | 1653, at once | 1653, at once | 0 at once, 1304 after 100 ms |
+| `focus` item 17 (340–360), then `scrollIntoView` | 300 | 300 | 260 |
+| `focus({preventScroll})` item 17, then `scrollIntoView` | 260 | 260 | 260 |
+| `focus({preventScroll})` the input, 100 ms later | 0 | 0 | 0 |
+
+So `focus` scrolls differently in each engine. Chromium and Firefox center
+the element, in a scrolled box and on the page, before `focus()` returns.
+WebKit centers it in a scrolled box but brings it only to the page's
+nearest edge, and it scrolls after the task has answered, so a read made
+straight after `focus` sees nothing moved. Followed by `scrollIntoView`,
+`focus` leaves the list at 300 in two engines and at 260 in the third.
+Focusing without scrolling and then calling `scrollIntoView` leaves it at
+260 in all three. That is the case for the function: the same scroll in
+every engine, which `focus` alone cannot give.
+
+**Dnene160: `focusWithoutScrolling : String -> Task Error {}`.** It is
+`focus({ preventScroll: true })`, with `focus`'s errors and check
+(`NotFound`, and `NotFocusable` when `document.activeElement` is not the
+element afterward). It is a function of its own rather than an options
+record on `focus`, so the common call stays `focus id`. Its doc gives the
+`focusWithoutScrolling` then `scrollIntoView` pattern, and `focus`'s doc
+now says how the engines differ. `preventScroll` is in Chrome 64, Firefox
+68 and Safari 15, so the function needs no fallback.
+
+**Tested in `corpus/browser/dom-focus`.** The list's items take
+`tabindex="-1"`. Item 15 is focused without scrolling, and the list is
+still at its top 100 ms later, which waits out WebKit's late scroll.
+Then `scrollIntoView` brings the list to exactly 220, item 15's bottom
+edge. Focusing the disabled button without scrolling fails with
+`NotFocusable disabled`, and a missing id with `NotFound missing`. All
+seven runs show the same, in three engines, both shapes, and the
+optimized page (§BR21).
