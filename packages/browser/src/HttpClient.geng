@@ -121,8 +121,8 @@ import Bytes exposing (Bytes)
 import Dict exposing (Dict)
 import Json.Decode
 import Json.Encode as Json
-import Stream
 import Task exposing (Task)
+import WebStream
 
 
 {-| A value that represents the permission to perform HTTP requests.
@@ -480,7 +480,7 @@ expectBytes req =
 
 {-| Use this when you want to treat the response as a readable Stream of bytes.
 -}
-expectStream : RequestConfiguration a -> RequestConfiguration (Stream.Readable Bytes)
+expectStream : RequestConfiguration a -> RequestConfiguration (WebStream.Readable Bytes)
 expectStream req =
     { method = req.method
     , url = req.url
@@ -673,7 +673,7 @@ sendBytes r =
     requestBytes r.expectType r.makeResponse r.makeBadStatus r.makeError r.method r.url r.headerNames r.headerValues r.bodyType r.bodyText r.bodyBytes r.timeout
 
 
-sendStream : HostRequest (Int -> String -> Array String -> Array (Array String) -> Stream.Readable Bytes -> Response (Stream.Readable Bytes)) -> Task Error (Response (Stream.Readable Bytes))
+sendStream : HostRequest (Int -> String -> Array String -> Array (Array String) -> WebStream.Readable Bytes -> Response (WebStream.Readable Bytes)) -> Task Error (Response (WebStream.Readable Bytes))
 sendStream r =
     requestStream r.expectType r.makeResponse r.makeBadStatus r.makeError r.method r.url r.headerNames r.headerValues r.bodyType r.bodyText r.bodyBytes r.timeout
 

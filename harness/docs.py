@@ -21,7 +21,7 @@ operators, and most of its classes, so a few things are checked in its
 its classes, `Dict`'s `Eq` is written and has words, `Time.Posix`'s `Ord` is
 derived and carries its `Ordering:` line (Dgmk46), `Array.sort` has its
 `Ord a` context (§DC4), and every module serves every target (Dgmk47); and in
-`stream`'s, that `Stream.Log` serves `js` and `wasm` because of `Stream`.
+`web-streams`'s, that `WebStream.Log` serves `js` and `wasm` because of `WebStream`.
 
 **Fixtures** (Dgmk43, Dgmk46), each a first-party package (only one can declare
 a class or an instance, D144):
@@ -95,7 +95,7 @@ STANDARD = {
     "browser": REPO / "packages/browser",
     "beam": REPO / "packages/beam",
     "os": REPO / "packages/os",
-    "stream": REPO / "packages/stream",
+    "web-streams": REPO / "packages/web-streams",
     "url": REPO / "packages/url",
     "log": REPO / "packages/log",
     "crypto": REPO / "packages/crypto",
@@ -201,10 +201,10 @@ EVERY_TARGET = ["beam", "js", "native", "wasm"]
 
 def stream_checks(found: dict) -> list[str]:
     """A module limited by another, as only a package of two can show (Dgmk47)."""
-    log = found.get("Stream.Log", {})
-    want = {"targets": ["js", "wasm"], "limitedBy": [{"package": "stream", "module": "Stream"}]}
+    log = found.get("WebStream.Log", {})
+    want = {"targets": ["js", "wasm"], "limitedBy": [{"package": "web-streams", "module": "WebStream"}]}
     got = {"targets": log.get("targets"), "limitedBy": log.get("limitedBy")}
-    return [] if got == want else [f"Stream.Log's targets are {got}, not {want}"]
+    return [] if got == want else [f"WebStream.Log's targets are {got}, not {want}"]
 
 
 def project(found: dict) -> str:
@@ -426,7 +426,7 @@ LLM_BUDGET = 48_000
 
 # The node packages of the standard library: the project that reaches the most
 # of them, for the budget.
-NODE_STANDARD = ["node", "stream", "url", "log", "crypto", "protobuf", "test", "test-runner-node"]
+NODE_STANDARD = ["node", "web-streams", "url", "log", "crypto", "protobuf", "test", "test-runner-node"]
 
 
 # The pages whose examples are whole declarations, compiled (Dgmk54): the
@@ -806,7 +806,7 @@ def main() -> None:
             problems, found = standard(name, path, known)
             if name == "core" and found is not None:
                 problems += core_checks(found)
-            if name == "stream" and found is not None:
+            if name == "web-streams" and found is not None:
                 problems += stream_checks(found)
             if found is not None:
                 problems += reader_checks(name, path, found, known)

@@ -4,8 +4,8 @@ import Bytes exposing (Bytes)
 import Bytes.Decode as D
 import Bytes.Encode as E
 import Node
-import Stream
 import Task exposing (Task)
+import WebStream
 
 
 nested : D.Decoder Int
@@ -43,7 +43,7 @@ main =
                             Err e ->
                                 "Err " ++ String.fromInt e.offset ++ " " ++ e.reason
                 in
-                Stream.writeLineAsBytes (String.fromInt depth ++ ": " ++ answer) env.stdout
+                WebStream.writeLineAsBytes (String.fromInt depth ++ ": " ++ answer) env.stdout
                     |> Task.map (\_ -> {})
                     |> Task.onError (\_ -> Task.succeed {})
             )

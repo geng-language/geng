@@ -10,8 +10,8 @@ module Case
   3 Bytes
   4 ChildProcess
   5 Maybe
-  6 Stream
-  7 String
+  6 String
+  7 WebStream
 
 -- typed
   run
@@ -323,7 +323,7 @@ outOfTime =
             .shell =
               ChildProcess.NoShell#0
 
-readAll : (Stream.Readable Bytes.Bytes -> Task.Internal.Task x String.String)
+readAll : (WebStream.Readable Bytes.Bytes -> Task.Internal.Task x String.String)
 readAll =
   \readable ->
     app
@@ -336,18 +336,18 @@ readAll =
               case
                 e
               of
-                Stream.Closed#0 ->
+                WebStream.Closed#0 ->
                   "Closed"
-                (Stream.Cancelled#1 _) ->
+                (WebStream.Cancelled#1 _) ->
                   case
                     e
                   of
-                    (Stream.Cancelled#1 $n0) ->
+                    (WebStream.Cancelled#1 $n0) ->
                       prim str_append
                         "Cancelled: "
                         $n0
 
-                Stream.Locked#2 ->
+                WebStream.Locked#2 ->
                   "Locked"
 
           in
@@ -355,7 +355,7 @@ readAll =
               "stream error "
               $n1
       app
-        Stream.readUntilClosedHelper
+        WebStream.readUntilClosedHelper
         \chunk, acc ->
           Result.Ok#0
             let
@@ -385,7 +385,7 @@ readAll =
         ""
         readable
 
-readAll$kP : (Stream.Readable Bytes.Bytes -> Task.Internal.Task Basics.$P String.String)
+readAll$kP : (WebStream.Readable Bytes.Bytes -> Task.Internal.Task Basics.$P String.String)
 readAll$kP =
   \readable ->
     app
@@ -398,18 +398,18 @@ readAll$kP =
               case
                 e
               of
-                Stream.Closed#0 ->
+                WebStream.Closed#0 ->
                   "Closed"
-                (Stream.Cancelled#1 _) ->
+                (WebStream.Cancelled#1 _) ->
                   case
                     e
                   of
-                    (Stream.Cancelled#1 $n0) ->
+                    (WebStream.Cancelled#1 $n0) ->
                       prim str_append
                         "Cancelled: "
                         $n0
 
-                Stream.Locked#2 ->
+                WebStream.Locked#2 ->
                   "Locked"
 
           in
@@ -417,7 +417,7 @@ readAll$kP =
               "stream error "
               $n1
       app
-        Stream.readUntilClosedHelper$kPP
+        WebStream.readUntilClosedHelper$kPP
         \chunk, acc ->
           Result.Ok#0
             let
@@ -637,9 +637,9 @@ talk =
                             record
                           app
                             Task.andThen$kI4UP
-                            Stream.closeWritable$kP
+                            WebStream.closeWritable$kP
                             app
-                              Stream.write$kP
+                              WebStream.write$kP
                               app
                                 Bytes.fromString
                                 "hello"

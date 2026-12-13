@@ -21,8 +21,8 @@ measured is the appends and not the garbage collector.
 -}
 
 import Node
-import Stream
 import Task exposing (Task)
+import WebStream
 
 
 rounds : Int
@@ -83,7 +83,7 @@ run label shape =
         |> Task.andThen
             (\env ->
                 label ++ " = " ++ String.fromInt (shape rounds 0)
-                    |> (\text -> Stream.writeLineAsBytes text env.stdout)
+                    |> (\text -> WebStream.writeLineAsBytes text env.stdout)
                     |> Task.map (\_ -> {})
                     |> Task.onError (\_ -> Task.succeed {})
             )

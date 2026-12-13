@@ -27,7 +27,7 @@ runtime = "node"
 
 [sources]
 "github.com/geng-language/node" = { path = "$repo/vendor/gren-lang/node" }
-"github.com/geng-language/stream" = { path = "$repo/packages/stream" }
+"github.com/geng-language/web-streams" = { path = "$repo/packages/web-streams" }
 "github.com/geng-language/url" = { path = "$repo/packages/url" }
 EOF
 

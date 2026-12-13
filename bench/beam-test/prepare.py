@@ -220,13 +220,13 @@ supervisor = "Tree"
 "github.com/geng-language/beam" = "0.1.0 <= v < 0.2.0"
 "github.com/geng-language/test" = "5.0.0 <= v < 6.0.0"
 "github.com/blaix/gren-effectful-tests" = "6.0.0 <= v < 7.0.0"
-"github.com/geng-language/stream" = "0.1.0 <= v < 0.2.0"
+"github.com/geng-language/web-streams" = "0.1.0 <= v < 0.2.0"
 
 [sources]
 "github.com/geng-language/beam" = {{ path = "{REPO}/packages/beam" }}
 "github.com/geng-language/test" = {{ path = "{WORK}/test" }}
 "github.com/blaix/gren-effectful-tests" = {{ path = "{WORK}/effectful" }}
-"github.com/geng-language/stream" = {{ path = "{REPO}/packages/stream" }}
+"github.com/geng-language/web-streams" = {{ path = "{REPO}/packages/web-streams" }}
 """)
 
 

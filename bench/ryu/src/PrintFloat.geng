@@ -5,8 +5,8 @@ its bytes, and §Y16.1 exports `String.fromFloat` out of it.
 -}
 
 import Node
-import Stream
 import Task exposing (Task)
+import WebStream
 
 
 main : Task Never {}
@@ -14,7 +14,7 @@ main =
     Node.getEnvironment
         |> Task.andThen
             (\env ->
-                Stream.writeLineAsBytes (String.fromFloat 1.5) env.stdout
+                WebStream.writeLineAsBytes (String.fromFloat 1.5) env.stdout
                     |> Task.map (\_ -> {})
                     |> Task.onError (\_ -> Task.succeed {})
             )

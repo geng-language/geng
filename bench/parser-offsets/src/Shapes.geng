@@ -34,8 +34,8 @@ an array that is already built, which is what the model costs now that
 -}
 
 import Node
-import Stream
 import Task exposing (Task)
+import WebStream
 
 
 type Model
@@ -131,7 +131,7 @@ run label rounds shape =
         |> Task.andThen
             (\env ->
                 label ++ " = " ++ String.fromInt (shape rounds)
-                    |> (\text -> Stream.writeLineAsBytes text env.stdout)
+                    |> (\text -> WebStream.writeLineAsBytes text env.stdout)
                     |> Task.map (\_ -> {})
                     |> Task.onError (\_ -> Task.succeed {})
             )

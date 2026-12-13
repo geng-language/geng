@@ -25,7 +25,7 @@ import Bytes exposing (Bytes)
 import FileSystem exposing (AccessPermission(..), EntityType(..))
 import FileSystem.FileHandle as FileHandle
 import FileSystem.Path as Path exposing (Path)
-import Stream
+import WebStream
 import Task exposing (Task)
 
 
@@ -137,7 +137,7 @@ run write fs =
                             (FileSystem.readFileStream fs (FileSystem.From 1) (at "b.txt")
                                 |> Task.andThen
                                     (\stream ->
-                                        Stream.readUntilClosed (\chunk acc -> Ok (acc ++ text chunk)) "" stream
+                                        WebStream.readUntilClosed (\chunk acc -> Ok (acc ++ text chunk)) "" stream
                                             |> Task.onError (\_ -> Task.succeed "<stream failed>")
                                     )
                             )

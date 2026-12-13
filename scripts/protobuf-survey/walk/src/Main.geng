@@ -12,10 +12,10 @@ import FileSystem
 import FileSystem.Path as Path
 import Int64
 import Node
-import Stream.Log
 import Task exposing (Task)
 import Time
 import UInt64
+import WebStream.Log
 
 
 main : Task Never {}
@@ -178,7 +178,7 @@ start env =
                                 Time.now
                                     |> Task.andThen
                                         (\t1 ->
-                                            Stream.Log.line env.stdout
+                                            WebStream.Log.line env.stdout
                                                 (String.join " "
                                                     [ "files"
                                                     , String.fromInt (Array.length files)
@@ -197,4 +197,4 @@ start env =
                                         )
                             )
                 )
-            |> Task.onError (\_ -> Stream.Log.line env.stderr "read failed")
+            |> Task.onError (\_ -> WebStream.Log.line env.stderr "read failed")

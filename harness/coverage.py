@@ -68,7 +68,7 @@ PACKAGES = {
     "core": "vendor/gren-lang/core",
     "node": "vendor/gren-lang/node",
     "url": "packages/url",
-    "stream": "packages/stream",
+    "web-streams": "packages/web-streams",
     "crypto": "packages/crypto",
     "log": "packages/log",
     "protobuf": "packages/protobuf",

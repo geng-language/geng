@@ -730,7 +730,7 @@ SOURCE_ROOTS = {
     "node": REPO / "vendor" / "gren-lang" / "node" / "src",
     "crypto": REPO / "packages" / "crypto" / "src",
     "protobuf": REPO / "packages" / "protobuf" / "src",
-    "stream": REPO / "packages" / "stream" / "src",
+    "web-streams": REPO / "packages" / "web-streams" / "src",
     "url": REPO / "packages" / "url" / "src",
     "log": REPO / "packages" / "log" / "src",
 }

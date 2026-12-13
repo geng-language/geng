@@ -30,12 +30,12 @@ import Bytes exposing (Bytes)
 import FromTaggedJson
 import Node
 import Result exposing (Result(..))
-import Stream
 import TaggedJson
 import Task exposing (Task)
 import Toml
 import Toml.Encode as Encode
 import Toml.Table as Table
+import WebStream
 
 
 type Cmd
@@ -108,12 +108,12 @@ convert env change =
                         Task.fail (Program.ExitMessage message)
 
                     Ok written ->
-                        Stream.writeStringAsBytes written env.stdout
+                        WebStream.writeStringAsBytes written env.stdout
                             |> Task.map (\_ -> {})
                             |> Task.onError
                                 (\error ->
                                     Task.fail
-                                        (Program.ExitMessage (Stream.errorToString error))
+                                        (Program.ExitMessage (WebStream.errorToString error))
                                 )
             )
 
@@ -150,12 +150,12 @@ encodeToml source =
 
 {-| Every byte of stdin, in one `Bytes`.
 -}
-readAll : Stream.Readable Bytes -> Task Program.Failure Bytes
+readAll : WebStream.Readable Bytes -> Task Program.Failure Bytes
 readAll stdin =
-    Stream.readUntilClosed
+    WebStream.readUntilClosed
         (\chunk chunks -> Ok (Array.pushLast chunk chunks))
         []
         stdin
         |> Task.map Bytes.flatten
         |> Task.onError
-            (\error -> Task.fail (Program.ExitMessage (Stream.errorToString error)))
+            (\error -> Task.fail (Program.ExitMessage (WebStream.errorToString error)))

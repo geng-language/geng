@@ -48,8 +48,8 @@ import Geng.Beam.Emit as Emit
 import Geng.Core as Core
 import Geng.Core.Link as Link
 import Node
-import Stream.Log
 import Task exposing (Task)
+import WebStream.Log
 
 
 main : Task Never {}
@@ -62,7 +62,7 @@ start env =
     Task.await FileSystem.initialize <| \fs ->
         let
             problem message =
-                Stream.Log.line env.stderr message
+                WebStream.Log.line env.stderr message
                     |> Task.onError (\_ -> Task.succeed {})
                     |> Task.andThen (\_ -> Node.exitWithCode 1)
         in

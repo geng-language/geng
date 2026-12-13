@@ -7,8 +7,8 @@ against the other two shapes, which have no Geng half to write.
 -}
 
 import Node
-import Stream
 import Task exposing (Task)
+import WebStream
 
 
 {-| Split `<digits>e<exponent>` and hand the parts to `place`, which the
@@ -31,7 +31,7 @@ main =
     Node.getEnvironment
         |> Task.andThen
             (\env ->
-                Stream.writeLineAsBytes (viaNormalized (\s d e -> s ++ d ++ String.fromInt e) "" "15e-7") env.stdout
+                WebStream.writeLineAsBytes (viaNormalized (\s d e -> s ++ d ++ String.fromInt e) "" "15e-7") env.stdout
                     |> Task.map (\_ -> {})
                     |> Task.onError (\_ -> Task.succeed {})
             )

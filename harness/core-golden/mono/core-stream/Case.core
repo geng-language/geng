@@ -7,8 +7,8 @@ module Case
   0 Case
   1 Array
   2 Bytes
-  3 Stream
-  4 String
+  3 String
+  4 WebStream
 
 -- typed
   run
@@ -72,7 +72,7 @@ foldlHelp$q115 =
         index
         len
 
-readText : (Stream.Readable Bytes.Bytes -> Task.Internal.Task Stream.Error String.String)
+readText : (WebStream.Readable Bytes.Bytes -> Task.Internal.Task WebStream.Error String.String)
 readText =
   \stream ->
     app
@@ -126,7 +126,7 @@ readText =
           array
       in
         app
-          Stream.readUntilClosedHelper$kPP
+          WebStream.readUntilClosedHelper$kPP
           \b, acc ->
             Result.Ok#0
               let
@@ -140,7 +140,7 @@ readText =
           $n6
           stream
 
-row : (String.String, Task.Internal.Task Stream.Error String.String -> Task.Internal.Task Basics.Never String.String)
+row : (String.String, Task.Internal.Task WebStream.Error String.String -> Task.Internal.Task Basics.Never String.String)
 row =
   \name, task ->
     app
@@ -153,18 +153,18 @@ row =
               case
                 err
               of
-                Stream.Closed#0 ->
+                WebStream.Closed#0 ->
                   "Closed"
-                (Stream.Cancelled#1 _) ->
+                (WebStream.Cancelled#1 _) ->
                   case
                     err
                   of
-                    (Stream.Cancelled#1 $n0) ->
+                    (WebStream.Cancelled#1 $n0) ->
                       prim str_append
                         "Cancelled: "
                         $n0
 
-                Stream.Locked#2 ->
+                WebStream.Locked#2 ->
                   "Locked"
 
             $n2 =
@@ -189,7 +189,7 @@ row =
               $n3
         task
 
-roundTrip : (String.String, Task.Internal.Task Stream.Error (Stream.Transformation Bytes.Bytes Bytes.Bytes), Task.Internal.Task Stream.Error (Stream.Transformation Bytes.Bytes Bytes.Bytes) -> Task.Internal.Task Basics.Never String.String)
+roundTrip : (String.String, Task.Internal.Task WebStream.Error (WebStream.Transformation Bytes.Bytes Bytes.Bytes), Task.Internal.Task WebStream.Error (WebStream.Transformation Bytes.Bytes Bytes.Bytes) -> Task.Internal.Task Basics.Never String.String)
 roundTrip =
   \name, compress, decompress ->
     app
@@ -203,7 +203,7 @@ roundTrip =
         let
           $q98 =
             app
-              Stream.fromArray$kP
+              WebStream.fromArray$kP
               array
                 app
                   Bytes.fromString
@@ -215,18 +215,18 @@ roundTrip =
             app
               Task.andThen$kI4I4P
               app
-                Stream.awaitAndPipeThrough$kPP
+                WebStream.awaitAndPipeThrough$kPP
                 compress
               $q98
         in
           app
             Task.andThen$kI4I4P
             app
-              Stream.awaitAndPipeThrough$kPP
+              WebStream.awaitAndPipeThrough$kPP
               decompress
             $q97
 
-step : (Basics.Int, Basics.Int -> Stream.CustomTransformationAction Basics.Int Basics.Int)
+step : (Basics.Int, Basics.Int -> WebStream.CustomTransformationAction Basics.Int Basics.Int)
 step =
   \state, n ->
     let
@@ -239,7 +239,7 @@ step =
         $m2
       of
         Basics.True#0 ->
-          Stream.Close#2
+          WebStream.Close#2
             array
               state
         Basics.False#1 ->
@@ -253,7 +253,7 @@ step =
               $m1
             of
               Basics.True#0 ->
-                Stream.Cancel#3
+                WebStream.Cancel#3
                   "negative"
               Basics.False#1 ->
                 let
@@ -266,12 +266,12 @@ step =
                     $m0
                   of
                     Basics.True#0 ->
-                      Stream.UpdateState#0
+                      WebStream.UpdateState#0
                         prim i32_add
                           state
                           1i32
                     Basics.False#1 ->
-                      Stream.Send#1
+                      WebStream.Send#1
                         let
                           $fstate =
                             prim i32_add
@@ -293,7 +293,7 @@ step =
 
 
 
-sumOf : (Task.Internal.Task Stream.Error (Stream.Readable Basics.Int) -> Task.Internal.Task Stream.Error String.String)
+sumOf : (Task.Internal.Task WebStream.Error (WebStream.Readable Basics.Int) -> Task.Internal.Task WebStream.Error String.String)
 sumOf =
   \stream ->
     app
@@ -302,7 +302,7 @@ sumOf =
       app
         Task.andThen$kI4I4P
         app
-          Stream.readUntilClosed$kI4I4
+          WebStream.readUntilClosed$kI4I4
           \n, acc ->
             Result.Ok#0
               prim i32_add
@@ -323,7 +323,7 @@ run =
             app
               Case.sumOf
               app
-                Stream.fromArray$kI4
+                WebStream.fromArray$kI4
                 array
                   1i32
                   2i32
@@ -334,7 +334,7 @@ run =
             let
               $q101 =
                 app
-                  Stream.fromArray$kI4
+                  WebStream.fromArray$kI4
                   array
                     1i32
                     2i32
@@ -345,13 +345,13 @@ run =
                 app
                   Task.andThen$kI4I4P
                   app
-                    Stream.awaitAndPipeThrough$kI4I4
+                    WebStream.awaitAndPipeThrough$kI4I4
                     let
                       $n0 =
                         Case.step
                     in
                       app
-                        Stream.customTransformationWithOptions$kI4I4I4P
+                        WebStream.customTransformationWithOptions$kI4I4I4P
                         $n0
                         record
                           .initialState =
@@ -365,7 +365,7 @@ run =
               app
                 Task.andThen$kI4PP
                 app
-                  Stream.readUntilClosed$kI4P
+                  WebStream.readUntilClosed$kI4P
                   \n, acc ->
                     Result.Ok#0
                       let
@@ -411,7 +411,7 @@ run =
             let
               $q103 =
                 app
-                  Stream.fromArray$kI4
+                  WebStream.fromArray$kI4
                   array
                     4i32
                     -1i32
@@ -419,13 +419,13 @@ run =
                 app
                   Task.andThen$kI4I4P
                   app
-                    Stream.awaitAndPipeThrough$kI4I4
+                    WebStream.awaitAndPipeThrough$kI4I4
                     let
                       $n4 =
                         Case.step
                     in
                       app
-                        Stream.customTransformationWithOptions$kI4I4I4P
+                        WebStream.customTransformationWithOptions$kI4I4I4P
                         $n4
                         record
                           .initialState =
@@ -439,7 +439,7 @@ run =
               app
                 Task.andThen$kI4PP
                 app
-                  Stream.readUntilClosed$kI4P
+                  WebStream.readUntilClosed$kI4P
                   \$0, acc ->
                     Result.Ok#0
                       acc
@@ -458,21 +458,21 @@ run =
                     Task.andThen$kI4I4P
                     \$0 ->
                       app
-                        Stream.read$kI4
+                        WebStream.read$kI4
                         app
-                          Stream.readable$kI4I4
+                          WebStream.readable$kI4I4
                           t
                     app
                       Task.andThen$kI4I4P
                       \other ->
                         app
-                          Stream.pipeThrough$kI4I4
+                          WebStream.pipeThrough$kI4I4
                           other
                           app
-                            Stream.readable$kI4I4
+                            WebStream.readable$kI4I4
                             t
-                      Stream.identityTransformation$kI4P
-              Stream.identityTransformation$kI4P
+                      WebStream.identityTransformation$kI4P
+              WebStream.identityTransformation$kI4P
           app
             Case.row
             "write, write, close, read"
@@ -485,19 +485,19 @@ run =
                     app
                       Case.readText
                       app
-                        Stream.readable$kPP
+                        WebStream.readable$kPP
                         t
                   app
                     Task.andThen$kI4UP
-                    Stream.closeWritable$kP
+                    WebStream.closeWritable$kP
                     let
                       $n5 =
                         app
-                          Stream.writable$kPP
+                          WebStream.writable$kPP
                           t
                       $q104 =
                         app
-                          Stream.write$kP
+                          WebStream.write$kP
                           app
                             Bytes.fromString
                             "ab"
@@ -506,11 +506,11 @@ run =
                       app
                         Task.andThen$kI4I4P
                         app
-                          Stream.writeStringAsBytes
+                          WebStream.writeStringAsBytes
                           "cd"
                         $q104
               app
-                Stream.identityTransformationWithOptions$kPP
+                WebStream.identityTransformationWithOptions$kPP
                 record
                   .readCapacity =
                     2i32
@@ -529,17 +529,17 @@ run =
                     Task.andThen$kUI4P
                     \$0 ->
                       app
-                        Stream.read$kI4
+                        WebStream.read$kI4
                         app
-                          Stream.readable$kI4I4
+                          WebStream.readable$kI4I4
                           t
                     app
-                      Stream.cancelReadable$kI4
+                      WebStream.cancelReadable$kI4
                       "stop"
                       app
-                        Stream.readable$kI4I4
+                        WebStream.readable$kI4I4
                         t
-              Stream.identityTransformation$kI4P
+              WebStream.identityTransformation$kI4P
           app
             Case.row
             "a write after cancelWritable"
@@ -554,18 +554,18 @@ run =
                     Task.andThen$kUI4P
                     \$0 ->
                       app
-                        Stream.write$kI4
+                        WebStream.write$kI4
                         1i32
                         app
-                          Stream.writable$kI4I4
+                          WebStream.writable$kI4I4
                           t
                     app
-                      Stream.cancelWritable$kI4
+                      WebStream.cancelWritable$kI4
                       "stop"
                       app
-                        Stream.writable$kI4I4
+                        WebStream.writable$kI4I4
                         t
-              Stream.identityTransformation$kI4P
+              WebStream.identityTransformation$kI4P
           app
             Case.row
             "pipeTo, then read"
@@ -580,12 +580,12 @@ run =
                       app
                         Task.succeed$kI4P
                         app
-                          Stream.readable$kI4I4
+                          WebStream.readable$kI4I4
                           t
                   let
                     $q105 =
                       app
-                        Stream.fromArray$kI4
+                        WebStream.fromArray$kI4
                         array
                           7i32
                           8i32
@@ -594,13 +594,13 @@ run =
                     app
                       Task.andThen$kI4UP
                       app
-                        Stream.pipeTo$kI4
+                        WebStream.pipeTo$kI4
                         app
-                          Stream.writable$kI4I4
+                          WebStream.writable$kI4I4
                           t
                       $q105
               app
-                Stream.identityTransformationWithOptions$kI4P
+                WebStream.identityTransformationWithOptions$kI4P
                 record
                   .readCapacity =
                     10i32
@@ -612,7 +612,7 @@ run =
             let
               $q108 =
                 app
-                  Stream.fromArray$kP
+                  WebStream.fromArray$kP
                   array
                     "héllo "
                     "wörld 😀"
@@ -620,21 +620,21 @@ run =
                 app
                   Task.andThen$kI4I4P
                   app
-                    Stream.awaitAndPipeThrough$kPP
-                    Stream.textEncoder$kP
+                    WebStream.awaitAndPipeThrough$kPP
+                    WebStream.textEncoder$kP
                   $q108
               $q106 =
                 app
                   Task.andThen$kI4I4P
                   app
-                    Stream.awaitAndPipeThrough$kPP
-                    Stream.textDecoder$kP
+                    WebStream.awaitAndPipeThrough$kPP
+                    WebStream.textDecoder$kP
                   $q107
             in
               app
                 Task.andThen$kI4PP
                 app
-                  Stream.readUntilClosed$kPP
+                  WebStream.readUntilClosed$kPP
                   \s, acc ->
                     Result.Ok#0
                       prim str_append
@@ -645,18 +645,18 @@ run =
           app
             Case.roundTrip
             "gzip"
-            Stream.gzipCompression$kP
-            Stream.gzipDecompression$kP
+            WebStream.gzipCompression$kP
+            WebStream.gzipDecompression$kP
           app
             Case.roundTrip
             "deflate"
-            Stream.deflateCompression$kP
-            Stream.deflateDecompression$kP
+            WebStream.deflateCompression$kP
+            WebStream.deflateDecompression$kP
           app
             Case.roundTrip
             "deflate-raw"
-            Stream.deflateRawCompression$kP
-            Stream.deflateRawDecompression$kP
+            WebStream.deflateRawCompression$kP
+            WebStream.deflateRawDecompression$kP
           app
             Case.row
             "nullTransformation"
@@ -666,7 +666,7 @@ run =
               let
                 $q110 =
                   app
-                    Stream.fromArray$kI4
+                    WebStream.fromArray$kI4
                     array
                       1i32
                       2i32
@@ -674,16 +674,16 @@ run =
                   app
                     Task.andThen$kI4I4P
                     app
-                      Stream.awaitAndPipeThrough$kI4I4
+                      WebStream.awaitAndPipeThrough$kI4I4
                       app
-                        Stream.nullTransformation$kI4P
+                        WebStream.nullTransformation$kI4P
                         0i32
                     $q110
               in
                 app
                   Task.andThen$kI4I4P
                   app
-                    Stream.readUntilClosed$kI4I4
+                    WebStream.readUntilClosed$kI4I4
                     \n, acc ->
                       Result.Ok#0
                         prim i32_add

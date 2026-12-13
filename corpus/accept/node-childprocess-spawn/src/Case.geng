@@ -12,7 +12,7 @@ arguments without a shell, which the kernel joined into one program name.
 
 import Bytes exposing (Bytes)
 import ChildProcess exposing (Connection(..), RunDuration(..), Shell(..))
-import Stream
+import WebStream
 import Task exposing (Task)
 
 
@@ -48,11 +48,11 @@ text bytes =
     Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>"
 
 
-readAll : Stream.Readable Bytes -> Task x String
+readAll : WebStream.Readable Bytes -> Task x String
 readAll readable =
     readable
-        |> Stream.readUntilClosed (\chunk acc -> Ok (acc ++ text chunk)) ""
-        |> Task.onError (\e -> Task.succeed ("stream error " ++ Stream.errorToString e))
+        |> WebStream.readUntilClosed (\chunk acc -> Ok (acc ++ text chunk)) ""
+        |> Task.onError (\e -> Task.succeed ("stream error " ++ WebStream.errorToString e))
 
 
 exitAnswer : ChildProcess.Child -> Task x String
@@ -79,8 +79,8 @@ talk cp =
                         Task.succeed "no streams"
 
                     Just io ->
-                        Stream.write (Bytes.fromString "hello") io.input
-                            |> Task.andThen Stream.closeWritable
+                        WebStream.write (Bytes.fromString "hello") io.input
+                            |> Task.andThen WebStream.closeWritable
                             |> Task.map (\_ -> {})
                             |> Task.onError (\e -> Task.succeed {})
                             |> Task.andThen (\_ -> readAll io.output)

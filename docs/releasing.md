@@ -2875,6 +2875,99 @@ steps; `syntax.md` S8).
     cases too.
   - puritty's app builds.
 
+### RL18.6 · `stream` is `web-streams`, and `Stream` is `WebStream` (Dnene166, 2026-12-13, on nene)
+
+**Where it came from.** Reading the standard library's documentation site
+(§DC24), Gilbert found `stream` an odd name: so generic, for what is only
+Web Streams.
+
+**What it is.** The package is the WHATWG Web Streams API, JavaScript's
+`ReadableStream`, `WritableStream` and `TransformStream`, with gzip and
+deflate. It builds only for `js` and `wasm`, and its summary already said
+"Web Streams". The name is inherited, not designed: in Gren, `Stream` was
+a module of `core`. D34 moved it into a package of its own
+(`m1b-source.md` §SO21), and the package took the module's name.
+- On the JavaScript side, `node` imports it in 13 files: stdin and stdout,
+  files, child processes and HTTP. `browser` and `simulation` import it
+  once each, and so do the front end and the formatter, argparse and
+  coverage code, which run on node.
+- Native and the BEAM never use it. `os` reads and writes whole `Bytes`.
+  puritty, the Story Point Saloon and ohnotype import none of it.
+
+**Dnene166:** the package is `web-streams`
+(`github.com/geng-language/web-streams`), and its modules are `WebStream`
+and `WebStream.Log`. The package's name says what it is, on the
+documentation site too. Renaming the module as well leaves `Stream` free
+for a stream that every target has, if Geng ever gets one, where a
+JavaScript-only binding would otherwise hold the obvious name.
+- It is a break before 0.1.0, and there are no users to migrate
+  (no-users rule). Gren code that imports `Stream` needs its import
+  changed, and Geng already differs from Gren by more than that.
+- `Stream.Log` is how a node program prints, so this changes the most
+  visible line of the most common program. That is why it is done before
+  the release.
+
+**What moved.**
+- `packages/stream` is `packages/web-streams`, and `std/stream` is
+  `std/web-streams`. `Stream.geng`, `Stream/Log.geng`, `Ext/Stream.js` and
+  `Ext/Sim/Stream.js` are `WebStream`'s, and its externs name the JS module
+  `WebStream`. The simulation's event labels say `WebStream.read` and so
+  on. The module comment now says what Web Streams are, and that a native
+  or BEAM program uses whole `Bytes` from `os` and `beam` instead.
+- Every Geng source that imports it is changed, in this repository and
+  in the forks: `node`, the compiler front end, `compiler-node`,
+  `gren-argparse`, `gren-coverage-node` and `gren-format`. `core`'s
+  `Console` comment names the new package. 58 sources that were formatted
+  before were formatted again, since `import WebStream` sorts elsewhere.
+- The corpus's six cases import `WebStream`, and their `requires` tag is
+  `web-streams`. `inspect-core-types` prints its own labels, so its
+  expected output says `WebStream.Error`. The `stock-gren` target no
+  longer has the feature: stock's `core` has the same module as `Stream`,
+  and a case written for the fork's name is not stock's to build.
+- The harness's package tables (`run.py`, `docs.py`, `fmt.py`,
+  `beam.py`, `coverage.py`) and the benches' manifests name `web-streams`.
+  `geng help native` and the site's status and FAQ pages list it under
+  its new name.
+
+**Left as they are.**
+- The retired checkouts. `gren-toml` imports `Stream`, but nothing builds
+  it.
+- `blaix/gren-effectful-tests`, which nothing builds since §RL17.
+  `bench/beam-test/prepare.py` patches a copy of its `Log.geng`, so its
+  search strings stay `Stream`, and the manifest it writes names
+  `web-streams`.
+- Recorded measurements (`bench/own/measure`, `bench/pushlast/census`),
+  built JavaScript under `bench/ryu`, the stock runners' templates in
+  `run.py`, and the design documents. They describe what was, and say
+  `stream`.
+
+**What was measured.** Core goldens were re-recorded. In the top-level
+`deps.sha256`, only the modules that import `WebStream` moved. In the
+`passed` and `mono` trees, specialized rows such as `core.Time` were
+regrouped, because a specialization's name hashes in the name of the
+module it came from.
+
+18 of 19 gates ran together (all but `fmt-fuzz`, since no syntax changed),
+and 15 passed at once.
+- `suites` 53/53, `docs` 54, `core-golden` and `cache` 265 each, `embed`
+  192 pass and 8 skip, and `fmt`, `beam`, `refine`, `oracle`, `own`,
+  `wire`, `native`, `proto`, `resolve`, `quad` and `scaling` all passed.
+- `reject/bare-name-not-standard` lists the standard packages by name, so
+  its recording is changed to say `web-streams`.
+- `accept/c-native-variables` failed on all four C targets and on
+  `--optimize`. That was not this rename. Its header,
+  `packages/vars/vendor/include/vars_scale.h`, never reached the
+  repository from gmktec7 (Dgmk74), because the root `.gitignore` ignores
+  every `vendor/`. The header is recreated with `VARS_SCALE 7`, the value
+  the case's `135` implies, and `.gitignore` now excepts that one
+  directory.
+- `browser` failed one run, WebKit's script shape of
+  `navigation-no-links`, with 279 of 280 passing. The case does not use
+  Web Streams. It then passed 13 times out of 13: three runs on a quiet
+  machine and ten with every core busy. It is counted as a flake.
+
+Both cases now pass on every target that failed them.
+
 ## RL19 · Step 1.5: a race keeps what its readers took — **survey; built (Dnene122)**
 
 §RL14.13's survey, made 2026-12-07 on nene, of the options Dnene120 put on

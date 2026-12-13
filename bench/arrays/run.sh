@@ -42,7 +42,7 @@ project() { # DIR CORE EXTRA-PACKAGES...
     # `core` is not listed since 5b: it is the column's `GENG_CORE` (D297).
     local dir="$1"; shift 2
     python3 "$repo/bench/manifest.py" "$dir" \
-        "github.com/geng-language/stream=$repo/packages/stream" \
+        "github.com/geng-language/web-streams=$repo/packages/web-streams" \
         "github.com/geng-language/node=$repo/vendor/gren-lang/node" \
         "github.com/geng-language/url=$repo/packages/url" "$@"
 }

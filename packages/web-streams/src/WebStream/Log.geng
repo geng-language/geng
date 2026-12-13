@@ -1,4 +1,4 @@
-module Stream.Log exposing
+module WebStream.Log exposing
     ( bytes
     , line
     , string
@@ -22,23 +22,23 @@ fails!
 
 import Basics exposing ((++), (|>))
 import Bytes exposing (Bytes)
-import Stream
 import String exposing (String)
 import Task exposing (Task)
+import WebStream
 
 
 {-| Send `Bytes` to a writable byte stream. Any potential error is ignored.
 -}
-bytes : Stream.Writable Bytes -> Bytes -> Task x {}
+bytes : WebStream.Writable Bytes -> Bytes -> Task x {}
 bytes stream data =
-    Stream.write data stream
+    WebStream.write data stream
         |> Task.andThen (\_ -> Task.succeed {})
         |> Task.onError (\_ -> Task.succeed {})
 
 
 {-| Send a `String` to a writable byte stream. Any potential error is ignored.
 -}
-string : Stream.Writable Bytes -> String -> Task x {}
+string : WebStream.Writable Bytes -> String -> Task x {}
 string stream data =
     bytes stream (Bytes.fromString data)
 
@@ -46,6 +46,6 @@ string stream data =
 {-| Send a `String` to a writable byte stream. The ´String` will end with a newline character.
 Any potential error is ignored.
 -}
-line : Stream.Writable Bytes -> String -> Task x {}
+line : WebStream.Writable Bytes -> String -> Task x {}
 line stream data =
     string stream (data ++ "\n")

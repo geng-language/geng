@@ -596,7 +596,7 @@ Dgmk46). Then what only `core` can show, read from its `docs.json`: `(+)` is
 `Basics.Num`'s `add` under `Num a` (§DC3), `Basics` lists its classes,
 `Dict`'s `Eq` is written and has words, `Time.Posix`'s `Ord` is derived with
 its `Ordering:` line, `Array.sort` has its `Ord a`, and every module serves
-every target (Dgmk47); and that `stream`'s `Stream.Log` serves `js` and `wasm`
+every target (Dgmk47); and that `web-streams`' `WebStream.Log` serves `js` and `wasm`
 because of `Stream`.
 
 `corpus/docs/` holds fixtures, each a first-party package whose manifest the

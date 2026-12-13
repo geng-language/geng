@@ -52,7 +52,7 @@ def linked_externs(name: str) -> list[str]:
 PACKAGE_ROOTS = {
     "core": REPO / "vendor/gren-lang/core/src",
     "node": REPO / "vendor/gren-lang/node/src",
-    "stream": REPO / "packages/stream/src",
+    "web-streams": REPO / "packages/web-streams/src",
     "crypto": REPO / "packages/crypto/src",
     "url": REPO / "packages/url/src",
     "log": REPO / "packages/log/src",
@@ -156,7 +156,7 @@ def scan_case(case: Path) -> dict:
 
 
 # Features the harness's `geng-beam` drops as JavaScript-only (run.py:1037).
-JS_ONLY = {"extern-js", "node", "stream", "crypto", "crypto-unreleased", "filehandle-metadata"}
+JS_ONLY = {"extern-js", "node", "web-streams", "crypto", "crypto-unreleased", "filehandle-metadata"}
 
 
 def own_externs(case: Path) -> list[tuple[str, list[str], bool]]:
@@ -191,7 +191,7 @@ def classify(row: dict) -> str:
     pk = set(row["packages"])
     if row["kind"] == "interop" or "beam" in pk:
         return "beam-only"
-    if set(row["requires"]) & JS_ONLY or pk & {"node", "stream", "crypto"}:
+    if set(row["requires"]) & JS_ONLY or pk & {"node", "web-streams", "crypto"}:
         return "js-only"
     if any(not body and "c" not in langs for _, langs, body in row["externs"]):
         return "own-extern-no-c"
@@ -234,7 +234,7 @@ def main() -> None:
     for p, n in c.most_common():
         print(f"  {n:4}  {p}")
     print("\n== accept: node/stream/crypto modules imported (cases)")
-    c = Counter(m for r in acc for m, p in r["imports"].items() if p in ("node", "stream", "crypto"))
+    c = Counter(m for r in acc for m, p in r["imports"].items() if p in ("node", "web-streams", "crypto"))
     for m, n in c.most_common():
         print(f"  {n:4}  {m}")
     print("\n== accept: node-package permissions (case.json `permission`)")

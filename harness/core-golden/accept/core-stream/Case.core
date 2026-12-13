@@ -14,7 +14,7 @@ module Case
   readText
   roundTrip
 
-readText : (Stream.Readable Bytes.Bytes -> Task.Internal.Task Stream.Error String.String)
+readText : (WebStream.Readable Bytes.Bytes -> Task.Internal.Task WebStream.Error String.String)
 readText =
   \stream ->
     app
@@ -23,7 +23,7 @@ readText =
         Basics.apR
         stream
         app
-          Stream.readUntilClosed
+          WebStream.readUntilClosed
           \b, acc ->
             Result.Ok#0
               app
@@ -47,7 +47,7 @@ readText =
               "not UTF-8"
 
 
-row : (String.String, Task.Internal.Task Stream.Error String.String -> Task.Internal.Task Basics.Never String.String)
+row : (String.String, Task.Internal.Task WebStream.Error String.String -> Task.Internal.Task Basics.Never String.String)
 row =
   \name, task ->
     app
@@ -77,10 +77,10 @@ row =
                 String.$i$Appendable$String$append
                 ": fails, "
                 app
-                  Stream.errorToString
+                  WebStream.errorToString
                   err
 
-roundTrip : (String.String, Task.Internal.Task Stream.Error (Stream.Transformation Bytes.Bytes Bytes.Bytes), Task.Internal.Task Stream.Error (Stream.Transformation Bytes.Bytes Bytes.Bytes) -> Task.Internal.Task Basics.Never String.String)
+roundTrip : (String.String, Task.Internal.Task WebStream.Error (WebStream.Transformation Bytes.Bytes Bytes.Bytes), Task.Internal.Task WebStream.Error (WebStream.Transformation Bytes.Bytes Bytes.Bytes) -> Task.Internal.Task Basics.Never String.String)
 roundTrip =
   \name, compress, decompress ->
     app
@@ -96,7 +96,7 @@ roundTrip =
           app
             Basics.apR
             app
-              Stream.fromArray
+              WebStream.fromArray
               array
                 app
                   Bytes.fromString
@@ -107,18 +107,18 @@ roundTrip =
             app
               Task.andThen
               app
-                Stream.awaitAndPipeThrough
+                WebStream.awaitAndPipeThrough
                 compress
           app
             Task.andThen
             app
-              Stream.awaitAndPipeThrough
+              WebStream.awaitAndPipeThrough
               decompress
         app
           Task.andThen
           Case.readText
 
-step : (Basics.Int, Basics.Int -> Stream.CustomTransformationAction Basics.Int Basics.Int)
+step : (Basics.Int, Basics.Int -> WebStream.CustomTransformationAction Basics.Int Basics.Int)
 step =
   \state, n ->
     case
@@ -128,7 +128,7 @@ step =
         0i32
     of
       Basics.True#0 ->
-        Stream.Close#2
+        WebStream.Close#2
           array
             state
       Basics.False#1 ->
@@ -141,7 +141,7 @@ step =
             0i32
         of
           Basics.True#0 ->
-            Stream.Cancel#3
+            WebStream.Cancel#3
               "negative"
           Basics.False#1 ->
             case
@@ -151,13 +151,13 @@ step =
                 1i32
             of
               Basics.True#0 ->
-                Stream.UpdateState#0
+                WebStream.UpdateState#0
                   app
                     Basics.$i$Num$Int$add
                     state
                     1i32
               Basics.False#1 ->
-                Stream.Send#1
+                WebStream.Send#1
                   let
                     $fstate =
                       app
@@ -180,7 +180,7 @@ step =
 
 
 
-sumOf : (Task.Internal.Task Stream.Error (Stream.Readable Basics.Int) -> Task.Internal.Task Stream.Error String.String)
+sumOf : (Task.Internal.Task WebStream.Error (WebStream.Readable Basics.Int) -> Task.Internal.Task WebStream.Error String.String)
 sumOf =
   \stream ->
     app
@@ -191,7 +191,7 @@ sumOf =
         app
           Task.andThen
           app
-            Stream.readUntilClosed
+            WebStream.readUntilClosed
             \n, acc ->
               Result.Ok#0
                 app
@@ -215,7 +215,7 @@ run =
           app
             Case.sumOf
             app
-              Stream.fromArray
+              WebStream.fromArray
               array
                 1i32
                 2i32
@@ -228,7 +228,7 @@ run =
             app
               Basics.apR
               app
-                Stream.fromArray
+                WebStream.fromArray
                 array
                   1i32
                   2i32
@@ -238,15 +238,15 @@ run =
               app
                 Task.andThen
                 app
-                  Stream.awaitAndPipeThrough
+                  WebStream.awaitAndPipeThrough
                   app
-                    Stream.customTransformation
+                    WebStream.customTransformation
                     Case.step
                     0i32
             app
               Task.andThen
               app
-                Stream.readUntilClosed
+                WebStream.readUntilClosed
                 \n, acc ->
                   Result.Ok#0
                     app
@@ -267,22 +267,22 @@ run =
             app
               Basics.apR
               app
-                Stream.fromArray
+                WebStream.fromArray
                 array
                   4i32
                   -1i32
               app
                 Task.andThen
                 app
-                  Stream.awaitAndPipeThrough
+                  WebStream.awaitAndPipeThrough
                   app
-                    Stream.customTransformation
+                    WebStream.customTransformation
                     Case.step
                     0i32
             app
               Task.andThen
               app
-                Stream.readUntilClosed
+                WebStream.readUntilClosed
                 \$0, acc ->
                   Result.Ok#0
                     acc
@@ -292,7 +292,7 @@ run =
           "reading a piped stream"
           app
             Basics.apR
-            Stream.identityTransformation
+            WebStream.identityTransformation
             app
               Task.andThen
               \t ->
@@ -302,23 +302,23 @@ run =
                     Basics.apR
                     app
                       Basics.apR
-                      Stream.identityTransformation
+                      WebStream.identityTransformation
                       app
                         Task.andThen
                         \other ->
                           app
-                            Stream.pipeThrough
+                            WebStream.pipeThrough
                             other
                             app
-                              Stream.readable
+                              WebStream.readable
                               t
                     app
                       Task.andThen
                       \$0 ->
                         app
-                          Stream.read
+                          WebStream.read
                           app
-                            Stream.readable
+                            WebStream.readable
                             t
                   app
                     Task.map
@@ -329,7 +329,7 @@ run =
           app
             Basics.apR
             app
-              Stream.identityTransformationWithOptions
+              WebStream.identityTransformationWithOptions
               record
                 .readCapacity =
                   2i32
@@ -345,33 +345,33 @@ run =
                     app
                       Basics.apR
                       app
-                        Stream.writeStringAsBytes
+                        WebStream.writeStringAsBytes
                         "ab"
                         app
-                          Stream.writable
+                          WebStream.writable
                           t
                       app
                         Task.andThen
                         app
-                          Stream.writeStringAsBytes
+                          WebStream.writeStringAsBytes
                           "cd"
                     app
                       Task.andThen
-                      Stream.closeWritable
+                      WebStream.closeWritable
                   app
                     Task.andThen
                     \$0 ->
                       app
                         Case.readText
                         app
-                          Stream.readable
+                          WebStream.readable
                           t
         app
           Case.row
           "a read after cancelReadable"
           app
             Basics.apR
-            Stream.identityTransformation
+            WebStream.identityTransformation
             app
               Task.andThen
               \t ->
@@ -380,18 +380,18 @@ run =
                   app
                     Basics.apR
                     app
-                      Stream.cancelReadable
+                      WebStream.cancelReadable
                       "stop"
                       app
-                        Stream.readable
+                        WebStream.readable
                         t
                     app
                       Task.andThen
                       \$0 ->
                         app
-                          Stream.read
+                          WebStream.read
                           app
-                            Stream.readable
+                            WebStream.readable
                             t
                   app
                     Task.map
@@ -401,7 +401,7 @@ run =
           "a write after cancelWritable"
           app
             Basics.apR
-            Stream.identityTransformation
+            WebStream.identityTransformation
             app
               Task.andThen
               \t ->
@@ -410,19 +410,19 @@ run =
                   app
                     Basics.apR
                     app
-                      Stream.cancelWritable
+                      WebStream.cancelWritable
                       "stop"
                       app
-                        Stream.writable
+                        WebStream.writable
                         t
                     app
                       Task.andThen
                       \$0 ->
                         app
-                          Stream.write
+                          WebStream.write
                           1i32
                           app
-                            Stream.writable
+                            WebStream.writable
                             t
                   app
                     Task.map
@@ -434,7 +434,7 @@ run =
           app
             Basics.apR
             app
-              Stream.identityTransformationWithOptions
+              WebStream.identityTransformationWithOptions
               record
                 .readCapacity =
                   10i32
@@ -448,7 +448,7 @@ run =
                   app
                     Basics.apR
                     app
-                      Stream.fromArray
+                      WebStream.fromArray
                       array
                         7i32
                         8i32
@@ -456,9 +456,9 @@ run =
                     app
                       Task.andThen
                       app
-                        Stream.pipeTo
+                        WebStream.pipeTo
                         app
-                          Stream.writable
+                          WebStream.writable
                           t
                   app
                     Task.andThen
@@ -468,7 +468,7 @@ run =
                         app
                           Task.succeed
                           app
-                            Stream.readable
+                            WebStream.readable
                             t
         app
           Case.row
@@ -480,24 +480,24 @@ run =
               app
                 Basics.apR
                 app
-                  Stream.fromArray
+                  WebStream.fromArray
                   array
                     "héllo "
                     "wörld 😀"
                 app
                   Task.andThen
                   app
-                    Stream.awaitAndPipeThrough
-                    Stream.textEncoder
+                    WebStream.awaitAndPipeThrough
+                    WebStream.textEncoder
               app
                 Task.andThen
                 app
-                  Stream.awaitAndPipeThrough
-                  Stream.textDecoder
+                  WebStream.awaitAndPipeThrough
+                  WebStream.textDecoder
             app
               Task.andThen
               app
-                Stream.readUntilClosed
+                WebStream.readUntilClosed
                 \s, acc ->
                   Result.Ok#0
                     app
@@ -508,18 +508,18 @@ run =
         app
           Case.roundTrip
           "gzip"
-          Stream.gzipCompression
-          Stream.gzipDecompression
+          WebStream.gzipCompression
+          WebStream.gzipDecompression
         app
           Case.roundTrip
           "deflate"
-          Stream.deflateCompression
-          Stream.deflateDecompression
+          WebStream.deflateCompression
+          WebStream.deflateDecompression
         app
           Case.roundTrip
           "deflate-raw"
-          Stream.deflateRawCompression
-          Stream.deflateRawDecompression
+          WebStream.deflateRawCompression
+          WebStream.deflateRawDecompression
         app
           Case.row
           "nullTransformation"
@@ -530,21 +530,21 @@ run =
               app
                 Basics.apR
                 app
-                  Stream.fromArray
+                  WebStream.fromArray
                   array
                     1i32
                     2i32
                 app
                   Task.andThen
                   app
-                    Stream.awaitAndPipeThrough
+                    WebStream.awaitAndPipeThrough
                     app
-                      Stream.nullTransformation
+                      WebStream.nullTransformation
                       0i32
               app
                 Task.andThen
                 app
-                  Stream.readUntilClosed
+                  WebStream.readUntilClosed
                   \n, acc ->
                     Result.Ok#0
                       app
