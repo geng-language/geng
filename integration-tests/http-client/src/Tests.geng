@@ -10,8 +10,8 @@ import HttpServer
 import Json.Decode as DE
 import Json.Encode as JE
 import Node
-import Stream
 import Task exposing (Task)
+import WebStream
 
 
 -- Runner
@@ -36,7 +36,7 @@ main =
 
 
 type Error
-    = StreamErr Stream.Error
+    = StreamErr WebStream.Error
     | HttpErr HttpClient.Error
 
 
@@ -147,7 +147,7 @@ suite permission =
                         (\_ -> Expect.equal {} res.data)
                 )
             , await "with streaming request body"
-                (Stream.fromArray [ meaningOfLifeInBytes ]
+                (WebStream.fromArray [ meaningOfLifeInBytes ]
                     |> Task.mapError StreamErr
                     |> Task.andThen
                         (\body ->
@@ -162,13 +162,13 @@ suite permission =
                     test "streams request body" (\_ -> Expect.equal meaningOfLifeInBytes res.data)
                 )
             , await "with writable stream"
-                (Stream.identityTransformation
+                (WebStream.identityTransformation
                     |> Task.andThen
                         (\transform ->
-                            Stream.writable transform
-                                |> Stream.writeStringAsBytes "Hello!"
-                                |> Task.andThen Stream.closeWritable
-                                |> Task.map (\_ -> Stream.readable transform)
+                            WebStream.writable transform
+                                |> WebStream.writeStringAsBytes "Hello!"
+                                |> Task.andThen WebStream.closeWritable
+                                |> Task.map (\_ -> WebStream.readable transform)
                                 |> Task.mapError StreamErr
                         )
                     |> Task.andThen
@@ -185,7 +185,7 @@ suite permission =
                 )
             , await "with piped streaming requests"
                 (let
-                    request1 : Task Error (HttpClient.Response (Stream.Readable Bytes))
+                    request1 : Task Error (HttpClient.Response (WebStream.Readable Bytes))
                     request1 =
                         HttpClient.post "/echo"
                             |> HttpClient.withBytesBody "application/octet-stream" meaningOfLifeInBytes
@@ -193,7 +193,7 @@ suite permission =
                             |> send
                             |> Task.mapError HttpErr
 
-                    request2 : Stream.Readable Bytes -> Task Error (HttpClient.Response Bytes)
+                    request2 : WebStream.Readable Bytes -> Task Error (HttpClient.Response Bytes)
                     request2 streamBody =
                         HttpClient.post "/echo"
                             |> HttpClient.withStreamBody "application/octet-stream" streamBody
@@ -215,7 +215,7 @@ suite permission =
                     |> Task.mapError HttpErr
                     |> Task.andThen
                         (.data
-                            >> Stream.readUntilClosed (\a -> Array.pushFirst a >> Ok) []
+                            >> WebStream.readUntilClosed (\a -> Array.pushFirst a >> Ok) []
                             >> Task.map Bytes.flatten
                             >> Task.mapError StreamErr
                         )

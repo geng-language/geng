@@ -14,8 +14,8 @@ a signal from inside `clet`.
 import Node
 import Process
 import Source exposing (Source)
-import Stream.Log
 import Task exposing (Task)
+import WebStream.Log
 
 
 type Msg
@@ -36,10 +36,10 @@ main =
                         waitFor env (\signals -> Node.onSignalTerminate signals Terminated)
 
                     Just "Done" ->
-                        Stream.Log.line env.stdout "Done"
+                        WebStream.Log.line env.stdout "Done"
 
                     _ ->
-                        Stream.Log.line env.stdout "Invalid start argument"
+                        WebStream.Log.line env.stdout "Invalid start argument"
                             |> Task.andThen (\_ -> Node.setExitCode 1)
             )
 
@@ -56,17 +56,17 @@ waitFor env listen =
             (\signals ->
                 listen signals
                     |> Task.andThen (\_ -> Process.spawn (Process.sleep 60000))
-                    |> Task.andThen (\_ -> Stream.Log.line env.stdout "ready")
+                    |> Task.andThen (\_ -> WebStream.Log.line env.stdout "ready")
                     |> Task.andThen (\_ -> Source.next signals)
                     |> Task.andThen
                         (\msg ->
                             when msg is
                                 Just Interrupted ->
-                                    Stream.Log.line env.stdout "SIGINT"
+                                    WebStream.Log.line env.stdout "SIGINT"
                                         |> Task.andThen (\_ -> Node.exitWithCode 101)
 
                                 Just Terminated ->
-                                    Stream.Log.line env.stdout "SIGTERM"
+                                    WebStream.Log.line env.stdout "SIGTERM"
                                         |> Task.andThen (\_ -> Node.exitWithCode 102)
 
                                 Nothing ->

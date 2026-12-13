@@ -8,8 +8,8 @@ code is -1.
 
 import ChildProcess
 import Node
-import Stream.Log
 import Task exposing (Task)
+import WebStream.Log
 
 
 main : Task Never {}
@@ -24,37 +24,37 @@ main =
                                 Just "Exec" ->
                                     { ChildProcess.defaultRunOptions | shell = ChildProcess.NoShell }
                                         |> ChildProcess.run cpPerm "node" [ "--version" ]
-                                        |> Task.andThen (\result -> Stream.Log.bytes env.stdout result.stdout)
+                                        |> Task.andThen (\result -> WebStream.Log.bytes env.stdout result.stdout)
                                         |> Task.onError (\_ -> Node.setExitCode 1)
 
                                 Just "ExecNoArgsNoShell" ->
                                     { ChildProcess.defaultRunOptions | shell = ChildProcess.NoShell }
                                         |> ChildProcess.run cpPerm "true" []
-                                        |> Task.andThen (\_ -> Stream.Log.line env.stdout "Working")
+                                        |> Task.andThen (\_ -> WebStream.Log.line env.stdout "Working")
                                         |> Task.onError (\_ -> Node.setExitCode 1)
 
                                 Just "ExecShell" ->
                                     { ChildProcess.defaultRunOptions | shell = ChildProcess.DefaultShell }
                                         |> ChildProcess.run cpPerm "node" [ "--version" ]
-                                        |> Task.andThen (\result -> Stream.Log.bytes env.stdout result.stdout)
+                                        |> Task.andThen (\result -> WebStream.Log.bytes env.stdout result.stdout)
                                         |> Task.onError (\_ -> Node.setExitCode 1)
 
                                 Just "NotFound" ->
                                     { ChildProcess.defaultRunOptions | shell = ChildProcess.NoShell }
                                         |> ChildProcess.run cpPerm "foobar3" []
-                                        |> Task.andThen (\result -> Stream.Log.bytes env.stdout result.stdout)
+                                        |> Task.andThen (\result -> WebStream.Log.bytes env.stdout result.stdout)
                                         |> Task.onError
                                             (\err ->
                                                 when err is
                                                     ChildProcess.InitError inerr ->
                                                         if inerr.errorCode == "ENOENT" then
-                                                            Stream.Log.line env.stdout "Process Not Found"
+                                                            WebStream.Log.line env.stdout "Process Not Found"
 
                                                         else
-                                                            Stream.Log.line env.stdout inerr.errorCode
+                                                            WebStream.Log.line env.stdout inerr.errorCode
 
                                                     ChildProcess.ProgramError _ ->
-                                                        Stream.Log.line env.stdout "Program Error"
+                                                        WebStream.Log.line env.stdout "Program Error"
                                             )
 
                                 Just "Timeout" ->
@@ -76,7 +76,7 @@ main =
                                         |> Task.onError (exitCodeOf env)
 
                                 _ ->
-                                    Stream.Log.line env.stdout "Invalid start argument"
+                                    WebStream.Log.line env.stdout "Invalid start argument"
                         )
             )
 
@@ -85,10 +85,10 @@ exitCodeOf : Node.Environment -> ChildProcess.FailedRun -> Task Never {}
 exitCodeOf env err =
     when err is
         ChildProcess.InitError inerr ->
-            Stream.Log.line env.stdout inerr.errorCode
+            WebStream.Log.line env.stdout inerr.errorCode
 
         ChildProcess.ProgramError perr ->
-            Stream.Log.line env.stdout
+            WebStream.Log.line env.stdout
                 (when perr.ending is
                     ChildProcess.ExitedWith code ->
                         "Error: " ++ String.fromInt code

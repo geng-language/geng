@@ -4,9 +4,9 @@ import Bytes exposing (Bytes)
 import FileSystem
 import FileSystem.Path as Path
 import Node
-import Stream
-import Stream.Log
 import Task exposing (Task)
+import WebStream
+import WebStream.Log
 
 
 main : Task Never {}
@@ -28,7 +28,7 @@ run env fsPerm =
                 |> Task.map (\_ -> {})
                 |> Task.onError
                     (\err ->
-                        Stream.Log.line env.stdout ("FAIL: " ++ err)
+                        WebStream.Log.line env.stdout ("FAIL: " ++ err)
                             |> Task.andThen (\_ -> Node.setExitCode 1)
                     )
     in
@@ -147,7 +147,7 @@ run env fsPerm =
             testReadFileStream env fsPerm (FileSystem.Between { start = 1, end = 3 }) |> finish
 
         _ ->
-            (Stream.Log.line env.stdout "Invalid start argument"
+            (WebStream.Log.line env.stdout "Invalid start argument"
             )
 
 
@@ -173,9 +173,9 @@ getTempFilePath fsPerm name =
 
 writeStdout : Node.Environment -> String -> Task String {}
 writeStdout env str =
-    Stream.writeStringAsBytes str env.stdout
+    WebStream.writeStringAsBytes str env.stdout
         |> Task.map (\_ -> {})
-        |> Task.mapError Stream.errorToString
+        |> Task.mapError WebStream.errorToString
 
 
 {-| Shared by the three `writeFileStream` modes: open the stream, write the
@@ -187,9 +187,9 @@ writeFileStreamTest fsPerm mode payload target =
         |> Task.mapError FileSystem.errorToString
         |> Task.andThen
             (\writable ->
-                Stream.write (Bytes.fromString payload) writable
-                    |> Task.andThen (\_ -> Stream.closeWritable writable)
-                    |> Task.mapError Stream.errorToString
+                WebStream.write (Bytes.fromString payload) writable
+                    |> Task.andThen (\_ -> WebStream.closeWritable writable)
+                    |> Task.mapError WebStream.errorToString
             )
 
 
@@ -208,9 +208,9 @@ testReadFileStream env fsPerm mode =
         |> Task.andThen (writeStdout env)
 
 
-readAllToString : Stream.Readable Bytes -> Task String String
+readAllToString : WebStream.Readable Bytes -> Task String String
 readAllToString stream =
-    Stream.readUntilClosed
+    WebStream.readUntilClosed
         (\bytes acc ->
             when Bytes.toString bytes is
                 Just s ->
@@ -221,4 +221,4 @@ readAllToString stream =
         )
         ""
         stream
-        |> Task.mapError Stream.errorToString
+        |> Task.mapError WebStream.errorToString
