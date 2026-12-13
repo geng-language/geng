@@ -385,6 +385,21 @@ expandLinked envVars linked =
 
 
 {-| Each value once, in the order first seen. -}
+-- `a`, `a and b`, `a, b and c`
+listed : Array String -> String
+listed items =
+    when Array.popLast items is
+        Nothing ->
+            ""
+
+        Just { last, initial } ->
+            if Array.isEmpty initial then
+                last
+
+            else
+                String.join ", " initial ++ " and " ++ last
+
+
 distinct : Array String -> Array String
 distinct values =
     Array.foldl
@@ -507,13 +522,41 @@ unsetVariables unset =
         names =
             distinct (Array.map .name unset)
 
+        -- a package's line names each key once, with how many of its values
+        -- name the variable when that is more than one: a variable in ten
+        -- values was ten lines (ffi.md §F9.8, Dgmk76)
+        keyText named key =
+            let
+                count =
+                    named
+                        |> Array.keepIf (\u -> u.key == key)
+                        |> Array.map .value
+                        |> distinct
+                        |> Array.length
+            in
+            if count > 1 then
+                key ++ " (" ++ String.fromInt count ++ " values)"
+
+            else
+                key
+
+        packageLine named package =
+            let
+                ofPackage =
+                    Array.keepIf (\u -> u.package == package) named
+            in
+            PP.words (package ++ ", in its " ++ listed (Array.map (keyText ofPackage) (distinct (Array.map .key ofPackage))))
+
         one name =
+            let
+                named =
+                    Array.keepIf (\u -> u.name == name) unset
+            in
             PP.verticalBlock
                 [ PP.words (name ++ " is not set, or is empty, and it is named by:")
                 , PP.empty
-                , unset
-                    |> Array.keepIf (\u -> u.name == name)
-                    |> Array.map (\u -> PP.words ("- " ++ u.package ++ " has " ++ u.value ++ " in its " ++ u.key))
+                , distinct (Array.map .package named)
+                    |> Array.map (packageLine named)
                     |> PP.verticalBlock
                     |> PP.indent
                 , PP.empty
@@ -562,9 +605,10 @@ checkDirectories fs toString linked =
                 |> Task.onError
                     (\_ ->
                         Task.fail
-                            (missingDirectory one
+                            (missingPath one
                                 key
                                 (toString dir)
+                                "directory"
                                 (if dir.root /= "" then
                                     ""
 
@@ -573,28 +617,52 @@ checkDirectories fs toString linked =
                                 )
                             )
                     )
+
+        -- an absolute archive in link-flags, which the link would refuse
+        -- only after everything is compiled (ffi.md §F9.8, Dgmk76)
+        archive one flag =
+            let
+                path =
+                    Path.fromPosixString flag
+            in
+            if path.root /= "" && String.endsWith ".a" flag then
+                [ FileSystem.checkAccess fs [] path
+                    |> Task.map (\_ -> {})
+                    |> Task.onError (\_ -> Task.fail (missingPath one "link-flags" (toString path) "file" ""))
+                ]
+
+            else
+                []
     in
     linked
         |> Array.mapAndFlatten
             (\one ->
                 Array.map (place one "include-directories") one.flags.includeDirectories
                     ++ Array.map (place one "library-directories") one.flags.libraryDirectories
+                    ++ Array.mapAndFlatten (archive one) one.flags.linkFlags
             )
         |> Task.sequence
         |> Task.map (\_ -> {})
 
 
-missingDirectory : Linked -> String -> String -> String -> Report
-missingDirectory one key path beside =
+missingPath : Linked -> String -> String -> String -> String -> Report
+missingPath one key path thing beside =
     Report.create
-        "A DIRECTORY IS NOT THERE"
+        ("A " ++ String.toUpper thing ++ " IS NOT THERE")
         Nothing
         (PP.verticalBlock
-            ([ PP.words ("The [native] table of " ++ one.name ++ " has " ++ path ++ " in its " ++ key ++ ", and there is no such directory" ++ beside ++ ".")
+            ([ PP.words ("The [native] table of " ++ one.name ++ " has " ++ path ++ " in its " ++ key ++ ", and there is no such " ++ thing ++ beside ++ ".")
              , PP.empty
              ]
                 ++ (if Array.isEmpty one.variables then
-                        [ PP.words "A directory in a [native] table is relative to the package's geng.toml, or begins with a variable." ]
+                        [ PP.words
+                            (if thing == "directory" then
+                                "A directory in a [native] table is relative to the package's geng.toml, or begins with a variable."
+
+                             else
+                                "The table names it as it is written: it may have moved, or not have been built yet."
+                            )
+                        ]
 
                     else
                         [ PP.words "The table names these variables:"
@@ -611,7 +679,10 @@ missingDirectory one key path beside =
 variableLines : Array { name : String, value : String } -> PP.Document
 variableLines variables =
     variables
-        |> Array.map (\v -> PP.text (v.name ++ "=" ++ v.value))
+        -- never wrapped: a value is a path to copy, and a path cut at the last
+        -- column, its second half without the indentation, copies broken
+        -- (ffi.md §F9.8, Dgmk76)
+        |> Array.map (\v -> PP.unbroken (v.name ++ "=" ++ v.value))
         |> PP.verticalBlock
 
 
@@ -2141,7 +2212,7 @@ namedVariables linked =
         , PP.words "The [native] tables named these variables, and one that names the wrong place may be what it refused:"
         , PP.empty
         , named
-            |> Array.map (\one -> PP.verticalBlock [ PP.text (one.name ++ ":"), variableLines one.variables |> PP.indent ])
+            |> Array.map (\one -> PP.verticalBlock [ PP.unbroken (one.name ++ ":"), variableLines one.variables |> PP.indent ])
             |> PP.verticalBlock
             |> PP.indent
         ]

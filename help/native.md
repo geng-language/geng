@@ -364,11 +364,11 @@ goes in `c-flags` as `-I/opt/sdk/include`, or names a variable (below).
 `[native]` value may name an environment variable as `${NAME}`, which the
 build replaces with the variable's value. Variables that are not set, or are
 empty, stop the build before anything is compiled, with one report naming
-each and every package, key and value that names it. A directory that a
-variable makes absolute is used as it is; one it leaves relative is the
-package's. An `include-directories` or `library-directories` entry that is
-not there stops the build before the compiler runs, naming the variables and
-their values; and when the compiler refuses the program, the report lists
+each and the keys of each package that name it. A directory that a variable
+makes absolute is used as it is; one it leaves relative is the package's. An
+`include-directories` or `library-directories` entry that is not there, or
+an absolute `.a` archive in `link-flags`, stops the build before the
+compiler runs, naming the variables and their values; and when the compiler refuses the program, the report lists
 the variables every `[native]` table named, since one naming the wrong place
 looks like a header or a library the package got wrong:
 

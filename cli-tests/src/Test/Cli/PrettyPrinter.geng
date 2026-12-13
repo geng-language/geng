@@ -37,6 +37,12 @@ suites =
                         |> PP.toStringWithOptions
                             { PP.defaultOptions | maxColumns = 5 }
                         |> Expect.equal "Hello\n, wor\nld!"
+                , pure "unbroken is never split, and keeps its indentation" <| \{} ->
+                    PP.unbroken "NAME=/a/long/path"
+                        |> PP.indent
+                        |> PP.toStringWithOptions
+                            { PP.defaultOptions | maxColumns = 10 }
+                        |> Expect.equal "    NAME=/a/long/path"
                 , pure "words ignores spaces and newlines" <| \{} ->
                     PP.words "My      fancy\n words"
                         |> PP.toString
@@ -46,6 +52,11 @@ suites =
                         |> PP.toStringWithOptions
                             { PP.defaultOptions | maxColumns = 5 }
                         |> Expect.equal "My\nfancy\nwords"
+                , pure "a line of words is never longer than the max column, the spaces counted" <| \{} ->
+                    PP.words "ab cd ef"
+                        |> PP.toStringWithOptions
+                            { PP.defaultOptions | maxColumns = 5 }
+                        |> Expect.equal "ab cd\nef"
                 ]
             , group "color"
                 [ pure "colorized returns provided text with ansi escape sequence" <| \{} ->

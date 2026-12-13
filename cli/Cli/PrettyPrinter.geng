@@ -3,6 +3,7 @@ module Cli.PrettyPrinter exposing
     --
     , empty
     , text
+    , unbroken
     , words
     , indent
     , block
@@ -24,7 +25,7 @@ module Cli.PrettyPrinter exposing
 it to the terminal.
 
 @docs Document
-@docs empty, text, words, indent, block, verticalBlock
+@docs empty, text, unbroken, words, indent, block, verticalBlock
 @docs Color, color, intenseColor, stripColor
 @docs toString, ToStringOptions, defaultOptions, toStringWithOptions
 -}
@@ -38,6 +39,7 @@ it to the terminal.
 type Document
     = Empty
     | Text String
+    | Unbroken String
     | Words (Array String)
     | Colorized { color : Color, intense : Bool, document : Document }
     | Indented Document
@@ -65,6 +67,18 @@ text str =
         |> String.replace "\r" ""
         |> String.replace "\n" " "
         |> Text
+
+
+{-| Like [text](#text), but never broken over lines, however long: a line
+that is copied out of the terminal, as a path is, is better left running
+past the last column than cut where the copy would break it.
+-}
+unbroken : String -> Document
+unbroken str =
+    str
+        |> String.replace "\r" ""
+        |> String.replace "\n" " "
+        |> Unbroken
 
 
 {-| Similar to [text](#text), but word boundaries are respected if the `String` has
@@ -145,6 +159,9 @@ stripColor doc =
             doc
             
         Text _ ->
+            doc
+
+        Unbroken _ ->
             doc
 
         Words _ ->
@@ -260,6 +277,9 @@ toStringHelper indentPrefix nextIndent maxColumns newlineSeparator doc =
             else
                 indentedText
 
+        Unbroken str ->
+            indentPrefix ++ str
+
         Words parts ->
             let
                 maxColumnsAfterIndent = 
@@ -346,7 +366,9 @@ addToWordSplitter maxWidth str { currentLine, lines } =
                 String.join " " currentLine
                     |> String.count
         in
-        if String.count str + currentWidth > maxWidth then
+        -- the word and the space before it: a line could be one longer
+        -- than `maxWidth` (geng-lang `ffi.md` §F9.8, Dgmk76)
+        if currentWidth + 1 + String.count str > maxWidth then
             addToWordSplitter maxWidth str
                 { currentLine = []
                 , lines = Array.pushLast currentLine lines

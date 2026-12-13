@@ -47,6 +47,9 @@ largest items =
 ```
 
 - `when x is` (not `case x of`); `Array` (not `List`): `[ 1, 2, 3 ]`, no `::`.
+- `Array.append ys xs` is `xs ++ ys`, as in Gren and the reverse of Elm, so
+  that `xs |> Array.append ys` puts `ys` at the end. Outside a pipeline write
+  `xs ++ ys` or `Array.prepend xs ys`.
 - No tuples: use a record `{ first = a, second = b }`.
 - A constructor takes at most one argument: use a record for more.
 - No shadowing: every name in scope is distinct.
