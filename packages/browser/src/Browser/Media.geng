@@ -1,0 +1,54 @@
+module Browser.Media exposing (matches, onChange)
+
+{-| Media queries: what CSS's `@media` asks about the reader's screen and
+settings, asked by the program.
+
+    Browser.Media.matches "(prefers-reduced-motion: reduce)"
+    Browser.Media.matches "(prefers-color-scheme: dark)"
+    Browser.Media.matches "(max-width: 600px)"
+
+A program that draws its own motion, as a game does on a canvas, asks for
+`prefers-reduced-motion` and keeps still for a reader who asks it to. One that
+only styles its page needs none of this: CSS's own `@media` does it.
+
+@docs matches, onChange
+
+-}
+
+import Command exposing (Listener)
+import Extern exposing (Handle)
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| Whether the query matches now. A string that is not a media query never
+matches.
+-}
+matches : String -> Task x Bool
+matches query =
+    matchesExtern query
+
+
+{-| Hear the query start or stop matching, as the reader changes a setting or
+the window's size: the message has whether it matches now. It does not send
+what matches when it starts; [`matches`](#matches) says that.
+-}
+onChange : String -> (Bool -> msg) -> Source msg -> Task x Listener
+onChange query toMsg source =
+    onChangeExtern query toMsg source
+        |> Task.map (\handle -> Command.listener (removeExtern handle))
+
+
+-- EXTERNS
+
+
+@extern(js, "BrowserMedia", "matches")
+matchesExtern : String -> Task x Bool
+
+
+@extern(js, "BrowserMedia", "onChange")
+onChangeExtern : String -> (Bool -> msg) -> Source msg -> Task x Handle
+
+
+@extern(js, "BrowserMedia", "remove")
+removeExtern : Handle -> Task x {}

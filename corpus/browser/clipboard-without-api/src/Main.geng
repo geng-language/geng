@@ -1,0 +1,58 @@
+module Main exposing (main)
+
+import Browser
+import Browser.Clipboard
+import Command exposing (Command)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Task exposing (Task)
+
+
+type Msg
+    = Copy
+    | Copied String
+    | Pasted String
+
+
+type alias Model =
+    { copied : String
+    , pasted : String
+    }
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init = { model = { copied = "", pasted = "" }, command = Command.none }
+        , update =
+            \msg model ->
+                when msg is
+                    Copy ->
+                        { model = model
+                        , command =
+                            Command.perform
+                                (Browser.Clipboard.copy "the room: AB12 · 방 👋"
+                                    |> Task.map (\_ -> Copied "copied")
+                                    |> Task.onError (\(Browser.Clipboard.Refused why) -> Task.succeed (Copied ("refused: " ++ why)))
+                                )
+                        }
+
+                    Copied what ->
+                        { model = { model | copied = what }, command = Command.none }
+
+                    Pasted text ->
+                        { model = { model | pasted = text }, command = Command.none }
+        , view =
+            \model ->
+                Html.div []
+                    ([ Html.button [ Attr.id "copy", Events.onClick Copy ] [ Html.text "copy" ]
+                     , Html.textarea [ Attr.id "paste", Events.onInput Pasted ] []
+                     , Html.p [] [ Html.text model.copied ]
+                     , Html.p [] [ Html.text ("pasted: " ++ model.pasted) ]
+                     ]
+                        ++ (if model.copied /= "" then [ Html.p [ Attr.id "copied" ] [] ] else [])
+                        ++ (if model.pasted /= "" then [ Html.p [ Attr.id "pasted" ] [] ] else [])
+                    )
+        }

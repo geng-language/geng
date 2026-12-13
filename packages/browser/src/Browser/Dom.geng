@@ -6,9 +6,12 @@ module Browser.Dom exposing
     , focus
     , focusWithoutScrolling
     , getElement
+    , getSelection
     , getViewport
     , getViewportOf
     , scrollIntoView
+    , select
+    , setSelection
     , setViewport
     , setViewportOf
     )
@@ -43,6 +46,10 @@ inside a shadow root is not found by id.
 
 @docs focus, focusWithoutScrolling, blur, Error
 
+## Text
+
+@docs select, setSelection, getSelection
+
 ## Scrolling
 
 @docs scrollIntoView, getViewport, getViewportOf, setViewport, setViewportOf, Viewport
@@ -67,11 +74,16 @@ import Task exposing (Task)
     it is disabled, hidden (`display: none`, `visibility: hidden`), or
     neither a control, a link nor an element with a `tabindex`. The browser
     gives no reason, so neither can this.
+  - `NotText` is an element the text tasks found that has no text to select:
+    not a `textarea`, nor an `input` of a kind that has a selection (`text`,
+    `search`, `url`, `tel`, `password`). An `email` or `number` input has
+    none, in every browser.
 
 -}
 type Error
     = NotFound String
     | NotFocusable String
+    | NotText String
 
 
 {-| Give the element with this id the keyboard's focus, scrolling it into
@@ -114,6 +126,39 @@ that does not have the focus stays as it is.
 blur : String -> Task Error {}
 blur id =
     blurExtern NotFound id
+
+
+{-| Select all the text of the `input` or `textarea` with this id, as a
+reader's triple-click does: a field with a link to copy, or a name to type
+over. The browser shows the selection only while the field has the focus, so
+this is usually after [`focus`](#focus):
+
+    Browser.Dom.focus "invite"
+        |> Task.andThen (\_ -> Browser.Dom.select "invite")
+
+-}
+select : String -> Task Error {}
+select id =
+    selectExtern NotFound NotText id
+
+
+{-| Select the text from `start` up to `end` in the `input` or `textarea` with
+this id, counted in characters as `String` counts them; `start` and `end`
+equal put the cursor there. A place past the end of the text is the end.
+-}
+setSelection : String -> { start : Int, end : Int } -> Task Error {}
+setSelection id range =
+    setSelectionExtern NotFound NotText id range.start range.end
+
+
+{-| Where the selection is in the `input` or `textarea` with this id, counted
+in characters as `String` counts them, so `String.slice start end` of the
+field's value is the selected text. With nothing selected, `start` and `end`
+are both where the cursor is.
+-}
+getSelection : String -> Task Error { start : Int, end : Int }
+getSelection id =
+    getSelectionExtern (\start end -> { start = start, end = end }) NotFound NotText id
 
 
 {-| Scroll the page, and every scrolled box the element is in, only as far
@@ -205,6 +250,18 @@ focusExtern : (String -> e) -> (String -> e) -> String -> Task e {}
 
 @extern(js, "BrowserDom", "focusWithoutScrolling")
 focusWithoutScrollingExtern : (String -> e) -> (String -> e) -> String -> Task e {}
+
+
+@extern(js, "BrowserDom", "select")
+selectExtern : (String -> e) -> (String -> e) -> String -> Task e {}
+
+
+@extern(js, "BrowserDom", "setSelection")
+setSelectionExtern : (String -> e) -> (String -> e) -> String -> Int -> Int -> Task e {}
+
+
+@extern(js, "BrowserDom", "getSelection")
+getSelectionExtern : (Int -> Int -> r) -> (String -> e) -> (String -> e) -> String -> Task e r
 
 
 @extern(js, "BrowserDom", "blur")

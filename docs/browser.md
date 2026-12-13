@@ -10,7 +10,8 @@ listeners that prevent the default are §BR17 (Dnene142). `HttpClient` is
 §BR20: the survey, then built as Dnene158 and Dnene159 (§BR20.4,
 2026-12-13). The gate builds with `--optimize` too, in Chromium (§BR21).
 `focusWithoutScrolling` is §BR22 (Dnene160). The page's address is §BR23,
-the survey, then built as Dnene161 (§BR23.4, 2026-12-13).** §BR5 had
+the survey, then built as Dnene161 (§BR23.4, 2026-12-13). The title, language,
+clipboard, text selection and media queries are §BR24 (Dnene162).** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
 This is the first step of **D1066** (`open-items.md`): the collaboration site,
@@ -1743,3 +1744,80 @@ gate passes 51 of 51, and `url`'s suites pass 122 on JS, the BEAM and
 native. `url`'s `Url` and `Url.Parser` docs name
 `Browser.Navigation.address` and `Change` beside `HttpServer.Request`,
 where §DC24.4 had taken out Elm's `Browser.application`.
+
+## BR24 · Title, language, clipboard, text selection and media queries (Dnene162, 2026-12-13)
+
+These are the small group from the list of what `browser` should have
+next. The list came from the externs ohnotype and the Story Point Saloon
+carry. The saloon sets its tab's title and its page's language, and copies
+an invite link to the clipboard, with a hidden text area where the
+clipboard API is missing. Ohnotype reads `prefers-reduced-motion`. A field
+whose text is meant to be copied or typed over needs selecting. Gilbert
+asked for all five to be built without a survey first. What each is, and
+what was measured, is below.
+
+**Dnene162:**
+
+- **`Browser.Document`**: `setTitle : String -> Task x {}` (`document.title`)
+  and `setLanguage : String -> Task x {}`, which sets the `lang` of
+  `<html>`. A screen reader picks its voice by that, and the browser
+  hyphenates and offers translation by it. Direction (`dir`) is left out
+  until a right-to-left translation asks for it.
+- **`Browser.Clipboard`**: `copy : String -> Task Error {}`, with
+  `Error = Refused String`, the browser's reason. On a secure page it uses
+  `navigator.clipboard.writeText`. On a page without the API, which is
+  plain `http:` to another machine, as a game on a home network is, it
+  selects a hidden text area and calls `execCommand("copy")`, which every
+  engine still does. That was the saloon's fallback. It does the same when
+  the API refuses, as below. Reading the clipboard is left out, since it
+  asks the reader's permission.
+- **`Browser.Dom`'s text tasks**: `select`, `setSelection` and
+  `getSelection`, on an `input` or `textarea`, with a new `Error`
+  constructor, `NotText id`. Places are counted in code points, as
+  `String` counts them. The browser counts UTF-16 units, so the extern
+  converts both ways, and an emoji is one character to the program. A
+  place past the end is the end.
+- **`Browser.Media`**: `matches : String -> Task x Bool` and
+  `onChange : String -> (Bool -> msg) -> Source msg -> Task x Listener`, on
+  `matchMedia`. A string that is not a media query parses as `not all` and
+  never matches. Styling needs none of this, since CSS's `@media` does it.
+  The module is for what a program draws or does itself.
+
+**Measured.** Five cases, each passing in three engines, both shapes, and
+the optimized page:
+
+- `document-title-language` sets the title and the language in `init` and
+  again on a click (`방 AB12 · 살롱`, `ko`), and reads both back through a
+  probe extern of its own.
+- `dom-selection`, on `héllo 👋 wörld`: `select` gives 0..13. The emoji is
+  6..7, and `String.slice 6 7` of the value is `👋`, in an `input` and in a
+  `textarea`. `wörld` is 8..13, a cursor after the emoji is 7..7, and
+  50..60 is 13..13. An `email` input and a `div` fail with `NotText`, and
+  a missing id with `NotFound`.
+- `media-queries`: at first `(prefers-color-scheme: dark)` and
+  `(prefers-reduced-motion: reduce)` are no, `(min-width: 1px)` is yes and
+  `garbage((` is no. The runner's new `media` action
+  (`Page.emulateMedia`) turns dark on, and the listener hears yes. It
+  turns dark off with reduced motion on, and the listener hears no. Asked
+  again, reduced motion is yes.
+- `clipboard`, served over HTTP from `127.0.0.1`, which is a secure page:
+  a click copies `the room: AB12 · 방 👋`, and Ctrl+V into a text area
+  pastes exactly that.
+- `clipboard-without-api`: the same, with a `before` script that makes
+  `isSecureContext` false, so the hidden text area copies. The paste is
+  the same in all three engines.
+
+**Found: headless Chromium refuses the clipboard API.** It reports the
+`clipboard-write` permission as `prompt` and rejects `writeText` at once
+with `NotAllowedError`, measured with a page of its own. Granting the
+permission to the context makes it resolve. A headed Chrome grants the
+permission to a focused tab by itself, but no headed Chrome can run here
+to confirm that. So the runner is left as it is, and `copy` falls back to
+the hidden text area when the API refuses as well as when it is missing.
+So in `clipboard`, Chromium copies through the fallback, and Firefox and
+WebKit through the API. The fallback runs after the rejection's promise,
+within the click's user activation.
+
+The browser gate is 40 cases and 280 runs. One full run passed 273. The
+other 7 were `dom-focus`, whose `when` over `Browser.Dom.Error` needed a
+`NotText` branch; with it, they pass. The docs gate passes 51 of 51.

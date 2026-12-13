@@ -1,0 +1,48 @@
+module Browser.Clipboard exposing (Error(..), copy)
+
+{-| The system clipboard.
+
+@docs copy, Error
+
+-}
+
+import Task exposing (Task)
+
+
+{-| Why the text was not copied: the browser's reason. A browser copies only
+while the reader is doing something, such as clicking, so a copy started by a
+timer or a message from a server is refused; a page that is not focused is
+refused too.
+-}
+type Error
+    = Refused String
+
+
+{-| Put this text on the clipboard, as the reader's Ctrl+C would:
+
+    CopyInvite ->
+        { model = model
+        , command =
+            Command.perform
+                (Browser.Clipboard.copy link
+                    |> Task.map (\_ -> Copied)
+                    |> Task.onError (\_ -> Task.succeed CopyFailed)
+                )
+        }
+
+A page served over `https:`, or from `localhost`, has the browser's clipboard
+API. A page served over plain `http:` to other machines, as a game on a home
+network is, does not; there the text is copied the older way, from a hidden
+text area, which every browser still does. So is text the clipboard API
+refuses, as a browser whose settings deny the page the clipboard does.
+-}
+copy : String -> Task Error {}
+copy text =
+    copyExtern Refused text
+
+
+-- EXTERNS
+
+
+@extern(js, "BrowserClipboard", "copy")
+copyExtern : (String -> e) -> String -> Task e {}

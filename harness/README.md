@@ -512,7 +512,9 @@ and answers fixed paths on both (`run.mjs` lists them), since Playwright's
 request routing skips CORS (§BR18). That origin also serves the case's page at
 every path under `/app/`, as a server for a program that routes does, and a
 plain page at `/elsewhere`; the actions `back`, `forward`, `reload` and
-`scroll` are the browser's own, for `Browser.Navigation` (§BR23.4). A case's `before` is a script run in the
+`scroll` are the browser's own, for `Browser.Navigation` (§BR23.4), and
+`media` changes the reader's settings (`Page.emulateMedia`), for
+`Browser.Media` (§BR24). A case's `before` is a script run in the
 page ahead of the page's own, and a shape whose page shows something the
 other's does not has an `expected.page.txt` or `expected.script.txt`, used
 where there is no `expected.<engine>.txt` (§BR19). `-f` picks cases, `-v`

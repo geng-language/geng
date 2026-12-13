@@ -1,0 +1,74 @@
+module Main exposing (main)
+
+import Browser
+import Browser.Dom
+import Command exposing (Command)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Task exposing (Task)
+
+
+text : String
+text =
+    "héllo 👋 wörld"
+
+
+describe : Browser.Dom.Error -> String
+describe error =
+    when error is
+        Browser.Dom.NotFound id ->
+            "NotFound " ++ id
+
+        Browser.Dom.NotFocusable id ->
+            "NotFocusable " ++ id
+
+        Browser.Dom.NotText id ->
+            "NotText " ++ id
+
+
+range : String -> Task Browser.Dom.Error String
+range id =
+    Browser.Dom.getSelection id
+        |> Task.map (\r -> String.fromInt r.start ++ ".." ++ String.fromInt r.end ++ " \"" ++ String.slice r.start r.end text ++ "\"")
+
+
+line : String -> Task Browser.Dom.Error String -> Task Never String
+line label task =
+    task
+        |> Task.map (\s -> label ++ ": " ++ s)
+        |> Task.onError (\e -> Task.succeed (label ++ ": " ++ describe e))
+
+
+run : Task Never (Array String)
+run =
+    [ line "select all of the input" (Browser.Dom.focus "field" |> Task.andThen (\_ -> Browser.Dom.select "field") |> Task.andThen (\_ -> range "field"))
+    , line "select the emoji" (Browser.Dom.setSelection "field" { start = 6, end = 7 } |> Task.andThen (\_ -> range "field"))
+    , line "select wörld" (Browser.Dom.setSelection "field" { start = 8, end = 13 } |> Task.andThen (\_ -> range "field"))
+    , line "the cursor after the emoji" (Browser.Dom.setSelection "field" { start = 7, end = 7 } |> Task.andThen (\_ -> range "field"))
+    , line "past the end" (Browser.Dom.setSelection "field" { start = 50, end = 60 } |> Task.andThen (\_ -> range "field"))
+    , line "the textarea's emoji" (Browser.Dom.setSelection "area" { start = 6, end = 7 } |> Task.andThen (\_ -> range "area"))
+    , line "an email input" (Browser.Dom.select "email" |> Task.map (\_ -> "selected"))
+    , line "a div" (Browser.Dom.getSelection "plain" |> Task.map (\_ -> "read"))
+    , line "a missing id" (Browser.Dom.setSelection "missing" { start = 0, end = 1 } |> Task.map (\_ -> "set"))
+    ]
+        |> Task.sequence
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init = { model = [], command = Command.perform run }
+        , update = \lines _ -> { model = lines, command = Command.none }
+        , view =
+            \lines ->
+                Html.div []
+                    ([ Html.input [ Attr.id "field", Attr.value text ] []
+                     , Html.textarea [ Attr.id "area", Attr.value text ] []
+                     , Html.input [ Attr.id "email", Attr.type_ "email", Attr.value "a@b.c" ] []
+                     , Html.div [ Attr.id "plain" ] [ Html.text "plain" ]
+                     ]
+                        ++ Array.map (\l -> Html.p [] [ Html.text l ]) lines
+                        ++ (if Array.length lines > 0 then [ Html.p [ Attr.id "done" ] [] ] else [])
+                    )
+        }

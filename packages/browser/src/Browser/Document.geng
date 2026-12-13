@@ -1,0 +1,43 @@
+module Browser.Document exposing (setLanguage, setTitle)
+
+{-| The page as a whole: its title, and the language it is written in.
+
+@docs setTitle, setLanguage
+
+-}
+
+import Task exposing (Task)
+
+
+{-| Set the page's title, which the browser shows on its tab and in its
+history, and a screen reader reads when the page is opened. A program that
+shows a room, a document or a count of new messages says so here:
+
+    Browser.Document.setTitle ("Room " ++ code ++ " · Story Point Saloon")
+
+-}
+setTitle : String -> Task x {}
+setTitle title =
+    setTitleExtern title
+
+
+{-| Set the language the page is written in, as a language tag (`ko`,
+`pt-BR`): the `lang` of its `<html>`. A screen reader reads the page in that
+language's voice, the browser hyphenates and offers to translate by it, and
+CSS's `:lang()` matches it. A program that lets the reader choose a language
+sets it whenever the choice changes.
+-}
+setLanguage : String -> Task x {}
+setLanguage tag =
+    setLanguageExtern tag
+
+
+-- EXTERNS
+
+
+@extern(js, "BrowserDocument", "setTitle")
+setTitleExtern : String -> Task x {}
+
+
+@extern(js, "BrowserDocument", "setLanguage")
+setLanguageExtern : String -> Task x {}

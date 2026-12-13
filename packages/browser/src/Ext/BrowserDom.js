@@ -45,6 +45,68 @@ function focusWithoutScrolling(notFound, notFocusable, id, succeed, fail) {
   _BrowserDom_focus(notFound, notFocusable, id, { preventScroll: true }, succeed, fail);
 }
 
+// The text tasks. An input whose kind has no selection (email, number)
+// answers null for selectionStart, in every engine; it and any element that
+// is not an input or a textarea fail with notText. The browser counts in
+// UTF-16 units, Geng's String in code points (§BR24): a place converts both
+// ways, so an emoji is one character to the program.
+function _BrowserDom_text(notFound, notText, id, body, succeed, fail) {
+  var element = document.getElementById(id);
+  if (element === null) {
+    fail(notFound(id));
+    return;
+  }
+  var tag = element.tagName;
+  var start = null;
+  try {
+    start = tag === "INPUT" || tag === "TEXTAREA" ? element.selectionStart : null;
+  } catch (e) {
+    start = null;
+  }
+  if (start === null || start === undefined) {
+    fail(notText(id));
+    return;
+  }
+  succeed(body(element));
+}
+
+// Code points before the UTF-16 place `units` in `text`.
+function _BrowserDom_points(text, units) {
+  return Array.from(text.slice(0, units)).length;
+}
+
+// The UTF-16 place of the code point place `points` in `text`, the end when
+// past it.
+function _BrowserDom_units(text, points) {
+  if (points <= 0) return 0;
+  var all = Array.from(text);
+  return all.slice(0, points).join("").length;
+}
+
+function select(notFound, notText, id, succeed, fail) {
+  _BrowserDom_text(notFound, notText, id, function (element) {
+    element.select();
+    return {};
+  }, succeed, fail);
+}
+
+function setSelection(notFound, notText, id, start, end, succeed, fail) {
+  _BrowserDom_text(notFound, notText, id, function (element) {
+    var value = element.value;
+    var from = _BrowserDom_units(value, start);
+    var to = _BrowserDom_units(value, Math.max(start, end));
+    element.setSelectionRange(from, to);
+    return {};
+  }, succeed, fail);
+}
+
+function getSelection(build, notFound, notText, id, succeed, fail) {
+  _BrowserDom_text(notFound, notText, id, function (element) {
+    var value = element.value;
+    return build(_BrowserDom_points(value, element.selectionStart), _BrowserDom_points(value, element.selectionEnd));
+  }, succeed, fail);
+}
+
 function blur(notFound, id, succeed, fail) {
   _BrowserDom_with(notFound, id, function (element) {
     element.blur();

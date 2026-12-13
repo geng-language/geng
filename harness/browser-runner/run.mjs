@@ -21,6 +21,7 @@
 //   { "forward": true }                the browser's Forward
 //   { "reload": true }                 the browser's reload
 //   { "scroll": 600 }                  the window scrolled to this many pixels down
+//   { "media": { "colorScheme": "dark" } }  the reader's settings changed (Page.emulateMedia)
 //
 // With SERVER "websocket" (a case's "websocket-server": true), the page's
 // WebSockets to ws://geng.test/ reach a server inside the runner, not the
@@ -114,6 +115,7 @@ async function act(page, action) {
   else if ("back" in action) await page.goBack({ waitUntil: "commit" });
   else if ("forward" in action) await page.goForward({ waitUntil: "commit" });
   else if ("reload" in action) await page.reload();
+  else if ("media" in action) await page.emulateMedia(action.media);
   else if ("scroll" in action) await page.evaluate((y) => window.scrollTo(0, y), action.scroll);
   else if ("server-close" in action)
     await sockets.at(-1).close({ code: action["server-close"][0], reason: action["server-close"][1] });
