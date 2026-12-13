@@ -2079,18 +2079,22 @@ class Workspace:
             (src / "Harness").mkdir(parents=True, exist_ok=True)
             (src / "Harness" / f"Runner.{self.target.extension}").write_text(self.target.runner(case))
 
-    def compile(self, root_module: str, output: str | None, timeout: int) -> "Compile":
+    def compile(
+        self, root_module: str, output: str | None, timeout: int, build_env: dict[str, str] | None = None
+    ) -> "Compile":
         """The target's build, which is one process or several.
 
         The first step that fails ends it and is what the case is judged on:
         a refusal is a refusal whichever stage reaches it, and a stage that
         fails has no successor to hand a program to. A build of one step
         reports no stage, so every target but `geng-hs-staged` reads as before.
+        `build_env` is a case's `build-env`, the variables its build reads
+        (a `[native]` table's `${NAME}`, Dgmk74).
         """
         steps = self.target.compile_steps(root_module, output)
         named = len(steps) > 1
         for step in steps:
-            proc = self.sh(step.cmd, timeout, step.env)
+            proc = self.sh(step.cmd, timeout, {**step.env, **(build_env or {})})
             if proc.returncode != 0:
                 break
         return Compile(proc, step.name if named else None)
@@ -2231,7 +2235,7 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
     # no stage directory for a second process to read, and a build that failed
     # for that reason is indistinguishable here from one that refused the case.
     try:
-        proc = ws.sh(ws.target.compile_cmd(case.root_module, None), timeout)
+        proc = ws.sh(ws.target.compile_cmd(case.root_module, None), timeout, case.meta.get("build-env"))
     except subprocess.TimeoutExpired:
         return Result(case, ws.target.name, FAIL, "compiler timed out")
 
@@ -2286,7 +2290,7 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     if skipped is not None:
         return Result(case, ws.target.name, SKIP, skipped)
     try:
-        built = ws.compile(case.entry_module, "app", timeout)
+        built = ws.compile(case.entry_module, "app", timeout, case.meta.get("build-env"))
     except subprocess.TimeoutExpired:
         return Result(case, ws.target.name, FAIL, "compiler timed out")
 

@@ -1140,3 +1140,85 @@ The harness gives each native target its C++ compiler: `geng-c` the devbox's
 headers and links neither its `libstdc++.a` nor the mcfgthread that was built
 against, which its g++ does; this is the toolchain's, not Geng's, and a
 person building for Windows names their C++ compiler as they name their C one.
+
+### F9.5 · Found by a first user (2026-12-12, on gmktec7)
+
+An LLM wrapping a vendor's C++ library, given the RHEL 9 one-off build
+(lib/geng carrying llvm-mingw, whose `bin` is first on the wrapper's `PATH`),
+reported four things.
+
+**`GENG_CC=gcc` without `GENG_CXX` failed at the link, and the report blamed
+the package's C++.** The C++ compiler was then `clang++`, llvm-mingw's for
+the host, which links position-independent; the C, gcc's, was not, and the
+link said `relocation R_X86_64_32S ... recompile with -fPIE`. The report
+said what is left to refuse is "a C++ file in src/Ext".
+
+**Dgmk73 · Without `GENG_CXX`, the C++ compiler is `GENG_CC`'s family's,
+and a C++ link that fails says it was the link.** `Terminal.Native.cxxOf`:
+`gcc` gives `g++`, `x86_64-w64-mingw32-gcc-13` gives
+`x86_64-w64-mingw32-g++-13`, `clang-21` gives `clang++-21`, `cc` gives `c++`,
+a directory before the name kept; a name none of these is in leaves the
+default. The link's report names the C compiler, and says that what was
+refused may be the package's C++, a `[native]` table's `link-flags`, or
+objects two compilers' families disagree on. Measured on `geng-c-gcc`'s
+case with `GENG_CXX` unset and a `clang++` that always fails first on
+`PATH`: the build ran `g++` and passed; with a C++ compiler that fails at the
+link alone, the report is the new one.
+
+**A `[sources]` key with no `/` was told it "comes with the toolchain, in
+its standard library".** Dgmk70 changed the message for `[dependencies]`
+(`reject/bare-name-not-standard`) and not for `[sources]`, which
+`Compiler.Outline` reads before the toolchain's list is known. It now says a
+name without a `/` is kept for the standard packages, and that a package
+from anywhere else is named by where it lives, as
+`github.com/someone/inventory` is. `compiler-node`'s integration tests hold
+it (6, one more).
+
+**`geng help native` had no example of a vendor's static archives.** It has
+one now: the archives in `link-flags` between `-Wl,--start-group` and
+`-Wl,--end-group`. Measured on the same build: `link-flags` are passed as
+written, so a GNU ld flag is refused by llvm-mingw's lld (`--defsym`, which
+`accept/c-row-cxx` uses, is `-Wl,-Xlink=-alternatename:` there).
+
+The fourth, a path to a vendor's install that differs per machine, is
+§F9.6's.
+
+### F9.6 · A `[native]` value names an environment variable (2026-12-12, on gmktec7)
+
+The package's `geng.toml` named the vendor's install six times, as absolute
+paths in `cxx-flags` and `link-flags`, since `include-directories` refuses a
+directory outside the package and nothing in `[native]` varied by machine.
+A second machine, or the vendor's next release, meant editing the package.
+Three ways were put to Gilbert: variables in `[native]` values; an
+application's `[native]` adding flags to a named dependency; or `pkg-config`,
+for which a site writes its own `.pc` file. He chose the first.
+
+**Dgmk74 · `${NAME}` in `include-directories`, `library-directories`,
+`c-flags`, `cxx-flags` and `link-flags` is the environment's `NAME`.**
+
+- The manifest is read as before, and the names are replaced by
+  `Terminal.Native.expandLinked` when a native build starts, before the
+  backend runs, so a variable that is not set (or is empty) is a report
+  naming the package, the key, the value and the variable, and nothing is
+  compiled. `geng-c`'s report has no path in its heading, since the
+  package's directory is the machine's.
+- A directory a variable makes absolute is used as it is; one it leaves
+  relative is the package's. A literal absolute directory is still refused,
+  and the refusal now says a directory outside the package begins with a
+  variable.
+- `${` not followed by a name (a letter or `_`, then letters, digits and
+  `_`) and a `}` is passed as written; nothing else in the manifest reads
+  variables. pkg-config already made the environment part of a native
+  build (`PKG_CONFIG_PATH`); a native build keeps no objects between runs,
+  so no cache is keyed on the flags.
+
+What holds it:
+
+- `corpus/accept/c-native-variables`: an include directory by a variable
+  left relative and a define by another, the case's `build-env`, a key the
+  harness gains for the variables a build reads. Passes on `geng-c`,
+  `geng-c-gc`, `geng-c-gcc` and `geng-c-windows`. With the variable made an
+  absolute directory outside the case, by hand: passes on `geng-c` and
+  `geng-c-windows`.
+- `corpus/reject/native-variable-unset`; `reject/native-include-directory-absolute`
+  re-recorded with the new advice.

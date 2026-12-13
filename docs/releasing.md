@@ -1581,6 +1581,34 @@ that its dispatch reads a group's two words as the command (`Main.geng`).
 Historical design documents and the simulation track's recordings keep
 the old names, as written then.
 
+### RL14.17 · `-h` is `--help` (2026-12-12, on gmktec7)
+
+Gilbert, on the RHEL 9 one-off build: `geng -h` printed "I don't recognize
+this command: geng" and "geng --help lists every command", where it should
+have listed them. The command line's parser (the fork's `Cli.Parser`) knew
+`--help` alone; `-h` reached the commands as an unknown command at the top,
+and as an argument after one (`geng make -h` complained of a module name
+`-h`). `geng package --help` was an unknown command too: a prefix read its
+first word as a sub-command's name whatever it was.
+
+**Dgmk72 · `-h` is `--help` everywhere `--help` is read, and a prefix's
+`--help` or `-h` lists its commands.** `-h` is the one short flag: no
+command has another, and Geng's commands keep their long names. After
+`--`, `-h` is an argument like any other.
+
+Measured against the built fork:
+
+| typed | answered |
+|---|---|
+| `geng -h` | the same bytes as `geng --help` |
+| `geng make -h` | `make`'s help |
+| `geng package -h`, `geng package --help` | the `package` commands, as `geng package` |
+| `geng package diff -h` | `package diff`'s help |
+| `geng make -- -h` | `-h` as a module name, refused as one |
+
+The `cli` suite holds it, 78 tests where it was 76; `help/language.md`
+says `-h` is the same as `--help`.
+
 ## RL15 · Step 1.1: the standard library beside the toolchain — **survey and design**
 
 §RL14.12's first step, started 2026-12-05 on nene: the toolchain finds its
