@@ -428,7 +428,10 @@ probe.native-build/geng_rows.h:14:20: error: conflicting types for 'probe_add_ta
 
 *A record crosses as a pointer, which C reads through the header.* For each
 record a row takes or answers, anywhere in its type, `geng_rows.h` has a
-maker taking the fields in alphabetical order and a reader per field. A
+maker taking the fields in alphabetical order and a reader per field. It
+has them for every row of every package, whether or not the program calls
+it, since every file in `src/Ext` is compiled: a file for a row one program
+does not call, or a helper several rows share, compiles in every program. A
 record is named by its alias, with its module, and one with no alias by its
 fields:
 
