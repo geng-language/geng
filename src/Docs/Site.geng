@@ -224,7 +224,8 @@ homeOf tree fromPackage moduleName =
             Nothing
 
 
-{-| A qualified type's link, `Array.Array` to the `Array` module's `#Array`. -}
+{-| A qualified type's link, `Array.Array` to the `Array` module's `#Array`,
+when the tree documents it. -}
 typeLink : Tree -> { package : String, module_ : String } -> String -> Maybe String
 typeLink tree from qualified =
     when String.lastIndexOf "." qualified is
@@ -236,8 +237,17 @@ typeLink tree from qualified =
                 name =
                     String.dropFirst (i + 1) qualified
             in
+            -- a name the module does not document, such as an alias it does
+            -- not expose, is shown with no link
             homeOf tree from.package moduleName
-                |> Maybe.map (\p -> hrefTo from p moduleName ++ "#" ++ name)
+                |> Maybe.andThen
+                    (\p ->
+                        if Dict.get (namesKey p moduleName) tree.names |> Maybe.map (Array.member name) |> Maybe.withDefault False then
+                            Just (hrefTo from p moduleName ++ "#" ++ name)
+
+                        else
+                            Nothing
+                    )
 
         Nothing ->
             Nothing
