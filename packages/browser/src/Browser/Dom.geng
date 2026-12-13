@@ -1,0 +1,292 @@
+module Browser.Dom exposing
+    ( Element
+    , Error(..)
+    , Viewport
+    , blur
+    , focus
+    , focusWithoutScrolling
+    , getElement
+    , getSelection
+    , getViewport
+    , getViewportOf
+    , scrollIntoView
+    , select
+    , setSelection
+    , setViewport
+    , setViewportOf
+    )
+
+{-| The page's elements, by id: moving the keyboard's focus, scrolling, and
+finding where things are.
+
+A program moves the focus into a dialog when it opens, and back to the
+button that opened it when it closes:
+
+    update msg model =
+        when msg is
+            OpenDialog ->
+                { model = { model | dialog = True }
+                , command = Command.perform (focusOn "dialog-title")
+                }
+
+            ...
+
+    focusOn : String -> Task Never Msg
+    focusOn id =
+        Browser.Dom.focus id
+            |> Task.map (\_ -> Focused)
+            |> Task.onError (\error -> Task.succeed (FocusFailed error))
+
+Every task here looks its element up when it runs. A command starts after
+the view of the model it came with is drawn, so an element that the same
+`update` adds is there to be found, with no wait for a frame. An element
+inside a shadow root is not found by id.
+
+## Focus
+
+@docs focus, focusWithoutScrolling, blur, Error
+
+## Text
+
+@docs select, setSelection, getSelection
+
+## Scrolling
+
+@docs scrollIntoView, getViewport, getViewportOf, setViewport, setViewportOf, Viewport
+
+How far a scroll goes at once, instantly or smoothly, is the page's CSS
+`scroll-behavior`, where a `prefers-reduced-motion` media query can turn
+smooth scrolling off for the readers who ask for that.
+
+## Position
+
+@docs getElement, Element
+
+-}
+
+import Task exposing (Task)
+
+
+{-| Why a task failed, with the id it was given.
+
+  - `NotFound` is an id no element in the page has.
+  - `NotFocusable` is an element `focus` found that did not take the focus:
+    it is disabled, hidden (`display: none`, `visibility: hidden`), or
+    neither a control, a link nor an element with a `tabindex`. The browser
+    gives no reason, so neither can this.
+  - `NotText` is an element the text tasks found that has no text to select:
+    not a `textarea`, nor an `input` of a kind that has a selection (`text`,
+    `search`, `url`, `tel`, `password`). An `email` or `number` input has
+    none, in every browser.
+
+-}
+type Error
+    = NotFound String
+    | NotFocusable String
+    | NotText String
+
+
+{-| Give the element with this id the keyboard's focus, scrolling it into
+view if it is not. Fails with `NotFocusable` when the element did not take
+the focus, rather than answering as if it had.
+
+Where the browser scrolls it to is the browser's own choice, and they differ.
+Chromium and Firefox bring the element to the middle of each scrolled box it is
+in, before the task answers. WebKit brings it to the middle of a scrolled box
+but only to the nearest edge of the page, and does so after the task has
+answered. For the same scroll everywhere, see
+[`focusWithoutScrolling`](#focusWithoutScrolling).
+-}
+focus : String -> Task Error {}
+focus id =
+    focusExtern NotFound NotFocusable id
+
+
+{-| Give the element with this id the keyboard's focus and scroll nothing,
+even when the element is out of view. Fails as `focus` does.
+
+A program that wants the same scroll in every browser focuses without
+scrolling and then scrolls for itself, with
+[`scrollIntoView`](#scrollIntoView), which goes only as far as it must. A
+list moved through by keyboard, a focus put back on a button the reader has
+scrolled away from, and a panel the program scrolls to itself all want this:
+
+    Browser.Dom.focusWithoutScrolling id
+        |> Task.andThen (\_ -> Browser.Dom.scrollIntoView id)
+
+-}
+focusWithoutScrolling : String -> Task Error {}
+focusWithoutScrolling id =
+    focusWithoutScrollingExtern NotFound NotFocusable id
+
+
+{-| Take the keyboard's focus away from the element with this id. An element
+that does not have the focus stays as it is.
+-}
+blur : String -> Task Error {}
+blur id =
+    blurExtern NotFound id
+
+
+{-| Select all the text of the `input` or `textarea` with this id, as a
+reader's triple-click does: a field with a link to copy, or a name to type
+over. The browser shows the selection only while the field has the focus, so
+this is usually after [`focus`](#focus):
+
+    Browser.Dom.focus "invite"
+        |> Task.andThen (\_ -> Browser.Dom.select "invite")
+
+-}
+select : String -> Task Error {}
+select id =
+    selectExtern NotFound NotText id
+
+
+{-| Select the text from `start` up to `end` in the `input` or `textarea` with
+this id, counted in characters as `String` counts them; `start` and `end`
+equal put the cursor there. A place past the end of the text is the end.
+-}
+setSelection : String -> { start : Int, end : Int } -> Task Error {}
+setSelection id range =
+    setSelectionExtern NotFound NotText id range.start range.end
+
+
+{-| Where the selection is in the `input` or `textarea` with this id, counted
+in characters as `String` counts them, so `String.slice start end` of the
+field's value is the selected text. With nothing selected, `start` and `end`
+are both where the cursor is.
+-}
+getSelection : String -> Task Error { start : Int, end : Int }
+getSelection id =
+    getSelectionExtern (\start end -> { start = start, end = end }) NotFound NotText id
+
+
+{-| Scroll the page, and every scrolled box the element is in, only as far
+as it takes to show the element with this id: not at all when it is in view
+already. This is what a list moved through by keyboard needs.
+-}
+scrollIntoView : String -> Task Error {}
+scrollIntoView id =
+    scrollIntoViewExtern NotFound id
+
+
+{-| A scrolled area: the size of everything that can be scrolled to, its
+`scene`, and the part of it showing, its `viewport`, whose `x` and `y` are
+how far it is scrolled. The viewport's size leaves out a scroll bar.
+-}
+type alias Viewport =
+    { scene : { width : Float, height : Float }
+    , viewport : { x : Float, y : Float, width : Float, height : Float }
+    }
+
+
+{-| The page's own scrolled area. -}
+getViewport : Task x Viewport
+getViewport =
+    getViewportExtern viewport
+
+
+{-| The scrolled area of the element with this id, such as a list with
+`overflow: auto`.
+-}
+getViewportOf : String -> Task Error Viewport
+getViewportOf id =
+    getViewportOfExtern viewport NotFound id
+
+
+{-| Scroll the page to this place. A place past the end scrolls as far as
+the page goes.
+-}
+setViewport : { x : Float, y : Float } -> Task x {}
+setViewport place =
+    setViewportExtern place.x place.y
+
+
+{-| Scroll the element with this id to this place within it. -}
+setViewportOf : String -> { x : Float, y : Float } -> Task Error {}
+setViewportOf id place =
+    setViewportOfExtern NotFound id place.x place.y
+
+
+{-| Where an element is: its `element` box, in the page's coordinates, from
+the top left of everything that can be scrolled to, and the `page` itself as
+`getViewport` answers it. The element is in view when its box overlaps the
+page's `viewport`.
+-}
+type alias Element =
+    { element : { x : Float, y : Float, width : Float, height : Float }
+    , page : Viewport
+    }
+
+
+{-| Where the element with this id is. -}
+getElement : String -> Task Error Element
+getElement id =
+    getElementExtern element viewport NotFound id
+
+
+viewport : Float -> Float -> Float -> Float -> Float -> Float -> Viewport
+viewport sceneWidth sceneHeight x y width height =
+    { scene = { width = sceneWidth, height = sceneHeight }
+    , viewport = { x = x, y = y, width = width, height = height }
+    }
+
+
+element : Float -> Float -> Float -> Float -> Viewport -> Element
+element x y width height page =
+    { element = { x = x, y = y, width = width, height = height }
+    , page = page
+    }
+
+
+-- EXTERNS
+-- Neither an error nor a record crosses (D192): each extern is handed the
+-- constructors and the builders, and answers or fails with what they build.
+
+
+@extern(js, "BrowserDom", "focus")
+focusExtern : (String -> e) -> (String -> e) -> String -> Task e {}
+
+
+@extern(js, "BrowserDom", "focusWithoutScrolling")
+focusWithoutScrollingExtern : (String -> e) -> (String -> e) -> String -> Task e {}
+
+
+@extern(js, "BrowserDom", "select")
+selectExtern : (String -> e) -> (String -> e) -> String -> Task e {}
+
+
+@extern(js, "BrowserDom", "setSelection")
+setSelectionExtern : (String -> e) -> (String -> e) -> String -> Int -> Int -> Task e {}
+
+
+@extern(js, "BrowserDom", "getSelection")
+getSelectionExtern : (Int -> Int -> r) -> (String -> e) -> (String -> e) -> String -> Task e r
+
+
+@extern(js, "BrowserDom", "blur")
+blurExtern : (String -> e) -> String -> Task e {}
+
+
+@extern(js, "BrowserDom", "scrollIntoView")
+scrollIntoViewExtern : (String -> e) -> String -> Task e {}
+
+
+@extern(js, "BrowserDom", "getViewport")
+getViewportExtern : (Float -> Float -> Float -> Float -> Float -> Float -> v) -> Task x v
+
+
+@extern(js, "BrowserDom", "getViewportOf")
+getViewportOfExtern : (Float -> Float -> Float -> Float -> Float -> Float -> v) -> (String -> e) -> String -> Task e v
+
+
+@extern(js, "BrowserDom", "setViewport")
+setViewportExtern : Float -> Float -> Task x {}
+
+
+@extern(js, "BrowserDom", "setViewportOf")
+setViewportOfExtern : (String -> e) -> String -> Float -> Float -> Task e {}
+
+
+@extern(js, "BrowserDom", "getElement")
+getElementExtern : (Float -> Float -> Float -> Float -> v -> el) -> (Float -> Float -> Float -> Float -> Float -> Float -> v) -> (String -> e) -> String -> Task e el

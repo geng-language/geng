@@ -1,0 +1,170 @@
+module Main exposing (main)
+
+import Browser
+import Browser.Dom
+import Command exposing (Command)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Process
+import Task exposing (Task)
+
+
+type Msg
+    = Open
+    | Logged (Array String)
+
+
+type alias Model =
+    { open : Bool
+    , log : Array String
+    , done : Bool
+    }
+
+
+describe : Browser.Dom.Error -> String
+describe error =
+    when error is
+        Browser.Dom.NotFound id ->
+            "NotFound " ++ id
+
+        Browser.Dom.NotFocusable id ->
+            "NotFocusable " ++ id
+
+        Browser.Dom.NotText id ->
+            "NotText " ++ id
+
+
+attempt : String -> Task Browser.Dom.Error {} -> Task Never String
+attempt label task =
+    task
+        |> Task.map (\_ -> label ++ ": ok")
+        |> Task.onError (\error -> Task.succeed (label ++ ": " ++ describe error))
+
+
+check : String -> Task Browser.Dom.Error Bool -> Task Never String
+check label task =
+    task
+        |> Task.map (\answer -> label ++ ": " ++ (if answer then "yes" else "no"))
+        |> Task.onError (\error -> Task.succeed (label ++ ": " ++ describe error))
+
+
+{-| The page as `init` draws it: one line, shorter than the window. -}
+shortPage : Task Never (Array String)
+shortPage =
+    Browser.Dom.getViewport
+        |> Task.map
+            (\page ->
+                [ "short page scrolled: " ++ (if page.viewport.y == 0 then "no" else "yes")
+                , "short page has a window: " ++ (if page.viewport.width > 0 && page.viewport.height > 0 then "yes" else "no")
+                , "short page's scene fills its window: " ++ (if page.scene.height == page.viewport.height then "yes" else "no")
+                ]
+            )
+
+
+{-| Everything `Open` asks for, one after another, so the log's order is the tasks'. -}
+opened : Task Never (Array String)
+opened =
+    [ attempt "focus the new input" (Browser.Dom.focus "dialog-input")
+    , attempt "focus the disabled button" (Browser.Dom.focus "disabled")
+    , attempt "focus a plain div" (Browser.Dom.focus "plain")
+    , attempt "focus a missing id" (Browser.Dom.focus "missing")
+    , attempt "blur the input" (Browser.Dom.blur "dialog-input")
+    , attempt "blur a missing id" (Browser.Dom.blur "missing")
+    , check "list starts at its top"
+        (Browser.Dom.getViewportOf "list" |> Task.map (\list -> list.viewport.y == 0))
+    , check "list's scene is taller than its window"
+        (Browser.Dom.getViewportOf "list" |> Task.map (\list -> list.scene.height > list.viewport.height))
+    , attempt "scroll the last item into view" (Browser.Dom.scrollIntoView "item-19")
+    , check "last item in the list's window"
+        (Task.map2
+            (\list item -> item.element.y >= list.element.y && item.element.y + item.element.height <= list.element.y + list.element.height + 1)
+            (Browser.Dom.getElement "list")
+            (Browser.Dom.getElement "item-19")
+        )
+    , check "list scrolled"
+        (Browser.Dom.getViewportOf "list" |> Task.map (\list -> list.viewport.y > 0))
+    , attempt "scroll the list back" (Browser.Dom.setViewportOf "list" { x = 0, y = 0 })
+    , check "list back at its top"
+        (Browser.Dom.getViewportOf "list" |> Task.map (\list -> list.viewport.y == 0))
+    , attempt "focus item 15 without scrolling" (Browser.Dom.focusWithoutScrolling "item-15")
+    , check "list still at its top 100 ms later"
+        (Process.sleep 100
+            |> Task.andThen (\_ -> Browser.Dom.getViewportOf "list")
+            |> Task.map (\list -> list.viewport.y == 0)
+        )
+    , attempt "then scroll it into view" (Browser.Dom.scrollIntoView "item-15")
+    , check "item 15 at the list's bottom edge, 100 ms later"
+        (Process.sleep 100
+            |> Task.andThen (\_ -> Browser.Dom.getViewportOf "list")
+            |> Task.map (\list -> list.viewport.y == 220)
+        )
+    , attempt "focus the disabled button without scrolling" (Browser.Dom.focusWithoutScrolling "disabled")
+    , attempt "focus a missing id without scrolling" (Browser.Dom.focusWithoutScrolling "missing")
+    , attempt "scroll a missing id" (Browser.Dom.scrollIntoView "missing")
+    , check "tall page's scene is taller than its window"
+        (Browser.Dom.getViewport |> Task.map (\page -> page.scene.height > page.viewport.height))
+    , check "page scrolled to 500"
+        (Browser.Dom.setViewport { x = 0, y = 500 }
+            |> Task.andThen (\_ -> Browser.Dom.getViewport)
+            |> Task.map (\page -> page.viewport.y == 500)
+        )
+    , check "the list's box moved up by 500"
+        (Browser.Dom.getElement "list"
+            |> Task.map (\list -> list.page.viewport.y == 500 && list.element.y < 500)
+        )
+    , check "page scrolled past its end stops at the end"
+        (Browser.Dom.setViewport { x = 0, y = 1000000 }
+            |> Task.andThen (\_ -> Browser.Dom.getViewport)
+            |> Task.map (\page -> page.viewport.y + page.viewport.height >= page.scene.height - 1 && page.viewport.y < 1000000)
+        )
+    , check "where a missing id is"
+        (Browser.Dom.getElement "missing" |> Task.map (\_ -> True))
+    ]
+        |> Task.sequence
+
+
+update : Msg -> Model -> { model : Model, command : Command Msg }
+update msg model =
+    when msg is
+        Open ->
+            { model = { model | open = True }, command = Command.perform (Task.map Logged opened) }
+
+        Logged lines ->
+            { model = { model | log = model.log ++ lines, done = model.open }, command = Command.none }
+
+
+view : Model -> Html Msg
+view model =
+    Html.div []
+        ([ Html.button [ Attr.id "open", Events.onClick Open ] [ Html.text "open" ] ]
+            ++ (if model.open then
+                    [ Html.input [ Attr.id "dialog-input" ] []
+                    , Html.button [ Attr.id "disabled", Attr.disabled True ] [ Html.text "disabled" ]
+                    , Html.div [ Attr.id "plain" ] [ Html.text "plain" ]
+                    , Html.div [ Attr.id "list", Attr.style "height" "100px", Attr.style "overflow" "auto" ]
+                        (Array.initialize 20 0 (\i -> Html.div [ Attr.id ("item-" ++ String.fromInt i), Attr.attribute "tabindex" "-1", Attr.style "height" "20px" ] [ Html.text ("item " ++ String.fromInt i) ]))
+                    , Html.div [ Attr.style "height" "3000px" ] []
+                    ]
+
+                else
+                    []
+               )
+            ++ Array.map (\line -> Html.p [] [ Html.text line ]) model.log
+            ++ (if model.done then
+                    [ Html.p [ Attr.id "done" ] [ Html.text "done" ] ]
+
+                else
+                    []
+               )
+        )
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init = { model = { open = False, log = [], done = False }, command = Command.perform (Task.map Logged shortPage) }
+        , update = update
+        , view = view
+        }

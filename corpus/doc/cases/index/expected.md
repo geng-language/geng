@@ -101,13 +101,6 @@ The protobuf runtime that code from geng generate protobuf is written against
 - Protobuf.Rule: Why a decode failed.
 - Protobuf.Unknown: The fields a message holds that its schema does not name.
 
-## stream 0.1.0  (standard)
-
-Web Streams: readable, writable and transforming streams of values
-
-- Stream [js, wasm]: When moving a lot of data out and into memory, it's rare for the entire chunk of data to be moved in a single piece.
-- Stream.Log [js, wasm]: The functions in this module let you send data to streams on a best effort basis.
-
 ## test 5.0.0  (standard)
 
 Write unit and fuzz tests for Geng code.
@@ -147,6 +140,13 @@ Create and parse URLs.
 - Url.Builder: Building a URL's path and query as a string, percent-encoding each part.
 - Url.Parser: Parsing a URL's path, and its query and fragment, into your own types.
 - Url.Parser.Query: Parsing a URL's query, its `?name=value` pairs, for `Url.Parser`.
+
+## web-streams 0.1.0  (standard)
+
+Web Streams: readable, writable and transforming streams of values
+
+- WebStream [js, wasm]: When moving a lot of data out and into memory, it's rare for the entire chunk of data to be moved in a single piece.
+- WebStream.Log [js, wasm]: The functions in this module let you send data to streams on a best effort basis.
 
 ## github.com/geng-language/doc-inner 1.0.0  (indirect)
 

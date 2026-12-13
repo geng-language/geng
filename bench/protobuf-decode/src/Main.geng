@@ -17,8 +17,8 @@ import Dict
 import Node
 import Protobuf.Decode as Decode
 import Protobuf.Encode as Encode
-import Stream
 import Task exposing (Task)
+import WebStream
 
 
 children : Int
@@ -98,7 +98,7 @@ main =
                         count (\b -> Result.toMaybe (Decode.canonical Demo.decodeShape b) /= Nothing) canonicalRounds 0
                 in
                 ("bytes " ++ String.fromInt (Bytes.length input) ++ ", decoded " ++ String.fromInt decoded ++ ", canonical " ++ String.fromInt checked)
-                    |> (\text -> Stream.writeLineAsBytes text env.stdout)
+                    |> (\text -> WebStream.writeLineAsBytes text env.stdout)
                     |> Task.map (\_ -> {})
                     |> Task.onError (\_ -> Task.succeed {})
             )

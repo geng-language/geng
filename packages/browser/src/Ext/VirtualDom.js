@@ -1678,9 +1678,22 @@ function mount(id, source, succeed, fail) {
   });
 }
 
+// What waits for the next draw: Browser.Navigation's intercepted
+// navigations, whose scroll is restored once the view of their change is
+// drawn (geng-lang docs/browser.md §BR23.4). Keyed by Symbol.for, so no extern
+// needs another's names.
+var _VirtualDom_drawnKey = Symbol.for("geng.browser.drawn");
+
 function redraw(view, html, succeed, fail) {
   var patches = _VirtualDom_diff(view.vNode, html);
   view.domNode = _VirtualDom_applyPatches(view.domNode, view.vNode, patches, view.eventNode);
   view.vNode = html;
+  var waiting = globalThis[_VirtualDom_drawnKey];
+  if (waiting && waiting.length > 0) {
+    globalThis[_VirtualDom_drawnKey] = [];
+    for (var i = 0; i < waiting.length; i++) {
+      waiting[i]();
+    }
+  }
   succeed({});
 }

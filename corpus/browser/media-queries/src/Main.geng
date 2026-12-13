@@ -1,0 +1,75 @@
+module Main exposing (main)
+
+import Browser
+import Browser.Media
+import Command exposing (Command)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Task exposing (Task)
+
+
+type Msg
+    = Asked (Array String)
+    | Ask
+    | Dark Bool
+    | Listening
+
+
+type alias Model =
+    { lines : Array String
+    , asked : Int
+    , heard : Int
+    , ready : Bool
+    }
+
+
+yes : Bool -> String
+yes b =
+    if b then
+        "yes"
+
+    else
+        "no"
+
+
+ask : Command Msg
+ask =
+    [ "(prefers-color-scheme: dark)", "(prefers-reduced-motion: reduce)", "(min-width: 1px)", "garbage((" ]
+        |> Array.map (\query -> Browser.Media.matches query |> Task.map (\m -> query ++ ": " ++ yes m))
+        |> Task.sequence
+        |> Task.map Asked
+        |> Command.perform
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init =
+            { model = { lines = [], asked = 0, heard = 0, ready = False }
+            , command = Command.batch [ ask, Command.listen (Browser.Media.onChange "(prefers-color-scheme: dark)" Dark) (\_ -> Listening) ]
+            }
+        , update =
+            \msg model ->
+                when msg is
+                    Asked lines ->
+                        { model = { model | lines = model.lines ++ lines, asked = model.asked + 1 }, command = Command.none }
+
+                    Ask ->
+                        { model = model, command = ask }
+
+                    Dark dark ->
+                        { model = { model | lines = Array.pushLast ("heard dark: " ++ yes dark) model.lines, heard = model.heard + 1 }, command = Command.none }
+
+                    Listening ->
+                        { model = { model | ready = True }, command = Command.none }
+        , view =
+            \model ->
+                Html.div []
+                    ([ Html.button [ Attr.id "ask", Events.onClick Ask ] [ Html.text "ask" ] ]
+                        ++ Array.map (\l -> Html.p [] [ Html.text l ]) model.lines
+                        ++ (if model.ready && model.asked > 0 then [ Html.p [ Attr.id "ready" ] [] ] else [])
+                        ++ [ Html.p [ Attr.id ("heard-" ++ String.fromInt model.heard) ] [], Html.p [ Attr.id ("asked-" ++ String.fromInt model.asked) ] [] ]
+                    )
+        }

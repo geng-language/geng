@@ -1,0 +1,35 @@
+module Main exposing (main)
+
+import Browser
+import Browser.Navigation as Navigation
+import Command exposing (Command)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Task exposing (Task)
+
+
+type Msg
+    = Changed Navigation.Change
+    | Listening
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init = { model = False, command = Command.listen (Navigation.onChange (Navigation.LinksUnder "/app/") Changed) (\_ -> Listening) }
+        , update =
+            \msg ready ->
+                when msg is
+                    Changed _ ->
+                        { model = ready, command = Command.none }
+
+                    Listening ->
+                        { model = True, command = Command.none }
+        , view =
+            \ready ->
+                Html.div []
+                    ([ Html.a [ Attr.id "elsewhere", Attr.href "/elsewhere" ] [ Html.text "elsewhere" ] ]
+                        ++ (if ready then [ Html.p [ Attr.id "ready" ] [] ] else [])
+                    )
+        }

@@ -11,7 +11,7 @@ REPO = Path(__file__).resolve().parents[3]
 PACKAGES = {
     "core": REPO / "vendor/gren-lang/core/src",
     "node": REPO / "vendor/gren-lang/node/src",
-    "stream": REPO / "packages/stream/src",
+    "web-streams": REPO / "packages/web-streams/src",
     "crypto": REPO / "packages/crypto/src",
     "log": REPO / "packages/log/src",
     "url": REPO / "packages/url/src",

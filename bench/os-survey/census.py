@@ -28,7 +28,7 @@ def exposed(module):
     rel = module.replace(".", "/") + ".geng"
     path = os.path.join(NODE_SRC, rel)
     if not os.path.exists(path):
-        path = os.path.join(ROOT, "packages/stream/src", rel)
+        path = os.path.join(ROOT, "packages/web-streams/src", rel)
     text = open(path).read()
     start = text.index("(", text.index("exposing"))
     depth, i = 0, start
@@ -60,7 +60,7 @@ def main():
     importers = collections.defaultdict(set)
     for dirpath, dirnames, filenames in os.walk(ROOT):
         dirnames[:] = [d for d in dirnames if d not in SKIP]
-        if dirpath.startswith(NODE_SRC) or dirpath.startswith(os.path.join(ROOT, "packages/stream/src")):
+        if dirpath.startswith(NODE_SRC) or dirpath.startswith(os.path.join(ROOT, "packages/web-streams/src")):
             continue
         for name in filenames:
             if not name.endswith(".geng"):

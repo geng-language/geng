@@ -118,6 +118,10 @@ start or stop (`Command`). Draws as
 `sandbox` does; each command runs in a process of its own, so a slow one does
 not hold up the next message.
 
+A command starts after the view of the model it came with is drawn, `init`'s
+as well as `update`'s, so a task such as `Browser.Dom.focus` finds an element
+that same model added, with no wait for a frame.
+
     main : Task Never {}
     main =
         Browser.element
@@ -140,11 +144,7 @@ element program =
         |> Task.andThen
             (\source ->
                 VirtualDom.mount program.node source
-                    |> Task.andThen
-                        (\mounted ->
-                            Command.Internal.run source program.init.command
-                                |> Task.andThen (\_ -> elementLoop program source mounted program.init.model)
-                        )
+                    |> Task.andThen (\mounted -> elementLoop program source mounted program.init)
             )
 
 
@@ -156,21 +156,17 @@ elementLoop :
     }
     -> Source.Source msg
     -> VirtualDom.View msg
-    -> model
+    -> { model : model, command : Command msg }
     -> Task Never {}
-elementLoop program source mounted model =
-    VirtualDom.redraw mounted (program.view model)
+elementLoop program source mounted answer =
+    VirtualDom.redraw mounted (program.view answer.model)
+        |> Task.andThen (\_ -> Command.Internal.run source answer.command)
         |> Task.andThen (\_ -> Source.next source)
         |> Task.andThen
             (\next ->
                 when next is
                     Just msg ->
-                        let
-                            answer =
-                                program.update msg model
-                        in
-                        Command.Internal.run source answer.command
-                            |> Task.andThen (\_ -> elementLoop program source mounted answer.model)
+                        elementLoop program source mounted (program.update msg answer.model)
 
                     Nothing ->
                         Task.succeed {}

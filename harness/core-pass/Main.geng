@@ -26,8 +26,8 @@ import FileSystem
 import FileSystem.Path as Path exposing (Path)
 import Geng.Core.Wire as Wire
 import Node
-import Stream.Log
 import Task exposing (Task)
+import WebStream.Log
 
 
 main : Task Never {}
@@ -90,7 +90,7 @@ start env =
     Task.await FileSystem.initialize <| \fs ->
         let
             problem message =
-                Stream.Log.line env.stderr message
+                WebStream.Log.line env.stderr message
                     |> Task.onError (\_ -> Task.succeed {})
                     |> Task.andThen (\_ -> Node.exitWithCode 1)
         in
@@ -99,7 +99,7 @@ start env =
                 pass fs (Path.fromPosixString from) (Path.fromPosixString to)
                     |> Task.andThen
                         (\count ->
-                            Stream.Log.line env.stdout (String.fromInt count ++ " files")
+                            WebStream.Log.line env.stdout (String.fromInt count ++ " files")
                                 |> Task.onError (\_ -> Task.succeed {})
                         )
                     |> Task.onError problem

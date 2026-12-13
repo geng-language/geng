@@ -17,6 +17,11 @@
 //   { "wait": "#done" }                until the element exists
 //   { "server-send": "text" }          the WebSocket server sends to the last connection
 //   { "server-close": [4001, "bye"] }  and closes it, with a code and reason
+//   { "back": true }                   the browser's Back
+//   { "forward": true }                the browser's Forward
+//   { "reload": true }                 the browser's reload
+//   { "scroll": 600 }                  the window scrolled to this many pixels down
+//   { "media": { "colorScheme": "dark" } }  the reader's settings changed (Page.emulateMedia)
 //
 // With SERVER "websocket" (a case's "websocket-server": true), the page's
 // WebSockets to ws://geng.test/ reach a server inside the runner, not the
@@ -44,8 +49,12 @@
 //              length and its bytes in hex
 //
 // and the other origin allows the page to read its answers (CORS) only
-// under /open/, as /open/text. Nothing listens on 8783, for a refused
-// connection (port 1 is one Chromium refuses as unsafe without trying).
+// under /open/, as /open/text. The page's origin also serves the page itself
+// at every path under /app/, as a server for a program that routes does, so a
+// reload at an address the program pushed finds it again, and /elsewhere is a
+// plain page that says "elsewhere" (browser.md §BR23.4). Nothing listens on
+// 8783, for a refused connection (port 1 is one Chromium refuses as unsafe
+// without trying).
 //
 // A page is settled when its text and HTML have not changed for SETTLE ms, or
 // after LIMIT ms whatever it is doing, since a program that never ends (a TEA
@@ -103,6 +112,11 @@ async function act(page, action) {
   else if ("resize" in action) await page.setViewportSize({ width: action.resize[0], height: action.resize[1] });
   else if ("wait" in action) await page.waitForSelector(action.wait, { state: "attached", timeout: LIMIT });
   else if ("server-send" in action) sockets.at(-1).send(action["server-send"]);
+  else if ("back" in action) await page.goBack({ waitUntil: "commit" });
+  else if ("forward" in action) await page.goForward({ waitUntil: "commit" });
+  else if ("reload" in action) await page.reload();
+  else if ("media" in action) await page.emulateMedia(action.media);
+  else if ("scroll" in action) await page.evaluate((y) => window.scrollTo(0, y), action.scroll);
   else if ("server-close" in action)
     await sockets.at(-1).close({ code: action["server-close"][0], reason: action["server-close"][1] });
   else throw new Error("unknown action " + JSON.stringify(action));
@@ -122,7 +136,7 @@ function serve(ws) {
 const PAGE_PORT = 8781;
 const OTHER_PORT = 8782;
 
-function answer(dir, other) {
+function answer(dir, other, pageFile) {
   return (req, res) => {
     const chunks = [];
     req.on("data", (c) => chunks.push(c));
@@ -167,6 +181,15 @@ function answer(dir, other) {
             hex: body.toString("hex"),
           }),
         );
+      } else if (!other && p.startsWith("/app/")) {
+        // a script the page loads by a relative path, or the page itself
+        const own = path.basename(p);
+        const script = /^[\w.-]+\.js$/.test(own) && fs.existsSync(path.join(dir, own));
+        res.setHeader("content-type", script ? "text/javascript" : "text/html; charset=utf-8");
+        res.end(fs.readFileSync(path.join(dir, script ? own : pageFile)));
+      } else if (!other && p === "/elsewhere") {
+        res.setHeader("content-type", "text/html; charset=utf-8");
+        res.end("<!DOCTYPE html><html><body><p>elsewhere</p></body></html>");
       } else if (!other && /^\/[\w.-]+$/.test(p) && fs.existsSync(path.join(dir, p))) {
         res.setHeader("content-type", p.endsWith(".html") ? "text/html; charset=utf-8" : "text/javascript");
         res.end(fs.readFileSync(path.join(dir, p)));
@@ -190,7 +213,7 @@ const servers = [];
 let pageUrl = url;
 if (server === "http") {
   const file = fileURLToPath(url);
-  servers.push(await listen(PAGE_PORT, answer(path.dirname(file), false)));
+  servers.push(await listen(PAGE_PORT, answer(path.dirname(file), false, path.basename(file))));
   servers.push(await listen(OTHER_PORT, answer(null, true)));
   pageUrl = `http://127.0.0.1:${PAGE_PORT}/${path.basename(file)}`;
 }

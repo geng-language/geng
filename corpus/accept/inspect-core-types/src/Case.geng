@@ -20,7 +20,7 @@ is a module dropping back out: an import removed, or a type whose components
 stop deriving, makes a row stop compiling rather than stop matching.
 
 Two of the rows carry a **type variable**. `Bytes.Decode.Step` and
-`Stream.CustomTransformationAction` are parameterized, so their derived
+`WebStream.CustomTransformationAction` are parameterized, so their derived
 instances have a context, and the values below are annotated at a concrete
 instantiation because `inspect` at an unresolved variable is `UNCONSTRAINED
 TYPE VARIABLE` rather than a default (`classes.md` §0.1).
@@ -39,7 +39,7 @@ import Bytes.Decode
 import Crypto
 import Json.Decode
 import Json.Encode
-import Stream
+import WebStream
 import String.Parser
 import String.Parser.Advanced
 import Time
@@ -54,8 +54,8 @@ results =
     , { name = "Crypto.Extractable", value = inspect Crypto.CanBeExtracted }
     , { name = "Crypto.EcNamedCurve", value = inspect Crypto.P521 }
     , { name = "Json.Decode.Error", value = inspect (Json.Decode.Index { index = 0, error = Json.Decode.Failure { message = "Expecting null", value = Json.Encode.int 1 } }) }
-    , { name = "Stream.Error", value = inspect (Stream.Cancelled "closed early") }
-    , { name = "Stream.CustomTransformationAction", value = inspect action }
+    , { name = "WebStream.Error", value = inspect (WebStream.Cancelled "closed early") }
+    , { name = "WebStream.CustomTransformationAction", value = inspect action }
     , { name = "String.Parser.Trailing", value = inspect String.Parser.Mandatory }
     , { name = "String.Parser.Nestable", value = inspect String.Parser.Nestable }
     , { name = "String.Parser.Problem", value = inspect (String.Parser.Expecting "a digit") }
@@ -71,6 +71,6 @@ step =
     Bytes.Decode.Loop "so far"
 
 
-action : Stream.CustomTransformationAction Int Int
+action : WebStream.CustomTransformationAction Int Int
 action =
-    Stream.Close [ 1, 2 ]
+    WebStream.Close [ 1, 2 ]

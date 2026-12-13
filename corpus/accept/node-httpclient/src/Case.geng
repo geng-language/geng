@@ -19,7 +19,7 @@ import Bytes
 import Dict
 import HttpClient
 import Json.Decode as Decode
-import Stream
+import WebStream
 import Task exposing (Task)
 
 
@@ -77,7 +77,7 @@ run write http =
                             |> HttpClient.send http
                             |> Task.andThen
                                 (\r ->
-                                    Stream.readUntilClosed (\chunk acc -> Ok (acc ++ (Bytes.toString chunk |> Maybe.withDefault "?"))) "" r.data
+                                    WebStream.readUntilClosed (\chunk acc -> Ok (acc ++ (Bytes.toString chunk |> Maybe.withDefault "?"))) "" r.data
                                         |> Task.onError (\_ -> Task.succeed "<stream failed>")
                                 )
                         )

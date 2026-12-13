@@ -10,8 +10,8 @@ import Json.Decode as D
 import Json.Encode as E
 import Json.Proto as P
 import Node
-import Stream
 import Task
+import WebStream
 
 
 main : Node.SimpleProgram a
@@ -63,7 +63,7 @@ main =
                                     "err"
             in
             Node.endSimpleProgram
-                (Stream.writeLineAsBytes (which ++ " " ++ String.fromInt n ++ " " ++ answer) env.stdout
+                (WebStream.writeLineAsBytes (which ++ " " ++ String.fromInt n ++ " " ++ answer) env.stdout
                     |> Task.map (\_ -> {})
                     |> Task.onError (\_ -> Task.succeed {})
                 )

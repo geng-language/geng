@@ -494,7 +494,10 @@ the gate's own. Each is loaded in Playwright's Chromium, Firefox and WebKit by
 `browser-runner/run.mjs`, which prints the body's text once it has stopped
 changing, then every uncaught error and `console.error`; that must be the
 case's `expected.txt` in every engine and both shapes (`docs/browser.md`
-§BR8, D1098). The runner is an npm package pinned to Playwright 1.64.1, set up
+§BR8, D1098). A third shape, the page built with `--optimize`, is loaded in
+Chromium alone, against the same expected file (§BR21): `--optimize` renames
+record fields and numbers constructors, which breaks an extern that reads a
+Geng value by name, and the JavaScript it makes is the same in every engine. The runner is an npm package pinned to Playwright 1.64.1, set up
 once with `npm install && npx playwright install` in `harness/browser-runner`,
 with the devbox's node, since Playwright needs node 20. An engine that cannot
 start here is `UNAVAILABLE` and fails the gate unless `-e` leaves it out. A
@@ -506,7 +509,12 @@ inside the runner, at `ws://geng.test/` (§BR13). One with `"http-server":
 true` is loaded over HTTP instead of from its file: the runner serves the
 case's pages at `http://127.0.0.1:8781/`, plays another origin at port 8782,
 and answers fixed paths on both (`run.mjs` lists them), since Playwright's
-request routing skips CORS (§BR18). A case's `before` is a script run in the
+request routing skips CORS (§BR18). That origin also serves the case's page at
+every path under `/app/`, as a server for a program that routes does, and a
+plain page at `/elsewhere`; the actions `back`, `forward`, `reload` and
+`scroll` are the browser's own, for `Browser.Navigation` (§BR23.4), and
+`media` changes the reader's settings (`Page.emulateMedia`), for
+`Browser.Media` (§BR24). A case's `before` is a script run in the
 page ahead of the page's own, and a shape whose page shows something the
 other's does not has an `expected.page.txt` or `expected.script.txt`, used
 where there is no `expected.<engine>.txt` (§BR19). `-f` picks cases, `-v`
@@ -588,7 +596,7 @@ Dgmk46). Then what only `core` can show, read from its `docs.json`: `(+)` is
 `Basics.Num`'s `add` under `Num a` (§DC3), `Basics` lists its classes,
 `Dict`'s `Eq` is written and has words, `Time.Posix`'s `Ord` is derived with
 its `Ordering:` line, `Array.sort` has its `Ord a`, and every module serves
-every target (Dgmk47); and that `stream`'s `Stream.Log` serves `js` and `wasm`
+every target (Dgmk47); and that `web-streams`' `WebStream.Log` serves `js` and `wasm`
 because of `Stream`.
 
 `corpus/docs/` holds fixtures, each a first-party package whose manifest the
@@ -629,6 +637,27 @@ every module's and package's one-line summary in those and in a project on
 line, not ending in a colon, with no Markdown link and no decision or
 document section (`geng-doc.md` §DC23). A
 `corpus/doc/cases/` case with `command = "help"` runs `geng help`.
+
+It holds the documentation site too (§DC24, Dnene155). `site` runs `geng
+generate docs --html` on the sixteen packages and `toml` and `civil-time`,
+into one tree, as `scripts/docs-site.py` does. Every module must have its page
+and its markdown, and the tree its index, style, script, search index and
+`llms.txt`. Every link from a page to a page or an anchor of the tree must
+reach it, but those in `docs-site-known.txt`: links in doc comments that go
+nowhere, each a fix to a comment, and a listed one that works fails the gate
+until it comes off the list. Then what only the renderer decides: `Array.map`
+has its entry, `Array.Array` links to its own, `Json.Decode.map8`'s
+signature breaks at its arrows, `node`'s `HttpServer` links `core`'s `Task`,
+and `Array.md` is `geng doc`'s markdown of the module.
+
+It holds `geng generate ast` too (`generate-ast.md` §GA4, Dnene164). Each
+`corpus/ast/<case>/` runs `geng generate ast --report=json src`, and its
+exit status, trees and reports must be its `expected.json`;
+`./harness/docs.py --record-ast` writes them. Every tree carries the
+format's version, so a change to what is written fails here until it is
+re-recorded and the version decided. `ast/standard` runs it over every
+standard package's `src/`: each module gives a tree, at a version the
+goldens hold.
 
 ## The packages' own suites
 

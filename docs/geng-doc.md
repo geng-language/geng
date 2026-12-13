@@ -7,7 +7,8 @@ the same day (Dgmk43–Dgmk45), and Dgmk46 after. §DC9's piece 1 is built
 is surveyed (§DC15), decided (Dgmk50–Dgmk52) and built (§DC16). Piece 4,
 `geng help`, is surveyed, decided (§DC17, Dgmk53–Dgmk56) and built (§DC18);
 its pages are read from disk (§DC19, Dgmk57), and the standard library's
-docs cite no design (§DC20, Dgmk58).**
+docs cite no design (§DC20, Dgmk58). Piece 7, the HTML site, is built
+(§DC24, Dnene155).**
 Gilbert asked for a help and documentation system that serves people and LLMs
 alike. An LLM writing Geng needs three things it cannot get today: the syntax,
 the list of standard packages and their modules, and a package's documentation
@@ -1581,3 +1582,209 @@ module.**
   pages captured before the fix, it reported 13 distinct faults in 10
   modules: all of the above but the grammar, which it does not judge.
   After the fix it reports none on any runtime.
+
+## DC24 · Piece 7, built: the documentation site (2026-12-12, on nene)
+
+Gilbert, 2026-12-12: Geng 0.1.0 needs the standard library's documentation on
+the web. Gren has packages.gren-lang.org, apart from its home page because it
+is a central index of every Gren package. Geng has no central index, so he
+asked for HTML renderings of the standard library's docs, kept by version
+(0.1.0, 0.1.1, 0.2.0), and a page where people list their own packages and
+applications by pull request. He asked what Gren's renderer does and what
+Go, Rust and Python do, and what people say they like and dislike in package
+documentation sites, and then for a site built from the standard library to
+look at. The decisions that came out of the discussion are Dnene155 below and
+Dnene156–Dnene157 in `releasing.md` §RL14.12.
+
+### DC24.1 · What Gren's site does
+
+packages.gren-lang.org is `gren-lang/package.gren-lang.org` (commit 33b612b,
+read 2026-12-12): a Node server (Koa, EJS templates, SQLite, markdown-it,
+htmx) that runs `gren docs` on a package and keeps the modules in SQLite.
+Elm's site (`elm/package.elm-lang.org`), which Gren's descends from, is a
+Haskell server with an Elm front end.
+
+- A module page is its comment cut at `\n@docs`, each name of a `@docs` line
+  looked up and rendered in place. A name not found renders as nothing, with
+  no error.
+- A signature is text. Every module qualifier is taken out by a regular
+  expression (`Dict.Dict` is `Dict`), no type name is a link, and a
+  signature of 60 characters or more is broken by a lexer over the text. On
+  the live site that gives `Array.partition` a lone `}` on its own line and
+  `HttpServer.ServerError`'s record argument needless parentheses.
+- Doc comments are markdown-it with no highlighting: an example is a bare
+  `<pre><code>`. Pages have no `<!DOCTYPE html>`, so browsers render them in
+  quirks mode. No dark mode. Search covers package names and summaries, not
+  what a package holds. "Source" is the repository at the version's tag, not
+  a definition.
+- Elm's site does better in three things: it lays a signature out from the
+  type, not the text (one line when it fits, otherwise broken by construct,
+  with parentheses from context), links a type's name to its definition
+  within the package with the qualified name as a tooltip, and has a filter
+  over every module's names. It renders only with JavaScript.
+
+### DC24.2 · What people say about package documentation sites
+
+Read 2026-12-12 from forums, issue trackers and Hacker News; each item has its
+source in the session's research notes, and the sources that weigh most are
+named here.
+
+- **Go, pkg.go.dev against godoc.org:** praised for search, deprecation flags
+  and version history; disliked for a layout people called big, loud and
+  cramped, examples behind collapsed links (HN 36271909), docs withheld until
+  a license was recognized (go.dev/blog/pkg.go.dev-2020), and features
+  godoc.org had (the import graph, source links for hosts other than GitHub,
+  heading anchors; golang/go#39144).
+- **Rust, docs.rs and rustdoc:** praised for search with keyboard shortcuts
+  and search by type (which its own guide calls experimental); disliked for
+  visual noise, many link colors, `[src]` everywhere (rust-lang/rust#59829),
+  trait impls that look like methods, a confusing sidebar, controls moved in
+  a redesign (rust#132386), and search engines landing on old versions
+  (docs.rs#1438).
+- **Python:** giant pages ("Built-in Types"), too few examples, old versions
+  in search results (bpo-35435); Furo is liked for its dark mode.
+- **Elixir, HexDocs:** the most praised: fuzzy search over prose too, a
+  version dropdown, source links, guides beside the reference, and now a
+  markdown twin of every page and `llms.txt`.
+- **Haskell, Hackage:** Hoogle's search by type is loved; packages with types
+  and no explanation, and missing docs when a build failed, are not.
+- **Elm:** docs required for every exposed name is praised; search over names
+  and summaries only is not (discourse 7967).
+- **For agents:** llms.txt proposes a markdown twin at each page's address and
+  a `<link rel="alternate" type="text/markdown">` to it.
+
+What comes up most: search over everything, not only names; an example per
+function, shown, not collapsed; stable "latest" addresses and an
+old-version banner; little visual noise; a source link per definition;
+guides beside the reference; search by type; markdown for agents; dark mode
+with good contrast and anchors on every heading. What to avoid: fixed bars
+and layouts that jump, collapsed examples, giant pages, instance lists that
+look like methods, and moving familiar controls.
+
+### DC24.3 · Dnene155 · The renderer is the compiler's: `geng generate docs --html DIR`
+
+**Dnene155 · `geng generate docs --html DIR` writes a package's documentation
+as static pages, into a tree that several packages share; it is part of the
+toolchain, so the standard library's site and anyone's own package are made
+by the same command.**
+
+- **The tree.** `DIR` holds a directory per package, named by the package
+  (`core/`, `github.com/you/pkg/`), and in it a page per module
+  (`Array.html`), the same page as `geng doc` writes it in markdown
+  (`Array.md`), and an overview (`index.html`): the summary, the modules by
+  the manifest's groups with each one's first sentence and its targets when
+  it does not serve every target, and the README. At the top: an index of the
+  packages, the style (`docs.css`), the script (`docs.js`), the search index
+  (`search-index.js`) and `llms.txt`, which lists every module's markdown.
+- **The whole tree, every time.** The command keeps what it read as
+  `DIR/<package>/package.json` (the manifest's name, version, summary and
+  groups, the README, and `docs.json`), adds the package to
+  `DIR/packages.json`, and writes every page again from every package kept.
+  So packages can be documented into one tree in any order and still link to
+  each other, and a tree can be written again by a newer renderer from what
+  it keeps. `--output FILE.json` writes `docs.json` as well; without it none
+  is written.
+- **A module page** is the module's comment cut at its `@docs` lines, as
+  `geng doc` does, with each named entry in place: its declaration in a
+  panel, its comment, its notes and its instances. Names no `@docs` line
+  lists come last, under their own heading. The sidebar lists the package's
+  modules by group, and under the current one its sections and their names;
+  it keeps the current module in view, and a filter narrows it.
+- **Signatures** are parsed from `docs.json`'s text into a type
+  (`Docs.Type`) and laid out as Elm's site does: on one line when the line
+  fits in 72 characters, otherwise broken at the top-level arrows, then a
+  record at its commas, then a type at its arguments, with parentheses from
+  where a type stands. A type's name is shown as its module writes it and
+  links to its definition wherever the tree documents it, in this package
+  or another, with the qualified name as its title. A context (`Ord a =>`)
+  links its class.
+- **Doc comments** are markdown (`Docs.Markdown`), written for what the
+  standard library uses, measured over all 16 packages' comments: 2,097
+  indented code lines, 1,027 links, 400 headings, 305 bulleted and 8
+  numbered list lines, 235 strong, 33 table lines, 46 reference links, 26
+  fence lines, 4 block quote lines. HTML in a comment is shown as text.
+  Indented code is Geng, and coloured (`Docs.Highlight`, by tokens, as the
+  site's grammar colours them); a fence is coloured when it says `geng`,
+  `elm` or `gren`. A link `Module#name`, Elm's `Module-Name#name` or
+  `Module.name` goes to that page in the tree. **A code span that names
+  something documented is a link**: `` `Array.map` ``, `` `Source` ``, a
+  name of the page's own module, or a name of `Basics`, which every module
+  sees. The standard library writes most of its references that way, and
+  none of them were links before.
+- **Notes** are `geng doc`'s, refinements, ownership, an operator's fixity,
+  grouped under one label each. **Instances** are a separate box under the
+  entry, set apart from the comment, implicit ones on one line and derived
+  and written ones with their words, as `geng doc` shows them (Dgmk46).
+- **Search** is the script's, over a list of every package, module and name
+  with its signature and first sentence: a name, a qualified name, words of
+  a summary, or a type (a query with `->` or starting with `:`, matched
+  against each signature's type: `String -> Int` finds `String.count`
+  first). `/` or `s` reaches it, arrows choose, Enter goes.
+- **Without the script** every page reads; the script adds search, the
+  filter and the light/dark switch, which shares the `mode` setting
+  geng-lang.org's switch keeps. The palette and fonts are the site's (Jade,
+  Space Grotesk, Geist, Fira Code); no font is fetched from elsewhere.
+- **Not done** (and why): source links, since `docs.json` records no
+  regions; a version switcher and a banner on an old version, which wait
+  for a second version to exist (Dnene156); search by type beyond a
+  substring of the signature.
+
+**Measured** (2026-12-12, nene). The tree of the 16 packages the docs gate
+documents, with `toml` and `civil-time`: 139 pages (122 modules, 16
+overviews, the index) and 122 markdown files, 6.5 MB in all, of which the
+search index is 426 KB (86 KB gzipped) and `Basics.html`, the largest page,
+102 KB. `scripts/docs-site.py` makes it in 23 s, every package's run writing
+the whole tree again. Of its 22,425 links from page to page or anchor, 27
+(16 different) are written in doc comments and go nowhere; every one the
+renderer makes reaches its target.
+
+**What the site found in the standard library's docs.** 16 links in doc
+comments go nowhere, now listed in `harness/docs-site-known.txt`: three
+addresses on Elm's or Gren's package site (`Url`, `Url.Parser`, `Task`,
+`Time`), three bare names written for `#name` (`andThen`, `prepend`,
+`keep`), and names that moved or were never exposed (`Basics#round`,
+`Debug#Maybe`, `Random#map4`, `Crypto#ImportRsaKeyParams` twelve times).
+Ten of the 16 packages have no README, so their overview is the module list
+alone: `browser`, `beam`, `os`, `stream`, `url`, `log`, `crypto`,
+`protobuf`, `test-runner-beam`, `test-runner-os`. And `Basics.Int`'s
+example of integer literals has a blank line between each literal in the
+source (`core`'s `src/Basics.geng`, line 190), which the page shows.
+
+**The gate.** The docs gate's `site` builds the tree and holds it: a page and
+its markdown for every module, the tree's own files, no link that goes
+nowhere but the known list's, and a few things only the renderer decides
+(`harness/README.md`, the docs gate).
+
+### DC24.4 · The 16 links fixed (2026-12-12, on nene)
+
+Gilbert asked for the links §DC24.3 found to be fixed. Each, and what it
+was:
+
+- **Written for `#name`:** `Task`'s `[andThen](andThen)`, `String`'s
+  `[prepend](prepend)`, `String.Parser`'s `[keep](keep)`, and
+  `HttpServer.Response`'s `HttpServer#setBodyAsString`, which is the
+  module's own.
+- **A name that moved or was misspelled:** `Basics#round` is
+  `Math#round`; `Debug`'s `#Maybe` and `#Result` are `Maybe#Maybe` and
+  `Result#Result`; `String.Parser.Advanced`'s `Parser#mapChompedString`
+  is `String.Parser#mapChompedString`, and its `scopedPayloadUpdate` is
+  `scopedUpdatePayload`.
+- **Something Geng does not have:** `Random`'s sentence about a quadtree
+  in `map4`'s docs is gone, since `Random` has no `map4`. `Task`'s list of
+  common tasks loses Elm's `Browser.Dom.focus`, which `browser` does not
+  have. `Url` and `Url.Parser` said to use them with Elm's
+  `Browser.application`, which `browser` does not have either; they now say
+  a server reads each request's address as a `Url`, the `url` of an
+  `HttpServer.Request`.
+- **An address on Gren's site:** `Time.every`'s `onAnimationFrame` is
+  `Browser.Events#onAnimationFrame` in the tree.
+- **An alias used and not exposed:** `Crypto`'s four RSA `import…`
+  functions take an `ImportRsaKeyParams`, and `Toml.Table`'s `Value` has
+  `TableArrayValue Tables`, but neither module exposed its alias, so a
+  reader could not learn what it was. Both are exposed and documented now.
+  The renderer, for its part, links a type's name only when the tree
+  documents it, so an alias a module keeps to itself is shown as its name
+  with its qualified name as the title, and no link.
+
+`harness/docs-site-known.txt` is empty. The docs gate passes 51 of 51, and
+the `toml`, `toml-conformance` and `url` suites pass.

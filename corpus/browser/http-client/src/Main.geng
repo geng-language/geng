@@ -17,7 +17,7 @@ import Html.Attributes as Attributes
 import HttpClient exposing (Method(..))
 import Json.Decode as Decode
 import Json.Encode as Encode
-import Stream
+import WebStream
 import Task exposing (Task)
 
 
@@ -118,7 +118,7 @@ rows http host =
             |> HttpClient.send http
             |> Task.andThen
                 (\r ->
-                    Stream.readUntilClosed (\chunk acc -> Ok (acc ++ (Bytes.toString chunk |> Maybe.withDefault "?"))) "" r.data
+                    WebStream.readUntilClosed (\chunk acc -> Ok (acc ++ (Bytes.toString chunk |> Maybe.withDefault "?"))) "" r.data
                         |> Task.onError (\_ -> Task.succeed "<stream failed>")
                 )
         )

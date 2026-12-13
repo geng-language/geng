@@ -1,4 +1,4 @@
-// Stream's externs (m1b-extern.md §H8 step 6). A stream is a web stream and
+// WebStream's externs (m1b-extern.md §H8 step 6). A stream is a web stream and
 // crosses at a type variable (D200), so `Bytes` inside one is converted here,
 // from a `DataView` to a `Uint8Array` on the way in and back on the way out, as
 // the kernel did. Errors are built by the Geng constructors each declaration is

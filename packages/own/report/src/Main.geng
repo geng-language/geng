@@ -18,8 +18,8 @@ import Geng.Core as Core
 import Geng.Core.Wire as Wire
 import Geng.Own.Check as Check
 import Node
-import Stream.Log
 import Task exposing (Task)
+import WebStream.Log
 
 
 main : Task Never {}
@@ -32,7 +32,7 @@ start env =
     Task.await FileSystem.initialize <| \fs ->
         let
             problem message =
-                Stream.Log.line env.stderr message
+                WebStream.Log.line env.stderr message
                     |> Task.onError (\_ -> Task.succeed {})
                     |> Task.andThen (\_ -> Node.exitWithCode 1)
         in
@@ -41,7 +41,7 @@ start env =
                 readModules fs (Path.fromPosixString dir)
                     |> Task.andThen
                         (\modules ->
-                            Stream.Log.string env.stdout (String.join "" (Array.map (\l -> l ++ "\n") (Check.check modules)))
+                            WebStream.Log.string env.stdout (String.join "" (Array.map (\l -> l ++ "\n") (Check.check modules)))
                                 |> Task.mapError (\_ -> "cannot write")
                         )
                     |> Task.onError problem

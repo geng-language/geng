@@ -1,0 +1,298 @@
+module Browser.Navigation exposing
+    ( Change
+    , Error(..)
+    , How(..)
+    , Links(..)
+    , address
+    , back
+    , forward
+    , load
+    , onChange
+    , pushUrl
+    , reload
+    , replaceUrl
+    , supported
+    )
+
+{-| The page's address: reading it, changing it, and hearing it change, from
+the program, a link, a form, or Back and Forward.
+
+A program that is the whole site takes its links over, so that a link changes
+the address and the view without loading a page, and routes on every change:
+
+    update msg model =
+        when msg is
+            Listening listener ->
+                { model = { model | navigation = Just listener }, command = Command.none }
+
+            AddressChanged change ->
+                { model = { model | page = route change.url }, command = Command.none }
+
+            ...
+
+    init =
+        { model = initial
+        , command =
+            Command.listen
+                (Browser.Navigation.onChange Browser.Navigation.AllLinks AddressChanged)
+                Listening
+        }
+
+A program reads its first address with [`address`](#address), since the
+listener hears only what changes after it starts.
+
+There is no key and no `Browser.application`: any program may change the
+address, and the program's node is all it draws, so the rest of the page is
+left alone.
+
+@docs address, pushUrl, replaceUrl, back, forward, load, reload, Error
+
+
+## Changes
+
+@docs onChange, Links, Change, How, supported
+
+-}
+
+import Command exposing (Listener)
+import Extern exposing (Handle)
+import Source exposing (Source)
+import Task exposing (Task)
+import Url exposing (Url)
+
+
+{-| Why a task failed, with the URL it was given.
+
+  - `NotAUrl` is a string that is not a URL, even resolved against the page's
+    address, or a page address that does not read as a `Url`, such as
+    `about:blank`.
+  - `OtherOrigin` is a URL of another site, whose address a page cannot take:
+    [`load`](#load) goes there.
+  - `Refused` is the browser refusing to change the address, with its reason,
+    as some do for a `file:` page.
+
+-}
+type Error
+    = NotAUrl String
+    | OtherOrigin String
+    | Refused String
+
+
+{-| The page's address now. -}
+address : Task Error Url
+address =
+    addressExtern
+        |> Task.andThen
+            (\href ->
+                when Url.fromString href is
+                    Just url ->
+                        Task.succeed url
+
+                    Nothing ->
+                        Task.fail (NotAUrl href)
+            )
+
+
+{-| Change the address to this URL, adding an entry to the history, so Back
+comes back here; nothing is loaded and nothing scrolls. The URL is read as a
+link's `href` is, against the page's address, so a path, a query or a whole
+URL all do:
+
+    Browser.Navigation.pushUrl "?room=AB12"
+    Browser.Navigation.pushUrl "/rooms"
+
+The model is not changed: the change comes back through
+[`onChange`](#onChange), as a link's does, so a program routes in one place.
+-}
+pushUrl : String -> Task Error {}
+pushUrl url =
+    pushUrlExtern NotAUrl OtherOrigin Refused url
+
+
+{-| As [`pushUrl`](#pushUrl), in place of the history's current entry, so Back
+does not come back to the address it replaced.
+-}
+replaceUrl : String -> Task Error {}
+replaceUrl url =
+    replaceUrlExtern NotAUrl OtherOrigin Refused url
+
+
+{-| Go back one entry in the history, as the browser's Back does. -}
+back : Task x {}
+back =
+    backExtern
+
+
+{-| Go forward one entry in the history, as the browser's Forward does. -}
+forward : Task x {}
+forward =
+    forwardExtern
+
+
+{-| Leave the page for this URL, read as a link's `href` is. It always loads:
+a URL that differs from the page's only in its fragment reloads the page at
+that fragment.
+-}
+load : String -> Task Error Never
+load url =
+    loadExtern NotAUrl url
+
+
+{-| Load the page again. -}
+reload : Task x Never
+reload =
+    reloadExtern
+
+
+{-| Which of the page's links, and forms that get, the program takes over:
+the address changes and a [`Change`](#Change) is sent, with no page load.
+
+  - `AllLinks` takes every link and form to the page's own site.
+  - `LinksUnder path` takes those whose path begins with `path`, such as
+    `"/app/"`, and leaves the site's other pages to load as pages.
+  - `NoLinks` takes none, and only hears the address change.
+
+A link to another site, to a fragment of the page (`#part`), with a
+`download` attribute or opened in another tab, and a form that posts, are
+never taken: the browser does what it always does.
+
+-}
+type Links
+    = AllLinks
+    | LinksUnder String
+    | NoLinks
+
+
+{-| How the address changed: an entry added to the history (a link, a form,
+[`pushUrl`](#pushUrl), a fragment), the current entry replaced
+([`replaceUrl`](#replaceUrl)), or a move through the history (Back,
+Forward, [`back`](#back), [`forward`](#forward)).
+-}
+type How
+    = Pushed
+    | Replaced
+    | Traversed
+
+
+{-| The page's new address, and how it came to be. -}
+type alias Change =
+    { url : Url
+    , how : How
+    }
+
+
+{-| Hear every change of the page's address, the program's own included, and
+take over the links `Links` names.
+
+After a link or form taken over, the browser scrolls to the top of the page
+(or to the fragment the URL names) once the view of the change is drawn; after
+Back and Forward, it scrolls back to where the reader was. A change the
+program makes with `pushUrl` or `replaceUrl` scrolls nothing.
+
+In a browser without the Navigation API (before Safari 26.2 and Firefox
+147: see [`supported`](#supported)) it hears nothing and takes nothing over,
+so the program's links load pages, which works when the server serves the
+program at each of its paths and the program reads its [`address`](#address)
+when it starts.
+
+-}
+onChange : Links -> (Change -> msg) -> Source msg -> Task x Listener
+onChange links toMsg source =
+    let
+        rule =
+            when links is
+                AllLinks ->
+                    { links = 0, prefix = "" }
+
+                LinksUnder prefix ->
+                    { links = 1, prefix = prefix }
+
+                NoLinks ->
+                    { links = 2, prefix = "" }
+    in
+    onChangeExtern rule.links
+        rule.prefix
+        (\href how ->
+            when Url.fromString href is
+                Just url ->
+                    handledExtern (toMsg { url = url, how = howOf how })
+
+                Nothing ->
+                    noneExtern 0
+        )
+        source
+        |> Task.map (\handle -> Command.listener (removeExtern handle))
+
+
+{-| Whether the browser has the Navigation API, so that
+[`onChange`](#onChange) hears changes and takes links over. Every browser has
+had it since Safari 26.2 and Firefox 147.
+-}
+supported : Task x Bool
+supported =
+    supportedExtern
+
+
+howOf : Int -> How
+howOf how =
+    if how == 1 then
+        Replaced
+
+    else if how == 2 then
+        Traversed
+
+    else
+        Pushed
+
+
+-- EXTERNS
+-- Neither an error nor a Url crosses (D192): each extern is handed the
+-- constructors, and answers the address as a string for Geng to read.
+
+
+@extern(js, "BrowserNavigation", "address")
+addressExtern : Task x String
+
+
+@extern(js, "BrowserNavigation", "pushUrl")
+pushUrlExtern : (String -> e) -> (String -> e) -> (String -> e) -> String -> Task e {}
+
+
+@extern(js, "BrowserNavigation", "replaceUrl")
+replaceUrlExtern : (String -> e) -> (String -> e) -> (String -> e) -> String -> Task e {}
+
+
+@extern(js, "BrowserNavigation", "back")
+backExtern : Task x {}
+
+
+@extern(js, "BrowserNavigation", "forward")
+forwardExtern : Task x {}
+
+
+@extern(js, "BrowserNavigation", "load")
+loadExtern : (String -> e) -> String -> Task e a
+
+
+@extern(js, "BrowserNavigation", "reload")
+reloadExtern : Task x a
+
+
+@extern(js, "BrowserNavigation", "onChange")
+onChangeExtern : Int -> String -> (String -> Int -> Handle) -> Source msg -> Task x Handle
+
+
+@extern(js, "BrowserNavigation", "supported")
+supportedExtern : Task x Bool
+
+
+@extern(js, "BrowserNavigation", "remove")
+removeExtern : Handle -> Task x {}
+
+
+@externPure(js, "BrowserNavigation", "handled")
+handledExtern : msg -> Handle
+
+
+@externPure(js, "BrowserNavigation", "none")
+noneExtern : Int -> Handle

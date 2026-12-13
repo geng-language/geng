@@ -6,7 +6,12 @@ D1092–D1098 (§BR7); steps 1 and 2 built (§BR8), step 3 (§BR9, §BR10), step
 question on events decided as D1099 (§BR9.1). `Svg` is §BR15 (Dnene140). Data
 for `init`, and `Browser.Storage`, are §BR16 (2026-12-09, Dnene141);
 listeners that prevent the default are §BR17 (Dnene142). `HttpClient` is
-§BR18: the survey, then built as Dnene143 (§BR18.4).** §BR5 had
+§BR18: the survey, then built as Dnene143 (§BR18.4). `Browser.Dom` is
+§BR20: the survey, then built as Dnene158 and Dnene159 (§BR20.4,
+2026-12-13). The gate builds with `--optimize` too, in Chromium (§BR21).
+`focusWithoutScrolling` is §BR22 (Dnene160). The page's address is §BR23,
+the survey, then built as Dnene161 (§BR23.4, 2026-12-13). The title, language,
+clipboard, text selection and media queries are §BR24 (Dnene162).** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
 This is the first step of **D1066** (`open-items.md`): the collaboration site,
@@ -429,7 +434,8 @@ Built 2026-11-05 under D1094 and D1095.
 `listen` and `remove`. Its representation is `Command.Internal`, not
 exposed: an array of `Source msg -> Task Never {}`, each started by
 `Process.spawn` after `update` answers, so a slow command holds up neither
-the loop nor the others. `listener` is exposed because an application's own
+the loop nor the others. *Amended by Dnene158 (§BR20.4): started after the
+view of `update`'s model is drawn, where they were started before it.* `listener` is exposed because an application's own
 externs make listeners too (the canvas will), and core's `Time.every` already
 has the shape: `Time.every n source Tick |> Task.map (\t -> Command.listener
 (Time.cancel t))`.
@@ -1120,3 +1126,698 @@ case may have an `expected.<shape>.txt`, `expected.page.txt` or
 `expected.script.txt`, used where there is no `expected.<engine>.txt`.
 `runtime-floor` has an `expected.page.txt`, and both shapes pass in all three
 engines.
+
+## BR20 · A survey of `Browser.Dom`: focus, scrolling, and where things are (2026-12-13)
+
+Fixing the documentation site's links (`geng-doc.md` §DC24.4) took Elm's
+`Browser.Dom.focus` out of `Task`'s list of common tasks, since `browser`
+has no `Browser.Dom`. Gilbert asked whether it should have one. Without
+`focus`, a program cannot be made properly usable from the keyboard or
+with a screen reader. It cannot move focus into a dialog that opens, put
+it back on the button that opened it, move it to a row that was just
+added, or follow a skip link. `Html.Attributes.autofocus` acts only when
+an element is inserted. This section is the survey; its questions are in
+§BR20.3.
+
+### BR20.1 · What was measured
+
+**What Elm and Gren have.** Elm's `Browser.Dom` is `focus`, `blur`,
+`getViewport`, `getViewportOf`, `setViewport`, `setViewportOf` and
+`getElement`. Its one `Error` is `NotFound String`. Gren's (`browser`
+6.0.3, `src/Browser/Dom.gren`) is the same with `{}` for `()`, and adds
+`slideViewport` and `slideViewportOf`, which scroll smoothly. Both run
+every task inside `_Browser_withNode`, which waits for an animation frame,
+so that the view drawn for the model the command came with is in the page
+first.
+
+**Their open issues.** `docs/gren-open-issues.md` lists three Gren
+`Browser.Dom` issues to read again when one is ported. Each is a copy of
+an Elm issue:
+
+| Gren | Elm | what | in this design |
+|---|---|---|---|
+| 10 | 106 | `focus` on a disabled button answers `Ok`: Elm checks the element exists, not that it took the focus | `focus` checks, and fails with `NotFocusable` (§BR20.2) |
+| 15 | 86 | `getElement` answers the document's scene and viewport, where the issue expected the element's | `Element` says which is which in its field names and doc |
+| 20 | 63 | with `--optimize`, `Browser.Dom.NotFound` is `undefined` when the kernel builds it | does not arise: the extern is handed its error constructors, as `Browser.Storage`'s are (§BR16) |
+
+Elm's other `Browser.Dom` issues: `getViewport` answering 0 for `y` in an
+`onpopstate` handler (101), a viewport height equal to the scene's on a
+tall page (118), the scene's height differing between Safari and Chrome on
+a short page (8), no `offsetTop` to scroll a container to an element (38),
+and no `getBBox` for SVG (115). Gren's `browser` 87 and 95 (Elm
+`virtual-dom` 178 and 170) are about the virtual DOM losing or carrying
+focus when it reuses or reinserts a node. They are already in
+`gren-open-issues.md` as a design question, and `Html.Keyed` is the
+answer for lists today.
+
+**What users say.** The complaint that comes up most on Elm's Discourse
+and mailing list is timing. A `focus` on an element the same `update`
+adds fails with `NotFound` when the animation frame is missed. The
+workarounds are a `Process.sleep` of 30 to 200 ms before the task, a
+retry on `onAnimationFrame`, or a port. Scrolling an element into view
+has no `Browser.Dom` task at all, and packages such as `elm-scroll`
+compute it from `getElement` and `setViewport`. The web platform's own
+answer is `element.scrollIntoView()`, and `focus({preventScroll: true})`
+when the program scrolls for itself.
+
+**When a command runs, measured.** A probe case (since removed) gave
+`Browser.element` an extern task that looks an id up and focuses it.
+`init`'s command probed an element `init`'s view draws. A click's
+`update` added two inputs, and probed one at once and one after a
+microtask. In all three engines and both shapes:
+
+| probe | found | focused |
+|---|---|---|
+| `init`'s command, its element in `init`'s view | no | — |
+| `update`'s command, its element in that model's view | no | — |
+| the same, one microtask later | yes | yes |
+
+So Geng is worse off than Elm here. A command's task starts **before**
+the redraw of the model it came with, because `element` and `elementLoop`
+run `Command.Internal.run` and then draw. `Process.spawn` steps the new
+process at once, as far as its first wait. A `focus` on a new element
+would fail every time, not now and then. With the order changed, drawing
+first and then starting the command, every probe found its element and
+focused it, in every engine. The other 31 browser cases passed
+unchanged: 186 of 186, with the probe's 6 failing only because it had no
+expected output. The change was then put back, since it is §BR20.3's
+first question.
+
+**Whether `focus` took, measured.** With that order, `update` added a
+disabled button, a plain `div`, a `div` with `tabindex="-1"`, an input
+with `display: none` and one with `visibility: hidden`, and focused each.
+Every one was found. Only the `tabindex` `div` was
+`document.activeElement` afterward, in all three engines. So checking
+`document.activeElement` after `focus()` is the way to tell Elm 106's
+case from a focus that worked.
+
+### BR20.2 · What is proposed
+
+A module `Browser.Dom`, under the name Elm and Gren users will look for:
+
+```
+module Browser.Dom exposing
+    ( focus, blur, scrollIntoView
+    , getViewport, getViewportOf, setViewport, setViewportOf
+    , getElement
+    , Error(..), Viewport, Element
+    )
+
+focus : String -> Task Error {}
+blur : String -> Task Error {}
+scrollIntoView : String -> Task Error {}
+
+getViewport : Task x Viewport
+getViewportOf : String -> Task Error Viewport
+setViewport : { x : Float, y : Float } -> Task x {}
+setViewportOf : String -> { x : Float, y : Float } -> Task Error {}
+
+getElement : String -> Task Error Element
+
+type Error
+    = NotFound String
+    | NotFocusable String
+
+type alias Viewport =
+    { scene : { width : Float, height : Float }
+    , viewport : { x : Float, y : Float, width : Float, height : Float }
+    }
+
+type alias Element =
+    { element : { x : Float, y : Float, width : Float, height : Float }
+    , page : Viewport
+    }
+```
+
+- **Every task sees the view of the model its command came with.** That
+  is §BR20.3's first question: draw, then start the commands, in `init`
+  and in every `update`. Then nothing in `Browser.Dom` waits for a frame,
+  and a program needs no sleep or retry.
+- **Every error names the id**, so a failure says what it was looking
+  for. `focus` fails with `NotFocusable id` when the element is found but
+  `document.activeElement` is not it afterward: it is disabled, hidden or
+  not focusable. `blur` fails only with `NotFound`.
+- **`scrollIntoView`** is `element.scrollIntoView({ block: "nearest",
+  inline: "nearest" })`. It scrolls every container the element is in, and
+  only as far as needed: the usual need for a list moved through by
+  keyboard, and Elm 38's. It and `setViewport` scroll the way the page's
+  CSS `scroll-behavior` says. A program that wants smooth scrolling sets
+  that in CSS, where `prefers-reduced-motion` can turn it off, so Gren's
+  `slideViewport` is not carried over.
+- **`setViewport` takes a record** where Elm takes two `Float`s, so `x`
+  and `y` cannot be swapped.
+- **`Element` says what is what.** Its `element` is the element's box in
+  page coordinates, and its `page` is the page's own `Viewport`, which is
+  what Elm 86 found confusing under the names `scene` and `viewport`.
+- **`Viewport` is read from the root element**, `scrollWidth`,
+  `scrollHeight`, `clientWidth`, `clientHeight` and `scrollX`/`scrollY`,
+  in the standards mode Geng's page is always in. Elm 8 and 118 are cases
+  for the gate to measure in three engines, on a short page and a tall
+  one.
+- **Left out for now:** `focus` with `preventScroll` (*added as
+  `focusWithoutScrolling`, Dnene160, §BR22*), selecting an input's
+  text, and SVG's `getBBox`. Each is one more task if a program asks for
+  it. Elements inside a shadow root are not found by id, which the doc
+  says.
+
+The gate case: `corpus/browser/dom-focus`, which focuses an element the
+same `update` adds, focuses a disabled one and expects `NotFocusable`,
+blurs, scrolls a long list's last item into view and reads its
+`getElement` back, and reads the viewport of a short page and a tall one.
+
+### BR20.3 · Questions for Gilbert
+
+1. **Draw before starting the commands?** It changes `Browser.element`
+   for every command, not only `Browser.Dom`'s. A command's task then
+   starts after the redraw of its model, which is one synchronous patch
+   later than today. Nothing measured depends on the current order. Elm's
+   documentation promises no order, and its `Browser.Dom` tasks wait for a
+   frame to get the same effect. *Leaning: yes. Without it, every DOM task
+   needs a wait of its own, which is what Elm users complain about.*
+2. **`NotFocusable`, or `Ok` as Elm answers?** A focus that did not take
+   is almost always a bug, such as a disabled button or a hidden panel.
+   *Leaning: fail, since a program that does not care writes
+   `Task.onError` once.*
+3. **`scrollIntoView` with only `nearest`?** The alternative is a
+   parameter for where the element should land (start, center, end,
+   nearest). *Leaning: `nearest` only, until a program asks for more.*
+4. **Smooth scrolling through CSS only?** That means no `slideViewport`.
+   *Leaning: yes, for `prefers-reduced-motion`.*
+
+### BR20.4 · What Gilbert decided, and what is built (Dnene158, Dnene159)
+
+Gilbert answered yes to all four of §BR20.3's questions on 2026-12-13.
+
+- **Dnene158: `Browser.element` draws, then starts the commands.** This
+  holds for `init`'s command and for every `update`'s. `elementLoop` now
+  takes `update`'s whole answer. It draws the model, runs
+  `Command.Internal.run` on the command, and then waits for the next
+  message. A command's task therefore sees the view of the model it came
+  with. `Browser.element`'s doc says so.
+- **Dnene159: `Browser.Dom` as §BR20.2 has it.** It is `focus`, `blur`,
+  `scrollIntoView`, `getViewport`, `getViewportOf`, `setViewport`,
+  `setViewportOf` and `getElement`, with `Error = NotFound String |
+  NotFocusable String`. `focus` fails with `NotFocusable` when
+  `document.activeElement` is not the element afterward (question 2).
+  `scrollIntoView` scrolls to `nearest` only (question 3). Smooth
+  scrolling is the page's CSS, and there is no `slideViewport`
+  (question 4).
+
+**Found while building: a record cannot cross an extern** (D192, since
+`--optimize` renames its fields), and the compiler refuses a record in an
+extern's type. §BR20.2's first draft had the externs answer `Viewport`
+and `Element` objects. Instead, each extern is handed a Geng builder,
+`viewport` with six `Float`s or `element` with four and a page. It answers
+what the builder makes, typed as a variable (`Task x v`). This is Elm
+63's and Gren 20's bug, avoided by the type checker rather than by luck.
+
+**Measured** in `corpus/browser/dom-focus`, which passes in all three
+engines and both shapes, and in all three engines when built by hand with
+`--optimize`. The browser gate does not build with `--optimize`. In the
+case, one click's `update` adds an input, a disabled button, a plain
+`div`, a 100 px list of 20 items and a 3000 px spacer, and then:
+
+- focuses the new input (`ok`);
+- focuses the disabled button (`NotFocusable disabled`), the plain `div`
+  (`NotFocusable plain`) and a missing id (`NotFound missing`);
+- blurs the input, and a missing id;
+- scrolls the last item into view, checks with `getElement` that its box
+  is inside the list's, and scrolls the list back with `setViewportOf`;
+- scrolls the page to 500, and past its end, where it stops at the end.
+
+`init`'s command reads the viewport of the short page. The scene's height
+equals the window's in all three engines, so Elm 8's Safari difference
+does not appear when the root element is read in standards mode, which
+both of the gate's page shapes use.
+
+The browser gate passes 192 of 192 over 32 cases, where it was 186 of 186
+over 31. Dnene158 moved no other case. The docs gate passes 51 of 51.
+`Task`'s list of common tasks has `focus` back, linked to
+`Browser.Dom#focus` (core), the line §DC24.4 had taken out.
+
+## BR21 · The browser gate builds with `--optimize` too (2026-12-13)
+
+Gilbert asked why the browser gate does not build with `--optimize`, and
+whether another gate is needed. No reason was ever recorded. §BR8 set the
+gate up with two shapes, and neither of them was optimized. The `optimize`
+gate runs the accept cases on geng-hs, geng-beam and geng-c, never
+`corpus/browser/`. Yet `--optimize` renames record fields and numbers
+constructors, which breaks an extern that reads or builds a Geng value by
+name (D192), and the browser package is mostly externs. This is the bug in
+Elm 63 and Gren 20 (§BR20.1), which `dom-focus` was checked for by hand.
+
+**Measured first.** All 32 cases were built with `--optimize` and loaded in
+all three engines against their own expected files. All 96 runs passed, in
+271 s.
+
+**What is built: a third shape, not another gate.** `browser.py` builds
+each case's page a third time, with `--optimize`, from a copy of its own,
+since it is also `index.html`. It loads that page in Chromium alone
+(`OPTIMIZED_ENGINE`). What `--optimize` changes is the JavaScript, which
+is the same in every engine, and the other two shapes already hold the
+engines to each other. The shape takes the same expected file as `geng
+make`'s page: `expected.<engine>.txt`, then `expected.page.txt`, then
+`expected.txt`. With `-e` leaving Chromium out, the shape is skipped.
+
+The gate passes 224 of 224: the 192 it had, and 32 optimized. It took 677
+s on nene, where the previous version took 538 s in the same hour, so the
+shape costs 139 s, a quarter more. Most of that is the 32 extra builds.
+
+## BR22 · `focusWithoutScrolling` (Dnene160, 2026-12-13)
+
+§BR20.2 left out focusing without scrolling until a program asked for it.
+Gilbert asked whether to add it, and then to add it with a measurement and
+a test.
+
+**Measured first**, with a probe case (since removed) in three engines.
+The probe had a 100 px list of 20 items of 20 px, each with
+`tabindex="-1"`, and an input at 2000 px down a 3000 px page, in a
+720 px window. It read the scroll position at once, and again 100 ms
+later:
+
+| | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| `focus` item 10 (200–220), list at 0 | 160, at once | 160, at once | 0 at once, 160 after 100 ms |
+| `focus` the input at 2000, page at 0 | 1653, at once | 1653, at once | 0 at once, 1304 after 100 ms |
+| `focus` item 17 (340–360), then `scrollIntoView` | 300 | 300 | 260 |
+| `focus({preventScroll})` item 17, then `scrollIntoView` | 260 | 260 | 260 |
+| `focus({preventScroll})` the input, 100 ms later | 0 | 0 | 0 |
+
+So `focus` scrolls differently in each engine. Chromium and Firefox center
+the element, in a scrolled box and on the page, before `focus()` returns.
+WebKit centers it in a scrolled box but brings it only to the page's
+nearest edge, and it scrolls after the task has answered, so a read made
+straight after `focus` sees nothing moved. Followed by `scrollIntoView`,
+`focus` leaves the list at 300 in two engines and at 260 in the third.
+Focusing without scrolling and then calling `scrollIntoView` leaves it at
+260 in all three. That is the case for the function: the same scroll in
+every engine, which `focus` alone cannot give.
+
+**Dnene160: `focusWithoutScrolling : String -> Task Error {}`.** It is
+`focus({ preventScroll: true })`, with `focus`'s errors and check
+(`NotFound`, and `NotFocusable` when `document.activeElement` is not the
+element afterward). It is a function of its own rather than an options
+record on `focus`, so the common call stays `focus id`. Its doc gives the
+`focusWithoutScrolling` then `scrollIntoView` pattern, and `focus`'s doc
+now says how the engines differ. `preventScroll` is in Chrome 64, Firefox
+68 and Safari 15, so the function needs no fallback.
+
+**Tested in `corpus/browser/dom-focus`.** The list's items take
+`tabindex="-1"`. Item 15 is focused without scrolling, and the list is
+still at its top 100 ms later, which waits out WebKit's late scroll.
+Then `scrollIntoView` brings the list to exactly 220, item 15's bottom
+edge. Focusing the disabled button without scrolling fails with
+`NotFocusable disabled`, and a missing id with `NotFound missing`. All
+seven runs show the same, in three engines, both shapes, and the
+optimized page (§BR21).
+
+## BR23 · A survey of the page's address (2026-12-13)
+
+The Story Point Saloon carries five externs that `browser` has no answer for.
+They read the room code from `?room=` in the address, write it there so that
+a reload returns to the room, build an invite link and the WebSocket URL from
+the page's own address, and read the browser's languages (`Browser.languages`
+now covers that one). Elm's answer is `Browser.Navigation` and
+`Browser.application`. Gren's `browser` copies both. Gilbert asked for this
+survey before anything is built. Its questions are in §BR23.3.
+
+### BR23.1 · What was measured
+
+**What Elm and Gren have.** `Browser.application` takes over the whole
+`<body>`. It takes `onUrlRequest`, which is called with `Internal url` or
+`External string` for every link clicked, and `onUrlChange`, which is called
+after the address changes. It hands `init` a `Navigation.Key`. Without that
+key, `pushUrl`, `replaceUrl`, `back`, `forward`, `load` and `reload` cannot
+be called, so a `Browser.element` cannot change the address. The runtime
+finds links by listening for clicks on `<a>` elements, and for Back and
+Forward it listens to `popstate`.
+
+**Their issues.** `docs/gren-open-issues.md` lists nine Gren issues against
+`Browser.Navigation`. Every one copies an Elm issue, and every one comes from
+finding links by their clicks:
+
+| Gren | Elm | what |
+|---|---|---|
+| 2 | 128 | `load` of a URL with `#` does not load the page, though its doc says it always does |
+| 7, 8 | 113, 108 | `pushUrl` of a path without a leading `/` throws at run time; the doc does not say a path is allowed |
+| 9 | 107 | a link with `target="_self"` is loaded rather than handed to the program |
+| 12 | 102 | `back` sends `onUrlChange` twice |
+| 16 | 84 | the guide's sample for an element listens for `popstate` on `document`, where it never fires |
+| 19 | 64 | a link with `download=""` is handed to the program as `Internal` instead of downloading |
+| 58 | 55, 34 | an `<a>` with no `href`, or `href=""`, is handed to the program as `External`, which the guide's code loads |
+| 61 | `html` 160 | Back in Chrome sends an `onBlur` to a view that has gone |
+
+Elm also has 39 (a link to `#fragment` counts as `Internal`, and the
+guide's `pushUrl` does not jump to the anchor), 74 (a link's click cannot
+be prevented in `application`), 105 (prerendered links are not caught),
+119 (`onUrlChange` cannot tell Back and Forward from a click), and 121 (a
+screen-reader extension adds nodes to `<body>`, which crashes the
+program).
+
+**What users say.** On Elm's Discourse, the complaints that come back
+are these:
+
+- `application` takes over `<body>`, so browser extensions that add nodes
+  there (Grammarly, screen readers) crash the program. The body
+  restriction is by design. Teams patch the compiled JavaScript to mount
+  on a `<div>` instead.
+- `Navigation.Key` cannot be made in a test, so an `update` that keeps one
+  in its model cannot be tested.
+- A program embedded in a larger page with `Browser.element` has to do its
+  routing through ports. Gren's guide `navigation-in-elements.md` exists
+  for that.
+
+**The Navigation API.** The web now has its own answer. It is
+`window.navigation`, whose `navigate` event fires for every navigation of
+the page: a link, a form, Back and Forward, `history.pushState`, and a
+script's `navigation.navigate`. The handler can `intercept()` the
+navigation, which makes it a change of address within the document, with
+no load. The API is Baseline Newly Available since 2026-01-13: Chrome 102,
+Firefox 147 and Safari 26.2 have it.
+
+**Measured in the gate's engines**: Playwright 1.64.1's Chromium 156,
+Firefox 157 and WebKit 27.2. The probe was a page served over HTTP whose
+`navigate` handler intercepted every event with `canIntercept`, no
+`hashChange` and no `downloadRequest`, and logged each event:
+
+| action | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| `window.navigation` | yes | yes | yes |
+| click a same-origin link | `push`, intercepted | same | same |
+| click `#part` | `push`, `hashChange`; `popstate` and `hashchange` follow | same | same |
+| click an `<a>` with no `href` | nothing | nothing | nothing |
+| click `href=""` | `push` to the address shown | same | nothing |
+| Ctrl-click a link | nothing; a new tab | same | same |
+| click `target="_blank"` | nothing; a new tab | same | same |
+| click `target="_self"` | `push`, intercepted | same | same |
+| click a `download` link | `downloadRequest = ""`, downloads | the same, then a **second** event without `downloadRequest`, which the probe intercepted, so nothing downloaded | as Chromium |
+| submit a GET form | `push` to `/search?q=hi`, intercepted | same | same |
+| `history.pushState` | `push`, `sameDocument` | same | same |
+| `history.replaceState` | `replace` | same | same |
+| Back, Forward | one `traverse`, then one `popstate` | same | same |
+| click a link to another origin | `canIntercept = false`; the page is left | same | same |
+| `userInitiated` on a click | true | true | **false** |
+| `userInitiated` on `pushState` | false | false | **true** |
+
+So, with the API:
+
+- Elm 34, 55 and 58 (no `href`), 107 and Gren 9 (`_self`), 102 and Gren 12
+  (two changes), 64 and Gren 19 (`download`), and 39 (fragments) do not
+  arise. The browser decides what is a navigation, and a handler that
+  leaves alone `hashChange`, `downloadRequest` and `!canIntercept` does
+  the right thing. Ctrl-click and `_blank` never reach it.
+- Firefox's second event for a `download` link is the one exception. It
+  was seen in Playwright's Firefox only and not checked by hand. A handler
+  that also leaves alone a `sourceElement` with a `download` attribute
+  avoids it.
+- `userInitiated` reads opposite ways in WebKit and the other two engines,
+  so nothing should depend on it.
+- `history.pushState` fires `navigate` too. So a runtime that changes the
+  address itself sees its own change come back, which is one path for
+  every change rather than two.
+- `intercept()` restores the scroll position on Back and Forward once its
+  handler's promise resolves (`scroll: "after-transition"`). A runtime
+  that resolves that promise after drawing the new view gives Elm 119's
+  use case its scroll back without any code in the program.
+
+**What Geng already has.** `url`'s `Url.fromString` reads any scheme. A
+`file:` page's address parses, with `Other "file"`, and so does a `ws:`
+address. `about:blank`, which a `srcdoc` frame has, and an address with
+user information do not parse. Programs mount on a node of their own, not
+on `<body>` (§BR8), so extensions that add nodes elsewhere in the page do
+not touch them, and nothing here should change that.
+
+### BR23.2 · What is proposed
+
+A module `Browser.Navigation`, built on the Navigation API, for
+`Browser.element` as it is. There is no `application` and no `Key`.
+
+```
+module Browser.Navigation exposing
+    ( address
+    , pushUrl, replaceUrl, back, forward, load, reload
+    , onChange, Change, How(..), Links(..)
+    , Error(..)
+    )
+
+address : Task Error Url
+
+pushUrl : String -> Task Error {}
+replaceUrl : String -> Task Error {}
+back : Task x {}
+forward : Task x {}
+load : String -> Task Error Never
+reload : Task x Never
+
+type Links
+    = AllLinks
+    | LinksUnder String
+    | NoLinks
+
+type How
+    = Pushed
+    | Replaced
+    | Traversed
+    | Reloaded
+
+type alias Change =
+    { url : Url
+    , how : How
+    }
+
+onChange : Links -> (Change -> msg) -> Source msg -> Task Error Listener
+
+type Error
+    = NotAUrl String
+    | OtherOrigin String
+    | Unsupported
+```
+
+- **`address`** reads the page's address as a `Url`. It fails with
+  `NotAUrl` when the address does not parse, such as `about:blank`. The
+  saloon's room code is `Url.Parser.Query` over it, and its invite and
+  WebSocket links are `Url` updates.
+- **`pushUrl` and `replaceUrl`** take a string, resolved against the page's
+  address the way a link's `href` is. So `"?room=AB12"`, `"/rooms"` and a
+  full URL all work: Elm 113's missing `/` is a relative path. A URL of
+  another origin fails with `OtherOrigin`, where `history.pushState`
+  throws `SecurityError`. Neither function changes the model. The change
+  comes back through `onChange`, as Elm's `onUrlChange` does, so a
+  program's routing is in one place.
+- **`load` and `reload`** leave the page, so they answer `Never`. `load` of
+  a URL that differs only in its fragment really loads, which fixes Elm
+  128.
+- **`back` and `forward`** are `navigation.back()` and `forward()`. Their
+  change comes back as `Traversed`, once.
+- **`onChange`** is a listener, as `Browser.Events`' are. It sends a
+  `Change` for every change of the page's address: the program's own, a
+  link's, a form's, Back and Forward, and a fragment. `Links` says which
+  same-origin links it takes over, so that they change the address with
+  no load. `AllLinks` takes them all. `LinksUnder "/app/"` takes those
+  under one path, leaving the rest of a site's pages to load as pages.
+  `NoLinks` only watches. It never takes a fragment, a download, another
+  origin, or a form that posts. Without the Navigation API it fails with
+  `Unsupported`. A program can then go without it, since every link
+  still works as a normal link when the server serves the program at
+  every path.
+- **The scroll position is restored on Back and Forward** once the view
+  of the model that the `Change` produced is drawn: the runtime resolves
+  the intercept's promise after that draw. **The focus** is the
+  browser's default after an intercepted navigation, which moves it to
+  the document, as a page load would.
+- **There is no `Key`.** Any program, element or not, may change the
+  address. A test of `update` needs nothing it cannot make.
+
+The gate needs the runner's HTTP server to serve a case's page at any path
+under it, so that a reload or a pushed path still finds the program. It
+also needs `back`, `forward` and `reload` among its actions. The case
+would click a taken link, a link outside `LinksUnder`, a fragment and a
+download link, push, replace, go back and forward, and check the scroll
+position after Back.
+
+### BR23.3 · Questions for Gilbert
+
+1. **The Navigation API only, with `Unsupported` where a browser lacks
+   it?** The alternative is a fallback that finds links by their clicks
+   and listens to `popstate`, which is Elm's way, with its bugs, kept for
+   Safari before 26.2 and Firefox before 147. *Leaning: the API only. Links
+   still work without it, only as page loads, and the fallback would be
+   the code the issues above are about.*
+2. **`pushUrl` changes nothing in the model; the `Change` comes back
+   through `onChange`, as in Elm?** The alternative is for the program to
+   update its own model when it pushes, with `onChange` reporting only
+   what it did not do. *Leaning: Elm's way, one path for every change.
+   Every `navigate` event fires anyway, the program's own included.*
+3. **`Links` as three choices?** The alternative is a function from `Url`
+   to `Bool`, which is more general. But the decision is made inside the
+   browser's event, before Geng can run, so a function would have to be
+   compiled to JavaScript or applied at once in the extern. *Leaning: the
+   three choices. A path prefix covers the cases seen: a program that is
+   the whole site, a program under one path, and a page that only reads
+   its address.*
+4. **No `Browser.application`?** Elm's `application` takes over `<body>`,
+   which is what crashes with extensions. Here every program is an
+   `element`, and links are taken over page-wide by `onChange`, inside its
+   node or out. *Leaning: no `application`.*
+5. **Forms.** The probe showed that a GET form is a navigation the handler
+   can take over. Should `onChange` take forms that get, as it takes
+   links? A form that posts is always left to the browser. *Leaning: yes,
+   under the same `Links` rule, since a search form whose results the
+   program shows is the case.*
+
+### BR23.4 · What Gilbert decided, and what is built (Dnene161)
+
+Gilbert answered yes to all five of §BR23.3's questions on 2026-12-13.
+
+**Dnene161: `Browser.Navigation`, on the Navigation API, for
+`Browser.element`.** There is no `Browser.application` and no `Key`
+(question 4). `pushUrl` and `replaceUrl` change no model; the change comes
+back through `onChange` (question 2). `Links` is `AllLinks`,
+`LinksUnder path` or `NoLinks` (question 3). Forms that get are taken under
+the same rule as links (question 5). The module is `address`, `pushUrl`,
+`replaceUrl`, `back`, `forward`, `load`, `reload`, `onChange`, `supported`,
+`Links`, `Change`, `How` and `Error`.
+
+**What building changed from §BR23.2:**
+
+- **No `Unsupported`; `supported` instead.** `Command.listen` takes a
+  listener whose task cannot fail, so `onChange` cannot fail. In a browser
+  without the API it succeeds, hears nothing and takes no link over, so the
+  program's links load pages. That is question 1's answer, reached without
+  an error. `supported : Task x Bool` tells a program which case it is in,
+  if it cares.
+- **`Refused String`** is added to `Error`, for a browser that throws when
+  the address is changed (as some do for `file:` pages), with its reason.
+- **`How` is `Pushed`, `Replaced` or `Traversed`.** `Reloaded` is gone: a
+  reload is never taken over, so the program it would be sent to is gone.
+- **The program's own changes are not taken over.** A `navigate` event that
+  `pushUrl` or `replaceUrl` causes is reported and not intercepted, since
+  intercepting it would scroll the page to the top. A flag set around
+  `history.pushState` tells it apart, since `navigate` fires within that
+  call. `userInitiated` cannot tell it apart: it reads the other way in
+  WebKit (§BR23.1). A fragment is reported and not intercepted, so the
+  browser jumps to its anchor. A same-document traversal is intercepted, for
+  its scroll. A traversal to another document, a reload, a download (by
+  `downloadRequest` or the link's `download` attribute, for Firefox's second
+  event), a post, and another origin are left alone.
+- **The scroll waits for the draw.** `VirtualDom.js`'s `redraw` runs what is
+  waiting under `globalThis[Symbol.for("geng.browser.drawn")]`, so no extern
+  names another. The intercept's promise is resolved there. **Found while
+  testing:** the wait has to begin in the `navigate` listener, before the
+  change is sent. `intercept` calls its handler later, after the program has
+  already drawn the change, so a wait begun in the handler ended one draw
+  late. The page then scrolled for the change before, in all three
+  engines.
+- **`load`** of a URL that differs from the page's only in its fragment
+  replaces the address and reloads (Elm 128, Gren 2). Any other URL is
+  `location.assign`. Both set a flag so that `onChange` leaves the
+  navigation alone.
+
+**The runner** serves a case's page at every path under `/app/` (and
+`main.js` beside it, for the script shape), so a reload at a pushed address
+finds the program, and serves a plain page at `/elsewhere`. It has the
+actions `back`, `forward`, `reload` and `scroll` (`harness/README.md`).
+
+**Measured in three cases**, served over HTTP:
+
+- `navigation`, under `LinksUnder "/app/"`, logs to session storage so the
+  log survives its last step, a reload. Clicking a link scrolls to the top
+  once drawn. Scrolling to 600 and clicking another link: top. Back: 600,
+  restored. `Browser.Navigation.forward`: top, as that entry was left. At
+  600, `pushUrl "/app/pushed"` and `replaceUrl "?r=2"`: still 600. `#part`:
+  pushed with its fragment and scrolled down to the anchor. A download link
+  and an `<a>` with no `href`: nothing. `pushUrl "http://example.com/"`:
+  `OtherOrigin http://example.com/`. `pushUrl "http://["`: `NotAUrl`. A form
+  that gets: pushed `/app/search?q=hi`, top. Reload: the program starts
+  again and reads `/app/search?q=hi` from `address`.
+- `navigation-no-links`, under `NoLinks`: a link to `/app/next` loads the
+  page there, and the program starts again. `load "#part"` loads the page
+  again. `supported` is true.
+- `navigation-elsewhere`, under `LinksUnder "/app/"`: a link to
+  `/elsewhere` is left to the browser, which loads it.
+
+All three agree in three engines, both shapes, and the optimized page
+(§BR21). The browser gate is 35 cases and 245 runs. In one full run, the 32
+cases other than these passed with `VirtualDom.js`'s change. The three, which
+were changed during that run, then passed 21 of 21 on their own. The docs
+gate passes 51 of 51, and `url`'s suites pass 122 on JS, the BEAM and
+native. `url`'s `Url` and `Url.Parser` docs name
+`Browser.Navigation.address` and `Change` beside `HttpServer.Request`,
+where §DC24.4 had taken out Elm's `Browser.application`.
+
+## BR24 · Title, language, clipboard, text selection and media queries (Dnene162, 2026-12-13)
+
+These are the small group from the list of what `browser` should have
+next. The list came from the externs ohnotype and the Story Point Saloon
+carry. The saloon sets its tab's title and its page's language, and copies
+an invite link to the clipboard, with a hidden text area where the
+clipboard API is missing. Ohnotype reads `prefers-reduced-motion`. A field
+whose text is meant to be copied or typed over needs selecting. Gilbert
+asked for all five to be built without a survey first. What each is, and
+what was measured, is below.
+
+**Dnene162:**
+
+- **`Browser.Document`**: `setTitle : String -> Task x {}` (`document.title`)
+  and `setLanguage : String -> Task x {}`, which sets the `lang` of
+  `<html>`. A screen reader picks its voice by that, and the browser
+  hyphenates and offers translation by it. Direction (`dir`) is left out
+  until a right-to-left translation asks for it.
+- **`Browser.Clipboard`**: `copy : String -> Task Error {}`, with
+  `Error = Refused String`, the browser's reason. On a secure page it uses
+  `navigator.clipboard.writeText`. On a page without the API, which is
+  plain `http:` to another machine, as a game on a home network is, it
+  selects a hidden text area and calls `execCommand("copy")`, which every
+  engine still does. That was the saloon's fallback. It does the same when
+  the API refuses, as below. Reading the clipboard is left out, since it
+  asks the reader's permission.
+- **`Browser.Dom`'s text tasks**: `select`, `setSelection` and
+  `getSelection`, on an `input` or `textarea`, with a new `Error`
+  constructor, `NotText id`. Places are counted in code points, as
+  `String` counts them. The browser counts UTF-16 units, so the extern
+  converts both ways, and an emoji is one character to the program. A
+  place past the end is the end.
+- **`Browser.Media`**: `matches : String -> Task x Bool` and
+  `onChange : String -> (Bool -> msg) -> Source msg -> Task x Listener`, on
+  `matchMedia`. A string that is not a media query parses as `not all` and
+  never matches. Styling needs none of this, since CSS's `@media` does it.
+  The module is for what a program draws or does itself.
+
+**Measured.** Five cases, each passing in three engines, both shapes, and
+the optimized page:
+
+- `document-title-language` sets the title and the language in `init` and
+  again on a click (`방 AB12 · 살롱`, `ko`), and reads both back through a
+  probe extern of its own.
+- `dom-selection`, on `héllo 👋 wörld`: `select` gives 0..13. The emoji is
+  6..7, and `String.slice 6 7` of the value is `👋`, in an `input` and in a
+  `textarea`. `wörld` is 8..13, a cursor after the emoji is 7..7, and
+  50..60 is 13..13. An `email` input and a `div` fail with `NotText`, and
+  a missing id with `NotFound`.
+- `media-queries`: at first `(prefers-color-scheme: dark)` and
+  `(prefers-reduced-motion: reduce)` are no, `(min-width: 1px)` is yes and
+  `garbage((` is no. The runner's new `media` action
+  (`Page.emulateMedia`) turns dark on, and the listener hears yes. It
+  turns dark off with reduced motion on, and the listener hears no. Asked
+  again, reduced motion is yes.
+- `clipboard`, served over HTTP from `127.0.0.1`, which is a secure page:
+  a click copies `the room: AB12 · 방 👋`, and Ctrl+V into a text area
+  pastes exactly that.
+- `clipboard-without-api`: the same, with a `before` script that makes
+  `isSecureContext` false, so the hidden text area copies. The paste is
+  the same in all three engines.
+
+**Found: headless Chromium refuses the clipboard API.** It reports the
+`clipboard-write` permission as `prompt` and rejects `writeText` at once
+with `NotAllowedError`, measured with a page of its own. Granting the
+permission to the context makes it resolve. A headed Chrome grants the
+permission to a focused tab by itself, but no headed Chrome can run here
+to confirm that. So the runner is left as it is, and `copy` falls back to
+the hidden text area when the API refuses as well as when it is missing.
+So in `clipboard`, Chromium copies through the fallback, and Firefox and
+WebKit through the API. The fallback runs after the rejection's promise,
+within the click's user activation.
+
+The browser gate is 40 cases and 280 runs. One full run passed 273. The
+other 7 were `dom-focus`, whose `when` over `Browser.Dom.Error` needed a
+`NotText` branch; with it, they pass. The docs gate passes 51 of 51.

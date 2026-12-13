@@ -1,4 +1,4 @@
-module Stream exposing
+module WebStream exposing
     ( CustomTransformationAction(..)
     -- Error Handling
     , Error(..)
@@ -52,6 +52,11 @@ not having to store the entire compressed file in memory before beginning the de
 
 Streams is the abstraction that allows us to work on data that is in transit. They can also serve as
 a tool for communication between different parts of your code base.
+
+These are the WHATWG [Web Streams](https://streams.spec.whatwg.org/) that JavaScript has, as
+`ReadableStream`, `WritableStream` and `TransformStream`, so this module is for programs built for
+`js` (node and the browser) and `wasm`. A native or BEAM program reads and writes whole `Bytes`
+instead, with the `os` and `beam` packages.
 
 We have three kinds of streams: readable streams, writable streams, and transformation streams.
 
@@ -164,7 +169,7 @@ read =
     readWith Locked Closed Cancelled
 
 
-@extern(js, "Stream", "read")
+@extern(js, "WebStream", "read")
 readWith : error -> error -> (String -> error) -> stream -> Task error value
 
 
@@ -234,7 +239,7 @@ cancelReadable =
     cancelReadableWith Locked
 
 
-@extern(js, "Stream", "cancelReadable")
+@extern(js, "WebStream", "cancelReadable")
 cancelReadableWith : error -> String -> stream -> Task error {}
 
 
@@ -249,7 +254,7 @@ write =
     writeWith Locked Cancelled
 
 
-@extern(js, "Stream", "write")
+@extern(js, "WebStream", "write")
 writeWith : error -> (String -> error) -> value -> stream -> Task error stream
 
 
@@ -282,7 +287,7 @@ enqueue =
     enqueueWith Locked
 
 
-@extern(js, "Stream", "enqueue")
+@extern(js, "WebStream", "enqueue")
 enqueueWith : error -> value -> stream -> Task error stream
 
 
@@ -293,7 +298,7 @@ closeWritable =
     closeWritableWith Locked Cancelled
 
 
-@extern(js, "Stream", "closeWritable")
+@extern(js, "WebStream", "closeWritable")
 closeWritableWith : error -> (String -> error) -> stream -> Task error {}
 
 
@@ -305,7 +310,7 @@ cancelWritable =
     cancelWritableWith Locked
 
 
-@extern(js, "Stream", "cancelWritable")
+@extern(js, "WebStream", "cancelWritable")
 cancelWritableWith : error -> String -> stream -> Task error {}
 
 
@@ -348,7 +353,7 @@ identityTransformationWithOptions { readCapacity, writeCapacity } =
     identityTransformationWith (max 1 readCapacity) (max 1 writeCapacity)
 
 
-@extern(js, "Stream", "identityTransformation")
+@extern(js, "WebStream", "identityTransformation")
 identityTransformationWith : Int -> Int -> Task x transformation
 
 
@@ -420,7 +425,7 @@ customTransformationWithOptions fn { initialState, readCapacity, writeCapacity }
 {-| The implementation calls `step` for each chunk and reads what it answers
 through the four functions after it, since it cannot name a record's fields.
 -}
-@extern(js, "Stream", "customTransformation")
+@extern(js, "WebStream", "customTransformation")
 customTransformationWith :
     (state -> input -> action)
     -> (action -> String)
@@ -477,7 +482,7 @@ readable =
     readableOf
 
 
-@externPure(js, "Stream", "readable")
+@externPure(js, "WebStream", "readable")
 readableOf : transformation -> stream
 
 
@@ -488,7 +493,7 @@ writable =
     writableOf
 
 
-@externPure(js, "Stream", "writable")
+@externPure(js, "WebStream", "writable")
 writableOf : transformation -> stream
 
 
@@ -503,7 +508,7 @@ pipeThrough =
     pipeThroughWith Locked
 
 
-@extern(js, "Stream", "pipeThrough")
+@extern(js, "WebStream", "pipeThrough")
 pipeThroughWith : error -> transformation -> readable -> Task error stream
 
 
@@ -524,7 +529,7 @@ pipeTo =
     pipeToWith Locked Cancelled
 
 
-@extern(js, "Stream", "pipeTo")
+@extern(js, "WebStream", "pipeTo")
 pipeToWith : error -> (String -> error) -> writable -> readable -> Task error {}
 
 
@@ -538,7 +543,7 @@ textEncoder =
     textEncoderStream
 
 
-@extern(js, "Stream", "textEncoder")
+@extern(js, "WebStream", "textEncoder")
 textEncoderStream : Task x transformation
 
 
@@ -549,7 +554,7 @@ textDecoder =
     textDecoderStream
 
 
-@extern(js, "Stream", "textDecoder")
+@extern(js, "WebStream", "textDecoder")
 textDecoderStream : Task x transformation
 
 
@@ -595,9 +600,9 @@ deflateRawDecompression =
     decompressor "deflate-raw"
 
 
-@extern(js, "Stream", "compressor")
+@extern(js, "WebStream", "compressor")
 compressor : String -> Task x transformation
 
 
-@extern(js, "Stream", "decompressor")
+@extern(js, "WebStream", "decompressor")
 decompressor : String -> Task x transformation

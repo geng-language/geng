@@ -75,10 +75,10 @@ import Node
 import Protobuf.Decode as Decode
 import Protobuf.Encode as Encode
 import Protobuf.Rule exposing (Rule(..))
-import Stream.Log
 import Task
 import Time
 import UInt8
+import WebStream.Log
 
 
 main : Task.Task Never {}
@@ -460,15 +460,15 @@ start env =
                 when Array.get 2 env.args is
                     Just "check" ->
                         read (Array.dropFirst 3 env.args)
-                            |> Task.andThen (\files -> Stream.Log.string env.stdout (String.join "" (Array.map (\f -> check f ++ "\n") files)) |> Task.mapError (\_ -> "stdout"))
+                            |> Task.andThen (\files -> WebStream.Log.string env.stdout (String.join "" (Array.map (\f -> check f ++ "\n") files)) |> Task.mapError (\_ -> "stdout"))
 
                     Just "identity" ->
                         read (Array.dropFirst 3 env.args)
-                            |> Task.andThen (\files -> Stream.Log.string env.stdout (String.join "" (Array.map (\f -> roundTrip f ++ "\n") files)) |> Task.mapError (\_ -> "stdout"))
+                            |> Task.andThen (\files -> WebStream.Log.string env.stdout (String.join "" (Array.map (\f -> roundTrip f ++ "\n") files)) |> Task.mapError (\_ -> "stdout"))
 
                     Just "crossed" ->
                         read (Array.dropFirst 3 env.args)
-                            |> Task.andThen (\files -> Stream.Log.string env.stdout (String.join "" (Array.map (\f -> crossed f ++ "\n") files)) |> Task.mapError (\_ -> "stdout"))
+                            |> Task.andThen (\files -> WebStream.Log.string env.stdout (String.join "" (Array.map (\f -> crossed f ++ "\n") files)) |> Task.mapError (\_ -> "stdout"))
 
                     Just "agree" ->
                         read (Array.dropFirst 4 env.args)
@@ -478,7 +478,7 @@ start env =
                                         n =
                                             Array.get 3 env.args |> Maybe.andThen String.toInt |> Maybe.withDefault 0
                                     in
-                                    Stream.Log.string env.stdout (String.join "" (Array.map (\f -> agree n f ++ "\n") files)) |> Task.mapError (\_ -> "stdout")
+                                    WebStream.Log.string env.stdout (String.join "" (Array.map (\f -> agree n f ++ "\n") files)) |> Task.mapError (\_ -> "stdout")
                                 )
 
                     Just "time" ->
@@ -521,7 +521,7 @@ start env =
                                                         )
                                             )
                                         |> Task.sequence
-                                        |> Task.andThen (\lines -> Stream.Log.string env.stdout (String.join "" (Array.map (\l -> l ++ "\n") lines)) |> Task.mapError (\_ -> "stdout"))
+                                        |> Task.andThen (\lines -> WebStream.Log.string env.stdout (String.join "" (Array.map (\l -> l ++ "\n") lines)) |> Task.mapError (\_ -> "stdout"))
                                 )
 
                     _ ->
@@ -529,4 +529,4 @@ start env =
         in
         command
             |> Task.map (\_ -> {})
-            |> Task.onError (\problem -> Stream.Log.line env.stderr problem |> Task.onError (\_ -> Task.succeed {}))
+            |> Task.onError (\problem -> WebStream.Log.line env.stderr problem |> Task.onError (\_ -> Task.succeed {}))

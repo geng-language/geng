@@ -6,8 +6,8 @@ tables — and §Y16.4 exports `String.fromFloat32` out of it.
 -}
 
 import Node
-import Stream
 import Task exposing (Task)
+import WebStream
 
 
 main : Task Never {}
@@ -15,7 +15,7 @@ main =
     Node.getEnvironment
         |> Task.andThen
             (\env ->
-                Stream.writeLineAsBytes (String.fromFloat32 (1.5 : Float32)) env.stdout
+                WebStream.writeLineAsBytes (String.fromFloat32 (1.5 : Float32)) env.stdout
                     |> Task.map (\_ -> {})
                     |> Task.onError (\_ -> Task.succeed {})
             )

@@ -100,6 +100,7 @@ corpus entry changes colour on its own.
 | `compiler-node-prefixed-command-help-drops-the-prefix.md` | `gren-lang/compiler-node` | — | [compiler-node#19](https://github.com/gren-lang/compiler-node/issues/19) |
 | `node-httpclient-bad-url-is-unknown-error.md` | `gren-lang/node` | `accept/node-httpclient` | [node#87](https://github.com/gren-lang/node/issues/87); found checking Gren's Windows issues (`releasing.md` RL20, row 16); the fork checks the cause too |
 | `compiler-package-diff-two-versions-reversed.md` | `gren-lang/compiler` | — | [compiler#405](https://github.com/gren-lang/compiler/issues/405); found by the survey of open issues (`gren-open-issues.md`); fixed in the fork (`gren-open-issues.md` §GI16) |
+| — (filed directly, no report file) | `gren-lang/compiler` | — | [compiler#383](https://github.com/gren-lang/compiler/issues/383): `//` inlined as `(a / b) \| 0` truncates its result to 32 bits, where `_Basics_idiv` does not; closed 2026-11-30, fixed by `c3e9d3ad` (PR #400), which drops the inlining. The fork is unaffected: its `Int` is 32 bits (D2), and `//` left `Generate/CoreJS`'s inline table with D145 |
 
 Seventy-two of the seventy-four were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against

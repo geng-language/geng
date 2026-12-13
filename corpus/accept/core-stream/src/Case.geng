@@ -15,83 +15,83 @@ print only what comes back out.
 -}
 
 import Bytes exposing (Bytes)
-import Stream exposing (Readable)
+import WebStream exposing (Readable)
 import Task exposing (Task)
 
 
 run : (String -> Task Never {}) -> Task Never {}
 run write =
-    [ row "fromArray, then readUntilClosed" (sumOf (Stream.fromArray [ 1, 2, 3 ]))
+    [ row "fromArray, then readUntilClosed" (sumOf (WebStream.fromArray [ 1, 2, 3 ]))
     , row "a custom transformation's four actions"
-        (Stream.fromArray [ 1, 2, 3, 0, 5 ]
-            |> Task.andThen (Stream.awaitAndPipeThrough (Stream.customTransformation step 0))
-            |> Task.andThen (Stream.readUntilClosed (\n acc -> Ok (acc ++ String.fromInt n ++ " ")) "")
+        (WebStream.fromArray [ 1, 2, 3, 0, 5 ]
+            |> Task.andThen (WebStream.awaitAndPipeThrough (WebStream.customTransformation step 0))
+            |> Task.andThen (WebStream.readUntilClosed (\n acc -> Ok (acc ++ String.fromInt n ++ " ")) "")
         )
     , row "a transformation that cancels"
-        (Stream.fromArray [ 4, -1 ]
-            |> Task.andThen (Stream.awaitAndPipeThrough (Stream.customTransformation step 0))
-            |> Task.andThen (Stream.readUntilClosed (\_ acc -> Ok acc) "")
+        (WebStream.fromArray [ 4, -1 ]
+            |> Task.andThen (WebStream.awaitAndPipeThrough (WebStream.customTransformation step 0))
+            |> Task.andThen (WebStream.readUntilClosed (\_ acc -> Ok acc) "")
         )
     , row "reading a piped stream"
-        (Stream.identityTransformation
+        (WebStream.identityTransformation
             |> Task.andThen
                 (\t ->
-                    Stream.identityTransformation
-                        |> Task.andThen (\other -> Stream.pipeThrough other (Stream.readable t))
-                        |> Task.andThen (\_ -> Stream.read (Stream.readable t))
+                    WebStream.identityTransformation
+                        |> Task.andThen (\other -> WebStream.pipeThrough other (WebStream.readable t))
+                        |> Task.andThen (\_ -> WebStream.read (WebStream.readable t))
                         |> Task.map String.fromInt
                 )
         )
     , row "write, write, close, read"
-        (Stream.identityTransformationWithOptions { readCapacity = 2, writeCapacity = 2 }
+        (WebStream.identityTransformationWithOptions { readCapacity = 2, writeCapacity = 2 }
             |> Task.andThen
                 (\t ->
-                    Stream.writeStringAsBytes "ab" (Stream.writable t)
-                        |> Task.andThen (Stream.writeStringAsBytes "cd")
-                        |> Task.andThen Stream.closeWritable
-                        |> Task.andThen (\_ -> readText (Stream.readable t))
+                    WebStream.writeStringAsBytes "ab" (WebStream.writable t)
+                        |> Task.andThen (WebStream.writeStringAsBytes "cd")
+                        |> Task.andThen WebStream.closeWritable
+                        |> Task.andThen (\_ -> readText (WebStream.readable t))
                 )
         )
     , row "a read after cancelReadable"
-        (Stream.identityTransformation
+        (WebStream.identityTransformation
             |> Task.andThen
                 (\t ->
-                    Stream.cancelReadable "stop" (Stream.readable t)
-                        |> Task.andThen (\_ -> Stream.read (Stream.readable t))
+                    WebStream.cancelReadable "stop" (WebStream.readable t)
+                        |> Task.andThen (\_ -> WebStream.read (WebStream.readable t))
                         |> Task.map String.fromInt
                 )
         )
     , row "a write after cancelWritable"
-        (Stream.identityTransformation
+        (WebStream.identityTransformation
             |> Task.andThen
                 (\t ->
-                    Stream.cancelWritable "stop" (Stream.writable t)
-                        |> Task.andThen (\_ -> Stream.write 1 (Stream.writable t))
+                    WebStream.cancelWritable "stop" (WebStream.writable t)
+                        |> Task.andThen (\_ -> WebStream.write 1 (WebStream.writable t))
                         |> Task.map (\_ -> "written")
                 )
         )
     , row "pipeTo, then read"
-        (Stream.identityTransformationWithOptions { readCapacity = 10, writeCapacity = 10 }
+        (WebStream.identityTransformationWithOptions { readCapacity = 10, writeCapacity = 10 }
             |> Task.andThen
                 (\t ->
-                    Stream.fromArray [ 7, 8, 9 ]
-                        |> Task.andThen (Stream.pipeTo (Stream.writable t))
-                        |> Task.andThen (\_ -> sumOf (Task.succeed (Stream.readable t)))
+                    WebStream.fromArray [ 7, 8, 9 ]
+                        |> Task.andThen (WebStream.pipeTo (WebStream.writable t))
+                        |> Task.andThen (\_ -> sumOf (Task.succeed (WebStream.readable t)))
                 )
         )
     , row "textEncoder, then textDecoder"
-        (Stream.fromArray [ "h\u{00E9}llo ", "w\u{00F6}rld \u{1F600}" ]
-            |> Task.andThen (Stream.awaitAndPipeThrough Stream.textEncoder)
-            |> Task.andThen (Stream.awaitAndPipeThrough Stream.textDecoder)
-            |> Task.andThen (Stream.readUntilClosed (\s acc -> Ok (acc ++ s)) "")
+        (WebStream.fromArray [ "h\u{00E9}llo ", "w\u{00F6}rld \u{1F600}" ]
+            |> Task.andThen (WebStream.awaitAndPipeThrough WebStream.textEncoder)
+            |> Task.andThen (WebStream.awaitAndPipeThrough WebStream.textDecoder)
+            |> Task.andThen (WebStream.readUntilClosed (\s acc -> Ok (acc ++ s)) "")
         )
-    , roundTrip "gzip" Stream.gzipCompression Stream.gzipDecompression
-    , roundTrip "deflate" Stream.deflateCompression Stream.deflateDecompression
-    , roundTrip "deflate-raw" Stream.deflateRawCompression Stream.deflateRawDecompression
+    , roundTrip "gzip" WebStream.gzipCompression WebStream.gzipDecompression
+    , roundTrip "deflate" WebStream.deflateCompression WebStream.deflateDecompression
+    , roundTrip "deflate-raw" WebStream.deflateRawCompression WebStream.deflateRawDecompression
     , row "nullTransformation"
-        (Stream.fromArray [ 1, 2 ]
-            |> Task.andThen (Stream.awaitAndPipeThrough (Stream.nullTransformation 0))
-            |> Task.andThen (Stream.readUntilClosed (\n acc -> Ok (acc + n)) 0)
+        (WebStream.fromArray [ 1, 2 ]
+            |> Task.andThen (WebStream.awaitAndPipeThrough (WebStream.nullTransformation 0))
+            |> Task.andThen (WebStream.readUntilClosed (\n acc -> Ok (acc + n)) 0)
             |> Task.map String.fromInt
         )
     ]
@@ -100,39 +100,39 @@ run write =
             (Task.succeed {})
 
 
-row : String -> Task Stream.Error String -> Task Never String
+row : String -> Task WebStream.Error String -> Task Never String
 row name task =
     task
         |> Task.map (\answer -> name ++ ": " ++ answer)
-        |> Task.onError (\err -> Task.succeed (name ++ ": fails, " ++ Stream.errorToString err))
+        |> Task.onError (\err -> Task.succeed (name ++ ": fails, " ++ WebStream.errorToString err))
 
 
-step : Int -> Int -> Stream.CustomTransformationAction Int Int
+step : Int -> Int -> WebStream.CustomTransformationAction Int Int
 step state n =
     if n == 0 then
-        Stream.Close [ state ]
+        WebStream.Close [ state ]
 
     else if n < 0 then
-        Stream.Cancel "negative"
+        WebStream.Cancel "negative"
 
     else if n == 1 then
-        Stream.UpdateState (state + 1)
+        WebStream.UpdateState (state + 1)
 
     else
-        Stream.Send { state = state + n, send = [ n, n ] }
+        WebStream.Send { state = state + n, send = [ n, n ] }
 
 
-sumOf : Task Stream.Error (Readable Int) -> Task Stream.Error String
+sumOf : Task WebStream.Error (Readable Int) -> Task WebStream.Error String
 sumOf stream =
     stream
-        |> Task.andThen (Stream.readUntilClosed (\n acc -> Ok (acc + n)) 0)
+        |> Task.andThen (WebStream.readUntilClosed (\n acc -> Ok (acc + n)) 0)
         |> Task.map String.fromInt
 
 
-readText : Readable Bytes -> Task Stream.Error String
+readText : Readable Bytes -> Task WebStream.Error String
 readText stream =
     stream
-        |> Stream.readUntilClosed (\b acc -> Ok (Array.pushLast b acc)) []
+        |> WebStream.readUntilClosed (\b acc -> Ok (Array.pushLast b acc)) []
         |> Task.map
             (\chunks ->
                 when Bytes.toString (Bytes.flatten chunks) is
@@ -144,11 +144,11 @@ readText stream =
             )
 
 
-roundTrip : String -> Task Stream.Error (Stream.Transformation Bytes Bytes) -> Task Stream.Error (Stream.Transformation Bytes Bytes) -> Task Never String
+roundTrip : String -> Task WebStream.Error (WebStream.Transformation Bytes Bytes) -> Task WebStream.Error (WebStream.Transformation Bytes Bytes) -> Task Never String
 roundTrip name compress decompress =
     row (name ++ " there and back")
-        (Stream.fromArray [ Bytes.fromString "to be or not to be, ", Bytes.fromString "that is the question" ]
-            |> Task.andThen (Stream.awaitAndPipeThrough compress)
-            |> Task.andThen (Stream.awaitAndPipeThrough decompress)
+        (WebStream.fromArray [ Bytes.fromString "to be or not to be, ", Bytes.fromString "that is the question" ]
+            |> Task.andThen (WebStream.awaitAndPipeThrough compress)
+            |> Task.andThen (WebStream.awaitAndPipeThrough decompress)
             |> Task.andThen readText
         )

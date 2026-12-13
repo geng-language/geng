@@ -136,7 +136,7 @@ PACKAGE_SRCS = {
     # releasing.md Dnene118.
     "cli": "vendor/gren-lang/compiler/cli",
     "url": "packages/url/src",
-    "stream": "packages/stream/src",
+    "web-streams": "packages/web-streams/src",
     "crypto": "packages/crypto/src",
     "log": "packages/log/src",
     "protobuf": "packages/protobuf/src",

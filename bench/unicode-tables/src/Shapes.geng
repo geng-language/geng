@@ -44,8 +44,8 @@ held until §T16 — so the ratio between the two files is the price.
 -}
 
 import Node
-import Stream
 import Task exposing (Task)
+import WebStream
 
 
 trimRounds : Int
@@ -225,7 +225,7 @@ run label rounds shape =
         |> Task.andThen
             (\env ->
                 label ++ " = " ++ String.fromInt (shape rounds 0)
-                    |> (\text -> Stream.writeLineAsBytes text env.stdout)
+                    |> (\text -> WebStream.writeLineAsBytes text env.stdout)
                     |> Task.map (\_ -> {})
                     |> Task.onError (\_ -> Task.succeed {})
             )

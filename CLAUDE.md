@@ -121,7 +121,7 @@ observable output. Twenty gates in all, each with its section in
 | `own` | the ownership checker, cold and warm, and its semver commands |
 | `quad` | the quadratic shapes report |
 | `browser` | `corpus/browser/` in Chromium, Firefox and WebKit |
-| `docs` | `geng generate docs` on every standard package, `corpus/docs/`, `geng doc` on `corpus/doc/` and every standard module, and `geng help`'s pages, examples and `--llm` budget |
+| `docs` | `geng generate docs` on every standard package, `corpus/docs/`, `geng generate ast` on `corpus/ast/` and every standard module, `geng doc` on `corpus/doc/` and every standard module, and `geng help`'s pages, examples and `--llm` budget |
 | `suites` | the ported packages' own suites, their counts and give-ups (D356) |
 | `beam` | the BEAM runtime, linker, prims, `-file` rows and `dialyzer` |
 | `embed` | every pure case as a host library, from C and Go |

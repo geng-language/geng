@@ -114,7 +114,7 @@ FORK_STD = REPO / "std"
 # `stock-gren` keeps the published one, because it is still the pre-fork oracle.
 FORK_NODE = REPO / "vendor" / "gren-lang" / "node"
 
-# The standard packages, `node`, `stream`, `protobuf` and the rest, are in no
+# The standard packages, `node`, `web-streams`, `protobuf` and the rest, are in no
 # fork shell: a build includes the ones its modules import (`releasing.md`
 # §RL15, Dnene106). `LOCAL_PACKAGES` is what a shell lists besides, which is
 # nothing; a gate that needs one of this tree's other packages adds it.
@@ -506,9 +506,9 @@ def devbox_bin() -> Path:
 #
 #   node    the `node` package, and node and V8 themselves: a stack limit
 #           that ends in V8's `RangeError`
-#   stream  the `stream` package, whose externs are JavaScript only
+#   web-streams  the `web-streams` package, whose externs are JavaScript only
 #   crypto  the `crypto` package, the same
-PLATFORM = {"node", "stream", "crypto"}
+PLATFORM = {"node", "web-streams", "crypto"}
 
 
 class GrenJsTarget(Target):
@@ -556,7 +556,10 @@ class StockGren(GrenJsTarget):
         super().__init__(
             name="stock-gren",
             description="published gren 0.6.6 (devbox) -> JS -> node",
-            features=set(PLATFORM),
+            # Stock's `core` has Web Streams as its module `Stream`, and a
+            # case imports them as the fork's `WebStream` (`releasing.md`
+            # Dnene166), so a case that needs them is not stock's.
+            features=set(PLATFORM) - {"web-streams"},
             extension="gren",
         )
 
@@ -1348,7 +1351,7 @@ class GengBeam(GengHaskell):
     extern a build reaches serves the target it is built for — runs in the
     first process, against `target = "beam"`, so a program naming a
     JavaScript-only extern is refused there and with the compiler's wording.
-    That is why the feature set below drops `extern-js`, `node`, `stream` and
+    That is why the feature set below drops `extern-js`, `node`, `web-streams` and
     `crypto`: those 25 cases are about JavaScript, and a case the corpus marks
     for a feature this target does not have is skipped rather than failed
     (§BM17.6).
@@ -1361,7 +1364,7 @@ class GengBeam(GengHaskell):
         self.features = self.features - {
             "extern-js",
             "node",
-            "stream",
+            "web-streams",
             "crypto",
             "crypto-unreleased",
             "filehandle-metadata",
@@ -1463,7 +1466,7 @@ class GengC(GengHaskell):
         self.features = self.features - {
             "extern-js",
             "node",
-            "stream",
+            "web-streams",
             "crypto",
             "crypto-unreleased",
             "filehandle-metadata",

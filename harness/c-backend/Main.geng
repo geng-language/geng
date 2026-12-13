@@ -26,8 +26,8 @@ import FileSystem
 import FileSystem.Path as Path exposing (Path)
 import Geng.C.Build as Build
 import Node
-import Stream.Log
 import Task exposing (Task)
+import WebStream.Log
 
 
 main : Task Never {}
@@ -40,7 +40,7 @@ start env =
     Task.await FileSystem.initialize <| \fs ->
         let
             problem message =
-                Stream.Log.line env.stderr message
+                WebStream.Log.line env.stderr message
                     |> Task.onError (\_ -> Task.succeed {})
                     |> Task.andThen (\_ -> Node.exitWithCode 1)
 
@@ -95,7 +95,7 @@ start env =
                                 |> Task.mapError FileSystem.errorToString
                                 |> Task.andThen
                                     (\_ ->
-                                        Stream.Log.string env.stdout
+                                        WebStream.Log.string env.stdout
                                             (String.join ""
                                                 (Array.map (\p -> "prim " ++ p.name ++ " " ++ String.join " " p.signatures ++ "\n") out.polymorphicPrims
                                                     ++ Array.map (\p -> "extern " ++ p.name ++ " " ++ String.join " " p.signatures ++ "\n") out.polymorphicExterns

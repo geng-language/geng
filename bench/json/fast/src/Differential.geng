@@ -21,8 +21,8 @@ import Bytes exposing (Bytes)
 import Json.Decode as D
 import Json.Encode as E
 import Node
-import Stream
 import Task exposing (Task)
+import WebStream
 
 
 type Shape
@@ -136,15 +136,15 @@ main =
     Node.getEnvironment
         |> Task.andThen
             (\env ->
-                Stream.readUntilClosed (\chunk chunks -> Ok (Array.pushLast chunk chunks)) [] env.stdin
+                WebStream.readUntilClosed (\chunk chunks -> Ok (Array.pushLast chunk chunks)) [] env.stdin
                     |> Task.andThen
                         (\chunks ->
                             when Bytes.toString (Bytes.flatten chunks) is
                                 Just input ->
-                                    Stream.writeStringAsBytes (String.join "" (Array.map (\doc -> answer doc ++ "\n") (String.split "\u{0000}" input))) env.stdout
+                                    WebStream.writeStringAsBytes (String.join "" (Array.map (\doc -> answer doc ++ "\n") (String.split "\u{0000}" input))) env.stdout
 
                                 Nothing ->
-                                    Stream.writeLineAsBytes "stdin is not UTF-8" env.stderr
+                                    WebStream.writeLineAsBytes "stdin is not UTF-8" env.stderr
                         )
                     |> Task.map (\_ -> {})
                     |> Task.onError (\_ -> Task.succeed {})

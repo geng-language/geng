@@ -1,4 +1,4 @@
-// Stream's externs in a simulation build (geng-lang m4-simulation.md §SM17).
+// WebStream's externs in a simulation build (geng-lang m4-simulation.md §SM17).
 //
 // A web stream answers in promise callbacks. Under `geng simulate` the runner
 // fires the engine's events itself, so a promise's callback would run outside
@@ -382,17 +382,17 @@ function read(locked, closed, cancelled, stream, succeed, fail) {
   };
   stream.take({
     chunk: function (value) {
-      answer("Stream.read gives a chunk", function () {
+      answer("WebStream.read gives a chunk", function () {
         succeed(toDataView(value));
       });
     },
     done: function () {
-      answer("Stream.read finds it closed", function () {
+      answer("WebStream.read finds it closed", function () {
         fail(closed);
       });
     },
     fail: function (reason) {
-      answer("Stream.read finds it failed", function () {
+      answer("WebStream.read finds it failed", function () {
         fail(cancelled(cancellationErrorString(reason)));
       });
     },
@@ -410,17 +410,17 @@ function write(locked, cancelled, value, stream, succeed, fail) {
   stream.locked = true;
   stream.ready(
     function () {
-      simLater("Stream.write is issued", function () {
+      simLater("WebStream.write is issued", function () {
         stream.locked = false;
         stream.write(
           value,
           function () {
-            simLater("Stream.write is taken", function () {
+            simLater("WebStream.write is taken", function () {
               succeed(stream);
             });
           },
           function (reason) {
-            simLater("Stream.write fails", function () {
+            simLater("WebStream.write fails", function () {
               fail(cancelled(cancellationErrorString(reason)));
             });
           },
@@ -428,7 +428,7 @@ function write(locked, cancelled, value, stream, succeed, fail) {
       });
     },
     function (reason) {
-      simLater("Stream.write fails", function () {
+      simLater("WebStream.write fails", function () {
         fail(cancelled(cancellationErrorString(reason)));
       });
     },
@@ -445,7 +445,7 @@ function enqueue(locked, value, stream, succeed, fail) {
   stream.locked = true;
   stream.ready(
     function () {
-      simLater("Stream.enqueue is issued", function () {
+      simLater("WebStream.enqueue is issued", function () {
         stream.locked = false;
         stream.write(value, function () {}, function () {});
         succeed(stream);
@@ -460,7 +460,7 @@ function cancelReadable(locked, reason, stream, succeed, fail) {
     return fail(locked);
   }
   stream.cancel(reason);
-  simLater("Stream.cancelReadable completes", function () {
+  simLater("WebStream.cancelReadable completes", function () {
     succeed();
   });
 }
@@ -470,7 +470,7 @@ function cancelWritable(locked, reason, stream, succeed, fail) {
     return fail(locked);
   }
   stream.abort(reason);
-  simLater("Stream.cancelWritable completes", function () {
+  simLater("WebStream.cancelWritable completes", function () {
     succeed();
   });
 }
@@ -482,13 +482,13 @@ function closeWritable(locked, cancelled, stream, succeed, fail) {
   stream.locked = true;
   stream.close(
     function () {
-      simLater("Stream.closeWritable completes", function () {
+      simLater("WebStream.closeWritable completes", function () {
         stream.locked = false;
         succeed();
       });
     },
     function (reason) {
-      simLater("Stream.closeWritable fails", function () {
+      simLater("WebStream.closeWritable fails", function () {
         stream.locked = false;
         fail(cancelled(cancellationErrorString(reason)));
       });
@@ -509,7 +509,7 @@ function pipeTo(locked, cancelled, writable, readable, succeed, fail) {
     return fail(locked);
   }
   simPipe(readable, writable, function (reason) {
-    simLater(reason === null ? "Stream.pipeTo completes" : "Stream.pipeTo fails", function () {
+    simLater(reason === null ? "WebStream.pipeTo completes" : "WebStream.pipeTo fails", function () {
       if (reason === null) succeed();
       else fail(cancelled(cancellationErrorString(reason)));
     });

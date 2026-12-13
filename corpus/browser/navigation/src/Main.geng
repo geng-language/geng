@@ -1,0 +1,259 @@
+module Main exposing (main)
+
+import Browser
+import Browser.Dom
+import Browser.Navigation as Navigation
+import Browser.Storage as Storage
+import Command exposing (Command, Listener)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Math
+import Process
+import Task exposing (Task)
+import Url exposing (Url)
+
+
+type Msg
+    = Started { log : Array String, address : String }
+    | Listening Listener
+    | Changed Navigation.Change
+    | Scrolled String
+    | Push
+    | Forward
+    | Replace
+    | OtherOrigin
+    | NotAUrl
+    | Failed String
+    | Noted
+
+
+type alias Model =
+    { log : Array String
+    , ready : Bool
+    , changes : Int
+    }
+
+
+{-| Where the address is now: its path, query and fragment. -}
+place : Url -> String
+place url =
+    url.path
+        ++ (when url.query is
+                Just q ->
+                    "?" ++ q
+
+                Nothing ->
+                    ""
+           )
+        ++ (when url.fragment is
+                Just f ->
+                    "#" ++ f
+
+                Nothing ->
+                    ""
+           )
+
+
+how : Navigation.How -> String
+how h =
+    when h is
+        Navigation.Pushed ->
+            "pushed"
+
+        Navigation.Replaced ->
+            "replaced"
+
+        Navigation.Traversed ->
+            "traversed"
+
+
+describe : Navigation.Error -> String
+describe error =
+    when error is
+        Navigation.NotAUrl s ->
+            "NotAUrl " ++ s
+
+        Navigation.OtherOrigin s ->
+            "OtherOrigin " ++ s
+
+        Navigation.Refused s ->
+            "Refused " ++ s
+
+
+{-| The log is kept in the tab's session storage, so a reload shows it. -}
+keep : Array String -> Command Msg
+keep log =
+    Command.perform
+        (Storage.set Storage.Session "log" (String.join "\n" log)
+            |> Task.map (\_ -> Noted)
+            |> Task.onError (\_ -> Task.succeed Noted)
+        )
+
+
+note : String -> Model -> { model : Model, command : Command Msg }
+note line model =
+    let
+        log =
+            Array.pushLast line model.log
+    in
+    { model = { model | log = log }, command = keep log }
+
+
+attempt : Task Navigation.Error {} -> Command Msg
+attempt task =
+    Command.perform
+        (task
+            |> Task.map (\_ -> Noted)
+            |> Task.onError (\error -> Task.succeed (Failed (describe error)))
+        )
+
+
+{-| Where the page is scrolled to, once the browser has had time to put it
+back: "top", "600", or "down" for a fragment's anchor further down. -}
+scroll : Command Msg
+scroll =
+    Command.perform
+        (Process.sleep 150
+            |> Task.andThen (\_ -> Browser.Dom.getViewport)
+            |> Task.map
+                (\page ->
+                    let
+                        y =
+                            Math.round page.viewport.y
+                    in
+                    Scrolled
+                        (if y == 0 then
+                            "top"
+
+                         else if y == 600 then
+                            "600"
+
+                         else if y > 1000 then
+                            "down"
+
+                         else
+                            String.fromInt y
+                        )
+                )
+        )
+
+
+start : Task Never Msg
+start =
+    Task.map2 (\log address -> Started { log = log, address = address })
+        (Storage.get Storage.Session "log"
+            |> Task.map (\kept -> Maybe.withDefault "" kept |> String.split "\n" |> Array.keepIf (\l -> l /= ""))
+            |> Task.onError (\_ -> Task.succeed [])
+        )
+        (Navigation.address
+            |> Task.map place
+            |> Task.onError (\error -> Task.succeed (describe error))
+        )
+
+
+update : Msg -> Model -> { model : Model, command : Command Msg }
+update msg model =
+    when msg is
+        Started s ->
+            let
+                line =
+                    if Array.length s.log == 0 then
+                        "started"
+
+                    else
+                        "started again at " ++ s.address
+            in
+            note line { model | log = s.log }
+                |> (\answer ->
+                        { answer
+                            | command =
+                                Command.batch
+                                    [ answer.command
+                                    , Command.listen (Navigation.onChange (Navigation.LinksUnder "/app/") Changed) Listening
+                                    ]
+                        }
+                   )
+
+        Listening _ ->
+            { model = { model | ready = True }, command = Command.none }
+
+        Changed change ->
+            let
+                answer =
+                    note (how change.how ++ " " ++ place change.url) { model | changes = model.changes + 1 }
+            in
+            { answer | command = Command.batch [ answer.command, scroll ] }
+
+        Scrolled y ->
+            note ("  scrolled: " ++ y) model
+
+        Push ->
+            { model = model, command = attempt (Navigation.pushUrl "/app/pushed") }
+
+        Forward ->
+            { model = model, command = Command.perform (Navigation.forward |> Task.map (\_ -> Noted)) }
+
+        Replace ->
+            { model = model, command = attempt (Navigation.replaceUrl "?r=2") }
+
+        OtherOrigin ->
+            { model = model, command = attempt (Navigation.pushUrl "http://example.com/") }
+
+        NotAUrl ->
+            { model = model, command = attempt (Navigation.pushUrl "http://[") }
+
+        Failed reason ->
+            note ("failed: " ++ reason) model
+
+        Noted ->
+            { model = model, command = Command.none }
+
+
+bar : Html Msg
+bar =
+    Html.div [ Attr.style "position" "fixed", Attr.style "top" "0", Attr.style "left" "0", Attr.style "background" "white" ]
+        [ Html.a [ Attr.id "to-rooms", Attr.href "/app/rooms?room=AB12" ] [ Html.text "rooms" ]
+        , Html.a [ Attr.id "to-second", Attr.href "/app/second" ] [ Html.text "second" ]
+        , Html.a [ Attr.id "to-part", Attr.href "#part" ] [ Html.text "part" ]
+        , Html.a [ Attr.id "download", Attr.href "/bytes", Attr.attribute "download" "bytes.bin" ] [ Html.text "download" ]
+        , Html.a [ Attr.id "no-href" ] [ Html.text "no href" ]
+        , Html.button [ Attr.id "forward", Events.onClick Forward ] [ Html.text "forward" ]
+        , Html.button [ Attr.id "push", Events.onClick Push ] [ Html.text "push" ]
+        , Html.button [ Attr.id "replace", Events.onClick Replace ] [ Html.text "replace" ]
+        , Html.button [ Attr.id "other-origin", Events.onClick OtherOrigin ] [ Html.text "other origin" ]
+        , Html.button [ Attr.id "not-a-url", Events.onClick NotAUrl ] [ Html.text "not a url" ]
+        , Html.form [ Attr.attribute "action" "/app/search", Attr.attribute "method" "get" ]
+            [ Html.input [ Attr.id "q", Attr.name "q" ] []
+            , Html.button [ Attr.id "search" ] [ Html.text "search" ]
+            ]
+        ]
+
+
+view : Model -> Html Msg
+view model =
+    Html.div []
+        ([ bar
+         , Html.div [ Attr.style "height" "1500px" ] []
+         , Html.p [ Attr.id "part" ] [ Html.text "part" ]
+         , Html.div [ Attr.style "height" "1500px" ] []
+         ]
+            ++ Array.map (\line -> Html.p [] [ Html.text line ]) model.log
+            ++ (if model.ready then
+                    [ Html.p [ Attr.id "ready" ] [] ]
+
+                else
+                    []
+               )
+            ++ Array.initialize model.changes 1 (\i -> Html.p [ Attr.id ("seen-" ++ String.fromInt i) ] [])
+        )
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init = { model = { log = [], ready = False, changes = 0 }, command = Command.perform start }
+        , update = update
+        , view = view
+        }

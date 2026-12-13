@@ -10,8 +10,8 @@ import Bytes exposing (Bytes)
 import ChildProcess
 import Dict
 import Simulation exposing (Simulation)
-import Stream
 import Task exposing (Task)
+import WebStream
 
 
 text : Bytes -> String
@@ -131,8 +131,8 @@ pipes cp =
             ChildProcess.defaultSpawnOptions ChildProcess.External
 
         readAll readable =
-            Stream.readUntilClosed (\chunk acc -> Ok (acc ++ text chunk)) "" readable
-                |> Task.mapError (\e -> "reading: " ++ Stream.errorToString e)
+            WebStream.readUntilClosed (\chunk acc -> Ok (acc ++ text chunk)) "" readable
+                |> Task.mapError (\e -> "reading: " ++ WebStream.errorToString e)
 
         talk name arguments opts input =
             ChildProcess.spawn cp name arguments opts
@@ -148,9 +148,9 @@ pipes cp =
                                     Task.succeed {}
 
                                  else
-                                    Stream.write (Bytes.fromString input) io.input
-                                        |> Task.andThen Stream.closeWritable
-                                        |> Task.mapError (\e -> "writing: " ++ Stream.errorToString e)
+                                    WebStream.write (Bytes.fromString input) io.input
+                                        |> Task.andThen WebStream.closeWritable
+                                        |> Task.mapError (\e -> "writing: " ++ WebStream.errorToString e)
                                 )
                                     |> Task.andThen (\_ -> readAll io.output)
                                     |> Task.andThen
@@ -187,22 +187,22 @@ race cp =
 {-| Text read from a stream until it holds `wanted`, after what was read
 before: what was read, or what was when the stream closed.
 -}
-readUntil : String -> String -> Stream.Readable Bytes -> Task String String
+readUntil : String -> String -> WebStream.Readable Bytes -> Task String String
 readUntil wanted before readable =
     if String.contains wanted before then
         Task.succeed before
 
     else
-        Stream.read readable
+        WebStream.read readable
             |> Task.map Just
             |> Task.onError
                 (\e ->
                     when e is
-                        Stream.Closed ->
+                        WebStream.Closed ->
                             Task.succeed Nothing
 
                         _ ->
-                            Task.fail ("reading: " ++ Stream.errorToString e)
+                            Task.fail ("reading: " ++ WebStream.errorToString e)
                 )
             |> Task.andThen
                 (\read ->
@@ -226,9 +226,9 @@ held =
         (\talking ->
             let
                 say line =
-                    Stream.write (Bytes.fromString (line ++ "\n")) talking.output
+                    WebStream.write (Bytes.fromString (line ++ "\n")) talking.output
                         |> Task.map (\_ -> {})
-                        |> Task.mapError Stream.errorToString
+                        |> Task.mapError WebStream.errorToString
 
                 done =
                     { exitCode = 0, output = Bytes.empty, errors = Bytes.empty, milliseconds = 5 }
@@ -277,8 +277,8 @@ holds cp =
                                 readUntil "staged\n" "" io.output
                                     |> Task.andThen
                                         (\before ->
-                                            Stream.write (Bytes.fromString answer) io.input
-                                                |> Task.mapError (\e -> "writing: " ++ Stream.errorToString e)
+                                            WebStream.write (Bytes.fromString answer) io.input
+                                                |> Task.mapError (\e -> "writing: " ++ WebStream.errorToString e)
                                                 |> Task.andThen (\_ -> readUntil "\u{0000}" before io.output)
                                         )
                                     |> Task.andThen

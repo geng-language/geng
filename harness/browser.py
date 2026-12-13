@@ -4,9 +4,12 @@
 Every case in corpus/browser/ is a `runtime = "browser"` application. Each is
 built twice, as the page `geng make` writes (`index.html`) and as a script
 (`--output=main.js`) loaded by a page of the harness's own, and each build is
-loaded in Playwright's Chromium, Firefox and WebKit. What the page shows, and
-every uncaught error and console.error after it (harness/browser-runner/run.mjs),
-must be the case's expected.txt, in every engine and both shapes. A case's
+loaded in Playwright's Chromium, Firefox and WebKit. A third build, the page
+with `--optimize`, is loaded in Chromium alone: what `--optimize` can break is
+the JavaScript, the same in every engine (docs/browser.md §BR21). What the page
+shows, and every uncaught error and console.error after it
+(harness/browser-runner/run.mjs), must be the case's expected.txt, in every
+engine and every shape. A case's
 `actions` in case.json (clicks, typing) are done first; run.mjs lists them.
 Its `before` is a script run in the page ahead of the page's own.
 
@@ -43,6 +46,8 @@ DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 RUNNER = HERE / "browser-runner"
 WORK = REPO / ".harness-work" / "browser"
 ENGINES = ["chromium", "firefox", "webkit"]
+# the engine the optimized page is loaded in (§BR21)
+OPTIMIZED_ENGINE = "chromium"
 
 BROWSER = REPO / "packages" / "browser"
 
@@ -88,11 +93,16 @@ def build(case: Path) -> tuple[dict[str, Path], str]:
     work.mkdir(parents=True)
     shutil.copytree(case / "src", work / "src")
     (work / "geng.toml").write_text(MANIFEST)
+    # the optimized page is built from a copy of its own, since it is also
+    # index.html (§BR21)
+    optimized = work / "optimized"
+    shutil.copytree(case / "src", optimized / "src")
+    (optimized / "geng.toml").write_text(MANIFEST)
     root = "Main"
-    for args in ([], ["--output=main.js"]):
+    for where, args in ((work, []), (work, ["--output=main.js"]), (optimized, ["--optimize"])):
         proc = subprocess.run(
             ["node", str(FORK / "app"), "make", root, *args],
-            cwd=work,
+            cwd=where,
             env=env(),
             capture_output=True,
             timeout=600,
@@ -100,7 +110,7 @@ def build(case: Path) -> tuple[dict[str, Path], str]:
         if proc.returncode != 0:
             return {}, (proc.stdout + proc.stderr).decode("utf-8", "replace")
     (work / "script.html").write_text(SCRIPT_PAGE.format(name=root))
-    return {"page": work / "index.html", "script": work / "script.html"}, ""
+    return {"page": work / "index.html", "script": work / "script.html", "optimized": optimized / "index.html"}, ""
 
 
 def load(engine: str, page: Path, actions: list | None = None, server: str = "", before: str = "") -> tuple[str | None, str]:
@@ -175,11 +185,13 @@ def main() -> int:
             # WebSocket URL as an error the page threw, though it caught it).
             own = case / f"expected.{engine}.txt"
             for shape, page in pages.items():
+                if shape == "optimized" and engine != OPTIMIZED_ENGINE:
+                    continue
                 # and a shape whose page shows something the other's does not
                 # has one of its own: `geng make`'s index.html shows an error
                 # its script threw while loading, a bare script page does not
-                # (§BR19)
-                shaped = case / f"expected.{shape}.txt"
+                # (§BR19); the optimized page is a `geng make` page too
+                shaped = case / f"expected.{'page' if shape == 'optimized' else shape}.txt"
                 expected = (own if own.exists() else shaped if shaped.exists() else case / "expected.txt").read_text()
                 shown, why = load(engine, page, actions, server, before)
                 label = f"{case.name} [{engine}, {shape}]"

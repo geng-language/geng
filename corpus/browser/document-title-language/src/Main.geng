@@ -1,0 +1,48 @@
+module Main exposing (main)
+
+import Browser
+import Browser.Document
+import Command exposing (Command)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Probe
+import Task exposing (Task)
+
+
+type Msg
+    = Read String
+    | Korean
+
+
+set : String -> String -> Command Msg
+set title language =
+    Command.perform
+        (Browser.Document.setTitle title
+            |> Task.andThen (\_ -> Browser.Document.setLanguage language)
+            |> Task.andThen (\_ -> Probe.read)
+            |> Task.map Read
+        )
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init = { model = [], command = set "Room AB12 · Saloon" "en" }
+        , update =
+            \msg lines ->
+                when msg is
+                    Read line ->
+                        { model = Array.pushLast line lines, command = Command.none }
+
+                    Korean ->
+                        { model = lines, command = set "방 AB12 · 살롱" "ko" }
+        , view =
+            \lines ->
+                Html.div []
+                    ([ Html.button [ Attr.id "korean", Events.onClick Korean ] [ Html.text "한국어" ] ]
+                        ++ Array.map (\line -> Html.p [] [ Html.text line ]) lines
+                        ++ Array.initialize (Array.length lines) 1 (\i -> Html.p [ Attr.id (if i == 1 then "ready" else "ready-" ++ String.fromInt i) ] [])
+                    )
+        }

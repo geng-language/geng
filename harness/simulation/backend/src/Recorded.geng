@@ -30,8 +30,8 @@ import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path
 import Simulation
-import Stream
 import Task exposing (Task)
+import WebStream
 
 
 {-| Where the simulation has what the recording names: the project, `core`,
@@ -209,9 +209,9 @@ replayOne fs fromRecorded talking stage places recorded recording =
                 Task.succeed {}
 
             else
-                Stream.write (Bytes.fromString (fromRecorded given)) stream
+                WebStream.write (Bytes.fromString (fromRecorded given)) stream
                     |> Task.map (\_ -> {})
-                    |> Task.mapError (\e -> "writing: " ++ Stream.errorToString e)
+                    |> Task.mapError (\e -> "writing: " ++ WebStream.errorToString e)
 
         ran code errors =
             { exitCode = code, output = Bytes.empty, errors = Bytes.fromString errors, milliseconds = 10 }
@@ -361,22 +361,22 @@ firstDifference a b at =
 
 {-| Text read up to and with the first newline, after what was read before;
 or what was, when the input closed. -}
-readLine : Stream.Readable Bytes -> String -> Task String String
+readLine : WebStream.Readable Bytes -> String -> Task String String
 readLine input before =
     if String.contains "\n" before then
         Task.succeed before
 
     else
-        Stream.read input
+        WebStream.read input
             |> Task.map Just
             |> Task.onError
                 (\e ->
                     when e is
-                        Stream.Closed ->
+                        WebStream.Closed ->
                             Task.succeed Nothing
 
                         _ ->
-                            Task.fail ("reading the backend's input: " ++ Stream.errorToString e)
+                            Task.fail ("reading the backend's input: " ++ WebStream.errorToString e)
                 )
             |> Task.andThen
                 (\read ->
