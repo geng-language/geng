@@ -7,7 +7,8 @@ question on events decided as D1099 (§BR9.1). `Svg` is §BR15 (Dnene140). Data
 for `init`, and `Browser.Storage`, are §BR16 (2026-12-09, Dnene141);
 listeners that prevent the default are §BR17 (Dnene142). `HttpClient` is
 §BR18: the survey, then built as Dnene143 (§BR18.4). `Browser.Dom` is
-§BR20, a survey with four questions for Gilbert (2026-12-13).** §BR5 had
+§BR20: the survey, then built as Dnene158 and Dnene159 (§BR20.4,
+2026-12-13).** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
 This is the first step of **D1066** (`open-items.md`): the collaboration site,
@@ -430,7 +431,8 @@ Built 2026-11-05 under D1094 and D1095.
 `listen` and `remove`. Its representation is `Command.Internal`, not
 exposed: an array of `Source msg -> Task Never {}`, each started by
 `Process.spawn` after `update` answers, so a slow command holds up neither
-the loop nor the others. `listener` is exposed because an application's own
+the loop nor the others. *Amended by Dnene158 (§BR20.4): started after the
+view of `update`'s model is drawn, where they were started before it.* `listener` is exposed because an application's own
 externs make listeners too (the canvas will), and core's `Time.every` already
 has the shape: `Time.every n source Tick |> Task.map (\t -> Command.listener
 (Time.cancel t))`.
@@ -1297,3 +1299,54 @@ blurs, scrolls a long list's last item into view and reads its
    nearest). *Leaning: `nearest` only, until a program asks for more.*
 4. **Smooth scrolling through CSS only?** That means no `slideViewport`.
    *Leaning: yes, for `prefers-reduced-motion`.*
+
+### BR20.4 · What Gilbert decided, and what is built (Dnene158, Dnene159)
+
+Gilbert answered yes to all four of §BR20.3's questions on 2026-12-13.
+
+- **Dnene158: `Browser.element` draws, then starts the commands.** This
+  holds for `init`'s command and for every `update`'s. `elementLoop` now
+  takes `update`'s whole answer. It draws the model, runs
+  `Command.Internal.run` on the command, and then waits for the next
+  message. A command's task therefore sees the view of the model it came
+  with. `Browser.element`'s doc says so.
+- **Dnene159: `Browser.Dom` as §BR20.2 has it.** It is `focus`, `blur`,
+  `scrollIntoView`, `getViewport`, `getViewportOf`, `setViewport`,
+  `setViewportOf` and `getElement`, with `Error = NotFound String |
+  NotFocusable String`. `focus` fails with `NotFocusable` when
+  `document.activeElement` is not the element afterward (question 2).
+  `scrollIntoView` scrolls to `nearest` only (question 3). Smooth
+  scrolling is the page's CSS, and there is no `slideViewport`
+  (question 4).
+
+**Found while building: a record cannot cross an extern** (D192, since
+`--optimize` renames its fields), and the compiler refuses a record in an
+extern's type. §BR20.2's first draft had the externs answer `Viewport`
+and `Element` objects. Instead, each extern is handed a Geng builder,
+`viewport` with six `Float`s or `element` with four and a page. It answers
+what the builder makes, typed as a variable (`Task x v`). This is Elm
+63's and Gren 20's bug, avoided by the type checker rather than by luck.
+
+**Measured** in `corpus/browser/dom-focus`, which passes in all three
+engines and both shapes, and in all three engines when built by hand with
+`--optimize`. The browser gate does not build with `--optimize`. In the
+case, one click's `update` adds an input, a disabled button, a plain
+`div`, a 100 px list of 20 items and a 3000 px spacer, and then:
+
+- focuses the new input (`ok`);
+- focuses the disabled button (`NotFocusable disabled`), the plain `div`
+  (`NotFocusable plain`) and a missing id (`NotFound missing`);
+- blurs the input, and a missing id;
+- scrolls the last item into view, checks with `getElement` that its box
+  is inside the list's, and scrolls the list back with `setViewportOf`;
+- scrolls the page to 500, and past its end, where it stops at the end.
+
+`init`'s command reads the viewport of the short page. The scene's height
+equals the window's in all three engines, so Elm 8's Safari difference
+does not appear when the root element is read in standards mode, which
+both of the gate's page shapes use.
+
+The browser gate passes 192 of 192 over 32 cases, where it was 186 of 186
+over 31. Dnene158 moved no other case. The docs gate passes 51 of 51.
+`Task`'s list of common tasks has `focus` back, linked to
+`Browser.Dom#focus` (core), the line §DC24.4 had taken out.

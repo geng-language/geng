@@ -63,7 +63,9 @@ there.
   `Browser.Events`, `Command` and `WebSocket`, and none of the following.
   When one is ported, its issues should be read again.
   - `Browser.Navigation`: 2, 7, 8, 9, 12, 16, 19, 58, 61.
-  - `Browser.Dom`: 10, 15, 20.
+  - `Browser.Dom`: 10, 15, 20. *Ported 2026-12-13 (`browser.md` §BR20):
+    10 is fixed by `NotFocusable`, 15 by `Element`'s field names, and 20
+    cannot arise, since a record or error is built in Geng (D192).*
   - `Http`: 32–42.
   - `File`: 43–48.
   - `Svg`: 24, 25, 26, 72, 80.
