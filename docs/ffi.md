@@ -1332,3 +1332,46 @@ What holds it:
   absolute is not there.
 - The cli suite, 80: a line of words at the column, and an unbroken line
   past it.
+
+### F9.9 · Every row's records, called or not (2026-12-13, on gmktec7)
+
+The same user, building a package with two C++ files of rows, found that a
+program calling the rows of one file did not compile the other.
+`geng_rows.h` declared the makers, readers and constants of only the records
+and custom types the rows the program calls take or answer, and every file
+in a package's `src/Ext` is compiled. A file for a row the program does not
+call refused the makers of its own records, and so did a helper shared by
+several rows that made a record only some of them answer. The `os` package
+escaped only because its C makes no records through the header.
+
+The user offered three ways: declare every record and custom type any row
+uses; a macro per row the program calls, for a file to `#ifdef` around; or
+compile only the files of the rows the program calls. The first needs
+nothing of a package's author, costs nothing at run time (the makers and
+readers are `static inline` and `GENG_UNUSED`), and is the one a shared
+helper file needs; the third cannot tell which file holds which row.
+
+**Dgmk77 · `geng_rows.h` declares the records and custom types of every `c`
+row of every package, called or not.**
+
+- `Geng.Core.Link`'s program carries `declaredExterns`, every module's
+  externs, reached or not, beside `declared` (every data declaration) and
+  `aliases`, which were already every module's: every module of every
+  package the project resolves is in the stage.
+- The C backend's `rowRecords` gathers the records and the custom types
+  from `declaredExterns`, where it gathered them from the reached externs.
+- The prototypes of the rows stay those the program calls, as it calls them
+  (F1, D893): a row the program does not call is not checked against a
+  call.
+- More types in one header make two names spelled alike likelier; a clash
+  is handled as before (the header defines neither and says why), and
+  names carry their module.
+
+What holds it:
+
+- `corpus/accept/c-row-records-uncalled`: a package whose program calls one
+  row, with a file of two rows it does not call (a custom type's
+  constructors, and a record with an enumeration's constant, made by a
+  helper the called row's file shares) and a C++ file for a row in a module
+  the program does not import. It failed to compile before; it passes on
+  `geng-c`, `geng-c-gc`, `geng-c-gcc` and `geng-c-windows`.

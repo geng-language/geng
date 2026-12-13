@@ -237,8 +237,10 @@ libraryOf t program =
     }
 
 
-{-| The records and custom types a program's `c` rows take or answer
-(Dnene146): each closed record with a field, and each custom type a host may
+{-| The records and custom types the `c` rows of every module take or answer
+(Dnene146), whether or not the program calls them: every package's C is
+compiled, and a file for a row the program does not call makes and reads its
+records too (`ffi.md` §F9.9, Dgmk77). Each closed record with a field, and each custom type a host may
 look inside (`dataOf`, D631) or enumeration whose module exposes its
 constructors, with no type variable, met anywhere in a row's type, as an
 argument of a type, a function's, a field or a constructor's field, first
@@ -308,7 +310,7 @@ rowRecords t program =
                     False
 
         found =
-            program.externs
+            program.declaredExterns
                 |> Array.keepIf (\e -> Array.any (\impl -> impl.language == Core.ExternC) e.extern.impls)
                 |> Array.foldl
                     (\e acc ->
@@ -358,7 +360,7 @@ rowRecords t program =
                     []
 
         customs =
-            program.externs
+            program.declaredExterns
                 |> Array.keepIf (\e -> Array.any (\impl -> impl.language == Core.ExternC) e.extern.impls)
                 |> Array.foldl
                     (\e acc ->

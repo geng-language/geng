@@ -107,6 +107,10 @@ type alias Program =
     , missing : Array Missing
     , files : Array { home : Core.ModuleName, table : Array Core.FileEntry }
     , declared : Array Core.DataDecl
+    -- | Every module's externs, reached or not: every package's C is compiled,
+    -- so `geng_rows.h` declares what each of its rows takes or answers, not
+    -- only the rows the program calls (`ffi.md` §F9.9, Dgmk77).
+    , declaredExterns : Array { home : Core.ModuleName, extern : Core.Extern }
     -- | Every module's record aliases, reached or not, for a native library's
     -- header to name a record by (D630).
     , aliases : Array Core.Alias
@@ -494,6 +498,7 @@ link modules roots =
             |> Array.keepIf (\m -> Set.member (homeKey m.name) reachedHomes)
             |> Array.map (\m -> { home = m.name, table = m.files })
     , declared = Array.mapAndFlatten .dataDecls modules
+    , declaredExterns = Array.map (\e -> { home = e.home, extern = e.extern }) externs
     , aliases = Array.mapAndFlatten .aliases modules
     , writtenOrd =
         modules

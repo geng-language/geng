@@ -1,0 +1,36 @@
+module Parts exposing (Level(..), Note, Reply, Report(..), answer, note, report)
+
+{-| Rows in three C files: `answer`'s, `report`'s and `note`'s, and a helper
+`answer` and `note` share (Dgmk77). A program that calls only `answer` still
+compiles the others, which make `Report`s and `Note`s and read `Level`'s
+constants. -}
+
+
+type alias Reply =
+    { code : Int, notes : Int }
+
+
+type alias Note =
+    { line : Int, level : Level }
+
+
+type Level
+    = Low
+    | High
+
+
+type Report
+    = Clean
+    | Count Int
+
+
+@externPure(c, "parts_answer")
+answer : Int -> Reply
+
+
+@externPure(c, "parts_report")
+report : Int -> Report
+
+
+@externPure(c, "parts_note")
+note : Int -> Note
