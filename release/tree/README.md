@@ -22,6 +22,9 @@ uses are in `hackage/`.
     ./build.sh check $HOME/.local
 
 `check` builds `examples/hello` for Node and natively, and runs it.
+`examples/hello` builds as it is, a native program:
+
+    cd examples/hello && geng make Main --output=hello && ./hello
 
 ## How the front end is built
 

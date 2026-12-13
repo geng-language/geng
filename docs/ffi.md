@@ -1270,3 +1270,65 @@ What holds it:
   directory report, without "beside"); the header's directory named by
   `-I${…}` in `c-flags` (the compiler's refusal, listing both variables);
   the `[sources]` key with no `/` (the message wraps between words).
+
+### F9.8 · The reports read as they are copied (2026-12-13, on gmktec7)
+
+The same user, with the tarball built after Dgmk75, reported:
+
+1. `examples/hello` has no `geng.toml`, so `geng make` in it, as the
+   README says, is "COULDN'T FIND PROJECT". The one-off's own check wrote
+   a `geng.toml` before building it, and `build.sh check` builds only its
+   `src`, so neither saw.
+2. The report of a variable not set gave a line for each value: a variable
+   in ten values was ten lines, whose wrapped halves did not line up under
+   their `-`.
+3. Some lines of a report were 81 columns, one wider than its title's rule.
+4. The tarball's `VERSION` said `0.1.0-dev` and `geng --version` said
+   `0.6.6`.
+5. An absolute `.a` archive in `link-flags` that is not there is refused
+   only by the link, after everything is compiled.
+6. After a compiler's refusal, a variable's `NAME=value` line, a long path,
+   was cut at the 80th column in the middle of a name, its second half at
+   column 0: copied out of the report, the path is broken.
+7. `Array.append a b` puts `b` first, the reverse of Elm's, which is
+   documented but easy to get backwards; `geng help --llm` could list it
+   among the differences from Elm. (It is Gren's order, kept from upstream
+   `gren-lang/core` so that `xs |> Array.append ys` ends with `ys`;
+   reversing it would turn every call around with no type error.)
+
+**Dgmk76 · A report's lines are what a reader copies.**
+
+- `examples/hello` has a `geng.toml`, a native program with no
+  dependencies; `build.sh check` and the one-off's check build it as it is.
+- The variables not set are a paragraph each, with a line for each package
+  naming it: the keys, each once, with how many of its values name the
+  variable when more than one ("include-directories (5 values) and
+  link-flags (5 values)"). No line begins with a `-`, so a wrapped one is
+  under its indentation.
+- `Cli.PrettyPrinter`'s words counted a line's words and the spaces between
+  them, but not the space before the word they added: a line could be
+  `maxColumns` and one. The cli suite holds it.
+- `release/src-tarball.py`'s version is the compiler's `package.json`'s,
+  which `geng --version` prints. Everything becomes 0.1.0 for the first
+  release.
+- `checkDirectories` checks each absolute `link-flags` value ending in `.a`
+  too, by the same report ("A FILE IS NOT THERE").
+- `PP.unbroken` is a line the printer indents and never splits. A report's
+  `NAME=value` lines and the package names above them are unbroken: a path
+  running past the 80th column copies whole, where one cut does not.
+- `geng help --llm` says `Array.append ys xs` is `xs ++ ys`, as in Gren and
+  the reverse of Elm, and that outside a pipeline `++` or `Array.prepend` is
+  clearer. `Array.append` is not changed.
+- The README says `setup.sh` is needed only by a project that copies
+  `sources.toml`'s lines; the standard packages are found without it.
+
+What holds it:
+
+- `corpus/reject/native-variable-unset`, re-recorded in the new shape, with
+  one variable in two `c-flags` values ("c-flags (2 values)").
+- `corpus/reject/native-pkg-config-not-a-module`, re-recorded: a line of
+  its report was 81 columns.
+- `corpus/reject/native-archive-missing`: an archive a variable makes
+  absolute is not there.
+- The cli suite, 80: a line of words at the column, and an unbroken line
+  past it.

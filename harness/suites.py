@@ -275,8 +275,10 @@ SUITES = [
         # help's usage line (geng-doc.md §DC12). The fork's own since
         # releasing.md Dnene118 moved Cli.* out of compiler-node, whose tests
         # they were. 78 since Dgmk72: -h is --help, before a command, after
-        # one and after a prefix, and not after --.
-        [Run("Main", {"passed": 78, "failed": 0})],
+        # one and after a prefix, and not after --. 80 since Dgmk76: a line of
+        # words counts the space before each word, and an unbroken line is never
+        # split (ffi.md §F9.8).
+        [Run("Main", {"passed": 80, "failed": 0})],
     ),
     # 5 since releasing.md Dnene118 deleted FileSystem.Lock and its six
     # tests: geng.toml found and parsed. 6 since Dgmk73: a [sources] key

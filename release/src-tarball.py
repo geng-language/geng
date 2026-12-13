@@ -122,7 +122,9 @@ def write_revisions(hackage: Path, packages: list[tuple[str, str]]) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--version", default="0.1.0-dev")
+    # the compiler's own version, which `geng --version` prints: a VERSION
+    # that said otherwise disagreed with it (ffi.md §F9.8, Dgmk76)
+    parser.add_argument("--version", default=json.loads((COMPILER / "package.json").read_text())["version"])
     parser.add_argument("--allow-dirty", action="store_true")
     parser.add_argument("--skip-seed-check", action="store_true")
     args = parser.parse_args()

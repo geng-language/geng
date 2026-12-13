@@ -169,6 +169,20 @@ check() {
         verdict "node runtime" "build failed: $(tail -n 20 "$dir/build.log")"
     fi
 
+    # examples/hello as it is shipped, its own geng.toml and all, as a reader
+    # of README.md builds it (ffi.md §F9.8, Dgmk76)
+    for cc in clang gcc; do
+        command -v "$cc" >/dev/null || continue
+        dir=$work/shipped
+        cp -R "$here/examples/hello" "$dir"
+        if (cd "$dir" && GENG_CC=$cc "$geng" make Main --output=hello >build.log 2>&1); then
+            verdict "examples/hello as shipped, with $cc" "$("$dir/hello" 2>&1)"
+        else
+            verdict "examples/hello as shipped" "build failed: $(tail -n 20 "$dir/build.log")"
+        fi
+        break
+    done
+
     for cc in clang gcc; do
         command -v "$cc" >/dev/null || { say "skip  native with $cc: none on PATH"; continue; }
         dir=$(project os github.com/geng-language/os "$L/packages/os/geng.toml" 'target = "native"')
