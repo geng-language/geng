@@ -42,7 +42,7 @@ function simOutput(name) {
 }
 
 function init(build, succeed, fail) {
-  // The streams are the stream package's, which a program that never reads
+  // The streams are the web-streams package's, which a program that never reads
   // or writes them does not load; then nothing can use them either.
   var streams = _GengSim.streams;
   var stdin = null;

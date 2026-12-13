@@ -46,7 +46,7 @@ function createServer(
 
   server.on("connection", function (client, request) {
     // A ReadableStream that surfaces this connection's incoming messages,
-    // read through the Stream module from WebSocketServer.Connection.readable.
+    // read through the WebStream module from WebSocketServer.Connection.readable.
     // Its queue counts bytes: the size of the message being enqueued is put
     // where the strategy reads it, so desiredSize falls below zero when more
     // than maxBufferedBytes wait unread.
