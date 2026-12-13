@@ -606,6 +606,116 @@ def help_pages_current() -> list[str]:
     return [] if p.returncode == 0 else [p.stderr.strip()]
 
 
+# The documentation site's packages (§DC24): the standard ones above, and the
+# two that joined the standard library at step 1.2 (`releasing.md` §RL16).
+SITE_PACKAGES = dict(STANDARD)
+SITE_PACKAGES["toml"] = REPO / "packages/toml"
+SITE_PACKAGES["civil-time"] = REPO / "packages/civil-time"
+SITE_KNOWN = HERE / "docs-site-known.txt"
+
+
+def toolchain_version() -> str:
+    meta = (FORK / "src" / "Meta.geng").read_text()
+    return ".".join(re.search(rf"{k}\s*=\s*(\d+)", meta).group(1) for k in ("major", "minor", "patch"))
+
+
+def site_build(out: Path, names: list[str], app: str | None = None, say=print) -> list[str]:
+    """`geng generate docs --html out` on each package, into the one tree."""
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    known = packages_by_name()
+    problems = []
+    for name in names:
+        path = SITE_PACKAGES[name]
+        dest = WORK / "site-work" / name
+        shutil.rmtree(dest, ignore_errors=True)
+        shutil.copytree(path / "src", dest / "src")
+        text = (path / "geng.toml").read_text()
+        deps = sorted(dependencies(path, known, set()))
+        if deps and "[sources]" not in text:
+            text += "\n[sources]\n" + "".join(f"{json.dumps(d)} = {{ path = {json.dumps(str(known[d]))} }}\n" for d in deps)
+        (dest / "geng.toml").write_text(text)
+        if (path / "README.md").exists():
+            shutil.copy(path / "README.md", dest / "README.md")
+        p = subprocess.run(
+            ["node", app or str(FORK / "app"), "generate", "docs", f"--html={out}"],
+            cwd=dest, env=env(), capture_output=True, text=True, timeout=1800,
+        )
+        if p.returncode != 0:
+            problems.append(f"geng generate docs --html failed on {name}:\n{ANSI.sub('', p.stdout + p.stderr)[-3000:]}")
+        else:
+            say(f"     documented {name}")
+    return problems
+
+
+def site_links(root: Path) -> list[str]:
+    """Every link from a page to a page or an anchor of the tree that is not
+    there, as `page -> href`. A link with a scheme is not followed."""
+    from urllib.parse import unquote
+
+    def unescape(text: str) -> str:
+        return text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"').replace("&amp;", "&")
+
+    pages = sorted(root.rglob("*.html"))
+    texts = {p: p.read_text() for p in pages}
+    ids = {p.resolve(): {unescape(i) for i in re.findall(r'\sid="([^"]*)"', t)} for p, t in texts.items()}
+    broken = []
+    for p, t in texts.items():
+        for href in re.findall(r'href="([^"]*)"', t):
+            href = unescape(href)
+            if re.match(r"[a-z]+:", href):
+                continue
+            path, _, frag = href.partition("#")
+            target = (p.parent / unquote(path)).resolve() if path else p.resolve()
+            if not target.exists() or (frag and target.suffix == ".html" and unquote(frag) not in ids.get(target, set())):
+                broken.append(f"{p.relative_to(root)} -> {href}")
+    return sorted(set(broken))
+
+
+def site_checks(root: Path, names: list[str]) -> list[str]:
+    """What the tree must hold: a page and its markdown for every module, the
+    tree's own files, the links the known list allows, and a few things only
+    the renderer decides (§DC24)."""
+    problems = []
+    for f in ("index.html", "docs.css", "docs.js", "search-index.js", "llms.txt", "packages.json"):
+        if not (root / f).exists():
+            problems.append(f"the tree has no {f}")
+    for name in names:
+        kept = root / name / "package.json"
+        if not kept.exists():
+            problems.append(f"{name} has no package.json")
+            continue
+        for module in json.loads(kept.read_text())["docs"]:
+            for ext in ("html", "md"):
+                if not (root / name / f"{module}.{ext}").exists():
+                    problems.append(f"{name} has no {module}.{ext}")
+    known = {l for l in SITE_KNOWN.read_text().split("\n") if l and not l.startswith("#")} if SITE_KNOWN.exists() else set()
+    broken = set(site_links(root))
+    for link in sorted(broken - known):
+        problems.append(f"a link goes nowhere: {link}")
+    for link in sorted(known - broken):
+        problems.append(f"a link the known list holds works now, so take it off {SITE_KNOWN.name}: {link}")
+
+    def page(rel: str) -> str:
+        f = root / rel
+        return f.read_text() if f.exists() else ""
+
+    array = page("core/Array.html")
+    if '<section class="entry value" id="map">' not in array:
+        problems.append("core/Array.html has no entry for map")
+    if 'href="#Array" title="Array.Array"' not in array:
+        problems.append("core/Array.html does not link Array.Array to its own entry")
+    decode = page("core/Json.Decode.html")
+    m = re.search(r'id="map8">.*?<pre class="sig"><code>(.*?)</code></pre>', decode, re.S)
+    if not m or m.group(1).count("\n") < 9:
+        problems.append("Json.Decode.map8's signature is not broken at its arrows")
+    if 'href="../core/Task.html#Task"' not in page("node/HttpServer.html"):
+        problems.append("node/HttpServer.html does not link core's Task")
+    if not page("core/Array.md").startswith("## Array"):
+        problems.append("core/Array.md is not geng doc's markdown of the module")
+    return problems
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("-f", "--filter", default="")
@@ -699,6 +809,21 @@ def main() -> None:
             else:
                 passed += 1
                 print(f"ok   {name}")
+
+    if not a.no_standard and (not a.filter or "site" in a.filter):
+        root = WORK / "site" / toolchain_version()
+        names = list(SITE_PACKAGES)
+        problems = site_build(root, names, say=lambda _: None)
+        if not problems:
+            problems = site_checks(root, names)
+        if problems:
+            failed += 1
+            print("FAIL site")
+            for prob in problems:
+                print("     " + prob.replace("\n", "\n     "))
+        else:
+            passed += 1
+            print("ok   site")
 
     print(f"\n{passed} passed, {failed} failed")
     sys.exit(1 if failed else 0)

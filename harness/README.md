@@ -630,6 +630,18 @@ line, not ending in a colon, with no Markdown link and no decision or
 document section (`geng-doc.md` §DC23). A
 `corpus/doc/cases/` case with `command = "help"` runs `geng help`.
 
+It holds the documentation site too (§DC24, Dnene155). `site` runs `geng
+generate docs --html` on the sixteen packages and `toml` and `civil-time`,
+into one tree, as `scripts/docs-site.py` does. Every module must have its page
+and its markdown, and the tree its index, style, script, search index and
+`llms.txt`. Every link from a page to a page or an anchor of the tree must
+reach it, but those in `docs-site-known.txt`: links in doc comments that go
+nowhere, each a fix to a comment, and a listed one that works fails the gate
+until it comes off the list. Then what only the renderer decides: `Array.map`
+has its entry, `Array.Array` links to its own, `Json.Decode.map8`'s
+signature breaks at its arrows, `node`'s `HttpServer` links `core`'s `Task`,
+and `Array.md` is `geng doc`'s markdown of the module.
+
 ## The packages' own suites
 
 `./harness/suites.py` builds each ported package's own test suite with the fork

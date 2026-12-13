@@ -1199,12 +1199,47 @@ it (§RL14.4).
 4. **The release:**
    1. release notes, with *Breaking* and *Planned for 0.2*;
    2. the tag `v0.1.0`;
-   3. the site's download page;
+   3. the site's download page, the standard library's documentation at
+      `packages.geng-lang.org/0.1.0/` (Dnene156), and the page of other
+      packages (Dnene157);
    4. the applications' READMEs and CI pointing at the release.
 
 **Dnene105 · The separate packages' homes are confirmed** (Gilbert,
 2026-12-05): `geng-language/argparse` and `geng-language/explore`;
 `gilramir/geng-i18next` and `gilramir/geng-diff`.
+
+**Dnene156 · The standard library's documentation is a site of its own,
+kept by toolchain version** (Gilbert, 2026-12-12, `geng-doc.md` §DC24):
+
+- It is made by `geng generate docs --html` (Dnene155) on every standard
+  package, into one tree per toolchain release: `0.1.0/`, `0.1.1/`,
+  `0.2.0/`, each with every standard package, since they are versioned as
+  the toolchain is. `latest/` is the newest. Every version stays.
+- What is committed for a release is what the tree keeps of each package
+  (`<package>/package.json`: its manifest's name, version, summary and
+  groups, its README, and its `docs.json`), not the pages. The pages are
+  written from them when the site is deployed, so a fix to the renderer
+  reaches every version, and a diff of a release is the documentation's,
+  not thousands of generated files'. The renderer has to keep reading what
+  older releases kept.
+- It lives at `packages.geng-lang.org`, a repository of its own with GitHub
+  Pages and a CNAME at IONOS, not under geng-lang.org: the address can stay
+  the same if it ever becomes a service, and the versions' data stays out
+  of the home site's repository.
+- A search engine should land on `latest/`: each version's pages name the
+  latest's as canonical, and an older version says it is older. Both are
+  built with the second version, when there is one to link.
+- Other people's packages have no central renderer: anyone runs the same
+  command and publishes the pages where they like. A service that fetches a
+  package by its path and tag and renders it, as pkg.go.dev does, waits until
+  there are packages enough to want one; the package paths already allow it.
+
+**Dnene157 · Other people's packages and applications are listed by pull
+request** (Gilbert, 2026-12-12): a page on the site, made from a data file
+with a row each (path, package or application, runtimes, one line, and a
+link to its documentation), and a check on each pull request that the
+repository is there and its `geng.toml` says what the row says. The rows are
+data so that an index made later can start from them.
 
 ### RL14.13 · A race drops what a reader took (2026-12-06, on nene)
 
