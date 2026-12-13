@@ -1222,3 +1222,51 @@ What holds it:
   `geng-c-windows`.
 - `corpus/reject/native-variable-unset`; `reject/native-include-directory-absolute`
   re-recorded with the new advice.
+
+### F9.7 · What a wrong variable looks like (2026-12-12, on gmktec7)
+
+The same user, with Dgmk74's tarball, reported three things:
+
+1. A variable naming the wrong directory was blamed on the package. Its
+   include directory was not there; the C++ compiler said only that a
+   header was not found, and the report said what was left was a C++ file
+   in `src/Ext` or a defect in the backend. Nothing showed what the
+   variable had been.
+2. The report of a variable that was not set named one setting, where the
+   variable was in `cxx-flags` and `link-flags` both: the expansion
+   stopped at the first.
+3. The report of a project's `geng.toml` that does not decode cut words in
+   half at 80 columns ("kept f / or"): it printed the message as one line
+   of text, which the printer breaks at the width, where a package's
+   `geng.toml` report printed it as words.
+
+**Dgmk75 · A wrong or missing variable is reported as itself.**
+
+- `expandLinked` reads every value of every table before it answers, and
+  the variables not set are one report: each variable, then each package,
+  key and value that names it, then an `export` line for each.
+- `checkDirectories` checks, after expansion and before the backend runs,
+  that each `include-directories` and `library-directories` entry is
+  there. One that is not is a report naming the package, the key and the
+  directory (as written when it is the package's, "beside its geng.toml"),
+  and the variables the table named, with their values. A compiler told
+  `-I` of a directory that is not there says nothing.
+- A `Linked` keeps the variables its table named and their values, and a
+  compiler's refusal, C or C++ or the link, lists them by package after
+  the advice it gave before: a variable in `c-flags` or `link-flags`
+  naming the wrong place is a header or a library not found, which no
+  check before the compiler can see.
+- The project's `geng.toml` report prints the decoder's message as words,
+  as the package's does; a long value in a report's list is words for the
+  same reason.
+
+What holds it:
+
+- `corpus/reject/native-variable-unset` now names one variable in
+  `c-flags` and `cxx-flags` and another in `link-flags`, re-recorded.
+- `corpus/reject/native-directory-missing`: the include directory a
+  variable leaves relative is not there.
+- By hand: the variable made an absolute directory that is not there (the
+  directory report, without "beside"); the header's directory named by
+  `-I${…}` in `c-flags` (the compiler's refusal, listing both variables);
+  the `[sources]` key with no `/` (the message wraps between words).
