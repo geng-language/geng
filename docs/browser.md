@@ -9,7 +9,8 @@ listeners that prevent the default are §BR17 (Dnene142). `HttpClient` is
 §BR18: the survey, then built as Dnene143 (§BR18.4). `Browser.Dom` is
 §BR20: the survey, then built as Dnene158 and Dnene159 (§BR20.4,
 2026-12-13). The gate builds with `--optimize` too, in Chromium (§BR21).
-`focusWithoutScrolling` is §BR22 (Dnene160).** §BR5 had
+`focusWithoutScrolling` is §BR22 (Dnene160). The page's address is §BR23,
+a survey with five questions for Gilbert (2026-12-13).** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
 This is the first step of **D1066** (`open-items.md`): the collaboration site,
@@ -1428,3 +1429,237 @@ edge. Focusing the disabled button without scrolling fails with
 `NotFocusable disabled`, and a missing id with `NotFound missing`. All
 seven runs show the same, in three engines, both shapes, and the
 optimized page (§BR21).
+
+## BR23 · A survey of the page's address (2026-12-13)
+
+The Story Point Saloon carries five externs that `browser` has no answer for.
+They read the room code from `?room=` in the address, write it there so that
+a reload returns to the room, build an invite link and the WebSocket URL from
+the page's own address, and read the browser's languages (`Browser.languages`
+now covers that one). Elm's answer is `Browser.Navigation` and
+`Browser.application`. Gren's `browser` copies both. Gilbert asked for this
+survey before anything is built. Its questions are in §BR23.3.
+
+### BR23.1 · What was measured
+
+**What Elm and Gren have.** `Browser.application` takes over the whole
+`<body>`. It takes `onUrlRequest`, which is called with `Internal url` or
+`External string` for every link clicked, and `onUrlChange`, which is called
+after the address changes. It hands `init` a `Navigation.Key`. Without that
+key, `pushUrl`, `replaceUrl`, `back`, `forward`, `load` and `reload` cannot
+be called, so a `Browser.element` cannot change the address. The runtime
+finds links by listening for clicks on `<a>` elements, and for Back and
+Forward it listens to `popstate`.
+
+**Their issues.** `docs/gren-open-issues.md` lists nine Gren issues against
+`Browser.Navigation`. Every one copies an Elm issue, and every one comes from
+finding links by their clicks:
+
+| Gren | Elm | what |
+|---|---|---|
+| 2 | 128 | `load` of a URL with `#` does not load the page, though its doc says it always does |
+| 7, 8 | 113, 108 | `pushUrl` of a path without a leading `/` throws at run time; the doc does not say a path is allowed |
+| 9 | 107 | a link with `target="_self"` is loaded rather than handed to the program |
+| 12 | 102 | `back` sends `onUrlChange` twice |
+| 16 | 84 | the guide's sample for an element listens for `popstate` on `document`, where it never fires |
+| 19 | 64 | a link with `download=""` is handed to the program as `Internal` instead of downloading |
+| 58 | 55, 34 | an `<a>` with no `href`, or `href=""`, is handed to the program as `External`, which the guide's code loads |
+| 61 | `html` 160 | Back in Chrome sends an `onBlur` to a view that has gone |
+
+Elm also has 39 (a link to `#fragment` counts as `Internal`, and the
+guide's `pushUrl` does not jump to the anchor), 74 (a link's click cannot
+be prevented in `application`), 105 (prerendered links are not caught),
+119 (`onUrlChange` cannot tell Back and Forward from a click), and 121 (a
+screen-reader extension adds nodes to `<body>`, which crashes the
+program).
+
+**What users say.** On Elm's Discourse, the complaints that come back
+are these:
+
+- `application` takes over `<body>`, so browser extensions that add nodes
+  there (Grammarly, screen readers) crash the program. The body
+  restriction is by design. Teams patch the compiled JavaScript to mount
+  on a `<div>` instead.
+- `Navigation.Key` cannot be made in a test, so an `update` that keeps one
+  in its model cannot be tested.
+- A program embedded in a larger page with `Browser.element` has to do its
+  routing through ports. Gren's guide `navigation-in-elements.md` exists
+  for that.
+
+**The Navigation API.** The web now has its own answer. It is
+`window.navigation`, whose `navigate` event fires for every navigation of
+the page: a link, a form, Back and Forward, `history.pushState`, and a
+script's `navigation.navigate`. The handler can `intercept()` the
+navigation, which makes it a change of address within the document, with
+no load. The API is Baseline Newly Available since 2026-01-13: Chrome 102,
+Firefox 147 and Safari 26.2 have it.
+
+**Measured in the gate's engines**: Playwright 1.64.1's Chromium 156,
+Firefox 157 and WebKit 27.2. The probe was a page served over HTTP whose
+`navigate` handler intercepted every event with `canIntercept`, no
+`hashChange` and no `downloadRequest`, and logged each event:
+
+| action | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| `window.navigation` | yes | yes | yes |
+| click a same-origin link | `push`, intercepted | same | same |
+| click `#part` | `push`, `hashChange`; `popstate` and `hashchange` follow | same | same |
+| click an `<a>` with no `href` | nothing | nothing | nothing |
+| click `href=""` | `push` to the address shown | same | nothing |
+| Ctrl-click a link | nothing; a new tab | same | same |
+| click `target="_blank"` | nothing; a new tab | same | same |
+| click `target="_self"` | `push`, intercepted | same | same |
+| click a `download` link | `downloadRequest = ""`, downloads | the same, then a **second** event without `downloadRequest`, which the probe intercepted, so nothing downloaded | as Chromium |
+| submit a GET form | `push` to `/search?q=hi`, intercepted | same | same |
+| `history.pushState` | `push`, `sameDocument` | same | same |
+| `history.replaceState` | `replace` | same | same |
+| Back, Forward | one `traverse`, then one `popstate` | same | same |
+| click a link to another origin | `canIntercept = false`; the page is left | same | same |
+| `userInitiated` on a click | true | true | **false** |
+| `userInitiated` on `pushState` | false | false | **true** |
+
+So, with the API:
+
+- Elm 34, 55 and 58 (no `href`), 107 and Gren 9 (`_self`), 102 and Gren 12
+  (two changes), 64 and Gren 19 (`download`), and 39 (fragments) do not
+  arise. The browser decides what is a navigation, and a handler that
+  leaves alone `hashChange`, `downloadRequest` and `!canIntercept` does
+  the right thing. Ctrl-click and `_blank` never reach it.
+- Firefox's second event for a `download` link is the one exception. It
+  was seen in Playwright's Firefox only and not checked by hand. A handler
+  that also leaves alone a `sourceElement` with a `download` attribute
+  avoids it.
+- `userInitiated` reads opposite ways in WebKit and the other two engines,
+  so nothing should depend on it.
+- `history.pushState` fires `navigate` too. So a runtime that changes the
+  address itself sees its own change come back, which is one path for
+  every change rather than two.
+- `intercept()` restores the scroll position on Back and Forward once its
+  handler's promise resolves (`scroll: "after-transition"`). A runtime
+  that resolves that promise after drawing the new view gives Elm 119's
+  use case its scroll back without any code in the program.
+
+**What Geng already has.** `url`'s `Url.fromString` reads any scheme. A
+`file:` page's address parses, with `Other "file"`, and so does a `ws:`
+address. `about:blank`, which a `srcdoc` frame has, and an address with
+user information do not parse. Programs mount on a node of their own, not
+on `<body>` (§BR8), so extensions that add nodes elsewhere in the page do
+not touch them, and nothing here should change that.
+
+### BR23.2 · What is proposed
+
+A module `Browser.Navigation`, built on the Navigation API, for
+`Browser.element` as it is. There is no `application` and no `Key`.
+
+```
+module Browser.Navigation exposing
+    ( address
+    , pushUrl, replaceUrl, back, forward, load, reload
+    , onChange, Change, How(..), Links(..)
+    , Error(..)
+    )
+
+address : Task Error Url
+
+pushUrl : String -> Task Error {}
+replaceUrl : String -> Task Error {}
+back : Task x {}
+forward : Task x {}
+load : String -> Task Error Never
+reload : Task x Never
+
+type Links
+    = AllLinks
+    | LinksUnder String
+    | NoLinks
+
+type How
+    = Pushed
+    | Replaced
+    | Traversed
+    | Reloaded
+
+type alias Change =
+    { url : Url
+    , how : How
+    }
+
+onChange : Links -> (Change -> msg) -> Source msg -> Task Error Listener
+
+type Error
+    = NotAUrl String
+    | OtherOrigin String
+    | Unsupported
+```
+
+- **`address`** reads the page's address as a `Url`. It fails with
+  `NotAUrl` when the address does not parse, such as `about:blank`. The
+  saloon's room code is `Url.Parser.Query` over it, and its invite and
+  WebSocket links are `Url` updates.
+- **`pushUrl` and `replaceUrl`** take a string, resolved against the page's
+  address the way a link's `href` is. So `"?room=AB12"`, `"/rooms"` and a
+  full URL all work: Elm 113's missing `/` is a relative path. A URL of
+  another origin fails with `OtherOrigin`, where `history.pushState`
+  throws `SecurityError`. Neither function changes the model. The change
+  comes back through `onChange`, as Elm's `onUrlChange` does, so a
+  program's routing is in one place.
+- **`load` and `reload`** leave the page, so they answer `Never`. `load` of
+  a URL that differs only in its fragment really loads, which fixes Elm
+  128.
+- **`back` and `forward`** are `navigation.back()` and `forward()`. Their
+  change comes back as `Traversed`, once.
+- **`onChange`** is a listener, as `Browser.Events`' are. It sends a
+  `Change` for every change of the page's address: the program's own, a
+  link's, a form's, Back and Forward, and a fragment. `Links` says which
+  same-origin links it takes over, so that they change the address with
+  no load. `AllLinks` takes them all. `LinksUnder "/app/"` takes those
+  under one path, leaving the rest of a site's pages to load as pages.
+  `NoLinks` only watches. It never takes a fragment, a download, another
+  origin, or a form that posts. Without the Navigation API it fails with
+  `Unsupported`. A program can then go without it, since every link
+  still works as a normal link when the server serves the program at
+  every path.
+- **The scroll position is restored on Back and Forward** once the view
+  of the model that the `Change` produced is drawn: the runtime resolves
+  the intercept's promise after that draw. **The focus** is the
+  browser's default after an intercepted navigation, which moves it to
+  the document, as a page load would.
+- **There is no `Key`.** Any program, element or not, may change the
+  address. A test of `update` needs nothing it cannot make.
+
+The gate needs the runner's HTTP server to serve a case's page at any path
+under it, so that a reload or a pushed path still finds the program. It
+also needs `back`, `forward` and `reload` among its actions. The case
+would click a taken link, a link outside `LinksUnder`, a fragment and a
+download link, push, replace, go back and forward, and check the scroll
+position after Back.
+
+### BR23.3 · Questions for Gilbert
+
+1. **The Navigation API only, with `Unsupported` where a browser lacks
+   it?** The alternative is a fallback that finds links by their clicks
+   and listens to `popstate`, which is Elm's way, with its bugs, kept for
+   Safari before 26.2 and Firefox before 147. *Leaning: the API only. Links
+   still work without it, only as page loads, and the fallback would be
+   the code the issues above are about.*
+2. **`pushUrl` changes nothing in the model; the `Change` comes back
+   through `onChange`, as in Elm?** The alternative is for the program to
+   update its own model when it pushes, with `onChange` reporting only
+   what it did not do. *Leaning: Elm's way, one path for every change.
+   Every `navigate` event fires anyway, the program's own included.*
+3. **`Links` as three choices?** The alternative is a function from `Url`
+   to `Bool`, which is more general. But the decision is made inside the
+   browser's event, before Geng can run, so a function would have to be
+   compiled to JavaScript or applied at once in the extern. *Leaning: the
+   three choices. A path prefix covers the cases seen: a program that is
+   the whole site, a program under one path, and a page that only reads
+   its address.*
+4. **No `Browser.application`?** Elm's `application` takes over `<body>`,
+   which is what crashes with extensions. Here every program is an
+   `element`, and links are taken over page-wide by `onChange`, inside its
+   node or out. *Leaning: no `application`.*
+5. **Forms.** The probe showed that a GET form is a navigation the handler
+   can take over. Should `onChange` take forms that get, as it takes
+   links? A form that posts is always left to the browser. *Leaning: yes,
+   under the same `Links` rule, since a search form whose results the
+   program shows is the case.*
