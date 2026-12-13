@@ -38,10 +38,10 @@ import Compiler.SourcePosition as SP
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
 import Json.Encode as Json
-import Stream exposing (Writable)
-import Stream.Log
 import String.Parser.Advanced as Parser
 import Task exposing (Task)
+import WebStream exposing (Writable)
+import WebStream.Log
 
 
 type alias Config =
@@ -67,7 +67,7 @@ run config files =
                             indexSources sources
                     in
                     reportErrors config indexed.errors
-                        |> Task.andThen (\_ -> Stream.Log.string config.stdout (indexed.json ++ "\n"))
+                        |> Task.andThen (\_ -> WebStream.Log.string config.stdout (indexed.json ++ "\n"))
                 )
 
     else
@@ -79,7 +79,7 @@ run config files =
                             encodeResults results
                     in
                     reportErrors config indexed.errors
-                        |> Task.andThen (\_ -> Stream.Log.string config.stdout (indexed.json ++ "\n"))
+                        |> Task.andThen (\_ -> WebStream.Log.string config.stdout (indexed.json ++ "\n"))
                 )
             |> Task.onError (\_ -> Task.succeed {})
 
@@ -197,7 +197,7 @@ findSourcesErrorToString err =
 reportErrors : Config -> Array String -> Task x {}
 reportErrors config errs =
     Array.foldl
-        (\e acc -> acc |> Task.andThen (\_ -> Stream.Log.line config.stderr e))
+        (\e acc -> acc |> Task.andThen (\_ -> WebStream.Log.line config.stderr e))
         (Task.succeed {})
         errs
 
