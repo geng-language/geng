@@ -34,6 +34,7 @@ import Terminal.Checks
 import Terminal.Decisions
 import Terminal.Unknown
 import Terminal.Doc
+import Terminal.DocsHtml
 import Terminal.Format
 import Terminal.Workspace
 import Terminal.Guide
@@ -1657,21 +1658,96 @@ commandDocs context compilerPath flags =
                 Nothing ->
                     Report.Terminal printOpts
     in
-    determineOutputStreamForResolve
-        |> Task.andThen (\output -> resolveProject { context | stdout = output })
+    when flags.html is
+        Nothing ->
+            determineOutputStreamForResolve
+                |> Task.andThen (\output -> resolveProject { context | stdout = output })
+                |> Task.andThen
+                    (\resolved ->
+                        docsBackend <|
+                            Compiler.Backend.Docs
+                                { output = flags.output
+                                , report = flags.report
+                                , projectPath = resolved.projectPath
+                                , outline = resolved.outline
+                                , rootSources = resolved.rootSources
+                                , dependencies = resolved.dependencies
+                                }
+                    )
+                |> Task.onError (endWithErrorReport reportType)
+
+        Just dir ->
+            commandDocsHtml context compilerPath flags dir
+                |> Task.onError (endWithErrorReport reportType)
+
+
+{-| `geng generate docs --html DIR` (geng-lang `geng-doc.md` §DC24): the
+binary writes `docs.json`, to `--output` or, without it, to a temporary
+directory, and `Terminal.DocsHtml` writes the pages from it. -}
+commandDocsHtml : Context -> Path -> CliParser.DocsFlags -> String -> Task Report Int
+commandDocsHtml context compilerPath flags dir =
+    let
+        target =
+            when flags.output is
+                Nothing ->
+                    FileSystem.makeTempDirectory context.fsPermission "geng-docs-"
+                        |> Task.mapError (\e -> Report.create "CANNOT MAKE A TEMPORARY DIRECTORY" Nothing (PP.words (FileSystem.errorToString e)))
+                        |> Task.map (\tmp -> { file = Path.append (Path.fromPosixString "docs.json") tmp, scratch = Just tmp })
+
+                Just (Compiler.Backend.DocsJson file) ->
+                    Task.succeed { file = context.pathFromString file, scratch = Nothing }
+
+                Just _ ->
+                    Task.fail (Report.create "--html NEEDS A FILE" Nothing (PP.words "--html reads the docs.json it writes, so --output must name a .json file, or be left out."))
+
+        cleanUp scratch =
+            when scratch is
+                Just tmp ->
+                    FileSystem.remove context.fsPermission { recursive = True } tmp
+                        |> Task.map (\_ -> {})
+                        |> Task.onError (\_ -> Task.succeed {})
+
+                Nothing ->
+                    Task.succeed {}
+    in
+    target
         |> Task.andThen
-            (\resolved ->
-                docsBackend <|
-                    Compiler.Backend.Docs
-                        { output = flags.output
-                        , report = flags.report
-                        , projectPath = resolved.projectPath
-                        , outline = resolved.outline
-                        , rootSources = resolved.rootSources
-                        , dependencies = resolved.dependencies
-                        }
+            (\out ->
+                resolveProject context
+                    |> Task.andThen
+                        (\resolved ->
+                            docsBackendIn context compilerPath
+                                (Compiler.Backend.Docs
+                                    { output = Just (Compiler.Backend.DocsJson (context.pathToString out.file))
+                                    , report = flags.report
+                                    , projectPath = resolved.projectPath
+                                    , outline = resolved.outline
+                                    , rootSources = resolved.rootSources
+                                    , dependencies = resolved.dependencies
+                                    }
+                                )
+                                |> Task.andThen
+                                    (\code ->
+                                        if code /= 0 then
+                                            Task.succeed code
+
+                                        else
+                                            Terminal.DocsHtml.write
+                                                { fs = context.fsPermission
+                                                , fromString = context.pathFromString
+                                                , toString = context.pathToString
+                                                }
+                                                { dir = dir
+                                                , docsJson = out.file
+                                                , projectPath = resolved.projectPath
+                                                , outline = resolved.outline
+                                                }
+                                                |> Task.map (\_ -> 0)
+                                    )
+                        )
+                    |> Task.andThen (\code -> cleanUp out.scratch |> Task.map (\_ -> code))
+                    |> Task.onError (\report -> cleanUp out.scratch |> Task.andThen (\_ -> Task.fail report))
             )
-        |> Task.onError (endWithErrorReport reportType)
 
 
 {-| `geng doc` (geng-lang `geng-doc.md` §DC16): the project resolved, or

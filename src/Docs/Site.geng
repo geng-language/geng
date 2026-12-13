@@ -1,0 +1,1579 @@
+module Docs.Site exposing
+    ( Config
+    , File
+    , Package
+    , packageDecoder
+    , packageEncoder
+    , render
+    )
+
+{-| The documentation site (geng-lang `geng-doc.md` §DC24, Dnene155): static
+HTML for a tree of packages, read from what each package's `docs.json` holds
+and from its manifest and README.
+
+A tree is a directory holding one directory per package (`core/`,
+`github.com/you/pkg/`), and in each a page per module, `Array.html`, with the
+same page in markdown beside it, `Array.md`, and an overview, `index.html`.
+At the tree's top are an index of its packages, `index.html`; `llms.txt`,
+which lists every module's markdown; the search index every page reads,
+`search-index.js`; and the style and the script, `docs.css` and `docs.js`.
+
+Every page reads without its script: the script adds the search box's results,
+`/` to reach it, and the light and dark switch. A type's name in a signature
+links to where it is documented when that is in the tree, and a doc comment's
+link to `Module#name`, `Module-Name#name` or `#name` is a link to that page.
+
+-}
+
+import Char
+import Dict exposing (Dict)
+import Docs.Highlight
+import Docs.Html as H
+import Docs.Markdown as Markdown
+import Docs.Type as Type
+import Json.Decode as Decode exposing (Decoder)
+import Json.Encode as Encode
+import Terminal.Doc as Doc
+
+
+{-| What a package's pages are made from, as `geng generate docs --html` keeps
+it in the tree (`package.json` in the package's directory), so that the
+tree's pages can be made again from every package in it. -}
+type alias Package =
+    { name : String
+    , version : String
+    , summary : String
+    , readme : String
+    , groups : Array { name : String, modules : Array String }
+    , docs : Decode.Value
+    }
+
+
+type alias File =
+    { path : String
+    , content : String
+    }
+
+
+type alias Config =
+    { title : String
+    , generator : String
+    }
+
+
+packageEncoder : Package -> Encode.Value
+packageEncoder p =
+    Encode.object
+        [ { key = "name", value = Encode.string p.name }
+        , { key = "version", value = Encode.string p.version }
+        , { key = "summary", value = Encode.string p.summary }
+        , { key = "readme", value = Encode.string p.readme }
+        , { key = "groups"
+          , value =
+                Encode.array
+                    (\g ->
+                        Encode.object
+                            [ { key = "name", value = Encode.string g.name }
+                            , { key = "modules", value = Encode.array Encode.string g.modules }
+                            ]
+                    )
+                    p.groups
+          }
+        , { key = "docs", value = p.docs }
+        ]
+
+
+packageDecoder : Decoder Package
+packageDecoder =
+    Decode.map6
+        (\name version summary readme groups docs ->
+            { name = name
+            , version = version
+            , summary = summary
+            , readme = readme
+            , groups = groups
+            , docs = docs
+            }
+        )
+        (Decode.field "name" Decode.string)
+        (Decode.field "version" Decode.string)
+        (Decode.field "summary" Decode.string)
+        (Decode.field "readme" Decode.string)
+        (Decode.field "groups"
+            (Decode.array
+                (Decode.map2 (\n ms -> { name = n, modules = ms })
+                    (Decode.field "name" Decode.string)
+                    (Decode.field "modules" (Decode.array Decode.string))
+                )
+            )
+        )
+        (Decode.field "docs" Decode.value)
+
+
+-- THE TREE
+
+
+type alias Read =
+    { package : Package
+    , modules : Array Doc.Module
+    }
+
+
+type alias Tree =
+    { config : Config
+    , packages : Array Read
+    -- each module name, with the packages that expose it
+    , homes : Dict String (Array String)
+    -- each module's names, by its package and its name
+    , names : Dict String (Array String)
+    }
+
+
+{-| Every file of the tree the packages make, or what kept one package's
+documentation from being read. -}
+render : Config -> Array Package -> Result String (Array File)
+render config packages =
+    let
+        read p =
+            Decode.decodeValue Doc.docsModules p.docs
+                |> Result.mapError (\e -> p.name ++ ": " ++ Decode.errorToString e)
+                |> Result.map (\ms -> { package = p, modules = ms })
+    in
+    Array.foldl
+        (\p acc -> Result.andThen (\done -> Result.map (\r -> Array.pushLast r done) (read p)) acc)
+        (Ok [])
+        (Array.sortBy .name packages)
+        |> Result.map
+            (\reads ->
+                let
+                    homes =
+                        Array.foldl
+                            (\r acc ->
+                                Array.foldl (\m d -> Dict.updateWithDefault m.name [] (Array.pushLast r.package.name) d) acc r.modules
+                            )
+                            Dict.empty
+                            reads
+
+                    names =
+                        Array.foldl
+                            (\r acc ->
+                                Array.foldl (\m d -> Dict.set (namesKey r.package.name m.name) (Array.map .name m.entries) d) acc r.modules
+                            )
+                            Dict.empty
+                            reads
+
+                    tree =
+                        { config = config, packages = reads, homes = homes, names = names }
+                in
+                [ { path = "index.html", content = treeIndex tree }
+                , { path = "docs.css", content = css }
+                , { path = "docs.js", content = script }
+                , { path = "search-index.js", content = searchIndex tree }
+                , { path = "llms.txt", content = llms tree }
+                ]
+                    ++ Array.mapAndFlatten (packageFiles tree) reads
+            )
+
+
+{-| A package's directory, from the tree's top. -}
+packageDir : String -> String
+packageDir name =
+    name
+
+
+{-| The way from a page in `package`'s directory back to the tree's top. -}
+toRoot : String -> String
+toRoot package =
+    String.repeat (Array.length (String.split "/" package)) "../"
+
+
+{-| A module's page, from the tree's top. -}
+modulePath : String -> String -> String
+modulePath package moduleName =
+    packageDir package ++ "/" ++ moduleName ++ ".html"
+
+
+{-| Where a page in `from`'s directory, of module `current`, finds `moduleName`
+in `package`. -}
+hrefTo : { package : String, module_ : String } -> String -> String -> String
+hrefTo from package moduleName =
+    if package == from.package then
+        if moduleName == from.module_ then
+            ""
+
+        else
+            moduleName ++ ".html"
+
+    else
+        toRoot from.package ++ modulePath package moduleName
+
+
+{-| The package that documents `moduleName` for a page in `from`: its own when
+it has the module, otherwise the first that does. -}
+homeOf : Tree -> String -> String -> Maybe String
+homeOf tree fromPackage moduleName =
+    when Dict.get moduleName tree.homes is
+        Just packages ->
+            if Array.member fromPackage packages then
+                Just fromPackage
+
+            else
+                Array.first packages
+
+        Nothing ->
+            Nothing
+
+
+{-| A qualified type's link, `Array.Array` to the `Array` module's `#Array`. -}
+typeLink : Tree -> { package : String, module_ : String } -> String -> Maybe String
+typeLink tree from qualified =
+    when String.lastIndexOf "." qualified is
+        Just i ->
+            let
+                moduleName =
+                    String.takeFirst i qualified
+
+                name =
+                    String.dropFirst (i + 1) qualified
+            in
+            homeOf tree from.package moduleName
+                |> Maybe.map (\p -> hrefTo from p moduleName ++ "#" ++ name)
+
+        Nothing ->
+            Nothing
+
+
+{-| A doc comment's link as the page reaches it: an address with a scheme
+and `#name` as written; `Module#name`, or Elm's `Module-Name#name`, to that
+module's page when the tree has it. -}
+commentLink : Tree -> { package : String, module_ : String } -> String -> String
+commentLink tree from url =
+    if String.startsWith "#" url || String.contains "://" url || String.startsWith "mailto:" url then
+        url
+
+    else
+        let
+            parts =
+                when String.firstIndexOf "#" url is
+                    Just i ->
+                        { target = String.takeFirst i url, anchor = String.dropFirst i url }
+
+                    Nothing ->
+                        { target = url, anchor = "" }
+
+            moduleName =
+                parts.target
+                    |> (\t ->
+                            if String.endsWith ".html" t then
+                                String.dropLast 5 t
+
+                            else
+                                t
+                       )
+                    |> String.replace "-" "."
+
+            -- `Module.name`, written for `Module#name`
+            dotted =
+                when String.lastIndexOf "." moduleName is
+                    Just i ->
+                        if parts.anchor == "" then
+                            Just { module_ = String.takeFirst i moduleName, anchor = "#" ++ String.dropFirst (i + 1) moduleName }
+
+                        else
+                            Nothing
+
+                    Nothing ->
+                        Nothing
+        in
+        when homeOf tree from.package moduleName is
+            Just p ->
+                hrefTo from p moduleName ++ parts.anchor
+
+            Nothing ->
+                when dotted |> Maybe.andThen (\d -> homeOf tree from.package d.module_ |> Maybe.map (\p -> hrefTo from p d.module_ ++ d.anchor)) is
+                    Just href ->
+                        href
+
+                    Nothing ->
+                        url
+
+
+namesKey : String -> String -> String
+namesKey package moduleName =
+    package ++ " " ++ moduleName
+
+
+{-| Where a code span that is a name links to: `Module.name` or `Module` to
+what the tree documents by that name, and a name of the page's own module to
+its entry. Anything else, `map f xs` or a name no module has, is code alone.
+-}
+codeLink : Tree -> { package : String, module_ : String } -> String -> Maybe String
+codeLink tree from code =
+    let
+        word =
+            code
+                |> (\c ->
+                        if String.startsWith "(" c && String.endsWith ")" c then
+                            String.slice 1 (String.count c - 1) c
+
+                        else
+                            c
+                   )
+
+        isName =
+            word /= "" && String.all (\c -> Char.isAlphaNum c || c == '_' || c == '.') word
+
+        has package moduleName name =
+            Dict.get (namesKey package moduleName) tree.names
+                |> Maybe.map (Array.member name)
+                |> Maybe.withDefault False
+
+        inModule moduleName name =
+            homeOf tree from.package moduleName
+                |> Maybe.andThen
+                    (\p ->
+                        if has p moduleName name then
+                            Just (hrefTo from p moduleName ++ "#" ++ name)
+
+                        else
+                            Nothing
+                    )
+
+        asModule =
+            homeOf tree from.package word
+                |> Maybe.map (\p -> hrefTo from p word)
+                |> Maybe.map
+                    (\href ->
+                        if href == "" then
+                            "#"
+
+                        else
+                            href
+                    )
+    in
+    if not isName && not (String.all (\c -> String.contains (String.fromChar c) "+-*/=<>|&^:.!") word && word /= "") then
+        Nothing
+
+    else if not isName then
+        -- an operator of the page's own module, `(++)` or `++`
+        if from.module_ /= "" && has from.package from.module_ word then
+            Just ("#" ++ word)
+
+        else
+            Nothing
+
+    else
+        when String.lastIndexOf "." word is
+            Just i ->
+                when inModule (String.takeFirst i word) (String.dropFirst (i + 1) word) is
+                    Just href ->
+                        Just href
+
+                    Nothing ->
+                        asModule
+
+            Nothing ->
+                if from.module_ /= "" && has from.package from.module_ word then
+                    Just ("#" ++ word)
+
+                else
+                    when asModule is
+                        Just href ->
+                            Just href
+
+                        Nothing ->
+                            -- what every module sees without an import
+                            inModule "Basics" word
+
+
+markdownFor : Tree -> { package : String, module_ : String } -> String -> String
+markdownFor tree from text =
+    Markdown.toHtml { link = commentLink tree from, headingIds = True, codeLink = codeLink tree from } text
+
+
+inlineFor : Tree -> { package : String, module_ : String } -> String -> String
+inlineFor tree from text =
+    Markdown.inlineToHtml { link = commentLink tree from, headingIds = False, codeLink = codeLink tree from } text
+
+
+-- PAGES
+
+
+type alias Shell =
+    { title : String
+    , root : String
+    , crumbs : Array { label : String, href : String }
+    , nav : String
+    , main : String
+    , markdown : Maybe String
+    , description : String
+    }
+
+
+page : Tree -> Shell -> String
+page tree shell =
+    let
+        crumbs =
+            Array.indexedMap
+                (\i c ->
+                    if i == Array.length shell.crumbs - 1 then
+                        H.tag "span" [ H.attr "aria-current" "page" ] (H.escape c.label)
+
+                    else
+                        H.tag "a" [ H.attr "href" c.href ] (H.escape c.label)
+                )
+                shell.crumbs
+                |> String.join (H.tag "span" [ H.attr "class" "sep" ] "/")
+    in
+    "<!DOCTYPE html>\n"
+        ++ H.tag "html"
+            [ H.attr "lang" "en" ]
+            (H.tag "head"
+                []
+                (String.join "\n"
+                    [ H.void "meta" [ H.attr "charset" "utf-8" ]
+                    , H.void "meta" [ H.attr "name" "viewport", H.attr "content" "width=device-width, initial-scale=1" ]
+                    , H.tag "title" [] (H.escape shell.title)
+                    , H.void "meta" [ H.attr "name" "description", H.attr "content" shell.description ]
+                    , H.void "meta" [ H.attr "name" "generator", H.attr "content" tree.config.generator ]
+                    , H.tag "script" [] "try{var m=localStorage.getItem(\"mode\");if(m===\"light\"||m===\"dark\")document.documentElement.setAttribute(\"data-mode\",m)}catch(e){}"
+                    , H.void "link" [ H.attr "rel" "stylesheet", H.attr "href" (shell.root ++ "docs.css") ]
+                    , when shell.markdown is
+                        Just md ->
+                            H.void "link" [ H.attr "rel" "alternate", H.attr "type" "text/markdown", H.attr "href" md ]
+
+                        Nothing ->
+                            ""
+                    , H.tag "script" [ H.attr "src" (shell.root ++ "search-index.js"), H.attr "defer" "" ] ""
+                    , H.tag "script" [ H.attr "src" (shell.root ++ "docs.js"), H.attr "defer" "" ] ""
+                    ]
+                )
+                ++ H.tag "body"
+                    [ H.attr "data-root" shell.root ]
+                    (H.tag "header"
+                        [ H.attr "class" "top" ]
+                        (H.tag "a" [ H.attr "class" "brand", H.attr "href" (shell.root ++ "index.html") ] (H.escape tree.config.title)
+                            ++ H.tag "nav" [ H.attr "class" "crumbs", H.attr "aria-label" "Where this page is" ] crumbs
+                            ++ H.tag "div"
+                                [ H.attr "class" "search" ]
+                                (H.void "input"
+                                    [ H.attr "id" "search"
+                                    , H.attr "type" "search"
+                                    , H.attr "placeholder" "Search: a name, a module, or a type such as String -> Int  ( / )"
+                                    , H.attr "autocomplete" "off"
+                                    , H.attr "spellcheck" "false"
+                                    , H.attr "aria-label" "Search the documentation"
+                                    ]
+                                    ++ H.tag "div" [ H.attr "id" "results", H.attr "role" "listbox", H.attr "hidden" "" ] ""
+                                )
+                            ++ H.tag "button" [ H.attr "class" "mode", H.attr "type" "button", H.attr "id" "mode", H.attr "title" "Light, dark, or as the system is" ] "auto"
+                        )
+                        ++ H.tag "div"
+                            [ H.attr "class" "layout" ]
+                            (H.tag "nav" [ H.attr "class" "side", H.attr "aria-label" "Modules" ] shell.nav
+                                ++ H.tag "main" [ H.attr "id" "main" ] shell.main
+                            )
+                        ++ H.tag "footer"
+                            []
+                            (H.escape tree.config.title
+                                ++ (when shell.markdown is
+                                        Just md ->
+                                            " · " ++ H.tag "a" [ H.attr "href" md ] "this page as markdown"
+
+                                        Nothing ->
+                                            ""
+                                   )
+                                ++ " · "
+                                ++ H.tag "a" [ H.attr "href" (shell.root ++ "llms.txt") ] "llms.txt"
+                                ++ " · made by "
+                                ++ H.escape tree.config.generator
+                            )
+                    )
+            )
+        ++ "\n"
+
+
+treeIndex : Tree -> String
+treeIndex tree =
+    let
+        row r =
+            H.tag "li"
+                []
+                (H.tag "a" [ H.attr "href" (packageDir r.package.name ++ "/index.html") ] (H.escape r.package.name)
+                    ++ " "
+                    ++ H.tag "span" [ H.attr "class" "version" ] (H.escape r.package.version)
+                    ++ H.tag "p" [] (H.escape r.package.summary)
+                )
+
+        nav =
+            H.tag "h2" [] "Packages"
+                ++ H.tag "ul"
+                    []
+                    (String.join "" (Array.map (\r -> H.tag "li" [] (H.tag "a" [ H.attr "href" (packageDir r.package.name ++ "/index.html") ] (H.escape r.package.name))) tree.packages))
+    in
+    page tree
+        { title = tree.config.title
+        , root = ""
+        , crumbs = [ { label = "Packages", href = "index.html" } ]
+        , nav = nav
+        , main =
+            H.tag "h1" [] (H.escape tree.config.title)
+                ++ H.tag "ul" [ H.attr "class" "packages" ] (String.join "" (Array.map row tree.packages))
+        , markdown = Nothing
+        , description = tree.config.title ++ ": every package's documentation."
+        }
+
+
+packageFiles : Tree -> Read -> Array File
+packageFiles tree r =
+    let
+        dir =
+            packageDir r.package.name
+    in
+    Array.pushFirst { path = dir ++ "/index.html", content = overview tree r }
+        (Array.mapAndFlatten
+            (\m ->
+                [ { path = dir ++ "/" ++ m.name ++ ".html", content = modulePage tree r m }
+                , { path = dir ++ "/" ++ m.name ++ ".md", content = Doc.moduleMarkdown { name = r.package.name, version = r.package.version } m }
+                ]
+            )
+            r.modules
+        )
+
+
+{-| A package's modules by the manifest's groups, in its order; a module no
+group names after them. -}
+grouped : Read -> Array { name : String, modules : Array Doc.Module }
+grouped r =
+    let
+        byName =
+            Array.foldl (\m d -> Dict.set m.name m d) Dict.empty r.modules
+
+        named =
+            Array.mapAndFlatten .modules r.package.groups
+
+        groups =
+            r.package.groups
+                |> Array.map (\g -> { name = g.name, modules = Array.mapAndKeepJust (\n -> Dict.get n byName) g.modules })
+                |> Array.keepIf (\g -> not (Array.isEmpty g.modules))
+
+        rest =
+            Array.keepIf (\m -> not (Array.member m.name named)) r.modules
+    in
+    if Array.isEmpty rest then
+        groups
+
+    else
+        Array.pushLast { name = "", modules = rest } groups
+
+
+packageNav : Tree -> Read -> Maybe { module_ : Doc.Module, sections : Array Section } -> String
+packageNav tree r current =
+    let
+        moduleLink m =
+            let
+                isCurrent =
+                    when current is
+                        Just c ->
+                            c.module_.name == m.name
+
+                        Nothing ->
+                            False
+            in
+            H.tag "li"
+                (if isCurrent then
+                    [ H.attr "class" "current" ]
+
+                 else
+                    []
+                )
+                (H.tag "a"
+                    ([ H.attr "href" (m.name ++ ".html") ]
+                        ++ (if isCurrent then
+                                [ H.attr "aria-current" "page" ]
+
+                            else
+                                []
+                           )
+                    )
+                    (H.escape m.name)
+                    ++ (when current is
+                            Just c ->
+                                if isCurrent then
+                                    onThisPage c.sections
+
+                                else
+                                    ""
+
+                            Nothing ->
+                                ""
+                       )
+                )
+
+        group g =
+            (if g.name == "" then
+                ""
+
+             else
+                H.tag "h3" [] (H.escape g.name)
+            )
+                ++ H.tag "ul" [] (String.join "" (Array.map moduleLink g.modules))
+    in
+    H.tag "h2" [] (H.tag "a" [ H.attr "href" "index.html" ] (H.escape r.package.name) ++ " " ++ H.tag "span" [ H.attr "class" "version" ] (H.escape r.package.version))
+        ++ H.void "input" [ H.attr "id" "filter", H.attr "type" "search", H.attr "placeholder" "Filter this package", H.attr "aria-label" "Filter this package's modules and names", H.attr "hidden" "" ]
+        ++ String.join "" (Array.map group (grouped r))
+
+
+onThisPage : Array Section -> String
+onThisPage sections =
+    let
+        entry e =
+            H.tag "li" [] (H.tag "a" [ H.attr "href" ("#" ++ e) ] (H.escape e))
+
+        section s =
+            when s.heading is
+                Just h ->
+                    H.tag "li"
+                        [ H.attr "class" "section" ]
+                        (H.tag "a" [ H.attr "href" ("#" ++ h.id) ] (H.escape h.text)
+                            ++ (if Array.isEmpty s.entries then
+                                    ""
+
+                                else
+                                    H.tag "ul" [] (String.join "" (Array.map entry s.entries))
+                               )
+                        )
+
+                Nothing ->
+                    String.join "" (Array.map entry s.entries)
+    in
+    H.tag "ul" [ H.attr "class" "toc" ] (String.join "" (Array.map section sections))
+
+
+overview : Tree -> Read -> String
+overview tree r =
+    let
+        from =
+            { package = r.package.name, module_ = "" }
+
+        root =
+            toRoot r.package.name
+
+        moduleRow m =
+            H.tag "tr"
+                []
+                (H.tag "td" [] (H.tag "a" [ H.attr "href" (m.name ++ ".html") ] (H.escape m.name))
+                    ++ H.tag "td" [] (inlineFor tree from (Doc.firstSentence m.comment) ++ targetChips m)
+                )
+
+        group g =
+            (if g.name == "" then
+                H.tag "h2" [] "Modules"
+
+             else
+                H.tag "h2" [] (H.escape g.name)
+            )
+                ++ H.tag "table" [ H.attr "class" "modules" ] (String.join "" (Array.map moduleRow g.modules))
+
+        readme =
+            if String.trim r.package.readme == "" then
+                ""
+
+            else
+                H.tag "section" [ H.attr "class" "readme" ] (markdownFor tree from (readmeBody r.package.readme))
+    in
+    page tree
+        { title = r.package.name ++ " " ++ r.package.version
+        , root = root
+        , crumbs =
+            [ { label = "Packages", href = root ++ "index.html" }
+            , { label = r.package.name ++ " " ++ r.package.version, href = "index.html" }
+            ]
+        , nav = packageNav tree r Nothing
+        , main =
+            H.tag "h1" [] (H.escape r.package.name ++ " " ++ H.tag "span" [ H.attr "class" "version" ] (H.escape r.package.version))
+                ++ H.tag "p" [ H.attr "class" "summary" ] (H.escape r.package.summary)
+                ++ String.join "" (Array.map group (grouped r))
+                ++ readme
+        , markdown = Nothing
+        , description = r.package.summary
+        }
+
+
+{-| A README without its first heading, when that is the package's title,
+which the page already shows. -}
+readmeBody : String -> String
+readmeBody readme =
+    let
+        lines =
+            String.lines (String.trimLeft readme)
+    in
+    when Array.first lines is
+        Just first ->
+            if String.startsWith "# " first then
+                String.join "\n" (Array.dropFirst 1 lines)
+
+            else
+                readme
+
+        Nothing ->
+            readme
+
+
+targetChips : Doc.Module -> String
+targetChips m =
+    when m.targets is
+        Just ts ->
+            if ts == [ "beam", "js", "native", "wasm" ] then
+                ""
+
+            else
+                " " ++ String.join "" (Array.map (\t -> H.tag "span" [ H.attr "class" "chip" ] (H.escape t)) ts)
+
+        Nothing ->
+            ""
+
+
+{-| A part of a module's page: the heading its comment gives it, if any, and
+the names its `@docs` lines list there. -}
+type alias Section =
+    { heading : Maybe { text : String, id : String }
+    , entries : Array String
+    }
+
+
+type Piece
+    = Prose String
+    | Names (Array String)
+
+
+{-| A module's comment cut at its `@docs` lines, outside fenced code. -}
+pieces : String -> Array Piece
+pieces comment =
+    let
+        flush acc =
+            if String.trim (String.join "\n" acc.text) == "" then
+                acc.out
+
+            else
+                Array.pushLast (Prose (String.join "\n" acc.text)) acc.out
+
+        step line acc =
+            let
+                t =
+                    String.trim line
+            in
+            if String.startsWith "```" t then
+                { acc | text = Array.pushLast line acc.text, fence = not acc.fence }
+
+            else if not acc.fence && String.startsWith "@docs" t then
+                { out = Array.pushLast (Names (docsNames t)) (flush acc), text = [], fence = False }
+
+            else
+                { acc | text = Array.pushLast line acc.text }
+
+        done =
+            Array.foldl step { out = [], text = [], fence = False } (String.lines comment)
+    in
+    flush done
+
+
+docsNames : String -> Array String
+docsNames line =
+    String.dropFirst 5 line
+        |> String.split ","
+        |> Array.map (\n -> String.trim n |> String.replace "(" "" |> String.replace ")" "")
+        |> Array.keepIf (\n -> n /= "")
+
+
+{-| The sections of a module's page, for the list of what is on it: a `#`
+heading of its comment starts one. -}
+sectionsOf : Array Piece -> Array String -> Array Section
+sectionsOf ps unlisted =
+    let
+        step piece acc =
+            when piece is
+                Prose text ->
+                    String.lines text
+                        |> Array.foldl
+                            (\line a ->
+                                let
+                                    t =
+                                        String.trim line
+                                in
+                                if String.startsWith "#" t && not a.fence then
+                                    let
+                                        words =
+                                            String.trim (dropHashes t)
+                                    in
+                                    { a | sections = Array.pushLast { heading = Just { text = words, id = headingId words }, entries = [] } a.sections }
+
+                                else if String.startsWith "```" t then
+                                    { a | fence = not a.fence }
+
+                                else
+                                    a
+                            )
+                            acc
+
+                Names names ->
+                    when Array.popLast acc.sections is
+                        Just { last, initial } ->
+                            { acc | sections = Array.pushLast { last | entries = last.entries ++ names } initial }
+
+                        Nothing ->
+                            { acc | sections = [ { heading = Nothing, entries = names } ] }
+
+        walked =
+            Array.foldl step { sections = [], fence = False } ps
+    in
+    walked.sections
+        |> Array.keepIf (\s -> s.heading /= Nothing || not (Array.isEmpty s.entries))
+        |> (\ss ->
+                if Array.isEmpty unlisted then
+                    ss
+
+                else
+                    Array.pushLast { heading = Just { text = "Not in the module's @docs", id = "unlisted" }, entries = unlisted } ss
+           )
+
+
+dropHashes : String -> String
+dropHashes s =
+    when String.popFirst s is
+        Just { first, rest } ->
+            if first == '#' then
+                dropHashes rest
+
+            else
+                s
+
+        Nothing ->
+            s
+
+
+{-| The id `Docs.Markdown` gives a heading with these words. -}
+headingId : String -> String
+headingId =
+    Markdown.slug
+
+
+modulePage : Tree -> Read -> Doc.Module -> String
+modulePage tree r m =
+    let
+        from =
+            { package = r.package.name, module_ = m.name }
+
+        root =
+            toRoot r.package.name
+
+        byName =
+            Array.foldl (\e d -> Dict.set e.name e d) Dict.empty m.entries
+
+        ps =
+            pieces m.comment
+
+        listed =
+            Array.mapAndFlatten
+                (\p ->
+                    when p is
+                        Names ns ->
+                            ns
+
+                        Prose _ ->
+                            []
+                )
+                ps
+
+        unlisted =
+            Array.keepIf (\e -> not (Array.member e.name listed)) m.entries
+
+        sections =
+            sectionsOf ps (Array.map .name unlisted)
+
+        body =
+            ps
+                |> Array.map
+                    (\p ->
+                        when p is
+                            Prose text ->
+                                markdownFor tree from text
+
+                            Names ns ->
+                                ns
+                                    |> Array.mapAndKeepJust (\n -> Dict.get n byName)
+                                    |> Array.map (entryHtml tree from m)
+                                    |> String.join ""
+                    )
+                |> String.join ""
+
+        unlistedHtml =
+            if Array.isEmpty unlisted then
+                ""
+
+            else
+                H.tag "h2" [ H.attr "id" "unlisted" ] "Not in the module's @docs"
+                    ++ String.join "" (Array.map (entryHtml tree from m) unlisted)
+    in
+    page tree
+        { title = m.name ++ " · " ++ r.package.name ++ " " ++ r.package.version
+        , root = root
+        , crumbs =
+            [ { label = "Packages", href = root ++ "index.html" }
+            , { label = r.package.name ++ " " ++ r.package.version, href = "index.html" }
+            , { label = m.name, href = m.name ++ ".html" }
+            ]
+        , nav = packageNav tree r (Just { module_ = m, sections = sections })
+        , main =
+            H.tag "div"
+                [ H.attr "class" "module-head" ]
+                (H.tag "h1" [] (H.escape m.name)
+                    ++ H.tag "p" [ H.attr "class" "targets" ] (targetsHtml tree from m)
+                )
+                ++ body
+                ++ unlistedHtml
+        , markdown = Just (m.name ++ ".md")
+        , description = Doc.firstSentence m.comment
+        }
+
+
+targetsHtml : Tree -> { package : String, module_ : String } -> Doc.Module -> String
+targetsHtml tree from m =
+    when m.targets is
+        Nothing ->
+            "Targets: not known."
+
+        Just ts ->
+            if ts == [ "beam", "js", "native", "wasm" ] then
+                H.tag "span" [ H.attr "class" "chip all" ] "every target"
+
+            else
+                "Builds for "
+                    ++ String.join "" (Array.map (\t -> H.tag "span" [ H.attr "class" "chip" ] (H.escape t)) ts)
+                    ++ " only"
+                    ++ (if Array.isEmpty m.limitedBy then
+                            ""
+
+                        else
+                            ", because it names "
+                                ++ String.join ", "
+                                    (Array.map
+                                        (\n ->
+                                            when homeOf tree from.package n is
+                                                Just p ->
+                                                    H.tag "a" [ H.attr "href" (hrefTo from p n) ] (H.escape n)
+
+                                                Nothing ->
+                                                    H.escape n
+                                        )
+                                        m.limitedBy
+                                    )
+                       )
+                    ++ "."
+
+
+-- ENTRIES
+
+
+entryHtml : Tree -> { package : String, module_ : String } -> Doc.Module -> Doc.Entry -> String
+entryHtml tree from m e =
+    let
+        link =
+            typeLink tree from
+
+        anchor =
+            H.tag "a" [ H.attr "class" "anchor", H.attr "href" ("#" ++ e.name), H.attr "aria-label" ("Link to " ++ e.name) ] "#"
+
+        nameHtml text =
+            H.tag "a" [ H.attr "class" "name", H.attr "href" ("#" ++ e.name) ] (H.escape text)
+
+        kw word =
+            H.tag "span" [ H.attr "class" "kw" ] word
+
+        tv name =
+            H.tag "span" [ H.attr "class" "tv" ] (H.escape name)
+
+        field name decoder =
+            Decode.decodeValue (Decode.field name decoder) e.raw |> Result.toMaybe
+
+        str name =
+            field name Decode.string |> Maybe.withDefault ""
+
+        args =
+            field "args" (Decode.array Decode.string) |> Maybe.withDefault []
+
+        contextHtml =
+            field "context" (Decode.array (Decode.map2 (\c v -> { class = c, var = v }) (Decode.field "class" Decode.string) (Decode.field "var" Decode.string)))
+                |> Maybe.withDefault []
+                |> (\cs ->
+                        let
+                            one c =
+                                classRef c.class ++ " " ++ tv c.var
+                        in
+                        when Array.length cs is
+                            0 ->
+                                ""
+
+                            1 ->
+                                String.join "" (Array.map one cs) ++ " " ++ H.tag "span" [ H.attr "class" "op" ] "=&gt;" ++ " "
+
+                            _ ->
+                                "(" ++ String.join ", " (Array.map one cs) ++ ") " ++ H.tag "span" [ H.attr "class" "op" ] "=&gt;" ++ " "
+                   )
+
+        classRef qualified =
+            when link qualified is
+                Just href ->
+                    H.tag "a" [ H.attr "class" "tn", H.attr "href" href, H.attr "title" qualified ] (H.escape (Doc.unqualify qualified))
+
+                Nothing ->
+                    H.tag "span" [ H.attr "class" "tn", H.attr "title" qualified ] (H.escape (Doc.unqualify qualified))
+
+        head =
+            String.join " " (Array.pushFirst (nameHtml e.name) (Array.map tv args))
+
+        declaration =
+            when e.kind is
+                Doc.Value ->
+                    Type.signature link { name = nameHtml e.name, context = contextHtml } (str "type")
+
+                Doc.Operator ->
+                    Type.signature link { name = nameHtml ("(" ++ e.name ++ ")"), context = contextHtml } (str "type")
+
+                Doc.Alias ->
+                    kw "type alias" ++ " " ++ head ++ " " ++ H.tag "span" [ H.attr "class" "op" ] "=" ++ "\n" ++ Type.below link (str "type")
+
+                Doc.Type ->
+                    let
+                        cases =
+                            field "cases" (Decode.array (Decode.map2 (\c ts -> { name = c, args = ts }) (Decode.index 0 Decode.string) (Decode.index 1 (Decode.array Decode.string))))
+                                |> Maybe.withDefault []
+
+                        caseLine i c =
+                            "\n    "
+                                ++ H.tag "span"
+                                    [ H.attr "class" "op" ]
+                                    (if i == 0 then
+                                        "="
+
+                                     else
+                                        "|"
+                                    )
+                                ++ " "
+                                ++ String.join " " (Array.pushFirst (H.tag "span" [ H.attr "class" "ctor" ] (H.escape c.name)) (Array.map (Type.inline link True) c.args))
+                    in
+                    kw "type" ++ " " ++ head ++ String.join "" (Array.indexedMap caseLine cases)
+
+                Doc.Class ->
+                    let
+                        methods =
+                            field "methods" (Decode.array (Decode.map2 (\n t -> { name = n, tipe = t }) (Decode.field "name" Decode.string) (Decode.field "type" Decode.string)))
+                                |> Maybe.withDefault []
+                    in
+                    kw "class"
+                        ++ " "
+                        ++ nameHtml e.name
+                        ++ " "
+                        ++ tv (str "param")
+                        ++ " "
+                        ++ kw "where"
+                        ++ String.join "" (Array.map (\meth -> "\n    " ++ H.escape meth.name ++ " : " ++ Type.inline link False meth.tipe) methods)
+
+        comment =
+            String.trim e.comment
+
+        notes =
+            if Array.isEmpty e.notes then
+                ""
+
+            else
+                H.tag "dl" [ H.attr "class" "notes" ] (String.join "" (Array.map (noteGroupHtml tree from) (noteGroups e.notes)))
+
+        instances =
+            instancesHtml tree from m e
+    in
+    H.tag "section"
+        [ H.attr "class" ("entry " ++ kindClass e.kind), H.attr "id" e.name ]
+        (H.tag "div" [ H.attr "class" "decl" ] (H.tag "pre" [ H.attr "class" "sig" ] (H.tag "code" [] declaration) ++ anchor)
+            ++ H.tag "div"
+                [ H.attr "class" "doc" ]
+                ((if comment == "" then
+                    H.tag "p" [ H.attr "class" "muted" ] "No comment."
+
+                  else
+                    markdownFor tree from comment
+                 )
+                    ++ notes
+                    ++ instances
+                )
+        )
+
+
+kindClass : Doc.Kind -> String
+kindClass kind =
+    when kind is
+        Doc.Value ->
+            "value"
+
+        Doc.Operator ->
+            "operator"
+
+        Doc.Type ->
+            "type"
+
+        Doc.Alias ->
+            "alias"
+
+        Doc.Class ->
+            "class"
+
+
+{-| The notes `geng doc` writes under an entry, `refinement: ...`,
+`ownership: ...`, `infix right 3`, by their label: one label, and each note
+with it below. A note with no label of one word is a group of its own. -}
+noteGroups : Array String -> Array { label : String, notes : Array String }
+noteGroups notes =
+    let
+        split note =
+            when String.firstIndexOf ": " note is
+                Just i ->
+                    let
+                        label =
+                            String.takeFirst i note
+                    in
+                    if String.contains " " label then
+                        { label = "", note = note }
+
+                    else
+                        { label = label, note = String.dropFirst (i + 2) note }
+
+                Nothing ->
+                    { label = "", note = note }
+    in
+    Array.foldl
+        (\note groups ->
+            let
+                n =
+                    split note
+            in
+            when Array.popLast groups is
+                Just { last, initial } ->
+                    if last.label == n.label && n.label /= "" then
+                        Array.pushLast { last | notes = Array.pushLast n.note last.notes } initial
+
+                    else
+                        Array.pushLast { label = n.label, notes = [ n.note ] } groups
+
+                Nothing ->
+                    [ { label = n.label, notes = [ n.note ] } ]
+        )
+        []
+        notes
+
+
+noteGroupHtml : Tree -> { package : String, module_ : String } -> { label : String, notes : Array String } -> String
+noteGroupHtml tree from group =
+    H.tag "dt"
+        []
+        (if group.label == "" then
+            ""
+
+         else
+            H.tag "span" [ H.attr "class" "label" ] (H.escape group.label)
+        )
+        ++ String.join "" (Array.map (\n -> H.tag "dd" [] (inlineFor tree from n)) group.notes)
+
+
+{-| A type's or a class's instances, by how each came to be (Dgmk46): the
+implicit ones in a line, a derived or written one with its words. -}
+instancesHtml : Tree -> { package : String, module_ : String } -> Doc.Module -> Doc.Entry -> String
+instancesHtml tree from m e =
+    let
+        qualified =
+            m.name ++ "." ++ e.name
+
+        typeHead tipe =
+            String.words tipe |> Array.first |> Maybe.withDefault tipe
+
+        mine =
+            when e.kind is
+                Doc.Class ->
+                    Array.keepIf (\i -> i.className == qualified) m.instances
+
+                Doc.Type ->
+                    Array.keepIf (\i -> typeHead i.tipe == qualified) m.instances
+
+                Doc.Alias ->
+                    Array.keepIf (\i -> typeHead i.tipe == qualified) m.instances
+
+                _ ->
+                    []
+
+        named i =
+            H.escape i.context
+                ++ (when typeLink tree from i.className is
+                        Just href ->
+                            H.tag "a" [ H.attr "href" href, H.attr "title" i.className ] (H.escape (Doc.unqualify i.className))
+
+                        Nothing ->
+                            H.escape (Doc.unqualify i.className)
+                   )
+                ++ " "
+                ++ Type.inline (typeLink tree from) True i.tipe
+
+        implicit =
+            Array.keepIf (\i -> i.origin == "implicit") mine
+
+        others =
+            Array.keepIf (\i -> i.origin /= "implicit") mine
+
+        line i =
+            H.tag "li"
+                []
+                (H.tag "code" [] (named i)
+                    ++ (if i.origin == "derive" then
+                            " " ++ H.tag "span" [ H.attr "class" "label" ] "derived"
+
+                        else
+                            ""
+                       )
+                    ++ (if String.trim i.comment == "" then
+                            ""
+
+                        else
+                            " — " ++ inlineFor tree from (String.trim i.comment)
+                       )
+                )
+    in
+    if Array.isEmpty mine then
+        ""
+
+    else
+        H.tag "div"
+            [ H.attr "class" "instances" ]
+            (H.tag "h4" [] "Instances"
+                ++ (if Array.isEmpty implicit then
+                        ""
+
+                    else
+                        H.tag "p" [] (H.tag "span" [ H.attr "class" "label" ] "implicit" ++ " " ++ String.join ", " (Array.map (\i -> H.tag "code" [] (named i)) implicit))
+                   )
+                ++ (if Array.isEmpty others then
+                        ""
+
+                    else
+                        H.tag "ul" [] (String.join "" (Array.map line others))
+                   )
+            )
+
+
+-- SEARCH AND llms.txt
+
+
+searchIndex : Tree -> String
+searchIndex tree =
+    let
+        item fields =
+            Encode.array Encode.string fields
+
+        moduleItems r m =
+            let
+                href =
+                    modulePath r.package.name m.name
+            in
+            Array.pushFirst (item [ m.name, "", r.package.name, "module", "", Doc.firstSentence m.comment, href ])
+                (Array.map
+                    (\e ->
+                        item
+                            [ e.name
+                            , m.name
+                            , r.package.name
+                            , kindClass e.kind
+                            , String.join " " (Array.map String.trim e.signature)
+                            , Doc.firstSentence e.comment
+                            , href ++ "#" ++ e.name
+                            ]
+                    )
+                    m.entries
+                )
+
+        items =
+            Array.mapAndFlatten
+                (\r ->
+                    Array.pushFirst (item [ r.package.name, "", "", "package", "", r.package.summary, packageDir r.package.name ++ "/index.html" ])
+                        (Array.mapAndFlatten (moduleItems r) r.modules)
+                )
+                tree.packages
+    in
+    "window.GENG_SEARCH = " ++ (Encode.encode 0 (Encode.array identity items) |> String.replace "</" "<\\/") ++ ";\n"
+
+
+llms : Tree -> String
+llms tree =
+    let
+        package r =
+            "\n## "
+                ++ r.package.name
+                ++ " "
+                ++ r.package.version
+                ++ "\n\n"
+                ++ r.package.summary
+                ++ "\n\n"
+                ++ String.join ""
+                    (Array.map
+                        (\m -> "- [" ++ m.name ++ "](" ++ packageDir r.package.name ++ "/" ++ m.name ++ ".md): " ++ Doc.firstSentence m.comment ++ "\n")
+                        r.modules
+                    )
+    in
+    "# "
+        ++ tree.config.title
+        ++ "\n\n> Every module of every package here, as markdown: its comment, and each name's signature and comment. `geng doc` shows the same from a terminal.\n"
+        ++ String.join "" (Array.map package tree.packages)
+
+
+-- STYLE AND SCRIPT
+
+
+css : String
+css =
+    """
+    /* geng generate docs --html (geng-lang geng-doc.md §DC24). The palette is geng-lang.org's. */
+    :root {
+      --bg: #f7faf8; --bg-alt: #eaf3ee; --fg: #14241c; --muted: #4f6358; --border: #d3e2da;
+      --accent: #0b7a53; --code-bg: #eef5f1; --header-bg: #0e3b2c; --header-fg: #effaf4; --header-muted: #9ccfb6;
+      --kw: #0a6645; --tn: #8a4f00; --st: #155e75; --nu: #a3361a; --co: #5c6f65; --op: #44574d; --tv: #6b4e8a;
+      --chip: #e5edfa; --chip-fg: #2a5aa8; --mark: #fdf1dc;
+      --sans: "Geist", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --display: "Space Grotesk", var(--sans);
+      --mono: "Fira Code", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      color-scheme: light dark;
+    }
+    @media (prefers-color-scheme: dark) { :root:not([data-mode="light"]) {
+      --bg: #0c1511; --bg-alt: #122019; --fg: #e2ede7; --muted: #93a99d; --border: #213229;
+      --accent: #4dd4a0; --code-bg: #0f1b16; --header-bg: #0f2c21; --header-fg: #effaf4; --header-muted: #8fc7ac;
+      --kw: #4dd4a0; --tn: #e8b86b; --st: #8ccfe3; --nu: #f2a27e; --co: #7f968a; --op: #a6b9af; --tv: #c7a8e8;
+      --chip: #1b2a44; --chip-fg: #8db4f5; --mark: #3a2c12; } }
+    :root[data-mode="dark"] {
+      --bg: #0c1511; --bg-alt: #122019; --fg: #e2ede7; --muted: #93a99d; --border: #213229;
+      --accent: #4dd4a0; --code-bg: #0f1b16; --header-bg: #0f2c21; --header-fg: #effaf4; --header-muted: #8fc7ac;
+      --kw: #4dd4a0; --tn: #e8b86b; --st: #8ccfe3; --nu: #f2a27e; --co: #7f968a; --op: #a6b9af; --tv: #c7a8e8;
+      --chip: #1b2a44; --chip-fg: #8db4f5; --mark: #3a2c12; color-scheme: dark; }
+    :root[data-mode="light"] { color-scheme: light; }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-padding-top: 1rem; }
+    body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--sans); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    h1, h2, h3, h4 { font-family: var(--display); line-height: 1.25; text-wrap: balance; }
+    h1 { font-size: 2rem; margin: 0 0 .25rem; letter-spacing: -0.01em; }
+    code, pre { font-family: var(--mono); font-size: 0.9em; }
+    :not(pre) > code { background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 .25em; }
+
+    .top { background: var(--header-bg); color: var(--header-fg); display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.25rem; padding: .6rem 1.25rem; }
+    .top .brand { color: var(--header-fg); font-family: var(--display); font-weight: 700; white-space: nowrap; }
+    .crumbs { display: flex; flex-wrap: wrap; gap: .4rem; font-size: .95rem; min-width: 0; }
+    .crumbs a { color: var(--header-muted); }
+    .crumbs .sep { color: var(--header-muted); opacity: .6; }
+    .crumbs [aria-current] { color: var(--header-fg); }
+    .search { position: relative; flex: 1 1 18rem; max-width: 34rem; margin-left: auto; }
+    .search input { width: 100%; font: inherit; font-size: .95rem; padding: .35rem .7rem; border-radius: 6px; border: 1px solid transparent; background: rgba(255,255,255,.12); color: var(--header-fg); }
+    .search input::placeholder { color: var(--header-muted); }
+    .search input:focus { background: var(--bg); color: var(--fg); border-color: var(--accent); outline: none; }
+    #results { position: absolute; z-index: 10; left: 0; right: 0; top: calc(100% + 4px); max-height: 70vh; overflow-y: auto; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 8px 28px rgba(0,0,0,.25); }
+    #results a { display: block; padding: .45rem .75rem; color: var(--fg); border-bottom: 1px solid var(--border); }
+    #results a:last-child { border-bottom: none; }
+    #results a[aria-selected="true"], #results a:hover { background: var(--bg-alt); text-decoration: none; }
+    #results .rn { font-family: var(--mono); font-weight: 600; }
+    #results .rw { color: var(--muted); font-size: .85rem; margin-left: .5rem; }
+    #results .rs { display: block; font-family: var(--mono); font-size: .8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #results .rd { display: block; font-size: .85rem; color: var(--muted); }
+    #results .none { padding: .6rem .75rem; color: var(--muted); }
+    .mode { font: inherit; font-size: .85rem; color: var(--header-muted); background: none; border: 1px solid rgba(255,255,255,.2); border-radius: 999px; padding: .15rem .7rem; cursor: pointer; }
+
+    .layout { display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 2.5rem; max-width: 84rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
+    .side { font-size: .92rem; }
+    @media (min-width: 900px) { .side { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; padding: .5rem 0 2rem; } }
+    @media (max-width: 899px) { .layout { grid-template-columns: 1fr; } .side { order: 2; border-top: 1px solid var(--border); } }
+    .side h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
+    .side h3 { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 1rem 0 .25rem; }
+    .side ul { list-style: none; margin: 0; padding: 0; }
+    .side li { margin: 0; }
+    .side li a { display: block; padding: .05rem .5rem; border-radius: 4px; color: var(--fg); overflow-wrap: anywhere; }
+    .side li.current > a { background: var(--bg-alt); color: var(--accent); font-weight: 600; }
+    .side .toc { margin: .25rem 0 .5rem .6rem; border-left: 2px solid var(--border); font-size: .85rem; }
+    .side .toc a { color: var(--muted); font-family: var(--mono); font-size: .95em; }
+    .side .toc .section > a { font-family: var(--sans); color: var(--fg); font-weight: 500; }
+    .side .toc ul { margin-left: .6rem; }
+    #filter { width: 100%; font: inherit; font-size: .9rem; padding: .3rem .6rem; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); margin: 0 0 .5rem; }
+    .side .hide { display: none; }
+
+    main { min-width: 0; max-width: 54rem; }
+    main > p, .doc > p, .readme p { max-width: 72ch; }
+    .version { color: var(--muted); font-weight: 400; font-size: .8em; }
+    .summary { font-size: 1.1rem; color: var(--muted); margin-top: 0; }
+    .module-head { border-bottom: 1px solid var(--border); padding-bottom: .75rem; margin-bottom: 1rem; }
+    .targets { margin: 0; color: var(--muted); font-size: .9rem; }
+    .chip { display: inline-block; font-size: .78rem; font-weight: 500; padding: 0 .55em; margin: 0 .15em; border-radius: 999px; background: var(--chip); color: var(--chip-fg); font-family: var(--mono); }
+    .chip.all { font-family: var(--sans); }
+    main h2 { font-size: 1.45rem; margin: 2.25rem 0 .5rem; }
+    main h3 { font-size: 1.2rem; margin: 2rem 0 .5rem; }
+    main h4 { font-size: 1rem; margin: 1.25rem 0 .25rem; }
+    h2 .anchor, h3 .anchor, h4 .anchor { visibility: hidden; font-weight: 400; color: var(--muted); }
+    h2:hover .anchor, h3:hover .anchor, h4:hover .anchor { visibility: visible; }
+
+    pre.code { background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; padding: .75rem 1rem; overflow-x: auto; line-height: 1.5; }
+    .kw { color: var(--kw); } .tn { color: var(--tn); } .st { color: var(--st); } .nu { color: var(--nu); }
+    .co { color: var(--co); font-style: italic; } .op { color: var(--op); } .tv { color: var(--tv); }
+    a.tn { text-decoration: none; } a.tn:hover { text-decoration: underline; }
+
+    .entry { margin: 1.25rem 0 1.75rem; scroll-margin-top: 1rem; }
+    .entry:target .decl { border-color: var(--accent); box-shadow: 0 0 0 2px var(--mark); }
+    .decl { position: relative; background: var(--bg-alt); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; }
+    .decl pre.sig { margin: 0; padding: .55rem 2.25rem .55rem .9rem; overflow-x: auto; line-height: 1.55; }
+    .decl .name { color: var(--fg); font-weight: 600; }
+    .decl .ctor { color: var(--tn); font-weight: 500; }
+    .decl .anchor { position: absolute; top: .5rem; right: .7rem; color: var(--muted); opacity: 0; font-family: var(--mono); }
+    .entry:hover .decl .anchor, .decl .anchor:focus { opacity: 1; }
+    .doc { padding: .25rem 0 0 .9rem; }
+    .doc pre.code { font-size: .88rem; }
+    .muted { color: var(--muted); }
+    .notes { display: grid; grid-template-columns: max-content 1fr; gap: .1rem .6rem; margin: .6rem 0; font-size: .9rem; align-items: baseline; }
+    .notes dt { grid-column: 1; margin: 0; }
+    .notes dd { grid-column: 2; margin: 0; }
+    a.code { text-decoration: none; }
+    a.code code { color: var(--accent); }
+    a.code:hover code { text-decoration: underline; }
+    .label { display: inline-block; font-size: .72rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 .4em; margin-right: .2em; }
+    .instances { margin: .75rem 0 0; padding: .5rem .75rem; border: 1px dashed var(--border); border-radius: 6px; font-size: .9rem; }
+    .instances h4 { margin: 0 0 .25rem; font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+    .instances p, .instances ul { margin: .25rem 0; }
+    .instances ul { padding-left: 1.1rem; }
+    .table { overflow-x: auto; }
+    table { border-collapse: collapse; margin: .75rem 0; font-size: .92rem; }
+    th, td { border: 1px solid var(--border); padding: .3rem .6rem; text-align: left; vertical-align: top; }
+    th { background: var(--bg-alt); }
+    table.modules { width: 100%; }
+    table.modules td:first-child { white-space: nowrap; font-family: var(--mono); font-size: .92rem; width: 1%; }
+    blockquote { margin: .75rem 0; padding: .1rem 1rem; border-left: 3px solid var(--border); color: var(--muted); }
+    ul.packages { list-style: none; padding: 0; }
+    ul.packages li { padding: .6rem 0; border-bottom: 1px solid var(--border); }
+    ul.packages li a { font-family: var(--mono); font-weight: 600; }
+    ul.packages p { margin: .15rem 0 0; color: var(--muted); }
+    .readme { margin-top: 2.5rem; border-top: 1px solid var(--border); }
+    footer { border-top: 1px solid var(--border); color: var(--muted); font-size: .85rem; padding: 1rem 1.25rem 2rem; text-align: center; }
+    """
+
+
+script : String
+script =
+    """
+    // geng generate docs --html (geng-lang geng-doc.md §DC24): search, the package filter and the light/dark switch.
+    // The pages read without it.
+    (function () {
+      "use strict";
+      var root = document.body.getAttribute("data-root") || "";
+      var modeButton = document.getElementById("mode");
+      var html = document.documentElement;
+      function showMode() { modeButton.textContent = html.getAttribute("data-mode") || "auto"; }
+      if (modeButton) {
+        showMode();
+        modeButton.addEventListener("click", function () {
+          var next = { auto: "light", light: "dark", dark: "auto" }[html.getAttribute("data-mode") || "auto"];
+          if (next === "auto") html.removeAttribute("data-mode"); else html.setAttribute("data-mode", next);
+          try { if (next === "auto") localStorage.removeItem("mode"); else localStorage.setItem("mode", next); } catch (e) {}
+          showMode();
+        });
+      }
+
+      var input = document.getElementById("search");
+      var box = document.getElementById("results");
+      var items = window.GENG_SEARCH || [];
+      var shown = [];
+      var selected = 0;
+      function norm(s) { return s.toLowerCase().replace(/\\s+/g, " ").trim(); }
+      function esc(s) { return s.replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+      // A query with -> or : is a type, matched against each signature's type; otherwise a name.
+      function score(item, q, typeQuery) {
+        var name = item[0].toLowerCase(), qual = (item[1] ? item[1] + "." : "") + item[0];
+        if (typeQuery) {
+          var sig = norm(item[4]), at = sig.indexOf(" : ");
+          var tipe = at >= 0 ? sig.slice(at + 3) : sig;
+          if (tipe === q) return 1;
+          if (tipe.indexOf(q) >= 0) return 2 + tipe.length / 1000;
+          return -1;
+        }
+        if (name === q || qual.toLowerCase() === q) return item[3] === "module" || item[3] === "package" ? 0 : 1;
+        if (name.indexOf(q) === 0) return 2 + name.length / 1000;
+        if (qual.toLowerCase().indexOf(q) >= 0) return 3 + qual.length / 1000;
+        if (q.length > 2 && item[5].toLowerCase().indexOf(q) >= 0) return 5;
+        return -1;
+      }
+      function search() {
+        var q = norm(input.value);
+        if (!q) { box.hidden = true; return; }
+        var typeQuery = q.indexOf("->") >= 0 || q.charAt(0) === ":";
+        if (q.charAt(0) === ":") q = q.slice(1).trim();
+        var found = [];
+        for (var i = 0; i < items.length; i++) {
+          var s = score(items[i], q, typeQuery);
+          if (s >= 0) found.push([s, items[i]]);
+        }
+        found.sort(function (a, b) { return a[0] - b[0] || a[1][0].length - b[1][0].length; });
+        shown = found.slice(0, 40).map(function (f) { return f[1]; });
+        selected = 0;
+        if (!shown.length) { box.innerHTML = '<div class="none">Nothing matches.</div>'; box.hidden = false; return; }
+        box.innerHTML = shown.map(function (it, i) {
+          var where = it[3] === "package" ? "package" : it[3] === "module" ? "module · " + it[2] : it[1] + " · " + it[2];
+          var summary = esc(it[5]).replace(/`([^`]+)`/g, "<code>$1</code>");
+      return '<a role="option" href="' + esc(root + it[6]) + '"' + (i === 0 ? ' aria-selected="true"' : "") + '>' +
+            '<span class="rn">' + esc(it[0]) + '</span><span class="rw">' + esc(where) + '</span>' +
+            (it[4] ? '<span class="rs">' + esc(it[4]) + '</span>' : "") +
+            (it[5] ? '<span class="rd">' + summary + '</span>' : "") + '</a>';
+        }).join("");
+        box.hidden = false;
+      }
+      function select(i) {
+        var links = box.querySelectorAll("a");
+        if (!links.length) return;
+        selected = (i + links.length) % links.length;
+        for (var k = 0; k < links.length; k++) links[k].setAttribute("aria-selected", k === selected ? "true" : "false");
+        links[selected].scrollIntoView({ block: "nearest" });
+      }
+      if (input) {
+        input.addEventListener("input", search);
+        input.addEventListener("keydown", function (e) {
+          if (e.key === "ArrowDown") { select(selected + 1); e.preventDefault(); }
+          else if (e.key === "ArrowUp") { select(selected - 1); e.preventDefault(); }
+          else if (e.key === "Enter") { var a = box.querySelectorAll("a")[selected]; if (a) { window.location.href = a.getAttribute("href"); } }
+          else if (e.key === "Escape") { input.value = ""; box.hidden = true; input.blur(); }
+        });
+        document.addEventListener("click", function (e) { if (!e.target.closest(".search")) box.hidden = true; });
+        document.addEventListener("keydown", function (e) {
+          if ((e.key === "/" || e.key === "s") && document.activeElement !== input && !e.ctrlKey && !e.metaKey && !e.altKey &&
+              !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { e.preventDefault(); input.focus(); input.select(); }
+        });
+      }
+
+      // The module list keeps the current module in sight, without moving the page.
+      var side = document.querySelector(".side");
+      var current = document.querySelector(".side li.current");
+      if (side && current && side.scrollHeight > side.clientHeight) {
+    side.scrollTop = current.offsetTop - side.offsetTop - 80;
+      }
+
+      // The package's filter: modules, and on a module's page the names, that contain what is typed.
+      var filter = document.getElementById("filter");
+      if (filter) {
+        filter.hidden = false;
+        filter.addEventListener("input", function () {
+          var q = filter.value.toLowerCase().trim();
+          var lis = document.querySelectorAll(".side li");
+          for (var i = 0; i < lis.length; i++) {
+            var text = lis[i].textContent.toLowerCase();
+            lis[i].classList.toggle("hide", q !== "" && text.indexOf(q) < 0);
+          }
+        });
+      }
+    })();
+    """

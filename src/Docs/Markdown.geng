@@ -1,0 +1,1083 @@
+module Docs.Markdown exposing
+    ( Options
+    , inlineToHtml
+    , slug
+    , toHtml
+    )
+
+{-| The markdown of doc comments and READMEs as HTML (geng-lang `geng-doc.md`
+§DC24).
+
+It reads the markdown the standard library writes, which §DC24 measured:
+paragraphs, `#` headings, code indented four spaces or fenced, lists bulleted
+and numbered and nested, block quotes, tables with a `|---|` line, links
+inline and by reference, code spans, emphasis and strong emphasis, and
+backslash escapes. HTML in the text is shown as text, never passed through.
+
+Code indented four spaces is Geng, as in Elm's and Gren's comments, and is
+coloured; a fence says its language, and only `geng`, `elm` and `gren` are
+coloured.
+
+-}
+
+import Char
+import Dict exposing (Dict)
+import Docs.Highlight
+import Docs.Html as H
+
+
+type alias Options =
+    { link : String -> String
+    , headingIds : Bool
+    -- where a code span that names something documented links to, as
+    -- `Array.map` does to its entry
+    , codeLink : String -> Maybe String
+    }
+
+
+toHtml : Options -> String -> String
+toHtml options source =
+    let
+        lines =
+            String.lines (String.replace "\t" "    " source)
+
+        refs =
+            Array.foldl
+                (\line acc ->
+                    when referenceDefinition line is
+                        Just def ->
+                            Dict.set (String.toLower def.label) def.url acc
+
+                        Nothing ->
+                            acc
+                )
+                Dict.empty
+                lines
+
+        kept =
+            Array.keepIf (\line -> referenceDefinition line == Nothing) lines
+    in
+    blocks { options = options, refs = refs } kept
+
+
+type alias Env =
+    { options : Options
+    , refs : Dict String String
+    }
+
+
+inlineToHtml : Options -> String -> String
+inlineToHtml options source =
+    inline { options = options, refs = Dict.empty } source
+
+
+referenceDefinition : String -> Maybe { label : String, url : String }
+referenceDefinition line =
+    let
+        t =
+            String.trimLeft line
+    in
+    if String.startsWith "[" t && String.count line - String.count t < 4 then
+        when String.firstIndexOf "]:" t is
+            Just close ->
+                let
+                    label =
+                        String.slice 1 close t
+
+                    url =
+                        String.trim (String.dropFirst (close + 2) t)
+                in
+                if label /= "" && not (String.contains "]" label) && url /= "" && not (String.contains " " url) then
+                    Just { label = label, url = url }
+
+                else
+                    Nothing
+
+            Nothing ->
+                Nothing
+
+    else
+        Nothing
+
+
+-- BLOCKS
+
+
+blocks : Env -> Array String -> String
+blocks env lines =
+    blocksFrom env lines 0 ""
+
+
+indentOf : String -> Int
+indentOf line =
+    String.count line - String.count (String.trimLeft line)
+
+
+isBlank : String -> Bool
+isBlank line =
+    String.trim line == ""
+
+
+line_ : Array String -> Int -> String
+line_ lines i =
+    if i < 0 then
+        ""
+
+    else
+        Array.get i lines |> Maybe.withDefault ""
+
+
+fenceOf : String -> Maybe String
+fenceOf line =
+    let
+        t =
+            String.trimLeft line
+    in
+    if indentOf line < 4 && (String.startsWith "```" t || String.startsWith "~~~" t) then
+        Just (String.takeFirst 3 t)
+
+    else
+        Nothing
+
+
+headingOf : String -> Maybe { level : Int, text : String }
+headingOf line =
+    let
+        t =
+            String.trimLeft line
+    in
+    if indentOf line < 4 && String.startsWith "#" t then
+        let
+            level =
+                String.count t - String.count (dropWhile '#' t)
+
+            rest =
+                String.dropFirst level t
+        in
+        if level <= 6 && (rest == "" || String.startsWith " " rest) then
+            Just { level = level, text = String.trim (trimTrailingHashes rest) }
+
+        else
+            Nothing
+
+    else
+        Nothing
+
+
+dropWhile : Char -> String -> String
+dropWhile c s =
+    when String.popFirst s is
+        Just { first, rest } ->
+            if first == c then
+                dropWhile c rest
+
+            else
+                s
+
+        Nothing ->
+            s
+
+
+trimTrailingHashes : String -> String
+trimTrailingHashes s =
+    let
+        t =
+            String.trimRight s
+
+        withoutHashes =
+            String.reverse (dropWhile '#' (String.reverse t))
+    in
+    if withoutHashes /= t && (withoutHashes == "" || String.endsWith " " withoutHashes) then
+        String.trimRight withoutHashes
+
+    else
+        t
+
+
+type alias ListMarker =
+    { ordered : Bool
+    , start : Int
+    , contentIndent : Int
+    , delimiter : String
+    }
+
+
+listMarkerOf : String -> Maybe ListMarker
+listMarkerOf line =
+    let
+        indent =
+            indentOf line
+
+        t =
+            String.trimLeft line
+    in
+    if indent >= 4 then
+        Nothing
+
+    else if (String.startsWith "- " t || String.startsWith "* " t || String.startsWith "+ " t) || t == "-" || t == "*" then
+        Just { ordered = False, start = 1, contentIndent = indent + 1 + markerSpace (String.dropFirst 1 t), delimiter = String.takeFirst 1 t }
+
+    else
+        let
+            digits =
+                String.foldl
+                    (\c acc ->
+                        if acc.done then
+                            acc
+
+                        else if Char.isDigit c then
+                            { acc | n = acc.n ++ String.fromChar c }
+
+                        else
+                            { acc | done = True }
+                    )
+                    { n = "", done = False }
+                    t
+                    |> .n
+
+            after =
+                String.dropFirst (String.count digits) t
+        in
+        if digits /= "" && String.count digits <= 9 && (String.startsWith ". " after || String.startsWith ") " after) then
+            Just
+                { ordered = True
+                , start = String.toInt digits |> Maybe.withDefault 1
+                , contentIndent = indent + String.count digits + 1 + markerSpace (String.dropFirst 1 after)
+                , delimiter = String.takeFirst 1 after
+                }
+
+        else
+            Nothing
+
+
+{-| The spaces between a list marker and its content: one to four, or one when
+there are five or more, which start indented code. -}
+markerSpace : String -> Int
+markerSpace rest =
+    let
+        n =
+            indentOf rest
+    in
+    if n >= 5 || n == 0 then
+        1
+
+    else
+        n
+
+
+isTableSeparator : String -> Bool
+isTableSeparator line =
+    let
+        t =
+            String.trim line
+    in
+    String.contains "-" t
+        && String.contains "|" t
+        && String.all (\c -> c == '|' || c == '-' || c == ':' || c == ' ') t
+
+
+startsBlock : String -> Bool
+startsBlock line =
+    fenceOf line /= Nothing
+        || headingOf line /= Nothing
+        || String.startsWith ">" (String.trimLeft line) && indentOf line < 4
+        || (when listMarkerOf line is
+                Just m ->
+                    not m.ordered || m.start == 1
+
+                Nothing ->
+                    False
+           )
+
+
+blocksFrom : Env -> Array String -> Int -> String -> String
+blocksFrom env lines i out =
+    if i >= Array.length lines then
+        out
+
+    else
+        let
+            line =
+                line_ lines i
+        in
+        if isBlank line then
+            blocksFrom env lines (i + 1) out
+
+        else
+            when fenceOf line is
+                Just fence ->
+                    let
+                        lang =
+                            String.trim (String.dropFirst 3 (String.trimLeft line))
+                                |> String.words
+                                |> Array.first
+                                |> Maybe.withDefault ""
+
+                        indent =
+                            indentOf line
+
+                        end =
+                            untilLine (\l -> fenceOf l == Just fence && String.trim (String.dropFirst 3 (String.trimLeft l)) == "") lines (i + 1)
+
+                        body =
+                            Array.slice (i + 1) end lines
+                                |> Array.map (dropIndent indent)
+                                |> String.join "\n"
+                    in
+                    blocksFrom env lines (end + 1) (out ++ codeBlock lang body)
+
+                Nothing ->
+                    when headingOf line is
+                        Just h ->
+                            blocksFrom env lines (i + 1) (out ++ heading env h)
+
+                        Nothing ->
+                            if indentOf line >= 4 then
+                                let
+                                    end =
+                                        indentedEnd lines (i + 1)
+
+                                    body =
+                                        Array.slice i end lines
+                                            |> Array.map (dropIndent 4)
+                                            |> String.join "\n"
+                                in
+                                blocksFrom env lines end (out ++ codeBlock "geng" body)
+
+                            else if String.startsWith ">" (String.trimLeft line) then
+                                let
+                                    end =
+                                        untilLine (\l -> isBlank l || (not (String.startsWith ">" (String.trimLeft l)) && startsBlock l)) lines i
+
+                                    inner =
+                                        Array.slice i end lines
+                                            |> Array.map
+                                                (\l ->
+                                                    let
+                                                        t =
+                                                            String.trimLeft l
+                                                    in
+                                                    if String.startsWith "> " t then
+                                                        String.dropFirst 2 t
+
+                                                    else if String.startsWith ">" t then
+                                                        String.dropFirst 1 t
+
+                                                    else
+                                                        l
+                                                )
+                                in
+                                blocksFrom env lines end (out ++ H.tag "blockquote" [] (blocks env inner))
+
+                            else
+                                when listMarkerOf line is
+                                    Just marker ->
+                                        let
+                                            list =
+                                                listBlock env lines i marker
+                                        in
+                                        blocksFrom env lines list.end (out ++ list.html)
+
+                                    Nothing ->
+                                        if String.contains "|" line && isTableSeparator (line_ lines (i + 1)) then
+                                            let
+                                                end =
+                                                    untilLine (\l -> isBlank l || not (String.contains "|" l)) lines (i + 2)
+                                            in
+                                            blocksFrom env lines end (out ++ table env line (Array.slice (i + 2) end lines))
+
+                                        else
+                                            let
+                                                end =
+                                                    untilLine (\l -> isBlank l || startsBlock l) lines (i + 1)
+
+                                                text =
+                                                    Array.slice i end lines
+                                                        |> Array.map String.trim
+                                                        |> String.join "\n"
+                                            in
+                                            blocksFrom env lines end (out ++ H.tag "p" [] (inline env text))
+
+
+{-| The first line from `i` on that `stop` accepts, or the end. -}
+untilLine : (String -> Bool) -> Array String -> Int -> Int
+untilLine stop lines i =
+    if i >= Array.length lines || stop (line_ lines i) then
+        i
+
+    else
+        untilLine stop lines (i + 1)
+
+
+{-| Where indented code ends: at a line indented less than four that is not
+blank, with the blank lines before it left out. -}
+indentedEnd : Array String -> Int -> Int
+indentedEnd lines i =
+    let
+        stop =
+            untilLine (\l -> not (isBlank l) && indentOf l < 4) lines i
+    in
+    trimBlankEnd lines stop
+
+
+trimBlankEnd : Array String -> Int -> Int
+trimBlankEnd lines end =
+    if end > 0 && isBlank (line_ lines (end - 1)) then
+        trimBlankEnd lines (end - 1)
+
+    else
+        end
+
+
+dropIndent : Int -> String -> String
+dropIndent n line =
+    let
+        k =
+            min n (indentOf line)
+    in
+    String.dropFirst k line
+
+
+codeBlock : String -> String -> String
+codeBlock lang body =
+    let
+        geng =
+            lang == "geng" || lang == "elm" || lang == "gren"
+
+        html =
+            if geng then
+                Docs.Highlight.geng body
+
+            else
+                H.escape body
+    in
+    H.tag "pre"
+        (if geng then
+            [ H.attr "class" "code geng" ]
+
+         else
+            [ H.attr "class" "code" ]
+        )
+        (H.tag "code" [] html)
+
+
+heading : Env -> { level : Int, text : String } -> String
+heading env h =
+    let
+        level =
+            -- a comment's headings sit under the page's own and the entry's
+            min 6 (h.level + 1)
+
+        name =
+            "h" ++ String.fromInt level
+
+        id =
+            slug h.text
+    in
+    if env.options.headingIds then
+        H.tag name [ H.attr "id" id ] (inline env h.text ++ " " ++ H.tag "a" [ H.attr "class" "anchor", H.attr "href" ("#" ++ id), H.attr "aria-label" "Link to this section" ] "#")
+
+    else
+        H.tag name [] (inline env h.text)
+
+
+{-| A heading's text as an anchor, as GitHub makes one: lower case, its words
+joined by `-`. -}
+slug : String -> String
+slug text =
+    text
+        |> String.toLower
+        |> String.foldl
+            (\c acc ->
+                if Char.isAlphaNum c then
+                    { acc | out = String.pushLast c acc.out, dash = False }
+
+                else if acc.dash || acc.out == "" then
+                    acc
+
+                else
+                    { acc | out = acc.out ++ "-", dash = True }
+            )
+            { out = "", dash = False }
+        |> .out
+        |> (\s ->
+                if String.endsWith "-" s then
+                    String.dropLast 1 s
+
+                else
+                    s
+           )
+
+
+listBlock : Env -> Array String -> Int -> ListMarker -> { html : String, end : Int }
+listBlock env lines start first =
+    let
+        sameKind m =
+            m.ordered == first.ordered && m.delimiter == first.delimiter
+
+        -- each item: its lines with the marker's indent taken off, and where
+        -- the next starts
+        items i acc =
+            if i >= Array.length lines then
+                { items = acc.items, end = i, loose = acc.loose }
+
+            else
+                when listMarkerOf (line_ lines i) is
+                    Just m ->
+                        if sameKind m && indentOf (line_ lines i) < first.contentIndent then
+                            let
+                                item =
+                                    itemEnd lines (i + 1) m.contentIndent
+
+                                content =
+                                    Array.pushFirst (String.dropFirst m.contentIndent (line_ lines i) |> String.trimLeft)
+                                        (Array.slice (i + 1) item.end lines |> Array.map (dropIndent m.contentIndent))
+
+                                trimmed =
+                                    Array.slice 0 (trimBlankEnd content (Array.length content)) content
+
+                                blankAfter =
+                                    item.end > 0 && isBlank (line_ lines (item.end - 1))
+
+                                next =
+                                    listMarkerOf (line_ lines item.end)
+                                        |> Maybe.map sameKind
+                                        |> Maybe.withDefault False
+
+                                innerBlank =
+                                    Array.any isBlank trimmed
+                            in
+                            items item.end
+                                { items = Array.pushLast trimmed acc.items
+                                , loose = acc.loose || (blankAfter && next) || innerBlank && hasSecondParagraph trimmed
+                                }
+
+                        else
+                            { items = acc.items, end = i, loose = acc.loose }
+
+                    Nothing ->
+                        { items = acc.items, end = i, loose = acc.loose }
+
+        found =
+            items start { items = [], loose = False }
+
+        end =
+            trimBlankEnd lines found.end
+
+        itemHtml content =
+            if found.loose then
+                H.tag "li" [] (blocks env content)
+
+            else
+                H.tag "li" [] (tightItem env content)
+
+        attrs =
+            if first.ordered && first.start /= 1 then
+                [ H.attr "start" (String.fromInt first.start) ]
+
+            else
+                []
+    in
+    { html =
+        H.tag
+            (if first.ordered then
+                "ol"
+
+             else
+                "ul"
+            )
+            attrs
+            (String.join "" (Array.map itemHtml found.items))
+    , end = max end (start + 1)
+    }
+
+
+{-| Whether an item's lines hold a paragraph after a blank line, which makes
+the list a loose one; a blank line before nested code or a nested list does
+not. -}
+hasSecondParagraph : Array String -> Bool
+hasSecondParagraph content =
+    Array.indexedMap
+        (\i l ->
+            i > 0
+                && isBlank (line_ content (i - 1))
+                && not (isBlank l)
+                && indentOf l < 4
+                && listMarkerOf l == Nothing
+        )
+        content
+        |> Array.any identity
+
+
+{-| An item of a tight list: its first paragraph without `<p>`, the rest as
+blocks. -}
+tightItem : Env -> Array String -> String
+tightItem env content =
+    let
+        end =
+            untilLine (\l -> isBlank l || startsBlock l || indentOf l >= 4) content 0
+    in
+    if end == 0 then
+        blocks env content
+
+    else
+        inline env (String.join "\n" (Array.map String.trim (Array.slice 0 end content)))
+            ++ blocks env (Array.slice end (Array.length content) content)
+
+
+{-| Where an item that starts before `i` ends: at a line that is not blank
+and is indented less than its content, unless it continues a paragraph (a lazy
+line). -}
+itemEnd : Array String -> Int -> Int -> { end : Int }
+itemEnd lines i contentIndent =
+    let
+        go j prevBlank =
+            if j >= Array.length lines then
+                j
+
+            else
+                let
+                    l =
+                        line_ lines j
+                in
+                if isBlank l then
+                    go (j + 1) True
+
+                else if indentOf l >= contentIndent then
+                    go (j + 1) False
+
+                else if not prevBlank && not (startsBlock l) && not (isTableSeparator l) then
+                    go (j + 1) False
+
+                else
+                    j
+    in
+    { end = go i False }
+
+
+table : Env -> String -> Array String -> String
+table env header rows =
+    let
+        cells line =
+            let
+                t =
+                    String.trim line
+
+                inner =
+                    t
+                        |> (\s ->
+                                if String.startsWith "|" s then
+                                    String.dropFirst 1 s
+
+                                else
+                                    s
+                           )
+                        |> (\s ->
+                                if String.endsWith "|" s && not (String.endsWith "\\|" s) then
+                                    String.dropLast 1 s
+
+                                else
+                                    s
+                           )
+            in
+            splitCells inner
+                |> Array.map String.trim
+
+        row cellTag line =
+            H.tag "tr" [] (String.join "" (Array.map (\c -> H.tag cellTag [] (inline env c)) (cells line)))
+    in
+    H.tag "div"
+        [ H.attr "class" "table" ]
+        (H.tag "table"
+            []
+            (H.tag "thead" [] (row "th" header)
+                ++ H.tag "tbody" [] (String.join "" (Array.map (row "td") rows))
+            )
+        )
+
+
+{-| A table row's cells: split at `|`, but not at one escaped or inside a code
+span. -}
+splitCells : String -> Array String
+splitCells text =
+    let
+        step c acc =
+            if acc.escape then
+                { acc | cell = String.pushLast c acc.cell, escape = False }
+
+            else if c == '\\' then
+                { acc | cell = String.pushLast c acc.cell, escape = True }
+
+            else if c == '`' then
+                { acc | cell = String.pushLast c acc.cell, code = not acc.code }
+
+            else if c == '|' && not acc.code then
+                { acc | cells = Array.pushLast acc.cell acc.cells, cell = "" }
+
+            else
+                { acc | cell = String.pushLast c acc.cell }
+
+        done =
+            String.foldl step { cells = [], cell = "", escape = False, code = False } text
+    in
+    Array.pushLast done.cell done.cells
+        |> Array.map (String.replace "\\|" "|")
+
+
+-- INLINE
+
+
+inline : Env -> String -> String
+inline env text =
+    inlineFrom env (String.toArray text) 0 ""
+
+
+at : Array Char -> Int -> Char
+at chars i =
+    if i < 0 then
+        ' '
+
+    else
+        Array.get i chars |> Maybe.withDefault ' '
+
+
+slice : Array Char -> Int -> Int -> String
+slice chars start end =
+    String.fromArray (Array.slice start end chars)
+
+
+isPunctuation : Char -> Bool
+isPunctuation c =
+    String.contains (String.fromChar c) "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+
+
+inlineFrom : Env -> Array Char -> Int -> String -> String
+inlineFrom env chars i out =
+    if i >= Array.length chars then
+        out
+
+    else
+        let
+            c =
+                at chars i
+        in
+        if c == '\\' && isPunctuation (at chars (i + 1)) then
+            inlineFrom env chars (i + 2) (out ++ H.escape (String.fromChar (at chars (i + 1))))
+
+        else if c == '\\' && at chars (i + 1) == '\n' then
+            inlineFrom env chars (i + 2) (out ++ "<br>\n")
+
+        else if c == '`' then
+            let
+                run =
+                    runLength '`' chars i
+
+                close =
+                    findRun '`' run chars (i + run)
+            in
+            when close is
+                Just end ->
+                    let
+                        content =
+                            slice chars (i + run) end
+                                |> String.replace "\n" " "
+
+                        trimmed =
+                            if String.startsWith " " content && String.endsWith " " content && String.trim content /= "" then
+                                String.slice 1 (String.count content - 1) content
+
+                            else
+                                content
+                    in
+                    let
+                        code =
+                            H.tag "code" [] (H.escape trimmed)
+                    in
+                    inlineFrom env
+                        chars
+                        (end + run)
+                        (out
+                            ++ (when env.options.codeLink trimmed is
+                                    Just href ->
+                                        H.tag "a" [ H.attr "href" href, H.attr "class" "code" ] code
+
+                                    Nothing ->
+                                        code
+                               )
+                        )
+
+                Nothing ->
+                    inlineFrom env chars (i + run) (out ++ String.repeat run "`")
+
+        else if c == '[' then
+            when link env chars i is
+                Just found ->
+                    inlineFrom env chars found.end (out ++ found.html)
+
+                Nothing ->
+                    inlineFrom env chars (i + 1) (out ++ "[")
+
+        else if c == '*' || c == '_' then
+            when emphasis env chars i is
+                Just found ->
+                    inlineFrom env chars found.end (out ++ found.html)
+
+                Nothing ->
+                    let
+                        run =
+                            runLength c chars i
+                    in
+                    inlineFrom env chars (i + run) (out ++ String.repeat run (String.fromChar c))
+
+        else if c == '<' && (startsWithAt "<https://" chars i || startsWithAt "<http://" chars i) then
+            when findChar '>' chars i is
+                Just end ->
+                    let
+                        url =
+                            slice chars (i + 1) end
+                    in
+                    inlineFrom env chars (end + 1) (out ++ H.tag "a" [ H.attr "href" url ] (H.escape url))
+
+                Nothing ->
+                    inlineFrom env chars (i + 1) (out ++ "&lt;")
+
+        else
+            inlineFrom env chars (i + 1) (out ++ H.escape (String.fromChar c))
+
+
+startsWithAt : String -> Array Char -> Int -> Bool
+startsWithAt prefix chars i =
+    slice chars i (i + String.count prefix) == prefix
+
+
+runLength : Char -> Array Char -> Int -> Int
+runLength c chars i =
+    if at chars i == c && i < Array.length chars then
+        1 + runLength c chars (i + 1)
+
+    else
+        0
+
+
+{-| Where a run of exactly `n` of `c` starts, from `i` on. -}
+findRun : Char -> Int -> Array Char -> Int -> Maybe Int
+findRun c n chars i =
+    if i >= Array.length chars then
+        Nothing
+
+    else if at chars i == c then
+        let
+            run =
+                runLength c chars i
+        in
+        if run == n then
+            Just i
+
+        else
+            findRun c n chars (i + run)
+
+    else
+        findRun c n chars (i + 1)
+
+
+findChar : Char -> Array Char -> Int -> Maybe Int
+findChar c chars i =
+    if i >= Array.length chars then
+        Nothing
+
+    else if at chars i == c then
+        Just i
+
+    else
+        findChar c chars (i + 1)
+
+
+{-| The `]` that closes the `[` at `i`, past nested brackets, code spans and
+escapes. -}
+closeBracket : Array Char -> Int -> Int -> Maybe Int
+closeBracket chars i depth =
+    if i >= Array.length chars then
+        Nothing
+
+    else
+        let
+            c =
+                at chars i
+        in
+        if c == '\\' then
+            closeBracket chars (i + 2) depth
+
+        else if c == '`' then
+            let
+                run =
+                    runLength '`' chars i
+            in
+            when findRun '`' run chars (i + run) is
+                Just end ->
+                    closeBracket chars (end + run) depth
+
+                Nothing ->
+                    closeBracket chars (i + run) depth
+
+        else if c == '[' then
+            closeBracket chars (i + 1) (depth + 1)
+
+        else if c == ']' then
+            if depth == 0 then
+                Just i
+
+            else
+                closeBracket chars (i + 1) (depth - 1)
+
+        else
+            closeBracket chars (i + 1) depth
+
+
+link : Env -> Array Char -> Int -> Maybe { html : String, end : Int }
+link env chars i =
+    when closeBracket chars (i + 1) 0 is
+        Nothing ->
+            Nothing
+
+        Just close ->
+            let
+                label =
+                    slice chars (i + 1) close
+
+                options =
+                    env.options
+
+                -- a code span in a link's text is not a link of its own
+                inLabel =
+                    { env | options = { options | codeLink = \_ -> Nothing } }
+
+                make url end =
+                    Just
+                        { html = H.tag "a" [ H.attr "href" (env.options.link url) ] (inline inLabel label)
+                        , end = end
+                        }
+
+                byReference ref end =
+                    Dict.get (String.toLower ref) env.refs
+                        |> Maybe.andThen (\url -> make url end)
+            in
+            if at chars (close + 1) == '(' then
+                when findChar ')' chars (close + 2) is
+                    Just end ->
+                        let
+                            target =
+                                String.trim (slice chars (close + 2) end)
+
+                            url =
+                                -- a title after the address is dropped
+                                when String.firstIndexOf " " target is
+                                    Just space ->
+                                        String.takeFirst space target
+
+                                    Nothing ->
+                                        target
+                        in
+                        make (String.replace "<" "" (String.replace ">" "" url)) (end + 1)
+
+                    Nothing ->
+                        Nothing
+
+            else if at chars (close + 1) == '[' then
+                when findChar ']' chars (close + 2) is
+                    Just end ->
+                        let
+                            ref =
+                                slice chars (close + 2) end
+                        in
+                        if ref == "" then
+                            byReference label (end + 1)
+
+                        else
+                            byReference ref (end + 1)
+
+                    Nothing ->
+                        Nothing
+
+            else
+                byReference label (close + 1)
+
+
+emphasis : Env -> Array Char -> Int -> Maybe { html : String, end : Int }
+emphasis env chars i =
+    let
+        c =
+            at chars i
+
+        run =
+            min 2 (runLength c chars i)
+
+        before =
+            at chars (i - 1)
+
+        after =
+            at chars (i + run)
+
+        opens =
+            not (isSpace after)
+                && (c == '*' || not (Char.isAlphaNum before))
+                && runLength c chars i == run
+
+        closes j =
+            j > i + run
+                && not (isSpace (at chars (j - 1)))
+                && (c == '*' || not (Char.isAlphaNum (at chars (j + run))))
+                && runLength c chars j == run
+                && at chars (j - 1) /= c
+
+        find j =
+            if j >= Array.length chars then
+                Nothing
+
+            else if at chars j == '`' then
+                let
+                    ticks =
+                        runLength '`' chars j
+                in
+                when findRun '`' ticks chars (j + ticks) is
+                    Just end ->
+                        find (end + ticks)
+
+                    Nothing ->
+                        find (j + ticks)
+
+            else if at chars j == c && closes j then
+                Just j
+
+            else if at chars j == c then
+                find (j + runLength c chars j)
+
+            else
+                find (j + 1)
+    in
+    if not opens then
+        Nothing
+
+    else
+        when find (i + run) is
+            Just close ->
+                let
+                    inner =
+                        inlineFrom env (Array.slice (i + run) close chars) 0 ""
+                in
+                Just
+                    { html =
+                        if run == 2 then
+                            H.tag "strong" [] inner
+
+                        else
+                            H.tag "em" [] inner
+                    , end = close + run
+                    }
+
+            Nothing ->
+                Nothing
+
+
+isSpace : Char -> Bool
+isSpace c =
+    c == ' ' || c == '\n' || c == '\t'

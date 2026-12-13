@@ -1,0 +1,188 @@
+module Terminal.DocsHtml exposing (Config, write)
+
+{-| `geng generate docs --html DIR` (geng-lang `geng-doc.md` §DC24, Dnene155):
+after the binary has written the package's `docs.json`, keep it in `DIR` with
+the package's manifest and README as `DIR/<package>/package.json`, add the
+package to `DIR/packages.json`, and write every page of the tree again from
+every package kept there (`Docs.Site`).
+
+Writing the whole tree each time is what lets packages be documented into one
+directory in any order and still link to each other.
+
+-}
+
+import Bytes
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
+import Compiler.ModuleName as ModuleName
+import Compiler.Outline as Outline exposing (Outline)
+import Compiler.PackageName as PackageName
+import Dict
+import Docs.Site
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Meta
+import SemanticVersion
+import Task exposing (Task)
+
+
+type alias Config =
+    { fs : FileSystem.Permission
+    , fromString : String -> Path
+    , toString : Path -> String
+    }
+
+
+failure : String -> String -> Report
+failure what why =
+    Report.create "CANNOT WRITE THE DOCUMENTATION PAGES" Nothing (PP.words (what ++ ": " ++ why))
+
+
+readText : Config -> Path -> Task Report String
+readText config path =
+    FileSystem.readFile config.fs path
+        |> Task.mapError (\e -> failure ("I cannot read " ++ config.toString path) (FileSystem.errorToString e))
+        |> Task.map (\bytes -> Bytes.toString bytes |> Maybe.withDefault "")
+
+
+{-| A file's text, or `Nothing` when it is not there to read. -}
+readOptional : Config -> Path -> Task Report (Maybe String)
+readOptional config path =
+    readText config path
+        |> Task.map Just
+        |> Task.onError (\_ -> Task.succeed Nothing)
+
+
+writeText : Config -> Path -> String -> Task Report {}
+writeText config path text =
+    let
+        parent =
+            Path.parentPath path |> Maybe.withDefault Path.empty
+    in
+    FileSystem.makeDirectory config.fs { recursive = True } parent
+        |> Task.map (\_ -> {})
+        |> Task.onError (\_ -> Task.succeed {})
+        |> Task.andThen
+            (\_ ->
+                FileSystem.writeFile config.fs (Bytes.fromString text) path
+                    |> Task.map (\_ -> {})
+                    |> Task.mapError (\e -> failure ("I cannot write " ++ config.toString path) (FileSystem.errorToString e))
+            )
+
+
+under : Path -> String -> Path
+under dir relative =
+    Path.append (Path.fromPosixString relative) dir
+
+
+write : Config -> { dir : String, docsJson : Path, projectPath : Path, outline : Outline } -> Task Report {}
+write config args =
+    when args.outline is
+        Outline.App _ ->
+            Task.fail (failure "--html" "an application has no documentation to write; --html works in a package")
+
+        Outline.Pkg pkg ->
+            let
+                dir =
+                    config.fromString args.dir
+
+                name =
+                    PackageName.toString pkg.name
+
+                groups =
+                    when pkg.exposedModules is
+                        Outline.ExposedArray modules ->
+                            [ { name = "", modules = Array.map ModuleName.toString modules } ]
+
+                        Outline.ExposedDict byGroup ->
+                            Dict.foldl (\group modules acc -> Array.pushLast { name = group, modules = Array.map ModuleName.toString modules } acc) [] byGroup
+            in
+            readText config args.docsJson
+                |> Task.andThen
+                    (\docsText ->
+                        when Decode.decodeString Decode.value docsText is
+                            Err e ->
+                                Task.fail (failure "The compiler's docs.json" (Decode.errorToString e))
+
+                            Ok docs ->
+                                readOptional config (under args.projectPath "README.md")
+                                    |> Task.map
+                                        (\readme ->
+                                            { name = name
+                                            , version = SemanticVersion.toString pkg.version
+                                            , summary = pkg.summary
+                                            , readme = Maybe.withDefault "" readme
+                                            , groups = groups
+                                            , docs = docs
+                                            }
+                                        )
+                    )
+                |> Task.andThen (\package -> writeText config (under dir (name ++ "/package.json")) (Encode.encode 0 (Docs.Site.packageEncoder package) ++ "\n"))
+                |> Task.andThen (\_ -> readOptional config (under dir "packages.json"))
+                |> Task.andThen
+                    (\listed ->
+                        let
+                            before =
+                                listed
+                                    |> Maybe.andThen (\text -> Decode.decodeString (Decode.array Decode.string) text |> Result.toMaybe)
+                                    |> Maybe.withDefault []
+
+                            names =
+                                if Array.member name before then
+                                    before
+
+                                else
+                                    Array.pushLast name before |> Array.sortBy identity
+                        in
+                        writeText config (under dir "packages.json") (Encode.encode 2 (Encode.array Encode.string names) ++ "\n")
+                            |> Task.map (\_ -> names)
+                    )
+                |> Task.andThen (\names -> readPackages config dir names)
+                |> Task.andThen
+                    (\packages ->
+                        let
+                            standard =
+                                Array.all (\p -> not (String.contains "/" p.name)) packages
+
+                            title =
+                                if standard then
+                                    "Geng " ++ SemanticVersion.toString Meta.version ++ " standard library"
+
+                                else
+                                    "Package documentation"
+                        in
+                        when Docs.Site.render { title = title, generator = "geng " ++ SemanticVersion.toString Meta.version } packages is
+                            Err e ->
+                                Task.fail (failure "A package kept in the directory" e)
+
+                            Ok files ->
+                                Array.foldl
+                                    (\file acc -> acc |> Task.andThen (\_ -> writeText config (under dir file.path) file.content))
+                                    (Task.succeed {})
+                                    files
+                    )
+
+
+readPackages : Config -> Path -> Array String -> Task Report (Array Docs.Site.Package)
+readPackages config dir names =
+    Array.foldl
+        (\name acc ->
+            acc
+                |> Task.andThen
+                    (\done ->
+                        readText config (under dir (name ++ "/package.json"))
+                            |> Task.andThen
+                                (\text ->
+                                    when Decode.decodeString Docs.Site.packageDecoder text is
+                                        Ok p ->
+                                            Task.succeed (Array.pushLast p done)
+
+                                        Err e ->
+                                            Task.fail (failure ("The kept documentation of " ++ name) (Decode.errorToString e))
+                                )
+                    )
+        )
+        (Task.succeed [])
+        names

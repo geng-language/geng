@@ -104,6 +104,7 @@ type alias ProtobufFlags =
 type alias DocsFlags =
     { output : Maybe Compiler.Backend.DocsOutput
     , report : Maybe {}
+    , html : Maybe String
     }
 
 
@@ -751,13 +752,15 @@ generateCommands =
                 Cli.Parser.noArgs
             , flags =
                 Cli.Parser.initFlags 
-                    (\output report ->
+                    (\output report html ->
                         { output = output
                         , report = report
+                        , html = html
                         }
                     )
                     |> Cli.Parser.flag "output" docsOutputParser "Specify the name of the resulting JSON file. For example --output=assets/docs.json to generate the JSON at assets/docs.json. You can also use --output=/dev/stdout to output the JSON to the terminal, or --output=/dev/null to verify that generating the documentation would work."
                     |> Cli.Parser.flag "report" reportParser "You can say --report=json to get error messages as JSON. This is only really useful if you are an editor plugin. Humans should avoid it!"
+                    |> Cli.Parser.flag "html" fileParser "Write the documentation as web pages too, into this directory: a page per module, with the same page in markdown beside it, and the package's overview from its README. Each package goes in a directory of its own, so several packages documented into one directory link to each other, share one search, and are listed on its index.html. Without --output, no docs.json is written."
             , commonDescription =
                 Nothing
             , summary =
