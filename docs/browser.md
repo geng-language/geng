@@ -6,7 +6,8 @@ D1092–D1098 (§BR7); steps 1 and 2 built (§BR8), step 3 (§BR9, §BR10), step
 question on events decided as D1099 (§BR9.1). `Svg` is §BR15 (Dnene140). Data
 for `init`, and `Browser.Storage`, are §BR16 (2026-12-09, Dnene141);
 listeners that prevent the default are §BR17 (Dnene142). `HttpClient` is
-§BR18: the survey, then built as Dnene143 (§BR18.4).** §BR5 had
+§BR18: the survey, then built as Dnene143 (§BR18.4). `Browser.Dom` is
+§BR20, a survey with four questions for Gilbert (2026-12-13).** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
 This is the first step of **D1066** (`open-items.md`): the collaboration site,
@@ -1120,3 +1121,179 @@ case may have an `expected.<shape>.txt`, `expected.page.txt` or
 `expected.script.txt`, used where there is no `expected.<engine>.txt`.
 `runtime-floor` has an `expected.page.txt`, and both shapes pass in all three
 engines.
+
+## BR20 · A survey of `Browser.Dom`: focus, scrolling, and where things are (2026-12-13)
+
+Fixing the documentation site's links (`geng-doc.md` §DC24.4) took Elm's
+`Browser.Dom.focus` out of `Task`'s list of common tasks, since `browser`
+has no `Browser.Dom`. Gilbert asked whether it should have one. Without
+`focus`, a program cannot be made properly usable from the keyboard or
+with a screen reader. It cannot move focus into a dialog that opens, put
+it back on the button that opened it, move it to a row that was just
+added, or follow a skip link. `Html.Attributes.autofocus` acts only when
+an element is inserted. This section is the survey; its questions are in
+§BR20.3.
+
+### BR20.1 · What was measured
+
+**What Elm and Gren have.** Elm's `Browser.Dom` is `focus`, `blur`,
+`getViewport`, `getViewportOf`, `setViewport`, `setViewportOf` and
+`getElement`. Its one `Error` is `NotFound String`. Gren's (`browser`
+6.0.3, `src/Browser/Dom.gren`) is the same with `{}` for `()`, and adds
+`slideViewport` and `slideViewportOf`, which scroll smoothly. Both run
+every task inside `_Browser_withNode`, which waits for an animation frame,
+so that the view drawn for the model the command came with is in the page
+first.
+
+**Their open issues.** `docs/gren-open-issues.md` lists three Gren
+`Browser.Dom` issues to read again when one is ported. Each is a copy of
+an Elm issue:
+
+| Gren | Elm | what | in this design |
+|---|---|---|---|
+| 10 | 106 | `focus` on a disabled button answers `Ok`: Elm checks the element exists, not that it took the focus | `focus` checks, and fails with `NotFocusable` (§BR20.2) |
+| 15 | 86 | `getElement` answers the document's scene and viewport, where the issue expected the element's | `Element` says which is which in its field names and doc |
+| 20 | 63 | with `--optimize`, `Browser.Dom.NotFound` is `undefined` when the kernel builds it | does not arise: the extern is handed its error constructors, as `Browser.Storage`'s are (§BR16) |
+
+Elm's other `Browser.Dom` issues: `getViewport` answering 0 for `y` in an
+`onpopstate` handler (101), a viewport height equal to the scene's on a
+tall page (118), the scene's height differing between Safari and Chrome on
+a short page (8), no `offsetTop` to scroll a container to an element (38),
+and no `getBBox` for SVG (115). Gren's `browser` 87 and 95 (Elm
+`virtual-dom` 178 and 170) are about the virtual DOM losing or carrying
+focus when it reuses or reinserts a node. They are already in
+`gren-open-issues.md` as a design question, and `Html.Keyed` is the
+answer for lists today.
+
+**What users say.** The complaint that comes up most on Elm's Discourse
+and mailing list is timing. A `focus` on an element the same `update`
+adds fails with `NotFound` when the animation frame is missed. The
+workarounds are a `Process.sleep` of 30 to 200 ms before the task, a
+retry on `onAnimationFrame`, or a port. Scrolling an element into view
+has no `Browser.Dom` task at all, and packages such as `elm-scroll`
+compute it from `getElement` and `setViewport`. The web platform's own
+answer is `element.scrollIntoView()`, and `focus({preventScroll: true})`
+when the program scrolls for itself.
+
+**When a command runs, measured.** A probe case (since removed) gave
+`Browser.element` an extern task that looks an id up and focuses it.
+`init`'s command probed an element `init`'s view draws. A click's
+`update` added two inputs, and probed one at once and one after a
+microtask. In all three engines and both shapes:
+
+| probe | found | focused |
+|---|---|---|
+| `init`'s command, its element in `init`'s view | no | — |
+| `update`'s command, its element in that model's view | no | — |
+| the same, one microtask later | yes | yes |
+
+So Geng is worse off than Elm here. A command's task starts **before**
+the redraw of the model it came with, because `element` and `elementLoop`
+run `Command.Internal.run` and then draw. `Process.spawn` steps the new
+process at once, as far as its first wait. A `focus` on a new element
+would fail every time, not now and then. With the order changed, drawing
+first and then starting the command, every probe found its element and
+focused it, in every engine. The other 31 browser cases passed
+unchanged: 186 of 186, with the probe's 6 failing only because it had no
+expected output. The change was then put back, since it is §BR20.3's
+first question.
+
+**Whether `focus` took, measured.** With that order, `update` added a
+disabled button, a plain `div`, a `div` with `tabindex="-1"`, an input
+with `display: none` and one with `visibility: hidden`, and focused each.
+Every one was found. Only the `tabindex` `div` was
+`document.activeElement` afterward, in all three engines. So checking
+`document.activeElement` after `focus()` is the way to tell Elm 106's
+case from a focus that worked.
+
+### BR20.2 · What is proposed
+
+A module `Browser.Dom`, under the name Elm and Gren users will look for:
+
+```
+module Browser.Dom exposing
+    ( focus, blur, scrollIntoView
+    , getViewport, getViewportOf, setViewport, setViewportOf
+    , getElement
+    , Error(..), Viewport, Element
+    )
+
+focus : String -> Task Error {}
+blur : String -> Task Error {}
+scrollIntoView : String -> Task Error {}
+
+getViewport : Task x Viewport
+getViewportOf : String -> Task Error Viewport
+setViewport : { x : Float, y : Float } -> Task x {}
+setViewportOf : String -> { x : Float, y : Float } -> Task Error {}
+
+getElement : String -> Task Error Element
+
+type Error
+    = NotFound String
+    | NotFocusable String
+
+type alias Viewport =
+    { scene : { width : Float, height : Float }
+    , viewport : { x : Float, y : Float, width : Float, height : Float }
+    }
+
+type alias Element =
+    { element : { x : Float, y : Float, width : Float, height : Float }
+    , page : Viewport
+    }
+```
+
+- **Every task sees the view of the model its command came with.** That
+  is §BR20.3's first question: draw, then start the commands, in `init`
+  and in every `update`. Then nothing in `Browser.Dom` waits for a frame,
+  and a program needs no sleep or retry.
+- **Every error names the id**, so a failure says what it was looking
+  for. `focus` fails with `NotFocusable id` when the element is found but
+  `document.activeElement` is not it afterward: it is disabled, hidden or
+  not focusable. `blur` fails only with `NotFound`.
+- **`scrollIntoView`** is `element.scrollIntoView({ block: "nearest",
+  inline: "nearest" })`. It scrolls every container the element is in, and
+  only as far as needed: the usual need for a list moved through by
+  keyboard, and Elm 38's. It and `setViewport` scroll the way the page's
+  CSS `scroll-behavior` says. A program that wants smooth scrolling sets
+  that in CSS, where `prefers-reduced-motion` can turn it off, so Gren's
+  `slideViewport` is not carried over.
+- **`setViewport` takes a record** where Elm takes two `Float`s, so `x`
+  and `y` cannot be swapped.
+- **`Element` says what is what.** Its `element` is the element's box in
+  page coordinates, and its `page` is the page's own `Viewport`, which is
+  what Elm 86 found confusing under the names `scene` and `viewport`.
+- **`Viewport` is read from the root element**, `scrollWidth`,
+  `scrollHeight`, `clientWidth`, `clientHeight` and `scrollX`/`scrollY`,
+  in the standards mode Geng's page is always in. Elm 8 and 118 are cases
+  for the gate to measure in three engines, on a short page and a tall
+  one.
+- **Left out for now:** `focus` with `preventScroll`, selecting an input's
+  text, and SVG's `getBBox`. Each is one more task if a program asks for
+  it. Elements inside a shadow root are not found by id, which the doc
+  says.
+
+The gate case: `corpus/browser/dom-focus`, which focuses an element the
+same `update` adds, focuses a disabled one and expects `NotFocusable`,
+blurs, scrolls a long list's last item into view and reads its
+`getElement` back, and reads the viewport of a short page and a tall one.
+
+### BR20.3 · Questions for Gilbert
+
+1. **Draw before starting the commands?** It changes `Browser.element`
+   for every command, not only `Browser.Dom`'s. A command's task then
+   starts after the redraw of its model, which is one synchronous patch
+   later than today. Nothing measured depends on the current order. Elm's
+   documentation promises no order, and its `Browser.Dom` tasks wait for a
+   frame to get the same effect. *Leaning: yes. Without it, every DOM task
+   needs a wait of its own, which is what Elm users complain about.*
+2. **`NotFocusable`, or `Ok` as Elm answers?** A focus that did not take
+   is almost always a bug, such as a disabled button or a hidden panel.
+   *Leaning: fail, since a program that does not care writes
+   `Task.onError` once.*
+3. **`scrollIntoView` with only `nearest`?** The alternative is a
+   parameter for where the element should land (start, center, end,
+   nearest). *Leaning: `nearest` only, until a program asks for more.*
+4. **Smooth scrolling through CSS only?** That means no `slideViewport`.
+   *Leaning: yes, for `prefers-reduced-motion`.*
