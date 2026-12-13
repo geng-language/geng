@@ -31,8 +31,9 @@ backup_remote="gilramir"
 # ordinary clones with an `origin` the user owns, so the branch they are on is
 # what gets pushed. puritty and the Story Point Saloon, whose apps are built
 # against this repository's compiler, and the site, geng-language.github.io,
-# whose pages document it; `scripts/pull.sh` pulls the same list.
-siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon" "$HOME/prj/geng-language.github.io")
+# whose pages document it, and packages.geng-lang.org, the standard library's
+# documentation; `scripts/pull.sh` pulls the same list.
+siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon" "$HOME/prj/geng-language.github.io" "$HOME/prj/packages.geng-lang.org")
 
 dry_run=0
 do_siblings=1
