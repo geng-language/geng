@@ -1754,3 +1754,37 @@ source (`core`'s `src/Basics.geng`, line 190), which the page shows.
 its markdown for every module, the tree's own files, no link that goes
 nowhere but the known list's, and a few things only the renderer decides
 (`harness/README.md`, the docs gate).
+
+### DC24.4 · The 16 links fixed (2026-12-12, on nene)
+
+Gilbert asked for the links §DC24.3 found to be fixed. Each, and what it
+was:
+
+- **Written for `#name`:** `Task`'s `[andThen](andThen)`, `String`'s
+  `[prepend](prepend)`, `String.Parser`'s `[keep](keep)`, and
+  `HttpServer.Response`'s `HttpServer#setBodyAsString`, which is the
+  module's own.
+- **A name that moved or was misspelled:** `Basics#round` is
+  `Math#round`; `Debug`'s `#Maybe` and `#Result` are `Maybe#Maybe` and
+  `Result#Result`; `String.Parser.Advanced`'s `Parser#mapChompedString`
+  is `String.Parser#mapChompedString`, and its `scopedPayloadUpdate` is
+  `scopedUpdatePayload`.
+- **Something Geng does not have:** `Random`'s sentence about a quadtree
+  in `map4`'s docs is gone, since `Random` has no `map4`. `Task`'s list of
+  common tasks loses Elm's `Browser.Dom.focus`, which `browser` does not
+  have. `Url` and `Url.Parser` said to use them with Elm's
+  `Browser.application`, which `browser` does not have either; they now say
+  a server reads each request's address as a `Url`, the `url` of an
+  `HttpServer.Request`.
+- **An address on Gren's site:** `Time.every`'s `onAnimationFrame` is
+  `Browser.Events#onAnimationFrame` in the tree.
+- **An alias used and not exposed:** `Crypto`'s four RSA `import…`
+  functions take an `ImportRsaKeyParams`, and `Toml.Table`'s `Value` has
+  `TableArrayValue Tables`, but neither module exposed its alias, so a
+  reader could not learn what it was. Both are exposed and documented now.
+  The renderer, for its part, links a type's name only when the tree
+  documents it, so an alias a module keeps to itself is shown as its name
+  with its qualified name as the title, and no link.
+
+`harness/docs-site-known.txt` is empty. The docs gate passes 51 of 51, and
+the `toml`, `toml-conformance` and `url` suites pass.
