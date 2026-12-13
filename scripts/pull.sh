@@ -33,9 +33,10 @@ backup_remote="gilramir"
 
 # Repositories outside this checkout that a build uses: puritty and the Story
 # Point Saloon, whose apps are built against this repository's compiler, and
-# the site, geng-language.github.io, whose pages document it. Ordinary clones;
+# the site, geng-language.github.io, whose pages document it, and
+# packages.geng-lang.org, the standard library's documentation. Ordinary clones;
 # their current branch is what is pulled.
-siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon" "$HOME/prj/geng-language.github.io")
+siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon" "$HOME/prj/geng-language.github.io" "$HOME/prj/packages.geng-lang.org")
 
 dry_run=0
 do_siblings=1

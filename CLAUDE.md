@@ -10,7 +10,8 @@ here, and a piece of work usually touches both.
 
 `scripts/vendor.sh` sets the checkouts up, `scripts/push.sh` backs them up,
 and `scripts/pull.sh` brings another machine's checkouts, puritty's, the
-Story Point Saloon's and the site's (`~/prj/geng-language.github.io`) too, up
+Story Point Saloon's, the site's (`~/prj/geng-language.github.io`) and the
+standard library documentation's (`~/prj/packages.geng-lang.org`) too, up
 to what was pushed (fast-forward only; a dirty
 or diverged checkout is reported).
 `scripts/fetch.sh` fetches the same checkouts and only reports: behind,

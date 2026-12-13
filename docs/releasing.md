@@ -1265,6 +1265,43 @@ yet needed, the decision is:
   deploy time (Dnene156) is what makes the move a DNS change and a
   deploy target.
 
+**Dnene167 · Until a release can be fetched, the site's pages are
+committed** (Gilbert, 2026-12-13). Dnene156 renders the pages at deploy
+time from what each package keeps. That needs `geng` in the site's
+workflow, and no release of it exists to download before 0.1.0. Until one
+does, the pages are rendered here and committed.
+
+- **The repository:** `geng-language/packages.geng-lang.org`, checked out at
+  `~/prj/packages.geng-lang.org`. `scripts/push.sh` and `scripts/pull.sh`
+  list it among the related repositories.
+- **The address:** Pages builds from a workflow. The custom domain is set
+  in its settings, and IONOS has a CNAME from `packages` to
+  `geng-language.github.io`. The org's verification of `geng-lang.org`
+  covers the subdomain.
+  - Pages' first DNS check failed with `InvalidDNSError`. The repository was
+    created at 20:51 UTC and the record a few minutes after. GitHub had
+    looked the name up in between and kept the "no such name" answer, which
+    the zone's SOA allows for 600 s. Every IONOS nameserver and public
+    resolver already answered with the record.
+- **Making it:** `scripts/docs-site.py --publish ~/prj/packages.geng-lang.org`
+  builds every standard package into one tree. It refuses if any link goes
+  nowhere. Otherwise it puts the tree in `site/<version>/`, copies the
+  newest version to `site/latest/`, and writes `site/index.html`, which
+  lists the versions and sends a reader to `latest/`. `site/404.html` is
+  written by hand. The workflow only uploads `site/`.
+- **The version:** the tree's directory is named by `Meta.geng`, which
+  says 0.6.6, not 0.1.0. The first publish is `0.6.6/`. Setting `Meta` to
+  the release's number is the release's own step, and then `0.1.0/` is
+  published beside it, or replaces it.
+- **Measured** (2026-12-13, nene): `site/` is 14 MB in 586 files, the
+  6.6 MB tree twice plus the index and the 404 page. Every link from page
+  to page resolves, apart from the 404 page's links, which point at the
+  site's root.
+- **When a release can be fetched:** the workflow downloads it, the
+  repository keeps only each version's `<package>/package.json`, and the
+  pages are rendered in the deploy, as Dnene156 says. The committed pages
+  then come out of the repository.
+
 ### RL14.13 · A race drops what a reader took (2026-12-06, on nene)
 
 **Where it came from.** puritty's window froze over VDI (puritty
