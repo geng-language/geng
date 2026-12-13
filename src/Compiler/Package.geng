@@ -122,17 +122,17 @@ loadFromPathIn inherited fsPermission path =
             )
 
 
-{-| The sort of errors that can occur when reading a bundle off a `Stream`.
+{-| The sort of errors that can occur when reading a bundle off a `WebStream.Readable`.
 -}
 type LoadFromStreamError
     = FromStreamStreamError WebStream.Error
     | FromStreamInvalidJson Decode.Error
 
 
-{-| This reads a package off a `Stream`.
+{-| This reads a package off a `WebStream.Readable`.
 
 This gives you some flexibility as to how the package bundle is retrieved.
-You can get `Stream`s from `FileSystem` and `HttpClient`.
+You can get them from `FileSystem` and `HttpClient`.
 -}
 loadFromStream : WebStream.Readable Bytes -> Task LoadFromStreamError Package
 loadFromStream stream =
@@ -157,9 +157,9 @@ consumeString stream =
     WebStream.readUntilClosed (\chunk result -> Ok (result ++ chunk)) "" stream
 
 
-{-| Save a package to a `Stream`.
+{-| Save a package to a `WebStream.Writable`.
 
-You'll have to create the `Stream` yourself using `FileSystem`, `HttpClient` or some
+You'll have to create the stream yourself using `FileSystem`, `HttpClient` or some
 other module.
 
 The package will be encoded to JSON and compressed with gzip.
