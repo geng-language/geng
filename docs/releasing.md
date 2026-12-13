@@ -3583,3 +3583,30 @@ applications written in Geng, not part of it.
 **Dgmk82 · nene is frozen until step 3 is done.** Everything there is
 pushed (Gilbert, 2026-12-13), and no work is done there until the fold
 lands and nene clones again.
+
+### RL21.4 · Step 2, the scan (2026-12-13, on gmktec7)
+
+What was scanned: this tree's whole history (1,553 commits, 440 MB of
+patches), the commits each of the seven forks' `geng` branches has past
+upstream's `main`, and those of `format-lib`, `argparse`, `i18next` and
+`diff` past their own `main`. Upstream's history is public already.
+
+- **gitleaks 8:** no finding in the forks or the libraries. In this tree two,
+  neither a secret: `RsaPssKey`, a type in `crypto`'s exposing list, and an
+  Ed25519 private key in `accept/core-crypto-unreleased`, which is RFC 8032's
+  test vector 1.
+- **Who:** every commit of all twelve is Gilbert's, as Gilbert Ramirez
+  <gram@alumni.rice.edu>. The only other addresses are `noreply@anthropic.com`
+  in Co-Authored-By lines and example addresses.
+- **Other people:** the GitHub accounts named are public projects' and
+  upstream maintainers' (`gren-lang`, `blaix`, `toml-lang`, `nst`, `ivmai`,
+  `turboMaCk`, `parapluu`, `erlang`, `llvm`, `WebAssembly`); the dotted
+  quads are versions (OTP's 27.3.4.17) and a test's unroutable 10.255.255.1;
+  no phone number, no street address, and no private key or token.
+- **The users whose reports `ffi.md` §F9.6–§F9.9 answer** are named nowhere,
+  nor their projects or paths.
+- **Left for Gilbert to judge, Gilbert's own (Dnene94 allows them):**
+  `m3-os.md` §OS22 quotes him on colleagues in Korea who use EUC-KR; and 13
+  files name his private project `hangil-collab`, its paths
+  (`~/prj/hangil-collab/PLANNING.md`, `spike/beam/`) and its data's sizes,
+  nothing about anyone in it.
