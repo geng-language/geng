@@ -170,6 +170,7 @@ run appDef tokens =
                     -- Otherwise, call the parse function.
                     "--version" -> HelpText <| PP.text appDef.version
                     "--help" -> HelpText <| appHelpText appDef
+                    "-h" -> HelpText <| appHelpText appDef
                     _ -> parse appDef.name command rawTokensAfterCommand
 
             Nothing ->
@@ -248,6 +249,12 @@ appHelpText appDef =
 runPrefix : String -> String -> Array String -> GroupParser result -> CommandParseResult result
 runPrefix appName prefixName rawTokensAfterPrefix ((GroupParser { parseFn = parse }) as groupParser) =
     when Array.popFirst rawTokensAfterPrefix is
+        Just { first = "--help" } ->
+            HelpText <| prefixHelpText appName prefixName groupParser
+
+        Just { first = "-h" } ->
+            HelpText <| prefixHelpText appName prefixName groupParser
+
         Just { first = command, rest = rawTokens } ->
             -- The command's help text shows its usage line as `appName word`, so
             -- the prefix goes with the name: `geng package docs`, not `geng docs`.
@@ -417,7 +424,11 @@ parseRawTokens knownFlags tokens =
         stepNext tokens_ acc =
             when Array.popFirst tokens_ is
                 Just { first = token, rest = remaining } ->
-                    if String.startsWith "--" token && not (String.contains "=" token) then
+                    if token == "-h" then
+                        -- -h is --help, the one short flag (geng -h, geng make -h)
+                        stepNext remaining { acc | flags = Dict.set "help" "" acc.flags }
+
+                    else if String.startsWith "--" token && not (String.contains "=" token) then
                         -- Bare flag (--flag with no '=') needs special handling
                         let
                             withoutPrefix =

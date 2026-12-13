@@ -78,6 +78,31 @@ suites =
 
                     _ ->
                         Expect.fail "--help didn't print help text"
+            , pure "-h is --help, before a command, after one and after a prefix" <| \{} ->
+                let
+                    parser =
+                        { testApp
+                            | commands =
+                                Parser.defineGroup
+                                    |> Parser.withCommand testCmd
+                                    |> Parser.withPrefix "package" (Parser.defineGroup |> Parser.withCommand testCmd)
+                        }
+                in
+                Expect.all
+                    [ \{} -> Expect.equal (Parser.run parser [ "--help" ]) (Parser.run parser [ "-h" ])
+                    , \{} -> Expect.equal (Parser.run parser [ "make", "--help" ]) (Parser.run parser [ "make", "-h" ])
+                    , \{} -> Expect.equal (Parser.run parser [ "package", "make", "--help" ]) (Parser.run parser [ "package", "make", "-h" ])
+                    , \{} -> Expect.equal (Parser.run parser [ "package" ]) (Parser.run parser [ "package", "-h" ])
+                    , \{} -> Expect.equal (Parser.run parser [ "package" ]) (Parser.run parser [ "package", "--help" ])
+                    ]
+                    {}
+            , pure "-h after -- is an argument, not --help" <| \{} ->
+                when runCommand testCmd [ "make", "--", "-h" ] is
+                    Parser.HelpText _ ->
+                        Expect.fail "-h after -- printed help text"
+
+                    _ ->
+                        Expect.pass
             , pure "If you don't pass a command, the help text is printed" <| \{} ->
                 Expect.equal
                     (runCommand testCmd [])
