@@ -27,6 +27,7 @@ import Stream.Log
 import Task exposing (Task)
 import UInt8
 import Terminal
+import Terminal.Ast
 import Terminal.BackendWorker
 import Terminal.Color
 import Terminal.Beam
@@ -116,6 +117,9 @@ serveBackend request =
 
             Ok { target = "fmt", value = value } ->
                 Terminal.Format.serve fsPermission toString fromString value
+
+            Ok { target = "ast", value = value } ->
+                Terminal.Ast.serve fsPermission toString fromString value
 
             Ok { target = "own", value = value } ->
                 Terminal.Own.serve fsPermission fromString value
@@ -751,6 +755,53 @@ parseCommand context compilerPath =
                         |> Task.andThen (Stream.Log.line context.stdout)
                         |> succeeded
                         |> Task.onError (endWithErrorReport (Report.Terminal printOpts))
+
+                CliParser.Ast astFlags ->
+                    let
+                        outputType =
+                            when astFlags.report is
+                                Just {} ->
+                                    Report.Json
+
+                                Nothing ->
+                                    Report.Terminal printOpts
+                    in
+                    (if astFlags.paths == [] then
+                        Terminal.PackageInstall.readProjectOutline context.fsPermission
+                            |> Task.mapError Terminal.PackageInstall.prettifyProjectOutlineError
+                            |> Task.map Terminal.Format.Project
+
+                     else
+                        Task.succeed (Terminal.Format.Paths astFlags.paths)
+                    )
+                        |> Task.andThen
+                            (\sources ->
+                                Terminal.Ast.run
+                                    { stdout = context.stdout
+                                    , stderr = context.stderr
+                                    , fsPermission = context.fsPermission
+                                    , pathToString = context.pathToString
+                                    , pathFromString = context.pathFromString
+                                    , sources = sources
+                                    , output = astFlags.output
+                                    }
+                            )
+                        |> Task.andThen
+                            (\outcome ->
+                                when outcome is
+                                    Err report ->
+                                        endWithErrorReport outputType report
+
+                                    Ok [] ->
+                                        Task.succeed 0
+
+                                    Ok reports ->
+                                        Array.foldl
+                                            (\report previous -> previous |> Task.andThen (\_ -> endWithErrorReport outputType report))
+                                            (Task.succeed 1)
+                                            reports
+                            )
+                        |> Task.onError (endWithErrorReport outputType)
 
 
 {-| The options a report is printed with. -}

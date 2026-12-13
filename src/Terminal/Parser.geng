@@ -3,6 +3,7 @@ module Terminal.Parser exposing
     , MakeFlags
     , ReleaseFlags
     , FormatFlags
+    , AstFlags
     , ProtobufFlags
     , ChecksOptions
     , DocsFlags
@@ -52,6 +53,7 @@ type Command
     | Test TestOptions
     | Format FormatFlags
     | Protobuf ProtobufFlags
+    | Ast AstFlags
 
 
 type alias InitFlags =
@@ -90,6 +92,14 @@ type alias ReleaseFlags =
 type alias FormatFlags =
     { paths : Array Path
     , check : Bool
+    }
+
+
+{-| `geng generate ast` (geng-lang `generate-ast.md`, Dnene163–Dnene164). -}
+type alias AstFlags =
+    { paths : Array Path
+    , output : Maybe Path
+    , report : Maybe {}
     }
 
 
@@ -784,6 +794,41 @@ generateCommands =
                     ]
             , builder =
                 \_args flags -> Docs flags
+            }
+        |> Cli.Parser.withCommand
+            { word = "ast"
+            , arguments =
+                Cli.Parser.zeroOrMoreArgs Cli.Parser.pathParser
+            , flags =
+                Cli.Parser.initFlags
+                    (\output report ->
+                        { output = output
+                        , report = report
+                        }
+                    )
+                    |> Cli.Parser.flag "output" Cli.Parser.pathParser "Write the trees to this file instead of the terminal."
+                    |> Cli.Parser.flag "report" reportParser "You can say --report=json to get error messages as JSON. This is only really useful if you are an editor plugin. Humans should avoid it!"
+            , commonDescription = Nothing
+            , summary =
+                "The `generate ast` command writes each module's syntax tree as JSON, for other tools to read:"
+            , example =
+                PP.verticalBlock
+                    [ PP.words "geng generate ast src/Main.geng"
+                        |> PP.indent
+                        |> PP.color PP.Green
+                    , PP.empty
+                    , PP.words
+                        """
+                        This writes one line of JSON for each module: the format's version, the
+                        module's path, its tree as the parser reads it, with every position, and
+                        its comments. Give it files or directories, which are walked all the way
+                        down, or nothing for every module of the project, as geng fmt finds them.
+                        A file that does not parse is reported, the others are still written, and
+                        the command fails. `geng help ast` describes the tree.
+                        """
+                    ]
+            , builder =
+                \args flags -> Ast { paths = args, output = flags.output, report = flags.report }
             }
         |> Cli.Parser.withCommand
             { word = "protobuf"

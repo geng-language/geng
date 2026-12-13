@@ -1,0 +1,241 @@
+module Terminal.Ast exposing
+    ( Config
+    , Outcome
+    , run
+    , serve
+    , version
+    )
+
+{-| `geng generate ast`: each module's syntax tree as JSON, for other tools
+(geng-lang `generate-ast.md`, Dnene163 and Dnene164).
+
+The tree is the one `geng fmt` reads, `compiler-common`'s parser's, with every
+position, and the comments beside it. It is written by `gren-format-lib`'s
+encoders, which were the standalone formatter's `--pre-ast` and are kept as
+the format: when what they write changes, `version` changes, and the `docs`
+gate's golden trees say when it has (§GA4).
+
+One line of JSON a module, in the order the files are found:
+
+    {"version": 1, "path": "src/Main.geng", "module": {...}, "comments": [...]}
+
+The files are found as `geng fmt` finds them, and read, parsed and encoded on
+`geng fmt`'s worker thread, since the parser and the encoders recurse once for
+each level of the source (`Terminal.BackendWorker`, D786). A file that does not
+parse is reported as `geng fmt` reports it, and the others are still written.
+-}
+
+import Bytes exposing (Bytes)
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
+import Compiler.Ast.Source as Src
+import Compiler.Ast.Source.Json as SourceJson
+import Compiler.Parse.Context as Context
+import Compiler.Parse.Context.Json as ContextJson
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Stream
+import Stream.Log
+import Task exposing (Task)
+import Terminal.BackendWorker as BackendWorker
+import Terminal.Format as Format
+
+
+{-| The format's version. It changes whenever what is written changes: a field
+added, renamed or dropped, or a node written another way. -}
+version : Int
+version =
+    1
+
+
+type alias Config =
+    { stdout : Stream.Writable Bytes
+    , stderr : Stream.Writable Bytes
+    , fsPermission : FileSystem.Permission
+    , pathToString : Path -> String
+    , pathFromString : String -> Path
+    , sources : Format.Sources
+    , output : Maybe Path
+    }
+
+
+{-| What a run did: the reports of the files that did not parse or could not
+be read, which the caller prints, or the one report that stopped it. -}
+type alias Outcome =
+    Result Report (Array Report)
+
+
+run : Config -> Task x Outcome
+run config =
+    let
+        formatConfig =
+            -- `gather` says a skipped link on its "stdout"; here that is the
+            -- terminal's error stream, since stdout carries the trees.
+            { stdout = config.stderr
+            , fsPermission = config.fsPermission
+            , pathToString = config.pathToString
+            , pathFromString = config.pathFromString
+            , sources = config.sources
+            , check = False
+            }
+    in
+    Format.gather formatConfig
+        |> Task.mapError Format.prettifyError
+        |> Task.andThen
+            (\files ->
+                if files == [] then
+                    Task.fail (Report.create "NOTHING TO READ" Nothing (PP.words "I can't find any .geng files to read."))
+
+                else
+                    BackendWorker.call "formatter" (request config files) (answerDecoder config.pathFromString)
+            )
+        |> Task.andThen
+            (\answered ->
+                write config (String.join "" (Array.map (\line -> line ++ "\n") answered.lines))
+                    |> Task.map (\_ -> Ok (Array.map Format.prettifyError answered.failures))
+            )
+        |> Task.onError (\report -> Task.succeed (Err report))
+
+
+write : Config -> String -> Task Report {}
+write config text =
+    when config.output is
+        Nothing ->
+            Stream.Log.string config.stdout text
+
+        Just path ->
+            FileSystem.writeFile config.fsPermission (Bytes.fromString text) path
+                |> Task.map (\_ -> {})
+                |> Task.mapError
+                    (\e ->
+                        Report.create "CANNOT WRITE THE TREES"
+                            (Just path)
+                            (PP.words ("I cannot write " ++ config.pathToString path ++ ": " ++ FileSystem.errorToString e))
+                    )
+
+
+request : Config -> Array { path : Path, display : String } -> Encode.Value
+request config files =
+    Encode.object
+        [ { key = "target", value = Encode.string "ast" }
+        , { key = "files"
+          , value =
+                Encode.array
+                    (\file ->
+                        Encode.object
+                            [ { key = "path", value = Encode.string (config.pathToString file.path) }
+                            , { key = "display", value = Encode.string file.display }
+                            ]
+                    )
+                    files
+          }
+        ]
+
+
+{-| Every file read, parsed and encoded on the worker's thread, a failure kept
+and the next file read, answered as `answerDecoder` reads it. -}
+serve : FileSystem.Permission -> (Path -> String) -> (String -> Path) -> Decode.Value -> Task Never String
+serve fs toString fromString value =
+    let
+        fileDecoder =
+            Decode.map2 (\path display -> { path = fromString path, display = display })
+                (Decode.field "path" Decode.string)
+                (Decode.field "display" Decode.string)
+
+        one file previous =
+            previous
+                |> Task.andThen
+                    (\done ->
+                        Format.readSource { fsPermission = fs } file.path
+                            |> Task.andThen
+                                (\{ source } ->
+                                    when Format.parseModule Format.ParseFailure file.path source is
+                                        Err err ->
+                                            Task.fail err
+
+                                        Ok { ast, payload } ->
+                                            Task.succeed (encodeModule file.display ast payload)
+                                )
+                            |> Task.map (\line -> { done | lines = Array.pushLast line done.lines })
+                            |> Task.onError (\err -> Task.succeed { done | failures = Array.pushLast (encodeFailure toString err) done.failures })
+                    )
+    in
+    when Decode.decodeValue (Decode.field "files" (Decode.array fileDecoder)) value is
+        Err e ->
+            Task.succeed (Encode.encode 0 (Encode.object [ { key = "refused", value = Encode.string ("The tree's request was not one it reads: " ++ Decode.errorToString e) } ]))
+
+        Ok files ->
+            Array.foldl one (Task.succeed { lines = [], failures = [] }) files
+                |> Task.map
+                    (\done ->
+                        Encode.encode 0
+                            (Encode.object
+                                [ { key = "lines", value = Encode.array Encode.string done.lines }
+                                , { key = "failures", value = Encode.array identity done.failures }
+                                ]
+                            )
+                    )
+
+
+encodeModule : String -> Src.Module -> Context.Context -> String
+encodeModule display ast payload =
+    Encode.encode 0
+        (Encode.object
+            [ { key = "version", value = Encode.int version }
+            , { key = "path", value = Encode.string display }
+            , { key = "module", value = SourceJson.encodeModule ast }
+            , { key = "comments", value = ContextJson.encodeComments payload.comments }
+            ]
+        )
+
+
+encodeFailure : (Path -> String) -> Format.Error -> Encode.Value
+encodeFailure toString err =
+    let
+        failed kind path message =
+            Encode.object
+                [ { key = "failed", value = Encode.string kind }
+                , { key = "path", value = Encode.string (toString path) }
+                , { key = "message", value = Encode.string message }
+                ]
+    in
+    when err is
+        Format.ReadFailure { path, error } ->
+            failed "read" path error
+
+        Format.ParseFailure { path, error } ->
+            failed "parse" path error
+
+        _ ->
+            Encode.object [ { key = "failed", value = Encode.string "other" } ]
+
+
+answerDecoder : (String -> Path) -> Decode.Decoder { lines : Array String, failures : Array Format.Error }
+answerDecoder fromString =
+    let
+        failure =
+            Decode.map3 (\kind path message -> { kind = kind, path = fromString path, message = message })
+                (Decode.field "failed" Decode.string)
+                (Decode.field "path" Decode.string)
+                (Decode.field "message" Decode.string)
+                |> Decode.andThen
+                    (\{ kind, path, message } ->
+                        when kind is
+                            "read" ->
+                                Decode.succeed (Format.ReadFailure { path = path, error = message })
+
+                            "parse" ->
+                                Decode.succeed (Format.ParseFailure { path = path, error = message })
+
+                            _ ->
+                                Decode.fail ("a failure I do not know, " ++ kind)
+                    )
+    in
+    Decode.oneOf
+        [ Decode.map2 (\lines failures -> { lines = lines, failures = failures })
+            (Decode.field "lines" (Decode.array Decode.string))
+            (Decode.field "failures" (Decode.array failure))
+        , Decode.field "refused" Decode.string |> Decode.andThen Decode.fail
+        ]
