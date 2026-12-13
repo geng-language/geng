@@ -1,0 +1,73 @@
+module Shapes exposing
+    ( Shape(..)
+    , Sized(..)
+    , Token
+    , area
+    , cell
+    , describe
+    )
+
+{-| Shapes, to show the tree each kind of declaration makes. -}
+
+import Array exposing (Array)
+import Task exposing (Task)
+
+
+{-| A shape. -}
+type Shape
+    = Circle Float
+    | Rect { width : Float, height : Float }
+
+
+{-| A token, used once. -}
+@affine
+type Token
+    = Token
+
+
+type alias Grid =
+    { cells : Array (c : Int where 0 <= c && c < 256)
+    }
+
+
+class Sized a where
+    size : a -> Int
+
+
+instance Sized Shape where
+    size shape =
+        1
+
+
+-- The area, by kind.
+area : Shape -> Float
+area shape =
+    when shape is
+        Circle r ->
+            3.14159 * r * r
+
+        Rect { width, height } ->
+            width * height
+
+
+{- A cell of the grid, which a refinement keeps a byte. -}
+cell : Grid -> Int -> (v : Int where 0 <= v && v < 256)
+cell grid i =
+    let
+        found =
+            Array.get i grid.cells
+    in
+    Maybe.withDefault 0 found
+
+
+describe : Shape -> String
+describe shape =
+    if area shape > 10 then
+        "big 👋 é"
+
+    else
+        "small"
+
+
+@extern(js, "Shapes", "now")
+now : Task x Int

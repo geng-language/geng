@@ -1,7 +1,8 @@
 # `geng generate ast`: a module's syntax tree, for tools
 
 Status: **survey, 2026-12-13, on nene. Gilbert's answers to the first four
-questions are Dnene163 (§GA3); §GA5's are open.**
+questions are Dnene163 (§GA3), and to §GA5's five Dnene164. Built the same
+day (§GA7).**
 
 Gilbert wants the Geng toolchain to write a module's abstract syntax tree
 for other tools to read. It goes under `generate`, beside `docs` and
@@ -67,9 +68,13 @@ the questions still open.
   - A doc comment is in the tree, on its declaration. Every other comment
     is in `context.comments`, as `{"type": "line"|"block", "value",
     "start", "end"}`.
-  - Operators are left as the parser reads them: `{"type": "binops"}` is
-    a flat chain. Precedence is resolved only by canonicalization, so a
-    tool that wants `a + b * c` grouped must know the operators' fixity.
+  - Operators are left as the parser reads them. Each `{"type": "binops"}`
+    node has one `left`, `operator` and `right`, and a chain nests to the
+    left in the order it is written, whatever the operators' precedence:
+    `a + b * d - e` is `((a + b) * d) - e`. Precedence is resolved only by
+    canonicalization, so a tool that wants the chain grouped must regroup
+    it by the operators' fixity. (Measured while writing `geng help ast`.
+    This section first said "a flat chain", which was wrong.)
   - Some field names carry Haskell's spelling: `module_`, `type_`.
 - **What it drops.** Every constructor of the tree is encoded: each
   encoder is a `when` with no catch-all, so a new constructor fails to
@@ -146,3 +151,60 @@ a few sources with their expected JSON, and the version in each
   backend's.
 - **`geng help ast`**: a page on the format, which the `docs` gate's help
   checks would then hold.
+
+## GA7 · Built (Dnene164, 2026-12-13)
+
+Gilbert took all five of §GA5's recommendations (Dnene164): paths as
+`geng fmt` takes them, JSON Lines with `--output=FILE`, `geng fmt`'s
+handling of a file that does not parse, `whereAt` encoded, and the
+spellings left.
+
+- **`geng generate ast [PATHS] [--output=FILE] [--report=json]`**
+  (`Terminal.Ast` in the fork).
+  - Files are found by `Terminal.Format.gather`, the same as `geng fmt`.
+    A skipped link is said on standard error, since standard output
+    carries the trees.
+  - The files are read, parsed and encoded on `geng fmt`'s worker
+    thread, as request `"ast"`.
+  - Each module is one line:
+    `{"version": 1, "path", "module", "comments"}`. The path is the one
+    the files were found by, relative to the project with no arguments.
+  - A file that does not parse, or cannot be read, is reported as
+    `geng fmt` reports it, after the other modules' trees are written,
+    and the command exits 1.
+- **`gren-format-lib`**: `Compiler.Ast.Source.Json` writes `"whereAt"`
+  beside `"predicate"`, on a named type and on a record field.
+  `Compiler.Parse.Context.Json` exposes `encodeComments`, the list alone.
+  The standalone `gren-format --pre-ast` gains `whereAt` too.
+- **The gate** is part of `docs` (§GA4, `harness/docs.py`):
+  - `corpus/ast/syntax` is one module with a union, an `@affine` type, an
+    alias with a refined field, a class and an instance, a `when`, a
+    `let`, a refined return type, an `if`, a non-ASCII string, an
+    `@extern`, a doc comment, a line comment and a block comment. It
+    holds 82 KB of indented JSON.
+  - `corpus/ast/parse-error` has a module that parses and one that does
+    not, under `src/Broken/` with `"parses": false`, so that the `fmt`
+    gate passes over it. The answer is exit 1, one tree, and one
+    `FAILED TO PARSE` report for `src/Broken/Bad.geng`.
+  - `ast/standard` runs the command over the sixteen standard packages'
+    `src/`. Every module must give a tree, with none reported, at a
+    version the goldens hold.
+  - `--record-ast` writes the goldens.
+  - Changing one golden's version to 2 fails `ast/syntax`, so the gate
+    can fail.
+
+- **`geng help ast`** (`help/ast.md` in the fork) is the page for
+  users: what the command reads and writes, the line's four fields,
+  positions in code points, an example tree, that operators are as
+  written and not grouped, and what happens when a file does not parse.
+  It is listed after `profile`, and the command's `--help` names it.
+
+**Measured.** On the build with `geng help ast`:
+- The `docs` gate passes 54 of 54: the `ast` cases, `ast/standard`, and
+  `help-list` and `help-missing` re-recorded for the new topic.
+- `fmt` and `core-golden` pass 265 of 265. `core-golden`'s `deps.sha256`
+  had been stale since today's two doc-comment edits to `url.Url`
+  (0273b684, edc151a7), since the module comment is part of its Core. It
+  was re-recorded first, with only `url.Url`'s 22 lines moving.
+- The suites pass: `cli` 78, `compiler-node-cli` 6, `format` 405,
+  `format-cli` 91.

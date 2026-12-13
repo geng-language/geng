@@ -56,6 +56,14 @@ application of its runtime depends on it, and `geng doc --json` on each of
 its modules must give the module `geng generate docs` wrote, its `targets`
 and `limitedBy` included, and its ownership facts aside, which only
 `geng generate docs` asks the checker for.
+
+**`geng generate ast` writes the trees it wrote** (`generate-ast.md` §GA4,
+Dnene164). Each `corpus/ast/<case>/` is run as `geng generate ast
+--report=json src`, and its exit status, trees and reports must be
+`expected.json`'s; `--record-ast` writes them. Every tree carries the format's
+version, so a change to the format fails here until it is re-recorded and the
+version decided. And `ast/standard` runs it over every standard package's
+`src/`: every module must give a tree, of that version.
 """
 
 from __future__ import annotations
@@ -716,6 +724,45 @@ def site_checks(root: Path, names: list[str]) -> list[str]:
     return problems
 
 
+AST = REPO / "corpus" / "ast"
+
+
+def ast(cwd: Path, args: list[str]) -> tuple[int, list, list]:
+    """`geng generate ast` in `cwd`: its exit status, its trees and its JSON reports."""
+    r = subprocess.run(["node", str(FORK / "app"), "generate", "ast", "--report=json", *args],
+                       cwd=cwd, env=env(), capture_output=True, text=True)
+    trees = [json.loads(line) for line in r.stdout.splitlines() if line]
+    reports, rest = [], r.stderr.strip()
+    decoder = json.JSONDecoder()
+    while rest:
+        value, end = decoder.raw_decode(rest)
+        reports.append(value)
+        rest = rest[end:].strip()
+    return r.returncode, trees, reports
+
+
+def ast_case(case: Path) -> str:
+    status, trees, reports = ast(case, ["src"])
+    return json.dumps({"exit": status, "trees": trees, "reports": reports}, indent=2, ensure_ascii=False) + "\n"
+
+
+def ast_standard() -> list[str]:
+    """Every standard module gives a tree, of the version the goldens hold."""
+    want = {t["version"] for c in AST.iterdir() if (c / "expected.json").exists() for t in json.loads((c / "expected.json").read_text())["trees"]}
+    problems = []
+    for name, path in STANDARD.items():
+        status, trees, reports = ast(path, ["src"])
+        count = sum(1 for f in (path / "src").rglob("*.geng") if f.name[0].isupper() and not any(part.startswith(".") for part in f.relative_to(path).parts))
+        if status != 0 or reports:
+            problems.append(f"{name}: exit {status}, {len(reports)} reports: {[r.get('path') for r in reports][:3]}")
+        if len(trees) != count:
+            problems.append(f"{name}: {len(trees)} trees for {count} modules")
+        versions = {t["version"] for t in trees}
+        if versions - want:
+            problems.append(f"{name}: version {sorted(versions)}, where the goldens hold {sorted(want)}")
+    return problems
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("-f", "--filter", default="")
@@ -724,7 +771,14 @@ def main() -> None:
     p.add_argument("--no-standard", action="store_true", help="the fixtures only")
     p.add_argument("--show-doc", metavar="CASE", help="print a geng doc case's two answers as they are now")
     p.add_argument("--record-doc", action="store_true", help="write every geng doc case's expected files from this build")
+    p.add_argument("--record-ast", action="store_true", help="write every corpus/ast case's expected.json from this build")
     a = p.parse_args()
+
+    if a.record_ast:
+        for case in sorted(c for c in AST.iterdir() if c.is_dir()):
+            (case / "expected.json").write_text(ast_case(case))
+            print(f"recorded ast/{case.name}")
+        return
 
     if a.show:
         case = next(CORPUS.glob(f"*/{a.show}"), None)
@@ -796,6 +850,31 @@ def main() -> None:
             if a.verbose:
                 for f, want, got in bad:
                     sys.stdout.write("".join(difflib.unified_diff(want.splitlines(True), got.splitlines(True), f, "this build")))
+
+    for case in sorted(c for c in AST.iterdir() if c.is_dir()):
+        if a.filter not in case.name and a.filter != "ast":
+            continue
+        want = (case / "expected.json").read_text() if (case / "expected.json").exists() else ""
+        got = ast_case(case)
+        if got == want:
+            passed += 1
+            print(f"ok   ast/{case.name}")
+        else:
+            failed += 1
+            print(f"FAIL ast/{case.name}")
+            if a.verbose:
+                sys.stdout.write("".join(difflib.unified_diff(want.splitlines(True), got.splitlines(True), "expected.json", "this build")))
+
+    if not a.no_standard and (not a.filter or a.filter == "ast"):
+        problems = ast_standard()
+        if problems:
+            failed += 1
+            print("FAIL ast/standard")
+            for prob in problems:
+                print("     " + prob)
+        else:
+            passed += 1
+            print("ok   ast/standard")
 
     if not a.filter or "help" in a.filter:
         known = packages_by_name()

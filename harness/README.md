@@ -650,6 +650,15 @@ has its entry, `Array.Array` links to its own, `Json.Decode.map8`'s
 signature breaks at its arrows, `node`'s `HttpServer` links `core`'s `Task`,
 and `Array.md` is `geng doc`'s markdown of the module.
 
+It holds `geng generate ast` too (`generate-ast.md` §GA4, Dnene164). Each
+`corpus/ast/<case>/` runs `geng generate ast --report=json src`, and its
+exit status, trees and reports must be its `expected.json`;
+`./harness/docs.py --record-ast` writes them. Every tree carries the
+format's version, so a change to what is written fails here until it is
+re-recorded and the version decided. `ast/standard` runs it over every
+standard package's `src/`: each module gives a tree, at a version the
+goldens hold.
+
 ## The packages' own suites
 
 `./harness/suites.py` builds each ported package's own test suite with the fork
