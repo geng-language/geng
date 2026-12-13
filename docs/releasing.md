@@ -1241,6 +1241,30 @@ link to its documentation), and a check on each pull request that the
 repository is there and its `geng.toml` says what the row says. The rows are
 data so that an index made later can start from them.
 
+**Dnene165 · The documentation stays on GitHub Pages until the service is
+built, then moves to a VPS under the same name** (Gilbert, 2026-12-13).
+Gilbert thought of a VPS for `packages.geng-lang.org`, serving the static
+documentation and, later, the service Dnene156 waits on. Since it is not
+yet needed, the decision is:
+
+- **Now:** Pages serves the documentation, as Dnene156 says, and as it
+  serves `geng-lang.org`. Pages handles TLS, the CDN, updates and uptime.
+  Its limits do not bind: one version of the standard library's
+  documentation is 6.6 MB in 292 files (the docs gate's build of 0.6.6),
+  so the 1 GB soft cap holds over a hundred releases. `latest/` is a copy
+  of the newest version, since Pages has no HTTP redirects.
+- **When the service is built:** `packages.geng-lang.org` points at the
+  VPS. The same deploy copies the rendered tree there instead of to
+  Pages, and the VPS serves the static versions beside the service's
+  routes, under the same URLs. `latest/` can become a redirect then.
+- **Why not both on a VPS now:** the documentation would depend on a
+  machine that has to be kept up, and a service that fails or is broken
+  into would take it down too. The documentation is what people and
+  `llms.txt`'s readers must always reach. A VPS idle until there is a
+  service is upkeep for nothing. Committing only data and rendering at
+  deploy time (Dnene156) is what makes the move a DNS change and a
+  deploy target.
+
 ### RL14.13 · A race drops what a reader took (2026-12-06, on nene)
 
 **Where it came from.** puritty's window froze over VDI (puritty
