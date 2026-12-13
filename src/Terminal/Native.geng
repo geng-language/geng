@@ -6,6 +6,7 @@ module Terminal.Native exposing
     , abandon
     , build
     , expandLinked
+    , checkDirectories
     , isTarget
     , otherPlatform
     , plan
@@ -124,8 +125,11 @@ with C++ exports `<name>_*` alone, by a version script. A
 `cxx-flags` and `link-flags` reach that package's C and C++ and the link
 (`Compiler.Outline.NativeFlags`), and such a package is compiled apart, as one
 with `pkg-config` modules is. Their `${NAME}`s are the environment's
-variables, replaced before anything is compiled, and one that is not set is
-a report (`expandLinked`, Dgmk74).
+variables, replaced before anything is compiled; those not set are one report
+naming each and everywhere it is named (`expandLinked`, Dgmk74, Dgmk75). An
+include or library directory not there is a report before the compiler runs
+(`checkDirectories`), and a compiler's refusal lists the variables the tables
+named and their values (Dgmk75).
 
 -}
 
@@ -200,6 +204,7 @@ type alias Linked =
     , modules : Array String
     , libraries : Array String
     , flags : Outline.NativeFlags
+    , variables : Array { name : String, value : String }
     }
 
 
@@ -344,46 +349,112 @@ toolchain platform envVars =
 {-| Each `[native]` table's flags and directories with `${NAME}` replaced by
 the environment's `NAME` (geng-lang `ffi.md` §F9.6, Dgmk74), so that a
 package names where a vendor's library is installed on each machine without
-saying where. A variable that is not set, or is empty, is a report naming
-the package, the key and the variable, before anything is compiled. `${` not
+saying where, and each table's `variables`, the names it used with their
+values, which a report of the compiler's names (§F9.7, Dgmk75). Variables
+that are not set, or are empty, are one report naming every one, and every
+package, key and value that names it, before anything is compiled. `${` not
 followed by a name and a `}` is left as it is written.
 -}
 expandLinked : Dict String String -> Array Linked -> Result Report (Array Linked)
 expandLinked envVars linked =
-    Result.sequenceMap (\one -> expandFlags envVars one |> Result.map (\flags -> { one | flags = flags })) linked
+    let
+        expanded =
+            Array.map (\one -> { one = one, done = expandFlags envVars one }) linked
+
+        unset =
+            Array.mapAndFlatten
+                (\each -> Array.map (\u -> { package = each.one.name, key = u.key, value = u.value, name = u.name }) each.done.unset)
+                expanded
+
+        variables used =
+            distinct used
+                |> Array.map (\name -> { name = name, value = Dict.get name envVars |> Maybe.withDefault "" })
+
+        finished each =
+            let
+                one =
+                    each.one
+            in
+            { one | flags = each.done.flags, variables = variables each.done.used }
+    in
+    if Array.isEmpty unset then
+        Ok (Array.map finished expanded)
+
+    else
+        Err (unsetVariables unset)
 
 
-expandFlags : Dict String String -> Linked -> Result Report Outline.NativeFlags
+{-| Each value once, in the order first seen. -}
+distinct : Array String -> Array String
+distinct values =
+    Array.foldl
+        (\value acc ->
+            if Array.member value acc then
+                acc
+
+            else
+                Array.pushLast value acc
+        )
+        []
+        values
+
+
+expandFlags :
+    Dict String String
+    -> Linked
+    -> { flags : Outline.NativeFlags, used : Array String, unset : Array { key : String, value : String, name : String } }
 expandFlags envVars linked =
     let
         texts key values =
-            Result.sequenceMap (\value -> expandText envVars value |> Result.mapError (unsetVariable linked key value)) values
+            let
+                each =
+                    Array.map (\value -> { value = value, done = expandText envVars value }) values
+            in
+            { values = Array.map (\one -> one.done.text) each
+            , used = Array.mapAndFlatten (\one -> one.done.used) each
+            , unset = Array.mapAndFlatten (\one -> Array.map (\name -> { key = key, value = one.value, name = name }) one.done.unset) each
+            }
 
         directories key values =
-            texts key (Array.map Path.toPosixString values)
-                |> Result.map (Array.map Path.fromPosixString)
+            let
+                done =
+                    texts key (Array.map Path.toPosixString values)
+            in
+            { values = Array.map Path.fromPosixString done.values, used = done.used, unset = done.unset }
 
         flags =
             linked.flags
+
+        includes =
+            directories "include-directories" flags.includeDirectories
+
+        libraries =
+            directories "library-directories" flags.libraryDirectories
+
+        c =
+            texts "c-flags" flags.cFlags
+
+        cplusplus =
+            texts "cxx-flags" flags.cxxFlags
+
+        link =
+            texts "link-flags" flags.linkFlags
     in
-    Ok
-        (\includes libraries c cplusplus link ->
-            { includeDirectories = includes
-            , libraryDirectories = libraries
-            , cFlags = c
-            , cxxFlags = cplusplus
-            , linkFlags = link
-            }
-        )
-        |> Result.andMap (directories "include-directories" flags.includeDirectories)
-        |> Result.andMap (directories "library-directories" flags.libraryDirectories)
-        |> Result.andMap (texts "c-flags" flags.cFlags)
-        |> Result.andMap (texts "cxx-flags" flags.cxxFlags)
-        |> Result.andMap (texts "link-flags" flags.linkFlags)
+    { flags =
+        { includeDirectories = includes.values
+        , libraryDirectories = libraries.values
+        , cFlags = c.values
+        , cxxFlags = cplusplus.values
+        , linkFlags = link.values
+        }
+    , used = includes.used ++ libraries.used ++ c.used ++ cplusplus.used ++ link.used
+    , unset = includes.unset ++ libraries.unset ++ c.unset ++ cplusplus.unset ++ link.unset
+    }
 
 
-{-| `text` with each `${NAME}` replaced, or the first name that is not set. -}
-expandText : Dict String String -> String -> Result String String
+{-| `text` with each `${NAME}` replaced, the names it replaced, and the
+names that are not set or are empty, each where it is written. -}
+expandText : Dict String String -> String -> { text : String, used : Array String, unset : Array String }
 expandText envVars text =
     let
         isName name =
@@ -395,58 +466,153 @@ expandText envVars text =
                     False
 
         piece part acc =
-            Result.andThen
-                (\done ->
-                    when String.split "}" part is
-                        [ _ ] ->
-                            Ok (done ++ "${" ++ part)
+            when String.split "}" part is
+                [ _ ] ->
+                    { acc | text = acc.text ++ "${" ++ part }
 
-                        pieces ->
-                            let
-                                name =
-                                    Array.first pieces |> Maybe.withDefault ""
+                pieces ->
+                    let
+                        name =
+                            Array.first pieces |> Maybe.withDefault ""
 
-                                after =
-                                    String.join "}" (Array.dropFirst 1 pieces)
-                            in
-                            if not (isName name) then
-                                Ok (done ++ "${" ++ part)
+                        after =
+                            String.join "}" (Array.dropFirst 1 pieces)
+                    in
+                    if not (isName name) then
+                        { acc | text = acc.text ++ "${" ++ part }
 
-                            else
-                                when Dict.get name envVars is
-                                    Just value ->
-                                        if value == "" then
-                                            Err name
+                    else
+                        when Dict.get name envVars is
+                            Just value ->
+                                if value == "" then
+                                    { acc | text = acc.text ++ "${" ++ part, unset = Array.pushLast name acc.unset }
 
-                                        else
-                                            Ok (done ++ value ++ after)
+                                else
+                                    { acc | text = acc.text ++ value ++ after, used = Array.pushLast name acc.used }
 
-                                    Nothing ->
-                                        Err name
-                )
-                acc
+                            Nothing ->
+                                { acc | text = acc.text ++ "${" ++ part, unset = Array.pushLast name acc.unset }
     in
     when String.split "${" text is
         [] ->
-            Ok text
+            { text = text, used = [], unset = [] }
 
         parts ->
-            Array.foldl piece (Ok (Array.first parts |> Maybe.withDefault "")) (Array.dropFirst 1 parts)
+            Array.foldl piece { text = Array.first parts |> Maybe.withDefault "", used = [], unset = [] } (Array.dropFirst 1 parts)
 
 
-unsetVariable : Linked -> String -> String -> String -> Report
-unsetVariable linked key value name =
+unsetVariables : Array { package : String, key : String, value : String, name : String } -> Report
+unsetVariables unset =
+    let
+        names =
+            distinct (Array.map .name unset)
+
+        one name =
+            PP.verticalBlock
+                [ PP.words (name ++ " is not set, or is empty, and it is named by:")
+                , PP.empty
+                , unset
+                    |> Array.keepIf (\u -> u.name == name)
+                    |> Array.map (\u -> PP.words ("- " ++ u.package ++ " has " ++ u.value ++ " in its " ++ u.key))
+                    |> PP.verticalBlock
+                    |> PP.indent
+                , PP.empty
+                ]
+    in
     Report.create
-        "AN ENVIRONMENT VARIABLE IS NOT SET"
+        (if Array.length names == 1 then
+            "AN ENVIRONMENT VARIABLE IS NOT SET"
+
+         else
+            "ENVIRONMENT VARIABLES ARE NOT SET"
+        )
         Nothing
         (PP.verticalBlock
-            [ PP.words ("The [native] table of " ++ linked.name ++ " has " ++ value ++ " in its " ++ key ++ ", and " ++ name ++ " is not set, or is empty.")
-            , PP.empty
-            , PP.words ("A [native] value names a variable for what differs from one machine to another, as where a library is installed. Set " ++ name ++ " to that before building:")
-            , PP.empty
-            , PP.indent (PP.color PP.Cyan (PP.text ("export " ++ name ++ "=/path/to/it")))
-            ]
+            (Array.map one names
+                ++ [ PP.words "A [native] value names a variable for what differs from one machine to another, as where a library is installed. Set each to that before building:"
+                   , PP.empty
+                   , names
+                        |> Array.map (\name -> PP.color PP.Cyan (PP.text ("export " ++ name ++ "=/path/to/it")))
+                        |> PP.verticalBlock
+                        |> PP.indent
+                   ]
+            )
         )
+
+
+{-| That each `[native]` table's `include-directories` and
+`library-directories` are there, once its variables are replaced: a compiler
+told `-I` of a directory that is not there says nothing of it, and refuses
+the header it cannot find, which a report then blamed on the package's C
+(geng-lang `ffi.md` §F9.7, Dgmk75). -}
+checkDirectories : FileSystem.Permission -> (Path -> String) -> Array Linked -> Task Report {}
+checkDirectories fs toString linked =
+    let
+        place one key dir =
+            let
+                path =
+                    if dir.root /= "" then
+                        dir
+
+                    else
+                        Path.prepend one.root dir
+            in
+            FileSystem.checkAccess fs [] path
+                |> Task.map (\_ -> {})
+                |> Task.onError
+                    (\_ ->
+                        Task.fail
+                            (missingDirectory one
+                                key
+                                (toString dir)
+                                (if dir.root /= "" then
+                                    ""
+
+                                 else
+                                    " beside its geng.toml"
+                                )
+                            )
+                    )
+    in
+    linked
+        |> Array.mapAndFlatten
+            (\one ->
+                Array.map (place one "include-directories") one.flags.includeDirectories
+                    ++ Array.map (place one "library-directories") one.flags.libraryDirectories
+            )
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+missingDirectory : Linked -> String -> String -> String -> Report
+missingDirectory one key path beside =
+    Report.create
+        "A DIRECTORY IS NOT THERE"
+        Nothing
+        (PP.verticalBlock
+            ([ PP.words ("The [native] table of " ++ one.name ++ " has " ++ path ++ " in its " ++ key ++ ", and there is no such directory" ++ beside ++ ".")
+             , PP.empty
+             ]
+                ++ (if Array.isEmpty one.variables then
+                        [ PP.words "A directory in a [native] table is relative to the package's geng.toml, or begins with a variable." ]
+
+                    else
+                        [ PP.words "The table names these variables:"
+                        , PP.empty
+                        , variableLines one.variables |> PP.indent
+                        , PP.empty
+                        , PP.words "One of them may name the wrong directory, or the path after it may be wrong."
+                        ]
+                   )
+            )
+        )
+
+
+variableLines : Array { name : String, value : String } -> PP.Document
+variableLines variables =
+    variables
+        |> Array.map (\v -> PP.text (v.name ++ "=" ++ v.value))
+        |> PP.verticalBlock
 
 
 {-| The C++ compiler of a C compiler's family, named as it is: `gcc` gives
@@ -1948,12 +2114,37 @@ compiler config which args =
                             ("THE " ++ which.language ++ " COMPILER REFUSED THIS PROGRAM")
                             Nothing
                             (PP.verticalBlock
-                                [ PP.words (which.tool ++ " " ++ ChildProcess.describeEnding ending ++ ", and what it printed is above.")
-                                , PP.empty
-                                , PP.words which.blame
-                                ]
+                                ([ PP.words (which.tool ++ " " ++ ChildProcess.describeEnding ending ++ ", and what it printed is above.")
+                                 , PP.empty
+                                 , PP.words which.blame
+                                 ]
+                                    ++ namedVariables config.linked
+                                )
                             )
             )
+
+
+{-| The variables the `[native]` tables named and what they were, for a
+compiler's refusal: a variable that names the wrong place is a header not
+found, or a library, which is otherwise blamed on a package (Dgmk75). -}
+namedVariables : Array Linked -> Array PP.Document
+namedVariables linked =
+    let
+        named =
+            Array.keepIf (\one -> not (Array.isEmpty one.variables)) linked
+    in
+    if Array.isEmpty named then
+        []
+
+    else
+        [ PP.empty
+        , PP.words "The [native] tables named these variables, and one that names the wrong place may be what it refused:"
+        , PP.empty
+        , named
+            |> Array.map (\one -> PP.verticalBlock [ PP.text (one.name ++ ":"), variableLines one.variables |> PP.indent ])
+            |> PP.verticalBlock
+            |> PP.indent
+        ]
 
 
 {-| The stage's Core files, in order of name, or the trouble reading them. -}

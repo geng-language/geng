@@ -2168,7 +2168,8 @@ nativeMakeBuild context compilerPath flags resolved ordinary =
                             else
                                 staged
                     in
-                    Terminal.Native.prepare context.fsPermission thePlan
+                    Terminal.Native.checkDirectories context.fsPermission context.pathToString linked
+                        |> Task.andThen (\_ -> Terminal.Native.prepare context.fsPermission thePlan)
                         |> Task.andThen
                             (\_ ->
                                 checkedBackend context
@@ -2301,13 +2302,13 @@ nativeLinked resolved =
         own =
             when resolved.outline is
                 Outline.App app ->
-                    [ { name = "This application", root = resolved.projectPath, modules = app.pkgConfig, libraries = app.libraries, flags = app.nativeFlags } ]
+                    [ { name = "This application", root = resolved.projectPath, modules = app.pkgConfig, libraries = app.libraries, flags = app.nativeFlags, variables = [] } ]
 
                 Outline.Pkg pkg ->
-                    [ { name = PackageName.toString pkg.name, root = resolved.projectPath, modules = pkg.pkgConfig, libraries = pkg.libraries, flags = pkg.nativeFlags } ]
+                    [ { name = PackageName.toString pkg.name, root = resolved.projectPath, modules = pkg.pkgConfig, libraries = pkg.libraries, flags = pkg.nativeFlags, variables = [] } ]
     in
     Dict.foldl
-        (\name dependency acc -> Array.pushLast { name = name, root = dependency.path, modules = dependency.outline.pkgConfig, libraries = dependency.outline.libraries, flags = dependency.outline.nativeFlags } acc)
+        (\name dependency acc -> Array.pushLast { name = name, root = dependency.path, modules = dependency.outline.pkgConfig, libraries = dependency.outline.libraries, flags = dependency.outline.nativeFlags, variables = [] } acc)
         own
         resolved.dependencies
         |> Array.keepIf (\linked -> not (Array.isEmpty linked.modules) || not (Array.isEmpty linked.libraries) || linked.flags /= Outline.noNativeFlags)
