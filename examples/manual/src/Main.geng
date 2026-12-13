@@ -15,8 +15,8 @@ is entirely under your control.
 import Argparse.Parser
 import Argparse.PrettyPrinter as PP
 import Node
-import Stream.Log
 import Task exposing (Task)
+import WebStream.Log
 
 
 type Command
@@ -61,11 +61,11 @@ main =
                         Array.dropFirst 2 env.args
 
                     out doc =
-                        Stream.Log.line env.stdout (PP.toString doc)
+                        WebStream.Log.line env.stdout (PP.toString doc)
 
                     -- Full control: usage errors exit with code 2, not the conventional 1.
                     usageError doc =
-                        Stream.Log.line env.stderr (PP.toString doc)
+                        WebStream.Log.line env.stderr (PP.toString doc)
                             |> Task.andThen (\_ -> Node.setExitCode 2)
                 in
                 when Argparse.Parser.run args parser is

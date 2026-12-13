@@ -28,8 +28,8 @@ import Bytes
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
 import Node
-import Stream.Log
 import Task exposing (Task)
+import WebStream.Log
 
 
 type Command
@@ -84,12 +84,12 @@ main =
                                                     -- Ran fine, but the answer is "no": a
                                                     -- failed check. Print our own note and
                                                     -- exit 1 with no extra diagnostic.
-                                                    Stream.Log.line env.stderr
+                                                    WebStream.Log.line env.stderr
                                                         (Path.toPosixString path ++ " is empty")
                                                         |> Task.andThen (\_ -> Task.fail Argparse.Program.ExitFailure)
 
                                                 else
-                                                    Stream.Log.line env.stdout
+                                                    WebStream.Log.line env.stdout
                                                         (Path.toPosixString path
                                                             ++ ": "
                                                             ++ String.fromInt (Bytes.length contents)

@@ -161,7 +161,7 @@ has `Node`, its `env` an `Os.Env.Environment`, see `examples/os-no-subcommand/`)
 ```gren
 import Argparse.Program
 import Node
-import Stream.Log
+import WebStream.Log
 import Task
 
 main : Node.SimpleProgram a
@@ -172,11 +172,11 @@ main =
             \env cmd ->
                 (when cmd is
                     Add { text, done } ->
-                        Stream.Log.line env.stdout
+                        WebStream.Log.line env.stdout
                             ((if done then "Added (done): " else "Added: ") ++ text)
 
                     List ->
-                        Stream.Log.line env.stdout "(no tasks yet)"
+                        WebStream.Log.line env.stdout "(no tasks yet)"
                 )
                     |> Task.map (\_ -> {})
         }
@@ -218,19 +218,19 @@ main =
         Node.endSimpleProgram <|
             when Argparse.Parser.run args parser is
                 Argparse.Parser.UnknownCommand name ->
-                    Stream.Log.line env.stderr ("Unknown command: " ++ name)
+                    WebStream.Log.line env.stderr ("Unknown command: " ++ name)
                         |> Task.andThen (\_ -> Node.setExitCode 1)
 
                 Argparse.Parser.BadFlags err ->
-                    Stream.Log.line env.stderr (PP.toString (Argparse.Parser.flagErrorPrettified err))
+                    WebStream.Log.line env.stderr (PP.toString (Argparse.Parser.flagErrorPrettified err))
                         |> Task.andThen (\_ -> Node.setExitCode 1)
 
                 Argparse.Parser.BadArguments err ->
-                    Stream.Log.line env.stderr (PP.toString (Argparse.Parser.argumentErrorPrettified err))
+                    WebStream.Log.line env.stderr (PP.toString (Argparse.Parser.argumentErrorPrettified err))
                         |> Task.andThen (\_ -> Node.setExitCode 1)
 
                 Argparse.Parser.HelpText doc ->
-                    Stream.Log.line env.stdout (PP.toString doc)
+                    WebStream.Log.line env.stdout (PP.toString doc)
 
                 Argparse.Parser.Success cmd ->
                     runCommand env cmd
