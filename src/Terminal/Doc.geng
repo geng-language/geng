@@ -1,4 +1,17 @@
-module Terminal.Doc exposing (Answer, Request, Style(..), answer, noProject)
+module Terminal.Doc exposing
+    ( Answer
+    , Entry
+    , Kind(..)
+    , Module
+    , Request
+    , Style(..)
+    , answer
+    , docsModules
+    , firstSentence
+    , moduleMarkdown
+    , noProject
+    , unqualify
+    )
 
 {-| `geng doc` (geng-lang `geng-doc.md` §DC15, §DC16): a package's, a
 module's or a name's documentation, read from what the binary's `docs`
@@ -157,6 +170,34 @@ decodeModules pairs =
         )
         (Decode.succeed [])
         pairs
+
+
+{-| The modules of a `docs.json`, which is an object of each module by its
+name, as the lookup's are (the documentation site, geng-lang `geng-doc.md`
+§DC24). -}
+docsModules : Decoder (Array Module)
+docsModules =
+    Decode.keyValuePairs Decode.value |> Decode.andThen decodeModules
+
+
+{-| A module's page as `geng doc` writes it in markdown, which the
+documentation site puts beside the page's HTML (§DC24). -}
+moduleMarkdown : { name : String, version : String } -> Module -> String
+moduleMarkdown package m =
+    (show Markdown
+        Nothing
+        { package =
+            { name = package.name
+            , version = package.version
+            , summary = ""
+            , place = Standard
+            , modules = []
+            , problem = Nothing
+            }
+        , module_ = m
+        , entry = Nothing
+        }
+    ).output
 
 
 optionalArray : String -> Decoder a -> Decoder (Array a)

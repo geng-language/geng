@@ -76,8 +76,8 @@ import Geng.Core as Core
 import Json.Decode as Decode
 import Json.Encode as Encode
 import SemanticVersion
-import Stream
-import Stream.Log
+import WebStream
+import WebStream.Log
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
 
@@ -522,7 +522,7 @@ implementation is `src/Ext/<module>.erl` in the package that declares it
 type alias Config =
     { fs : FileSystem.Permission
     , cp : ChildProcess.Permission
-    , stderr : Stream.Writable Bytes
+    , stderr : WebStream.Writable Bytes
     , toString : Path -> String
     , tools : Toolchain
     , packages : Array Path
@@ -628,7 +628,7 @@ buildStage config thePlan =
             (\emitted ->
                 when emitted is
                     Refused why ->
-                        Stream.Log.string config.stderr why
+                        WebStream.Log.string config.stderr why
                             |> Task.onError (\_ -> Task.succeed {})
                             |> Task.andThen (\_ -> abandon config.fs thePlan)
                             |> Task.map (\_ -> 1)

@@ -2,6 +2,9 @@ module Terminal.Format exposing
     ( Config
     , Sources(..)
     , Error(..)
+    , gather
+    , readSource
+    , parseModule
     , run
     , serve
     , prettifyError
@@ -55,8 +58,8 @@ import Formatter.Logical exposing (makeLogicalPrintingTree)
 import Formatter.Render exposing (renderRoot)
 import Json.Decode as Decode
 import Json.Encode as Encode
-import Stream
-import Stream.Log
+import WebStream
+import WebStream.Log
 import String.Parser.Advanced as Parser
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
@@ -64,7 +67,7 @@ import Terminal.PackageInstall as PackageInstall
 
 
 type alias Config =
-    { stdout : Stream.Writable Bytes
+    { stdout : WebStream.Writable Bytes
     , fsPermission : FileSystem.Permission
     , pathToString : Path -> String
     , pathFromString : String -> Path
@@ -195,7 +198,7 @@ expandPath config path =
                         expandDirectory config path
 
                     FileSystem.Symlink ->
-                        Stream.Log.line config.stdout (Path.toPosixString path ++ ": skipped (symbolic link)")
+                        WebStream.Log.line config.stdout (Path.toPosixString path ++ ": skipped (symbolic link)")
                             |> Task.map (\_ -> [])
 
                     _ ->

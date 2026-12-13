@@ -32,7 +32,7 @@ import Compiler.ModuleName as ModuleName exposing (ModuleName)
 import Git
 import Json.Decode as Decode
 import Node
-import Stream
+import WebStream
 import Task exposing (Task)
 import Terminal.PackageInstall as PackageInstall exposing (PackageResolution)
 import Terminal.Beam
@@ -176,7 +176,7 @@ makeProjectWith config build projectOutline =
                         |> config.pathToString
                         |> outputType
 
-                installPackages : Stream.Transformation Bytes Bytes -> Task Error PackageResolution
+                installPackages : WebStream.Transformation Bytes Bytes -> Task Error PackageResolution
                 installPackages nullStream =
                     PackageInstall.run
                         { fsPermission = config.fsPermission
@@ -185,8 +185,8 @@ makeProjectWith config build projectOutline =
                         , corePath = config.corePath
                         , useColor = config.useColor
                         , interactive = False
-                        , stdout = nullStream |> Stream.writable
-                        , stdin = nullStream |> Stream.readable
+                        , stdout = nullStream |> WebStream.writable
+                        , stdin = nullStream |> WebStream.readable
                         }
                         projectOutline
                             |> Task.mapError PackageInstallError

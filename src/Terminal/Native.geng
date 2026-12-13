@@ -148,8 +148,8 @@ import Geng.C.Build as Build
 import Geng.C.Runtime as Carried
 import Json.Decode as Decode
 import Json.Encode as Encode
-import Stream
-import Stream.Log
+import WebStream
+import WebStream.Log
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
 
@@ -211,7 +211,7 @@ type alias Linked =
 type alias Config =
     { fs : FileSystem.Permission
     , cp : ChildProcess.Permission
-    , stderr : Stream.Writable Bytes.Bytes
+    , stderr : WebStream.Writable Bytes.Bytes
     , toString : Path -> String
     , tools : Toolchain
     , platform : Runtime.Runtime
@@ -868,7 +868,7 @@ buildStage config thePlan =
             (\printed ->
                 when printed is
                     Refused why ->
-                        Stream.Log.string config.stderr why
+                        WebStream.Log.string config.stderr why
                             |> Task.onError (\_ -> Task.succeed {})
                             |> Task.andThen (\_ -> abandon config.fs thePlan)
                             |> Task.map (\_ -> 1)
@@ -1253,9 +1253,9 @@ libraryName exe =
 decoded only by a native build, and not each time the compiler starts. -}
 boehmSources : {} -> Task Report (Array { name : String, text : String })
 boehmSources {} =
-    Stream.fromArray [ Build.base64 Carried.boehm ]
-        |> Task.andThen (Stream.awaitAndPipeThrough Stream.gzipDecompression)
-        |> Task.andThen (Stream.readUntilClosed (\chunk chunks -> Ok (Array.pushLast chunk chunks)) [])
+    WebStream.fromArray [ Build.base64 Carried.boehm ]
+        |> Task.andThen (WebStream.awaitAndPipeThrough WebStream.gzipDecompression)
+        |> Task.andThen (WebStream.readUntilClosed (\chunk chunks -> Ok (Array.pushLast chunk chunks)) [])
         |> Task.mapError (\_ -> "it would not decompress")
         |> Task.andThen
             (\chunks ->

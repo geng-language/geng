@@ -10,8 +10,8 @@ import ChildProcess
 import Compiler.PackageName as PackageName exposing (PackageName)
 import Compiler.Paths
 import Compiler.Outline as Outline exposing (Outline)
-import Stream
-import Stream.Log
+import WebStream
+import WebStream.Log
 import Task exposing (Task)
 import Dict exposing (Dict)
 import FileSystem
@@ -31,8 +31,8 @@ type alias Config =
     , corePath : Path
     , interactive : Bool
     , useColor : Bool
-    , stdout : Stream.Writable Bytes
-    , stdin : Stream.Readable Bytes
+    , stdout : WebStream.Writable Bytes
+    , stdin : WebStream.Readable Bytes
     }
 
 
@@ -45,7 +45,7 @@ type alias Options =
 type Error
     = PackageNotInstalled
     | PackageInstallError Terminal.PackageInstall.PackageInstallError
-    | PromptError Stream.Error
+    | PromptError WebStream.Error
     | UserCancelled
     | OutlineWriteError FileSystem.Error
     | OutlineEditError String
@@ -88,7 +88,7 @@ run config { projectPath, outline } requestedPackage =
         Task.fail PackageNotInstalled
 
     else
-        Stream.Log.line config.stdout ("Removing " ++ packageNameStr)
+        WebStream.Log.line config.stdout ("Removing " ++ packageNameStr)
             |> Task.andThen
                 (\_ ->
                     Terminal.PackageInstall.resolve installConfig { projectPath = projectPath, outline = outline }
@@ -195,7 +195,7 @@ prettifyError error =
                     , PP.empty
                     , PP.words "The error is:"
                     , PP.empty
-                    , PP.words (Stream.errorToString streamErr)
+                    , PP.words (WebStream.errorToString streamErr)
                         |> PP.indent
                     , PP.empty
                     , PP.words "This is most definetly a bug. Please report it."

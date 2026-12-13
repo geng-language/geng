@@ -9,8 +9,8 @@ import ChildProcess
 import Compiler.PackageName as PackageName exposing (PackageName)
 import Compiler.Paths
 import Compiler.Outline as Outline exposing (Outline)
-import Stream
-import Stream.Log
+import WebStream
+import WebStream.Log
 import Task exposing (Task)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
@@ -27,8 +27,8 @@ type alias Config =
     , corePath : Path
     , interactive : Bool
     , useColor : Bool
-    , stdout : Stream.Writable Bytes
-    , stdin : Stream.Readable Bytes
+    , stdout : WebStream.Writable Bytes
+    , stdin : WebStream.Readable Bytes
     }
 
 
@@ -62,7 +62,7 @@ run config options =
         |> Task.andThen
             (\newer ->
                 if newer == [] then
-                    Stream.Log.line config.stdout "All dependencies are up to date."
+                    WebStream.Log.line config.stdout "All dependencies are up to date."
 
                 else
                     let
@@ -83,7 +83,7 @@ run config options =
                                         newer
                                    )
                     in
-                    Stream.Log.line config.stdout plan
+                    WebStream.Log.line config.stdout plan
             )
 
 

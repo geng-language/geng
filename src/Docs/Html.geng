@@ -1,0 +1,89 @@
+module Docs.Html exposing
+    ( Attribute
+    , attr
+    , escape
+    , stripTags
+    , tag
+    , void
+    )
+
+{-| HTML as text, for the documentation pages (geng-lang `geng-doc.md`
+§DC24). A page is written as a string, since it is written to a file and
+nothing reads it back. -}
+
+
+type alias Attribute =
+    { name : String, value : String }
+
+
+attr : String -> String -> Attribute
+attr name value =
+    { name = name, value = value }
+
+
+{-| Text as HTML shows it: `<`, `>`, `&` and `"` escaped. -}
+escape : String -> String
+escape text =
+    if String.any (\c -> c == '<' || c == '>' || c == '&' || c == '"') text then
+        String.foldl
+            (\c acc ->
+                when c is
+                    '<' ->
+                        acc ++ "&lt;"
+
+                    '>' ->
+                        acc ++ "&gt;"
+
+                    '&' ->
+                        acc ++ "&amp;"
+
+                    '"' ->
+                        acc ++ "&quot;"
+
+                    _ ->
+                        String.pushLast c acc
+            )
+            ""
+            text
+
+    else
+        text
+
+
+attributes : Array Attribute -> String
+attributes attrs =
+    Array.foldl (\a acc -> acc ++ " " ++ a.name ++ "=\"" ++ escape a.value ++ "\"") "" attrs
+
+
+{-| An element around `inner`, which is HTML already. -}
+tag : String -> Array Attribute -> String -> String
+tag name attrs inner =
+    "<" ++ name ++ attributes attrs ++ ">" ++ inner ++ "</" ++ name ++ ">"
+
+
+{-| An element with no content, such as `<meta>`. -}
+void : String -> Array Attribute -> String
+void name attrs =
+    "<" ++ name ++ attributes attrs ++ ">"
+
+
+{-| HTML's text with its tags taken out and its entities read, for counting
+how wide a piece of a signature is. -}
+stripTags : String -> String
+stripTags html =
+    let
+        step c acc =
+            if acc.inTag then
+                { acc | inTag = c /= '>' }
+
+            else if c == '<' then
+                { acc | inTag = True }
+
+            else
+                { acc | out = String.pushLast c acc.out }
+    in
+    (String.foldl step { out = "", inTag = False } html).out
+        |> String.replace "&lt;" "<"
+        |> String.replace "&gt;" ">"
+        |> String.replace "&quot;" "\""
+        |> String.replace "&amp;" "&"

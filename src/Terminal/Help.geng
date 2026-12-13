@@ -7,15 +7,15 @@ module Terminal.Help exposing
 import Cli.PrettyPrinter as PP
 import Cli.Report
 import Bytes exposing (Bytes)
-import Stream
-import Stream.Log
+import WebStream
+import WebStream.Log
 import Task exposing (Task)
 import FileSystem.Path as Path exposing (Path)
 
 
 type alias ConfirmConfig =
-    { stdout : Stream.Writable Bytes
-    , stdin : Stream.Readable Bytes
+    { stdout : WebStream.Writable Bytes
+    , stdin : WebStream.Readable Bytes
     , useColor : Bool
     , interactive : Bool
     , question : PP.Document
@@ -23,7 +23,7 @@ type alias ConfirmConfig =
     }
 
 
-confirm : ConfirmConfig -> Task Stream.Error Bool
+confirm : ConfirmConfig -> Task WebStream.Error Bool
 confirm { stdout, stdin, useColor, interactive, question, defaultValue } =
     if not interactive then
         Task.succeed defaultValue
@@ -39,17 +39,17 @@ confirm { stdout, stdin, useColor, interactive, question, defaultValue } =
         in
         PP.block [ question, PP.text legend ]
             |> Cli.Report.prettyPrint { useColor = useColor }
-            |> Stream.Log.string stdout
+            |> WebStream.Log.string stdout
             |> Task.andThen
                 (\_ ->
-                    Stream.readBytesAsString stdin
+                    WebStream.readBytesAsString stdin
                         -- Input that ends before an answer (Ctrl-D, or a
                         -- closed pipe) is a "no": nothing is done that the
                         -- person did not agree to.
                         |> Task.onError
                             (\err ->
                                 when err is
-                                    Stream.Closed ->
+                                    WebStream.Closed ->
                                         Task.succeed "n"
 
                                     _ ->
@@ -77,8 +77,8 @@ makeLink filename =
     PP.text ("`geng help hint " ++ filename ++ "`")
 
 
-getNullStream : Task x (Stream.Transformation Bytes Bytes)
+getNullStream : Task x (WebStream.Transformation Bytes Bytes)
 getNullStream =
-    Stream.customTransformation
-        (\state _ -> Stream.UpdateState state)
+    WebStream.customTransformation
+        (\state _ -> WebStream.UpdateState state)
         Bytes.empty

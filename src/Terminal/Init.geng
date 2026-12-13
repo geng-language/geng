@@ -8,8 +8,8 @@ module Terminal.Init exposing
 
 import Cli.PrettyPrinter as PP
 import ChildProcess
-import Stream
-import Stream.Log
+import WebStream
+import WebStream.Log
 import Task exposing (Task)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
@@ -31,8 +31,8 @@ import Cli.Report as Report exposing (Report)
 
 
 type alias Config =
-    { stdout : Stream.Writable Bytes
-    , stdin : Stream.Readable Bytes
+    { stdout : WebStream.Writable Bytes
+    , stdin : WebStream.Readable Bytes
     , fsPermission : FileSystem.Permission
     , cpPermission : ChildProcess.Permission
     , cacheRoot : Compiler.Paths.CacheRoot
@@ -47,7 +47,7 @@ type alias Config =
 type Error
     = AlreadyInitialized
     | FileSystemFailure FileSystem.Error
-    | PromptError Stream.Error
+    | PromptError WebStream.Error
     | InstallError PackageInstall.PackageInstallError
 
 
@@ -106,7 +106,7 @@ run config =
                         |> Task.map (\_ -> {})
 
                 else
-                    Stream.Log.line config.stdout "Ok, I won't do anything."
+                    WebStream.Log.line config.stdout "Ok, I won't do anything."
             )
 
 
@@ -252,7 +252,7 @@ prettifyError err =
                     , PP.empty
                     , PP.words "The error is:"
                     , PP.empty
-                    , PP.words (Stream.errorToString streamError)
+                    , PP.words (WebStream.errorToString streamError)
                         |> PP.color PP.Red
                         |> PP.indent
                     , PP.empty
