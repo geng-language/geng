@@ -1,0 +1,287 @@
+module Support exposing
+    ( Perms
+    , RunResult
+    , Scratch
+    , dirtyHello
+    , expectContains
+    , expectJsonArray
+    , expectJsonHasFields
+    , expectJsonValid
+    , expectNotContains
+    , helloFixture
+    , locateApp
+    , makeDir
+    , makeProject
+    , makeScratch
+    , makeSymlink
+    , readBack
+    , removeScratch
+    , runApp
+    , writeText
+    )
+
+{-| Shared helpers for the gren-format CLI test suites: spawning the built
+`gren-format` app, capturing its result, and the filesystem/JSON assertions the
+ported `test_cli.py` cases need.
+-}
+
+import Bytes
+import ChildProcess
+import Expect exposing (Expectation)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Json.Decode as Decode
+import Task exposing (Task)
+
+
+{-| Both subprocess channels, normalized: a clean exit becomes `exitCode = 0`,
+a nonzero exit (a `ProgramError`) preserves the real code, and a failure to even
+launch fails the task (→ the test errors).
+-}
+type alias Perms =
+    { fs : FileSystem.Permission
+    , childProcess : ChildProcess.Permission
+    }
+
+
+type alias RunResult =
+    { exitCode : Int
+    , stdout : String
+    , stderr : String
+    }
+
+
+runApp : Perms -> String -> { cwd : Maybe String } -> Array String -> Task String RunResult
+runApp perms appPath options args =
+    let
+        opts =
+            { ChildProcess.defaultRunOptions
+                | workingDirectory =
+                    when options.cwd is
+                        Just d ->
+                            ChildProcess.SetWorkingDirectory d
+
+                        Nothing ->
+                            ChildProcess.InheritWorkingDirectory
+            }
+    in
+    ChildProcess.run perms.childProcess "node" (Array.pushFirst appPath args) opts
+        |> Task.map
+            (\okRun ->
+                { exitCode = 0, stdout = bytesToString okRun.stdout, stderr = bytesToString okRun.stderr }
+            )
+        |> Task.onError
+            (\err ->
+                when err is
+                    ChildProcess.ProgramError e ->
+                        when e.ending is
+                            ChildProcess.ExitedWith code ->
+                                Task.succeed { exitCode = code, stdout = bytesToString e.stdout, stderr = bytesToString e.stderr }
+
+                            _ ->
+                                Task.fail ("the gren-format app " ++ ChildProcess.describeEnding e.ending)
+
+                    ChildProcess.InitError e ->
+                        Task.fail ("could not launch gren-format app: " ++ e.errorCode)
+            )
+
+
+{-| Resolve the built `gren-format/app` to an absolute path, so it still
+launches when a test points the subprocess's working directory at a temp dir.
+The test runner's own cwd is `gren-format/tests/`, so the app is one level up.
+-}
+locateApp : Perms -> Task String String
+locateApp perms =
+    FileSystem.realPath perms.fs (Path.fromPosixString "../app")
+        |> Task.map Path.toPosixString
+        |> Task.mapError (\e -> "could not locate gren-format app (build it first?): " ++ FileSystem.errorToString e)
+
+
+-- FIXTURES
+
+
+{-| A committed source file, relative to the test runner's own cwd
+(`gren-format/tests/`) -- unlike `dirtyHello`, this one isn't written to a
+scratch dir per test, so it's shared as-is by any suite that just needs
+some valid Gren file to point a flag at. -}
+helloFixture : String
+helloFixture =
+    "testfiles/Hello.geng"
+
+
+{-| An unformatted `module Hello exposing (x)` -- the source most suites
+that need a throwaway scratch file write out, then run `gren-format`
+against, to see it get formatted in place. -}
+dirtyHello : String
+dirtyHello =
+    "module Hello exposing (x)\nx : Int\nx =\n    1\n"
+
+
+-- ASSERTIONS
+
+
+expectContains : String -> String -> Expectation
+expectContains needle haystack =
+    if String.contains needle haystack then
+        Expect.pass
+
+    else
+        Expect.fail ("expected output to contain " ++ ("\"" ++ needle ++ "\"") ++ "\n--- actual ---\n" ++ haystack)
+
+
+expectNotContains : String -> String -> Expectation
+expectNotContains needle haystack =
+    if String.contains needle haystack then
+        Expect.fail ("expected output NOT to contain " ++ ("\"" ++ needle ++ "\"") ++ "\n--- actual ---\n" ++ haystack)
+
+    else
+        Expect.pass
+
+
+{-| Pass iff `out` parses as JSON *and* every named field is present.
+-}
+expectJsonHasFields : Array String -> String -> Expectation
+expectJsonHasFields fields out =
+    let
+        decoder =
+            Array.foldl
+                (\f acc -> Decode.map2 (\_ _ -> {}) (Decode.field f Decode.value) acc)
+                (Decode.succeed {})
+                fields
+    in
+    when Decode.decodeString decoder out is
+        Ok _ ->
+            Expect.pass
+
+        Err e ->
+            Expect.fail ("expected JSON with fields " ++ ("[" ++ String.join ", " fields ++ "]") ++ ": " ++ Decode.errorToString e)
+
+
+{-| Pass iff `out` parses as JSON at all (any value) — mirrors a bare
+`json.loads`.
+-}
+expectJsonValid : String -> Expectation
+expectJsonValid out =
+    when Decode.decodeString Decode.value out is
+        Ok _ ->
+            Expect.pass
+
+        Err e ->
+            Expect.fail ("expected valid JSON: " ++ Decode.errorToString e)
+
+
+{-| Pass iff `out` parses as a JSON array.
+-}
+expectJsonArray : String -> Expectation
+expectJsonArray out =
+    when Decode.decodeString (Decode.array Decode.value) out is
+        Ok _ ->
+            Expect.pass
+
+        Err e ->
+            Expect.fail ("expected a JSON array: " ++ Decode.errorToString e)
+
+
+-- FILESYSTEM PROVISIONING
+
+
+writeText : Perms -> Path -> String -> Task String {}
+writeText perms path text =
+    FileSystem.writeFile perms.fs (Bytes.fromString text) path
+        |> Task.map (\_ -> {})
+        |> Task.mapError (\e -> "write " ++ Path.toPosixString path ++ ": " ++ FileSystem.errorToString e)
+
+
+{-| Create a symbolic link at `link` pointing at `target` (as written, so a
+relative target is resolved against the link's own directory).
+
+Shelled out to `ln -s` because `gren-lang/node`'s `FileSystem` can *read* a
+symlink -- `metadata { resolveLink = False }` and `listDirectory` both report
+the `Symlink` entity type -- but offers no way to create one. -}
+makeSymlink : Perms -> { target : String, link : Path } -> Task String {}
+makeSymlink perms { target, link } =
+    ChildProcess.run perms.childProcess "ln" [ "-s", target, Path.toPosixString link ] ChildProcess.defaultRunOptions
+        |> Task.map (\_ -> {})
+        |> Task.mapError
+            (\e ->
+                "ln -s "
+                    ++ target
+                    ++ " "
+                    ++ Path.toPosixString link
+                    ++ ": "
+                    ++ (when e is
+                            ChildProcess.InitError { errorCode } ->
+                                errorCode
+
+                            ChildProcess.ProgramError { ending } ->
+                                ChildProcess.describeEnding ending
+                       )
+            )
+
+
+{-| Create a directory (and any missing parent), for the tests that provision a
+tree rather than a flat scratch dir. -}
+makeDir : Perms -> Path -> Task String {}
+makeDir perms path =
+    FileSystem.makeDirectory perms.fs { recursive = True } path
+        |> Task.map (\_ -> {})
+        |> Task.mapError (\e -> "mkdir " ++ Path.toPosixString path ++ ": " ++ FileSystem.errorToString e)
+
+
+readBack : Perms -> Path -> Task String String
+readBack perms path =
+    FileSystem.readFile perms.fs path
+        |> Task.map (\bytes -> Bytes.toString bytes |> Maybe.withDefault "")
+        |> Task.mapError (\e -> "read " ++ Path.toPosixString path ++ ": " ++ FileSystem.errorToString e)
+
+
+{-| A fixture pairing the located app with a fresh temp dir — for suites that
+provision scratch files per test. -}
+type alias Scratch =
+    { appPath : String
+    , dir : Path
+    }
+
+
+makeScratch : Perms -> String -> Task String Scratch
+makeScratch perms appPath =
+    FileSystem.makeTempDirectory perms.fs "gren-format-test"
+        |> Task.map (\dir -> { appPath = appPath, dir = dir })
+        |> Task.mapError (\e -> "makeTempDirectory: " ++ FileSystem.errorToString e)
+
+
+removeScratch : Perms -> Scratch -> Task String {}
+removeScratch perms scratch =
+    FileSystem.remove perms.fs { recursive = True } scratch.dir
+        |> Task.map (\_ -> {})
+        |> Task.mapError (\e -> "remove temp dir: " ++ FileSystem.errorToString e)
+
+
+{-| Provision a minimal Gren application under `dir`: a `geng.toml` plus
+`src/Hello.geng` with the given (dirty) contents — the `--all` test's fixture.
+-}
+makeProject : Perms -> Path -> String -> Task String {}
+makeProject perms dir helloContents =
+    FileSystem.makeDirectory perms.fs { recursive = True } (Path.append (Path.fromPosixString "src") dir)
+        |> Task.mapError (\e -> "mkdir src: " ++ FileSystem.errorToString e)
+        |> Task.andThen (\_ -> writeText perms (Path.append (Path.fromPosixString "geng.toml") dir) minimalGrenJson)
+        |> Task.andThen (\_ -> writeText perms (Path.append (Path.fromPosixString "src/Hello.geng") dir) helloContents)
+
+
+minimalGrenJson : String
+minimalGrenJson =
+    """
+    [application]
+    geng = "0.1.0 <= v"
+    runtime = "node"
+    source-directories = ["src"]
+    """
+
+
+-- INTERNAL
+
+
+bytesToString : Bytes.Bytes -> String
+bytesToString bytes =
+    Bytes.toString bytes
+        |> Maybe.withDefault ""

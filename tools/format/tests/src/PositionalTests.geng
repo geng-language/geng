@@ -1,0 +1,365 @@
+module PositionalTests exposing (positionalSuite)
+
+{-| CLI integration tests for formatting one or more files given as
+positional arguments (in place).
+
+The CRLF case is here because this mode had it wrong on its own: `readSource`
+returned only the line-ending-normalized text, so a CRLF-but-otherwise-formatted
+file compared equal to its own LF output and was never rewritten, while the
+no-argument run (which keeps the raw source) rewrote the very same file. Every
+CRLF gate in the tree ran the no-argument mode, so nothing was watching this
+one.
+
+The `--recurse` cases live here because a directory argument is the only thing
+in the CLI that has a subtree at all. Both halves of the flag are pinned: what
+it reaches, and what it must still refuse to enter -- a dotted directory,
+`node_modules` and `gren_packages` hold source nobody asked to have reformatted.
+
+The symlink cases are here for the same reason. A link is never formatted --
+`atomicWrite` renames onto the path, so formatting one would replace the link
+with a regular file -- and naming it explicitly does not change that; all a
+name buys is a line on stderr saying it was passed over.
+
+@docs positionalSuite
+-}
+
+import Expect
+import FileSystem.Path as Path
+import Support exposing (Perms, RunResult, dirtyHello, helloFixture, makeScratch, readBack, removeScratch)
+import Task
+import Test
+
+
+{-| -}
+positionalSuite : Perms -> Test.Suite
+positionalSuite perms =
+    Test.suite
+        { name = "Positional"
+        , setUpSuite = Support.locateApp perms
+        , tearDownSuite = Test.noTearDown
+        , setUp = makeScratch perms
+        , tearDown = removeScratch perms
+        , tests =
+            [ Test.test "formats a file in place" <| \s ->
+                let
+                    file =
+                        Path.append (Path.fromPosixString "Hello.geng") s.dir
+                in
+                Support.writeText perms file dirtyHello
+                    |> Task.andThen (\_ -> Support.runApp perms s.appPath { cwd = Nothing } [ Path.toPosixString file ])
+                    |> Task.andThen (\r -> readBack perms file |> Task.map (\after -> formattedInPlace r after))
+            , Test.test "formats multiple files in place" <| \s ->
+                let
+                    fileA =
+                        Path.append (Path.fromPosixString "A.geng") s.dir
+
+                    fileB =
+                        Path.append (Path.fromPosixString "B.geng") s.dir
+                in
+                Support.writeText perms fileA "module A exposing (x)\nx : Int\nx =\n    1\n"
+                    |> Task.andThen (\_ -> Support.writeText perms fileB "module B exposing (x)\nx : Int\nx =\n    1\n")
+                    |> Task.andThen (\_ -> Support.runApp perms s.appPath { cwd = Nothing } [ Path.toPosixString fileA, Path.toPosixString fileB ])
+                    |> Task.andThen
+                        (\r ->
+                            readBack perms fileA
+                                |> Task.andThen (\a -> readBack perms fileB |> Task.map (\b -> { a = a, b = b, r = r }))
+                        )
+                    |> Task.map
+                        (\res ->
+                            Expect.all
+                                [ \_ -> Expect.equal 0 res.r.exitCode
+                                , \_ -> Support.expectContains "\n\n\n" res.a
+                                , \_ -> Support.expectContains "\n\n\n" res.b
+                                ]
+                                {}
+                        )
+            , Test.test "flag combined with positional arg exits nonzero" <| \s ->
+                Support.runApp perms s.appPath { cwd = Nothing } [ "--show", helloFixture, helloFixture ]
+                    |> Task.map (\r -> Expect.notEqual 0 r.exitCode)
+            , Test.test "summary reports reformatted count" <| \s ->
+                let
+                    file =
+                        Path.append (Path.fromPosixString "Hello.geng") s.dir
+                in
+                Support.writeText perms file dirtyHello
+                    |> Task.andThen (\_ -> Support.runApp perms s.appPath { cwd = Nothing } [ Path.toPosixString file ])
+                    |> Task.map (\r -> Support.expectContains "1 file reformatted" r.stdout)
+            , Test.test "a CRLF file is rewritten with LF, even when nothing else about it changes" <| \s ->
+                let
+                    file =
+                        Path.append (Path.fromPosixString "Hello.geng") s.dir
+
+                    formatOnce =
+                        Support.runApp perms s.appPath { cwd = Nothing } [ Path.toPosixString file ]
+                in
+                -- Format first, so what goes back to disk as CRLF is
+                -- already formatted in every other respect: line endings
+                -- have to be the ONLY thing left to change, or a file that
+                -- gets rewritten for some other reason hides the bug.
+                Support.writeText perms file dirtyHello
+                    |> Task.andThen (\_ -> formatOnce)
+                    |> Task.andThen (\_ -> readBack perms file)
+                    |> Task.andThen (\lf -> Support.writeText perms file (String.replace "\n" "\r\n" lf))
+                    |> Task.andThen (\_ -> formatOnce)
+                    |> Task.andThen (\r -> readBack perms file |> Task.map (\after -> { r = r, after = after }))
+                    |> Task.map
+                        (\res ->
+                            Expect.all
+                                [ \_ -> Expect.equal 0 res.r.exitCode
+                                , \_ -> Support.expectContains "1 file reformatted" res.r.stdout
+                                , \_ -> Expect.equal False (String.contains "\r" res.after)
+                                ]
+                                {}
+                        )
+            , Test.test "a directory argument formats the files directly in it and stops there" <| \s ->
+                provisionTree perms s.dir
+                    |> Task.andThen (\_ -> Support.runApp perms s.appPath { cwd = Nothing } [ Path.toPosixString s.dir ])
+                    |> Task.andThen (\r -> readTree perms s.dir |> Task.map (\t -> { r = r, t = t }))
+                    |> Task.map
+                        (\res ->
+                            Expect.all
+                                [ \_ -> Expect.equal 0 res.r.exitCode
+                                , \_ -> Support.expectContains "1 file reformatted" res.r.stdout
+                                , \_ -> Support.expectContains "\n\n\n" res.t.top
+                                , \_ -> Expect.equal dirtyHello res.t.nested
+                                ]
+                                {}
+                        )
+            , Test.test "--recurse reaches a file in a subdirectory" <| \s ->
+                provisionTree perms s.dir
+                    |> Task.andThen (\_ -> Support.runApp perms s.appPath { cwd = Nothing } [ "--recurse", Path.toPosixString s.dir ])
+                    |> Task.andThen (\r -> readTree perms s.dir |> Task.map (\t -> { r = r, t = t }))
+                    |> Task.map
+                        (\res ->
+                            Expect.all
+                                [ \_ -> Expect.equal 0 res.r.exitCode
+                                , \_ -> Support.expectContains "2 files reformatted" res.r.stdout
+                                , \_ -> Support.expectContains "\n\n\n" res.t.top
+                                , \_ -> Support.expectContains "\n\n\n" res.t.nested
+                                ]
+                                {}
+                        )
+            , Test.test "-r is --recurse" <| \s ->
+                provisionTree perms s.dir
+                    |> Task.andThen (\_ -> Support.runApp perms s.appPath { cwd = Nothing } [ "-r", Path.toPosixString s.dir ])
+                    |> Task.map (\r -> Support.expectContains "2 files reformatted" r.stdout)
+            , Test.test "--recurse does not descend into a dotted directory, node_modules or gren_packages" <| \s ->
+                -- Someone else's sources live in those, and a run that rewrote
+                -- every installed dependency would be both a surprise and a
+                -- diff nobody can review.
+                provisionTree perms s.dir
+                    |> Task.andThen (\_ -> provisionSkipped perms s.dir)
+                    |> Task.andThen (\_ -> Support.runApp perms s.appPath { cwd = Nothing } [ "--recurse", Path.toPosixString s.dir ])
+                    |> Task.andThen (\r -> readSkipped perms s.dir |> Task.map (\t -> { r = r, t = t }))
+                    |> Task.map
+                        (\res ->
+                            Expect.all
+                                [ \_ -> Expect.equal 0 res.r.exitCode
+                                , \_ -> Support.expectContains "2 files reformatted" res.r.stdout
+                                , \_ -> Expect.equal dirtyHello res.t.hidden
+                                , \_ -> Expect.equal dirtyHello res.t.nodeModules
+                                , \_ -> Expect.equal dirtyHello res.t.grenPackages
+                                ]
+                                {}
+                        )
+            , Test.test "--recurse does not follow a symlink to a directory" <| \s ->
+                -- `listDirectory` reports a symlink as `Symlink`, not as the
+                -- `File`/`Directory` the walk keeps, so this holds by
+                -- construction -- but nothing said so, and the entity type is
+                -- the kind of detail a dependency can change under us.
+                provisionLinkedTree perms s.dir
+                    |> Task.andThen (\_ -> Support.runApp perms s.appPath { cwd = Nothing } [ "--recurse", Path.toPosixString (Path.append (Path.fromPosixString "walked") s.dir) ])
+                    |> Task.andThen (\r -> readLinkedTree perms s.dir |> Task.map (\t -> { r = r, t = t }))
+                    |> Task.map
+                        (\res ->
+                            Expect.all
+                                [ \_ -> Expect.equal 0 res.r.exitCode
+                                , \_ -> Support.expectContains "1 file reformatted" res.r.stdout
+                                , \_ -> Expect.equal dirtyHello res.t.outside
+                                ]
+                                {}
+                        )
+            , Test.test "a symlink to a directory as the path argument is skipped, and said out loud" <| \s ->
+                -- Skipped rather than refused: the run still succeeds, because
+                -- one link swept up by a glob should not fail everything else
+                -- on the line. But it is not silent -- the run was asked for
+                -- this path by name, and doing nothing quietly reads exactly
+                -- like doing it. Before there was a note, this same case failed
+                -- with a bare `EISDIR: illegal operation on a directory`, an
+                -- error about the syscall that named neither the link nor the
+                -- rule.
+                provisionLinkedTree perms s.dir
+                    |> Task.andThen (\_ -> Support.runApp perms s.appPath { cwd = Nothing } [ Path.toPosixString (Path.append (Path.fromPosixString "walked/Link") s.dir) ])
+                    |> Task.andThen (\r -> readLinkedTree perms s.dir |> Task.map (\t -> { r = r, t = t }))
+                    |> Task.map
+                        (\res ->
+                            Expect.all
+                                [ \_ -> Expect.equal 0 res.r.exitCode
+                                , \_ -> Support.expectContains "skipped (symbolic link)" res.r.stderr
+                                , \_ -> Support.expectNotContains "EISDIR" res.r.stderr
+                                , \_ -> Expect.equal dirtyHello res.t.outside
+                                ]
+                                {}
+                        )
+            , Test.test "a symlink to a file as the path argument is skipped, leaving both the link and its target alone" <| \s ->
+                -- The link has to survive as a link. `atomicWrite` renames onto
+                -- the path, so formatting a named link would leave a regular
+                -- file where the link was and the target still unformatted --
+                -- silently turning a link into a copy. Reading back through the
+                -- link is what catches that: it still resolves, and what it
+                -- reads is what the target holds.
+                let
+                    target =
+                        Path.append (Path.fromPosixString "Target.geng") s.dir
+
+                    link =
+                        Path.append (Path.fromPosixString "Link.geng") s.dir
+                in
+                Support.writeText perms target dirtyHello
+                    |> Task.andThen (\_ -> Support.makeSymlink perms { target = "Target.geng", link = link })
+                    |> Task.andThen (\_ -> Support.runApp perms s.appPath { cwd = Nothing } [ Path.toPosixString link ])
+                    |> Task.andThen
+                        (\r ->
+                            readBack perms link
+                                |> Task.andThen (\viaLink -> readBack perms target |> Task.map (\t -> { r = r, viaLink = viaLink, target = t }))
+                        )
+                    |> Task.map
+                        (\res ->
+                            Expect.all
+                                [ \_ -> Expect.equal 0 res.r.exitCode
+                                , \_ -> Support.expectContains "skipped (symbolic link)" res.r.stderr
+                                , \_ -> Expect.equal dirtyHello res.viaLink
+                                , \_ -> Expect.equal dirtyHello res.target
+                                ]
+                                {}
+                        )
+            , Test.test "a skipped symlink does not stop the real files on the same command line" <| \s ->
+                -- Why the note is a note and not an error: a glob that happens
+                -- to catch one link still formats everything else on the line.
+                let
+                    target =
+                        Path.append (Path.fromPosixString "Target.geng") s.dir
+
+                    link =
+                        Path.append (Path.fromPosixString "Link.geng") s.dir
+
+                    real =
+                        Path.append (Path.fromPosixString "Real.geng") s.dir
+                in
+                Support.writeText perms target dirtyHello
+                    |> Task.andThen (\_ -> Support.writeText perms real dirtyHello)
+                    |> Task.andThen (\_ -> Support.makeSymlink perms { target = "Target.geng", link = link })
+                    |> Task.andThen (\_ -> Support.runApp perms s.appPath { cwd = Nothing } [ Path.toPosixString link, Path.toPosixString real ])
+                    |> Task.andThen (\r -> readBack perms real |> Task.map (\after -> { r = r, after = after }))
+                    |> Task.map
+                        (\res ->
+                            Expect.all
+                                [ \_ -> Expect.equal 0 res.r.exitCode
+                                , \_ -> Support.expectContains "1 file reformatted" res.r.stdout
+                                , \_ -> Support.expectContains "\n\n\n" res.after
+                                ]
+                                {}
+                        )
+            , Test.test "--recurse with no path argument exits nonzero" <| \s ->
+                Support.runApp perms s.appPath { cwd = Nothing } [ "--recurse" ]
+                    |> Task.map (\r -> Expect.notEqual 0 r.exitCode)
+            , Test.test "summary reports 0 reformatted when file already formatted, and counts the one file in the singular" <| \s ->
+                -- Both halves of the sentence pluralize on their own count, so
+                -- the skipped half needs its own singular case: this run is the
+                -- one that says "0 files ... 1 file".
+                let
+                    file =
+                        Path.append (Path.fromPosixString "Hello.geng") s.dir
+                in
+                Support.writeText perms file dirtyHello
+                    |> Task.andThen (\_ -> Support.runApp perms s.appPath { cwd = Nothing } [ Path.toPosixString file ])
+                    |> Task.andThen (\_ -> Support.runApp perms s.appPath { cwd = Nothing } [ Path.toPosixString file ])
+                    |> Task.map
+                        (\r ->
+                            Expect.all
+                                [ \_ -> Support.expectContains "0 files reformatted" r.stdout
+                                , \_ -> Support.expectContains "1 file already formatted" r.stdout
+                                ]
+                                {}
+                        )
+            ]
+        }
+
+
+{-| A two-level tree under `dir`: `Top.geng` directly in it, `sub/Nested.geng`
+one level down, both unformatted. One `gren-format <dir>` reaches the first and
+not the second; `--recurse` reaches both. -}
+provisionTree : Perms -> Path.Path -> Task.Task String {}
+provisionTree perms dir =
+    Support.makeDir perms (Path.append (Path.fromPosixString "sub") dir)
+        |> Task.andThen (\_ -> Support.writeText perms (Path.append (Path.fromPosixString "Top.geng") dir) dirtyHello)
+        |> Task.andThen (\_ -> Support.writeText perms (Path.append (Path.fromPosixString "sub/Nested.geng") dir) dirtyHello)
+
+
+readTree : Perms -> Path.Path -> Task.Task String { top : String, nested : String }
+readTree perms dir =
+    readBack perms (Path.append (Path.fromPosixString "Top.geng") dir)
+        |> Task.andThen
+            (\top ->
+                readBack perms (Path.append (Path.fromPosixString "sub/Nested.geng") dir)
+                    |> Task.map (\nested -> { top = top, nested = nested })
+            )
+
+
+{-| A walked directory holding one real file and one symlink to a directory
+that sits *outside* the walk. `Outside.geng` is reachable only through the
+link, so it is rewritten if and only if the walk followed it. -}
+provisionLinkedTree : Perms -> Path.Path -> Task.Task String {}
+provisionLinkedTree perms dir =
+    Support.makeDir perms (Path.append (Path.fromPosixString "walked") dir)
+        |> Task.andThen (\_ -> Support.makeDir perms (Path.append (Path.fromPosixString "outside") dir))
+        |> Task.andThen (\_ -> Support.writeText perms (Path.append (Path.fromPosixString "walked/Top.geng") dir) dirtyHello)
+        |> Task.andThen (\_ -> Support.writeText perms (Path.append (Path.fromPosixString "outside/Outside.geng") dir) dirtyHello)
+        |> Task.andThen (\_ -> Support.makeSymlink perms { target = "../outside", link = Path.append (Path.fromPosixString "walked/Link") dir })
+
+
+readLinkedTree : Perms -> Path.Path -> Task.Task String { top : String, outside : String }
+readLinkedTree perms dir =
+    readBack perms (Path.append (Path.fromPosixString "walked/Top.geng") dir)
+        |> Task.andThen
+            (\top ->
+                readBack perms (Path.append (Path.fromPosixString "outside/Outside.geng") dir)
+                    |> Task.map (\outside -> { top = top, outside = outside })
+            )
+
+
+{-| The three directories a recursive walk must refuse to enter, each holding a
+file that would be rewritten if it did. -}
+provisionSkipped : Perms -> Path.Path -> Task.Task String {}
+provisionSkipped perms dir =
+    Array.foldl
+        (\name task ->
+            task
+                |> Task.andThen (\_ -> Support.makeDir perms (Path.append (Path.fromPosixString name) dir))
+                |> Task.andThen (\_ -> Support.writeText perms (Path.append (Path.fromPosixString (name ++ "/Vendored.geng")) dir) dirtyHello)
+        )
+        (Task.succeed {})
+        [ ".hidden", "node_modules", "gren_packages" ]
+
+
+readSkipped : Perms -> Path.Path -> Task.Task String { hidden : String, nodeModules : String, grenPackages : String }
+readSkipped perms dir =
+    readBack perms (Path.append (Path.fromPosixString ".hidden/Vendored.geng") dir)
+        |> Task.andThen
+            (\hidden ->
+                readBack perms (Path.append (Path.fromPosixString "node_modules/Vendored.geng") dir)
+                    |> Task.andThen
+                        (\nodeModules ->
+                            readBack perms (Path.append (Path.fromPosixString "gren_packages/Vendored.geng") dir)
+                                |> Task.map (\grenPackages -> { hidden = hidden, nodeModules = nodeModules, grenPackages = grenPackages })
+                        )
+            )
+
+
+formattedInPlace : RunResult -> String -> Expect.Expectation
+formattedInPlace r after =
+    Expect.all
+        [ \_ -> Expect.equal 0 r.exitCode
+        , \_ -> Support.expectContains "\n\n\n" after
+        ]
+        {}

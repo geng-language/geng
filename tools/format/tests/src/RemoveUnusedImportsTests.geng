@@ -1,0 +1,163 @@
+module RemoveUnusedImportsTests exposing (removeUnusedImportsFlagSuite)
+
+{-| CLI integration tests for `--remove-unused-imports`.
+
+`--remove-unused-imports` deletes an unused `import` and renumbers every row
+after it so nothing downstream keeps a stale gap. An import with a comment
+directly (no blank line) above it is a special case: rather than orphan
+that comment, the import becomes a single `-- removed import Foo`
+placeholder instead of disappearing outright. An import that's kept because
+some but not all of its exposed names are used still has the unused ones
+dropped from its exposing list — and a comment trailing a dropped name on
+that name's own source row is dropped with it, while a comment on its own
+line survives untouched (nothing here can say which nearby name it was
+about). An import duplicated verbatim (same module, alias, and exposing
+list) collapses to its first occurrence if used, or is removed entirely if
+not; the same collapse-to-first-occurrence rule applies to a name repeated
+within a single import's own exposing list. A removed import takes its whole
+trailing comment CHAIN with it -- a comment on the row the one before it
+closes on is another link, and every link was written about the import. A
+comment a row further down is not: it leads whatever comes next. Geng's
+parser refuses an import that does not start at column 1 (geng-lang
+m3-sweep.md D685), so a comment glued in front of the `import` keyword is
+not a fixture here: the CLI refuses the module, as geng make does.
+
+Removing the LAST import is its own case: the module's docs slot is parsed
+before its imports, so with no import left between them a `{-| ... -}` above
+the first declaration reparses as the MODULE's doc and that declaration
+silently loses its documentation. Emptying the import list therefore hands
+the docs slot a `{-| removed import Foo -}` of its own, unless the module
+already has a doc comment, an import survives, or the first declaration
+carries no doc.
+
+Each case is a fixture pair under `testfiles/RemoveUnusedImports/`:
+`<Name>.dirty.geng` is run through `--remove-unused-imports --show`, and the
+output must match `<Name>.formatted.geng` byte-for-byte.
+
+@docs removeUnusedImportsFlagSuite
+-}
+
+import Expect
+import FileSystem.Path as Path
+import Support exposing (Perms, Scratch)
+import Task
+import Test
+
+
+{-| -}
+removeUnusedImportsFlagSuite : Perms -> Test.Suite
+removeUnusedImportsFlagSuite perms =
+    Test.suite
+        { name = "RemoveUnusedImportsFlag"
+        , setUpSuite = Support.locateApp perms
+        , tearDownSuite = Test.noTearDown
+        , setUp = Support.makeScratch perms
+        , tearDown = Support.removeScratch perms
+        , tests =
+            [ Test.test "plain removal closes the gap so the surrounding imports sort together" <| \s ->
+                expectRemoveUnusedImports perms s "PlainRemoval"
+            , Test.test "a leading line comment survives as a placeholder instead of being orphaned" <| \s ->
+                expectRemoveUnusedImports perms s "LineComment"
+            , Test.test "a leading comment separated by a blank line is not contiguous, so the removed import leaves no placeholder" <| \s ->
+                expectRemoveUnusedImports perms s "NonContiguousLeadingComment"
+            , Test.test "a leading block comment gets the same placeholder treatment as a line comment" <| \s ->
+                expectRemoveUnusedImports perms s "BlockComment"
+            , Test.test "a trailing comment on a removed import's own row is deleted with it, not turned into a placeholder" <| \s ->
+                expectRemoveUnusedImports perms s "TrailingCommentOnRemovedImport"
+            , Test.test "the placeholder for an aliased import includes the alias" <| \s ->
+                expectRemoveUnusedImports perms s "Aliased"
+            , Test.test "multiple stacked leading comments all survive, with a single placeholder below the whole run" <| \s ->
+                expectRemoveUnusedImports perms s "StackedLeadingComments"
+            , Test.test "a placeholder comment travels with the import below it, so the surrounding imports still sort as one run" <| \s ->
+                expectRemoveUnusedImports perms s "GroupsSeparate"
+            , Test.test "an import used only by Geng's syntax is kept -- a constraint, a qualified class in a method's context, `@derive`, an instance head, a primitive's or an extern's signature, an expression annotation -- and the declarations after the cut shift with their comments" <| \s ->
+                expectRemoveUnusedImports perms s "GengSyntaxUsage"
+            , Test.test "an import used only by a record field's predicate is kept, and a comment after that signature stays outside the record when the cut shifts it (geng-lang Dnene15)" <| \s ->
+                expectRemoveUnusedImports perms s "FieldRefinementUsage"
+            , Test.test "a per-declaration doc comment after the cut is shifted along with its declaration" <| \s ->
+                expectRemoveUnusedImports perms s "DeclarationDocComment"
+            , Test.test "an exposed Type(..) is kept even when the type name itself is never referenced" <| \s ->
+                expectRemoveUnusedImports perms s "OpenType"
+            , Test.test "an unused name is dropped from a kept import's exposing list, while an import whose every exposed name is unused is removed entirely" <| \s ->
+                expectRemoveUnusedImports perms s "PartialExposingTrim"
+            , Test.test "an import kept only by qualified usage has its whole exposing list trimmed away, leaving a bare import" <| \s ->
+                expectRemoveUnusedImports perms s "TrimmedToBareImport"
+            , Test.test "nested lambda/when/let content after the cut is shifted correctly" <| \s ->
+                expectRemoveUnusedImports perms s "NestedContent"
+            , Test.test "a qualifier used only inside a nested constructor-pattern argument still keeps the import" <| \s ->
+                expectRemoveUnusedImports perms s "NestedCtorArgUsage"
+            , Test.test "a qualifier used only inside a record-pattern field's nested pattern still keeps the import" <| \s ->
+                expectRemoveUnusedImports perms s "NestedRecordPatternArgUsage"
+            , Test.test "an import-level `exposing (..)` is kept even though nothing in the file references it, unlike a same-looking unused explicit import" <| \s ->
+                expectRemoveUnusedImports perms s "OpenImportExposing"
+            , Test.test "a bare exposed type name (no `(..)`) follows the same used/unused rule as any other exposed name" <| \s ->
+                expectRemoveUnusedImports perms s "BareExposedType"
+            , Test.test "an exposed operator follows the same used/unused rule as any other exposed name" <| \s ->
+                expectRemoveUnusedImports perms s "ExposedOperator"
+            , Test.test "a trailing comment on a trimmed exposed name's own row is deleted with it, but a leading own-line comment above a trimmed name survives untouched" <| \s ->
+                expectRemoveUnusedImports perms s "TrimmedExposingComments"
+            , Test.test "on a one-row exposing list only the dropped name's own trailing comment goes -- a kept name's and the whole import's survive" <| \s ->
+                expectRemoveUnusedImports perms s "TrimmedExposingTrailingComment"
+            , Test.test "a comment nested in a wholly removed import's exposing list is deleted along with it" <| \s ->
+                expectRemoveUnusedImports perms s "RemovedImportExposingComment"
+            , Test.test "two imports of the same module with different aliases are judged independently, not merged" <| \s ->
+                expectRemoveUnusedImports perms s "DifferentAliasIndependent"
+            , Test.test "a used import duplicated verbatim collapses to a single instance" <| \s ->
+                expectRemoveUnusedImports perms s "DuplicateModuleUsed"
+            , Test.test "an unused import duplicated verbatim has every instance removed" <| \s ->
+                expectRemoveUnusedImports perms s "DuplicateModuleUnused"
+            , Test.test "an aliased import is kept when only its alias-qualified name is used, not any exposed name" <| \s ->
+                expectRemoveUnusedImports perms s "AliasedUsed"
+            , Test.test "an aliased import's exposing list is trimmed by bare-name usage, unaffected by the alias" <| \s ->
+                expectRemoveUnusedImports perms s "AliasedUsedWithExposing"
+            , Test.test "a used name repeated in one import's exposing list collapses to a single instance" <| \s ->
+                expectRemoveUnusedImports perms s "DuplicateExposedNameUsed"
+            , Test.test "an unused name repeated in one import's exposing list has every instance removed" <| \s ->
+                expectRemoveUnusedImports perms s "DuplicateExposedNameUnused"
+            , Test.test "emptying the import list hands the module's docs slot a placeholder, so the first declaration keeps its own doc comment" <| \s ->
+                expectRemoveUnusedImports perms s "DocShield"
+            , Test.test "the docs-slot placeholder names the alias, same as the line placeholder does" <| \s ->
+                expectRemoveUnusedImports perms s "DocShieldAliased"
+            , Test.test "a leading comment's line placeholder keeps its row and the docs-slot placeholder takes the row below it" <| \s ->
+                expectRemoveUnusedImports perms s "DocShieldLeadingComment"
+            , Test.test "a module with a doc comment of its own already fills the slot, so no placeholder is added" <| \s ->
+                expectRemoveUnusedImports perms s "DocShieldModuleDocPresent"
+            , Test.test "one surviving import shields the declaration's doc by itself, so no placeholder is added" <| \s ->
+                expectRemoveUnusedImports perms s "DocShieldImportSurvives"
+            , Test.test "an undocumented first declaration closes the docs slot, so a doc on a LATER declaration needs no placeholder" <| \s ->
+                expectRemoveUnusedImports perms s "DocShieldLaterDeclaration"
+            , Test.test "a removed import takes its whole trailing comment CHAIN with it, including a link on the row the one before it closes on" <| \s ->
+                expectRemoveUnusedImports perms s "TrailingCommentChain"
+            , Test.test "a comment one row further down is not a chain link -- it leads the next import and is left alone" <| \s ->
+                expectRemoveUnusedImports perms s "TrailingCommentChainBreaks"
+            ]
+        }
+
+
+{-| Read `testfiles/RemoveUnusedImports/<fixtureBase>.dirty.geng`, run it
+through `--remove-unused-imports --show`, and compare against the sibling
+`.formatted.geng` fixture. -}
+expectRemoveUnusedImports : Perms -> Scratch -> String -> Task.Task String Expect.Expectation
+expectRemoveUnusedImports perms s fixtureBase =
+    let
+        file =
+            Path.append (Path.fromPosixString "Fixture.geng") s.dir
+
+        fixturePath extension =
+            Path.fromPosixString ("testfiles/RemoveUnusedImports/" ++ fixtureBase ++ extension)
+    in
+    Support.readBack perms (fixturePath ".dirty.geng")
+        |> Task.andThen (\dirty -> Support.writeText perms file dirty)
+        |> Task.andThen (\_ -> Support.runApp perms s.appPath { cwd = Nothing } [ "--remove-unused-imports", "--show", Path.toPosixString file ])
+        |> Task.andThen
+            (\r ->
+                Support.readBack perms (fixturePath ".formatted.geng")
+                    |> Task.map
+                        (\expected ->
+                            Expect.all
+                                [ \_ -> Expect.equal 0 r.exitCode
+                                , \_ -> Expect.equal expected r.stdout
+                                ]
+                                {}
+                        )
+            )

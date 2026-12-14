@@ -1,0 +1,109 @@
+module Terminal.ProjectOutline exposing
+    ( ReadProjectOutlineError(..)
+    , outlineFindSourcesErrorToString
+    , prettifyProjectOutlineError
+    , readProjectOutline
+    )
+
+{-| The slice of the compiler's `Terminal.PackageInstall` that the formatter
+needs: locate the project's `geng.toml`, read it into an `Outline`, and render
+the related errors. Extracted here so `gren-format` doesn't depend on the whole
+package-install machinery.
+-}
+
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
+import Compiler.Outline as Outline exposing (Outline)
+import Compiler.Paths
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Task exposing (Task)
+import Toml.Decode as Decode
+
+
+type ReadProjectOutlineError
+    = ReadProjectOutlineNoProject FileSystem.Error
+    | ReadProjectOutlineInvalidManifest Decode.Error
+
+
+readProjectOutline : FileSystem.Permission -> Task ReadProjectOutlineError { projectPath : Path, outline : Outline }
+readProjectOutline fsPermission =
+    Compiler.Paths.projectRoot fsPermission
+        |> Task.mapError ReadProjectOutlineNoProject
+        |> Task.andThen
+            (\projectPath ->
+                Outline.readFromPath fsPermission (Path.append (Path.fromPosixString "geng.toml") projectPath)
+                    |> Task.mapError
+                        (\err ->
+                            when err is
+                                Outline.FromPathFileSystemError fsErr ->
+                                    ReadProjectOutlineNoProject fsErr
+
+                                Outline.FromPathInvalidToml tomlErr ->
+                                    ReadProjectOutlineInvalidManifest tomlErr
+                        )
+                    |> Task.map
+                        (\outline ->
+                            { projectPath = projectPath
+                            , outline = outline
+                            }
+                        )
+            )
+
+
+prettifyProjectOutlineError : ReadProjectOutlineError -> Report
+prettifyProjectOutlineError error =
+    when error is
+        ReadProjectOutlineNoProject _ ->
+            Report.create
+                "COULDN'T FIND PROJECT"
+                (Just (Path.fromPosixString "geng.toml"))
+                (PP.verticalBlock
+                    [ PP.words "I couldn't find a Geng project."
+                    , PP.empty
+                    , PP.words "You can create new projects using"
+                    , PP.empty
+                    , PP.text "geng init"
+                        |> PP.indent
+                        |> PP.color PP.Green
+                    ]
+                )
+
+        ReadProjectOutlineInvalidManifest tomlErr ->
+            Report.create
+                "FAILED TO READ OUTLINE"
+                (Just (Path.fromPosixString "geng.toml"))
+                (PP.verticalBlock
+                    [ PP.words "Something seems to be wrong with the geng.toml file."
+                    , PP.empty
+                    , PP.words "The error I'm having is:"
+                    , PP.empty
+                    , PP.verticalBlock (Array.map PP.text (String.split "\n" (Decode.errorToString tomlErr)))
+                        |> PP.indent
+                    ]
+                )
+
+
+outlineFindSourcesErrorToString : Outline.FindSourceFilesError -> String
+outlineFindSourcesErrorToString err =
+    when err is
+        Outline.FileSystemError fsErr ->
+            FileSystem.errorToString fsErr
+
+        Outline.FilePathInvalidModuleName { path, inferredModuleName } ->
+            "The file at path "
+                ++ Path.toPosixString path
+                ++ " would suggest a module name like "
+                ++ inferredModuleName
+                ++ ", but this is not a valid module name!"
+
+        Outline.FileContentNotValidString path ->
+            "The file at path "
+                ++ Path.toPosixString path
+                ++ " does not contain a valid utf-8 encoded string!"
+
+        Outline.SourceLinkNotFollowed { link, reason } ->
+            "The link at "
+                ++ Path.toPosixString link
+                ++ " in a source directory cannot be followed: "
+                ++ reason
