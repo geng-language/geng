@@ -1,0 +1,134 @@
+module Terminal.BackendWorker exposing
+    ( answer
+    , call
+    , request
+    , serveInProcess
+    , stackMb
+    )
+
+{-| The C and BEAM backends, and the formatter, on a stack of their own
+(geng-lang `m3-sweep.md` D645, `m3-closeout.md` D786).
+
+Each backend is Geng in this front end, and it recurses once for each level of
+the Core it reads, lowers and prints, so on node's default stack a native or
+BEAM build refused any Core term about 1,000 deep: an `else if` chain, a sum, a
+`let` of 1,000 definitions (§SW30 item 1). A build therefore hands the
+backend's part, the stage read and the program written, to a worker thread on
+this same program with a stack of `stackMb`, as a request in JSON; `main` sees
+the request, does that part, and answers in JSON. Everything else, the command
+line, the terminal, the C compiler or `erlc`, and every report, stays on the
+main thread. See `src/Ext/BackendWorker.js`.
+
+`geng fmt` is the same shape: `gren-format-lib` recurses once for each level of
+the source, and overflowed node's stack on a record 500 deep, so the files are
+read, formatted, checked and written on a worker too (`Terminal.Format.serve`).
+
+A simulation cannot start the program again, so under `geng simulate` the
+worker's requests are served on the program's own thread instead
+(`serveInProcess`; geng-lang `m4-simulation.md` §SM23, Dgmk67), by the same
+function a worker runs, and the simulation's runner has the worker's stack.
+-}
+
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| A native program runs on a 1 GiB stack (geng-lang `m3-native.md`, D19), and
+the backend gets the same. -}
+stackMb : Int
+stackMb =
+    1024
+
+
+{-| The request, run on a worker, and its answer read; or a report that the
+worker ended without one, which it has said why on standard error. The name is
+what ran there, for that report: "backend" or "formatter". -}
+call : String -> Encode.Value -> Decode.Decoder a -> Task Report a
+call name request_ decoder =
+    run stackMb (Encode.encode 0 request_)
+        |> Task.andThen
+            (\text ->
+                when Decode.decodeString decoder text is
+                    Ok answered ->
+                        Task.succeed answered
+
+                    Err e ->
+                        Task.fail ("its answer was not one I read: " ++ Decode.errorToString e)
+            )
+        |> Task.mapError (stopped name)
+
+
+stopped : String -> String -> Report
+stopped name why =
+    Report.create
+        ("THE " ++ String.toUpper name ++ " STOPPED")
+        Nothing
+        (PP.verticalBlock
+            [ PP.words ("The " ++ name ++ " runs on a thread of its own, with a stack of " ++ String.fromInt stackMb ++ " MiB, and " ++ why ++ ".")
+            , PP.empty
+            , PP.words "What it wrote on standard error, above, says why. Running out of memory, or out of that stack on a program nested deeper than it holds, is a limit of this compiler; anything else is a defect in it."
+            ]
+        )
+
+
+{-| In a simulation build, each request `call` makes is served by the
+function given, on this thread, each in a process of its own as workers run
+at once; in a real build, nothing, since a worker serves it. `main` gives the
+function a worker runs.
+-}
+serveInProcess : (String -> Task Never String) -> Task Never {}
+serveInProcess serve =
+    Task.await Source.new <| \requests ->
+    Task.await (inProcess requests (\id text -> { id = id, text = text })) <| \simulated ->
+    if simulated then
+        Process.spawn (serveEach serve requests) |> Task.map (\_ -> {})
+
+    else
+        Task.succeed {}
+
+
+serveEach : (String -> Task Never String) -> Source { id : Int, text : String } -> Task Never {}
+serveEach serve requests =
+    Source.next requests
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Nothing ->
+                        Task.succeed {}
+
+                    Just r ->
+                        Process.spawn (serve r.text |> Task.andThen (servedAnswer r.id))
+                            |> Task.andThen (\_ -> serveEach serve requests)
+            )
+
+
+{-| In a simulation build, the source `run` emits its requests into, with how
+to make one, and whether it will; in a real build, `False`. -}
+@extern(js, "BackendWorker", "inProcess")
+inProcess : Source request -> (Int -> String -> request) -> Task x Bool
+
+
+{-| The answer to the request of this number, served in this process. -}
+@extern(js, "BackendWorker", "servedAnswer")
+servedAnswer : Int -> String -> Task x {}
+
+
+{-| The request this thread was started with, or `""` on the main thread. -}
+@extern(js, "BackendWorker", "request")
+request : Task x String
+
+
+{-| A worker with a stack of the given MiB, handed the request; the task fails
+with why if it ends without an answer. -}
+@extern(js, "BackendWorker", "run")
+run : Int -> String -> Task String String
+
+
+{-| The answer, to the thread that started this one. -}
+@extern(js, "BackendWorker", "answer")
+answer : String -> Task x {}

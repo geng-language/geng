@@ -1,0 +1,181 @@
+module Docs.Highlight exposing (geng)
+
+{-| Geng source as HTML, each token in a span whose class says what it is
+(geng-lang `geng-doc.md` §DC24): `kw` a keyword, `tn` a capitalized name,
+`st` a string or a character, `nu` a number, `co` a comment, `op` an operator.
+It reads tokens and not the grammar, as the site's TextMate grammar does, so a
+fragment that does not parse is still coloured. -}
+
+import Char
+import Docs.Html as H
+
+
+keywords : Array String
+keywords =
+    [ "if", "then", "else", "when", "is", "let", "in", "meant", "module", "exposing", "import", "as", "type", "alias", "class", "instance", "where", "port" ]
+
+
+geng : String -> String
+geng source =
+    scan (String.toArray source) 0 ""
+
+
+at : Array Char -> Int -> Char
+at chars i =
+    if i < 0 then
+        ' '
+
+    else
+        Array.get i chars |> Maybe.withDefault ' '
+
+
+span : String -> String -> String
+span cls content =
+    H.tag "span" [ H.attr "class" cls ] (H.escape content)
+
+
+{-| The characters from `start` to `end`, not counting `end`. -}
+text : Array Char -> Int -> Int -> String
+text chars start end =
+    String.fromArray (Array.slice start end chars)
+
+
+{-| Where the run of characters that `ok` accepts ends. -}
+while : (Char -> Bool) -> Array Char -> Int -> Int
+while ok chars i =
+    if i < Array.length chars && ok (at chars i) then
+        while ok chars (i + 1)
+
+    else
+        i
+
+
+scan : Array Char -> Int -> String -> String
+scan chars i out =
+    let
+        c =
+            at chars i
+
+        next =
+            at chars (i + 1)
+    in
+    if i >= Array.length chars then
+        out
+
+    else if c == '-' && next == '-' then
+        let
+            end =
+                while (\x -> x /= '\n') chars i
+        in
+        scan chars end (out ++ span "co" (text chars i end))
+
+    else if c == '{' && next == '-' then
+        let
+            end =
+                blockComment chars (i + 2) 1
+        in
+        scan chars end (out ++ span "co" (text chars i end))
+
+    else if c == '"' && next == '"' && at chars (i + 2) == '"' then
+        let
+            end =
+                tripleString chars (i + 3)
+        in
+        scan chars end (out ++ span "st" (text chars i end))
+
+    else if c == '"' || c == '\'' then
+        let
+            end =
+                quoted c chars (i + 1)
+        in
+        scan chars end (out ++ span "st" (text chars i end))
+
+    else if Char.isDigit c then
+        let
+            end =
+                while (\x -> Char.isAlphaNum x || x == '.' || x == '_') chars i
+        in
+        scan chars end (out ++ span "nu" (text chars i end))
+
+    else if Char.isAlpha c || c == '_' then
+        let
+            end =
+                while (\x -> Char.isAlphaNum x || x == '_') chars i
+
+            word =
+                text chars i end
+        in
+        if Array.member word keywords then
+            scan chars end (out ++ span "kw" word)
+
+        else if Char.isUpper c then
+            scan chars end (out ++ span "tn" word)
+
+        else
+            scan chars end (out ++ H.escape word)
+
+    else if isSymbol c then
+        let
+            end =
+                while isSymbol chars i
+        in
+        scan chars end (out ++ span "op" (text chars i end))
+
+    else
+        scan chars (i + 1) (out ++ H.escape (String.fromChar c))
+
+
+isSymbol : Char -> Bool
+isSymbol c =
+    String.contains (String.fromChar c) "+-*/=<>|&^:\\!%~?$#@"
+
+
+blockComment : Array Char -> Int -> Int -> Int
+blockComment chars i depth =
+    if i >= Array.length chars then
+        i
+
+    else if at chars i == '-' && at chars (i + 1) == '}' then
+        if depth == 1 then
+            i + 2
+
+        else
+            blockComment chars (i + 2) (depth - 1)
+
+    else if at chars i == '{' && at chars (i + 1) == '-' then
+        blockComment chars (i + 2) (depth + 1)
+
+    else
+        blockComment chars (i + 1) depth
+
+
+tripleString : Array Char -> Int -> Int
+tripleString chars i =
+    if i >= Array.length chars then
+        i
+
+    else if at chars i == '"' && at chars (i + 1) == '"' && at chars (i + 2) == '"' then
+        i + 3
+
+    else
+        tripleString chars (i + 1)
+
+
+quoted : Char -> Array Char -> Int -> Int
+quoted close chars i =
+    if i >= Array.length chars then
+        i
+
+    else
+        let
+            c =
+                at chars i
+        in
+        if c == '\\' then
+            quoted close chars (i + 2)
+
+        else if c == close || c == '\n' then
+            i + 1
+
+        else
+            quoted close chars (i + 1)

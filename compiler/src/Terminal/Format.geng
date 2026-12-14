@@ -1,0 +1,777 @@
+module Terminal.Format exposing
+    ( Config
+    , Sources(..)
+    , Error(..)
+    , gather
+    , readSource
+    , parseModule
+    , run
+    , serve
+    , prettifyError
+    )
+
+{-| `geng fmt` — the canonical formatter, in the binary (D62, `syntax.md` S4).
+
+The formatting itself is `gilramir/gren-format-lib`, a Gren package depending on
+the same `gren-lang/compiler-common` this front-end already depends on. This
+module is the subcommand around it: which files, read them, write them back, and
+say what happened. `docs/m1a-fmt.md` §F9 is the brief.
+
+Three things this deliberately does not have.
+
+  - **No formatting options.** D62 says canonical and zero-option, and the point
+    of a canonical format is that there is nothing to configure. `--check` is
+    not an exception: it changes whether files are written, not what formatted
+    source looks like.
+
+  - **No unused-import removal** (D87). The standalone `gren-format` has
+    `--remove-unused-imports`; it edits the program rather than its layout, and
+    that is Go's `gofmt`/`goimports` line. `geng fmt` is `gofmt`.
+
+  - **No enforcement.** `geng make` does not care whether a file is formatted.
+    A formatter bug must not be a compiler bug (S4).
+
+The correctness argument is the one `DESIGN.md` §8 item 3 asks for and
+`harness/fmt.py` runs: the output reparses, its AST compares equal to the input's
+(`Compiler.Ast.Compare`), and formatting it again is a fixed point. Any of the
+three failing is an error, not a warning — a formatter that is unsure has no
+business writing the file.
+
+The files are found here, and read, formatted, checked and written on a worker
+thread with D645's stack (`Terminal.BackendWorker`, geng-lang `m3-closeout.md`
+D786): the library recurses once for each level of the source, and on node's
+default stack a record 500 deep was a `RangeError`.
+-}
+
+import Bytes exposing (Bytes)
+import Char
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
+import Compiler.Ast.Compare as AstCompare
+import Compiler.Ast.Source as Src
+import Compiler.Outline as Outline exposing (Outline)
+import Compiler.Parse.Context as Context
+import Compiler.Parse.Module as PM
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Formatter.Logical exposing (makeLogicalPrintingTree)
+import Formatter.Render exposing (renderRoot)
+import Json.Decode as Decode
+import Json.Encode as Encode
+import WebStream
+import WebStream.Log
+import String.Parser.Advanced as Parser
+import Task exposing (Task)
+import Terminal.BackendWorker as BackendWorker
+import Terminal.PackageInstall as PackageInstall
+
+
+type alias Config =
+    { stdout : WebStream.Writable Bytes
+    , fsPermission : FileSystem.Permission
+    , pathToString : Path -> String
+    , pathFromString : String -> Path
+    , sources : Sources
+    , check : Bool
+    }
+
+
+{-| Where the files come from, as one field rather than two, so that neither
+"both" nor "neither" is a state this module has to have an opinion about.
+
+`Project` needs a `geng.toml` and `Paths` does not: formatting a file someone
+named is not a question about a project, and requiring one would put the
+formatter out of reach of every format-on-save hook, which runs on one file in
+whatever directory it happens to be in.
+-}
+type Sources
+    = Project { projectPath : Path, outline : Outline }
+    | Paths (Array Path)
+
+
+type Error
+    = FailedToFindSources Outline.FindSourceFilesError
+    | NothingToFormat
+    | ReadFailure { path : Path, error : String }
+    | ParseFailure { path : Path, error : String }
+    | PrettyPrintFailure { path : Path, error : String }
+    | ReparseFailure { path : Path, error : String }
+    | AstMismatchAfterFormat { path : Path, explanation : String }
+    | NotIdempotent { path : Path }
+    | OverwriteFailure { path : Path, error : String }
+    | NotFormatted (Array String)
+    | Stopped Report
+
+
+
+-- WHICH FILES
+
+
+{-| The files this run is about.
+
+With no path arguments that is the project, read out of `geng.toml`'s source
+directories — the same list `geng make` compiles. With path arguments it is
+those paths: a named file whatever it is called, and a directory's Gren sources
+however deep they are.
+
+Directories recurse and there is no flag for it, because `gofmt dir` recurses
+and a formatter with a `--recurse` would have an option about which files it
+touched. A symlink is passed over and said so: writing one either replaces the
+link with a copy or reformats a file somewhere else in the tree, and a path
+argument is not permission to do either.
+-}
+gather : Config -> Task Error (Array { path : Path, display : String })
+gather config =
+    when config.sources is
+        Project { projectPath, outline } ->
+            let
+                -- a package's tests are its code too (geng-lang
+                -- `workspaces.md` Dnene123)
+                tests =
+                    when outline is
+                        Outline.Pkg _ ->
+                            let
+                                dir =
+                                    Path.append (Path.fromPosixString "tests") projectPath
+                            in
+                            FileSystem.checkAccess config.fsPermission [] dir
+                                |> Task.map (\_ -> True)
+                                |> Task.onError (\_ -> Task.succeed False)
+                                |> Task.andThen
+                                    (\present ->
+                                        if present then
+                                            expandDirectory config dir
+
+                                        else
+                                            Task.succeed []
+                                    )
+
+                        Outline.App _ ->
+                            Task.succeed []
+            in
+            Outline.findSourceFiles config.fsPermission outline projectPath
+                |> Task.mapError FailedToFindSources
+                |> Task.andThen
+                    (\files ->
+                        tests
+                            |> Task.map (\testFiles -> Array.map .path files ++ testFiles)
+                    )
+                |> Task.map
+                    (\files ->
+                        files
+                            -- `findSourceFiles` returns kernel JavaScript too.
+                            |> Array.keepIf (\path -> path.extension == "geng")
+                            |> Array.map
+                                (\path ->
+                                    { path = path
+                                    , display = config.pathToString (pathRelativeFrom projectPath path)
+                                    }
+                                )
+                    )
+
+        Paths paths ->
+            Array.foldl
+                (\path task ->
+                    task
+                        |> Task.andThen
+                            (\found ->
+                                expandPath config path
+                                    |> Task.map (\deeper -> found ++ deeper)
+                            )
+                )
+                (Task.succeed [])
+                paths
+                |> Task.map
+                    (Array.map
+                        (\path -> { path = path, display = Path.toPosixString path })
+                    )
+
+
+expandPath : Config -> Path -> Task Error (Array Path)
+expandPath config path =
+    FileSystem.metadata config.fsPermission { resolveLink = False } path
+        |> Task.mapError (\fsErr -> ReadFailure { path = path, error = FileSystem.errorToString fsErr })
+        |> Task.andThen
+            (\meta ->
+                when meta.entityType is
+                    FileSystem.Directory ->
+                        expandDirectory config path
+
+                    FileSystem.Symlink ->
+                        WebStream.Log.line config.stdout (Path.toPosixString path ++ ": skipped (symbolic link)")
+                            |> Task.map (\_ -> [])
+
+                    _ ->
+                        Task.succeed [ path ]
+            )
+
+
+expandDirectory : Config -> Path -> Task Error (Array Path)
+expandDirectory config dir =
+    FileSystem.listDirectory config.fsPermission dir
+        |> Task.mapError (\fsErr -> ReadFailure { path = dir, error = FileSystem.errorToString fsErr })
+        |> Task.andThen
+            (\entries ->
+                let
+                    files =
+                        entries
+                            |> Array.keepIf (\entry -> entry.entityType == FileSystem.File)
+                            |> Array.keepIf (\entry -> entry.path.extension == "geng")
+                            |> Array.keepIf (\entry -> isGrenSourceName entry.path.filename)
+                            |> Array.map (\entry -> Path.prepend dir entry.path)
+
+                    subdirectories =
+                        entries
+                            |> Array.keepIf (\entry -> entry.entityType == FileSystem.Directory)
+                            |> Array.keepIf (\entry -> isWalkableDirectory entry.path.filename)
+                            |> Array.map (\entry -> Path.prepend dir entry.path)
+                in
+                Array.foldl
+                    (\subdirectory task ->
+                        task
+                            |> Task.andThen
+                                (\found ->
+                                    expandDirectory config subdirectory
+                                        |> Task.map (\deeper -> found ++ deeper)
+                                )
+                    )
+                    (Task.succeed files)
+                    subdirectories
+            )
+
+
+{-| Not into a dotted directory — `.git`, `.gren`, `.devbox` hold version
+control and build state — and not into `node_modules` or `gren_packages`, which
+hold *other people's* source. Without that last pair, `geng fmt .` in a project
+root would rewrite every dependency the project has installed.
+-}
+isWalkableDirectory : String -> Bool
+isWalkableDirectory name =
+    not (String.startsWith "." name)
+        && name /= "node_modules"
+        && name /= "gren_packages"
+
+
+{-| A module name is capitalized, so a walked `.geng` file whose name is not is
+not a module. A file named on the command line is formatted whatever it is
+called: naming it is already the intent this filter has to infer.
+-}
+isGrenSourceName : String -> Bool
+isGrenSourceName name =
+    when String.popFirst name is
+        Just { first } ->
+            Char.isUpper first
+
+        Nothing ->
+            False
+
+
+
+-- FORMATTING ONE FILE
+
+
+{-| Both forms of a file's text, because two different questions get asked of it.
+
+`source` has CRLF normalized to `\n` and is what gets parsed. `raw` is exactly
+the bytes on disk, and is only for asking "is this file already, byte for byte,
+what we would write?" — a question about the disk that cannot be answered from
+text the line endings have been scrubbed out of. A file whose only defect is its
+CRLFs is unformatted, and comparing against normalized text says it is not.
+-}
+readSource : { c | fsPermission : FileSystem.Permission } -> Path -> Task Error { raw : String, source : String }
+readSource config path =
+    FileSystem.readFile config.fsPermission path
+        |> Task.mapError (\fsErr -> ReadFailure { path = path, error = FileSystem.errorToString fsErr })
+        |> Task.andThen
+            (\bytes ->
+                when Bytes.toString bytes is
+                    Nothing ->
+                        Task.fail (ReadFailure { path = path, error = "File content is not valid UTF-8" })
+
+                    Just raw ->
+                        Task.succeed
+                            { raw = raw
+                            , source = String.replace "\r\n" "\n" raw
+                            }
+            )
+
+
+parseModule : ({ path : Path, error : String } -> Error) -> Path -> String -> Result Error { ast : Src.Module, payload : Context.Context }
+parseModule wrapError path source =
+    let
+        parser =
+            Parser.succeed (\ast payload -> { ast = ast, payload = payload })
+                |> Parser.keep PM.parser
+                |> Parser.keep Parser.getPayload
+    in
+    when Parser.run parser Context.empty source is
+        Err errs ->
+            Err (wrapError { path = path, error = PM.errorsToString source errs })
+
+        Ok result ->
+            Ok result
+
+
+renderModule : Path -> Src.Module -> Context.Context -> Result Error String
+renderModule path module_ context =
+    let
+        wrapErr errString =
+            PrettyPrintFailure { path = path, error = errString }
+    in
+    makeLogicalPrintingTree module_ context
+        |> Result.mapError wrapErr
+        |> Result.andThen (\lpt -> renderRoot lpt |> Result.mapError wrapErr)
+
+
+{-| parse → render → reparse → AST compare → render again → fixed point.
+
+The last three are the check `DESIGN.md` §8 item 3 asks for, done on every file
+on every run rather than in a test suite: the formatter proves it did not change
+the program each time it formats one.
+-}
+formatSource : Path -> String -> Result Error String
+formatSource path source =
+    parseModule ParseFailure path source
+        |> Result.andThen
+            (\first ->
+                renderModule path first.ast first.payload
+                    |> Result.andThen
+                        (\pretty1 ->
+                            parseModule ReparseFailure path pretty1
+                                |> Result.andThen
+                                    (\second ->
+                                        AstCompare.compareModules first.ast second.ast
+                                            |> Result.mapError
+                                                (\explanation ->
+                                                    AstMismatchAfterFormat { path = path, explanation = explanation }
+                                                )
+                                            |> Result.andThen (\_ -> renderModule path second.ast second.payload)
+                                            |> Result.andThen
+                                                (\pretty2 ->
+                                                    if pretty1 == pretty2 then
+                                                        Ok pretty1
+
+                                                    else
+                                                        Err (NotIdempotent { path = path })
+                                                )
+                                    )
+                        )
+            )
+
+
+{-| Is what is on disk already, byte for byte, what formatting would write?
+-}
+isAlreadyFormatted : { raw : String, pretty : String } -> Bool
+isAlreadyFormatted { raw, pretty } =
+    pretty ++ "\n" == raw
+
+
+{-| Write to `<file>.tmp` and rename onto the original, so an interrupted run
+leaves the source file as it was rather than half of it.
+-}
+atomicWrite : { c | fsPermission : FileSystem.Permission } -> Path -> String -> Task Error {}
+atomicWrite config path pretty =
+    let
+        tmpPath =
+            { path | extension = "tmp" }
+    in
+    FileSystem.writeFile config.fsPermission (Bytes.fromString (pretty ++ "\n")) tmpPath
+        |> Task.mapError (\fsErr -> OverwriteFailure { path = path, error = FileSystem.errorToString fsErr })
+        |> Task.andThen
+            (\_ ->
+                FileSystem.move config.fsPermission path tmpPath
+                    |> Task.mapError (\fsErr -> OverwriteFailure { path = path, error = FileSystem.errorToString fsErr })
+            )
+        |> Task.map (\_ -> {})
+
+
+
+-- THE RUN
+
+
+type alias Tally =
+    { rewritten : Array String
+    , skipped : Int
+    }
+
+
+run : Config -> Task Error String
+run config =
+    gather config
+        |> Task.andThen
+            (\files ->
+                if files == [] then
+                    Task.fail NothingToFormat
+
+                else
+                    BackendWorker.call "formatter" (request config files) (answerDecoder config.pathFromString)
+                        |> Task.mapError Stopped
+                        |> Task.andThen
+                            (\answered ->
+                                when answered is
+                                    Ok tally ->
+                                        summarize config tally
+
+                                    Err err ->
+                                        Task.fail err
+                            )
+            )
+
+
+{-| What the worker is asked: whether this is `--check`, and the files. -}
+request : Config -> Array { path : Path, display : String } -> Encode.Value
+request config files =
+    Encode.object
+        [ { key = "target", value = Encode.string "fmt" }
+        , { key = "check", value = Encode.bool config.check }
+        , { key = "files"
+          , value =
+                Encode.array
+                    (\file ->
+                        Encode.object
+                            [ { key = "path", value = Encode.string (config.pathToString file.path) }
+                            , { key = "display", value = Encode.string file.display }
+                            ]
+                    )
+                    files
+          }
+        ]
+
+
+{-| What a formatting run on the worker needs: no output, since it answers. -}
+type alias Job =
+    { fsPermission : FileSystem.Permission
+    , check : Bool
+    }
+
+
+{-| The files read, formatted, checked and written, in order, on the worker's
+thread, and stopping at the first that fails as `run` always has: answered as
+`answerDecoder` reads it, the tally or the failure. -}
+serve : FileSystem.Permission -> (Path -> String) -> (String -> Path) -> Decode.Value -> Task Never String
+serve fs toString fromString value =
+    let
+        fileDecoder =
+            Decode.map2 (\path display -> { path = fromString path, display = display })
+                (Decode.field "path" Decode.string)
+                (Decode.field "display" Decode.string)
+    in
+    when Decode.decodeValue (Decode.map2 (\check files -> { check = check, files = files }) (Decode.field "check" Decode.bool) (Decode.field "files" (Decode.array fileDecoder))) value is
+        Err e ->
+            Task.succeed (Encode.encode 0 (Encode.object [ { key = "refused", value = Encode.string ("The formatter's request was not one it reads: " ++ Decode.errorToString e) } ]))
+
+        Ok { check, files } ->
+            Array.foldl (formatOne { fsPermission = fs, check = check }) (Task.succeed { rewritten = [], skipped = 0 }) files
+                |> Task.map
+                    (\tally ->
+                        Encode.object
+                            [ { key = "rewritten", value = Encode.array Encode.string tally.rewritten }
+                            , { key = "skipped", value = Encode.int tally.skipped }
+                            ]
+                    )
+                |> Task.onError (\err -> Task.succeed (encodeFailure toString err))
+                |> Task.map (Encode.encode 0)
+
+
+{-| A file's failure as the worker answers it: which, the file, and what was
+said. Only `formatOne`'s failures reach here; any other is answered as a
+refusal, which `answerDecoder` does not read. -}
+encodeFailure : (Path -> String) -> Error -> Encode.Value
+encodeFailure toString err =
+    let
+        failed kind path message =
+            Encode.object
+                [ { key = "failed", value = Encode.string kind }
+                , { key = "path", value = Encode.string (toString path) }
+                , { key = "message", value = Encode.string message }
+                ]
+    in
+    when err is
+        ReadFailure { path, error } ->
+            failed "read" path error
+
+        ParseFailure { path, error } ->
+            failed "parse" path error
+
+        PrettyPrintFailure { path, error } ->
+            failed "render" path error
+
+        ReparseFailure { path, error } ->
+            failed "reparse" path error
+
+        AstMismatchAfterFormat { path, explanation } ->
+            failed "mismatch" path explanation
+
+        NotIdempotent { path } ->
+            failed "unstable" path ""
+
+        OverwriteFailure { path, error } ->
+            failed "write" path error
+
+        _ ->
+            Encode.object [ { key = "refused", value = Encode.string "The formatter failed in a way its worker does not answer." } ]
+
+
+answerDecoder : (String -> Path) -> Decode.Decoder (Result Error Tally)
+answerDecoder fromString =
+    Decode.oneOf
+        [ Decode.map2 (\rewritten skipped -> Ok { rewritten = rewritten, skipped = skipped })
+            (Decode.field "rewritten" (Decode.array Decode.string))
+            (Decode.field "skipped" Decode.int)
+        , Decode.map3 (\kind path message -> { kind = kind, path = fromString path, message = message })
+            (Decode.field "failed" Decode.string)
+            (Decode.field "path" Decode.string)
+            (Decode.field "message" Decode.string)
+            |> Decode.andThen
+                (\{ kind, path, message } ->
+                    when kind is
+                        "read" ->
+                            Decode.succeed (Err (ReadFailure { path = path, error = message }))
+
+                        "parse" ->
+                            Decode.succeed (Err (ParseFailure { path = path, error = message }))
+
+                        "render" ->
+                            Decode.succeed (Err (PrettyPrintFailure { path = path, error = message }))
+
+                        "reparse" ->
+                            Decode.succeed (Err (ReparseFailure { path = path, error = message }))
+
+                        "mismatch" ->
+                            Decode.succeed (Err (AstMismatchAfterFormat { path = path, explanation = message }))
+
+                        "unstable" ->
+                            Decode.succeed (Err (NotIdempotent { path = path }))
+
+                        "write" ->
+                            Decode.succeed (Err (OverwriteFailure { path = path, error = message }))
+
+                        _ ->
+                            Decode.fail ("a failure I do not know, " ++ kind)
+                )
+        , Decode.field "refused" Decode.string |> Decode.andThen Decode.fail
+        ]
+
+
+formatOne : Job -> { path : Path, display : String } -> Task Error Tally -> Task Error Tally
+formatOne config file previous =
+    previous
+        |> Task.andThen
+            (\tally ->
+                readSource config file.path
+                    |> Task.andThen
+                        (\{ raw, source } ->
+                            when formatSource file.path source is
+                                Err err ->
+                                    Task.fail err
+
+                                Ok pretty ->
+                                    if isAlreadyFormatted { raw = raw, pretty = pretty } then
+                                        Task.succeed { tally | skipped = tally.skipped + 1 }
+
+                                    else if config.check then
+                                        -- `--check` reports; it does not write.
+                                        Task.succeed
+                                            { tally | rewritten = Array.pushLast file.display tally.rewritten }
+
+                                    else
+                                        atomicWrite config file.path pretty
+                                            |> Task.map
+                                                (\_ ->
+                                                    { tally | rewritten = Array.pushLast file.display tally.rewritten }
+                                                )
+                        )
+            )
+
+
+{-| What the run prints, and — under `--check` — whether it failed.
+
+`--check` is the CI mode S4 asks for, so an unformatted file has to be an exit
+code and not a sentence on stdout that a green build prints anyway.
+-}
+summarize : Config -> Tally -> Task Error String
+summarize config { rewritten, skipped } =
+    if config.check then
+        if rewritten == [] then
+            Task.succeed (fileCount skipped ++ " already formatted.")
+
+        else
+            Task.fail (NotFormatted rewritten)
+
+    else
+        let
+            paths =
+                if Array.length rewritten > 0 then
+                    String.join "\n" rewritten ++ "\n"
+
+                else
+                    ""
+        in
+        Task.succeed
+            (paths
+                ++ fileCount (Array.length rewritten)
+                ++ " reformatted, "
+                ++ fileCount skipped
+                ++ " already formatted."
+            )
+
+
+fileCount : Int -> String
+fileCount n =
+    String.fromInt n
+        ++ (if n == 1 then
+                " file"
+
+            else
+                " files"
+           )
+
+
+
+-- PATHS
+
+
+-- TODO: add to gren-lang/node?
+pathRelativeFrom : Path -> Path -> Path
+pathRelativeFrom base absolute =
+    let
+        commonPrefix =
+            findCommonPrefix 0 (Array.pushLast base.filename base.directory) absolute.directory
+    in
+    if commonPrefix > 0 then
+        { root = ""
+        , directory = Array.dropFirst commonPrefix absolute.directory
+        , filename = absolute.filename
+        , extension = absolute.extension
+        }
+
+    else
+        absolute
+
+
+findCommonPrefix : Int -> Array String -> Array String -> Int
+findCommonPrefix count left right =
+    when { l = Array.popFirst left, r = Array.popFirst right } is
+        { l = Just { first = lFirst, rest = lRest }, r = Just { first = rFirst, rest = rRest} } ->
+            if lFirst == rFirst then
+                findCommonPrefix (count + 1) lRest rRest
+
+            else
+                count
+
+        _ ->
+            count
+
+
+
+-- REPORTS
+
+
+prettifyError : Error -> Report
+prettifyError error =
+    when error is
+        FailedToFindSources fsErr ->
+            Report.create
+                "COULD NOT FIND SOURCE CODE"
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words "An error occured while I was searching for .geng files in this project."
+                    , PP.empty
+                    , PP.words "The error is:"
+                    , PP.empty
+                    , PP.words (PackageInstall.outlineFindSourcesErrorToString fsErr)
+                        |> PP.indent
+                    ]
+                )
+
+        NothingToFormat ->
+            Report.create
+                "NOTHING TO FORMAT"
+                Nothing
+                (PP.words "I can't seem to find any files to format.")
+
+        ReadFailure { path, error = message } ->
+            Report.create
+                "COULD NOT READ FILE"
+                (Just path)
+                (PP.words message)
+
+        ParseFailure { path, error = message } ->
+            Report.create
+                "FAILED TO PARSE"
+                (Just path)
+                (PP.verticalBlock (Array.map PP.text (String.split "\n" message)))
+
+        PrettyPrintFailure { path, error = message } ->
+            Report.create
+                "FAILED TO FORMAT"
+                (Just path)
+                (PP.verticalBlock
+                    [ PP.words "I parsed this file but could not lay it out again:"
+                    , PP.empty
+                    , PP.words message
+                        |> PP.indent
+                    , PP.empty
+                    , PP.words "This is a bug in the formatter. The file has not been changed."
+                    ]
+                )
+
+        ReparseFailure { path, error = message } ->
+            Report.create
+                "FORMATTED OUTPUT DOES NOT PARSE"
+                (Just path)
+                (PP.verticalBlock
+                    [ PP.words "I formatted this file and then could not read back what I had written:"
+                    , PP.empty
+                    , PP.verticalBlock (Array.map PP.text (String.split "\n" message))
+                        |> PP.indent
+                    , PP.empty
+                    , PP.words "This is a bug in the formatter. The file has not been changed."
+                    ]
+                )
+
+        AstMismatchAfterFormat { path, explanation } ->
+            Report.create
+                "FORMATTING WOULD CHANGE THIS PROGRAM"
+                (Just path)
+                (PP.verticalBlock
+                    [ PP.words "I formatted this file, read the result back, and it is not the same program:"
+                    , PP.empty
+                    , PP.words explanation
+                        |> PP.indent
+                    , PP.empty
+                    , PP.words "This is a bug in the formatter. The file has not been changed."
+                    ]
+                )
+
+        NotIdempotent { path } ->
+            Report.create
+                "FORMATTING IS NOT STABLE HERE"
+                (Just path)
+                (PP.verticalBlock
+                    [ PP.words "Formatting this file gives one result, and formatting that result gives another."
+                    , PP.empty
+                    , PP.words "This is a bug in the formatter. The file has not been changed."
+                    ]
+                )
+
+        OverwriteFailure { path, error = message } ->
+            Report.create
+                "COULD NOT WRITE FILE"
+                (Just path)
+                (PP.words message)
+
+        NotFormatted paths ->
+            Report.create
+                "THESE FILES ARE NOT FORMATTED"
+                Nothing
+                (PP.verticalBlock
+                    [ PP.verticalBlock (Array.map PP.text paths)
+                        |> PP.indent
+                    , PP.empty
+                    , PP.words "Run geng fmt to format them."
+                    ]
+                )
+
+        Stopped report ->
+            report

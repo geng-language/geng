@@ -1,0 +1,217 @@
+{-# LANGUAGE BangPatterns #-}
+{-# OPTIONS_GHC -Wall #-}
+
+module Parse.Keyword
+  ( type_,
+    alias_,
+    class_,
+    instance_,
+    if_,
+    then_,
+    else_,
+    when_,
+    meant_,
+    is_,
+    let_,
+    in_,
+    infix_,
+    left_,
+    right_,
+    non_,
+    module_,
+    import_,
+    exposing_,
+    as_,
+    where_,
+    taken_,
+    retiredMoved_,
+    k4,
+    k5,
+  )
+where
+
+import Data.Word (Word8)
+import Foreign.Ptr (plusPtr)
+import Parse.Primitives (Col, Parser, Row)
+import Parse.Primitives qualified as P
+import Parse.Variable qualified as Var
+
+-- DECLARATIONS
+
+type_ :: (Row -> Col -> x) -> Parser x ()
+type_ tx = k4 0x74 0x79 0x70 0x65 tx
+
+alias_ :: (Row -> Col -> x) -> Parser x ()
+alias_ tx = k5 0x61 0x6C 0x69 0x61 0x73 tx
+
+-- | `class` and `instance` are contextual keywords, not reserved words
+-- (D117): they begin a declaration only at the start of one and only when an
+-- uppercase name follows, so `class : String -> Attribute msg` is still a
+-- value and `{ class = "notice" }` is still a record. `alias` has always been
+-- read this way; these two are read the same way, with the extra uppercase
+-- test that tells a declaration from a definition.
+class_ :: (Row -> Col -> x) -> Parser x ()
+class_ tx = k5 0x63 0x6C 0x61 0x73 0x73 tx
+
+instance_ :: (Row -> Col -> x) -> Parser x ()
+instance_ tx = k8 0x69 0x6E 0x73 0x74 0x61 0x6E 0x63 0x65 tx
+
+-- IF EXPRESSIONS
+
+if_ :: (Row -> Col -> x) -> Parser x ()
+if_ tx = k2 0x69 0x66 tx
+
+then_ :: (Row -> Col -> x) -> Parser x ()
+then_ tx = k4 0x74 0x68 0x65 0x6E tx
+
+else_ :: (Row -> Col -> x) -> Parser x ()
+else_ tx = k4 0x65 0x6C 0x73 0x65 tx
+
+-- MEANT EXPRESSIONS
+
+-- | @meant@, a fallback marked as meant (geng-lang @m4-refine-t1.md@ TO23).
+meant_ :: (Row -> Col -> x) -> Parser x ()
+meant_ tx = k5 0x6D 0x65 0x61 0x6E 0x74 tx
+
+-- CASE EXPRESSIONS
+
+when_ :: (Row -> Col -> x) -> Parser x ()
+when_ tx = k4 0x77 0x68 0x65 0x6E tx
+
+is_ :: (Row -> Col -> x) -> Parser x ()
+is_ tx = k2 0x69 0x73 tx
+
+-- LET EXPRESSIONS
+
+let_ :: (Row -> Col -> x) -> Parser x ()
+let_ tx = k3 0x6C 0x65 0x74 tx
+
+in_ :: (Row -> Col -> x) -> Parser x ()
+in_ tx = k2 0x69 0x6E tx
+
+-- INFIXES
+
+infix_ :: (Row -> Col -> x) -> Parser x ()
+infix_ tx = k5 0x69 0x6E 0x66 0x69 0x78 tx
+
+left_ :: (Row -> Col -> x) -> Parser x ()
+left_ tx = k4 0x6C 0x65 0x66 0x74 tx
+
+right_ :: (Row -> Col -> x) -> Parser x ()
+right_ tx = k5 0x72 0x69 0x67 0x68 0x74 tx
+
+non_ :: (Row -> Col -> x) -> Parser x ()
+non_ tx = k3 0x6E 0x6F 0x6E tx
+
+-- IMPORTS
+
+module_ :: (Row -> Col -> x) -> Parser x ()
+module_ tx = k6 0x6D 0x6F 0x64 0x75 0x6C 0x65 tx
+
+import_ :: (Row -> Col -> x) -> Parser x ()
+import_ tx = k6 0x69 0x6D 0x70 0x6F 0x72 0x74 tx
+
+exposing_ :: (Row -> Col -> x) -> Parser x ()
+exposing_ tx = k8 0x65 0x78 0x70 0x6F 0x73 0x69 0x6E 0x67 tx
+
+as_ :: (Row -> Col -> x) -> Parser x ()
+as_ tx = k2 0x61 0x73 tx
+
+-- EFFECTS
+
+where_ :: (Row -> Col -> x) -> Parser x ()
+where_ tx = k5 0x77 0x68 0x65 0x72 0x65 tx
+
+-- | @taken@, before a name in a signature (geng-lang @m4-own.md@ D920). It is
+-- a keyword only there, @(taken b : Builder a)@; @(taken : Int)@ is a name.
+taken_ :: (Row -> Col -> x) -> Parser x ()
+taken_ tx = k5 0x74 0x61 0x6B 0x65 0x6E tx
+
+-- | @moved@, the mark's word until geng-lang Dnene18 named it @taken@. It is
+-- read only so that the parser can say what to write instead.
+retiredMoved_ :: (Row -> Col -> x) -> Parser x ()
+retiredMoved_ tx = k5 0x6D 0x6F 0x76 0x65 0x64 tx
+
+-- KEYWORDS
+
+k2 :: Word8 -> Word8 -> (Row -> Col -> x) -> Parser x ()
+k2 w1 w2 toError =
+  P.Parser $ \(P.State src pos end indent row col) cok _ _ eerr ->
+    let !pos2 = plusPtr pos 2
+     in if pos2 <= end
+          && P.unsafeIndex (pos) == w1
+          && P.unsafeIndex (plusPtr pos 1) == w2
+          && Var.getInnerWidth pos2 end == 0
+          then let !s = P.State src pos2 end indent row (col + 2) in cok () s
+          else eerr row col toError
+
+k3 :: Word8 -> Word8 -> Word8 -> (Row -> Col -> x) -> Parser x ()
+k3 w1 w2 w3 toError =
+  P.Parser $ \(P.State src pos end indent row col) cok _ _ eerr ->
+    let !pos3 = plusPtr pos 3
+     in if pos3 <= end
+          && P.unsafeIndex (pos) == w1
+          && P.unsafeIndex (plusPtr pos 1) == w2
+          && P.unsafeIndex (plusPtr pos 2) == w3
+          && Var.getInnerWidth pos3 end == 0
+          then let !s = P.State src pos3 end indent row (col + 3) in cok () s
+          else eerr row col toError
+
+k4 :: Word8 -> Word8 -> Word8 -> Word8 -> (Row -> Col -> x) -> Parser x ()
+k4 w1 w2 w3 w4 toError =
+  P.Parser $ \(P.State src pos end indent row col) cok _ _ eerr ->
+    let !pos4 = plusPtr pos 4
+     in if pos4 <= end
+          && P.unsafeIndex (pos) == w1
+          && P.unsafeIndex (plusPtr pos 1) == w2
+          && P.unsafeIndex (plusPtr pos 2) == w3
+          && P.unsafeIndex (plusPtr pos 3) == w4
+          && Var.getInnerWidth pos4 end == 0
+          then let !s = P.State src pos4 end indent row (col + 4) in cok () s
+          else eerr row col toError
+
+k5 :: Word8 -> Word8 -> Word8 -> Word8 -> Word8 -> (Row -> Col -> x) -> Parser x ()
+k5 w1 w2 w3 w4 w5 toError =
+  P.Parser $ \(P.State src pos end indent row col) cok _ _ eerr ->
+    let !pos5 = plusPtr pos 5
+     in if pos5 <= end
+          && P.unsafeIndex (pos) == w1
+          && P.unsafeIndex (plusPtr pos 1) == w2
+          && P.unsafeIndex (plusPtr pos 2) == w3
+          && P.unsafeIndex (plusPtr pos 3) == w4
+          && P.unsafeIndex (plusPtr pos 4) == w5
+          && Var.getInnerWidth pos5 end == 0
+          then let !s = P.State src pos5 end indent row (col + 5) in cok () s
+          else eerr row col toError
+
+k6 :: Word8 -> Word8 -> Word8 -> Word8 -> Word8 -> Word8 -> (Row -> Col -> x) -> Parser x ()
+k6 w1 w2 w3 w4 w5 w6 toError =
+  P.Parser $ \(P.State src pos end indent row col) cok _ _ eerr ->
+    let !pos6 = plusPtr pos 6
+     in if pos6 <= end
+          && P.unsafeIndex (pos) == w1
+          && P.unsafeIndex (plusPtr pos 1) == w2
+          && P.unsafeIndex (plusPtr pos 2) == w3
+          && P.unsafeIndex (plusPtr pos 3) == w4
+          && P.unsafeIndex (plusPtr pos 4) == w5
+          && P.unsafeIndex (plusPtr pos 5) == w6
+          && Var.getInnerWidth pos6 end == 0
+          then let !s = P.State src pos6 end indent row (col + 6) in cok () s
+          else eerr row col toError
+
+k8 :: Word8 -> Word8 -> Word8 -> Word8 -> Word8 -> Word8 -> Word8 -> Word8 -> (Row -> Col -> x) -> Parser x ()
+k8 w1 w2 w3 w4 w5 w6 w7 w8 toError =
+  P.Parser $ \(P.State src pos end indent row col) cok _ _ eerr ->
+    let !pos8 = plusPtr pos 8
+     in if pos8 <= end
+          && P.unsafeIndex (pos) == w1
+          && P.unsafeIndex (plusPtr pos 1) == w2
+          && P.unsafeIndex (plusPtr pos 2) == w3
+          && P.unsafeIndex (plusPtr pos 3) == w4
+          && P.unsafeIndex (plusPtr pos 4) == w5
+          && P.unsafeIndex (plusPtr pos 5) == w6
+          && P.unsafeIndex (plusPtr pos 6) == w7
+          && P.unsafeIndex (plusPtr pos 7) == w8
+          && Var.getInnerWidth pos8 end == 0
+          then let !s = P.State src pos8 end indent row (col + 8) in cok () s
+          else eerr row col toError

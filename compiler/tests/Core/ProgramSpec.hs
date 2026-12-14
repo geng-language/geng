@@ -1,0 +1,478 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+-- | Linking Core into a reachable program (@docs/m1a-js-on-core.md@ §J3 item 1).
+--
+-- Four properties, each of which the JS backend will depend on: only what the
+-- roots reach is kept, the order is a specified one rather than a library's,
+-- mutual recursion stays grouped, and a name Core cannot supply is reported
+-- rather than dropped.
+module Core.ProgramSpec where
+
+import Core.AST qualified as Core
+import Core.Program (Missing (..), MissingKind (..), Program (..))
+import Core.Program qualified as Program
+import Core.Refs qualified as Refs
+import Data.Map qualified as Map
+import Data.Name (Name)
+import Data.Name qualified as Name
+import Data.Set qualified as Set
+import Data.Utf8 qualified as Utf8
+import Gren.ModuleName qualified as ModuleName
+import Gren.Package qualified as Pkg
+import Test.Hspec
+
+spec :: Spec
+spec = do
+  describe "reachability" $ do
+    it "keeps what a root reaches and drops what it does not" $
+      let p =
+            link
+              [modul home [bind "main" (globalE (q "used")), bind "used" one, bind "unused" one]]
+              [q "main"]
+       in names p `shouldBe` [q "used", q "main"]
+
+    it "follows a chain of references" $
+      let p =
+            link
+              [ modul
+                  home
+                  [ bind "main" (globalE (q "a")),
+                    bind "a" (globalE (q "b")),
+                    bind "b" one,
+                    bind "elsewhere" (globalE (q "b"))
+                  ]
+              ]
+              [q "main"]
+       in names p `shouldBe` [q "b", q "a", q "main"]
+
+    it "crosses a module boundary" $
+      let p =
+            link
+              [ modul home [bind "main" (globalE (qIn other "helper"))],
+                modul other [bind "helper" one, bind "unused" one]
+              ]
+              [q "main"]
+       in names p `shouldBe` [qIn other "helper", q "main"]
+
+  describe "order" $ do
+    it "puts a definition after everything it uses" $
+      -- The property a backend needs. Written in the opposite order on purpose.
+      let p =
+            link
+              [modul home [bind "c" (globalE (q "b")), bind "b" (globalE (q "a")), bind "a" one]]
+              [q "c"]
+       in names p `shouldBe` [q "a", q "b", q "c"]
+
+    it "breaks ties by the least name, not by source order" $
+      -- `zed` and `abc` are independent, so nothing but the rule decides which
+      -- comes first. Source order says `zed`; the rule says `abc`.
+      let p =
+            link
+              [ modul
+                  home
+                  [ bind "main" (appE (globalE (q "zed")) [globalE (q "abc")]),
+                    bind "zed" one,
+                    bind "abc" one
+                  ]
+              ]
+              [q "main"]
+       in names p `shouldBe` [q "abc", q "zed", q "main"]
+
+  describe "recursive groups" $ do
+    it "keeps a mutually recursive pair together, ordered within the group" $
+      let p =
+            link
+              [ modul
+                  home
+                  [ bind "main" (globalE (q "isEven")),
+                    bind "isEven" (globalE (q "isOdd")),
+                    bind "isOdd" (globalE (q "isEven"))
+                  ]
+              ]
+              [q "main"]
+       in do
+            _progRecursive p `shouldBe` [[q "isEven", q "isOdd"]]
+            names p `shouldBe` [q "isEven", q "isOdd", q "main"]
+
+    it "reports no group for a self-recursive binding" $
+      -- One name is not a group: a backend that emits a group together has
+      -- nothing extra to do for a function that calls itself.
+      let p = link [modul home [bind "loop" (globalE (q "loop"))]] [q "loop"]
+       in _progRecursive p `shouldBe` []
+
+  describe "missing names" $ do
+    it "classifies a kernel reference" $
+      let kernelName = Core.QualName (ModuleName.Canonical Pkg.kernel "Utils") "compare"
+          p = link [modul home [bind "main" (globalE kernelName)]] [q "main"]
+       in map (\m -> (_missingKind m, _missingName m, _missingUsedBy m)) (_progMissing p)
+            `shouldBe` [(MissingKernel, kernelName, q "main")]
+
+    it "classifies anything else as a value" $
+      -- A lowering bug: effect managers and ports, which were the other two
+      -- (§L8), left with `Platform` (`m1b-source.md` §SO19).
+      let p = link [modul home [bind "main" (globalE (qIn other "manager"))]] [q "main"]
+       in map _missingKind (_progMissing p) `shouldBe` [MissingValue]
+
+    it "counts a value as a hole the build refuses, and a kernel's not" $
+      let kernelName = Core.QualName (ModuleName.Canonical Pkg.kernel "Utils") "compare"
+          p = link [modul home [bind "main" (globalE (qIn other "manager")), bind "k" (globalE kernelName)]] [q "main", q "k"]
+       in map _missingName (Program.holes p) `shouldBe` [qIn other "manager"]
+
+    it "reports a root that has no binding" $
+      -- Otherwise the program quietly has no entry point.
+      let p = link [modul home [bind "other" one]] [q "main"]
+       in map (\m -> (_missingKind m, _missingName m)) (_progMissing p)
+            `shouldBe` [(MissingValue, q "main")]
+
+    it "says nothing about a name only unreachable code refers to" $
+      let kernelName = Core.QualName (ModuleName.Canonical Pkg.kernel "Utils") "compare"
+          p = link [modul home [bind "main" one, bind "dead" (globalE kernelName)]] [q "main"]
+       in _progMissing p `shouldBe` []
+
+  describe "fields" $ do
+    it "collects field names from reachable code only" $
+      let p =
+            link
+              [ modul
+                  home
+                  [ bind "main" (Core.Expr (Core.EAccess one "reached") intT span0),
+                    bind "dead" (Core.Expr (Core.ERecord [("skipped", one)]) intT span0)
+                  ]
+              ]
+              [q "main"]
+       in Set.toAscList (_progFields p) `shouldBe` ["reached"]
+
+  describe "datatypes" $ do
+    it "keeps a datatype whose constructor is reachable, and no others" $
+      let used = dataDecl "Used" "Yes"
+          unused = dataDecl "Unused" "No"
+          ctorE = Core.Expr (Core.ECtor (q "Yes") 0 []) intT span0
+          m =
+            (modul home [bind "main" ctorE])
+              { Core._moduleData = [used, unused]
+              }
+          p = link [m] [q "main"]
+       in map Core._dataName (_progData p) `shouldBe` [q "Used"]
+
+  kernelSpec
+
+  mainSpec
+
+  loadOrderSpec
+
+-- HELPERS
+
+mainSpec :: Spec
+mainSpec = describe "main" $ do
+  it "says nothing when main is not a root" $
+    let p = linkWith Map.empty mainModules [q "other"]
+     in (names p, _progMains p) `shouldBe` ([q "other"], [])
+
+  it "keeps nothing for main but main" $
+    -- A task `main` carries no Core: which kernel module a runtime enters
+    -- through is the backend's, not the IR's (C16).
+    let p = linkWith Map.empty mainModules [q "main"]
+     in names p `shouldBe` [q "main"]
+
+  it "reports each root's main, and only a root's" $
+    let p = linkWith Map.empty mainModules [q "main"]
+     in map snd (_progMains p) `shouldBe` [Core.MainTask]
+
+-- | A module whose @main@ is a task, and a second binding nothing names.
+mainModules :: [Core.Module]
+mainModules =
+  [ (modul home [bind "main" one, bind "other" one])
+      { Core._moduleMain = Just Core.MainTask
+      }
+  ]
+
+kernelSpec :: Spec
+kernelSpec = describe "kernel modules" $ do
+  it "keeps a binding only the kernel JavaScript calls" $
+    -- §J7's first caveat, and the reason it is a caveat: nothing in Gren refers
+    -- to `calledBack`, so without the kernel's edges it is dead code and the
+    -- bundle refers to a name nobody emitted.
+    let p =
+          linkWith
+            (Map.singleton "Utils" (kernelModule [q "calledBack"] [] []))
+            [modul home [bind "main" (globalE (kernelQ "Utils" "compare")), bind "calledBack" one]]
+            [q "main"]
+     in names p `shouldBe` [q "calledBack", q "main"]
+
+  it "keeps a datatype a kernel constructor reference reaches" $
+    -- `Maybe.Just` is one of the 18, and a constructor is not a binding: the
+    -- build system cannot tell the two apart, so the linker does.
+    let p =
+          linkWith
+            (Map.singleton "Utils" (kernelModule [q "Just"] [] []))
+            [ (modul home [bind "main" (globalE (kernelQ "Utils" "compare"))])
+                { Core._moduleData = [dataDecl "Maybe" "Just"]
+                }
+            ]
+            [q "main"]
+     in map Core._dataName (_progData p) `shouldBe` [q "Maybe"]
+
+  it "collects the record fields a reached kernel module names" $
+    -- §J7's second caveat: 113 of them across `core` and `node`, and
+    -- `--optimize` shortens every field or none.
+    let p =
+          linkWith
+            (Map.singleton "Utils" (kernelModule [] [] ["fromKernel"]))
+            [modul home [bind "main" (globalE (kernelQ "Utils" "compare"))]]
+            [q "main"]
+     in Set.toAscList (_progFields p) `shouldBe` ["fromKernel"]
+
+  it "collects nothing from a kernel module nothing reaches" $
+    let p =
+          linkWith
+            (Map.singleton "Utils" (kernelModule [q "calledBack"] [] ["fromKernel"]))
+            [modul home [bind "main" one, bind "calledBack" one]]
+            [q "main"]
+     in (_progKernels p, Set.toAscList (_progFields p), names p)
+          `shouldBe` ([], [], [q "main"])
+
+  it "follows a kernel module into another kernel module" $
+    let p =
+          linkWith
+            ( Map.fromList
+                [ ("Utils", kernelModule [] ["Basics"] []),
+                  ("Basics", kernelModule [q "calledBack"] [] [])
+                ]
+            )
+            [modul home [bind "main" (globalE (kernelQ "Utils" "compare")), bind "calledBack" one]]
+            [q "main"]
+     in (_progKernels p, names p) `shouldBe` (["Basics", "Utils"], [q "calledBack", q "main"])
+
+  it "orders a kernel module before the code that calls it" $
+    -- The property `compiler#387` is about, in the one place it can be stated
+    -- once for every kind of thing a program emits.
+    let p =
+          linkWith
+            (Map.singleton "Utils" (kernelModule [] [] []))
+            [modul home [bind "main" (globalE (kernelQ "Utils" "compare"))]]
+            [q "main"]
+     in map linkedName (_progLinked p) `shouldBe` ["Utils", "main"]
+
+  it "orders a kernel module after the bindings it calls" $
+    let p =
+          linkWith
+            (Map.singleton "Utils" (kernelModule [q "calledBack"] [] []))
+            [modul home [bind "main" (globalE (kernelQ "Utils" "compare")), bind "calledBack" one]]
+            [q "main"]
+     in map linkedName (_progLinked p) `shouldBe` ["calledBack", "Utils", "main"]
+
+  it "still reports the kernel function as missing" $
+    -- The whole point of `_progMissing` is that it counts what Core does not
+    -- express, and knowing the module's edges does not make its functions Core.
+    let p =
+          linkWith
+            (Map.singleton "Utils" (kernelModule [] [] []))
+            [modul home [bind "main" (globalE (kernelQ "Utils" "compare"))]]
+            [q "main"]
+     in map (\m -> (_missingKind m, _missingName m)) (_progMissing p)
+          `shouldBe` [(MissingKernel, kernelQ "Utils" "compare")]
+
+loadOrderSpec :: Spec
+loadOrderSpec = describe "load-time order" $ do
+  it "puts a cycle member after what its right-hand side reads" $
+    -- C14's relation is "refers to", which inside a cycle decides nothing, and
+    -- something still has to go first. `alias` is `helper` and nothing else, so
+    -- emitted first it reads an undefined; `helper` is a function and reads
+    -- nothing until it is called. Codepoint order would put `alias` first.
+    let p =
+          linkWith
+            Map.empty
+            [ modul
+                home
+                [ bind "main" (appE (globalE (q "alias")) [one]),
+                  bind "alias" (globalE (q "helper")),
+                  bind "helper" (lam "x" (globalE (q "alias")))
+                ]
+            ]
+            [q "main"]
+     in (map (snd . splitQ) (map fst (_progBindings p)), length (_progRecursive p))
+          `shouldBe` (["helper", "alias", "main"], 1)
+
+  it "leaves a group alone when nothing in it reads at load" $
+    -- Two mutually recursive functions: neither reads the other until called, so
+    -- the strict relation is empty and C14's own order — by name — stands.
+    let p =
+          linkWith
+            Map.empty
+            [ modul
+                home
+                [ bind "main" (appE (globalE (q "isOdd")) [one]),
+                  bind "isEven" (lam "x" (globalE (q "isOdd"))),
+                  bind "isOdd" (lam "x" (globalE (q "isEven")))
+                ]
+            ]
+            [q "main"]
+     in map (snd . splitQ) (map fst (_progBindings p)) `shouldBe` ["isEven", "isOdd", "main"]
+
+  it "puts a kernel module before a binding whose value is one of its functions" $
+    -- The case that found it. `Array.length` is `_Array_length` and nothing
+    -- else, and it is in a cycle with the kernel module that defines that name.
+    let p =
+          linkWith
+            (Map.singleton "Utils" (kernelModule [q "calledBack"] [] []))
+            [ modul
+                home
+                [ bind "main" (appE (globalE (q "alias")) [one]),
+                  bind "alias" (globalE (kernelQ "Utils" "compare")),
+                  bind "calledBack" (lam "x" (globalE (q "alias")))
+                ]
+            ]
+            [q "main"]
+     in map linkedName (_progLinked p) `shouldBe` ["calledBack", "Utils", "alias", "main"]
+
+  it "orders an extern after the kernel module the backend says it lands in" $
+    -- `compiler#387`, as a property rather than as a bug report. It was found
+    -- for a port, whose runtime call read module-level state in the kernel
+    -- chunk; ports are gone (§SO19), and an argument-less `Task` extern is the
+    -- same shape: its wrapper is a value built out of the scheduler when it is
+    -- emitted. Core names no runtime function, so the edge comes from the
+    -- backend.
+    let externName = Core.QualName home "used"
+        p =
+          Program.link
+            Program.Backend
+              { Program._backendKernels = Map.singleton "Scheduler" (kernelModule [] [] []),
+                Program._backendEdges =
+                  Map.singleton externName (Refs.global (Program.kernelName "Scheduler"))
+              }
+            (Map.fromList [(Core._moduleName m, m) | m <- externModules "used"])
+            [qIn other "main"]
+     in map linkedName (_progLinked p) `shouldBe` ["Scheduler", "used", "main"]
+
+  it "drops the kernel module again when no extern reaches it" $
+    -- The edge is not a root: it is only followed from an extern that is reached.
+    let p =
+          Program.link
+            Program.Backend
+              { Program._backendKernels = Map.singleton "Scheduler" (kernelModule [] [] []),
+                Program._backendEdges =
+                  Map.singleton (Core.QualName home "unused") (Refs.global (Program.kernelName "Scheduler"))
+              }
+            (Map.fromList [(Core._moduleName m, m) | m <- externModules "unused"])
+            [qIn other "unrelated"]
+     in _progKernels p `shouldBe` []
+
+-- | A module declaring one extern, and a second module that names it.
+externModules :: Name -> [Core.Module]
+externModules name =
+  [ (modul home [])
+      { Core._moduleExterns =
+          [ Core.Extern
+              { Core._externBinder = Core.Binder name intT span0,
+                Core._externImpls = [Core.ExternImpl Core.ExternJs [Utf8.fromChars "Ext", Utf8.fromChars (Name.toChars name)]],
+                Core._externPure = False,
+                Core._externHasBody = False
+              }
+          ]
+      },
+    modul other [bind "main" (globalE (q name)), bind "unrelated" one]
+  ]
+
+lam :: Name -> Core.Expr -> Core.Expr
+lam name body =
+  Core.Expr (Core.ELam [Core.Binder name intT span0] body) intT span0
+
+linkedName :: Program.Linked -> Name
+linkedName item =
+  case item of
+    Program.LBind (Core.QualName _ n) _ -> n
+    Program.LKernel short -> short
+    Program.LExtern _ e -> Core._binderName (Core._externBinder e)
+
+splitQ :: Core.QualName -> (ModuleName.Canonical, Name)
+splitQ (Core.QualName h n) = (h, n)
+
+link :: [Core.Module] -> [Core.QualName] -> Program
+link = linkWith Map.empty
+
+-- | Linking with kernel modules in the picture (C16). The build system supplies
+-- these from the chunks; a test supplies them by hand, which is the point —
+-- 'Program.link' never sees JavaScript.
+linkWith :: Map.Map Name Program.Kernel -> [Core.Module] -> [Core.QualName] -> Program
+linkWith kernels modules roots =
+  Program.link
+    (Program.Backend {Program._backendKernels = kernels, Program._backendEdges = Map.empty})
+    (Map.fromList [(Core._moduleName m, m) | m <- modules])
+    roots
+
+kernelModule :: [Core.QualName] -> [Name] -> [Name] -> Program.Kernel
+kernelModule gren kernels fields =
+  Program.Kernel
+    { Program._kernelGren = Set.fromList gren,
+      Program._kernelKernels = Set.fromList kernels,
+      Program._kernelFields = Set.fromList fields
+    }
+
+kernelQ :: Name -> Name -> Core.QualName
+kernelQ short name = Core.QualName (ModuleName.Canonical Pkg.kernel short) name
+
+names :: Program -> [Core.QualName]
+names = map fst . _progBindings
+
+home :: ModuleName.Canonical
+home = ModuleName.Canonical Pkg.application "Main"
+
+other :: ModuleName.Canonical
+other = ModuleName.Canonical Pkg.application "Other"
+
+q :: Name -> Core.QualName
+q = Core.QualName home
+
+qIn :: ModuleName.Canonical -> Name -> Core.QualName
+qIn = Core.QualName
+
+span0 :: Core.Span
+span0 = Core.Span (Core.FileId 0) 1 1 1 1
+
+intT :: Core.Type
+intT = Core.TCon (Core.QualName (ModuleName.Canonical Pkg.core "Basics") "Int") []
+
+one :: Core.Expr
+one = Core.Expr (Core.ELit (Core.LInt 1)) intT span0
+
+globalE :: Core.QualName -> Core.Expr
+globalE name = Core.Expr (Core.EGlobal name) intT span0
+
+appE :: Core.Expr -> [Core.Expr] -> Core.Expr
+appE fn args = Core.Expr (Core.EApp fn args) intT span0
+
+bind :: Name -> Core.Expr -> Core.Bind
+bind name value = Core.Bind (Core.Binder name intT span0) value
+
+dataDecl :: Name -> Name -> Core.DataDecl
+dataDecl name ctorName =
+  Core.DataDecl
+    { Core._dataName = q name,
+      Core._dataParams = [],
+      Core._dataTransparency = Core.Transparent,
+      Core._dataCtors = [Core.Ctor {Core._ctorName = q ctorName, Core._ctorTag = 0, Core._ctorFields = [], Core._ctorRefinement = Nothing, Core._ctorElements = [], Core._ctorDoc = Nothing}],
+      Core._dataClasses = [],
+      Core._dataAffine = False
+    }
+
+modul :: ModuleName.Canonical -> [Core.Bind] -> Core.Module
+modul name defs =
+  Core.Module
+    { Core._moduleName = name,
+      Core._moduleFiles = Map.singleton (Core.FileId 0) name,
+      Core._moduleData = [],
+      Core._moduleClasses = [],
+      Core._moduleInstances = [],
+      Core._moduleDefs = defs,
+      Core._moduleDefsRec = [],
+      Core._moduleMain = Nothing,
+      Core._moduleExports = [],
+      Core._moduleExterns = [],
+      Core._moduleInline = [],
+      Core._moduleMeasures = [],
+      Core._moduleAliases = [],
+      Core._moduleSignatures = [],
+      Core._moduleTyped = [],
+      Core._moduleMeant = [],
+      Core._moduleCandidates = []
+    }

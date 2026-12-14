@@ -1,0 +1,484 @@
+module Terminal.PackageValidate exposing
+    ( Config
+    , Options
+    , Error (..)
+    , Result
+    , run
+    , prettifyError
+    )
+
+
+import Bytes
+import ChildProcess
+import Compiler.Backend
+import Compiler.License as License
+import Compiler.PackageName as PackageName exposing (PackageName)
+import Compiler.Paths
+import Compiler.Outline as Outline exposing (Outline)
+import Compiler.Dependencies
+import Git
+import WebStream
+import WebStream.Log
+import Task exposing (Task)
+import Dict exposing (Dict)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Bytes exposing (Bytes)
+import SemanticVersion exposing (SemanticVersion)
+import SemanticVersionRange exposing (SemanticVersionRange)
+import Json.Encode as Json
+import Json.Decode as Decode exposing (Decoder)
+import Terminal.PackageInstall
+import Terminal.Help as Help
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
+
+
+type alias Config =
+    { fsPermission : FileSystem.Permission
+    , cpPermission : ChildProcess.Permission
+    , cacheRoot : Compiler.Paths.CacheRoot
+    , corePath : Path
+    , interactive : Bool
+    , useColor : Bool
+    , stdout : WebStream.Writable Bytes
+    , stdin : WebStream.Readable Bytes
+    }
+
+
+type alias Options =
+    { projectPath : Path
+    , outline : Outline
+    }
+
+
+type Error
+    = IsApplication
+    | NoExposedModules
+    | Unlicensed
+    | Unversioned
+    | WorkspaceDependency String
+    | BadSummary
+    | HasLocalDependencies
+    | FailedToFetchVersions Git.Error
+    | FailedToReadReadme FileSystem.Error
+    | ShortReadme
+    | FailedToReadLicense FileSystem.Error
+    | NoPublishedVersionAndNot1
+    | NoLocalTag
+    | HasLocalChanges
+    | PackageInstallError Terminal.PackageInstall.PackageInstallError
+    | PreviousPackageCorrupted
+
+
+type alias Result =
+    { projectPath : Path
+    , knownVersions : Array SemanticVersion
+    , previousVersion :
+        Maybe
+            { outline : Outline
+            , rootSources : Dict String Compiler.Backend.SourceFile
+            , dependencies : Dict String { path : Path, outline : Outline.PkgOutline, sources : Dict String String, local : Bool }
+            }
+    , currentVersion :
+        { outline : Outline
+        , rootSources : Dict String Compiler.Backend.SourceFile
+        , dependencies : Dict String { path : Path, outline : Outline.PkgOutline, sources : Dict String String, local : Bool }
+        }
+    }
+
+
+run : Config -> Options -> Task Error Result
+run config { projectPath, outline } =
+    when outline is
+        Outline.App _ ->
+            Task.fail IsApplication
+
+        Outline.Pkg pkgOutline ->
+            if noExposed pkgOutline.exposedModules then
+                Task.fail NoExposedModules
+
+            else if badSummary pkgOutline.summary then
+                Task.fail BadSummary
+
+            else if Basics.not (License.isPublishable pkgOutline.license) then
+                Task.fail Unlicensed
+
+            else if Basics.not pkgOutline.versioned then
+                Task.fail Unversioned
+
+            else if Basics.not (Array.isEmpty pkgOutline.fromWorkspace) then
+                Task.fail (WorkspaceDependency (String.join ", " pkgOutline.fromWorkspace))
+
+            else if hasLocalSources pkgOutline.sources then
+                Task.fail HasLocalDependencies
+
+            else
+                Task.await (Task.mapError FailedToFetchVersions <| Git.fetchVersions config.cpPermission pkgOutline.name) <| \knownVersions ->
+                Task.await (verifyVersion pkgOutline.version knownVersions) <| \{} ->
+                Task.await (verifyReadme config.fsPermission projectPath) <| \{} ->
+                Task.await (verifyLicense config.fsPermission projectPath) <| \{} ->
+                Task.await (Task.mapError (\_ -> NoLocalTag) <| Git.hasLocalTag config.cpPermission pkgOutline.version) <| \{} ->
+                Task.await (Task.mapError (\_ -> HasLocalChanges) <| Git.hasNoLocalChangesSinceTag config.cpPermission pkgOutline.version) <| \{} ->
+                    Terminal.PackageInstall.run
+                        { fsPermission = config.fsPermission
+                        , cpPermission = config.cpPermission
+                        , cacheRoot = config.cacheRoot
+                        , corePath = config.corePath
+                        , interactive = config.interactive
+                        , useColor = config.useColor
+                        , stdout = config.stdout
+                        , stdin = config.stdin
+                        }
+                        { projectPath = projectPath, outline = outline }
+                        |> Task.mapError PackageInstallError
+                        |> Task.andThen
+                            (\currentPackage ->
+                                 let
+                                    maybePreviousPackageVersion =
+                                        knownVersions
+                                            |> Array.keepIf (\v -> SemanticVersion.compare v pkgOutline.version == LT)
+                                            |> Array.sortWith SemanticVersion.compare
+                                            |> Array.last
+                                in
+                                when maybePreviousPackageVersion is
+                                    Nothing ->
+                                        Task.succeed
+                                            { projectPath = projectPath
+                                            , knownVersions = knownVersions
+                                            , previousVersion = Nothing
+                                            , currentVersion =
+                                                { outline = currentPackage.outline
+                                                , rootSources = currentPackage.rootSources
+                                                , dependencies = currentPackage.dependencies
+                                                }
+                                            }
+
+                                    Just packageVersion ->
+                                        Git.clonePackageCached
+                                            { childProcessPermission = config.cpPermission
+                                            , fileSystemPermission = config.fsPermission
+                                            , cacheRoot = config.cacheRoot
+                                            , packageName = pkgOutline.name
+                                            , version = packageVersion
+                                            }
+                                            |> Task.mapError (\_ -> PreviousPackageCorrupted)
+                                            |> Task.andThen
+                                                (\repoPath ->
+                                                    Path.append (Path.fromPosixString Outline.fileName) repoPath
+                                                        |> Terminal.PackageInstall.readOutline config.fsPermission
+                                                        |> Task.mapError (\_ -> PreviousPackageCorrupted)
+                                                        |> Task.andThen
+                                                            (\result ->
+                                                                when result is
+                                                                    Ok decodedOutline ->
+                                                                        Task.succeed decodedOutline
+
+                                                                    Err err ->
+                                                                        Task.fail PreviousPackageCorrupted
+                                                            )
+                                                        |> Task.andThen
+                                                            (\previousOutline ->
+                                                                Terminal.PackageInstall.run
+                                                                    { fsPermission = config.fsPermission
+                                                                    , cpPermission = config.cpPermission
+                                                                    , cacheRoot = config.cacheRoot
+                                                                    , corePath = config.corePath
+                                                                    , interactive = config.interactive
+                                                                    , useColor = config.useColor
+                                                                    , stdout = config.stdout
+                                                                    , stdin = config.stdin
+                                                                    }
+                                                                    { projectPath = repoPath, outline = previousOutline }
+                                                                    |> Task.mapError (\_ -> PreviousPackageCorrupted)
+                                                            )
+                                                )
+                                            |> Task.map
+                                                (\previousPackage ->
+                                                    { projectPath = projectPath
+                                                    , knownVersions = knownVersions
+                                                    , previousVersion =
+                                                        Just
+                                                            { outline = previousPackage.outline
+                                                            , rootSources = previousPackage.rootSources
+                                                            , dependencies = previousPackage.dependencies
+                                                            }
+                                                    , currentVersion =
+                                                        { outline = currentPackage.outline
+                                                        , rootSources = currentPackage.rootSources
+                                                        , dependencies = currentPackage.dependencies
+                                                        }
+                                                    }
+                                                )
+                            )
+
+
+badSummary : String -> Bool
+badSummary summary =
+    String.isEmpty summary || Outline.defaultSummary == summary
+
+
+noExposed : Outline.Exposed -> Bool
+noExposed exposed =
+    when exposed is
+        Outline.ExposedArray modules ->
+            Array.isEmpty modules
+
+        Outline.ExposedDict chunks ->
+            Dict.all (\_ modules -> Array.isEmpty modules) chunks
+
+
+{-| A package's own `[sources]` apply only when it is the project being built
+(K9), so a package that needs a local directory to build builds nowhere else.
+-}
+hasLocalSources : Dict String Outline.Source -> Bool
+hasLocalSources sources =
+    Dict.any
+        (\_ source ->
+            when source is
+                Outline.LocalPath _ ->
+                    True
+
+                _ ->
+                    False
+        )
+        sources
+
+
+verifyVersion : SemanticVersion -> Array SemanticVersion -> Task Error {}
+verifyVersion vsn publishedVersions =
+    if Array.isEmpty publishedVersions then
+        if vsn.major == 1 && vsn.minor == 0 && vsn.patch == 0 then
+            Task.succeed {}
+
+        else
+            Task.fail NoPublishedVersionAndNot1
+
+    else
+        Task.succeed {}
+
+
+verifyReadme : FileSystem.Permission -> Path -> Task Error {}
+verifyReadme permission projectPath =
+    let
+        readmePath = Path.append (Path.fromPosixString "README.md") projectPath
+    in
+    FileSystem.readFile permission readmePath
+        |> Task.mapError FailedToReadReadme
+        |> Task.andThen
+            (\content ->
+                if Bytes.length content < 300 then
+                    Task.fail ShortReadme
+
+                else
+                    Task.succeed {}
+            )
+
+
+verifyLicense : FileSystem.Permission -> Path -> Task Error {}
+verifyLicense permission projectPath =
+    FileSystem.checkAccess permission [] (Path.append (Path.fromPosixString "LICENSE") projectPath)
+        |> Task.mapError FailedToReadLicense
+        |> Task.map (\_ -> {})
+
+
+prettifyError : Error -> Report
+prettifyError error =
+    when error is
+        IsApplication ->
+            Report.create
+                "NOT A PACKAGE"
+                Nothing
+                (PP.words "I cannot validate applications, only packages!")
+
+        NoExposedModules ->
+            Report.create
+                "NO EXPOSED MODULES"
+                (Just (Path.fromPosixString Outline.fileName))
+                (PP.verticalBlock
+                    [ PP.block
+                        [ PP.text "The "
+                        , PP.color PP.Yellow (PP.text "\"exposed-modules\" ")
+                        , PP.words "table of your geng.toml must list at least one module."
+                        ]
+                    , PP.empty
+                    , PP.words
+                        """
+                        Which modules do you want users of the package to have access to? Add their
+                        names to the \"exposed-modules\" list.
+                        """
+                    ]
+                )
+
+        Unversioned ->
+            Report.create
+                "NOT TO BE PUBLISHED"
+                (Just (Path.fromPosixString Outline.fileName))
+                (PP.words "This package's geng.toml names no version, which says it is not to be published: a build takes it as 0.0.0, and a workspace's members use it from its directory. Give it a version, such as version = \"1.0.0\", in its [package] table to publish it.")
+
+        WorkspaceDependency names ->
+            Report.create
+                "A DEPENDENCY ON A WORKSPACE MEMBER"
+                (Just (Path.fromPosixString Outline.fileName))
+                (PP.words ("This package's geng.toml writes \"workspace\" for " ++ names ++ ", which a build in its workspace takes from the member's directory. Someone who depends on the published package has no workspace, so write the range of published versions it works with, such as \"1.0.0 <= v < 2.0.0\"."))
+
+        Unlicensed ->
+            Report.create
+                "NOT TO BE PUBLISHED"
+                (Just (Path.fromPosixString Outline.fileName))
+                (PP.words "This package's license is UNLICENSED, which says it is not to be published: a build takes it, and a version to publish is refused. Name the license it is published under, an OSI approved SPDX identifier such as BSD-3-Clause, and put its text in LICENSE.")
+
+        BadSummary ->
+            Report.create
+                "BAD SUMMARY"
+                (Just (Path.fromPosixString Outline.fileName))
+                (PP.verticalBlock
+                    [ PP.block
+                        [ PP.words "Every package should have a"
+                        , PP.color PP.Yellow (PP.text " \"summary\" ")
+                        , PP.words "key in the [package] table of geng.toml that gives a consice overview of the project."
+                        ]
+                    , PP.empty
+                    , PP.words
+                        """
+                        The summary must be less than 80 characters. It should describe
+                        the concrete use of your package as clearly and as plainly as possible.
+                        """
+                    ]
+                )
+
+
+        HasLocalDependencies ->
+            Report.create
+                "FOUND LOCAL DEPENDENCIES"
+                (Just (Path.fromPosixString Outline.fileName))
+                ( PP.verticalBlock
+                    [ PP.words
+                        """
+                        When installing a package, all of the package's dependencies are also installed.
+                        Local (on-disk) dependencies cannot be installed over the network, so when you
+                        rely on such a package, no one else can install your package either.
+                        """
+                    , PP.empty
+                    , PP.words
+                        """
+                        Remove the path entries from the [sources] table of your geng.toml, since they only apply when this package is the project being built.
+                        """
+                    ]
+                )
+
+        FailedToFetchVersions gitError ->
+            Git.report
+                "FAILED TO FETCH VERSIONS FOR PACKAGE"
+                "I was attempting to fetch available versions for this package"
+                gitError
+
+        FailedToReadReadme _ ->
+            Report.create
+                "NO README"
+                (Just (Path.fromPosixString "README.md"))
+                (PP.words
+                    """
+                    Every package should have a helpful README.md file, but I do not
+                    see one in your project.
+                    """
+                )
+
+        ShortReadme ->
+            Report.create
+                "SHORT README"
+                (Just (Path.fromPosixString "README.md"))
+                (PP.words
+                    """
+                    This README.md is too short. Having more details will help
+                    people assess your package quickly and fairly.
+                    """
+                )
+
+        FailedToReadLicense _ ->
+            Report.create
+                "NO LICENSE FILE"
+                (Just (Path.fromPosixString "LICENSE"))
+                ( PP.verticalBlock
+                    [ PP.words
+                        """
+                        By making a package available you are inviting the Geng community to build
+                        upon your work. But without knowing your license, we have no idea if that
+                        is legal!                    
+                        """
+                    , PP.empty
+                    , PP.words
+                        """
+                        Once you pick an OSI approved license from <https://spdx.org/licenses/>,
+                        you must share that choice in two places. First, the license identifier
+                        must appear in your geng.toml file. Second, the full
+                        license text must appear in the root of your project in a file
+                        named LICENSE. Add that file and you will be all set!
+                        """
+                    ]
+                )
+
+        NoPublishedVersionAndNot1 ->
+            Report.create
+                "BAD VERSION"
+                (Just (Path.fromPosixString Outline.fileName))
+                ( PP.words
+                    """
+                    I cannot find a previous published version of this package, but the
+                    version you've set in your geng.toml file is not 1.0.0.
+                    """
+                )
+
+        NoLocalTag ->
+            Report.create
+                "NO TAG"
+                Nothing
+                ( PP.verticalBlock
+                    [ PP.words
+                        """
+                        Packages must be tagged in git, but I cannot find a tag for the version
+                        specified in geng.toml.
+                        """
+                    , PP.empty
+                    , PP.words
+                        """
+                        Semver formatted tags is how we find a specific package version on GitHub.
+                        """
+                    ]
+                )
+
+        HasLocalChanges ->
+            Report.create
+                "LOCAL CHANGES"
+                Nothing
+                ( PP.words
+                    """
+                    The code in the tagged commit does not match the code in your working
+                    directory. This means you have commits or local changes that are not
+                    going to be available when downloaded!
+                    """
+                )
+
+        PackageInstallError installError ->
+            Terminal.PackageInstall.prettifyError installError
+
+        PreviousPackageCorrupted ->
+            Report.create
+                "CANNOT INSTALL PREVIOUS VERSION OF THIS PACKAGE"
+                Nothing
+                ( PP.verticalBlock
+                    [ PP.words
+                        """
+                        I'm trying to install a previous version of this package in order to
+                        determine if the version bump makes sense, but I'm unable to do so for
+                        some reason.
+                        """
+                    , PP.empty
+                    , PP.words
+                        """
+                        If the previous version of this package was built with an incompatible
+                        version of the Geng compiler, then this isn't really a problem. Simply
+                        bump the version to a new major version number and push the tag.
+                        """
+                    ]
+                )

@@ -1,0 +1,202 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+module Reporting.Error.Import
+  ( Error (..),
+    Problem (..),
+    toReport,
+  )
+where
+
+import Data.List qualified as List
+import Data.Name qualified as Name
+import Data.Set qualified as Set
+import Gren.ModuleName qualified as ModuleName
+import Gren.Package qualified as Pkg
+import Reporting.Annotation qualified as A
+import Reporting.Doc qualified as D
+import Reporting.Render.Code qualified as Code
+import Reporting.Report qualified as Report
+import Reporting.Suggest qualified as Suggest
+
+-- ERROR
+
+data Error = Error
+  { _region :: A.Region,
+    _import :: ModuleName.Raw,
+    _unimported :: Set.Set ModuleName.Raw,
+    _problem :: Problem
+  }
+
+data Problem
+  = NotFound
+  | Ambiguous FilePath [FilePath] Pkg.Name [Pkg.Name]
+  | AmbiguousLocal FilePath FilePath [FilePath]
+  | AmbiguousForeign Pkg.Name Pkg.Name [Pkg.Name]
+
+-- TO REPORT
+
+-- | The modules that left with effect managers (@m1b-source.md@ §SO19), which a
+-- program written for Gren imports and deserves to be told about rather than
+-- offered a list of names that look alike.
+removedPlatformModules :: [ModuleName.Raw]
+removedPlatformModules =
+  map Name.fromChars ["Platform", "Platform.Cmd", "Platform.Sub"]
+
+toReport :: Code.Source -> Error -> Report.Report
+toReport source (Error region name unimportedModules problem) =
+  case problem of
+    NotFound
+      | name `elem` removedPlatformModules ->
+          Report.Report "MODULE REMOVED" region [] $
+            Code.toSnippet
+              source
+              region
+              Nothing
+              ( D.reflow $
+                  "You are trying to import `" ++ ModuleName.toChars name ++ "`, and Geng has no such module:",
+                D.stack
+                  [ D.reflow
+                      "`Platform`, `Platform.Cmd` and `Platform.Sub` were how a program became a\
+                      \ model, an update and subscriptions. Geng has none of the three, nor effect\
+                      \ managers or ports. A program is a `main : Task Never {}`, and it ends when\
+                      \ the task completes:",
+                    D.indent 4 $
+                      D.vcat
+                        [ "main : Task Never {}",
+                          "main =",
+                          "    Console.write \"Hello!\\n\""
+                        ],
+                    D.reflow
+                      "What a subscription delivered arrives through a `Source`, which a task reads."
+                  ]
+              )
+    NotFound ->
+      Report.Report "MODULE NOT FOUND" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "You are trying to import a `" ++ ModuleName.toChars name ++ "` module:",
+            D.stack
+              [ D.reflow $
+                  "I checked the \"dependencies\" and \"source-directories\" listed in your geng.toml,\
+                  \ but I cannot find it! Maybe it is a typo for one of these names?",
+                D.dullyellow $
+                  D.indent 4 $
+                    D.vcat $
+                      map D.fromName (toSuggestions name unimportedModules),
+                D.link
+                  "Hint"
+                  "If it is not a typo, check the \"dependencies\" and \"source-directories\"\
+                  \ of your geng.toml to make sure all the packages and directories you need are listed there.\
+                  \ A standard package is never listed: a build includes it when a module imports it."
+                  "init"
+                  "describes both keys."
+              ]
+          )
+    Ambiguous path _ pkg _ ->
+      Report.Report "AMBIGUOUS IMPORT" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "You are trying to import a `" ++ ModuleName.toChars name ++ "` module:",
+            D.stack
+              [ D.fillSep $
+                  [ "But",
+                    "I",
+                    "found",
+                    "multiple",
+                    "modules",
+                    "with",
+                    "that",
+                    "name.",
+                    "One",
+                    "in",
+                    "the",
+                    D.dullyellow (D.fromChars (Pkg.toChars pkg)),
+                    "package,",
+                    "and",
+                    "another",
+                    "defined",
+                    "locally",
+                    "in",
+                    "the",
+                    D.dullyellow (D.fromChars path),
+                    "file.",
+                    "I",
+                    "do",
+                    "not",
+                    "have",
+                    "a",
+                    "way",
+                    "to",
+                    "choose",
+                    "between",
+                    "them."
+                  ],
+                D.reflow $
+                  if pkg == Pkg.core
+                    then
+                      "Rename your module. Every module imports core's without writing it, and so\
+                      \ the eight default imports keep their names: Basics, Array, Maybe, Result,\
+                      \ String, Char, Debug and Inspect. A module of yours takes any other name\
+                      \ from the standard library."
+                    else
+                      "Rename your module, or drop the package from [dependencies] if you do not\
+                      \ need it. A module of yours takes its name only from the standard library,\
+                      \ whose packages are never listed."
+              ]
+          )
+    AmbiguousLocal path1 path2 paths ->
+      Report.Report "AMBIGUOUS IMPORT" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "You are trying to import a `" ++ ModuleName.toChars name ++ "` module:",
+            D.stack
+              [ D.reflow $
+                  "But I found multiple files in your \"source-directories\" with that name:",
+                D.dullyellow $
+                  D.indent 4 $
+                    D.vcat $
+                      map D.fromChars (path1 : path2 : paths),
+                D.reflow $
+                  "Change the module names to be distinct!"
+              ]
+          )
+    AmbiguousForeign pkg1 pkg2 pkgs ->
+      Report.Report "AMBIGUOUS IMPORT" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "You are trying to import a `" ++ ModuleName.toChars name ++ "` module:",
+            D.stack
+              [ D.reflow $
+                  "But more than one of the packages in your [dependencies] exposes a module of\
+                  \ that name:",
+                D.dullyellow $
+                  D.indent 4 $
+                    D.vcat $
+                      map (D.fromChars . Pkg.toChars) (List.sort (pkg1 : pkg2 : pkgs)),
+                D.reflow $
+                  "An import cannot say which package it means, so keep only one of them in\
+                  \ [dependencies], or ask the author of one to rename the module.",
+                D.toSimpleNote $
+                  "The standard library is never ambiguous in this way: its module gives way to\
+                  \ one of your own or of a package in [dependencies], so a module added to it\
+                  \ later never changes a program that already has one of that name. Only the\
+                  \ eight that every module imports without writing them keep their names."
+              ]
+          )
+
+toSuggestions :: ModuleName.Raw -> Set.Set ModuleName.Raw -> [ModuleName.Raw]
+toSuggestions name unimportedModules =
+  take 4 $
+    Suggest.sort (ModuleName.toChars name) ModuleName.toChars (Set.toList unimportedModules)

@@ -1,0 +1,84 @@
+module Terminal.Help exposing
+    ( confirm
+    , makeLink
+    , getNullStream
+    )
+
+import Cli.PrettyPrinter as PP
+import Cli.Report
+import Bytes exposing (Bytes)
+import WebStream
+import WebStream.Log
+import Task exposing (Task)
+import FileSystem.Path as Path exposing (Path)
+
+
+type alias ConfirmConfig =
+    { stdout : WebStream.Writable Bytes
+    , stdin : WebStream.Readable Bytes
+    , useColor : Bool
+    , interactive : Bool
+    , question : PP.Document
+    , defaultValue : Bool
+    }
+
+
+confirm : ConfirmConfig -> Task WebStream.Error Bool
+confirm { stdout, stdin, useColor, interactive, question, defaultValue } =
+    if not interactive then
+        Task.succeed defaultValue
+
+    else
+        let
+            legend =
+                if defaultValue then
+                    " [Y|n]: "
+
+                else
+                    " [y|N]: "
+        in
+        PP.block [ question, PP.text legend ]
+            |> Cli.Report.prettyPrint { useColor = useColor }
+            |> WebStream.Log.string stdout
+            |> Task.andThen
+                (\_ ->
+                    WebStream.readBytesAsString stdin
+                        -- Input that ends before an answer (Ctrl-D, or a
+                        -- closed pipe) is a "no": nothing is done that the
+                        -- person did not agree to.
+                        |> Task.onError
+                            (\err ->
+                                when err is
+                                    WebStream.Closed ->
+                                        Task.succeed "n"
+
+                                    _ ->
+                                        Task.fail err
+                            )
+                )
+            |> Task.map
+                (\answer ->
+                    when String.trim <| String.toLower answer is
+                        "y" ->
+                            True
+
+                        "" ->
+                            defaultValue
+
+                        _ ->
+                            False
+                )
+
+
+{-| The command that prints a hint page of the binary's own help (geng-lang
+`geng-doc.md` §DC17, Dgmk55). -}
+makeLink : String -> PP.Document
+makeLink filename =
+    PP.text ("`geng help hint " ++ filename ++ "`")
+
+
+getNullStream : Task x (WebStream.Transformation Bytes Bytes)
+getNullStream =
+    WebStream.customTransformation
+        (\state _ -> WebStream.UpdateState state)
+        Bytes.empty

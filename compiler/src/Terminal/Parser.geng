@@ -1,0 +1,1452 @@
+module Terminal.Parser exposing
+    ( Command (..)
+    , MakeFlags
+    , ReleaseFlags
+    , FormatFlags
+    , AstFlags
+    , ProtobufFlags
+    , ChecksOptions
+    , DocsFlags
+    , DocOptions
+    , HelpOptions
+    , ProfileOptions
+    , RunOptions
+    , SimulateOptions
+    , TestOptions
+    , DiffArgs (..)
+    , parser
+    )
+
+
+import Cli.Parser
+import Cli.PrettyPrinter as PP
+import Compiler.Backend
+import Compiler.PackageName as PackageName exposing (PackageName)
+import Compiler.Platform as Platform exposing (Platform)
+import Compiler.Runtime as Runtime exposing (Runtime)
+import Compiler.ModuleName as ModuleName exposing (ModuleName)
+import Terminal.Paths as Paths
+import SemanticVersion exposing (SemanticVersion)
+import FileSystem.Path as Path exposing (Path)
+import Meta
+
+
+type Command
+    = Init InitFlags
+    | Make MakeFlags
+    | Release ReleaseFlags
+    | Docs DocsFlags
+    | Doc DocOptions
+    | Help HelpOptions
+    | PackageInstall (Maybe PackageName)
+    | PackageUninstall PackageName
+    | PackageOutdated
+    | PackageValidate
+    | PackageBump
+    | PackageDiff DiffArgs
+    | Paths Paths.Options
+    | Run RunOptions
+    | Simulate SimulateOptions
+    | Profile ProfileOptions
+    | Checks ChecksOptions
+    | Decisions DecisionsOptions
+    | Test TestOptions
+    | Format FormatFlags
+    | Protobuf ProtobufFlags
+    | Ast AstFlags
+
+
+type alias InitFlags =
+    { package : Bool
+    , platform : Platform
+    }
+
+
+type alias MakeFlags =
+    { optimize : Bool
+    , sourcemaps : Bool
+    , output : Maybe Compiler.Backend.MakeOutput
+    , report : Maybe {}
+    , erlc : Maybe String
+    , escript : Maybe String
+    , debugInfo : Bool
+    , platform : Maybe Runtime
+    , profileGenerate : Bool
+    , profileUse : Maybe String
+    , simulate : Bool
+    , entryPoints : Array ModuleName
+    }
+
+
+{-| `geng release` (geng-lang `m2-otp-app.md` D437): the modules to build, the
+release directory, and the BEAM toolchain as `make` takes it.
+-}
+type alias ReleaseFlags =
+    { output : Maybe String
+    , erlc : Maybe String
+    , escript : Maybe String
+    , entryPoints : Array ModuleName
+    }
+
+
+type alias FormatFlags =
+    { paths : Array Path
+    , check : Bool
+    }
+
+
+{-| `geng generate ast` (geng-lang `generate-ast.md`, Dnene163–Dnene164). -}
+type alias AstFlags =
+    { paths : Array Path
+    , output : Maybe Path
+    , report : Maybe {}
+    }
+
+
+type alias ProtobufFlags =
+    { paths : Array Path
+    , describe : Bool
+    , protoPath : Maybe Path
+    , output : Maybe Path
+    }
+
+
+type alias DocsFlags =
+    { output : Maybe Compiler.Backend.DocsOutput
+    , report : Maybe {}
+    , html : Maybe String
+    }
+
+
+{-| `geng simulate` (geng-lang `m4-simulation.md` §SM14, Dgmk63): the module
+whose `main` runs the simulations, and how to run them.
+-}
+type alias SimulateOptions =
+    { moduleName : ModuleName
+    , budget : Maybe Int
+    , late : Maybe Int
+    , name : Maybe String
+    , replay : Maybe String
+    }
+
+
+type alias RunOptions =
+    { moduleName : ModuleName
+    , package : Maybe PackageName
+    , arguments : Array String
+    , erlc : Maybe String
+    , escript : Maybe String
+    , debugInfo : Bool
+    }
+
+
+{-| `geng profile` (geng-lang `m4-profile.md` T2, D1004): the module to build
+for native and run under callgrind, what it is run with, and the report's
+options. -}
+type alias ProfileOptions =
+    { moduleName : ModuleName
+    , package : Maybe PackageName
+    , arguments : Array String
+    , ops : Maybe Int
+    , json : Maybe String
+    , html : Maybe String
+    , top : Maybe Int
+    }
+
+
+{-| `geng report proofs` (geng-lang `m4-proof-report.md` PR15, Dnene34): the
+modules to build, as `make` takes them, and the report's files. -}
+type alias ChecksOptions =
+    { entryPoints : Array ModuleName
+    , json : Maybe String
+    , html : Maybe String
+    , baseline : Maybe String
+    , update : Bool
+    }
+
+
+{-| `geng doc` (geng-lang `geng-doc.md` §DC16): up to two names, a package
+and a module or a module's name, or a word to search for. -}
+type alias DocOptions =
+    { names : Array String
+    , json : Bool
+    , search : Maybe String
+    }
+
+
+{-| `geng help` (geng-lang `geng-doc.md` §DC17, Dgmk53–Dgmk56): a topic, or
+`hint` and a hint's name, or nothing for the list; `--llm` for the syntax
+summary and the index a language model reads first. -}
+type alias HelpOptions =
+    { topic : Array String
+    , llm : Bool
+    }
+
+
+{-| `geng report decisions OLD NEW` (geng-lang `m4-investigate.md` I3): two builds'
+kept directories, and how many functions and callees each table lists. -}
+type alias DecisionsOptions =
+    { old : String
+    , new : String
+    , top : Maybe Int
+    }
+
+
+{-| `geng test` (geng-lang `m2-beam-toptier.md` D461, §TT33; `releasing.md`
+§RL17): the runner's arguments, its patterns and options, and the BEAM
+toolchain as `run` takes it.
+-}
+type alias TestOptions =
+    { runnerArguments : Array String
+    , erlc : Maybe String
+    , escript : Maybe String
+    }
+
+
+type DiffArgs
+    = DiffLatest
+    | DiffVersion SemanticVersion
+    | DiffRange { lower : SemanticVersion, upper : SemanticVersion }
+    | DiffGlobal { package : PackageName, lower : SemanticVersion, upper : SemanticVersion }
+
+
+parser : Cli.Parser.App Command
+parser =
+    let
+        versionString =
+            SemanticVersion.toString Meta.version
+    in
+    { name = "geng"
+    , version = versionString
+    , intro = 
+        PP.verticalBlock
+            [ PP.block
+                [ PP.text "This is "
+                , PP.intenseColor PP.Green <| PP.text ("Geng " ++ versionString)
+                , PP.text "."
+                ]
+            , PP.empty
+            , PP.words
+                """
+                geng help lists the topics of the built-in guide, starting with geng help language, Geng for Elm and Gren programmers. geng doc shows a package's, a module's or a name's documentation. A language model should read geng help --llm first.
+                """
+            ]
+    , outro = 
+        PP.words
+            """
+            When something goes wrong that the error message does not explain, the issues of https://github.com/geng-language/geng are the place to ask.
+            """
+    , commands =
+        Cli.Parser.defineGroup
+            |> Cli.Parser.withCommand
+                { word = "init"
+                , arguments =
+                    Cli.Parser.noArgs
+                , flags =
+                    Cli.Parser.initFlags 
+                        (\package maybePlatform ->
+                            { package = package
+                            , platform = 
+                                if package then
+                                    Maybe.withDefault Platform.Common maybePlatform
+
+                                else
+                                    Maybe.withDefault Platform.Browser maybePlatform
+                            }
+                        )
+                        |> Cli.Parser.toggle "package" "Create a package (as opposed to an application)"
+                        |> Cli.Parser.flag "platform" initPlatformParser "Which platform to target"
+                , commonDescription =
+                    Just "Start a Geng project. It creates a starter geng.toml file."
+                , summary =
+                    "The `init` command starts a Geng project:"
+                , example = 
+                    PP.words
+                        """
+                        It will ask permission to create a geng.toml file, the one thing
+                        common to all Geng project.
+                        """
+                , builder =
+                    \_args flags -> Init flags
+                }
+            |> Cli.Parser.withCommand
+                { word = "paths"
+                , arguments =
+                    Cli.Parser.noArgs
+                , flags =
+                    Cli.Parser.initFlags
+                        (\project cache backend json ->
+                            { project = project
+                            , cache = cache
+                            , backend = backend
+                            , json = json
+                            }
+                        )
+                        |> Cli.Parser.toggle "project" "Only output the path to the project"
+                        |> Cli.Parser.toggle "cache" "Only output the path to the compiler cache"
+                        |> Cli.Parser.toggle "backend" "Only output the path to the compiler backend"
+                        |> Cli.Parser.toggle "json" "Output in JSON format"
+                , commonDescription = Nothing
+                , summary =
+                    "Return the paths used for compiling a project."
+                , example = 
+                    PP.verticalBlock
+                        [ PP.words "For example:"
+                        , PP.empty
+                        , PP.words "geng paths --backend"
+                            |> PP.indent
+                            |> PP.color PP.Green
+                        , PP.empty
+                        , PP.words
+                            """
+                            This will write the path to the compiler backend.
+                            Executing the command without any flags will print _all_ relevant paths.
+                            """
+                        ]
+                , builder =
+                    \_args flags -> Paths flags
+                }
+            |> Cli.Parser.withCommand
+                { word = "fmt"
+                , arguments =
+                    Cli.Parser.zeroOrMoreArgs Cli.Parser.pathParser
+                , flags =
+                    Cli.Parser.initFlags
+                        (\check ->
+                            { check = check
+                            }
+                        )
+                        |> Cli.Parser.toggle "check" "Do not write anything. Exit with an error listing the files that are not formatted, which is what CI wants."
+                , commonDescription = Nothing
+                , summary =
+                    "Format Geng source code."
+                , example =
+                    PP.verticalBlock
+                        [ PP.words
+                            """
+                            There is one format and there is nothing to configure. With no arguments
+                            this formats every source file in the project, a package's tests/ too,
+                            and at a workspace's root every member's; give it files or directories
+                            to format those instead, and a directory is walked all the way down.
+                            """
+                        , PP.empty
+                        , PP.words "geng fmt --check"
+                            |> PP.indent
+                            |> PP.color PP.Green
+                        , PP.empty
+                        , PP.words
+                            """
+                            This changes nothing and fails if anything would have changed. Compiling
+                            does not care whether your code is formatted; this is how you make CI
+                            care.
+                            """
+                        ]
+                , builder =
+                    \args flags -> Format { paths = args, check = flags.check }
+                }
+            |> Cli.Parser.withCommand
+                { word = "make"
+                , arguments =
+                    Cli.Parser.zeroOrMoreArgs moduleNameParser
+                , flags =
+                    Cli.Parser.initFlags 
+                        (\optimize sourcemaps output report erlc escript debugInfo platform profileGenerate profileUse simulate ->
+                            { optimize = optimize
+                            , sourcemaps = sourcemaps
+                            , output = output
+                            , report = report
+                            , erlc = erlc
+                            , escript = escript
+                            , debugInfo = debugInfo
+                            , platform = platform
+                            , profileGenerate = profileGenerate
+                            , profileUse = profileUse
+                            , simulate = simulate
+                            }
+                        )
+                        |> Cli.Parser.toggle "optimize" "Turn on optimizations to make code smaller and faster. For example, the compiler renames record fields to be as short as possible and unboxes values to reduce allocation."
+                        |> Cli.Parser.toggle "sourcemaps" "Add sourcemaps to the resulting JS file. This let's you debug Geng code in a JS debugger, at the cost of longer compile times and a bigger JS file."
+                        |> Cli.Parser.flag "output" outputParser "Specify the name of the file to write. For example --output=assets/main.js to generate the JS at assets/main.js. You can also use --output=/dev/stdout to output the JS to the terminal, or --output=/dev/null to generate no output at all! For a project built for the beam target this names the program you run, and the modules go in a directory beside it named after it."
+                        |> Cli.Parser.flag "report" reportParser "You can say --report=json to get error messages as JSON. This is only really useful if you are an editor plugin. Humans should avoid it!"
+                        |> Cli.Parser.flag "erlc" programParser "The Erlang compiler a beam build runs. Without this I look for GENG_ERLC, and then for erlc on your PATH."
+                        |> Cli.Parser.flag "escript" programParser "The escript runner a beam build writes its program with. Without this I look for GENG_ESCRIPT, and then for escript on your PATH."
+                        |> Cli.Parser.toggle "debug-info" "Put debug information in the program. A native program is for gdb, perf and gcov: the C is compiled with -g, and the directory holding the C and the runtime's sources is kept beside the program. A beam program's modules are compiled with +debug_info, which tools such as Concuerror, dialyzer and the debugger read."
+                        |> Cli.Parser.flag "platform" platformParser "The operating system a native program is built for, linux or windows. Without this it is the one I am running on. A build for another is a cross build: for windows I run x86_64-w64-mingw32-clang, unless GENG_CC names another compiler. Only the native target reads this."
+                        |> Cli.Parser.toggle "profile-generate" "Build a native program that counts where it goes as it runs, for --profile-use: its runs write the counts into a directory beside it named after it, with .profile on the end. It runs slower; train it on the work the program is for. The C compiler has to be clang. Only the native target reads this."
+                        |> Cli.Parser.flag "profile-use" profileParser "Compile a native program with the counts runs of a --profile-generate build wrote: the .profile directory, a .profraw file, or a .profdata file. A directory or .profraw file is merged with llvm-profdata, or the one GENG_LLVM_PROFDATA names. Code the runs never reached is laid out as rarely run, so train on every kind of work that matters. Only the native target reads this."
+                        |> Cli.Parser.toggle "simulate" "Build JavaScript whose effects are simulated: timers, the clock, entropy and the console run on a virtual clock, in an order a seed chooses, so a run can be repeated exactly. Each extern that returns a Task is its package's simulation, src/Ext/Sim/<Module>.js, and the build is refused if one has none. GENG_SIMULATION_SEED chooses the run, and GENG_SIMULATION_LATE how many milliseconds late a timer may fire. Only the js target reads this."
+                , commonDescription =
+                    Nothing
+                , summary =
+                    "The `make` command compiles Geng code into JS, HTML, a BEAM program or a native one:"
+                , example = 
+                    PP.verticalBlock
+                        [ PP.words "For example:"
+                        , PP.empty
+                        , PP.words "geng make Main"
+                            |> PP.indent
+                            |> PP.color PP.Green
+                        , PP.empty
+                        , PP.words
+                            """
+                            This tries to compile a Geng file named src/Main.geng, generating an index.html
+                            file if possible.
+                            """
+                        , PP.empty
+                        , PP.words
+                            """
+                            In a workspace, a member is built with every member's dependencies resolved together, so that all of them build with the same version of a package, and the choice is the root's geng.lock. Run it in the member's directory, or name the member with --member=<dir>.
+                            """
+                        ]
+                , builder =
+                    \args flags ->
+                        Make
+                            { optimize = flags.optimize
+                            , sourcemaps = flags.sourcemaps
+                            , output = flags.output
+                            , report = flags.report
+                            , erlc = flags.erlc
+                            , escript = flags.escript
+                            , debugInfo = flags.debugInfo
+                            , platform = flags.platform
+                            , profileGenerate = flags.profileGenerate
+                            , profileUse = flags.profileUse
+                            , simulate = flags.simulate
+                            , entryPoints = args
+                            }
+                }
+            |> Cli.Parser.withCommand
+                { word = "release"
+                , arguments =
+                    Cli.Parser.zeroOrMoreArgs moduleNameParser
+                , flags =
+                    Cli.Parser.initFlags
+                        (\output erlc escript ->
+                            { output = output
+                            , erlc = erlc
+                            , escript = escript
+                            }
+                        )
+                        |> Cli.Parser.flag "output" releaseDirParser "The directory to write the release in, release by default. A directory that already holds an earlier version of the release gets this one beside it, with an appup and a relup that upgrade a running node from the earlier one."
+                        |> Cli.Parser.flag "erlc" programParser "The Erlang compiler the build runs. Without this I look for GENG_ERLC, and then for erlc on your PATH."
+                        |> Cli.Parser.flag "escript" programParser "The escript runner the build and the release are made with. Without this I look for GENG_ESCRIPT, and then for escript on your PATH."
+                , commonDescription =
+                    Nothing
+                , summary =
+                    "The `release` command builds a beam application and makes an OTP release of it:"
+                , example =
+                    PP.verticalBlock
+                        [ PP.words "For example:"
+                        , PP.empty
+                        , PP.words "geng release Main"
+                            |> PP.indent
+                            |> PP.color PP.Green
+                        , PP.empty
+                        , PP.words
+                            """
+                            This builds the project as geng make does and writes an OTP release in release/: the Erlang runtime, every application the program needs, a boot script, sys.config and vm.args to edit, a tarball to deploy, and bin/NAME to start it with foreground, daemon, stop, ping, eval, remote or upgrade. The project's geng.toml names the application and its version in [application] name and version.
+                            """
+                        ]
+                , builder =
+                    \args flags ->
+                        Release
+                            { output = flags.output
+                            , erlc = flags.erlc
+                            , escript = flags.escript
+                            , entryPoints = args
+                            }
+                }
+            |> Cli.Parser.withCommand
+                { word = "run"
+                , arguments =
+                    Cli.Parser.oneArgThenRest moduleNameParser
+                , flags =
+                    Cli.Parser.initFlags 
+                        (\package erlc escript debugInfo ->
+                            { package = package
+                            , erlc = erlc
+                            , escript = escript
+                            , debugInfo = debugInfo
+                            }
+                        )
+                        |> Cli.Parser.flag "package" Cli.Parser.packageNameParser "Run a module in a particular package."
+                        |> Cli.Parser.flag "erlc" programParser "The Erlang compiler a beam build runs. Without this I look for GENG_ERLC, and then for erlc on your PATH."
+                        |> Cli.Parser.flag "escript" programParser "The escript runner a beam build writes its program with, and runs it with. Without this I look for GENG_ESCRIPT, and then for escript on your PATH."
+                        |> Cli.Parser.toggle "debug-info" "Put debug information in the program. A native program is for gdb, perf and gcov: the C is compiled with -g, and the directory holding the C and the runtime's sources is kept beside the program. A beam program's modules are compiled with +debug_info, which tools such as Concuerror, dialyzer and the debugger read."
+                , commonDescription =
+                    Nothing
+                , summary =
+                    "The `run` command compiles a Geng module and runs it:"
+                , example = 
+                    PP.verticalBlock
+                        [ PP.words "For example:"
+                        , PP.empty
+                        , PP.words "geng run Main -- input.txt --verbose"
+                            |> PP.indent
+                            |> PP.color PP.Green
+                        , PP.empty
+                        , PP.words
+                            """
+                            This tries to compile a Geng file named src/Main.geng, and then runs what it built, with what follows the -- as its arguments, each passed as it is written and never through a shell.
+                            The file must have a `main`. For a project built for the beam target this builds the program the way geng make does, and what runs is the escript. For the native target it builds the executable the way geng make does, but compiles the C at -O0, and runs it.
+                            """
+                        ]
+                , builder =
+                    (\args flags ->
+                        Run
+                            { moduleName = args.first
+                            , package = flags.package
+                            , arguments = args.rest
+                            , erlc = flags.erlc
+                            , escript = flags.escript
+                            , debugInfo = flags.debugInfo
+                            }
+                    )
+                }
+            |> Cli.Parser.withCommand
+                { word = "doc"
+                , arguments =
+                    Cli.Parser.zeroOrMoreArgs docNameParser
+                , flags =
+                    Cli.Parser.initFlags (\json search -> { json = json, search = search })
+                        |> Cli.Parser.toggle "json" "Answer in JSON, for a tool."
+                        |> Cli.Parser.flag "search" docNameParser "List every module and name that contains this word, each with its package."
+                , commonDescription =
+                    Nothing
+                , summary =
+                    "The `doc` command shows the documentation of a package, a module or a name the project can reach:"
+                , example =
+                    PP.verticalBlock
+                        [ PP.words "For example:"
+                        , PP.empty
+                        , PP.words "geng doc Array.map"
+                            |> PP.indent
+                            |> PP.color PP.Green
+                        , PP.empty
+                        , PP.words
+                            """
+                            This shows Array.map's signature, its comment and the targets its module builds for. A module name shows the whole module, a package name its modules, and no name every package the project can reach. A name is found as the project would import it; when two packages expose the module, both are listed, and geng doc PACKAGE NAME picks one. Outside a project only core is shown. The answer is coloured on a terminal, markdown otherwise, and JSON with --json.
+                            """
+                        ]
+                , builder =
+                    \args flags ->
+                        Doc
+                            { names = args
+                            , json = flags.json
+                            , search = flags.search
+                            }
+                }
+            |> Cli.Parser.withCommand
+                { word = "help"
+                , arguments =
+                    Cli.Parser.zeroOrMoreArgs topicParser
+                , flags =
+                    Cli.Parser.initFlags (\llm -> { llm = llm })
+                        |> Cli.Parser.toggle "llm" "Print what a language model should read first: the syntax summary, the packages this project can reach and their modules, and how to find more."
+                , commonDescription =
+                    Nothing
+                , summary =
+                    "The `help` command prints a page of Geng's built-in guide:"
+                , example =
+                    PP.verticalBlock
+                        [ PP.words "For example:"
+                        , PP.empty
+                        , PP.words "geng help language"
+                            |> PP.indent
+                            |> PP.color PP.Green
+                        , PP.empty
+                        , PP.words
+                            """
+                            This prints Geng for Elm and Gren programmers. With no topic, geng help lists the topics; geng help hint NAME prints a page an error message points to. The page is coloured on a terminal and markdown otherwise.
+                            """
+                        ]
+                , builder =
+                    \args flags ->
+                        Help
+                            { topic = args
+                            , llm = flags.llm
+                            }
+                }
+            |> Cli.Parser.withCommand
+                { word = "simulate"
+                , arguments =
+                    Cli.Parser.oneArg moduleNameParser
+                , flags =
+                    Cli.Parser.initFlags
+                        (\budget late name replay ->
+                            { budget = budget
+                            , late = late
+                            , name = name
+                            , replay = replay
+                            }
+                        )
+                        |> Cli.Parser.flag "budget" countParser "How many seconds to spend, shared among the simulations. 10 without this."
+                        |> Cli.Parser.flag "late" millisecondsParser "How many milliseconds late a timer may fire, each lateness a choice. 2 without this, since a real timer is often a millisecond late and exact timers hide races."
+                        |> Cli.Parser.flag "name" simulationNameParser "Run only the simulation of this name."
+                        |> Cli.Parser.flag "replay" choicesParser "Run one run again, from the choices a failure printed, and print its events. With more than one simulation, --name says which."
+                , commonDescription =
+                    Nothing
+                , summary =
+                    "The `simulate` command runs a module's simulations on a simulated clock, every order of their events and then by seed:"
+                , example =
+                    PP.verticalBlock
+                        [ PP.words "For example:"
+                        , PP.empty
+                        , PP.words "geng simulate Main"
+                            |> PP.indent
+                            |> PP.color PP.Green
+                        , PP.empty
+                        , PP.words
+                            """
+                            This builds src/Main.geng as geng make --simulate does, so that each effect is its package's simulation on a virtual clock, and runs the simulations its main gives Simulation.run (the github.com/geng-language/simulation package). Each runs many times: every order of its events that departs from the first at most once, then twice and so on, then seeds, until its share of the budget is spent. A run fails when its task fails, crashes or stalls, and the first failure is printed with its events, what it wrote and its choices, which --replay runs again.
+                            """
+                        ]
+                , builder =
+                    \args flags ->
+                        Simulate
+                            { moduleName = args
+                            , budget = flags.budget
+                            , late = flags.late
+                            , name = flags.name
+                            , replay = flags.replay
+                            }
+                }
+            |> Cli.Parser.withCommand
+                { word = "profile"
+                , arguments =
+                    Cli.Parser.oneArgThenRest moduleNameParser
+                , flags =
+                    Cli.Parser.initFlags
+                        (\package ops json html top ->
+                            { package = package
+                            , ops = ops
+                            , json = json
+                            , html = html
+                            , top = top
+                            }
+                        )
+                        |> Cli.Parser.flag "package" Cli.Parser.packageNameParser "Profile a module in a particular package."
+                        |> Cli.Parser.flag "ops" countParser "How many operations the run makes, so that the report gives instructions an operation rather than millions in all."
+                        |> Cli.Parser.flag "json" fileParser "Write the profile as JSON too, to this file."
+                        |> Cli.Parser.flag "html" fileParser "Write the profile as a page too, to this file: the source with each line's cost in its margin."
+                        |> Cli.Parser.flag "top" countParser "How many functions and lines each table lists. 20 without this."
+                , commonDescription =
+                    Nothing
+                , summary =
+                    "The `profile` command builds a Geng module for the native target and reports where its instructions go:"
+                , example =
+                    PP.verticalBlock
+                        [ PP.words "For example:"
+                        , PP.empty
+                        , PP.words "geng profile Main -- input.txt"
+                            |> PP.indent
+                            |> PP.color PP.Green
+                        , PP.empty
+                        , PP.words
+                            """
+                            This builds src/Main.geng as geng make does for native, at -O2 and with --debug-info, and runs it under valgrind's callgrind with what follows the --. Each instruction is then charged to what it is for (the program's own code, a library's, an ownership check, the barrier, an allocation, the collector, memcpy and the like) and to the line of the program it came from. It needs valgrind and addr2line, from binutils, or the ones GENG_VALGRIND and GENG_ADDR2LINE name.
+                            """
+                        ]
+                , builder =
+                    \args flags ->
+                        Profile
+                            { moduleName = args.first
+                            , package = flags.package
+                            , arguments = args.rest
+                            , ops = flags.ops
+                            , json = flags.json
+                            , html = flags.html
+                            , top = flags.top
+                            }
+                }
+            |> Cli.Parser.withCommand
+                { word = "test"
+                , arguments =
+                    Cli.Parser.zeroOrMoreArgs patternParser
+                , flags =
+                    Cli.Parser.initFlags
+                        (\verbose list json junitXml seed fuzz erlc escript ->
+                            { verbose = verbose
+                            , list = list
+                            , json = json
+                            , junitXml = junitXml
+                            , seed = seed
+                            , fuzz = fuzz
+                            , erlc = erlc
+                            , escript = escript
+                            }
+                        )
+                        |> Cli.Parser.toggle "verbose" "Write a line for each test, with its time."
+                        |> Cli.Parser.toggle "list" "List the qualified name, Suite / group / test, of every test the patterns select, and run nothing."
+                        |> Cli.Parser.toggle "json" "Write the run as events, one JSON object a line, as go test -json does."
+                        |> Cli.Parser.flag "junit-xml" fileParser "Write the results as JUnit XML to this file too."
+                        |> Cli.Parser.flag "seed" seedParser "The fuzz seed. A run says which it used, so that a fuzz test that failed can be run again with the same inputs."
+                        |> Cli.Parser.flag "fuzz" countParser "How many inputs each fuzz test tries. 100 without this."
+                        |> Cli.Parser.flag "erlc" programParser "The Erlang compiler a beam build runs. Without this I look for GENG_ERLC, and then for erlc on your PATH."
+                        |> Cli.Parser.flag "escript" programParser "The escript runner a beam build writes its program with. The node an application's tests run in is started by the erl beside it. Without this I look for GENG_ESCRIPT, and then for escript on your PATH."
+                , commonDescription =
+                    Nothing
+                , summary =
+                    "The `test` command builds a project's tests and runs them:"
+                , example =
+                    PP.verticalBlock
+                        [ PP.words "For example:"
+                        , PP.empty
+                        , PP.words "geng test"
+                            |> PP.indent
+                            |> PP.color PP.Green
+                        , PP.words "geng test --verbose \"Dict / insert*\""
+                            |> PP.indent
+                            |> PP.color PP.Green
+                        , PP.empty
+                        , PP.words
+                            """
+                            This runs the suites of every module in the project that exposes `suites : Array Suite` by name, or the tests the patterns select. A pattern is a glob matched with a test's qualified name, Suite / group / test, and with each name above it: * is any characters and ? one.
+                            They run on the project's target, with test-runner-node on node, test-runner-os natively and test-runner-beam on the beam.
+                            On the beam, a project whose manifest names a supervisor is started as its application, so its tree is running before the first test.
+                            In a package, the tests are the modules in its tests/ directory, built against the package and its [test-dependencies], which its own code cannot import. They run on the package's runtime, or for a package of runtime any on each runtime its [test] runtimes names, one after another, or on node. Their builds keep their lock and cache in .geng/test/<runtime>/.
+                            In a workspace, geng test at its root runs every member's tests in turn, each under a line naming it, and fails if any fails; --member=<dir> runs one member's, from the root or any member. A member's builds use the workspace's geng.lock, and keep their cache under the root's .geng/members/.
+                            """
+                        ]
+                , builder =
+                    (\args flags ->
+                        let
+                            toggled on word =
+                                if on then
+                                    [ word ]
+
+                                else
+                                    []
+
+                            valued value word =
+                                when value is
+                                    Just v ->
+                                        [ word, v ]
+
+                                    Nothing ->
+                                        []
+                        in
+                        Test
+                            { runnerArguments =
+                                toggled flags.verbose "--verbose"
+                                    ++ toggled flags.list "--list"
+                                    ++ toggled flags.json "--json"
+                                    ++ valued flags.junitXml "--junit-xml"
+                                    ++ valued (Maybe.map String.fromInt flags.seed) "--seed"
+                                    ++ valued (Maybe.map String.fromInt flags.fuzz) "--fuzz"
+                                    ++ (if Array.isEmpty args then
+                                            []
+
+                                        else
+                                            Array.pushFirst "--" args
+                                       )
+                            , erlc = flags.erlc
+                            , escript = flags.escript
+                            }
+                    )
+                }
+            |> Cli.Parser.withPrefix "generate" generateCommands
+            |> Cli.Parser.withPrefix "package" packageCommands
+            |> Cli.Parser.withPrefix "report" reportCommands
+    }
+
+
+{-| `geng generate`: what writes files from a schema or from the code
+(geng-lang Dnene148). -}
+generateCommands : Cli.Parser.GroupParser Command
+generateCommands =
+    Cli.Parser.defineGroup
+        |> Cli.Parser.withCommand
+            { word = "docs"
+            , arguments =
+                Cli.Parser.noArgs
+            , flags =
+                Cli.Parser.initFlags 
+                    (\output report html ->
+                        { output = output
+                        , report = report
+                        , html = html
+                        }
+                    )
+                    |> Cli.Parser.flag "output" docsOutputParser "Specify the name of the resulting JSON file. For example --output=assets/docs.json to generate the JSON at assets/docs.json. You can also use --output=/dev/stdout to output the JSON to the terminal, or --output=/dev/null to verify that generating the documentation would work."
+                    |> Cli.Parser.flag "report" reportParser "You can say --report=json to get error messages as JSON. This is only really useful if you are an editor plugin. Humans should avoid it!"
+                    |> Cli.Parser.flag "html" fileParser "Write the documentation as web pages too, into this directory: a page per module, with the same page in markdown beside it, and the package's overview from its README. Each package goes in a directory of its own, so several packages documented into one directory link to each other, share one search, and are listed on its index.html. Without --output, no docs.json is written."
+            , commonDescription =
+                Nothing
+            , summary =
+                "The `generate docs` command collects all documentation for a package in a JSON file:"
+            , example = 
+                PP.verticalBlock
+                    [ PP.words "For example:"
+                    , PP.empty
+                    , PP.words "geng generate docs"
+                        |> PP.indent
+                        |> PP.color PP.Green
+                    , PP.empty
+                    , PP.words
+                        """
+                        This collects all documentation for the current package and writes it to a
+                        docs.json file, if possible. It works in a package; an application has no
+                        docs.json. It refuses a package whose documentation has a gap: an exposed
+                        name left out of its module's @docs lines, an instance with no doc comment,
+                        or an abstract type that derives Ord without saying what order that is.
+                        """
+                    ]
+            , builder =
+                \_args flags -> Docs flags
+            }
+        |> Cli.Parser.withCommand
+            { word = "ast"
+            , arguments =
+                Cli.Parser.zeroOrMoreArgs Cli.Parser.pathParser
+            , flags =
+                Cli.Parser.initFlags
+                    (\output report ->
+                        { output = output
+                        , report = report
+                        }
+                    )
+                    |> Cli.Parser.flag "output" Cli.Parser.pathParser "Write the trees to this file instead of the terminal."
+                    |> Cli.Parser.flag "report" reportParser "You can say --report=json to get error messages as JSON. This is only really useful if you are an editor plugin. Humans should avoid it!"
+            , commonDescription = Nothing
+            , summary =
+                "The `generate ast` command writes each module's syntax tree as JSON, for other tools to read:"
+            , example =
+                PP.verticalBlock
+                    [ PP.words "geng generate ast src/Main.geng"
+                        |> PP.indent
+                        |> PP.color PP.Green
+                    , PP.empty
+                    , PP.words
+                        """
+                        This writes one line of JSON for each module: the format's version, the
+                        module's path, its tree as the parser reads it, with every position, and
+                        its comments. Give it files or directories, which are walked all the way
+                        down, or nothing for every module of the project, as geng fmt finds them.
+                        A file that does not parse is reported, the others are still written, and
+                        the command fails. `geng help ast` describes the tree.
+                        """
+                    ]
+            , builder =
+                \args flags -> Ast { paths = args, output = flags.output, report = flags.report }
+            }
+        |> Cli.Parser.withCommand
+            { word = "protobuf"
+            , arguments =
+                Cli.Parser.zeroOrMoreArgs Cli.Parser.pathParser
+            , flags =
+                Cli.Parser.initFlags
+                    (\describe protoPath output ->
+                        { describe = describe
+                        , protoPath = protoPath
+                        , output = output
+                        }
+                    )
+                    |> Cli.Parser.toggle "describe" "Print what each file declares, with every type name resolved, one declaration a line, and generate nothing."
+                    |> Cli.Parser.flag "proto-path" Cli.Parser.pathParser "The directory each file's module name is taken from, as protoc's --proto_path is: schema/geng/core/v7.proto below schema is the module Geng.Core.V7. The current directory when it is not given."
+                    |> Cli.Parser.flag "output" Cli.Parser.pathParser "The directory to write the modules into, each at the path its module name gives it."
+            , commonDescription = Nothing
+            , summary =
+                "The `generate protobuf` command writes Geng modules from proto3 files:"
+            , example =
+                PP.verticalBlock
+                    [ PP.words
+                        """
+                        Reads each .proto file and refuses what proto3 refuses, and what this
+                        compiler does not read yet (proto2, editions, imports, services), with the
+                        line and column of each. Then it writes one Geng module per file, with a
+                        type, a decoder and an encoder for every message and enum.
+                        """
+                    , PP.empty
+                    , PP.words "geng generate protobuf --proto-path=proto --output=src proto/shapes/demo.proto"
+                        |> PP.indent
+                        |> PP.color PP.Green
+                    , PP.empty
+                    , PP.words
+                        """
+                        This writes the module Shapes.Demo to src/Shapes/Demo.geng. With --describe
+                        it prints every message, enum and field the file declares instead.
+                        """
+                    ]
+            , builder =
+                \args flags -> Protobuf { paths = args, describe = flags.describe, protoPath = flags.protoPath, output = flags.output }
+            }
+
+
+{-| `geng report`: what the compiler concluded about a program, read
+without running it (geng-lang Dnene148). -}
+reportCommands : Cli.Parser.GroupParser Command
+reportCommands =
+    Cli.Parser.defineGroup
+        |> Cli.Parser.withCommand
+            { word = "proofs"
+            , arguments =
+                Cli.Parser.zeroOrMoreArgs moduleNameParser
+            , flags =
+                Cli.Parser.initFlags
+                    (\json html baseline update ->
+                        { json = json
+                        , html = html
+                        , baseline = baseline
+                        , update = update
+                        }
+                    )
+                    |> Cli.Parser.flag "json" fileParser "Write the report as JSON too, to this file."
+                    |> Cli.Parser.flag "html" fileParser "Write the report as a page too, index.html in this directory: each fallback with the source around it, and each module's source with every check marked on its line."
+                    |> Cli.Parser.flag "baseline" fileParser "Hold the program to a list of its fallbacks that can run and its checks that are open, kept in this file: one not on the list fails the command, for a CI job. A file that is not there is written."
+                    |> Cli.Parser.toggle "update" "With --baseline, write the list again from this report."
+            , commonDescription =
+                Nothing
+            , summary =
+                "The `report proofs` command reports what the compiler proves about your program, and where it falls back to a default:"
+            , example =
+                PP.verticalBlock
+                    [ PP.words "For example:"
+                    , PP.empty
+                    , PP.words "geng report proofs Main"
+                        |> PP.indent
+                        |> PP.color PP.Green
+                    , PP.empty
+                    , PP.words
+                        """
+                        This builds src/Main.geng as geng make does, up to the refinement checker, and has the checker go through all of your own code: the application, and each package it takes from a path inside the same repository. For each function it says what the compiler proved (a refined condition met, a sum that cannot wrap) and each fallback (a Nothing or Err branch, a _ after Just or Ok, a withDefault's default) that it showed never runs, or that can run, with values that reach it. Checks it could not prove are listed as open. Nothing is built.
+                        At a workspace's root it goes through every member in turn, an application's Main when no module is named.
+                        """
+                    ]
+            , builder =
+                \args flags ->
+                    Checks
+                        { entryPoints = args
+                        , json = flags.json
+                        , html = flags.html
+                        , baseline = flags.baseline
+                        , update = flags.update
+                        }
+            }
+        |> Cli.Parser.withCommand
+            { word = "decisions"
+            , arguments =
+                Cli.Parser.twoArgs (\old new -> { old = old, new = new }) fileParser fileParser
+            , flags =
+                Cli.Parser.initFlags (\top -> { top = top })
+                    |> Cli.Parser.flag "top" countParser "How many functions and callees each table lists. 20 without this."
+            , commonDescription =
+                Nothing
+            , summary =
+                "The `report decisions` command says what the compiler decided differently in two builds of a program:"
+            , example =
+                PP.verticalBlock
+                    [ PP.words "For example:"
+                    , PP.empty
+                    , PP.words "geng report decisions before.native-build after.native-build"
+                        |> PP.indent
+                        |> PP.color PP.Green
+                    , PP.empty
+                    , PP.words
+                        """
+                        Each is the directory a native build with --debug-info keeps beside the program. It lists the functions whose updates went from in place to a copy, and why, the results that are no longer fresh first, since that is where copies start; and the callees the compiler now leaves calls in more places, and why.
+                        """
+                    ]
+            , builder =
+                \args flags ->
+                    Decisions
+                        { old = args.old
+                        , new = args.new
+                        , top = flags.top
+                        }
+            }
+
+
+packageCommands : Cli.Parser.GroupParser Command
+packageCommands =
+    Cli.Parser.defineGroup
+        |> Cli.Parser.withCommand
+            { word = "install"
+            , arguments =
+                Cli.Parser.oneOfArgs
+                    [ Cli.Parser.noArgs
+                        |> Cli.Parser.mapArgs (\_ -> Nothing)
+                    , Cli.Parser.oneArg Cli.Parser.packageNameParser
+                        |> Cli.Parser.mapArgs Just
+                    ]
+            , flags =
+                Cli.Parser.noFlags 
+            , commonDescription =
+                Nothing
+            , summary =
+                "The `install` command fetches packages from their git repositories for use in your project:"
+            , example = 
+                PP.verticalBlock
+                    [ PP.words 
+                        """
+                        For example, if you want to parse your program's command line with the
+                        argparse package, you would say:
+                        """
+                    , PP.empty
+                    , PP.text "geng package install github.com/geng-language/argparse"
+                        |> PP.indent
+                        |> PP.color PP.Green
+                    , PP.empty
+                    , PP.words
+                        """
+                        Notice that you must say where the package's repository is, not only its
+                        name! After running this command, you could say `import Argparse.Parser`
+                        in your code.
+                        """
+                    , PP.empty
+                    , PP.words
+                        """
+                        You can also call this command without any arguments to download all dependencies
+                        listed in geng.toml. This can be helpful in Continuous Integration setups where
+                        you want to cache dependencies between builds.
+                        """
+                    ]
+            , builder =
+                \arg _flags ->
+                    PackageInstall arg
+            }
+        |> Cli.Parser.withCommand
+            { word = "uninstall"
+            , arguments =
+                Cli.Parser.oneArg Cli.Parser.packageNameParser
+            , flags =
+                Cli.Parser.noFlags 
+            , commonDescription =
+                Nothing
+            , summary =
+                "The `uninstall` command removes packages from your project:"
+            , example = 
+                PP.verticalBlock
+                    [ PP.words 
+                        """
+                        For example, if you want to get rid of the argparse package in your project,
+                        you would say:
+                        """
+                    , PP.empty
+                    , PP.text "geng package uninstall github.com/geng-language/argparse"
+                        |> PP.indent
+                        |> PP.color PP.Green
+                    , PP.empty
+                    , PP.words 
+                        """
+                        Notice that you must say the package's whole name, as your geng.toml
+                        lists it!
+                        """
+                    , PP.empty
+                    , PP.words
+                        """
+                        What if another package depends on the package you're trying to remove? No problem!
+                        I'll let you know if that's the case, and help you resolve the situation. 
+                        """
+                    ]
+            , builder =
+                \arg _flags -> PackageUninstall arg
+            }
+        |> Cli.Parser.withCommand
+            { word = "outdated"
+            , arguments =
+                Cli.Parser.noArgs
+            , flags =
+                Cli.Parser.noFlags 
+            , commonDescription =
+                Nothing
+            , summary =
+                "The `outdated` command lists the latest version of your dependencies,"
+                    ++ " if you're not already up to date:"
+            , example = 
+                PP.text "geng package outdated"
+                    |> PP.indent
+                    |> PP.color PP.Green
+            , builder =
+                \_args _flags -> PackageOutdated
+            }
+        |> Cli.Parser.withCommand
+            { word = "validate"
+            , arguments =
+                Cli.Parser.noArgs
+            , flags =
+                Cli.Parser.noFlags 
+            , commonDescription =
+                Nothing
+            , summary =
+                "The `validate` command checks that you've done everything necessary for"
+                    ++ " others in the Geng community to use your package as a dependency:"
+            , example = 
+                PP.verticalBlock
+                    [ PP.words 
+                        """
+                        Geng packages are \"just\" git repositories. As
+                        long as you've tagged your repository with semver formatted tags,
+                        anyone can add your package as a dependency.
+                        """
+                    , PP.empty
+                    , PP.words 
+                        """
+                        However, a package is no better than its documentation. This command
+                        therefore checks that your package exposes a bare minimum of
+                        prose that the users of your package can read.
+                        """
+                    , PP.empty
+                    , PP.words
+                        """
+                        Keep in mind, you don't just want to tell people HOW to use
+                        your package. It's equally important to tell them WHY. What
+                        problem does it solve? Why should people use this particular
+                        package to solve their problem?
+                        """
+                    , PP.empty
+                    , PP.words
+                        """
+                        Once this command passes, geng generate docs writes the package's
+                        documentation, and geng doc reads it.
+                        """
+                    ]
+            , builder =
+                \_args _flags -> PackageValidate
+            }
+        |> Cli.Parser.withCommand
+            { word = "bump"
+            , arguments =
+                Cli.Parser.noArgs
+            , flags =
+                Cli.Parser.noFlags 
+            , commonDescription =
+                Nothing
+            , summary =
+                "The `bump` command figures out the next version number based on API changes:"
+            , example = 
+                PP.words 
+                    """
+                    Say you just published version 1.0.0, but then decided to remove a function.
+                    I will compare the published API to what you have locally, figure out that
+                    it is a MAJOR change, and bump your version number to 2.0.0. I do this with
+                    all packages, so there cannot be MAJOR changes hiding in PATCH releases in Geng!
+                    """
+            , builder =
+                \_args _flags -> PackageBump
+            }
+        |> Cli.Parser.withCommand
+            { word = "diff"
+            , arguments =
+                Cli.Parser.oneOfArgs
+                    [ Cli.Parser.noArgs
+                        |> Cli.Parser.mapArgs (\{} -> DiffLatest)
+                    , Cli.Parser.oneArg Cli.Parser.semanticVersionParser
+                        |> Cli.Parser.mapArgs DiffVersion
+                    , Cli.Parser.twoArgs
+                        (\lower upper ->
+                            DiffRange
+                                { lower = lower
+                                , upper = upper
+                                }
+                        )
+                        Cli.Parser.semanticVersionParser
+                        Cli.Parser.semanticVersionParser
+                    , Cli.Parser.threeArgs
+                        (\package lower upper ->
+                            DiffGlobal
+                                { package = package
+                                , lower = lower
+                                , upper = upper
+                                }
+                        )
+                        Cli.Parser.packageNameParser
+                        Cli.Parser.semanticVersionParser
+                        Cli.Parser.semanticVersionParser
+                    ]
+            , flags =
+                Cli.Parser.noFlags 
+            , commonDescription =
+                Nothing
+            , summary =
+                "The `diff` command detects API changes:"
+            , example = 
+                PP.verticalBlock
+                    [ PP.words 
+                        """
+                        For example, to see what changed in the argparse package between
+                        versions 1.0.0 and 2.0.0, you can say:
+                        """
+                    , PP.empty
+                    , PP.text "geng package diff github.com/geng-language/argparse 1.0.0 2.0.0"
+                        |> PP.indent
+                        |> PP.color PP.Green
+                    , PP.empty
+                    , PP.words 
+                        """
+                        Sometimes a MAJOR change is not actually very big, so
+                        this can help you plan your upgrade timelines.
+                        """
+                    ]
+            , builder =
+                \args _flags -> PackageDiff args
+            }
+
+
+initPlatformParser : Cli.Parser.ValueParser Platform
+initPlatformParser =
+    { singular = "platform"
+    , plural = "platforms"
+    , fn = \str ->
+        when str is
+            "common" -> Just Platform.Common
+            "browser" -> Just Platform.Browser
+            "node" -> Just Platform.Node
+            _ -> Nothing
+    , examples =
+        [ "common"
+        , "browser"
+        , "node"
+        ]
+    }
+
+
+reportParser : Cli.Parser.ValueParser {}
+reportParser =
+    { singular = "report-type"
+    , plural = "report-types"
+    , fn = \str ->
+        if str == "json" then
+            Just {}
+
+        else
+            Nothing
+    , examples =
+        [ "json" ]
+    }
+
+
+{-| A program to run: a name this build looks for on `PATH`, or a path to one.
+
+`erlc` and `escript` are what a `beam` build needs and the compiler does not
+carry (`m2-beam.md` §BM24, D390). A name with no separator in it is resolved on
+`PATH`, which is what makes the bare default work, and either form is accepted
+here so that `--erlc=erlc-27` is as good as an absolute path.
+-}
+releaseDirParser : Cli.Parser.ValueParser String
+releaseDirParser =
+    { singular = "directory"
+    , plural = "directories"
+    , fn = Just
+    , examples =
+        [ "release"
+        , "_build/release"
+        ]
+    }
+
+
+countParser : Cli.Parser.ValueParser Int
+countParser =
+    { singular = "count"
+    , plural = "counts"
+    , fn = \s -> String.toInt s |> Maybe.andThen (\n -> if n > 0 then Just n else Nothing)
+    , examples =
+        [ "200000"
+        ]
+    }
+
+
+{-| A pattern `geng test` hands its runner (geng-lang `releasing.md` §RL17). -}
+patternParser : Cli.Parser.ValueParser String
+patternParser =
+    { singular = "pattern"
+    , plural = "patterns"
+    , fn = \s -> if String.isEmpty s then Nothing else Just s
+    , examples =
+        [ "Dict / insert*"
+        ]
+    }
+
+
+millisecondsParser : Cli.Parser.ValueParser Int
+millisecondsParser =
+    { singular = "milliseconds"
+    , plural = "milliseconds"
+    , fn = \s -> String.toInt s |> Maybe.andThen (\n -> if n >= 0 then Just n else Nothing)
+    , examples =
+        [ "2"
+        ]
+    }
+
+
+simulationNameParser : Cli.Parser.ValueParser String
+simulationNameParser =
+    { singular = "name"
+    , plural = "names"
+    , fn = \s -> if String.isEmpty s then Nothing else Just s
+    , examples =
+        [ "both updates are kept"
+        ]
+    }
+
+
+{-| The choices a failed simulation printed: numbers joined by dots, or `-`
+for a run that made none.
+-}
+choicesParser : Cli.Parser.ValueParser String
+choicesParser =
+    { singular = "choices"
+    , plural = "choices"
+    , fn =
+        \s ->
+            if s == "-" || (not (String.isEmpty s) && Array.all (\part -> String.toInt part /= Nothing) (String.split "." s)) then
+                Just s
+
+            else
+                Nothing
+    , examples =
+        [ "0.0.1.0.0"
+        ]
+    }
+
+
+seedParser : Cli.Parser.ValueParser Int
+seedParser =
+    { singular = "seed"
+    , plural = "seeds"
+    , fn = \s -> String.toInt s |> Maybe.andThen (\n -> if n >= 0 then Just n else Nothing)
+    , examples =
+        [ "1224171812"
+        ]
+    }
+
+
+docNameParser : Cli.Parser.ValueParser String
+docNameParser =
+    { singular = "name"
+    , plural = "names"
+    , fn = \s -> if String.isEmpty s then Nothing else Just s
+    , examples =
+        [ "Array.map"
+        ]
+    }
+
+
+topicParser : Cli.Parser.ValueParser String
+topicParser =
+    { singular = "topic"
+    , plural = "topics"
+    , fn = \s -> if String.isEmpty s then Nothing else Just s
+    , examples =
+        [ "language"
+        ]
+    }
+
+
+fileParser : Cli.Parser.ValueParser String
+fileParser =
+    { singular = "file"
+    , plural = "files"
+    , fn = \s -> if String.isEmpty s then Nothing else Just s
+    , examples =
+        [ "profile.html"
+        ]
+    }
+
+
+{-| A platform a native program is built for (geng-lang D1074): one under
+`os` with a runtime (`m4-windows.md` §WN14). -}
+platformParser : Cli.Parser.ValueParser Runtime
+platformParser =
+    { singular = "platform"
+    , plural = "platforms"
+    , fn =
+        \str ->
+            when str is
+                "linux" -> Just Runtime.Linux
+                "windows" -> Just Runtime.Windows
+                _ -> Nothing
+    , examples =
+        [ "linux"
+        , "windows"
+        ]
+    }
+
+
+programParser : Cli.Parser.ValueParser String
+programParser =
+    { singular = "program"
+    , plural = "programs"
+    , fn = Just
+    , examples =
+        [ "erlc"
+        , "/usr/lib/erlang/bin/erlc"
+        ]
+    }
+
+
+profileParser : Cli.Parser.ValueParser String
+profileParser =
+    { singular = "profile"
+    , plural = "profiles"
+    , fn = Just
+    , examples =
+        [ "app.profile"
+        , "bench.profdata"
+        ]
+    }
+
+
+outputParser : Cli.Parser.ValueParser Compiler.Backend.MakeOutput
+outputParser =
+    { singular = "output-file"
+    , plural = "output-files"
+    , fn = \str ->
+        when str is
+            "/dev/stdout" -> Just Compiler.Backend.StdOut
+            "/dev/null" -> Just Compiler.Backend.DevNull
+            "NUL" -> Just Compiler.Backend.DevNull
+            "$null" -> Just Compiler.Backend.DevNull
+            _ ->
+                if String.endsWith ".html" str then
+                    Just <| Compiler.Backend.Html str
+                
+                else if String.endsWith ".js" str then
+                    Just <| Compiler.Backend.Js str
+
+                else
+                    Just <| Compiler.Backend.Exe str
+    , examples =
+        [ "/dev/stdout"
+        , "/dev/null"
+        , "index.html"
+        , "index.js"
+        , "app"
+        ]
+    }
+
+
+docsOutputParser : Cli.Parser.ValueParser Compiler.Backend.DocsOutput
+docsOutputParser =
+    { singular = "output-file"
+    , plural = "output-files"
+    , fn = \str ->
+        when str is
+            "/dev/stdout" -> Just Compiler.Backend.DocsStdOut
+            "/dev/null" -> Just Compiler.Backend.DocsDevNull
+            "NUL" -> Just Compiler.Backend.DocsDevNull
+            "$null" -> Just Compiler.Backend.DocsDevNull
+            _ ->
+                if String.endsWith ".json" str then
+                    Just <| Compiler.Backend.DocsJson str
+
+                else
+                    Nothing
+    , examples =
+        [ "/dev/stdout"
+        , "/dev/null"
+        , "docs.json"
+        ]
+    }
+
+
+moduleNameParser : Cli.Parser.ValueParser ModuleName
+moduleNameParser =
+    { singular = "module-name"
+    , plural = "module-names"
+    , fn = ModuleName.fromString
+    , examples =
+        [ "Main"
+        , "My.Module"
+        ]
+    }

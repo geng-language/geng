@@ -1,0 +1,2395 @@
+module Terminal.PackageInstall exposing
+    ( Config
+    , PackageInstallError (..)
+    , PackageResolution
+    , run
+    , resolve
+    , includeStandard
+    , includeEveryStandard
+    , checkEntries
+    , writeLock
+    , newerVersions
+    , prettifyError
+    , notUtf8
+    --
+    , AddPackageError (..)
+    , addPackage
+    , prettifyAddPackageError
+    --
+    , ReadProjectOutlineError (..)
+    , readProjectOutline
+    , readOutline
+    , prettifyProjectOutlineError
+    , outlineFindSourcesErrorToString
+    )
+
+
+{-| Which packages a project is built with, and their sources.
+
+A project's `geng.toml` lists ranges. Resolution loads the versions those ranges
+ask for, and the versions their manifests ask for in turn, until nothing new is
+asked for, and then minimal version selection chooses one version of each
+package (`Compiler.Dependencies`, D299). A package comes from its git server
+(`Git`, K9) unless `[sources]` says it comes from somewhere else, and the
+choice is written to `geng.lock` with the commit each version was taken from.
+
+`core` is never among them. It comes with the compiler (K7, D307).
+-}
+
+
+import Cli.PrettyPrinter as PP
+import ChildProcess
+import Meta
+import Compiler.PackageName as PackageName exposing (PackageName)
+import Compiler.Paths
+import Compiler.Outline as Outline exposing (Outline)
+import Compiler.Dependencies as Dependencies
+import Compiler.Lock as Lock exposing (Lock)
+import Compiler.Backend
+import Compiler.Platform as Platform exposing (Platform)
+import Compiler.Runtime as Runtime exposing (Runtime)
+import Compiler.Package as Package
+import Git
+import Node
+import Terminal.Workspace as Workspace exposing (Workspace)
+import WebStream
+import WebStream.Log
+import Task exposing (Task)
+import Dict exposing (Dict)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Bytes exposing (Bytes)
+import SemanticVersion exposing (SemanticVersion)
+import SemanticVersionRange exposing (SemanticVersionRange)
+import Terminal.Help as Help
+import Cli.Report as Report exposing (Report)
+import Compiler.ModuleName as ModuleName
+import Set
+import Terminal.StandardLibrary as StandardLibrary
+import Terminal.WriteWhole as WriteWhole
+
+
+type alias Config =
+    { fsPermission : FileSystem.Permission
+    , cpPermission : ChildProcess.Permission
+    , cacheRoot : Compiler.Paths.CacheRoot
+    , corePath : Path
+    , interactive : Bool
+    , useColor : Bool
+    , stdout : WebStream.Writable Bytes
+    , stdin : WebStream.Readable Bytes
+    }
+
+
+type alias Options =
+    { projectPath : Path
+    , outline : Outline
+    }
+
+
+type alias PackageResolution =
+    { projectPath : Path
+    , outline : Outline
+    , rootSources : Dict String Compiler.Backend.SourceFile
+    , dependencies : Dict String { path : Path, outline : Outline.PkgOutline, sources : Dict String String, local : Bool }
+    , didDownload : Bool
+    , lock : Lock
+    , standardRefused : Array StandardLibrary.Refused
+    -- where the build keeps what it knows, when not in the project's
+    -- `.geng/`: a package's tests' (geng-lang `workspaces.md` Dnene123), a
+    -- workspace member's (Dnene124)
+    , cachePath : Maybe Path
+    -- the `geng.lock` the resolution is written to: the project's, or its
+    -- workspace's (Dnene124)
+    , lockPath : Path
+    }
+
+
+type PackageInstallError
+    = PackageInstallFailedToFindProjectSourceFiles Outline.FindSourceFilesError
+    | PackageInstallFailedToFindSourceFiles { package : PackageName, error : Outline.FindSourceFilesError }
+    | PackageInstallInvalidOutline { package : PackageName, message : String }
+    | PackageInstallNameMismatch { package : PackageName, found : PackageName, path : Path }
+    | PackageInstallVersionMismatch { package : PackageName, tag : String, found : SemanticVersion }
+    | PackageInstallConflict Dependencies.Conflict
+    | PackageInstallGitError { package : PackageName, error : Git.Error }
+    | PackageInstallFileSystemError { package : PackageName, error : FileSystem.Error }
+    | PackageInstallInvalidLock { path : Path, message : String }
+    | PackageInstallInvalidConfig { path : Path, message : String }
+    | PackageInstallInvalidWorkspace { path : Path, message : String }
+    | PackageInstallRootIncompatibleCompiler SemanticVersionRange
+    | PackageInstallRootRuntimeNotBuilt Runtime
+    | PackageInstallIncompatibleCompiler { package : PackageName, packageCompiler : SemanticVersionRange, isApplication : Bool }
+    | PackageInstallAllowNewerUnused PackageName
+    | PackageInstallIncompatibleRuntime { package : PackageName, rootRuntime : Runtime, packageRuntime : Runtime }
+    | PackageInstallStandardLibrary StandardLibrary.Error
+    | PackageInstallCoreNotFound { path : Path, error : FileSystem.Error }
+    | PackageInstallStandardListed { package : String, listedBy : Maybe PackageName, standard : Maybe (Array String) }
+
+
+{-| Resolve a project's dependencies, load them, and write `geng.lock` if what it
+says has changed.
+-}
+run : Config -> Options -> Task PackageInstallError PackageResolution
+run config options =
+    resolve config options
+        |> Task.andThen
+            (\resolution ->
+                writeLock config.fsPermission resolution
+                    |> Task.map (\_ -> resolution)
+            )
+
+
+{-| Write a resolution's `geng.lock`, unless the file already says it. A build
+that changes nothing leaves the file alone, timestamp and all.
+-}
+writeLock : FileSystem.Permission -> PackageResolution -> Task PackageInstallError {}
+writeLock fsPermission resolution =
+    let
+        path =
+            resolution.lockPath
+
+        text =
+            Lock.encode resolution.lock
+    in
+    FileSystem.readFile fsPermission path
+        |> Task.map (\bytes -> Bytes.toString bytes == Just text)
+        |> Task.onError (\_ -> Task.succeed False)
+        |> Task.andThen
+            (\same ->
+                if same then
+                    Task.succeed {}
+
+                else
+                    WriteWhole.write fsPermission (Bytes.fromString text) path
+                        |> Task.mapError (\err -> PackageInstallInvalidLock { path = path, message = FileSystem.errorToString err })
+            )
+
+
+-- SETTING UP
+
+
+{-| What resolution works from: the `[sources]` that apply, with each path made
+absolute and the text the lock file writes for it kept beside it, the lock file
+as it was, and what git runs with.
+-}
+type alias Env =
+    { config : Config
+    , projectPath : Path
+    , sources : Dict String Outline.Source
+    , lockPaths : Dict String String
+    , oldLock : Lock
+    , git : Git.Context
+    -- the workspace the project is a member of (Dnene124)
+    , workspace : Maybe Workspace
+    , lockPath : Path
+    }
+
+
+setup : Config -> Options -> Task PackageInstallError Env
+setup config { projectPath, outline } =
+    Task.await Node.getEnvironmentVariables <| \envVars ->
+    Task.await (FileSystem.homeDirectory config.fsPermission) <| \homeDir ->
+    Task.await (Workspace.find config.fsPermission projectPath |> Task.mapError (\bad -> PackageInstallInvalidWorkspace bad)) <| \workspace ->
+    let
+        userConfigPath =
+            Dict.get "XDG_CONFIG_HOME" envVars
+                |> Maybe.map Path.fromPosixString
+                |> Maybe.withDefault (Path.append (Path.fromPosixString ".config") homeDir)
+                |> Path.append (Path.fromPosixString "geng/config.toml")
+
+        rootSources =
+            when outline is
+                Outline.App app ->
+                    app.sources
+
+                Outline.Pkg pkg ->
+                    pkg.sources
+
+        lockPath =
+            when workspace is
+                Just ws ->
+                    Workspace.lockFile ws
+
+                Nothing ->
+                    Path.append (Path.fromPosixString Lock.fileName) projectPath
+
+        -- a member's: the workspace's and its members', beside the
+        -- member's own, which win (Dnene124)
+        workspaceSources =
+            when workspace is
+                Just ws ->
+                    Workspace.sourcesFor ws
+
+                Nothing ->
+                    Dict.empty
+
+        gitEnvironment =
+            -- A git that wants a password or a host key answer would wait for
+            -- one forever, since nothing is at its terminal.
+            Dict.singleton "GIT_TERMINAL_PROMPT" "0"
+                |> (if Dict.member "GIT_SSH_COMMAND" envVars then
+                        identity
+
+                    else
+                        -- An unreachable host is given up on: without a
+                        -- timeout, ssh waits for the kernel's (geng-lang
+                        -- gren-open-issues.md §GI9).
+                        Dict.set "GIT_SSH_COMMAND" "ssh -o BatchMode=yes -o ConnectTimeout=15"
+                   )
+                -- git's own transports only: a source URL in a project being
+                -- built cannot name a remote helper (`<helper>::`, `fd::`),
+                -- which runs a program of that name (a security review's T7).
+                -- One the user set is theirs.
+                |> (if Dict.member "GIT_ALLOW_PROTOCOL" envVars then
+                        identity
+
+                    else
+                        Dict.set "GIT_ALLOW_PROTOCOL" "file:git:http:https:ssh"
+                   )
+    in
+    Task.await (readUserSources config.fsPermission userConfigPath) <| \userSources ->
+    Task.await (readLock config.fsPermission lockPath) <| \oldLock ->
+    let
+        absolute base source =
+            when source is
+                Outline.LocalPath path ->
+                    if path.root == "" then
+                        Outline.LocalPath (Path.prepend base path)
+
+                    else
+                        source
+
+                _ ->
+                    source
+
+        userBase =
+            Path.parentPath userConfigPath |> Maybe.withDefault Path.empty
+
+        sources =
+            Dict.union
+                (Dict.map (\_ source -> absolute projectPath source) rootSources)
+                (Dict.union workspaceSources (Dict.map (\_ source -> absolute userBase source) userSources))
+
+        lockPathsFrom base table =
+            Dict.foldl
+                (\key source acc ->
+                    when absolute base source is
+                        Outline.LocalPath path ->
+                            Dict.set key
+                                (when source is
+                                    Outline.LocalPath written ->
+                                        if written.root == "" && base == projectPath && Basics.not (Maybe.isJust workspace) then
+                                            Path.toPosixString written
+
+                                        else
+                                            Path.toPosixString path
+
+                                    _ ->
+                                        Path.toPosixString path
+                                )
+                                acc
+
+                        _ ->
+                            acc
+                )
+                Dict.empty
+                table
+    in
+    Task.succeed
+        { config = config
+        , projectPath = projectPath
+        , sources = sources
+        , lockPaths =
+            Dict.union (lockPathsFrom projectPath rootSources)
+                (Dict.union
+                    (when workspace is
+                        Just ws ->
+                            -- written from the root, where the lock is
+                            Dict.map (\_ path -> relativeTo ws.root path) (localPaths workspaceSources)
+
+                        Nothing ->
+                            Dict.empty
+                    )
+                    (lockPathsFrom userBase userSources)
+                )
+        , oldLock = oldLock
+        , workspace = workspace
+        , lockPath = lockPath
+        , git =
+            { cpPermission = config.cpPermission
+            , fsPermission = config.fsPermission
+            , cacheRoot = config.cacheRoot
+            , sources = sources
+            , environment = gitEnvironment
+            }
+        }
+
+
+readUserSources : FileSystem.Permission -> Path -> Task PackageInstallError (Dict String Outline.Source)
+readUserSources fsPermission path =
+    FileSystem.readFile fsPermission path
+        |> Task.map Just
+        |> Task.onError
+            (\err ->
+                if FileSystem.errorIsNoSuchFileOrDirectory err then
+                    Task.succeed Nothing
+
+                else
+                    Task.fail (PackageInstallInvalidConfig { path = path, message = FileSystem.errorToString err })
+            )
+        |> Task.andThen
+            (\maybeBytes ->
+                when Maybe.map Bytes.toString maybeBytes is
+                    Nothing ->
+                        Task.succeed Dict.empty
+
+                    Just Nothing ->
+                        Task.fail (PackageInstallInvalidConfig { path = path, message = notUtf8 })
+
+                    Just (Just text) ->
+                        when Outline.readSources text is
+                            Ok sources ->
+                                Task.succeed sources
+
+                            Err err ->
+                                Task.fail (PackageInstallInvalidConfig { path = path, message = Outline.readErrorToString err })
+            )
+
+
+{-| A file the CLI reads as text, a manifest, `geng.lock` or the user's
+`config.toml`, that is not UTF-8. It is refused rather than read as empty,
+which dropped every `[sources]` override over one Latin-1 comment, and wrote a
+manifest back empty (geng-lang m4-refine.md §RF7.4).
+-}
+notUtf8 : String
+notUtf8 =
+    "The file is not UTF-8, which TOML requires."
+
+
+readLock : FileSystem.Permission -> Path -> Task PackageInstallError Lock
+readLock fsPermission path =
+    FileSystem.readFile fsPermission path
+        |> Task.map Just
+        |> Task.onError
+            (\err ->
+                if FileSystem.errorIsNoSuchFileOrDirectory err then
+                    Task.succeed Nothing
+
+                else
+                    Task.fail (PackageInstallInvalidLock { path = path, message = FileSystem.errorToString err })
+            )
+        |> Task.andThen
+            (\maybeBytes ->
+                when Maybe.map Bytes.toString maybeBytes is
+                    Nothing ->
+                        Task.succeed Lock.empty
+
+                    Just Nothing ->
+                        Task.fail (PackageInstallInvalidLock { path = path, message = notUtf8 })
+
+                    Just (Just text) ->
+                        when Lock.decode text is
+                            Ok lock ->
+                                Task.succeed lock
+
+                            Err message ->
+                                Task.fail (PackageInstallInvalidLock { path = path, message = message })
+            )
+
+
+-- RESOLVING
+
+
+type alias Loaded =
+    { name : PackageName
+    , version : SemanticVersion
+    , path : Path
+    , outline : Outline.PkgOutline
+    , sources : Dict String String
+    , origin : Lock.Origin
+    }
+
+
+type alias State =
+    { graph : Dependencies.Graph
+    , loaded : Dict String Loaded
+    , remotes : Dict String Git.Remote
+    , roots : Dict String String
+    }
+
+
+loadedKey : String -> SemanticVersion -> String
+loadedKey name version =
+    name ++ "@" ++ SemanticVersion.toString version
+
+
+{-| Resolve a project's dependencies and load them, without writing anything.
+-}
+resolve : Config -> Options -> Task PackageInstallError PackageResolution
+resolve config ({ projectPath, outline } as options) =
+    let
+        isCore =
+            when outline is
+                Outline.Pkg pkgOutline ->
+                    PackageName.isCore pkgOutline.name
+
+                Outline.App _ ->
+                    False
+
+        rootDeps =
+            when outline is
+                Outline.App appOutline ->
+                    appOutline.dependencies
+
+                Outline.Pkg pkgOutline ->
+                    pkgOutline.dependencies
+    in
+    (when standardListed rootDeps is
+        Just package ->
+            Task.fail (PackageInstallStandardListed { package = package, listedBy = Nothing, standard = Nothing })
+
+        Nothing ->
+            setup config options
+                |> Task.andThen
+                    (\env ->
+                        resolveLoop env
+                            { graph = { root = Dict.foldl Workspace.require rootDeps (besides env), pinned = Dict.empty, nodes = [] }
+                            , loaded = Dict.empty
+                            , remotes = Dict.empty
+                            , roots = Dict.empty
+                            }
+                            |> Task.andThen (finish env options isCore)
+                    )
+    )
+        |> Task.onError (withStandardNames config)
+
+
+{-| A standard package listed, with the names of the toolchain's standard
+packages, which are the directory `core` is in: a bare name that is none of
+them is a mistake of another kind, and its report says so rather than that
+it comes with the toolchain. They are read only once there is such a report
+to make. -}
+withStandardNames : Config -> PackageInstallError -> Task PackageInstallError a
+withStandardNames config error =
+    when error is
+        PackageInstallStandardListed listed ->
+            when Path.parentPath config.corePath is
+                Just stdPath ->
+                    FileSystem.listDirectory config.fsPermission stdPath
+                        |> Task.map (\entries -> entries |> Array.map (\entry -> Path.toPosixString entry.path) |> Array.keepIf (\name -> not (String.startsWith "." name)) |> Array.sort |> Just)
+                        |> Task.onError (\_ -> Task.succeed Nothing)
+                        |> Task.andThen (\names -> Task.fail (PackageInstallStandardListed { listed | standard = names }))
+
+                Nothing ->
+                    Task.fail error
+
+        _ ->
+            Task.fail error
+
+
+{-| What the project's workspace's members ask for (Dnene124), which its
+resolution takes too, so that every member chooses the same versions. -}
+besides : Env -> Dict String SemanticVersionRange
+besides env =
+    when env.workspace is
+        Just ws ->
+            Workspace.requirements ws
+
+        Nothing ->
+            Dict.empty
+
+
+{-| The absolute path of each source that is a path. -}
+localPaths : Dict String Outline.Source -> Dict String Path
+localPaths table =
+    Dict.foldl
+        (\key source acc ->
+            when source is
+                Outline.LocalPath path ->
+                    Dict.set key path acc
+
+                _ ->
+                    acc
+        )
+        Dict.empty
+        table
+
+
+{-| A path as written from `root`: below it, the part below; elsewhere, with a
+`..` for each step up to where the two part. -}
+relativeTo : Path -> Path -> String
+relativeTo root path =
+    let
+        parts p =
+            Array.pushLast (Path.filenameWithExtension p) p.directory
+                |> Array.keepIf (\part -> part /= "")
+
+        from =
+            parts root
+
+        to =
+            parts path
+
+        common =
+            Array.foldl
+                (\part acc ->
+                    if acc.going && Array.get acc.count to == Just part then
+                        { acc | count = acc.count + 1 }
+
+                    else
+                        { acc | going = False }
+                )
+                { count = 0, going = True }
+                from
+                |> .count
+    in
+    String.join "/"
+        (Array.repeat (Array.length from - common) ".."
+            ++ Array.dropFirst common to
+        )
+
+
+{-| A standard package a manifest lists, `core` among them: none may be listed,
+since each comes with the toolchain (D297, `releasing.md` §RL15).
+-}
+standardListed : Dict String a -> Maybe String
+standardListed deps =
+    Dict.keys deps
+        |> Array.findFirst (\name -> Maybe.map PackageName.isStandard (PackageName.fromString name) == Just True)
+        |> Maybe.map .value
+
+
+resolveLoop : Env -> State -> Task PackageInstallError State
+resolveLoop env state =
+    let
+        requirementNames =
+            Array.foldl
+                (\node acc -> Dict.union acc node.dependencies)
+                state.graph.root
+                state.graph.nodes
+                |> Dict.keys
+
+        isPinnedSource name =
+            when Git.sourceFor env.sources name is
+                Just { source = Outline.LocalPath _ } ->
+                    True
+
+                Just { source = Outline.Commit _ } ->
+                    True
+
+                _ ->
+                    False
+
+        unpinned =
+            Array.findFirst
+                (\name -> isPinnedSource name && not (Dict.member name state.graph.pinned))
+                requirementNames
+    in
+    when unpinned is
+        Just { value = name } ->
+            loadPinned env state name
+                |> Task.andThen (resolveLoop env)
+
+        Nothing ->
+            when Array.first (Dependencies.wanted state.graph) is
+                Just { name, version } ->
+                    loadHosted env state name version
+                        |> Task.andThen (resolveLoop env)
+
+                Nothing ->
+                    Task.succeed state
+
+
+addLoaded : Loaded -> Bool -> State -> Task PackageInstallError State
+addLoaded loaded pinned state =
+    let
+        nameStr =
+            PackageName.toString loaded.name
+
+        graph =
+            state.graph
+    in
+    if standardListed loaded.outline.dependencies /= Nothing then
+        Task.fail (PackageInstallStandardListed { package = Maybe.withDefault "" (standardListed loaded.outline.dependencies), listedBy = Just loaded.name, standard = Nothing })
+
+    else
+        Task.succeed
+            { state
+                | graph =
+                    { graph
+                        | nodes =
+                            Array.pushLast
+                                { name = nameStr
+                                , version = loaded.version
+                                , dependencies = loaded.outline.dependencies
+                                }
+                                graph.nodes
+                        , pinned =
+                            if pinned then
+                                Dict.set nameStr loaded.version graph.pinned
+
+                            else
+                                graph.pinned
+                    }
+                , loaded = Dict.set (loadedKey nameStr loaded.version) loaded state.loaded
+            }
+
+
+toName : String -> PackageName
+toName str =
+    PackageName.fromString str |> Maybe.withDefault PackageName.example
+
+
+{-| A package `[sources]` pins: from a directory, or from a commit. Its version is
+the one its manifest has.
+-}
+loadPinned : Env -> State -> String -> Task PackageInstallError State
+loadPinned env state nameStr =
+    let
+        name =
+            toName nameStr
+    in
+    when Git.sourceFor env.sources nameStr is
+        Just { prefix, source = Outline.LocalPath dir } ->
+            let
+                rest =
+                    PackageName.dropPrefix prefix name |> Maybe.withDefault ""
+
+                packageDir =
+                    below rest dir
+
+                lockText =
+                    Dict.get prefix env.lockPaths
+                        |> Maybe.withDefault (Path.toPosixString dir)
+                        |> (\base -> if rest == "" then base else base ++ "/" ++ rest)
+            in
+            loadPackageFromPath env.config.fsPermission name packageDir
+                |> Task.andThen
+                    (\pkg ->
+                        addLoaded
+                            { name = name
+                            , version = pkg.outline.version
+                            , path = pkg.path
+                            , outline = pkg.outline
+                            , sources = pkg.sources
+                            , origin = Lock.Local (Path.fromPosixString lockText)
+                            }
+                            True
+                            state
+                    )
+
+        Just { prefix, source = Outline.Commit { rev } } ->
+            let
+                rest =
+                    PackageName.dropPrefix prefix name |> Maybe.withDefault ""
+            in
+            Git.checkoutRev env.git { root = prefix, rev = rev }
+                |> Task.mapError (\err -> PackageInstallGitError { package = name, error = err })
+                |> Task.andThen
+                    (\checkout ->
+                        loadPackageFromPath env.config.fsPermission name (below rest checkout.path)
+                            |> Task.andThen
+                                (\pkg ->
+                                    addLoaded
+                                        { name = name
+                                        , version = pkg.outline.version
+                                        , path = pkg.path
+                                        , outline = pkg.outline
+                                        , sources = pkg.sources
+                                        , origin = Lock.Pinned { repository = prefix, commit = checkout.commit }
+                                        }
+                                        True
+                                        state
+                                )
+                    )
+
+        _ ->
+            Task.fail (PackageInstallInvalidOutline { package = name, message = "no source pins this package" })
+
+
+below : String -> Path -> Path
+below rest dir =
+    if rest == "" then
+        dir
+
+    else
+        Path.append (Path.fromPosixString rest) dir
+
+
+{-| The repository root of an identifier: what the identifier and `[sources]`
+say, or what `geng.lock` recorded when it was probed for, or else a probe.
+-}
+rootOf : Env -> State -> String -> Task PackageInstallError { root : String, state : State }
+rootOf env state nameStr =
+    let
+        name =
+            toName nameStr
+
+        fromLock =
+            Array.findFirst
+                (\entry ->
+                    entry.name == name
+                        && (when entry.origin is
+                                Lock.Hosted _ ->
+                                    True
+
+                                _ ->
+                                    False
+                           )
+                )
+                (env.oldLock.packages ++ env.oldLock.read)
+                |> Maybe.andThen
+                    (\{ value } ->
+                        when value.origin is
+                            -- only a root the identifier itself could name:
+                            -- otherwise a lock could fetch example.org/lib
+                            -- from evil.org/x, which a diff of geng.lock hides
+                            -- (a security review's T6)
+                            Lock.Hosted { repository } ->
+                                if PackageName.hasPrefix repository name then
+                                    Just repository
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+                    )
+
+        -- A root a server has answered for is where probing stops for every
+        -- identifier below it too, since probing takes the shortest prefix that
+        -- answers. So a second package in a repository costs no probe.
+        fromAnswered =
+            (Dict.values state.roots ++ lockRepositories env.oldLock)
+                |> Array.keepIf (\root -> PackageName.hasPrefix root name)
+                |> Array.sortBy String.count
+                |> Array.first
+    in
+    when Dict.get nameStr state.roots is
+        Just root ->
+            Task.succeed { root = root, state = state }
+
+        Nothing ->
+            when Git.knownRoot env.sources nameStr |> orElse fromLock |> orElse fromAnswered is
+                Just root ->
+                    Task.succeed { root = root, state = { state | roots = Dict.set nameStr root state.roots } }
+
+                Nothing ->
+                    Git.probe env.git nameStr
+                        |> Task.mapError (\err -> PackageInstallGitError { package = name, error = err })
+                        |> Task.andThen
+                            (\remote ->
+                                checkLockedTags env name remote
+                                    |> Task.map
+                                        (\_ ->
+                                            { root = remote.root
+                                            , state =
+                                                { state
+                                                    | roots = Dict.set nameStr remote.root state.roots
+                                                    , remotes = Dict.set remote.root remote state.remotes
+                                                }
+                                            }
+                                        )
+                            )
+
+
+lockRepositories : Lock -> Array String
+lockRepositories lock =
+    Array.mapAndKeepJust
+        (\entry ->
+            when entry.origin is
+                Lock.Hosted { repository } ->
+                    Just repository
+
+                _ ->
+                    Nothing
+        )
+        (lock.packages ++ lock.read)
+
+
+orElse : Maybe a -> Maybe a -> Maybe a
+orElse fallback maybe =
+    when maybe is
+        Just _ ->
+            maybe
+
+        Nothing ->
+            fallback
+
+
+{-| A repository's tags, listed once per resolution.
+-}
+remoteOf : Env -> State -> PackageName -> String -> Task PackageInstallError { remote : Git.Remote, state : State }
+remoteOf env state name root =
+    when Dict.get root state.remotes is
+        Just remote ->
+            Task.succeed { remote = remote, state = state }
+
+        Nothing ->
+            Git.listRefs env.git root
+                |> Task.mapError (\err -> PackageInstallGitError { package = name, error = err })
+                |> Task.andThen
+                    (\remote ->
+                        checkLockedTags env name remote
+                            |> Task.map (\_ -> { remote = remote, state = { state | remotes = Dict.set root remote state.remotes } })
+                    )
+
+
+{-| Whenever a repository's tags are listed, every tag `geng.lock` recorded a
+commit for in that repository has to still name it.
+-}
+checkLockedTags : Env -> PackageName -> Git.Remote -> Task PackageInstallError {}
+checkLockedTags env name remote =
+    let
+        moved =
+            Array.findFirst
+                (\entry ->
+                    when entry.origin is
+                        Lock.Hosted { repository, commit } ->
+                            if repository == remote.root then
+                                when Dict.get (tagFor repository entry.name entry.version) remote.refs is
+                                    Just found ->
+                                        found /= commit
+
+                                    Nothing ->
+                                        False
+
+                            else
+                                False
+
+                        _ ->
+                            False
+                )
+                (env.oldLock.packages ++ env.oldLock.read)
+    in
+    when moved is
+        Just { value = entry } ->
+            when entry.origin is
+                Lock.Hosted { repository, commit } ->
+                    let
+                        tag =
+                            tagFor repository entry.name entry.version
+                    in
+                    Task.fail
+                        (PackageInstallGitError
+                            { package = entry.name
+                            , error =
+                                Git.MovedTag
+                                    { repository = repository
+                                    , tag = tag
+                                    , locked = commit
+                                    , found = Dict.get tag remote.refs |> Maybe.withDefault ""
+                                    }
+                            }
+                        )
+
+                _ ->
+                    Task.succeed {}
+
+        Nothing ->
+            Task.succeed {}
+
+
+tagFor : String -> PackageName -> SemanticVersion -> String
+tagFor root name version =
+    Git.tagName (PackageName.dropPrefix root name |> Maybe.withDefault "") version
+
+
+{-| A released version of a package: its tag's commit, from `geng.lock` if the
+lock recorded it and from the server if not, checked out into the package cache.
+-}
+loadHosted : Env -> State -> String -> SemanticVersion -> Task PackageInstallError State
+loadHosted env state0 nameStr version =
+    let
+        name =
+            toName nameStr
+
+        gitError err =
+            PackageInstallGitError { package = name, error = err }
+    in
+    rootOf env state0 nameStr
+        |> Task.andThen
+            (\{ root, state = state1 } ->
+                let
+                    rest =
+                        PackageName.dropPrefix root name |> Maybe.withDefault ""
+
+                    tag =
+                        Git.tagName rest version
+
+                    locked =
+                        Lock.find name version env.oldLock
+                            |> Maybe.andThen
+                                (\entry ->
+                                    when entry.origin is
+                                        Lock.Hosted { repository, commit } ->
+                                            if repository == root then
+                                                Just commit
+
+                                            else
+                                                Nothing
+
+                                        _ ->
+                                            Nothing
+                                )
+                in
+                (when locked is
+                    Just commit ->
+                        Task.succeed { commit = commit, state = state1 }
+
+                    Nothing ->
+                        remoteOf env state1 name root
+                            |> Task.andThen
+                                (\{ remote, state = state2 } ->
+                                    when Dict.get tag remote.refs is
+                                        Just commit ->
+                                            Task.succeed { commit = commit, state = state2 }
+
+                                        Nothing ->
+                                            Task.fail (gitError (Git.NoSuchTag { repository = root, tag = tag }))
+                                )
+                )
+                    |> Task.andThen
+                        (\{ commit, state = state2 } ->
+                            Git.checkout env.git
+                                { root = root
+                                , url = Dict.get root state2.remotes |> Maybe.map .url
+                                , tag = tag
+                                , commit = commit
+                                }
+                                |> Task.mapError gitError
+                                |> Task.andThen (\dir -> loadPackageFromPath env.config.fsPermission name (below rest dir))
+                                |> Task.andThen
+                                    (\pkg ->
+                                        if pkg.outline.version /= version then
+                                            Task.fail (PackageInstallVersionMismatch { package = name, tag = tag, found = pkg.outline.version })
+
+                                        else
+                                            addLoaded
+                                                { name = name
+                                                , version = version
+                                                , path = pkg.path
+                                                , outline = pkg.outline
+                                                , sources = pkg.sources
+                                                , origin = Lock.Hosted { repository = root, commit = commit }
+                                                }
+                                                False
+                                                state2
+                                    )
+                        )
+            )
+
+
+{-| The dependencies a project's manifest names. -}
+projectDependencies : Outline -> Dict String SemanticVersionRange
+projectDependencies outline =
+    when outline is
+        Outline.App app ->
+            app.dependencies
+
+        Outline.Pkg pkg ->
+            pkg.dependencies
+
+
+{-| The part of a selection the project reaches from its own dependencies,
+through each chosen version's: all of it, unless the resolution took a
+workspace's other members' requirements too (Dnene124). -}
+reachable : Dependencies.Graph -> Dict String SemanticVersionRange -> Dict String SemanticVersion -> Dict String SemanticVersion
+reachable graph roots selection =
+    let
+        reach pending found =
+            when Array.popFirst pending is
+                Nothing ->
+                    found
+
+                Just { first = name, rest } ->
+                    if Dict.member name found then
+                        reach rest found
+
+                    else
+                        when Dict.get name selection is
+                            Just version ->
+                                let
+                                    next =
+                                        Array.findFirst (\node -> node.name == name && node.version == version) graph.nodes
+                                            |> Maybe.map (\{ value } -> Dict.keys value.dependencies)
+                                            |> Maybe.withDefault []
+                                in
+                                reach (rest ++ next) (Dict.set name version found)
+
+                            Nothing ->
+                                reach rest found
+    in
+    reach (Dict.keys roots) Dict.empty
+
+
+finish : Env -> Options -> Bool -> State -> Task PackageInstallError PackageResolution
+finish env { projectPath, outline } isCore state =
+    let
+        config =
+            env.config
+
+        everything =
+            Dependencies.select state.graph
+
+        -- what the project reaches: a workspace member's resolution chose
+        -- versions for the other members' requirements too (Dnene124), and
+        -- builds only its own; for any other, everything chosen
+        selection =
+            reachable state.graph (projectDependencies outline) everything
+
+        lockedAll =
+            Dict.foldl
+                (\nameStr version acc ->
+                    when Dict.get (loadedKey nameStr version) state.loaded is
+                        Just loaded ->
+                            Array.pushLast loaded acc
+
+                        Nothing ->
+                            acc
+                )
+                []
+                everything
+
+        chosen =
+            Dict.foldl
+                (\nameStr version acc ->
+                    when Dict.get (loadedKey nameStr version) state.loaded is
+                        Just loaded ->
+                            Array.pushLast loaded acc
+
+                        Nothing ->
+                            acc
+                )
+                []
+                selection
+
+        chosenKeys =
+            Array.map (\loaded -> loadedKey (PackageName.toString loaded.name) loaded.version) chosen
+
+        lockedKeys =
+            Array.map (\loaded -> loadedKey (PackageName.toString loaded.name) loaded.version) lockedAll
+
+        passedOver =
+            Dict.values state.loaded
+                |> Array.keepIf (\loaded -> not (Array.member (loadedKey (PackageName.toString loaded.name) loaded.version) lockedKeys))
+
+        entry loaded =
+            { name = loaded.name, version = loaded.version, origin = loaded.origin }
+
+        -- a workspace's members are not in its lock: each is the one at its
+        -- path, whichever member's build wrote it (Dnene124)
+        notMember loaded =
+            when env.workspace is
+                Just ws ->
+                    Basics.not (Workspace.isMember ws (PackageName.toString loaded.name))
+
+                Nothing ->
+                    True
+
+        { rootRuntime, rootCompiler, allowNewer, isApplication } =
+            when outline is
+                Outline.App appOutline ->
+                    { rootRuntime = appOutline.runtime
+                    , rootCompiler = appOutline.gengVersion
+                    , allowNewer = appOutline.allowNewer
+                    , isApplication = True
+                    }
+
+                Outline.Pkg pkgOutline ->
+                    { rootRuntime = pkgOutline.runtime
+                    , rootCompiler = pkgOutline.gengVersion
+                    , allowNewer = []
+                    , isApplication = False
+                    }
+
+        -- A package builds with this compiler if its `geng` range holds it,
+        -- or if the application's `allow-newer` names it and the compiler is
+        -- not older than the package's lower bound: the application overrules
+        -- only the upper bound (geng-lang `releasing.md` §RL13.2).
+        compilerAllows loaded =
+            SemanticVersionRange.contains Meta.version loaded.outline.gengVersion
+                || (Array.member loaded.name allowNewer
+                        && SemanticVersion.compare (SemanticVersionRange.lowerBound loaded.outline.gengVersion) Meta.version /= GT
+                   )
+
+        -- An `allow-newer` entry that names no package in the build, most
+        -- likely misspelled, would overrule nothing and say nothing.
+        allowNewerUnused =
+            Array.findFirst (\name -> not (Dict.member (PackageName.toString name) selection)) allowNewer
+
+        usable =
+            usableUnder rootRuntime
+
+        incompatible =
+            when allowNewerUnused is
+                Just { value = name } ->
+                    Just (PackageInstallAllowNewerUnused name)
+
+                Nothing ->
+                    Array.findFirst
+                        (\loaded ->
+                            not (compilerAllows loaded)
+                                || not (usable loaded.outline.runtime)
+                        )
+                        chosen
+                        |> Maybe.map
+                            (\{ value = loaded } ->
+                                if not (compilerAllows loaded) then
+                                    PackageInstallIncompatibleCompiler
+                                        { package = loaded.name
+                                        , packageCompiler = loaded.outline.gengVersion
+                                        , isApplication = isApplication
+                                        }
+
+                                else
+                                    PackageInstallIncompatibleRuntime
+                                        { package = loaded.name
+                                        , rootRuntime = rootRuntime
+                                        , packageRuntime = loaded.outline.runtime
+                                        }
+                            )
+
+        -- `core` is every project's and no manifest's (K7, D297): it is loaded
+        -- from where the toolchain keeps it, and resolution never sees it,
+        -- because nothing may ask for a version of it.
+        loadCore =
+            if isCore then
+                Task.succeed Dict.empty
+
+            else
+                config.corePath
+                    |> FileSystem.checkAccess config.fsPermission []
+                    |> Task.mapError (\err -> PackageInstallCoreNotFound { path = config.corePath, error = err })
+                    |> Task.andThen (\_ -> loadPackageFromPath config.fsPermission PackageName.core config.corePath)
+                    |> Task.map
+                        (\core ->
+                            Dict.singleton (PackageName.toString PackageName.core)
+                                { path = core.path, outline = core.outline, sources = core.sources, local = False }
+                        )
+    in
+    when Array.first (Dependencies.check state.graph selection) is
+        Just conflict ->
+            Task.fail (PackageInstallConflict conflict)
+
+        Nothing ->
+            if not (SemanticVersionRange.contains Meta.version rootCompiler) then
+                Task.fail (PackageInstallRootIncompatibleCompiler rootCompiler)
+
+            else if not (Runtime.isBuilt rootRuntime) then
+                Task.fail (PackageInstallRootRuntimeNotBuilt rootRuntime)
+
+
+            else
+                when incompatible is
+                    Just err ->
+                        Task.fail err
+
+                    Nothing ->
+                        loadCore
+                            |> Task.andThen
+                                (\coreDependency ->
+                                    Outline.findSourceFiles config.fsPermission outline projectPath
+                                        |> Task.onError
+                                            (\err ->
+                                                when err is
+                                                    Outline.FileSystemError fsErr ->
+                                                        if FileSystem.errorIsNoSuchFileOrDirectory fsErr then
+                                                            Task.succeed []
+
+                                                        else
+                                                            Task.fail <| PackageInstallFailedToFindProjectSourceFiles err
+
+                                                    _ ->
+                                                        Task.fail <| PackageInstallFailedToFindProjectSourceFiles err
+                                            )
+                                        |> Task.andThen
+                                            (\sourceFiles ->
+                                                let
+                                                    rootSources =
+                                                        Array.foldl
+                                                            (\{ path, moduleName, source } dict ->
+                                                                Dict.set (ModuleName.toString moduleName) { path = path, data = source } dict
+                                                            )
+                                                            Dict.empty
+                                                            sourceFiles
+
+                                                    resolved =
+                                                        Array.foldl
+                                                            (\loaded dict ->
+                                                                Dict.set (PackageName.toString loaded.name)
+                                                                    { path = loaded.path
+                                                                    , outline = loaded.outline
+                                                                    , sources = loaded.sources
+                                                                    , local =
+                                                                        when loaded.origin is
+                                                                            Lock.Local _ ->
+                                                                                True
+
+                                                                            _ ->
+                                                                                False
+                                                                    }
+                                                                    dict
+                                                            )
+                                                            coreDependency
+                                                            chosen
+                                                in
+                                                withStandardLibrary config False usable outline rootSources resolved
+                                                    |> Task.map
+                                                        (\withStd ->
+                                                            { projectPath = projectPath
+                                                            , outline = withStd.outline
+                                                            , rootSources = rootSources
+                                                            , dependencies = withStd.deps
+                                                            , didDownload = False
+                                                            , standardRefused = withStd.refused
+                                                            , cachePath = Maybe.map (\ws -> Workspace.cacheFor ws projectPath) env.workspace
+                                                            , lockPath = env.lockPath
+                                                            , lock =
+                                                                { packages = Array.map entry (Array.keepIf notMember lockedAll)
+                                                                , read = Array.map entry (Array.keepIf notMember passedOver)
+                                                                }
+                                                            }
+                                                        )
+                                            )
+                                )
+
+
+{-| D24: a package is usable when the project's runtime is the one it declares or
+below it. A project for a runtime the compiler does not build for is refused
+before this is asked (D319). An `os` project's resolution takes the packages
+for each platform under it too, since one lock serves every platform; a native
+build picks one and refuses the others' (geng-lang D1074,
+`Terminal.Native.otherPlatform`).
+-}
+usableUnder : Runtime -> Runtime -> Bool
+usableUnder rootRuntime declared =
+    Runtime.isAtOrBelow rootRuntime declared
+        || (rootRuntime == Runtime.Os && Runtime.parent declared == Just Runtime.Os)
+
+
+{-| Include, in a resolution already made, the standard packages its project's
+modules now import: for a command that adds a module of its own after
+resolving, as `geng test` adds `GengTest`. What is already included stays.
+-}
+includeStandard : { a | fsPermission : FileSystem.Permission, corePath : Path } -> PackageResolution -> Task PackageInstallError PackageResolution
+includeStandard config resolution =
+    let
+        rootRuntime =
+            when resolution.outline is
+                Outline.App app ->
+                    app.runtime
+
+                Outline.Pkg pkg ->
+                    pkg.runtime
+    in
+    withStandardLibrary config False (usableUnder rootRuntime) resolution.outline resolution.rootSources resolution.dependencies
+        |> Task.map (\withStd -> { resolution | outline = withStd.outline, dependencies = withStd.deps, standardRefused = withStd.refused })
+
+
+{-| Refuse a build whose entry points reach a module of the project's that
+imports a standard module of the wrong runtime (Dnene108). A module no entry
+point reaches may import one: it is not compiled. No entry point means every
+module.
+-}
+checkEntries : Array String -> PackageResolution -> Result PackageInstallError {}
+checkEntries entries resolution =
+    let
+        reached =
+            StandardLibrary.reachable (Dict.map (\_ file -> file.data) resolution.rootSources) entries
+    in
+    when Array.findFirst (\r -> Set.member r.importer reached) resolution.standardRefused is
+        Nothing ->
+            Ok {}
+
+        Just { value = r } ->
+            Err
+                (PackageInstallIncompatibleRuntime
+                    { package = r.package
+                    , rootRuntime =
+                        when resolution.outline is
+                            Outline.App app ->
+                                app.runtime
+
+                            Outline.Pkg pkg ->
+                                pkg.runtime
+                    , packageRuntime = r.packageRuntime
+                    }
+                )
+
+
+{-| Include, in a resolution already made, every standard package its project's
+runtime can use, imported or not: for `geng doc` and `geng help --llm`, which
+answer for any module the project could import (Dnene107).
+-}
+includeEveryStandard : { a | fsPermission : FileSystem.Permission, corePath : Path } -> PackageResolution -> Task PackageInstallError PackageResolution
+includeEveryStandard config resolution =
+    let
+        rootRuntime =
+            when resolution.outline is
+                Outline.App app ->
+                    app.runtime
+
+                Outline.Pkg pkg ->
+                    pkg.runtime
+    in
+    withStandardLibrary config True (usableUnder rootRuntime) resolution.outline resolution.rootSources resolution.dependencies
+        |> Task.map (\withStd -> { resolution | outline = withStd.outline, dependencies = withStd.deps, standardRefused = withStd.refused })
+
+
+{-| The standard packages the build imports, added to what resolution chose
+(geng-lang `releasing.md` §RL15, Dnene106). The standard library is the
+directory that holds `core`. When `core` is itself the project, there is
+nothing to add: `core` imports no package.
+-}
+withStandardLibrary :
+    { a | fsPermission : FileSystem.Permission, corePath : Path }
+    -> Bool
+    -> (Runtime -> Bool)
+    -> Outline
+    -> Dict String { path : Path, data : String }
+    -> Dict String { path : Path, outline : Outline.PkgOutline, sources : Dict String String, local : Bool }
+    -> Task PackageInstallError { outline : Outline, deps : Dict String { path : Path, outline : Outline.PkgOutline, sources : Dict String String, local : Bool }, refused : Array StandardLibrary.Refused }
+withStandardLibrary config everyUsable usable outline rootSources resolved =
+    when Path.parentPath config.corePath is
+        Nothing ->
+            Task.succeed { outline = outline, deps = resolved, refused = [] }
+
+        Just stdPath ->
+            if not (Dict.member (PackageName.toString PackageName.core) resolved) then
+                Task.succeed { outline = outline, deps = resolved, refused = [] }
+
+            else
+                let
+                    rootDeps =
+                        when outline is
+                            Outline.App app ->
+                                Dict.keys app.dependencies
+
+                            Outline.Pkg pkg ->
+                                Dict.keys pkg.dependencies
+                in
+                StandardLibrary.load config.fsPermission stdPath
+                    |> Task.andThen
+                        (\index ->
+                            StandardLibrary.include
+                                { fs = config.fsPermission
+                                , index = index
+                                , usable = usable
+                                , rootModules = Dict.map (\_ file -> file.data) rootSources
+                                , rootDeps = rootDeps
+                                , deps = resolved
+                                , everyUsable = everyUsable
+                                }
+                        )
+                    |> Task.mapError
+                        (\err ->
+                            when err is
+                                StandardLibrary.WrongRuntime { package, packageRuntime } ->
+                                    PackageInstallIncompatibleRuntime
+                                        { package = package
+                                        , rootRuntime =
+                                            when outline is
+                                                Outline.App app ->
+                                                    app.runtime
+
+                                                Outline.Pkg pkg ->
+                                                    pkg.runtime
+                                        , packageRuntime = packageRuntime
+                                        }
+
+                                _ ->
+                                    PackageInstallStandardLibrary err
+                        )
+                    |> Task.map
+                        (\added ->
+                            let
+                                rangeOf name =
+                                    Dict.get name added.deps
+                                        |> Maybe.map (\dep -> SemanticVersionRange.compatibleWith dep.outline.version)
+
+                                addTo dependencies =
+                                    Array.foldl
+                                        (\name acc ->
+                                            when rangeOf name is
+                                                Just range ->
+                                                    Dict.set name range acc
+
+                                                Nothing ->
+                                                    acc
+                                        )
+                                        dependencies
+                                        added.rootAdded
+                            in
+                            { outline =
+                                when outline is
+                                    Outline.App app ->
+                                        Outline.App { app | dependencies = addTo app.dependencies }
+
+                                    Outline.Pkg pkg ->
+                                        Outline.Pkg { pkg | dependencies = addTo pkg.dependencies }
+                            , deps = added.deps
+                            , refused = added.refused
+                            }
+                        )
+
+
+packageFromPathErrorToPackageInstallError : PackageName -> Package.LoadFromPathError -> PackageInstallError
+packageFromPathErrorToPackageInstallError name err =
+    when err is
+        Package.FromPathOutlineFileSystemError fsErr ->
+            PackageInstallFileSystemError
+                { package = name
+                , error = fsErr
+                }
+
+        Package.FromPathOutlineInvalidToml message ->
+            PackageInstallInvalidOutline
+                { package = name
+                , message = message
+                }
+
+        Package.FromPathOutlineIsApp ->
+            PackageInstallInvalidOutline
+                { package = name
+                , message = "Expected a [package] manifest, and this one is an [application]."
+                }
+
+        Package.FromPathFindSourcesError findSourceFilesErr ->
+            PackageInstallFailedToFindSourceFiles
+                { package = name
+                , error = findSourceFilesErr
+                }
+
+
+prettifyError : PackageInstallError -> Report
+prettifyError error =
+    when error is
+        PackageInstallFailedToFindProjectSourceFiles outlineSourcesErr ->
+            Report.create
+                "FAILED TO FIND PROJECT SOURCES"
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words "An error occured while I was searching for this project's source code."
+                    , PP.empty
+                    , PP.words "The error is:"
+                    , PP.empty
+                    , PP.words (outlineFindSourcesErrorToString outlineSourcesErr)
+                        |> PP.indent
+                    ]
+                )
+
+        PackageInstallFailedToFindSourceFiles { package, error = outlineSourcesErr } ->
+            Report.create
+                ("FAILED TO FIND SOURCES FOR PACKAGE " ++ PackageName.toString package)
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words "An error occured while I was searching for the package's source code."
+                    , PP.empty
+                    , PP.words "The error is:"
+                    , PP.empty
+                    , PP.words (outlineFindSourcesErrorToString outlineSourcesErr)
+                        |> PP.indent
+                    ]
+                )
+
+        PackageInstallInvalidOutline { package, message } ->
+            Report.create
+                ("INVALID geng.toml IN " ++ PackageName.toString package)
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words "An error occured while I was reading the geng.toml file for this package."
+                    , PP.empty
+                    , PP.words "The error is:"
+                    , PP.empty
+                    , PP.words message
+                        |> PP.indent
+                    ]
+                )
+
+        PackageInstallNameMismatch { package, found, path } ->
+            Report.create
+                "PACKAGE NAME MISMATCH"
+                (Just path)
+                (PP.verticalBlock
+                    [ PP.block
+                        [ PP.words "I was looking for"
+                        , PP.text (" " ++ PackageName.toString package ++ " ")
+                            |> PP.color PP.Green
+                        , PP.words "here, and the geng.toml I found names"
+                        , PP.text (" " ++ PackageName.toString found)
+                            |> PP.color PP.Yellow
+                        , PP.text "."
+                        ]
+                    , PP.empty
+                    , PP.words
+                        """
+                        A package's name is where it lives: the repository, and then the directory
+                        within it. A geng.toml whose name does not say where it is cannot be found
+                        by that name, so it is refused rather than used under the name it was asked
+                        for.
+                        """
+                    ]
+                )
+
+        PackageInstallVersionMismatch { package, tag, found } ->
+            Report.create
+                "PACKAGE VERSION MISMATCH"
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words
+                        ("The tag "
+                            ++ tag
+                            ++ " of "
+                            ++ PackageName.toString package
+                            ++ " is a release of that version, but the geng.toml it names says version "
+                            ++ SemanticVersion.toString found
+                            ++ "."
+                        )
+                    , PP.empty
+                    , PP.words "This is likely a mistake in how the package was released. Consider letting the package author know."
+                    ]
+                )
+
+        PackageInstallConflict { name, selected, range, requiredBy, chosenBecause } ->
+            let
+                version =
+                    SemanticVersion.toString selected
+
+                chosen =
+                    when chosenBecause is
+                        Dependencies.Pinned ->
+                            "[sources] gives " ++ name ++ " version " ++ version
+
+                        Dependencies.AskedByRoot ->
+                            "I chose version " ++ version ++ " of " ++ name ++ ", because your geng.toml asks for it"
+
+                        Dependencies.AskedBy by ->
+                            "I chose version " ++ version ++ " of " ++ name ++ ", because " ++ by.name ++ " " ++ SemanticVersion.toString by.version ++ " asks for it"
+
+                requirer =
+                    when requiredBy is
+                        Nothing ->
+                            "your geng.toml"
+
+                        Just by ->
+                            by.name ++ " " ++ SemanticVersion.toString by.version
+            in
+            Report.create
+                "CANNOT FIND COMPATIBLE VERSION"
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words (chosen ++ ", but " ++ requirer ++ " requires a version in this range:")
+                    , PP.empty
+                    , PP.text (SemanticVersionRange.toString range)
+                        |> PP.indent
+                        |> PP.color PP.Yellow
+                    , PP.empty
+                    , PP.words
+                        """
+                        Each package is built at the highest version anything asks for, and the
+                        version a range asks for is its lower bound. When one package asks for a
+                        version past another's upper bound, one of the two has to change.
+                        """
+                    ]
+                )
+
+        PackageInstallGitError { package, error = gitErr } ->
+            Git.report
+                "PROBLEM INSTALLING PACKAGE"
+                ("I was trying to install " ++ PackageName.toString package)
+                gitErr
+
+        PackageInstallFileSystemError { package, error = fsErr } ->
+            Report.create
+                "FAILED TO LOAD PACKAGE"
+                Nothing
+                (PP.verticalBlock
+                    [ PP.block
+                        [ PP.words "An error occured while installing"
+                        , PP.text (" " ++ PackageName.toString package)
+                            |> PP.color PP.Green
+                        , PP.text "."
+                        ]
+                    , PP.empty
+                    , PP.words "The error is:"
+                    , PP.empty
+                    , PP.words (FileSystem.errorToString fsErr)
+                        |> PP.indent
+                    ]
+                )
+
+        PackageInstallInvalidLock { path, message } ->
+            Report.create
+                "PROBLEM WITH geng.lock"
+                (Just path)
+                (PP.verticalBlock
+                    [ PP.words "I could not use the lock file. The error is:"
+                    , PP.empty
+                    , PP.words message
+                        |> PP.indent
+                    , PP.empty
+                    , PP.words "geng.lock is written by geng. Deleting it and building again writes a new one, with the commits the tags name now."
+                    ]
+                )
+
+        PackageInstallInvalidConfig { path, message } ->
+            Report.create
+                "PROBLEM WITH config.toml"
+                (Just path)
+                (PP.verticalBlock
+                    [ PP.words "I could not read your configuration. The error is:"
+                    , PP.empty
+                    , PP.words message
+                        |> PP.indent
+                    , PP.empty
+                    , PP.words "This file holds a [sources] table that applies to every build on this machine, and nothing else."
+                    ]
+                )
+
+        PackageInstallInvalidWorkspace { path, message } ->
+            Report.create
+                "PROBLEM WITH A WORKSPACE"
+                (Just path)
+                (PP.verticalBlock
+                    [ PP.words "This project is in a workspace, and I could not read this manifest of it. The error is:"
+                    , PP.empty
+                    , PP.words message
+                        |> PP.indent
+                    ]
+                )
+
+        PackageInstallRootIncompatibleCompiler rootCompiler ->
+            Report.create
+                "INCOMPATIBLE COMPILER"
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words
+                        ( "The geng.toml file says this project is compatible with a Geng compiler in the "
+                            ++ SemanticVersionRange.toString rootCompiler
+                            ++ " version range."
+                        )
+                    , PP.empty
+                    , PP.words
+                        ( "However, you're currently using a Geng compiler with version "
+                            ++ SemanticVersion.toString Meta.version
+                            ++ ", which is not compatible."
+                        )
+                    ]
+                )
+
+        PackageInstallIncompatibleCompiler { package, packageCompiler, isApplication } ->
+            let
+                -- Past the upper bound, and not before the lower, is what
+                -- `allow-newer` overrules; an application may say it.
+                newerThanItSays =
+                    isApplication
+                        && SemanticVersion.compare (SemanticVersionRange.lowerBound packageCompiler) Meta.version /= GT
+            in
+            Report.create
+                "INCOMPATIBLE PACKAGE"
+                Nothing
+                (PP.verticalBlock
+                    ([ PP.words
+                        ( PackageName.toString package
+                            ++ " requires a Geng compiler in the "
+                            ++ SemanticVersionRange.toString packageCompiler
+                            ++ " version range."
+                        )
+                     , PP.empty
+                     , PP.words
+                        ( "However, you're currently using a Geng compiler with version "
+                            ++ SemanticVersion.toString Meta.version
+                            ++ ", which is not compatible."
+                        )
+                     ]
+                        ++ (if newerThanItSays then
+                                [ PP.empty
+                                , PP.words
+                                    ("If you have checked that it builds and works with this compiler, list it in your geng.toml's [application] table, and this check will skip its upper bound:")
+                                , PP.empty
+                                , PP.indent (PP.text ("allow-newer = [ \"" ++ PackageName.toString package ++ "\" ]"))
+                                ]
+
+                            else
+                                []
+                           )
+                    )
+                )
+
+        PackageInstallAllowNewerUnused name ->
+            Report.create
+                "UNUSED ALLOW-NEWER"
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words
+                        ("Your geng.toml's allow-newer lists " ++ PackageName.toString name ++ ", but this project does not use that package.")
+                    , PP.empty
+                    , PP.words "Is the name misspelled? An entry that matches nothing would overrule nothing, so I stop here instead of ignoring it."
+                    ]
+                )
+
+        PackageInstallIncompatibleRuntime { package, rootRuntime, packageRuntime } ->
+            Report.create
+                "INCOMPATIBLE RUNTIME"
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words
+                        ( PackageName.toString package
+                            ++ " works on the "
+                            ++ Runtime.toString packageRuntime
+                            ++ " runtime, and this project is for "
+                            ++ Runtime.toString rootRuntime
+                            ++ ", which is not "
+                            ++ Runtime.toString packageRuntime
+                            ++ " or below it."
+                        )
+                    , PP.empty
+                    , PP.words
+                        "A package declares the most general runtime it works on, and a project can use it when the project's runtime is that one or below it: any is above browser, node, beam, os and host, and os is above linux, darwin and windows."
+                    ]
+                )
+
+        PackageInstallStandardLibrary err ->
+            let
+                where_ path =
+                    PP.text (Path.toPosixString path)
+                        |> PP.indent
+                        |> PP.color PP.Yellow
+
+                detail =
+                    when err is
+                        StandardLibrary.CannotList { path, error = listError } ->
+                            [ PP.words "I cannot list the standard library's directory:"
+                            , PP.empty
+                            , where_ path
+                            , PP.empty
+                            , PP.words (FileSystem.errorToString listError)
+                            ]
+
+                        StandardLibrary.CannotRead { path, message } ->
+                            [ PP.words "I cannot read this manifest in the standard library:"
+                            , PP.empty
+                            , where_ path
+                            , PP.empty
+                            , PP.words message
+                            ]
+
+                        StandardLibrary.NotAPackage { path } ->
+                            [ PP.words "This manifest in the standard library is an application's, and the standard library holds packages:"
+                            , PP.empty
+                            , where_ path
+                            ]
+
+                        StandardLibrary.CannotLoad { package, path } ->
+                            [ PP.words ("I cannot read the modules of the standard package " ++ PackageName.toString package ++ ":")
+                            , PP.empty
+                            , where_ path
+                            ]
+
+                        StandardLibrary.WrongRuntime { package } ->
+                            [ PP.words ("The standard package " ++ PackageName.toString package ++ " does not work on this project's runtime.") ]
+
+                        StandardLibrary.DependsOutside { package, dependency } ->
+                            [ PP.words
+                                ("The standard package "
+                                    ++ PackageName.toString package
+                                    ++ " lists "
+                                    ++ dependency
+                                    ++ " as a dependency, and that is not in the standard library. A standard package depends on standard packages alone."
+                                )
+                            ]
+            in
+            Report.create
+                "BROKEN STANDARD LIBRARY"
+                Nothing
+                (PP.verticalBlock
+                    (detail
+                        ++ [ PP.empty
+                           , PP.words "The standard library is the std directory beside the one I was run from, or GENG_STD."
+                           ]
+                    )
+                )
+
+        PackageInstallRootRuntimeNotBuilt runtime ->
+            Report.create
+                "RUNTIME NOT BUILT FOR"
+                Nothing
+                (PP.words
+                    ("The geng.toml file says this package works on the "
+                        ++ Runtime.toString runtime
+                        ++ " runtime, and this compiler builds for "
+                        ++ Runtime.builtNames
+                        ++ ", so it cannot build it as the project. It can still be a dependency of a project whose runtime is "
+                        ++ Runtime.toString runtime
+                        ++ " or below it, once a compiler builds for one."
+                    )
+                )
+
+        PackageInstallCoreNotFound { path, error = fsErr } ->
+            Report.create
+                "CORE NOT FOUND"
+                (Just path)
+                (PP.verticalBlock
+                    [ PP.words "Every project is compiled against core, which comes with the compiler rather than from a dependency, and I cannot find it here:"
+                    , PP.empty
+                    , PP.text (Path.toPosixString path)
+                        |> PP.indent
+                        |> PP.color PP.Yellow
+                    , PP.empty
+                    , PP.words "The error is:"
+                    , PP.empty
+                    , PP.words (FileSystem.errorToString fsErr)
+                        |> PP.indent
+                    , PP.empty
+                    , PP.words "I look for it in the standard library, the std directory beside the one I was run from. Set GENG_STD to use a standard library somewhere else."
+                    ]
+                )
+
+        PackageInstallStandardListed { package, listedBy, standard } ->
+            let
+                isOne =
+                    Maybe.withDefault True (Maybe.map (Array.member package) standard)
+            in
+            Report.create
+                (if isOne then
+                    "STANDARD PACKAGE LISTED"
+
+                 else
+                    "NO SUCH STANDARD PACKAGE"
+                )
+                (when listedBy is
+                    Nothing ->
+                        Just (Path.fromPosixString Outline.fileName)
+
+                    Just _ ->
+                        Nothing
+                )
+                (PP.verticalBlock
+                    [ when listedBy is
+                        Nothing ->
+                            PP.words ("Your geng.toml lists " ++ package ++ " as a dependency.")
+
+                        Just lister ->
+                            PP.block
+                                [ PP.words "The geng.toml of"
+                                , PP.text (" " ++ PackageName.toString lister ++ " ")
+                                    |> PP.color PP.Green
+                                , PP.words ("lists " ++ package ++ " as a dependency.")
+                                ]
+                    , PP.empty
+                    , if isOne then
+                        PP.words (package ++ " comes with the toolchain, in its standard library, and every project is built against the one this toolchain has: a build includes it when a module imports it. A manifest never lists it, so there is no version of it to ask for. Delete this line from the dependencies.")
+
+                      else
+                        PP.words ("A name with no / in it is a standard package's, and this toolchain's standard library has no " ++ package ++ ". A package from anywhere else is named by where it lives, as github.com/someone/" ++ package ++ " is. The standard packages, which a manifest never lists, are " ++ String.join ", " (Maybe.withDefault [] standard) ++ ".")
+                    ]
+                )
+
+
+outlineFindSourcesErrorToString : Outline.FindSourceFilesError -> String
+outlineFindSourcesErrorToString err =
+    when err is
+        Outline.FileSystemError fsErr ->
+            FileSystem.errorToString fsErr
+
+        Outline.FilePathInvalidModuleName { path, inferredModuleName } ->
+            "The file at path "
+                ++ Path.toPosixString path
+                ++ " would suggest a module name like "
+                ++ inferredModuleName
+                ++ ", but this is not a valid module name!"
+
+        Outline.FileContentNotValidString path ->
+            "The file at path "
+                ++ Path.toPosixString path
+                ++ " does not contain a valid utf-8 encoded string!"
+
+        Outline.SourceLinkNotFollowed { link, reason } ->
+            "The link at "
+                ++ Path.toPosixString link
+                ++ " in a source directory cannot be followed: "
+                ++ reason
+
+
+-- OUTDATED
+
+
+{-| The dependencies `geng.toml` lists that have a release newer than the version
+the project is built with, and the newest release of each. A package `[sources]`
+pins has no releases to compare with, and is left out.
+-}
+newerVersions : Config -> Options -> Task PackageInstallError (Array { name : PackageName, current : SemanticVersion, latest : SemanticVersion })
+newerVersions config ({ outline } as options) =
+    let
+        rootDeps =
+            when outline is
+                Outline.App app ->
+                    app.dependencies
+
+                Outline.Pkg pkg ->
+                    pkg.dependencies
+    in
+    resolve config options
+        |> Task.andThen
+            (\resolution ->
+                setup config options
+                    |> Task.andThen
+                        (\env ->
+                            resolution.lock.packages
+                                |> Array.keepIf (\entry -> Dict.member (PackageName.toString entry.name) rootDeps)
+                                |> Array.foldl
+                                    (\entry acc ->
+                                        acc
+                                            |> Task.andThen
+                                                (\{ state, found } ->
+                                                    when entry.origin is
+                                                        Lock.Hosted { repository } ->
+                                                            remoteOf env state entry.name repository
+                                                                |> Task.map
+                                                                    (\{ remote, state = next } ->
+                                                                        let
+                                                                            newest =
+                                                                                Git.versions (PackageName.dropPrefix repository entry.name |> Maybe.withDefault "") remote.refs
+                                                                                    |> Dict.values
+                                                                                    |> Array.map .version
+                                                                                    |> Array.sortWith SemanticVersion.compare
+                                                                                    |> Array.last
+                                                                        in
+                                                                        { state = next
+                                                                        , found =
+                                                                            when newest is
+                                                                                Just latest ->
+                                                                                    if SemanticVersion.compare latest entry.version == GT then
+                                                                                        Array.pushLast { name = entry.name, current = entry.version, latest = latest } found
+
+                                                                                    else
+                                                                                        found
+
+                                                                                Nothing ->
+                                                                                    found
+                                                                        }
+                                                                    )
+
+                                                        _ ->
+                                                            Task.succeed { state = state, found = found }
+                                                )
+                                    )
+                                    (Task.succeed
+                                        { state =
+                                            { graph = { root = Dict.empty, pinned = Dict.empty, nodes = [] }
+                                            , loaded = Dict.empty
+                                            , remotes = Dict.empty
+                                            , roots = Dict.empty
+                                            }
+                                        , found = []
+                                        }
+                                    )
+                                |> Task.map .found
+                        )
+            )
+
+
+-- ADD PACKAGE
+
+
+type AddPackageError
+    = AddPackageAlreadyInstalled
+    | AddPackagePromptError WebStream.Error
+    | AddPackageUserCancelled
+    | AddPackageWriteOutlineError FileSystem.Error
+    | AddPackageEditOutlineError String
+    | AddPackageGitError Git.Error
+    | AddPackageInstallError PackageInstallError
+
+
+{-| Add a package to a project's `[dependencies]` at its newest version, as a
+range from that version up to the next breaking one.
+
+The lower bound is the newest release itself rather than the start of its minor
+series, since minimal version selection builds with the lower bound and it has
+to be a version that was released.
+-}
+addPackage : Config -> Options -> PackageName -> Task AddPackageError {}
+addPackage config ({ projectPath, outline } as options) requestedPackage =
+    let
+        packageNameStr =
+            PackageName.toString requestedPackage
+
+        dependencies =
+            when outline is
+                Outline.App app ->
+                    app.dependencies
+
+                Outline.Pkg pkg ->
+                    pkg.dependencies
+
+        withDependency range =
+            when outline is
+                Outline.App app ->
+                    Outline.App { app | dependencies = Dict.set packageNameStr range app.dependencies }
+
+                Outline.Pkg pkg ->
+                    Outline.Pkg { pkg | dependencies = Dict.set packageNameStr range pkg.dependencies }
+    in
+    if Dict.member packageNameStr dependencies then
+        Task.fail AddPackageAlreadyInstalled
+
+    else
+        setup config options
+            |> Task.mapError AddPackageInstallError
+            |> Task.andThen (\env -> latestVersion env requestedPackage)
+            |> Task.andThen
+                (\packageVersion ->
+                    let
+                        range =
+                            upToNextBreaking packageVersion
+                    in
+                    resolve config { projectPath = projectPath, outline = withDependency range }
+                        |> Task.mapError AddPackageInstallError
+                        |> Task.andThen
+                            (\resolved ->
+                                let
+                                    before =
+                                        readLockSilently config projectPath
+
+                                    added =
+                                        before
+                                            |> Task.map
+                                                (\oldLock ->
+                                                    resolved.lock.packages
+                                                        |> Array.keepIf
+                                                            (\entry ->
+                                                                not (Array.any (\old -> old.name == entry.name && old.version == entry.version) oldLock.packages)
+                                                            )
+                                                        |> Array.map (\entry -> PackageName.toString entry.name ++ " " ++ SemanticVersion.toString entry.version)
+                                                )
+                                in
+                                added
+                                    |> Task.andThen
+                                        (\addedPackages ->
+                                            promptUpdateOutline config
+                                                projectPath
+                                                "The plan is to add the following dependencies:"
+                                                addedPackages
+                                                (Outline.setDependency packageNameStr range)
+                                        )
+                                    |> Task.andThen
+                                        (\{} ->
+                                            writeLock config.fsPermission resolved
+                                                |> Task.mapError AddPackageInstallError
+                                        )
+                            )
+                )
+
+
+upToNextBreaking : SemanticVersion -> SemanticVersionRange
+upToNextBreaking version =
+    let
+        upper =
+            if version.major == 0 then
+                { major = 0, minor = version.minor + 1, patch = 0 }
+
+            else
+                { major = version.major + 1, minor = 0, patch = 0 }
+    in
+    SemanticVersionRange.of version upper
+        |> Maybe.withDefault (SemanticVersionRange.fromExact version)
+
+
+readLockSilently : Config -> Path -> Task x Lock
+readLockSilently config projectPath =
+    readLock config.fsPermission (Path.append (Path.fromPosixString Lock.fileName) projectPath)
+        |> Task.onError (\_ -> Task.succeed Lock.empty)
+
+
+{-| The newest version of a package: its manifest's, if `[sources]` pins it, and
+its repository's newest release tag if not.
+-}
+latestVersion : Env -> PackageName -> Task AddPackageError SemanticVersion
+latestVersion env name =
+    let
+        nameStr =
+            PackageName.toString name
+
+        emptyState =
+            { graph = { root = Dict.empty, pinned = Dict.empty, nodes = [] }
+            , loaded = Dict.empty
+            , remotes = Dict.empty
+            , roots = Dict.empty
+            }
+    in
+    when Git.sourceFor env.sources nameStr is
+        Just { source = Outline.LocalPath _ } ->
+            loadPinned env emptyState nameStr
+                |> Task.mapError AddPackageInstallError
+                |> Task.map (\state -> Dict.get nameStr state.graph.pinned |> Maybe.withDefault { major = 0, minor = 0, patch = 0 })
+
+        Just { source = Outline.Commit _ } ->
+            loadPinned env emptyState nameStr
+                |> Task.mapError AddPackageInstallError
+                |> Task.map (\state -> Dict.get nameStr state.graph.pinned |> Maybe.withDefault { major = 0, minor = 0, patch = 0 })
+
+        _ ->
+            rootOf env emptyState nameStr
+                |> Task.andThen (\{ root, state } -> remoteOf env state name root |> Task.map (\found -> { root = root, remote = found.remote }))
+                |> Task.mapError AddPackageInstallError
+                |> Task.andThen
+                    (\{ root, remote } ->
+                        Git.versions (PackageName.dropPrefix root name |> Maybe.withDefault "") remote.refs
+                            |> Dict.values
+                            |> Array.map .version
+                            |> Array.sortWith SemanticVersion.compare
+                            |> Array.last
+                            |> Maybe.map Task.succeed
+                            |> Maybe.withDefault (Task.fail (AddPackageGitError Git.NoVersions))
+                    )
+
+
+{-| Ask before changing `geng.toml`, and then change only what was asked for,
+through an edit of the file's text that keeps its comments and layout.
+-}
+promptUpdateOutline : Config -> Path -> String -> Array String -> (String -> Result String String) -> Task AddPackageError {}
+promptUpdateOutline config projectPath heading packages edit =
+    let
+        manifestPath =
+            Path.append (Path.fromPosixString Outline.fileName) projectPath
+
+        plan =
+            PP.verticalBlock
+                [ PP.words heading
+                , PP.empty
+                , packages
+                    |> Array.map PP.text
+                    |> PP.verticalBlock
+                    |> PP.indent
+                , PP.empty
+                , PP.words "Do you want me to update the geng.toml file accordingly?"
+                ]
+    in
+    Help.confirm
+        { stdout = config.stdout
+        , stdin = config.stdin
+        , useColor = config.useColor
+        , interactive = config.interactive
+        , question = plan
+        , defaultValue = True
+        }
+        |> Task.mapError AddPackagePromptError
+        |> Task.andThen
+            (\confirmed ->
+                if confirmed then
+                    FileSystem.readFile config.fsPermission manifestPath
+                        |> Task.mapError AddPackageWriteOutlineError
+
+                else
+                    Task.fail AddPackageUserCancelled
+            )
+        |> Task.andThen
+            (\bytes ->
+                when Result.andThen edit (Result.fromMaybe notUtf8 (Bytes.toString bytes)) is
+                    Ok newText ->
+                        WriteWhole.write config.fsPermission (Bytes.fromString newText) manifestPath
+                            |> Task.mapError AddPackageWriteOutlineError
+
+                    Err message ->
+                        Task.fail (AddPackageEditOutlineError message)
+            )
+
+
+prettifyAddPackageError : AddPackageError -> Report
+prettifyAddPackageError error =
+    when error is
+        AddPackageAlreadyInstalled ->
+            Report.empty
+
+        AddPackagePromptError streamErr ->
+            Report.create
+                "FAILED TO COMMUNICATE WITH USER"
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words "I wanted to ask you a question, but something seems to be wrong with the stdin stream."
+                    , PP.empty
+                    , PP.words "The error is:"
+                    , PP.empty
+                    , PP.words (WebStream.errorToString streamErr)
+                        |> PP.indent
+                    , PP.empty
+                    , PP.words "This is most definetly a bug. Please report it."
+                    ]
+                )
+
+        AddPackageUserCancelled ->
+            Report.empty
+
+        AddPackageWriteOutlineError fsErr ->
+            Report.create
+                "FAILED TO UPDATE OUTLINE"
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words "An error occured while I was updating the geng.toml file."
+                    , PP.empty
+                    , PP.words "The error is:"
+                    , PP.empty
+                    , PP.words (FileSystem.errorToString fsErr)
+                        |> PP.indent
+                    ]
+                )
+
+        AddPackageEditOutlineError message ->
+            Report.create
+                "FAILED TO UPDATE OUTLINE"
+                (Just (Path.fromPosixString Outline.fileName))
+                (PP.verticalBlock
+                    [ PP.words "I could not edit the geng.toml file. The error is:"
+                    , PP.empty
+                    , PP.words message
+                        |> PP.indent
+                    ]
+                )
+
+        AddPackageGitError gitErr ->
+            Git.report
+                "FAILED TO ADD PACKAGE"
+                "I was trying to add a new package to the project"
+                gitErr
+
+        AddPackageInstallError installErr ->
+            prettifyError installErr
+
+
+type ReadProjectOutlineError
+    = ReadProjectOutlineNoProject FileSystem.Error
+    | ReadProjectOutlineInvalid { path : Path, message : String }
+
+
+readProjectOutline : FileSystem.Permission -> Task ReadProjectOutlineError { projectPath : Path, outline : Outline }
+readProjectOutline fsPermission =
+    Compiler.Paths.projectRoot fsPermission
+        |> Task.mapError ReadProjectOutlineNoProject
+        |> Task.andThen
+            (\projectPath ->
+                let
+                    manifestPath =
+                        Path.append (Path.fromPosixString Outline.fileName) projectPath
+
+                    read workspace =
+                        Outline.readFromPathIn (Maybe.map .gengVersion workspace) fsPermission manifestPath
+                            |> Task.mapError
+                                (\err ->
+                                    when err is
+                                        Outline.FromPathFileSystemError fsErr ->
+                                            ReadProjectOutlineNoProject fsErr
+
+                                        Outline.FromPathInvalidToml tomlErr ->
+                                            ReadProjectOutlineInvalid { path = manifestPath, message = Outline.readErrorToString tomlErr }
+                                )
+                in
+                -- a workspace's member takes its `geng` range when it names
+                -- none (geng-lang `workspaces.md` Dnene124)
+                Workspace.find fsPermission projectPath
+                    |> Task.mapError ReadProjectOutlineInvalid
+                    |> Task.andThen read
+                    |> Task.map
+                        (\outline ->
+                            { projectPath = projectPath
+                            , outline = outline
+                            }
+                        )
+            )
+
+
+{-| Read the `geng.toml` at a path, failing only when it cannot be read and
+answering what was wrong with it otherwise.
+-}
+readOutline : FileSystem.Permission -> Path -> Task FileSystem.Error (Result String Outline)
+readOutline fsPermission path =
+    -- a workspace's member takes its `geng` range when it names none
+    -- (geng-lang `workspaces.md` Dnene124)
+    Workspace.find fsPermission (Path.parentPath path |> Maybe.withDefault Path.empty)
+        |> Task.map (Maybe.map .gengVersion)
+        |> Task.onError (\_ -> Task.succeed Nothing)
+        |> Task.andThen (\inherited -> Outline.readFromPathIn inherited fsPermission path)
+        |> Task.map Ok
+        |> Task.onError
+            (\err ->
+                when err is
+                    Outline.FromPathFileSystemError fsErr ->
+                        Task.fail fsErr
+
+                    Outline.FromPathInvalidToml tomlErr ->
+                        Task.succeed (Err (Outline.readErrorToString tomlErr))
+            )
+
+
+prettifyProjectOutlineError : ReadProjectOutlineError -> Report
+prettifyProjectOutlineError error =
+    when error is
+        ReadProjectOutlineNoProject _ ->
+            Report.create
+                "COULDN'T FIND PROJECT"
+                (Just (Path.fromPosixString Outline.fileName))
+                (PP.verticalBlock
+                    [ PP.words "I couldn't find a Geng project: a directory with a geng.toml in it, here or above."
+                    , PP.empty
+                    , PP.words "You can create new projects using"
+                    , PP.empty
+                    , PP.text "geng init"
+                        |> PP.indent
+                        |> PP.color PP.Green
+                    ]
+                )
+
+        ReadProjectOutlineInvalid { path, message } ->
+            Report.create
+                "FAILED TO READ OUTLINE"
+                (Just path)
+                (PP.verticalBlock
+                    [ PP.words "Something seems to be wrong with the geng.toml file."
+                    , PP.empty
+                    , PP.words "The error I'm having is:"
+                    , PP.empty
+                    , PP.words message
+                        |> PP.indent
+                    ]
+                )
+
+
+loadPackageFromPath : FileSystem.Permission -> PackageName -> Path -> Task PackageInstallError { path : Path, outline : Outline.PkgOutline, sources : Dict String String }
+loadPackageFromPath fsPermission name path =
+    FileSystem.realPath fsPermission path
+        |> Task.mapError
+            (\err ->
+                PackageInstallFileSystemError
+                    { package = name
+                    , error = err
+                    }
+            )
+        |> Task.andThen
+            (\realPath ->
+                -- a workspace's member takes its `geng` range when it names
+                -- none (geng-lang `workspaces.md` Dnene124), whether the
+                -- build is the workspace's or another that names it by path
+                Workspace.find fsPermission realPath
+                    |> Task.map (Maybe.map .gengVersion)
+                    |> Task.onError (\_ -> Task.succeed Nothing)
+                    |> Task.andThen (\inherited -> Package.loadFromPathIn inherited fsPermission realPath)
+                    |> Task.mapError (packageFromPathErrorToPackageInstallError name)
+                    |> Task.andThen
+                        (\package ->
+                            if name /= package.outline.name then
+                                Task.fail <| PackageInstallNameMismatch
+                                    { package = name
+                                    , found = package.outline.name
+                                    , path = Path.append (Path.fromPosixString Outline.fileName) realPath
+                                    }
+
+                            else
+                                Task.succeed
+                                    { path = realPath
+                                    , outline = package.outline
+                                    , sources = package.sources
+                                    }
+                        )
+            )

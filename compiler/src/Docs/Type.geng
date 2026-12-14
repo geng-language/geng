@@ -1,0 +1,670 @@
+module Docs.Type exposing
+    ( Link
+    , Type(..)
+    , below
+    , inline
+    , names
+    , parse
+    , signature
+    )
+
+{-| A type as `docs.json` writes it (`(a -> Basics.Bool) -> Array.Array a ->
+Basics.Bool`), parsed, and laid out as HTML for a documentation page
+(geng-lang `geng-doc.md` §DC24).
+
+The layout is Elm's package site's, which works from the type and not from
+its text: a type goes on one line when it fits, and otherwise breaks at its
+top-level arrows, then inside a record at its commas, then at a type's
+arguments. Parentheses come from where a type stands, not from whether its
+text has a space. A type's name is shown as the module that declares it
+writes it, without its module, and is a link to its definition when the page
+knows where that is, with the qualified name as its title either way.
+
+-}
+
+import Char
+import Docs.Html as H
+
+
+type Type
+    = Var String
+    | Con { qualified : String, args : Array Type }
+    | Fun { args : Array Type, result : Type }
+    | Record { extends : Maybe String, fields : Array { name : String, tipe : Type } }
+
+
+{-| Where a qualified type name is documented, or `Nothing` when the page does
+not know. -}
+type alias Link =
+    String -> Maybe String
+
+
+-- PARSING
+
+
+type Token
+    = TName String
+    | TArrow
+    | TOpen
+    | TClose
+    | TBraceOpen
+    | TBraceClose
+    | TComma
+    | TColon
+    | TBar
+
+
+tokens : String -> Array Token
+tokens text =
+    let
+        flush acc =
+            if acc.word == "" then
+                acc.out
+
+            else
+                Array.pushLast (TName acc.word) acc.out
+
+        step char acc =
+            if Char.isAlphaNum char || char == '_' || char == '.' then
+                if acc.dash then
+                    { out = acc.out, word = acc.word ++ "-" ++ String.fromChar char, dash = False }
+
+                else
+                    { acc | word = String.pushLast char acc.word }
+
+            else if acc.dash then
+                if char == '>' then
+                    { out = Array.pushLast TArrow (flush acc), word = "", dash = False }
+
+                else
+                    step char { acc | dash = False }
+
+            else
+                let
+                    out =
+                        flush acc
+
+                    with t =
+                        { out = Array.pushLast t out, word = "", dash = False }
+                in
+                when char is
+                    '-' ->
+                        { out = out, word = "", dash = True }
+
+                    '(' ->
+                        with TOpen
+
+                    ')' ->
+                        with TClose
+
+                    '{' ->
+                        with TBraceOpen
+
+                    '}' ->
+                        with TBraceClose
+
+                    ',' ->
+                        with TComma
+
+                    ':' ->
+                        with TColon
+
+                    '|' ->
+                        with TBar
+
+                    _ ->
+                        { out = out, word = "", dash = False }
+
+        done =
+            String.foldl step { out = [], word = "", dash = False } text
+    in
+    flush done
+
+
+{-| The type `text` writes, or `Nothing` when it is not one this parser
+reads, which a page then shows as the text it is. -}
+parse : String -> Maybe Type
+parse text =
+    let
+        ts =
+            tokens text
+    in
+    when parseType ts 0 is
+        Just { tipe, at } ->
+            if at == Array.length ts then
+                Just tipe
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+type alias Parsed =
+    Maybe { tipe : Type, at : Int }
+
+
+peek : Array Token -> Int -> Maybe Token
+peek ts at =
+    if at < 0 then
+        Nothing
+
+    else
+        Array.get at ts
+
+
+parseType : Array Token -> Int -> Parsed
+parseType ts at =
+    when parseApp ts at is
+        Just first ->
+            arrows ts first.at [ first.tipe ]
+
+        Nothing ->
+            Nothing
+
+
+arrows : Array Token -> Int -> Array Type -> Parsed
+arrows ts at seen =
+    when peek ts at is
+        Just TArrow ->
+            when parseApp ts (at + 1) is
+                Just next ->
+                    arrows ts next.at (Array.pushLast next.tipe seen)
+
+                Nothing ->
+                    Nothing
+
+        _ ->
+            when Array.popLast seen is
+                Just { last, initial } ->
+                    if Array.isEmpty initial then
+                        Just { tipe = last, at = at }
+
+                    else
+                        Just { tipe = Fun { args = initial, result = last }, at = at }
+
+                Nothing ->
+                    Nothing
+
+
+parseApp : Array Token -> Int -> Parsed
+parseApp ts at =
+    when peek ts at is
+        Just (TName name) ->
+            if startsUpper name then
+                appArgs ts (at + 1) name []
+
+            else
+                Just { tipe = Var name, at = at + 1 }
+
+        _ ->
+            parseAtom ts at
+
+
+appArgs : Array Token -> Int -> String -> Array Type -> Parsed
+appArgs ts at name args =
+    when parseAtom ts at is
+        Just arg ->
+            appArgs ts arg.at name (Array.pushLast arg.tipe args)
+
+        Nothing ->
+            Just { tipe = Con { qualified = name, args = args }, at = at }
+
+
+parseAtom : Array Token -> Int -> Parsed
+parseAtom ts at =
+    when peek ts at is
+        Just (TName name) ->
+            if startsUpper name then
+                Just { tipe = Con { qualified = name, args = [] }, at = at + 1 }
+
+            else
+                Just { tipe = Var name, at = at + 1 }
+
+        Just TOpen ->
+            when parseType ts (at + 1) is
+                Just inner ->
+                    when peek ts inner.at is
+                        Just TClose ->
+                            Just { tipe = inner.tipe, at = inner.at + 1 }
+
+                        _ ->
+                            Nothing
+
+                Nothing ->
+                    Nothing
+
+        Just TBraceOpen ->
+            when peek ts (at + 1) is
+                Just TBraceClose ->
+                    Just { tipe = Record { extends = Nothing, fields = [] }, at = at + 2 }
+
+                Just (TName var) ->
+                    when peek ts (at + 2) is
+                        Just TBar ->
+                            fields ts (at + 3) (Just var) []
+
+                        _ ->
+                            fields ts (at + 1) Nothing []
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+fields : Array Token -> Int -> Maybe String -> Array { name : String, tipe : Type } -> Parsed
+fields ts at extends seen =
+    when { name = peek ts at, colon = peek ts (at + 1) } is
+        { name = Just (TName name), colon = Just TColon } ->
+            when parseType ts (at + 2) is
+                Just field ->
+                    let
+                        more =
+                            Array.pushLast { name = name, tipe = field.tipe } seen
+                    in
+                    when peek ts field.at is
+                        Just TComma ->
+                            fields ts (field.at + 1) extends more
+
+                        Just TBraceClose ->
+                            Just { tipe = Record { extends = extends, fields = more }, at = field.at + 1 }
+
+                        _ ->
+                            Nothing
+
+                Nothing ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+startsUpper : String -> Bool
+startsUpper s =
+    when String.popFirst s is
+        Just { first } ->
+            Char.isUpper first
+
+        Nothing ->
+            False
+
+
+{-| Every qualified name the type mentions. -}
+names : Type -> Array String
+names tipe =
+    when tipe is
+        Var _ ->
+            []
+
+        Con c ->
+            Array.pushFirst c.qualified (Array.mapAndFlatten names c.args)
+
+        Fun f ->
+            Array.mapAndFlatten names (Array.pushLast f.result f.args)
+
+        Record r ->
+            Array.mapAndFlatten (\f -> names f.tipe) r.fields
+
+
+-- LAYOUT
+
+
+{-| A piece of a type laid out: one line `width` characters wide, or several
+lines, each with its indent counted from the piece's own. -}
+type Lines
+    = One { width : Int, html : String }
+    | More (Array { indent : Int, html : String })
+
+
+type Context
+    = InFunction
+    | InArgument
+    | Alone
+
+
+{-| How wide a line may be before a type breaks, in characters of the
+signature's own text. -}
+maxWidth : Int
+maxWidth =
+    72
+
+
+{-| A value's or an operator's declaration: its name, a colon, its context
+(`Ord a => `, HTML already) and its type, on one line when it fits and
+otherwise the type below the name, broken. -}
+signature : Link -> { name : String, context : String } -> String -> String
+signature link head tipe =
+    let
+        contextWidth =
+            String.count (H.stripTags head.context)
+    in
+    when parse tipe is
+        Nothing ->
+            head.name ++ " : " ++ head.context ++ H.escape tipe
+
+        Just t ->
+            when toLines link Alone t is
+                One one ->
+                    if one.width + contextWidth + String.count (H.stripTags head.name) + 3 <= maxWidth then
+                        head.name ++ " : " ++ head.context ++ one.html
+
+                    else
+                        head.name ++ " :\n    " ++ head.context ++ one.html
+
+                More lines ->
+                    head.name
+                        ++ " :"
+                        ++ (if head.context == "" then
+                                ""
+
+                            else
+                                "\n    " ++ head.context
+                           )
+                        ++ String.join "" (Array.map (\l -> "\n    " ++ String.repeat l.indent " " ++ l.html) lines)
+
+
+{-| A type below what declares it, as an alias's is: indented four, and
+broken when it does not fit. -}
+below : Link -> String -> String
+below link tipe =
+    when parse tipe is
+        Nothing ->
+            "    " ++ H.escape tipe
+
+        Just t ->
+            when toLines link Alone t is
+                One one ->
+                    "    " ++ one.html
+
+                More lines ->
+                    String.join "\n" (Array.map (\l -> "    " ++ String.repeat l.indent " " ++ l.html) lines)
+
+
+{-| A type on one line whatever its width, for a constructor's argument or a
+class's method. Each argument stands as an argument does, in parentheses when
+it is a function or an applied type. -}
+inline : Link -> Bool -> String -> String
+inline link asArgument tipe =
+    when parse tipe is
+        Nothing ->
+            H.escape tipe
+
+        Just t ->
+            oneLine link
+                (if asArgument then
+                    InArgument
+
+                 else
+                    Alone
+                )
+                t
+                |> .html
+
+
+oneLine : Link -> Context -> Type -> { width : Int, html : String }
+oneLine link context tipe =
+    when toLinesWith 100000 link context tipe is
+        One one ->
+            one
+
+        More lines ->
+            { width = 0, html = String.join " " (Array.map .html lines) }
+
+
+toLines : Link -> Context -> Type -> Lines
+toLines =
+    toLinesWith maxWidth
+
+
+toLinesWith : Int -> Link -> Context -> Type -> Lines
+toLinesWith limit link context tipe =
+    when tipe is
+        Var name ->
+            One { width = String.count name, html = H.tag "span" [ H.attr "class" "tv" ] (H.escape name) }
+
+        Con c ->
+            let
+                head =
+                    typeName link c.qualified
+
+                args =
+                    Array.map (toLinesWith limit link InArgument) c.args
+
+                paren =
+                    context == InArgument && not (Array.isEmpty c.args)
+            in
+            when allOne args is
+                Just ones ->
+                    let
+                        width =
+                            Array.foldl (\o w -> w + 1 + o.width) head.width ones
+                                + (if paren then
+                                    2
+
+                                   else
+                                    0
+                                  )
+
+                        html =
+                            String.join " " (Array.pushFirst head.html (Array.map .html ones))
+                    in
+                    if width <= limit then
+                        One { width = width, html = wrapParen paren html }
+
+                    else
+                        More (parenLines paren (Array.pushFirst { indent = 0, html = head.html } (Array.mapAndFlatten (indentBy 4) (Array.map asLines args))))
+
+                Nothing ->
+                    More (parenLines paren (Array.pushFirst { indent = 0, html = head.html } (Array.mapAndFlatten (indentBy 4) (Array.map asLines args))))
+
+        Fun f ->
+            let
+                parts =
+                    Array.map (toLinesWith limit link InFunction) f.args
+                        |> Array.pushLast (toLinesWith limit link Alone f.result)
+
+                paren =
+                    context /= Alone
+            in
+            when allOne parts is
+                Just ones ->
+                    let
+                        width =
+                            Array.foldl (\o w -> w + o.width) 0 ones
+                                + 4 * (Array.length ones - 1)
+                                + (if paren then
+                                    2
+
+                                   else
+                                    0
+                                  )
+                    in
+                    if width <= limit then
+                        One { width = width, html = wrapParen paren (String.join (" " ++ arrow ++ " ") (Array.map .html ones)) }
+
+                    else
+                        More (parenLines paren (arrowLines (Array.map asLines parts)))
+
+                Nothing ->
+                    More (parenLines paren (arrowLines (Array.map asLines parts)))
+
+        Record r ->
+            let
+                fieldLines =
+                    Array.map
+                        (\f ->
+                            { name = f.name
+                            , lines = toLinesWith (limit - 4) link Alone f.tipe
+                            }
+                        )
+                        r.fields
+
+                start =
+                    when r.extends is
+                        Just var ->
+                            "{ " ++ H.tag "span" [ H.attr "class" "tv" ] (H.escape var) ++ " | "
+
+                        Nothing ->
+                            "{ "
+
+                startWidth =
+                    when r.extends is
+                        Just var ->
+                            String.count var + 5
+
+                        Nothing ->
+                            2
+            in
+            if Array.isEmpty r.fields then
+                One { width = 2, html = "{}" }
+
+            else
+                let
+                    ones =
+                        fieldLines
+                            |> Array.mapAndKeepJust
+                                (\f ->
+                                    when f.lines is
+                                        One one ->
+                                            Just { width = String.count f.name + 3 + one.width, html = H.escape f.name ++ " : " ++ one.html }
+
+                                        More _ ->
+                                            Nothing
+                                )
+
+                    width =
+                        Array.foldl (\o w -> w + o.width) startWidth ones + 2 * (Array.length ones - 1) + 2
+                in
+                if Array.length ones == Array.length fieldLines && width <= limit then
+                    One { width = width, html = start ++ String.join ", " (Array.map .html ones) ++ " }" }
+
+                else
+                    let
+                        fieldBlock i f =
+                            let
+                                lead =
+                                    if i == 0 then
+                                        start
+
+                                    else
+                                        ", "
+                            in
+                            when f.lines is
+                                One one ->
+                                    [ { indent = 0, html = lead ++ H.escape f.name ++ " : " ++ one.html } ]
+
+                                More ls ->
+                                    Array.pushFirst { indent = 0, html = lead ++ H.escape f.name ++ " :" } (Array.map (\l -> { l | indent = l.indent + 4 }) ls)
+                    in
+                    More (Array.pushLast { indent = 0, html = "}" } (Array.mapAndFlatten identity (Array.indexedMap fieldBlock fieldLines)))
+
+
+arrow : String
+arrow =
+    H.tag "span" [ H.attr "class" "op" ] "-&gt;"
+
+
+allOne : Array Lines -> Maybe (Array { width : Int, html : String })
+allOne pieces =
+    Array.foldl
+        (\piece acc ->
+            when { piece = piece, acc = acc } is
+                { piece = One one, acc = Just ones } ->
+                    Just (Array.pushLast one ones)
+
+                _ ->
+                    Nothing
+        )
+        (Just [])
+        pieces
+
+
+asLines : Lines -> Array { indent : Int, html : String }
+asLines piece =
+    when piece is
+        One one ->
+            [ { indent = 0, html = one.html } ]
+
+        More lines ->
+            lines
+
+
+indentBy : Int -> Array { indent : Int, html : String } -> Array { indent : Int, html : String }
+indentBy n lines =
+    Array.map (\l -> { l | indent = l.indent + n }) lines
+
+
+{-| A function's pieces, each after the first starting with an arrow: the
+lines of a piece that is itself broken keep their indent under the arrow. -}
+arrowLines : Array (Array { indent : Int, html : String }) -> Array { indent : Int, html : String }
+arrowLines pieces =
+    pieces
+        |> Array.indexedMap
+            (\i lines ->
+                if i == 0 then
+                    lines
+
+                else
+                    Array.indexedMap
+                        (\j l ->
+                            if j == 0 then
+                                { l | html = arrow ++ " " ++ l.html }
+
+                            else
+                                { l | indent = l.indent + 3 }
+                        )
+                        lines
+            )
+        |> Array.mapAndFlatten identity
+
+
+wrapParen : Bool -> String -> String
+wrapParen paren html =
+    if paren then
+        "(" ++ html ++ ")"
+
+    else
+        html
+
+
+parenLines : Bool -> Array { indent : Int, html : String } -> Array { indent : Int, html : String }
+parenLines paren lines =
+    if not paren then
+        lines
+
+    else
+        when Array.popFirst lines is
+            Just { first, rest } ->
+                Array.pushFirst { first | html = "( " ++ first.html } (Array.map (\l -> { l | indent = l.indent + 2 }) rest)
+                    |> Array.pushLast { indent = 0, html = ")" }
+
+            Nothing ->
+                lines
+
+
+{-| A type's name as its module writes it, `Array` for `Array.Array`, linked
+when the page knows where it is documented, with its qualified name as its
+title. -}
+typeName : Link -> String -> { width : Int, html : String }
+typeName link qualified =
+    let
+        short =
+            when String.lastIndexOf "." qualified is
+                Just i ->
+                    String.dropFirst (i + 1) qualified
+
+                Nothing ->
+                    qualified
+    in
+    { width = String.count short
+    , html =
+        when link qualified is
+            Just href ->
+                H.tag "a" [ H.attr "class" "tn", H.attr "href" href, H.attr "title" qualified ] (H.escape short)
+
+            Nothing ->
+                H.tag "span" [ H.attr "class" "tn", H.attr "title" qualified ] (H.escape short)
+    }

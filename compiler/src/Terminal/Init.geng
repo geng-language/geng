@@ -1,0 +1,264 @@
+module Terminal.Init exposing
+    ( Config
+    , Error (..)
+    , run
+    , runNonInteractive
+    , prettifyError
+    )
+
+import Cli.PrettyPrinter as PP
+import ChildProcess
+import WebStream
+import WebStream.Log
+import Task exposing (Task)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Bytes exposing (Bytes)
+import Json.Encode as Json
+import Compiler.Backend
+import Compiler.Runtime as Runtime
+import Compiler.Platform as Platform exposing (Platform)
+import Compiler.PackageName as PackageName exposing (PackageName)
+import Compiler.Outline as Outline exposing (Outline)
+import Compiler.License as License
+import Compiler.Paths
+import Terminal.Help
+import SemanticVersionRange
+import Dict
+import Meta
+import Terminal.PackageInstall as PackageInstall
+import Cli.Report as Report exposing (Report)
+
+
+type alias Config =
+    { stdout : WebStream.Writable Bytes
+    , stdin : WebStream.Readable Bytes
+    , fsPermission : FileSystem.Permission
+    , cpPermission : ChildProcess.Permission
+    , cacheRoot : Compiler.Paths.CacheRoot
+    , corePath : Path
+    , interactive : Bool
+    , useColor : Bool
+    , package : Bool
+    , platform : Platform
+    }
+
+
+type Error
+    = AlreadyInitialized
+    | FileSystemFailure FileSystem.Error
+    | PromptError WebStream.Error
+    | InstallError PackageInstall.PackageInstallError
+
+
+run : Config -> Task Error {}
+run config =
+    let
+        grenJsonExists =
+            FileSystem.checkAccess config.fsPermission [] (Path.fromPosixString Outline.fileName)
+                |> Task.andThen
+                    (\_ ->
+                        Task.succeed True
+                    )
+                |> Task.onError
+                    (\err ->
+                        if FileSystem.errorIsNoSuchFileOrDirectory err then
+                            Task.succeed False
+
+                        else
+                            Task.fail (FileSystemFailure err)
+                    )
+    
+    in
+    grenJsonExists
+        |> Task.andThen
+            (\exists ->
+                if exists then
+                    Task.fail AlreadyInitialized
+
+                else
+                    Terminal.Help.confirm
+                        { stdout = config.stdout
+                        , stdin = config.stdin
+                        , useColor = config.useColor
+                        , interactive = config.interactive
+                        , question =
+                            PP.verticalBlock
+                                [ PP.block
+                                    [ PP.words "Hello! Geng projects always start with a"
+                                    , PP.text " "
+                                    , PP.color PP.Green (PP.text "geng.toml")
+                                    , PP.text " "
+                                    , PP.words "file."
+                                    ]
+                                , PP.words "I can create one for you."
+                                , PP.empty
+                                , PP.words "Would you like me to create a geng.toml file now?"
+                                ]
+                        , defaultValue = True
+                        }
+                        |> Task.mapError PromptError
+            )
+        |> Task.andThen
+            (\confirmed ->
+                if confirmed then
+                    runNonInteractive config Path.empty
+                        |> Task.map (\_ -> {})
+
+                else
+                    WebStream.Log.line config.stdout "Ok, I won't do anything."
+            )
+
+
+runNonInteractive : Config -> Path -> Task Error Outline
+runNonInteractive config projectPath =
+    generateManifest config projectPath
+
+
+{-| Write a new `geng.toml` and make `src/`. A new project lists no
+dependencies: every platform's package (`browser`, `node`, `os`, ...) is a
+standard package, which comes with the toolchain and which a manifest may not
+name (geng-lang `releasing.md` Dnene106), and `core` is in every project (K7).
+
+`src/` is made first, and one already there is kept, so a project whose
+sources came before its manifest can be initialized, and a failure to make it
+leaves no `geng.toml` behind (compiler-node#21).
+-}
+generateManifest : Config -> Path -> Task Error Outline
+generateManifest config projectPath =
+    let
+        dependencies =
+            Dict.empty
+
+        -- Open above: every later compiler builds the project until its
+        -- author says otherwise, so a release does not put every package
+        -- outside its range (geng-lang `releasing.md` §RL13.2). The patch
+        -- is dropped, as a point release changes nothing a project uses.
+        compiler =
+            SemanticVersionRange.atLeast { major = Meta.version.major, minor = Meta.version.minor, patch = 0 }
+
+        outline =
+            if config.package then
+                Outline.Pkg
+                    { runtime = Runtime.fromPlatform config.platform
+                    , target = Nothing
+                    , name = PackageName.example
+                    , summary = ""
+                    , license = License.bsd3
+                    , version = { major = 1, minor = 0, patch = 0 }
+                    , exposedModules = Outline.ExposedArray []
+                    , pkgConfig = []
+                    , libraries = []
+                    , nativeFlags = Outline.noNativeFlags
+                    , gengVersion = compiler
+                    , dependencies = dependencies
+                    , sources = Dict.empty
+                    , testDependencies = Dict.empty
+                    , testRuntimes = []
+                    , versioned = True
+                    , fromWorkspace = []
+                    }
+
+            else
+                Outline.App
+                    { runtime = Runtime.fromPlatform config.platform
+                    , target = "js"
+                    , sourceDirectories = [ Path.fromPosixString "src" ]
+                    , erlangLibraries = []
+                    , name = Nothing
+                    , version = Nothing
+                    , supervisor = Nothing
+                    , pkgConfig = []
+                    , libraries = []
+                    , nativeFlags = Outline.noNativeFlags
+                    , subsystem = "console"
+                    , gengVersion = compiler
+                    , allowNewer = []
+                    , dependencies = dependencies
+                    , sources = Dict.empty
+                    , fromWorkspace = []
+                    }
+    in
+    PackageInstall.run
+        { stdout = config.stdout
+        , stdin = config.stdin
+        , fsPermission = config.fsPermission
+        , cpPermission = config.cpPermission
+        , cacheRoot = config.cacheRoot
+        , corePath = config.corePath
+        , interactive = config.interactive
+        , useColor = config.useColor
+        }
+        { projectPath = projectPath
+        , outline = outline
+        }
+        |> Task.mapError InstallError
+        |> Task.andThen
+            (\_ ->
+                Path.append (Path.fromPosixString "src") projectPath
+                    |> FileSystem.makeDirectory config.fsPermission { recursive = True }
+                    |> Task.andThen
+                        (\_ ->
+                            Path.append (Path.fromPosixString Outline.fileName) projectPath
+                                |> FileSystem.writeFile config.fsPermission (Bytes.fromString (Outline.toToml outline))
+                        )
+                    |> Task.mapError FileSystemFailure
+                    |> Task.map (\_ -> outline)
+            )
+
+
+prettifyError : Error -> Report
+prettifyError err =
+    when err is
+        AlreadyInitialized ->
+            Report.create
+                "EXISTING PROJECT"
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words "You already have a geng.toml file, so there's nothing for me to initialize!"
+                    , PP.empty
+                    , PP.block
+                        [ PP.text "Maybe "
+                        , PP.color PP.Green (Terminal.Help.makeLink "init")
+                        , PP.text " "
+                        , PP.words "can help you figure out what to do next?"
+                        ]
+                    ]
+                )
+
+        FileSystemFailure fsErr ->
+            Report.create
+                "FILESYSTEM ERROR"
+                (Just <| FileSystem.errorPath fsErr)
+                (PP.verticalBlock
+                    [ PP.words "An unexpected error occured when accessing the filesystem."
+                    , PP.empty
+                    , PP.words "The error provided by the operating system is:"
+                    , PP.empty
+                    , PP.words (FileSystem.errorToString fsErr)
+                        |> PP.color PP.Red
+                        |> PP.indent
+                    , PP.empty
+                    , PP.words "Verify that you have access to this path. If the error persist, consider submitting a bug report."
+                    ]
+                )
+
+        PromptError streamError ->
+            Report.create
+                "STREAM ERROR"
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words "An unexpected error occured with either the standard output or standard input streams."
+                    , PP.empty
+                    , PP.words "The error is:"
+                    , PP.empty
+                    , PP.words (WebStream.errorToString streamError)
+                        |> PP.color PP.Red
+                        |> PP.indent
+                    , PP.empty
+                    , PP.words "This is most likely a bug. Consider submitting a bug report."
+                    ]
+                )
+
+        InstallError installError ->
+            PackageInstall.prettifyError installError

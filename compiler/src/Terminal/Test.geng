@@ -1,0 +1,643 @@
+module Terminal.Test exposing
+    ( Error(..)
+    , Made
+    , erlBeside
+    , make
+    , prettifyError
+    , runApplication
+    , startsApplication
+    )
+
+{-| `geng test` (geng-lang `m2-beam-toptier.md` D461, §TT33; `releasing.md`
+§RL17): a project's tests, built for its target and run.
+
+A package's tests are in the package (geng-lang `workspaces.md` Dnene123):
+the modules in its `tests/`, built as an application that depends on the
+package by path, on `[test-dependencies]` as well as its dependencies, and on
+each runtime it is tested on. That is its own runtime, or for `any` each one
+`[test] runtimes` names, or `node`. Each runtime's build resolves in
+`.geng/test/<runtime>/`, where its lock and cache are, so the package's own
+build and the other runtimes' are left alone; it is handed to the binary in
+the package's directory, so that its errors name the package's files.
+
+The tests are the `suites : Array Suite` of every module whose header exposes
+`suites` by name. The command writes a module of its own, `GengTest`, whose
+`main` runs them with the target's runner, given the command's patterns and
+options, and builds from it; the module is written under the project's
+`.geng/`, not into its source directories. On the BEAM, a project whose
+manifest names a `supervisor` is started as its application, so its tree is
+running before the first test.
+-}
+
+import Bytes
+import ChildProcess
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
+import Compiler.Ast.Source as AST
+import Compiler.ModuleName as ModuleName exposing (ModuleName)
+import Compiler.Outline as Outline exposing (Outline)
+import Compiler.PackageName as PackageName
+import Compiler.Parse.Context
+import Compiler.Parse.Module
+import Compiler.Paths
+import Compiler.Runtime as Runtime exposing (Runtime)
+import Dict exposing (Dict)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import SemanticVersionRange
+import String.Parser.Advanced
+import Task exposing (Task)
+import Terminal.Beam
+import Terminal.Ending as Ending
+import Terminal.Native
+import Terminal.PackageInstall as PackageInstall
+import Terminal.Run
+
+
+type Error
+    = RunError Terminal.Run.Error
+    | ReadOutline PackageInstall.ReadProjectOutlineError
+    | FindSources Outline.FindSourceFilesError
+    | NoRunner Runtime
+    | NotTestedOn { package : Runtime, runtime : Runtime }
+    | NoTests
+    | NameTaken
+    | HeaderDoesNotParse { moduleName : String, message : String }
+    | CannotWrite FileSystem.Error
+    | CannotStart ChildProcess.SpawnError
+
+
+type alias Config =
+    { fsPermission : FileSystem.Permission
+    , cpPermission : ChildProcess.Permission
+    , cacheRoot : Compiler.Paths.CacheRoot
+    , corePath : Path
+    , useColor : Bool
+    , pathToString : Path -> String
+    }
+
+
+{-| What `make` answers: the build, as `geng run`'s is, and whether its tests
+run on the BEAM.
+-}
+type alias Made =
+    { compiling : Terminal.Run.Compiling
+    , beam : Bool
+    , outline : Outline
+    -- the runtime a package's tests are built for, shown when there are
+    -- several (Dnene123)
+    , runtime : Maybe String
+    }
+
+
+{-| The module the command writes. A project with a module of that name is
+refused rather than shadowed.
+-}
+mainModule : String
+mainModule =
+    "GengTest"
+
+
+{-| How `GengTest` runs the suites on a target: the runner module and the
+platform modules it needs, the expression that answers the environment, and
+the one that acquires the permission `--junit-xml` writes with, where the
+platform has files. Each runner is in a standard package, which the build
+includes because `GengTest` imports it (geng-lang `releasing.md` §RL15).
+-}
+type alias Runner =
+    { module_ : String
+    , imports : Array String
+    , environment : String
+    , fileSystem : Maybe String
+    }
+
+
+runnerFor : Outline -> Runner
+runnerFor outline =
+    if Terminal.Beam.isTarget outline then
+        { module_ = "Test.Runner.Beam"
+        , imports = [ "Beam" ]
+        , environment = "Beam.getEnvironment"
+        , fileSystem = Nothing
+        }
+
+    else if Terminal.Native.isTarget outline then
+        -- geng-lang `m3-closeout.md` D759.
+        { module_ = "Test.Runner.Os"
+        , imports = [ "Os.Env", "Os.File" ]
+        , environment = "Os.Env.getEnvironment"
+        , fileSystem = Just "Os.File.initialize"
+        }
+
+    else
+        { module_ = "Test.Runner.Node"
+        , imports = [ "FileSystem", "Node" ]
+        , environment = "Node.getEnvironment"
+        , fileSystem = Just "FileSystem.initialize"
+        }
+
+
+{-| Find the tests, write `GengTest`, and hand the build to `Terminal.Run`:
+one build for an application, and one for each runtime a package is tested on.
+-}
+make : Config -> Task Error (Array Made)
+make config =
+    Task.await (PackageInstall.readProjectOutline config.fsPermission |> Task.mapError ReadOutline) <| \projectOutline ->
+        when projectOutline.outline is
+            Outline.App _ ->
+                makeOne config identity projectOutline
+                    |> Task.map (\made -> [ made ])
+
+            Outline.Pkg pkg ->
+                -- a package with no `tests/` has no tests, which is said so
+                Task.await (hasTests config projectOutline.projectPath) <| \_ ->
+                Task.await (fromResult (runtimesOf pkg)) <| \runtimes ->
+                    runtimes
+                        |> Array.map
+                            (\runtime ->
+                                makeOne config
+                                    (inPackage projectOutline.projectPath)
+                                    (testProject projectOutline.projectPath pkg runtime)
+                                    |> Task.map (\made -> { made | runtime = Just (Runtime.toString runtime) })
+                            )
+                        |> Task.sequence
+
+
+hasTests : Config -> Path -> Task Error {}
+hasTests config packagePath =
+    FileSystem.checkAccess config.fsPermission [] (Path.append (Path.fromPosixString "tests") packagePath)
+        |> Task.map (\_ -> {})
+        |> Task.mapError (\_ -> NoTests)
+
+
+makeOne : Config -> (PackageInstall.PackageResolution -> PackageInstall.PackageResolution) -> { projectPath : Path, outline : Outline } -> Task Error Made
+makeOne config handOver projectOutline =
+    let
+        runner =
+            runnerFor projectOutline.outline
+
+        findSources =
+            Outline.findSourceFiles config.fsPermission projectOutline.outline projectOutline.projectPath
+                |> Task.mapError FindSources
+
+        -- a package's tests' project is under `.geng/test/`, and its
+        -- source directory is reached through it
+        made =
+            FileSystem.makeDirectory config.fsPermission { recursive = True } projectOutline.projectPath
+                |> Task.map (\_ -> {})
+                |> Task.mapError CannotWrite
+    in
+    Task.await made <| \_ ->
+    Task.await findSources <| \sources ->
+    -- `findSourceFiles` returns a module's externs too (`Ext/Sound.js`), which
+    -- the build needs and which have no Geng header to read (releasing.md
+    -- §RL17.9).
+    Task.await (fromResult (testModules (Array.keepIf (\source -> source.path.extension == "geng") sources))) <| \modules ->
+        let
+            generated =
+                projectOutline.projectPath
+                    |> Path.append (Path.fromPosixString (".geng/geng-test/" ++ mainModule ++ ".geng"))
+
+            text =
+                mainSource runner modules
+        in
+        Task.await (write config.fsPermission generated text) <| \_ ->
+            Terminal.Run.makeProjectWith config
+                { entryPoints = ModuleName.fromString mainModule |> Maybe.map (\m -> [ m ]) |> Maybe.withDefault []
+                , outputName = "test"
+                , simulate = False
+                , prepare =
+                    \resolution ->
+                        -- `GengTest` imports the runner, a standard package, so
+                        -- the build includes it now that the module is among the
+                        -- project's (releasing.md §RL15).
+                        PackageInstall.includeStandard config { resolution | rootSources = Dict.set mainModule { path = generated, data = text } resolution.rootSources }
+                            |> Task.map handOver
+                            |> Task.mapError Terminal.Run.PackageInstallError
+                }
+                projectOutline
+                |> Task.mapError RunError
+                |> Task.map (\compiling -> { compiling = compiling, beam = Terminal.Beam.isTarget projectOutline.outline, outline = projectOutline.outline, runtime = Nothing })
+
+
+{-| The runtimes a package is tested on (Dnene123): its own, or for `any`
+those `[test] runtimes` names, or `node`. Each must be one a test runner runs
+on and, for a package that is not `any`, the package's own.
+-}
+runtimesOf : Outline.PkgOutline -> Result Error (Array Runtime)
+runtimesOf pkg =
+    let
+        named =
+            if pkg.runtime == Runtime.Any then
+                if Array.isEmpty pkg.testRuntimes then
+                    [ Runtime.Node ]
+
+                else
+                    pkg.testRuntimes
+
+            else if Array.isEmpty pkg.testRuntimes then
+                [ pkg.runtime ]
+
+            else
+                pkg.testRuntimes
+
+        check runtime result =
+            Result.andThen
+                (\soFar ->
+                    if pkg.runtime /= Runtime.Any && runtime /= pkg.runtime then
+                        Err (NotTestedOn { package = pkg.runtime, runtime = runtime })
+
+                    else if Array.member runtime [ Runtime.Node, Runtime.Beam, Runtime.Os ] then
+                        Ok (Array.pushLast runtime soFar)
+
+                    else
+                        Err (NoRunner runtime)
+                )
+                result
+    in
+    Array.foldl check (Ok []) named
+
+
+{-| The application a package's tests are built as, on one runtime, at
+`.geng/test/<runtime>/` (Dnene123): its source directory the package's
+`tests/`, and its dependencies the package's, its test dependencies and the
+package itself, by path, with the package's `[sources]`.
+-}
+testProject : Path -> Outline.PkgOutline -> Runtime -> { projectPath : Path, outline : Outline }
+testProject packagePath pkg runtime =
+    let
+        up =
+            Path.fromPosixString "../../.."
+
+        fromHere source =
+            when source is
+                Outline.LocalPath path ->
+                    if path.root == "" then
+                        Outline.LocalPath (Path.prepend up path)
+
+                    else
+                        source
+
+                _ ->
+                    source
+
+        name =
+            PackageName.toString pkg.name
+    in
+    { projectPath = Path.append (Path.fromPosixString (".geng/test/" ++ Runtime.toString runtime)) packagePath
+    , outline =
+        Outline.App
+            { runtime = runtime
+            , target = targetOf runtime
+            , sourceDirectories = [ Path.fromPosixString "../../../tests" ]
+            , erlangLibraries = []
+            , name = Nothing
+            , version = Nothing
+            , supervisor = Nothing
+            , pkgConfig = []
+            , libraries = []
+            , nativeFlags = Outline.noNativeFlags
+            , subsystem = "console"
+            , gengVersion = pkg.gengVersion
+            , allowNewer = []
+            , dependencies =
+                Dict.union pkg.dependencies pkg.testDependencies
+                    |> Dict.set name (SemanticVersionRange.fromExact pkg.version)
+            , sources =
+                Dict.map (\_ source -> fromHere source) pkg.sources
+                    |> Dict.set name (Outline.LocalPath up)
+            , fromWorkspace = pkg.fromWorkspace
+            }
+    }
+
+
+targetOf : Runtime -> String
+targetOf runtime =
+    when runtime is
+        Runtime.Beam ->
+            "beam"
+
+        Runtime.Os ->
+            "native"
+
+        _ ->
+            "js"
+
+
+{-| A package's tests' build handed over in the package's directory, with
+its cache where it resolved (Dnene123). Its paths are written without the
+`..` steps that lead back up, so that the binary names `tests/Foo.geng`.
+-}
+inPackage : Path -> PackageInstall.PackageResolution -> PackageInstall.PackageResolution
+inPackage packagePath resolution =
+    { resolution
+        | projectPath = packagePath
+        , cachePath =
+            -- a workspace member's tests keep theirs under the root's
+            -- (Dnene124)
+            when resolution.cachePath is
+                Just _ ->
+                    resolution.cachePath
+
+                Nothing ->
+                    Just (Path.append (Path.fromPosixString ".geng") resolution.projectPath)
+        , rootSources = Dict.map (\_ file -> { file | path = normalize file.path }) resolution.rootSources
+        , dependencies = Dict.map (\_ dep -> { dep | path = normalize dep.path }) resolution.dependencies
+    }
+
+
+{-| A path with each `..` taken off the directory before it, and each `.`
+dropped. -}
+normalize : Path -> Path
+normalize path =
+    { path
+        | directory =
+            Array.foldl
+                (\part kept ->
+                    if part == "." then
+                        kept
+
+                    else if part == ".." then
+                        when Array.last kept is
+                            Just last ->
+                                if last == ".." then
+                                    Array.pushLast part kept
+
+                                else
+                                    Array.dropLast 1 kept
+
+                            Nothing ->
+                                Array.pushLast part kept
+
+                    else
+                        Array.pushLast part kept
+                )
+                []
+                path.directory
+    }
+
+
+fromResult : Result x a -> Task x a
+fromResult result =
+    when result is
+        Ok value ->
+            Task.succeed value
+
+        Err error ->
+            Task.fail error
+
+
+{-| The modules whose suites run: every module whose header exposes `suites`
+by name.
+-}
+testModules : Array { path : Path, moduleName : ModuleName, source : String } -> Result Error (Array String)
+testModules sources =
+    let
+        names =
+            Array.map (\s -> ModuleName.toString s.moduleName) sources
+
+        found source soFar =
+            headerOf source
+                |> Result.map
+                    (\exports ->
+                        if exposes "suites" exports then
+                            Array.pushLast (ModuleName.toString source.moduleName) soFar
+
+                        else
+                            soFar
+                    )
+    in
+    if Array.member mainModule names then
+        Err NameTaken
+
+    else
+        Array.foldl (\source result -> Result.andThen (found source) result) (Ok []) sources
+            |> Result.andThen
+                (\modules ->
+                    if Array.isEmpty modules then
+                        Err NoTests
+
+                    else
+                        Ok (Array.sort modules)
+                )
+
+
+headerOf : { path : Path, moduleName : ModuleName, source : String } -> Result Error AST.Exposing
+headerOf source =
+    when String.Parser.Advanced.run Compiler.Parse.Module.headerParser Compiler.Parse.Context.empty source.source is
+        Err deadEnds ->
+            Err
+                (HeaderDoesNotParse
+                    { moduleName = ModuleName.toString source.moduleName
+                    , message = Compiler.Parse.Module.errorsToString source.source deadEnds
+                    }
+                )
+
+        Ok header ->
+            Ok header.exports
+
+
+exposes : String -> AST.Exposing -> Bool
+exposes value exposing_ =
+    when exposing_ is
+        AST.Open ->
+            False
+
+        AST.Explicit exposed ->
+            Array.any
+                (\e ->
+                    when e is
+                        AST.ExposedLower name ->
+                            name.value == value
+
+                        _ ->
+                            False
+                )
+                exposed
+
+
+{-| `GengTest`: the runner's `runWith`, given the environment, the permission
+`--junit-xml` writes with where the platform has one, and every module's
+suites in the order of the modules' names.
+-}
+mainSource : Runner -> Array String -> String
+mainSource runner modules =
+    let
+        suites =
+            String.join "\n                                ++ " (Array.map (\m -> m ++ ".suites") modules)
+
+        permissions =
+            when runner.fileSystem is
+                Just acquire ->
+                    [ "                    { init = " ++ acquire
+                    , "                    , fileSystem = Just"
+                    ]
+
+                Nothing ->
+                    [ "                    { init = Task.succeed {}" ]
+    in
+    String.join "\n"
+        ([ "module " ++ mainModule ++ " exposing (main)"
+         , ""
+         , "import Task exposing (Task)"
+         , "import " ++ runner.module_
+         ]
+            ++ Array.map (\m -> "import " ++ m) runner.imports
+            ++ Array.map (\m -> "import " ++ m) modules
+            ++ [ ""
+               , ""
+               , "main : Task Never {}"
+               , "main ="
+               , "    " ++ runner.environment
+               , "        |> Task.andThen"
+               , "            (\\env ->"
+               , "                " ++ runner.module_ ++ ".runWith env"
+               ]
+            ++ permissions
+            ++ [ "                    , globalSetUp = \\_ -> Task.succeed {}"
+               , "                    , globalTearDown = \\_ -> Task.succeed {}"
+               , "                    , suites ="
+               , "                        \\_ ->"
+               , "                            " ++ suites
+               , "                    }"
+               , "            )"
+               , ""
+               ]
+        )
+
+
+write : FileSystem.Permission -> Path -> String -> Task Error {}
+write fsPermission path text =
+    let
+        directory =
+            Path.parentPath path |> Maybe.withDefault Path.empty
+    in
+    FileSystem.makeDirectory fsPermission { recursive = True } directory
+        |> Task.andThen (\_ -> FileSystem.writeFile fsPermission (Bytes.fromString text) path)
+        |> Task.map (\_ -> {})
+        |> Task.mapError CannotWrite
+
+
+{-| Whether the tests run in the application rather than the escript: a `beam`
+project whose manifest names a `supervisor`.
+-}
+startsApplication : Made -> Bool
+startsApplication made =
+    made.beam
+        && (when made.outline is
+                Outline.App app ->
+                    app.supervisor /= Nothing
+
+                Outline.Pkg _ ->
+                    False
+           )
+
+
+{-| Run a BEAM build's tests in its application: a node of its own, with the
+build's modules on its path, that starts the application, whose `geng_app`
+starts the tree and then `GengTest.main`, given the runner's arguments after
+`-extra`, and ends with the run's status (D434). An application that does not start ends with status 1 and the reason.
+-}
+runApplication :
+    { cpPermission : ChildProcess.Permission
+    , erl : String
+    , ebin : String
+    , application : String
+    , environment : Dict String String
+    , arguments : Array String
+    }
+    -> Task Error Int
+runApplication config =
+    let
+        start =
+            "case application:ensure_all_started('"
+                ++ config.application
+                ++ "') of {ok, _} -> ok; {error, Reason} -> io:format(standard_error, \"the application did not start: ~0tp~n\", [Reason]), erlang:halt(1) end."
+    in
+    { (ChildProcess.defaultSpawnOptions ChildProcess.Integrated)
+        | shell = ChildProcess.NoShell
+        , environmentVariables =
+            if Dict.isEmpty config.environment then
+                ChildProcess.InheritEnvironmentVariables
+
+            else
+                ChildProcess.MergeWithEnvironmentVariables config.environment
+    }
+        |> ChildProcess.spawn config.cpPermission config.erl ([ "-noshell", "-pa", config.ebin, "-eval", start, "-extra" ] ++ config.arguments)
+        |> Task.mapError CannotStart
+        |> Task.andThen ChildProcess.waitForExit
+        |> Task.map Ending.status
+
+
+{-| The `erl` an application's tests are started with: `GENG_ERL`, or the
+`erl` beside the `escript` the build resolved when that is a path, or `erl` on
+`PATH`, in the order D390 resolves `escript` itself.
+-}
+erlBeside : Dict String String -> String -> String
+erlBeside envVars escript =
+    when Dict.get "GENG_ERL" envVars is
+        Just given ->
+            given
+
+        Nothing ->
+            when String.lastIndexOf "/" escript is
+                Just index ->
+                    String.slice 0 (index + 1) escript ++ "erl"
+
+                Nothing ->
+                    "erl"
+
+
+prettifyError : Error -> Report
+prettifyError error =
+    when error is
+        RunError err ->
+            Terminal.Run.prettifyError err
+
+        ReadOutline err ->
+            PackageInstall.prettifyProjectOutlineError err
+
+        FindSources err ->
+            Report.create "CANNOT READ THE PROJECT'S MODULES"
+                Nothing
+                (PP.words (PackageInstall.outlineFindSourcesErrorToString err))
+
+        NoRunner runtime ->
+            Report.create "NO TEST RUNNER"
+                Nothing
+                (PP.words ("This package would be tested on the " ++ Runtime.toString runtime ++ " runtime, and `geng test` has a runner for node, beam and os only. A package of runtime any names the runtimes it is tested on under [test] runtimes."))
+
+        NotTestedOn { package, runtime } ->
+            Report.create "A RUNTIME THE PACKAGE CANNOT RUN ON"
+                Nothing
+                (PP.words ("[test] runtimes names " ++ Runtime.toString runtime ++ ", and this package's runtime is " ++ Runtime.toString package ++ ". A package is tested on its own runtime; only a package of runtime any names others."))
+
+        NoTests ->
+            Report.create "NO TESTS"
+                Nothing
+                (PP.words "No module of this project exposes a value named `suites`. Expose a `suites : Array Test.Suite` from each module that has tests, by name. A package's tests are in its tests/ directory, beside src/.")
+
+        NameTaken ->
+            Report.create "A MODULE HAS THE TEST RUNNER'S NAME"
+                Nothing
+                (PP.words ("This project has a module named " ++ mainModule ++ ", which is the name of the module `geng test` writes to run the tests. Rename it."))
+
+        HeaderDoesNotParse { moduleName, message } ->
+            Report.create "A MODULE'S HEADER DOES NOT PARSE"
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words ("I read each module's header to find the ones that expose `suites`, and " ++ moduleName ++ "'s does not parse:")
+                    , PP.empty
+                    , PP.words message |> PP.indent
+                    ]
+                )
+
+        CannotWrite err ->
+            Report.create "CANNOT WRITE THE TEST RUNNER"
+                Nothing
+                (PP.words ("I could not write the module that runs the tests: " ++ FileSystem.errorToString err))
+
+        CannotStart err ->
+            Report.create "CANNOT START A PROCESS"
+                Nothing
+                (PP.words ("I could not start `" ++ err.program ++ "`: " ++ err.errorCode))
