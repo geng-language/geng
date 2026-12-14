@@ -77,14 +77,14 @@ from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GEN = os.path.join(HERE, "gen-random.py")
-APP = os.path.join(HERE, "..", "..", "..", "vendor", "gilramir", "gren-format", "app")
+APP = os.path.join(HERE, "..", "..", "..", "tools", "format", "app")
 DB_DEFAULT = os.path.join(HERE, "fuzzrun.db")
 OUT_DEFAULT = os.path.join(HERE, "fuzzrun-out")
 CONFIG_DEFAULT = os.path.join(HERE, "fuzzrun.toml")
 
 # Source trees whose changes make a built app stale.
 SRC_DIRS = [os.path.join(HERE, "..", "src"),
-            os.path.join(HERE, "..", "..", "..", "vendor", "gilramir", "gren-format", "src")]
+            os.path.join(HERE, "..", "..", "..", "tools", "format", "src")]
 
 STARTER_CONFIG = '''\
 # fuzzrun.toml — profiles for long gen-random.py sweeps.
@@ -870,7 +870,7 @@ def pick_lane(lanes, chunks_run, disabled):
 def check_app_is_current(args):
     """A long sweep of a stale binary tests the wrong code."""
     if not os.path.exists(APP):
-        raise SystemExit("app not found: %s\n  (cd ../../../vendor/gilramir/gren-format && "
+        raise SystemExit("app not found: %s\n  (cd ../../../tools/format && "
                          "./build.sh)" % APP)
     if args.allow_stale_app:
         return
@@ -878,7 +878,7 @@ def check_app_is_current(args):
         raise SystemExit(
             "the built app is older than the formatter sources.\n"
             "  A long sweep of a stale binary tests the wrong code.\n"
-            "  Rebuild:  cd ../../../vendor/gilramir/gren-format && ./build.sh\n"
+            "  Rebuild:  cd ../../../tools/format && ./build.sh\n"
             "  Or sweep the old build anyway: --allow-stale-app")
 
 
@@ -2116,7 +2116,7 @@ def cmd_worker(args):
     host, port = parse_master(args.master)
     token = load_token(args.out, create=False, override=args.token)
     if not os.path.exists(APP):
-        raise SystemExit("app not found: %s\n  (cd ../../../vendor/gilramir/gren-format && "
+        raise SystemExit("app not found: %s\n  (cd ../../../tools/format && "
                          "./build.sh)" % APP)
     if not os.path.exists(GEN):
         raise SystemExit("gen-random.py not found: %s" % GEN)
@@ -2491,17 +2491,17 @@ def check_hint(bucket):
     said "run --show" would read as "already fixed". A **sort-order** find is
     about a PAIR of inputs and cannot be re-tested from one file at all."""
     if bucket == "predicate-lie":
-        return "node ../../../vendor/gilramir/gren-format/app --audit-predicates input.min.gren"
+        return "node ../../../tools/format/app --audit-predicates input.min.gren"
     if bucket.startswith("rui-"):
         # Plain --show exits 0 on every one of these: the ordinary path passed
         # before this oracle ran at all. The flag is the whole finding.
-        return ("node ../../../vendor/gilramir/gren-format/app --remove-unused-imports --show "
+        return ("node ../../../tools/format/app --remove-unused-imports --show "
                 "input.min.gren")
     if bucket == "comment-loss":
         return ("--show exits 0 on this class. Compare the comment multisets:\n"
-                "#          node ../../../vendor/gilramir/gren-format/app --pre-context input.min.gren\n"
-                "#          node ../../../vendor/gilramir/gren-format/app --show input.min.gren > f.gren\n"
-                "#          node ../../../vendor/gilramir/gren-format/app --pre-context f.gren\n"
+                "#          node ../../../tools/format/app --pre-context input.min.gren\n"
+                "#          node ../../../tools/format/app --show input.min.gren > f.gren\n"
+                "#          node ../../../tools/format/app --pre-context f.gren\n"
                 "#          (report.txt already lists what went missing)")
     if bucket == "sort-order":
         return ("needs BOTH inputs — format input.min.gren and permuted.gren "
@@ -2512,7 +2512,7 @@ def check_hint(bucket):
         # `--show` exits 0 on every one of them, so the obvious hint would read
         # as "already fixed" the way it would for comment-loss.
         return ("--show exits 0 on this class — the layout is wrong but stable.\n"
-                "#          node ../../../vendor/gilramir/gren-format/app --show input.min.gren "
+                "#          node ../../../tools/format/app --show input.min.gren "
                 "> f.gren\n"
                 "#          then look at the row / declaration report.txt names")
     if bucket == "break-ignored":
@@ -2520,7 +2520,7 @@ def check_hint(bucket):
                 "unbroken.gren\n#          does not; they format to the same "
                 "bytes, which is the finding\n"
                 "#          (export --full carries unbroken.gren)")
-    return "node ../../../vendor/gilramir/gren-format/app --show input.min.gren"
+    return "node ../../../tools/format/app --show input.min.gren"
 
 
 def _export_file(out, path, name, max_lines):

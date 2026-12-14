@@ -490,10 +490,10 @@ SUITES = [
     # signature, both of which the cut lost before (Dnene15).
     Suite(
         "format-cli",
-        "vendor/gilramir/gren-format/tests",
+        "tools/format/tests",
         [Run("Main", {"passed": 91, "failed": 0})],
         kind="unit-node",
-        prebuild=[("vendor/gilramir/gren-format", "Main", "app")],
+        prebuild=[("tools/format", "Main", "app")],
     ),
     Suite(
         "toml-conformance",

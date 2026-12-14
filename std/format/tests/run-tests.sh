@@ -30,7 +30,7 @@ python3 "$(dirname "$(realpath "$0")")/check-divergence-index.py" || exit 1
 
 # Built with geng-lang's compiler/ (this is geng-lang's std/format since the
 # fold, releasing.md §RL21), which reads tests/geng.toml and the [sources]
-# paths it names, as vendor/gilramir/gren-format's build.sh does. It needs `devbox run build` to have been run in
+# paths it names, as tools/format's build.sh does. It needs `devbox run build` to have been run in
 # compiler, and its runtime needs that checkout's Node.
 cd "$(dirname "$(realpath "$0")")"
 geng_lang="$(cd ../../.. && pwd)"

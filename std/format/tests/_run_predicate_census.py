@@ -32,7 +32,7 @@ import subprocess
 import sys
 from appcmd import NODE
 
-APP = pathlib.Path(__file__).resolve().parents[3] / "vendor" / "gilramir" / "gren-format" / "app"
+APP = pathlib.Path(__file__).resolve().parents[3] / "tools" / "format" / "app"
 
 
 def main():

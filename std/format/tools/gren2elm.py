@@ -15,7 +15,7 @@ why it lives here and the rest of the workflow is prose. Run from
 
     python3 tools/gren2elm.py F.gren F.elm
     elm-format --stdin < F.elm | python3 tools/gren2elm.py --normalize - > elm.out
-    node ../../vendor/gilramir/gren-format/app --show F.gren > gren.out
+    node ../../tools/format/app --show F.gren > gren.out
     diff elm.out gren.out
 
 `--normalize` is the second half of that and exists so the diff shows only

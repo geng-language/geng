@@ -46,7 +46,7 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-GREN_FORMAT = os.path.join(HERE, "..", "..", "..", "vendor", "gilramir", "gren-format", "gren-format.sh")
+GREN_FORMAT = os.path.join(HERE, "..", "..", "..", "tools", "format", "gren-format.sh")
 MARKER = "{- ¤ -}"
 
 DEFAULT_FILE = os.path.join(HERE, "testfiles", "KitchenSink", "KitchenSink.formatted.geng")

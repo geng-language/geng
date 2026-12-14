@@ -28,7 +28,7 @@ source was last compiled — not your working tree.
 Never rebuild while a fuzzer is running.
 
 ```bash
-cd ../../../vendor/gilramir/gren-format && ./build.sh
+cd ../../../tools/format && ./build.sh
 ```
 
 **Pass `-j`.** The drivers default to `-j 2`; this machine has 16 cores, so
@@ -95,7 +95,7 @@ Writing it found six such claims, three of them one day old. Nothing else goes
 in this directory; `check-divergence-index.py` (run by `run-tests.sh`) fails if
 the mapping stops being 1:1 in either direction.
 
-**Every gate reads Geng.** On the `geng` branch the `../../vendor/gilramir/gren-format/app` the
+**Every gate reads Geng.** On the `geng` branch the `../../tools/format/app` the
 python gates drive is built by the Geng fork from this library and the fork's
 `compiler-common` (geng-lang `m1a-fmt.md` §F18), so `Classes/`, `Attributes/`,
 `ExpressionAnnotation/` and `Refinements/` go through the same fuzzers as the rest, and
@@ -125,7 +125,7 @@ line in `tests/src/Test/Formatter/Format.gren`. Generate the candidate
 `.formatted.geng` with:
 
 ```bash
-node ../../../vendor/gilramir/gren-format/app --show <FileBaseName>.dirty.geng > testfiles/<SuiteDir>/<FileBaseName>.formatted.geng
+node ../../../tools/format/app --show <FileBaseName>.dirty.geng > testfiles/<SuiteDir>/<FileBaseName>.formatted.geng
 ```
 
 then read it before trusting it — nothing checks that the generated output is
@@ -279,7 +279,7 @@ fixture the single-gap pass calls clean in every kind.
 ### Where the code lives
 
 - **`tests/fuzz-idempotency.py`** — the driver: enumerates gaps, perturbs,
-  formats twice, diffs. Invokes `../../../vendor/gilramir/gren-format/gren-format.sh` (the
+  formats twice, diffs. Invokes `../../../tools/format/gren-format.sh` (the
   standalone CLI wrapper) as a subprocess — kept deliberately separate from
   `run-tests.sh` since it walks every gap in the corpus and is much slower
   than the fixture suite.
@@ -711,7 +711,7 @@ Two buckets, kept apart because they mean different things:
 set the pin back":
 
 ```bash
-cd ../../../vendor/gilramir/gren-format
+cd ../../../tools/format
 sed -i 's|"local:../gren-format-lib"|"1.0.1"|' gren.json
 ./build.sh && cp app /tmp/app.baseline
 sed -i 's|"1.0.1"|"local:../gren-format-lib"|' gren.json

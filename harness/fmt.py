@@ -418,8 +418,8 @@ def fixtures(
 
 
 # Tracked `.geng` files check 6 leaves out. The formatter's own fixtures, its
-# test inputs (`*.dirty.geng`, written unformatted on purpose) and the examples
-# of its divergences, are what they are to show something. `std/test`'s
+# test inputs (`*.dirty.geng`, written unformatted on purpose), the CLI's test
+# projects and the examples of its divergences, are what they are to show something. `std/test`'s
 # performance regressions, which its suite never builds (`Tests.geng` names
 # them in a comment), are written with a tuple type, which Gren dropped. The
 # rest of the trees folded in from the forks (releasing.md §RL21) were
@@ -427,6 +427,7 @@ def fixtures(
 NOT_CHECKED = (
     "std/format/tests/testfiles/",
     "std/format/example/",
+    "tools/format/tests/testfiles/",
     "std/test/tests/src/PerformanceRegressionTests.geng",
 )
 

@@ -6,7 +6,7 @@ three AST utilities in `src/Compiler/`, moved here from `compiler-common`
 because only this tooling uses them: `Compiler.Ast.Compare` (semantic AST
 equality), `Compiler.Ast.Source.Json`, `Compiler.Parse.Context.Json`.
 
-The consumer is `../../vendor/gilramir/gren-format/` — the standalone CLI, and the only thing that
+The consumer is `../../tools/format/` — the standalone CLI, and the only thing that
 builds an executable. This package is a library; `tests/` is a separate Gren app
 that depends on it locally.
 
@@ -85,8 +85,8 @@ one?) and guard nothing. Nothing runs them automatically and their exit status
 means nothing; `docs/testing.md` says what each answers and which part is meant
 to be reused.
 
-**Rebuild the CLI first** (`cd ../../vendor/gilramir/gren-format && ./build.sh`): every python gate
-shells out to the built `../../vendor/gilramir/gren-format/app`, so a stale binary tests the wrong
+**Rebuild the CLI first** (`cd ../../tools/format && ./build.sh`): every python gate
+shells out to the built `../../tools/format/app`, so a stale binary tests the wrong
 code. Never rebuild while a fuzzer is running. On the `geng` branch that app is
 built by the Geng fork beside the checkout, so the gates read Geng's syntax, and
 it runs on Node 22 or later, which `tests/appcmd.py` finds (geng-lang
@@ -113,13 +113,13 @@ the upstream ones for weeks.
 ## Inspecting formatter internals
 
 ```bash
-node ../../vendor/gilramir/gren-format/app --show       MyFile.gren   # formatted output (+ all checks) to stdout
-node ../../vendor/gilramir/gren-format/app --show-first MyFile.gren   # first pass only — for non-idempotent cases
-node ../../vendor/gilramir/gren-format/app --lpt        MyFile.gren   # Logical Printing Tree as JSON
-node ../../vendor/gilramir/gren-format/app --rt         MyFile.gren   # the render tree: the same tree, positions stripped
-node ../../vendor/gilramir/gren-format/app --box        MyFile.gren   # the Box tree per declaration
-node ../../vendor/gilramir/gren-format/app --pre-ast / --pre-context / --post-ast / --post-context
-node ../../vendor/gilramir/gren-format/app --decisions  MyFile.gren   # which decisions differed between two formats
+node ../../tools/format/app --show       MyFile.gren   # formatted output (+ all checks) to stdout
+node ../../tools/format/app --show-first MyFile.gren   # first pass only — for non-idempotent cases
+node ../../tools/format/app --lpt        MyFile.gren   # Logical Printing Tree as JSON
+node ../../tools/format/app --rt         MyFile.gren   # the render tree: the same tree, positions stripped
+node ../../tools/format/app --box        MyFile.gren   # the Box tree per declaration
+node ../../tools/format/app --pre-ast / --pre-context / --post-ast / --post-context
+node ../../tools/format/app --decisions  MyFile.gren   # which decisions differed between two formats
 ```
 
 `--lpt` is the most useful flag for comment-placement and layout bugs. Reach

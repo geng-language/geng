@@ -49,7 +49,7 @@ Usage:
     ./audit-predicates.py -j 12                 # 12 audits at a time
     ./audit-predicates.py -v                    # list every finding, not just the summary
 
-Requires an up-to-date `../../../vendor/gilramir/gren-format/app` (cd ../../../vendor/gilramir/gren-format && ./build.sh).
+Requires an up-to-date `../../../tools/format/app` (cd ../../../tools/format && ./build.sh).
 Exit status is non-zero if any finding is reported.
 """
 
@@ -65,7 +65,7 @@ from corpus import add_corpus_argument, corpus_files_for
 from appcmd import NODE
 
 HERE = pathlib.Path(__file__).resolve().parent
-APP = HERE.parents[2] / "vendor" / "gilramir" / "gren-format" / "app"
+APP = HERE.parents[2] / "tools" / "format" / "app"
 
 
 def audit(path):
@@ -101,7 +101,7 @@ def main():
     args = ap.parse_args()
 
     if not APP.exists():
-        sys.exit(f"{APP} not found -- run (cd ../../../vendor/gilramir/gren-format && ./build.sh) first")
+        sys.exit(f"{APP} not found -- run (cd ../../../tools/format && ./build.sh) first")
 
     files = args.files or [pathlib.Path(p) for p in corpus_files_for(args.corpus)]
     if not files:

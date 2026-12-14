@@ -5,20 +5,21 @@
 This repository holds the compiler, the standard library, the design
 documents, the conformance corpus, the benchmarks and the differential
 harness. Since the fold (`releasing.md` §RL21, Dnene96) the seven `gren-lang`
-forks, `format-lib` and the coverage tool are directories here, with their
-history:
+forks, `format-lib`, the coverage tool and the `gren-format` CLI are
+directories here, with their history:
 
 - `compiler/`: the compiler, the Haskell backend and the front end;
 - `std/<name>`: the standard packages, `core` among them;
 - `internal/<name>`: the backends, `core-wire`, `own`, `refine`, `sat` and
   `simulation`;
-- `tools/coverage`.
+- `tools/coverage`, and `tools/format`, the standalone formatter CLI
+  (§RL21.10).
 
 `vendor/` holds only checkouts that are not folded, named in
 `scripts/vendor-pins.tsv`: the separate packages, each a repository of its
 own read on `main` (`vendor/geng-language/argparse` and `explore`,
-`vendor/gilramir/geng-diff` and `geng-i18next`, releasing.md §RL21.8), the
-`gren-format` CLI on its `geng` branch, and reference sources. `scripts/vendor.sh` sets them up,
+`vendor/gilramir/geng-diff` and `geng-i18next`, releasing.md §RL21.8), and
+reference sources. `scripts/vendor.sh` sets them up,
 `scripts/push.sh` backs them up, and `scripts/pull.sh` brings another
 machine's checkouts, puritty's, the Story Point Saloon's, the site's
 (`~/prj/geng-language.github.io`) and the standard library documentation's
@@ -38,7 +39,8 @@ is `std/format`, `vendor/gilramir/gren-coverage-node` is `tools/coverage`, and
 `packages/<internal name>` is `internal/<name>`. Since step 5, `packages/explore` is
 `vendor/geng-language/explore`, and `vendor/gilramir/gren-argparse`,
 `gren-diff` and `gren-i18next` are `vendor/geng-language/argparse`,
-`vendor/gilramir/geng-diff` and `geng-i18next`.
+`vendor/gilramir/geng-diff` and `geng-i18next`. Since §RL21.10,
+`vendor/gilramir/gren-format` is `tools/format`.
 
 **When a dependency will not build, set `GENG_DEP_ERRORS=1`.** A dependency
 whose modules cannot be found (an import nothing provides, a header naming

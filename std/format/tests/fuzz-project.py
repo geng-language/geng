@@ -153,7 +153,7 @@ import tempfile
 from appcmd import NODE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-APP = os.path.join(HERE, "..", "..", "..", "vendor", "gilramir", "gren-format", "app")
+APP = os.path.join(HERE, "..", "..", "..", "tools", "format", "app")
 
 spec = importlib.util.spec_from_file_location("genrandom", os.path.join(HERE, "gen-random.py"))
 G = importlib.util.module_from_spec(spec)

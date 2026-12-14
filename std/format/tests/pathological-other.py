@@ -40,7 +40,7 @@ Usage:
     ./pathological-other.py --scenario unicode-identifiers
     ./pathological-other.py -v
 
-Rebuild the `gren-format` app first (`cd ../../../vendor/gilramir/gren-format && ./build.sh`) —
+Rebuild the `gren-format` app first (`cd ../../../tools/format && ./build.sh`) —
 this shells out to it.
 """
 
@@ -53,7 +53,7 @@ from corpus import corpus_files
 from appcmd import NODE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-APP = os.path.join(HERE, "..", "..", "..", "vendor", "gilramir", "gren-format", "app")
+APP = os.path.join(HERE, "..", "..", "..", "tools", "format", "app")
 OUT_DIR = os.path.join(HERE, "pathological-other-out")
 
 
@@ -399,7 +399,7 @@ def main():
     args = ap.parse_args()
 
     if not os.path.exists(APP):
-        print("app not found: %s\n(cd ../../../vendor/gilramir/gren-format && ./build.sh)" % APP,
+        print("app not found: %s\n(cd ../../../tools/format && ./build.sh)" % APP,
               file=sys.stderr)
         return 2
 

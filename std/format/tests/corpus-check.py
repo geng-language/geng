@@ -27,7 +27,7 @@ Usage:
 The parser class F gap (compiler-common#31, `Ctor arg as name`) is out of scope
 for gren-format and is reported separately, not counted as a formatter failure.
 
-Rebuild the `gren-format` app first (`cd ../../../vendor/gilramir/gren-format && ./build.sh`) — this
+Rebuild the `gren-format` app first (`cd ../../../tools/format && ./build.sh`) — this
 shells out to it.
 """
 
@@ -39,7 +39,7 @@ import sys
 from appcmd import NODE
 
 DEFAULT_ROOT = os.path.expanduser("~/prj/gren-format-preview/pkgs")
-APP = os.path.join(os.path.dirname(__file__), "..", "..", "..", "vendor", "gilramir", "gren-format", "app")
+APP = os.path.join(os.path.dirname(__file__), "..", "..", "..", "tools", "format", "app")
 
 
 def classify(stdout, stderr, code):

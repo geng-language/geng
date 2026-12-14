@@ -43,7 +43,7 @@ import importlib.util
 HERE = os.path.dirname(os.path.abspath(__file__))
 FUZZRUN = os.path.join(HERE, "fuzzrun.py")
 GEN = os.path.join(HERE, "gen-random.py")
-APP = os.path.join(HERE, "..", "..", "..", "vendor", "gilramir", "gren-format", "app")
+APP = os.path.join(HERE, "..", "..", "..", "tools", "format", "app")
 
 
 def load_fuzzrun():
@@ -445,7 +445,7 @@ def test_hash_mismatch_refused():
     m = None
     try:
         ctests = os.path.join(clone, "std", "format", "tests")
-        capp = os.path.join(clone, "vendor", "gilramir", "gren-format")
+        capp = os.path.join(clone, "tools", "format")
         os.makedirs(ctests)
         os.makedirs(capp)
         shutil.copy2(FUZZRUN, ctests)
@@ -548,7 +548,7 @@ def main():
     ap.add_argument("-k", metavar="SUBSTRING", help="run only matching tests")
     args = ap.parse_args()
     if not os.path.exists(APP):
-        raise SystemExit("build the app first: cd ../../../vendor/gilramir/gren-format && "
+        raise SystemExit("build the app first: cd ../../../tools/format && "
                          "./build.sh")
     failed = 0
     for name, fn in TESTS:

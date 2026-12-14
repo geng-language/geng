@@ -286,7 +286,7 @@ a bug cannot see that directory — another host, a colleague, an assistant —
 mechanism means, and it is why every `repro` line carries `--max-depth` and
 `--comment-rate`. A reader on another checkout gets nothing from it.
 `input.min.gren` is just a Gren file: no generator, no seed, no generation match,
-just `node ../../../vendor/gilramir/gren-format/app --show` it. The bundle still prints the repro
+just `node ../../../tools/format/app --show` it. The bundle still prints the repro
 command for a reader who does happen to have this generation.
 
 Each failure carries its bucket, message, hit count, seeds, the artifact's app

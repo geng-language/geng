@@ -1,23 +1,24 @@
 # CLAUDE.md — gren-format
 
-The standalone `gren-format` CLI: a Gren **application** (`platform: node`) that
-wires the formatter library (`../gren-format-lib`) and the argument parser
-(`../gren-argparse`) into an executable.
+The standalone `gren-format` CLI: an application (`runtime = "node"`) that
+wires the formatter library (`std/format`) and the argument parser
+(`vendor/geng-language/argparse`) into an executable. It was gilramir/gren-format's
+`geng` branch, folded into geng-lang as `tools/format` with its history
+(geng-lang releasing.md §RL21.10); `geng fmt` is the formatter users run, and
+this CLI keeps the flags the formatter's own gates and fuzzers drive.
 
 The formatting logic is *not* here — it is entirely in
-`../gren-format-lib/src/Formatter/`. This repo owns the CLI surface only.
+`std/format/src/Formatter/`. This directory owns the CLI surface only.
 
 ## Build & run
 
-On the `geng` branch this is a Geng application, built by the fork in the
-geng-lang checkout it is vendored into (geng-lang `m1a-fmt.md` §F18): `build.sh`
-runs `vendor/gren-lang/compiler/app make Main` there, with `geng.toml`'s
-`[sources]` pointing at the vendored library, argparse, `gren-diff` and
-`compiler-common`. The fork has to have been built (`devbox run build` in
-`vendor/gren-lang/compiler`). The app needs Node 22 or later.
+`build.sh` runs the tree's `compiler/app make Main` here, with `geng.toml`'s
+source directories and `[sources]` reaching `std/format`, `compiler/cli`,
+argparse and `geng-diff` (under `vendor/`). The compiler has to have been
+built (`devbox run build` in `compiler/`). The app needs Node 22 or later.
 
 ```bash
-cd gren-format && ./build.sh     # the fork's `make Main --output=app`
+cd tools/format && ./build.sh    # the compiler's `make Main --output=app`
 tests/run-tests.sh               # builds the CLI and its 92-test suite, runs it
 
 ./gren-format.sh --show MyFile.geng   # one file to stdout, with all checks
@@ -78,8 +79,8 @@ exit code, stdout/stderr, JSON output and in-place edits — suites `NoArgs`,
 `ShowFlag`, `JsonFlags`, `Positional`, `NoArgsFormat`, `RemoveUnusedImportsFlag`,
 `ShowProgress`, `DiffFlag`.
 
-The write modes are also swept by `../gren-format-lib/tests/fuzz-project.py`, and
-every python gate in `../gren-format-lib/tests/` shells out to this app — so
+The write modes are also swept by `../../std/format/tests/fuzz-project.py`, and
+every python gate in `../../std/format/tests/` shells out to this app — so
 **rebuild here before running any of them**.
 
 ## More
@@ -87,4 +88,4 @@ every python gate in `../gren-format-lib/tests/` shells out to this app — so
 - [`docs/internals.md`](docs/internals.md) — source layout, the full flag table,
   the `Format.gren` pipeline and `Error` variants, and the four
   `RemoveUnusedImports` range rules with the parser behaviour behind each.
-- `../gren-format-lib/CLAUDE.md` — the formatter itself and its testing gates.
+- `../../std/format/CLAUDE.md` — the formatter itself and its testing gates.

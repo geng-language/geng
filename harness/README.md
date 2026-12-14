@@ -913,9 +913,8 @@ C++ (`ffi.md` F9, Dgmk70). Its work directory is
 
 ## The formatter's fuzzers: `fmt-fuzz.py`
 
-`./harness/fmt-fuzz.py` builds the `gren-format` CLI on
-`vendor/gilramir/gren-format`'s `geng` branch, which the fork builds from the
-vendored `gren-format-lib` and `compiler-common`, and runs the library's own
+`./harness/fmt-fuzz.py` builds the `gren-format` CLI in `tools/format`,
+which the fork builds from `std/format` and `compiler-common`, and runs the library's own
 fuzzers over the syntax Geng added (`docs/m1a-fmt.md` §F18):
 `fuzz-idempotency.py` over the seven Geng fixture suites (`Classes/`,
 `Attributes/`, `ExpressionAnnotation/`, `Refinements/`, `Meant/`,

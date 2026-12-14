@@ -49,11 +49,10 @@ if [ "$version_module" != "$(cat src/Version.geng 2>/dev/null)" ]; then
     echo "build.sh: regenerated src/Version.geng for version ${pkg_version}"
 fi
 
-# Built with the Geng fork beside this checkout (geng-lang's vendor/), which
-# reads this directory's geng.toml and the [sources] paths it names. It needs
-# `devbox run build` to have been run in geng-lang's compiler/ (folded there
-# with format-lib, geng-lang releasing.md §RL21).
-geng_lang="$(cd ../../.. && pwd)"
+# Built with this tree's compiler/ (folded in as tools/format, releasing.md
+# §RL21.10), which reads this directory's geng.toml and the [sources] paths it
+# names. It needs `devbox run build` to have been run in compiler/.
+geng_lang="$(cd ../.. && pwd)"
 compiler="$geng_lang/compiler"
 if [ ! -f "$compiler/app" ]; then
     echo "build.sh: no Geng front end at $compiler/app; run \`devbox run build\` there" >&2

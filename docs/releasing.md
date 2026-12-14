@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -3763,3 +3763,34 @@ more before `v0.1.0`.
   `declarations` chain at 64000 pass alone, the load flakes of §RL21.5.
   `check.sh` passes, 73 checks. puritty builds and its 998 tests pass; the
   saloon's 57 pass, and its page and server build.
+
+### RL21.10 · `gren-format` folds in as `tools/format` (2026-12-14, on gmktec7)
+
+**Dgmk83 · The `gren-format` CLI is folded into this tree, after 0.1.0.**
+Gilbert asked whether its Geng code was still needed, now that `geng fmt`
+is the formatter: what it adds is the CLI around the same library
+(`std/format`), whose flags (`--show`, `--pre-context`, `--audit-predicates`,
+`--remove-unused-imports` and the rest) the formatter's own gates and
+fuzzers drive. So it stays, as a tool of this tree rather than a checkout
+on a branch of another repository (Gilbert, 2026-12-14).
+
+- **The fold:** its `geng` branch, by `git subtree add` unsquashed, one
+  merge commit, as §RL21.5's. Its sources were already in `geng fmt`'s
+  layout; its test projects (`tests/testfiles/`) are left out of `fmt`'s
+  check, as `std/format`'s fixtures are.
+- **Paths:** 89 of the checkout's, in `std/format`'s test scripts, docs,
+  `example/run.sh` and `tools/gren2elm.py`, `harness/fmt-fuzz.py` and the
+  `format-cli` suite, rewritten by a script; it is at the same depth, so
+  only the name changes. Its own `geng.toml`, lock, `build.sh` and test
+  runner reach `std/format`, `compiler/cli` and the root one level less
+  deep, and argparse and `geng-diff` under `vendor/`.
+- **Out of the pins:** its row in `vendor-pins.tsv` is gone. The release
+  is unchanged: the source tarball never took it, and `tools/` is not
+  installed.
+- **The old home:** a last commit on `gren-format`'s `geng` says where the
+  CLI went and that the branch is not updated; `main` stays the Gren
+  formatter. The checkout is set aside, ignored, as
+  `vendor/gilramir/gren-format.folded`.
+- **The gates:** suites (53 of 53, `format-cli`'s 91 tests among them),
+  fmt, fmt-fuzz and docs, the ones that reach the CLI; `format-cli` and
+  `format` pass again with the old checkout moved aside.

@@ -59,7 +59,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-GREN_FORMAT = os.path.join(HERE, "..", "..", "..", "vendor", "gilramir", "gren-format", "gren-format.sh")
+GREN_FORMAT = os.path.join(HERE, "..", "..", "..", "tools", "format", "gren-format.sh")
 
 BRACKETS = {"paren": ("(", ")"), "curly": ("{", "}"), "square": ("[", "]")}
 
@@ -378,7 +378,7 @@ def main():
     parser.add_argument("--rt", action="store_true", help="show the render tree (the LPT with source positions stripped) instead of the LPT")
     parser.add_argument("--condensed", action="store_true", help="collapse subtrees onto one line (README style)")
     parser.add_argument("--width", type=int, default=80, help="line-width cap for --condensed (default: 80)")
-    parser.add_argument("--gren-format-sh", default=GREN_FORMAT, help="path to gren-format.sh (default: ../../../vendor/gilramir/gren-format/gren-format.sh)")
+    parser.add_argument("--gren-format-sh", default=GREN_FORMAT, help="path to gren-format.sh (default: ../../../tools/format/gren-format.sh)")
     args = parser.parse_args()
 
     if sum([args.ast, args.box, args.rt]) > 1:

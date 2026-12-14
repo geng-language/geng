@@ -202,7 +202,7 @@ of what each role means; do not restate it elsewhere, extend it there.
 You can see the roles for any file:
 
 ```bash
-node ../../vendor/gilramir/gren-format/app --lpt MyFile.gren     # JSON; each comment leaf has "role"
+node ../../tools/format/app --lpt MyFile.gren     # JSON; each comment leaf has "role"
 ```
 
 Here is one file exercising all seven. (Every example in this document was
@@ -525,7 +525,7 @@ the paren's column. This is not a prediction about what format² would do; it is
 the shipped formatter, and it takes ten seconds to re-run:
 
 ```bash
-for f in A B C; do node ../../vendor/gilramir/gren-format/app --show $f.gren; done   # three identical outputs
+for f in A B C; do node ../../tools/format/app --show $f.gren; done   # three identical outputs
 ```
 
 Note what the three-way collapse proves, which is more than the one case: the
@@ -1991,8 +1991,8 @@ invisible comma it is recorded on, so the next format agrees.
 Verify any of this yourself:
 
 ```bash
-node ../../vendor/gilramir/gren-format/app --lpt Ex1.gren   # roles
-node ../../vendor/gilramir/gren-format/app --show Ex1.gren  # parse → format → reparse → AST-compare
+node ../../tools/format/app --lpt Ex1.gren   # roles
+node ../../tools/format/app --show Ex1.gren  # parse → format → reparse → AST-compare
                                          # → format again → idempotency-compare
 ```
 

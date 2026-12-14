@@ -8,8 +8,8 @@
 each. What it cannot do is perturb them. `gren-format-lib`'s fuzzers do, and
 until `m1a-fmt.md` §F18 they could not read a line of Geng: they drive the
 `gren-format` CLI, which was built by stock Gren against stock
-`compiler-common`. Now the CLI on `vendor/gilramir/gren-format`'s `geng` branch
-is built by the fork, from the vendored library and parser, and this gate runs
+`compiler-common`. Now the CLI in `tools/format`
+is built by the fork, from `std/format` and the parser, and this gate runs
 the fuzzers over the syntax Geng added. §F14's hand sweep of a comment in every
 gap found more than two hundred failures there; this is that sweep, kept.
 
@@ -66,7 +66,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-CLI = REPO / "vendor" / "gilramir" / "gren-format"
+CLI = REPO / "tools" / "format"
 TESTS = REPO / "std" / "format" / "tests"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 

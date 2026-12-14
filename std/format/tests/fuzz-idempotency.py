@@ -83,7 +83,7 @@ import threading
 from corpus import add_corpus_argument, corpus_files_for
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-GREN_FORMAT = os.path.join(HERE, "..", "..", "..", "vendor", "gilramir", "gren-format", "gren-format.sh")
+GREN_FORMAT = os.path.join(HERE, "..", "..", "..", "tools", "format", "gren-format.sh")
 MARKER = "{- ¤ -}"  # ¤ — unlikely to collide with real comment text
 MARKER_LINE = "-- ¤"  # line-comment form, for the end-of-declaration pass
 MARKER_MULTI = "{- ¤\n   second row -}"  # multi-line block form
