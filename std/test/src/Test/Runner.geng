@@ -1,9 +1,12 @@
 module Test.Runner exposing
-    ( Runner, fromTest
-    , getFailureReason
-    , getDistributionReport
+    ( Runner
+    , Simplifiable
     , formatLabels
-    , Simplifiable, fuzz, simplify
+    , fromTest
+    , fuzz
+    , getDistributionReport
+    , getFailureReason
+    , simplify
     )
 
 {-| This is an "experts only" module, for a test of a test framework: running
@@ -107,12 +110,11 @@ For example:
 -}
 getFailureReason :
     Expectation
-    ->
-        Maybe
-            { given : Maybe String
-            , description : String
-            , reason : Reason
-            }
+    -> Maybe
+        { given : Maybe String
+        , description : String
+        , reason : Reason
+        }
 getFailureReason expectation =
     when expectation is
         Test.Expectation.Pass _ ->
@@ -207,11 +209,12 @@ fuzz fuzzer =
                 when Fuzz.Internal.generate (PRNG.random seed) fuzzer is
                     Generated { value, prng } ->
                         Ok
-                            { value= value
-                            , simplifiable = Simplifiable
-                                { randomRun = PRNG.getRun prng
-                                , fuzzer = fuzzer
-                                }
+                            { value = value
+                            , simplifiable =
+                                Simplifiable
+                                    { randomRun = PRNG.getRun prng
+                                    , fuzzer = fuzzer
+                                    }
                             }
 
                     Rejected { reason } ->
@@ -242,8 +245,9 @@ simplify getExpectation { value = value, simplifiable = Simplifiable { randomRun
     else
         Just
             { value = newValue
-            , simplifiable = Simplifiable
-                { randomRun = newRandomRun
-                , fuzzer = fuzzer
-                }
+            , simplifiable =
+                Simplifiable
+                    { randomRun = newRandomRun
+                    , fuzzer = fuzzer
+                    }
             }

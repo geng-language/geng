@@ -13,6 +13,7 @@ Based on code from wikipedia article on [Levenshtein distance](https://en.wikipe
 @docs calculate, findMostSimilar
 -}
 
+
 --TODO: deletion/insertion should only add a distance of 0.5
 --TODO: add support for transposition
 --TODO: performance?
@@ -36,14 +37,14 @@ calculate left right =
                         calculate restLeft restRight
 
                     else
-                        1 +
-                            ([ calculate left restRight -- character inserted
-                            , calculate restLeft right -- character deleted
-                            , calculate restLeft restRight -- character replaced
-                            ]
+                        1
+                            + ([ calculate left restRight -- character inserted
+                               , calculate restLeft right -- character deleted
+                               , calculate restLeft restRight -- character replaced
+                               ]
                                 |> Array.minimum
                                 |> Maybe.withDefault 0
-                            )
+                              )
 
 
 {-| Given an `Array` of `String`, find the value that is most similar to the given `String`.

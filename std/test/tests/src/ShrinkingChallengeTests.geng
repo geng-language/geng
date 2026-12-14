@@ -2,10 +2,10 @@ module ShrinkingChallengeTests exposing (shrinkingChallenges)
 
 import Fuzz exposing (Fuzzer)
 import Helpers exposing (simplifiesTowards, simplifiesTowardsMany, simplifiesTowardsWith)
+import Math
 import Random
 import Set
 import Test exposing (Test, group)
-import Math
 
 
 {-| <https://github.com/jlink/shrinking-challenge>
@@ -239,8 +239,8 @@ binHeap =
 
                         Just { first = Heap { value = n, left = left, right = right }, rest = hs } ->
                             go
-                                ( Array.pushFirst n acc )
-                                ( Array.mapAndKeepJust identity [ left, right ] ++ hs )
+                                (Array.pushFirst n acc)
+                                (Array.mapAndKeepJust identity [ left, right ] ++ hs)
             in
             go [] [ root ]
 
@@ -248,8 +248,8 @@ binHeap =
         wrongToSortedArray (Heap { value = n, left = left, right = right }) =
             Array.pushFirst n
                 (mergeHeaps left right
-                        |> Maybe.map toArray
-                        |> Maybe.withDefault []
+                    |> Maybe.map toArray
+                    |> Maybe.withDefault []
                 )
 
         mergeHeaps : Maybe Heap -> Maybe Heap -> Maybe Heap
@@ -276,7 +276,8 @@ binHeap =
         , heap 0 (Just (heap -1 Nothing Nothing)) Nothing
 
         -- TODO check why these didn't get shrunk further:
-        , {- Seed 3215002169 -} heap 0 Nothing (Just (heap 0 (Just (heap 1 Nothing Nothing)) (Just (heap 0 Nothing Nothing))))
+        {- Seed 3215002169 -}
+        , heap 0 Nothing (Just (heap 0 (Just (heap 1 Nothing Nothing)) (Just (heap 0 Nothing Nothing))))
         , {- Seed 3620287673 -} heap 0 (Just (heap 0 (Just (heap 1 Nothing Nothing)) (Just (heap 0 Nothing Nothing)))) Nothing
         ]
         (heapFuzzer 4)

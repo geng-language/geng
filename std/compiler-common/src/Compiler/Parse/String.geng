@@ -1,22 +1,20 @@
 module Compiler.Parse.String exposing
-    ( Error (..)
+    ( Error(..)
     , char
-    , string
     , errorToString
+    , string
     )
-
 
 {-| This module provides parsers for Geng string and character literals.
 
 @docs char, string, Error, errorToString
 -}
 
-
-import String.Parser.Advanced as Parser exposing (Parser)
+import Compiler.Parse.Context exposing (Context)
 import Compiler.Parse.Number as Number
 import Compiler.Parse.Space as Space
-import Compiler.Parse.Context exposing (Context)
 import Compiler.SourcePosition exposing (Position)
+import String.Parser.Advanced as Parser exposing (Parser)
 
 
 {-| The kind of errors that can happen while parsing characters and strings.
@@ -40,25 +38,25 @@ errorToString error =
     when error is
         ExpectedQuote ->
             "Expected quote"
-        
+
         ExpectedChar ->
             "Expected a character"
-        
+
         ExpectedEscapeChar escapeSeq ->
             "Invalid escape sequence: '" ++ escapeSeq ++ "'"
-        
+
         ExpectedUnicodeOpening ->
             "Expected unicode opening 'u{'"
-        
+
         ExpectedValidUnicode ->
             "Invalid unicode value"
-        
+
         ExpectedUnicodeClosing ->
             "Expected unicode closing '}'"
-        
+
         ExpectedNewline ->
             "Expected newline"
-        
+
         MisalignedMultiQuotes ->
             "Multi-line string lines are not indented equally"
 
@@ -125,7 +123,7 @@ coreParser =
                                         Just character ->
                                             Parser.succeed character
                                 )
-                        , Parser.chompIf (\_ -> True)  ExpectedChar
+                        , Parser.chompIf (\_ -> True) ExpectedChar
                             |> Parser.getChompedString
                             |> Parser.andThen (Parser.problem << ExpectedEscapeChar)
                         ]

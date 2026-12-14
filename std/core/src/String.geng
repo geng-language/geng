@@ -1,16 +1,60 @@
 module String exposing
-    ( String, isEmpty, count, reverse, repeat, replace
-    , prepend, append, split, join, words, lines
-    , slice, takeFirst, takeLast, dropFirst, dropLast
-    , contains, startsWith, endsWith, firstIndexOf, firstIndexOfFrom, lastIndexOf, indices
-    , toInt, fromInt
-    , fromInt64, fromUInt32, fromUInt64
-    , toFloat, fromFloat, fromFloat32
-    , fromChar, pushFirst, pushLast, popFirst, popLast
-    , toArray, fromArray
-    , toUpper, toLower, pad, padLeft, padRight, trim, trimLeft, trimRight
-    , map, keepIf, foldl, foldr, any, all
-    , graphemes, graphemeLength, foldlGraphemes
+    ( String
+    , all
+    , any
+    , append
+    , contains
+    , count
+    , dropFirst
+    , dropLast
+    , endsWith
+    , firstIndexOf
+    , firstIndexOfFrom
+    , foldl
+    , foldlGraphemes
+    , foldr
+    , fromArray
+    , fromChar
+    , fromFloat
+    , fromFloat32
+    , fromInt
+    , fromInt64
+    , fromUInt32
+    , fromUInt64
+    , graphemeLength
+    , graphemes
+    , indices
+    , isEmpty
+    , join
+    , keepIf
+    , lastIndexOf
+    , lines
+    , map
+    , pad
+    , padLeft
+    , padRight
+    , popFirst
+    , popLast
+    , prepend
+    , pushFirst
+    , pushLast
+    , repeat
+    , replace
+    , reverse
+    , slice
+    , split
+    , startsWith
+    , takeFirst
+    , takeLast
+    , toArray
+    , toFloat
+    , toInt
+    , toLower
+    , toUpper
+    , trim
+    , trimLeft
+    , trimRight
+    , words
     )
 
 {-| A built-in representation for efficient string manipulation. When it comes to strings,
@@ -137,10 +181,10 @@ the graphemes is the same answer as reversing what this gives.
 import Array exposing (Array)
 import Array.Builder
 import Basics exposing ((&&), (*), (+), (++), (-), (/), (//), (/=), (<), (<<), (<=), (==), (>), (>=), (|>), (||), Appendable, Bool(..), Eq, Float, Float32, Fractional, Int, Int64, Integral, Num, Ord, Order(..), UInt32, UInt64, max, min, not)
-import Math exposing (floor, ceiling)
 import Bitwise
 import Char exposing (Char)
 import Int64
+import Math exposing (ceiling, floor)
 import Maybe exposing (Maybe(..))
 import Result exposing (Result)
 import String.Ryu as Ryu
@@ -148,7 +192,6 @@ import UInt32
 import UInt64
 import Unicode.Grapheme
 import Unicode.Lookup
-
 
 
 -- STRINGS
@@ -291,7 +334,6 @@ being the length of the string replaced).
 replace : String -> String -> String -> String
 replace before after string =
     join after (split before string)
-
 
 
 -- BUILDING AND SPLITTING
@@ -451,7 +493,6 @@ lines string =
         |> split "\n"
 
 
-
 -- SUBSTRINGS
 
 
@@ -598,7 +639,6 @@ dropLast n string =
 
     else
         slice 0 -n string
-
 
 
 -- DETECT SUBSTRINGS
@@ -828,7 +868,6 @@ indicesHelp sub subEnd string (Offset from) lastIndex (Offset lastOffset) acc =
         indicesHelp sub subEnd string (Offset (found + subEnd)) index (Offset found) (Array.Builder.pushLast index acc)
 
 
-
 -- FORMATTING
 
 
@@ -1028,7 +1067,6 @@ trimRight string =
             string
 
 
-
 -- INT CONVERSIONS
 
 
@@ -1162,7 +1200,6 @@ intDigits n =
         primAppend (intDigits quotient) digit
 
 
-
 -- SIZED INTEGER CONVERSIONS
 --
 -- Written in Gren, as `fromInt` now is too: the kernel's `fromNumber` was
@@ -1261,7 +1298,6 @@ fromUInt64 n =
 
     else
         fromUInt64 quotient ++ digit
-
 
 
 -- FLOAT CONVERSIONS
@@ -1530,7 +1566,6 @@ fromFloat32 number =
         place sign digits (exponent + count digits - 1)
 
 
-
 -- R5'S FLOAT LAYOUT
 --
 -- The digits are `String.Ryu`'s, which is `docs/m1b-ryu.md` §Y7's port of the
@@ -1615,7 +1650,6 @@ It costs O(n) in the length of the array.
 fromArray : Array Char -> String
 fromArray =
     primFromCodepoints
-
 
 
 -- CHAR CONVERSIONS
@@ -1937,7 +1971,6 @@ closeGrapheme fn acc =
         fn acc.current acc.value
 
 
-
 -- `str_eq`, which is `===` on JavaScript and a byte comparison on UTF-8
 -- (D206). It was `Gren.Kernel.Utils.identical` (D142,
 -- `docs/m1b-classes.md` §G40), and before D142 the kernel's structural
@@ -1986,7 +2019,6 @@ instance Ord String where
 instance Appendable String where
     append a b =
         primAppend a b
-
 
 
 -- PRIMITIVES

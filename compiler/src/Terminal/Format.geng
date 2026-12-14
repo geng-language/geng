@@ -1,13 +1,13 @@
 module Terminal.Format exposing
     ( Config
-    , Sources(..)
     , Error(..)
+    , Sources(..)
     , gather
-    , readSource
     , parseModule
+    , prettifyError
+    , readSource
     , run
     , serve
-    , prettifyError
     )
 
 {-| `geng fmt` — the canonical formatter, in the binary (D62, `syntax.md` S4).
@@ -58,12 +58,12 @@ import Formatter.Logical exposing (makeLogicalPrintingTree)
 import Formatter.Render exposing (renderRoot)
 import Json.Decode as Decode
 import Json.Encode as Encode
-import WebStream
-import WebStream.Log
 import String.Parser.Advanced as Parser
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
 import Terminal.PackageInstall as PackageInstall
+import WebStream
+import WebStream.Log
 
 
 type alias Config =
@@ -101,7 +101,6 @@ type Error
     | OverwriteFailure { path : Path, error : String }
     | NotFormatted (Array String)
     | Stopped Report
-
 
 
 -- WHICH FILES
@@ -266,7 +265,6 @@ isGrenSourceName name =
             False
 
 
-
 -- FORMATTING ONE FILE
 
 
@@ -383,7 +381,6 @@ atomicWrite config path pretty =
                     |> Task.mapError (\fsErr -> OverwriteFailure { path = path, error = FileSystem.errorToString fsErr })
             )
         |> Task.map (\_ -> {})
-
 
 
 -- THE RUN
@@ -627,7 +624,6 @@ fileCount n =
            )
 
 
-
 -- PATHS
 
 
@@ -652,7 +648,7 @@ pathRelativeFrom base absolute =
 findCommonPrefix : Int -> Array String -> Array String -> Int
 findCommonPrefix count left right =
     when { l = Array.popFirst left, r = Array.popFirst right } is
-        { l = Just { first = lFirst, rest = lRest }, r = Just { first = rFirst, rest = rRest} } ->
+        { l = Just { first = lFirst, rest = lRest }, r = Just { first = rFirst, rest = rRest } } ->
             if lFirst == rFirst then
                 findCommonPrefix (count + 1) lRest rRest
 
@@ -661,7 +657,6 @@ findCommonPrefix count left right =
 
         _ ->
             count
-
 
 
 -- REPORTS

@@ -1,27 +1,25 @@
 module Compiler.Parse.Pattern exposing
-    ( Error (..)
+    ( Error(..)
+    , errorToString
     , parser
     , parserNoAlias
     , topLevelParser
-    , errorToString
     )
-
 
 {-| This module provides parsers for Geng patterns.
 
 @docs parser, parserNoAlias, topLevelParser, Error, errorToString
 -}
 
-
-import String.Parser.Advanced as Parser exposing (Parser)
 import Compiler.Ast.Source as AST
-import Compiler.SourcePosition as SourcePosition
-import Compiler.Parse.Number as Number
-import Compiler.Parse.String as String
-import Compiler.Parse.Space as Space
-import Compiler.Parse.Variable as Variable
-import Compiler.Parse.Number as Number
 import Compiler.Parse.Context exposing (Context)
+import Compiler.Parse.Number as Number
+import Compiler.Parse.Number as Number
+import Compiler.Parse.Space as Space
+import Compiler.Parse.String as String
+import Compiler.Parse.Variable as Variable
+import Compiler.SourcePosition as SourcePosition
+import String.Parser.Advanced as Parser exposing (Parser)
 
 
 {-| The kind of errors that can happen while parsing patterns.
@@ -43,22 +41,22 @@ errorToString error =
     when error is
         ExpectedChar char ->
             "Expected character '" ++ String.fromChar char ++ "'"
-        
+
         ExpectedKeyword keyword ->
             "Expected keyword '" ++ keyword ++ "'"
-        
+
         VariableError varError ->
             Variable.errorToString varError
-        
+
         NumberError numError ->
             Number.errorToString numError
-        
+
         FloatNotSupported ->
             "Float patterns are not supported"
-        
+
         StringError strError ->
             String.errorToString strError
-        
+
         SpaceError spaceError ->
             Space.errorToString spaceError
 
@@ -186,7 +184,7 @@ array =
         |> Parser.skip (Parser.chompChar '[' (ExpectedChar '['))
         |> Parser.skip spaceParser
         |> Parser.keep
-            ( Parser.oneOf
+            (Parser.oneOf
                 [ Parser.lazy (\_ -> topLevelParser)
                     |> Parser.skip spaceParser
                     |> Parser.andThen (\firstArg -> Parser.loop [ firstArg ] arrayInnerLoop)
@@ -227,54 +225,54 @@ not two.
 topLevelParser : Parser Context Error AST.Pattern
 topLevelParser =
     withAlias
-    (Parser.oneOf
-        -- A pattern matches a negative number (`-1 ->`), its minus sign
-        -- right before the digits, as the Haskell parser now reads one too
-        -- (D86: both accept the same sources). Gren refused one, and so did
-        -- Geng until Dnene139 (ohnotype's wishlist item 5;
-        -- `geng-lang/docs/m1b-int.md` §I20). The signed reading is
-        -- backtrackable: a lambda's arguments try for another pattern at
-        -- `->`, and its `-` must not commit them to a number.
-        [ SourcePosition.parser (numberBy Number.zeroOrHigher)
-        , SourcePosition.parser (Parser.backtrackable (numberBy Number.parser))
-        , Parser.succeed (\var arg -> { ctor = var, arg = arg })
-            |> Parser.keep (SourcePosition.parser (Parser.mapError VariableError Variable.foreignUpper))
-            |> Parser.skip spaceParser
-            |> Parser.keep
-                (Parser.oneOf
-                    [ Parser.succeed Just
-                        |> Parser.keep (Parser.lazy (\_ -> parserNoAlias))
-                    , Parser.succeed Nothing
-                    ]
-                )
-            |> Parser.map
-                (\{ ctor = { start, end, value }, arg } ->
-                    when value is
-                        Variable.Unqualified ctor ->
-                            SourcePosition.at
-                                start
-                                (Maybe.withDefault end (Maybe.map .end arg))
-                                (AST.PCtor
-                                    { name = SourcePosition.at start end ctor
-                                    , arg = arg
-                                    }
-                                )
+        (Parser.oneOf
+            -- A pattern matches a negative number (`-1 ->`), its minus sign
+            -- right before the digits, as the Haskell parser now reads one too
+            -- (D86: both accept the same sources). Gren refused one, and so did
+            -- Geng until Dnene139 (ohnotype's wishlist item 5;
+            -- `geng-lang/docs/m1b-int.md` §I20). The signed reading is
+            -- backtrackable: a lambda's arguments try for another pattern at
+            -- `->`, and its `-` must not commit them to a number.
+            [ SourcePosition.parser (numberBy Number.zeroOrHigher)
+            , SourcePosition.parser (Parser.backtrackable (numberBy Number.parser))
+            , Parser.succeed (\var arg -> { ctor = var, arg = arg })
+                |> Parser.keep (SourcePosition.parser (Parser.mapError VariableError Variable.foreignUpper))
+                |> Parser.skip spaceParser
+                |> Parser.keep
+                    (Parser.oneOf
+                        [ Parser.succeed Just
+                            |> Parser.keep (Parser.lazy (\_ -> parserNoAlias))
+                        , Parser.succeed Nothing
+                        ]
+                    )
+                |> Parser.map
+                    (\{ ctor = { start, end, value }, arg } ->
+                        when value is
+                            Variable.Unqualified ctor ->
+                                SourcePosition.at
+                                    start
+                                    (Maybe.withDefault end (Maybe.map .end arg))
+                                    (AST.PCtor
+                                        { name = SourcePosition.at start end ctor
+                                        , arg = arg
+                                        }
+                                    )
 
-                        Variable.Qualified { module_, name } ->
-                            SourcePosition.at
-                                start
-                                (Maybe.withDefault end (Maybe.map .end arg))
-                                (AST.PCtorQual
-                                    { varRegion = { start = start, end = end }
-                                    , module_ = module_
-                                    , name = name
-                                    , arg = arg
-                                    }
-                                )
-                )
-        , Parser.lazy (\_ -> parser)
-        ]
-    )
+                            Variable.Qualified { module_, name } ->
+                                SourcePosition.at
+                                    start
+                                    (Maybe.withDefault end (Maybe.map .end arg))
+                                    (AST.PCtorQual
+                                        { varRegion = { start = start, end = end }
+                                        , module_ = module_
+                                        , name = name
+                                        , arg = arg
+                                        }
+                                    )
+                    )
+            , Parser.lazy (\_ -> parser)
+            ]
+        )
 
 
 term : Parser Context Error AST.Pattern
@@ -282,7 +280,7 @@ term =
     Parser.succeed (\start expr end -> SourcePosition.at start end expr)
         |> Parser.keep Parser.getPosition
         |> Parser.keep
-            ( Parser.oneOf
+            (Parser.oneOf
                 [ Parser.succeed (\name -> AST.PAnything name)
                     |> Parser.skip (Parser.chompChar '_' (ExpectedChar '_'))
                     |> Parser.keep
@@ -312,8 +310,9 @@ term =
                                         }
                         )
                 , numberBy Number.zeroOrHigher
-                  -- a negative number, as in `Just -1` (Dnene139): what the
-                  -- Haskell parser's `termHelp` reads too
+
+                -- a negative number, as in `Just -1` (Dnene139): what the
+                -- Haskell parser's `termHelp` reads too
                 , Parser.backtrackable (numberBy Number.parser)
                 , String.string
                     |> Parser.mapError StringError

@@ -1,16 +1,33 @@
 module HttpClient exposing
-    ( Permission
-    , initialize, initializeForHost
-    , RequestConfiguration, get, post, request
-    , defaultTimeout, withTimeout
-    , withHeader, withDuplicatedHeader
-    , Body, withEmptyBody, withStringBody, withJsonBody, withBytesBody, withStreamBody
-    , Expect, expectAnything, expectNothing, expectString, expectJson, expectBytes, expectStream
-    , send
+    ( Body
+    , Error(..)
+    , Expect
+    , Permission
+    , RequestConfiguration
     , Response
-    , Error(..), errorToString
+    , defaultTimeout
+    , errorToString
+    , expectAnything
+    , expectBytes
+    , expectJson
+    , expectNothing
+    , expectStream
+    , expectString
+    , get
+    , initialize
+    , initializeForHost
+    , post
+    , request
+    , send
+    , withBytesBody
+    , withDuplicatedHeader
+    , withEmptyBody
+    , withHeader
+    , withJsonBody
+    , withStreamBody
+    , withStringBody
+    , withTimeout
     )
-
 
 {-|
 
@@ -78,13 +95,12 @@ Once your `Response` is configured, you'll want to actually send the request.
 
 -}
 
-
-import Dict exposing (Dict)
-import Json.Encode as Json
-import Json.Decode
 import Bytes exposing (Bytes)
-import Task exposing (Task)
+import Dict exposing (Dict)
 import HttpServer exposing (Method(..), methodToString)
+import Json.Decode
+import Json.Encode as Json
+import Task exposing (Task)
 import WebStream
 
 
@@ -195,9 +211,7 @@ Examples include the length of the body, authentication information, name of the
 -}
 withHeader : String -> String -> RequestConfiguration a -> RequestConfiguration a
 withHeader key value req =
-    { req
-        | headers = Dict.set (String.toLower key) [value] req.headers
-    }
+    { req | headers = Dict.set (String.toLower key) [ value ] req.headers }
 
 
 {-| Header keys doesn't have to be unique. You're allowed to send the same kind of header
@@ -207,10 +221,11 @@ replace the value of an already set header. This function will not.
 withDuplicatedHeader : String -> String -> RequestConfiguration a -> RequestConfiguration a
 withDuplicatedHeader key value req =
     { req
-        | headers = Dict.update 
-            (String.toLower key)
-            (Maybe.map (Array.pushLast value) >> Maybe.withDefault [value] >> Just)
-            req.headers
+        | headers =
+            Dict.update
+                (String.toLower key)
+                (Maybe.map (Array.pushLast value) >> Maybe.withDefault [ value ] >> Just)
+                req.headers
     }
 
 
@@ -248,7 +263,7 @@ You normally don't have to use this function, as an empty body is the default.
 If the "Content-Type" header is set, this function will remove it.
 -}
 withEmptyBody : RequestConfiguration a -> RequestConfiguration a
-withEmptyBody req = 
+withEmptyBody req =
     { req
         | headers = Dict.remove "content-type" req.headers
         , body = BodyEmpty
@@ -260,9 +275,9 @@ describe what the string contains. This mime type will be set as the "Content-Ty
 header, potentially overwriting the header if it has already been set.
 -}
 withStringBody : String -> String -> RequestConfiguration a -> RequestConfiguration a
-withStringBody mimeType value req = 
+withStringBody mimeType value req =
     { req
-        | headers = Dict.set "content-type" [mimeType] req.headers
+        | headers = Dict.set "content-type" [ mimeType ] req.headers
         , body = BodyString value
     }
 
@@ -272,7 +287,7 @@ attached to the request with a value of "application/json", potentially overwrit
 the header if it has already been set.
 -}
 withJsonBody : Json.Value -> RequestConfiguration a -> RequestConfiguration a
-withJsonBody value req = 
+withJsonBody value req =
     withStringBody "application/json" (Json.encode 0 value) req
 
 
@@ -281,9 +296,9 @@ desribe what the bytes represent. This mime type will be set as the "Content-Typ
 potentially overwriting the header if it has already been set.
 -}
 withBytesBody : String -> Bytes -> RequestConfiguration a -> RequestConfiguration a
-withBytesBody mimeType value req = 
+withBytesBody mimeType value req =
     { req
-        | headers = Dict.set "content-type" [mimeType] req.headers
+        | headers = Dict.set "content-type" [ mimeType ] req.headers
         , body = BodyBytes value
     }
 
@@ -320,10 +335,9 @@ You could use a stream body for sending a large file in an http request for exam
 withStreamBody : String -> WebStream.Readable Bytes -> RequestConfiguration a -> RequestConfiguration a
 withStreamBody mimeType value req =
     { req
-        | headers = Dict.set "content-type" [mimeType] req.headers
+        | headers = Dict.set "content-type" [ mimeType ] req.headers
         , body = BodyStream value
     }
-
 
 
 -- EXPECT
@@ -407,7 +421,7 @@ expectString req =
 {-| Use this when you expect a Json response. The request will fail if the provided decoder fails.
 -}
 expectJson : Json.Decode.Decoder a -> RequestConfiguration x -> RequestConfiguration a
-expectJson decoder req = 
+expectJson decoder req =
     { method = req.method
     , url = req.url
     , headers = req.headers
@@ -452,8 +466,8 @@ expectStream req =
 Under a permission from [`initializeForHost`](#initializeForHost), a URL that
 leaves its host or its path fails with `BadUrl`, and nothing is sent.
 -}
-send
-    : Permission 
+send :
+    Permission
     -> RequestConfiguration expectedBody
     -> Task Error (Response expectedBody)
 send permission config =

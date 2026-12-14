@@ -1,19 +1,19 @@
 module Terminal.Paths exposing
     ( Config
+    , Error(..)
     , Options
-    , Error (..)
-    , run
     , errorToString
+    , run
     )
 
-import WebStream
-import WebStream.Log
-import Task exposing (Task)
+import Bytes exposing (Bytes)
+import Compiler.Paths
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
-import Bytes exposing (Bytes)
 import Json.Encode as Json
-import Compiler.Paths
+import Task exposing (Task)
+import WebStream
+import WebStream.Log
 
 
 type alias Config =
@@ -81,8 +81,7 @@ run config opts =
                 |> Task.andThen
                     (\project ->
                         Json.object
-                            [ { key = "project", value = Json.string (config.pathToString project) }
-                            ]
+                            [ { key = "project", value = Json.string (config.pathToString project) } ]
                             |> Json.encode 4
                             |> WebStream.Log.line config.stdout
                     )
@@ -92,7 +91,7 @@ run config opts =
             Compiler.Paths.projectRoot config.fsPermission
                 |> Task.andThen
                     (\project ->
-                         config.pathToString (Compiler.Paths.cacheRootToPath config.cacheRoot)
+                        config.pathToString (Compiler.Paths.cacheRootToPath config.cacheRoot)
                             |> WebStream.Log.line config.stdout
                     )
                 |> Task.mapError (\_ -> NoProject)
@@ -102,8 +101,7 @@ run config opts =
                 |> Task.andThen
                     (\project ->
                         Json.object
-                            [ { key = "cache", value = Json.string (config.pathToString (Compiler.Paths.cacheRootToPath config.cacheRoot)) }
-                            ]
+                            [ { key = "cache", value = Json.string (config.pathToString (Compiler.Paths.cacheRootToPath config.cacheRoot)) } ]
                             |> Json.encode 4
                             |> WebStream.Log.line config.stdout
                     )
@@ -114,8 +112,7 @@ run config opts =
 
         { project = False, cache = False, backend = True, json = True } ->
             Json.object
-                [ { key = "backend", value = Json.string (config.pathToString config.backendPath) }
-                ]
+                [ { key = "backend", value = Json.string (config.pathToString config.backendPath) } ]
                 |> Json.encode 4
                 |> WebStream.Log.line config.stdout
 

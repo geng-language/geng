@@ -1,4 +1,4 @@
-module Test.Run.Report exposing (Style(..), tail, suiteLine, verboseLine)
+module Test.Run.Report exposing (Style(..), suiteLine, tail, verboseLine)
 
 {-| What a run writes for people: a line a suite, or in `Verbose` a line a test
 as well, then each failure and error in full and the counts.
@@ -51,7 +51,8 @@ tail opts suiteResults =
     [ detailBlock "FAIL" failures
     , detailBlock "ERROR" errors
     , suiteErrorBlock suiteErrors
-    , summaryLine { total = Array.length allResults
+    , summaryLine
+        { total = Array.length allResults
         , passed = Array.length passed
         , failures = Array.length failures
         , errors = Array.length errors + Array.length suiteErrors
@@ -184,7 +185,8 @@ summaryLine s =
                     ++ String.fromInt s.failures
                     ++ " failed, "
                     ++ String.fromInt s.errors
-                    ++ " errored")
+                    ++ " errored"
+                )
 
 
 messageOf : Outcome -> String
@@ -218,6 +220,7 @@ isErrored outcome =
 
         _ ->
             False
+
 
 -- ANSI
 

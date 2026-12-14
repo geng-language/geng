@@ -1,16 +1,15 @@
 module Compiler.Parse.Space exposing
-    ( Error (..)
-    , parser
-    , scopeIndentToLineStart
-    , scopeIndentToColumn
+    ( Error(..)
     , checkIndent
     , checkStartOfLine
-    , errorToString
-    , isBidiControl
-    , firstBidiControl
     , codePointName
+    , errorToString
+    , firstBidiControl
+    , isBidiControl
+    , parser
+    , scopeIndentToColumn
+    , scopeIndentToLineStart
     )
-
 
 {-| This module provides parsers for whitespace and comments in Geng code.
 
@@ -25,11 +24,10 @@ module Compiler.Parse.Space exposing
 @docs scopeIndentToLineStart, scopeIndentToColumn, checkIndent
 -}
 
-
 import Compiler.Parse.Context as Context exposing (Context)
-import String.Parser.Advanced as Parser exposing (Parser)
-import Dict
 import Compiler.SourcePosition as SourcePosition
+import Dict
+import String.Parser.Advanced as Parser exposing (Parser)
 
 
 {-| The kind of errors that can happen while parsing whitespace and comments.
@@ -55,7 +53,7 @@ errorToString error =
 
         ExpectedMultiLineClose ->
             "Expected -}"
-        
+
         InvalidWhiteSpace ->
             "Invalid whitespace character"
 
@@ -101,10 +99,8 @@ parseLoop _state =
             |> Parser.andThen
                 (\value ->
                     Parser.updatePayload
-                        (\payload  ->
-                            { payload
-                                | comments = Array.pushLast value payload.comments
-                            }
+                        (\payload ->
+                            { payload | comments = Array.pushLast value payload.comments }
                         )
                         Parser.getPayload
                 )
@@ -138,10 +134,8 @@ parseLoop _state =
             |> Parser.andThen
                 (\value ->
                     Parser.updatePayload
-                        (\payload  ->
-                            { payload
-                                | comments = Array.pushLast value payload.comments
-                            }
+                        (\payload ->
+                            { payload | comments = Array.pushLast value payload.comments }
                         )
                         Parser.getPayload
                 )

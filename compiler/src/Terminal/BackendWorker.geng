@@ -85,11 +85,11 @@ serveInProcess : (String -> Task Never String) -> Task Never {}
 serveInProcess serve =
     Task.await Source.new <| \requests ->
     Task.await (inProcess requests (\id text -> { id = id, text = text })) <| \simulated ->
-    if simulated then
-        Process.spawn (serveEach serve requests) |> Task.map (\_ -> {})
+        if simulated then
+            Process.spawn (serveEach serve requests) |> Task.map (\_ -> {})
 
-    else
-        Task.succeed {}
+        else
+            Task.succeed {}
 
 
 serveEach : (String -> Task Never String) -> Source { id : Int, text : String } -> Task Never {}

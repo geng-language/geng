@@ -1,16 +1,54 @@
 module String.Parser.Advanced exposing
-  ( Parser, run, DeadEnd
-  , getPayload, setPayload, updatePayload, scopedUpdatePayload
-  , int, token, keyword, variable, end
-  , succeed, keep, skip, lazy, andThen, problem
-  , oneOf, map, mapError, backtrackable, commit 
-  , sequence, Token, Trailing(..), loop, Step(..), many
-  , spaces, lineComment, multiComment, Nestable(..)
-  , getChompedString, chompIf, chompChar, chompWhile, chompUntil, chompUntilEndOr, mapChompedString
-  , getPosition, getRow, getCol, getOffset, getSource
-  , Output, Extract, Expected(..), renderDeadEnds
-  )
-
+    ( DeadEnd
+    , Expected(..)
+    , Extract
+    , Nestable(..)
+    , Output
+    , Parser
+    , Step(..)
+    , Token
+    , Trailing(..)
+    , andThen
+    , backtrackable
+    , chompChar
+    , chompIf
+    , chompUntil
+    , chompUntilEndOr
+    , chompWhile
+    , commit
+    , end
+    , getChompedString
+    , getCol
+    , getOffset
+    , getPayload
+    , getPosition
+    , getRow
+    , getSource
+    , int
+    , keep
+    , keyword
+    , lazy
+    , lineComment
+    , loop
+    , many
+    , map
+    , mapChompedString
+    , mapError
+    , multiComment
+    , oneOf
+    , problem
+    , renderDeadEnds
+    , run
+    , scopedUpdatePayload
+    , sequence
+    , setPayload
+    , skip
+    , spaces
+    , succeed
+    , token
+    , updatePayload
+    , variable
+    )
 
 {-| Functions for turning unstructured strings into structured data. This module
 extends [String.Parser](String.Parser) with custom errors and payloads, so you
@@ -65,16 +103,15 @@ you need to provide a `Problem` for certain scenarios.**
 
 -}
 
-
-import Basics exposing ((&&), (+), (++), (-), (/=), (<), (<=), (<|), (==), (|>), (||), Bool(..), Eq, Int, max, not)
-import String exposing (String)
 import Array exposing (Array)
 import Array.Builder as Builder exposing (Builder)
+import Basics exposing ((&&), (+), (++), (-), (/=), (<), (<=), (<|), (==), (|>), (||), Bool(..), Eq, Int, max, not)
 import Char exposing (Char)
 import Inspect
-import Result exposing (Result(..))
 import Maybe exposing (Maybe(..))
+import Result exposing (Result(..))
 import Set
+import String exposing (String)
 import Unicode.Lookup
 
 
@@ -109,13 +146,13 @@ type Problem = BadIndent | BadKeyword String
 All of the functions from `String.Parser` should exist in `String.Parser.Advanced` in some
 form, allowing you to switch over pretty easily.
 -}
-type Parser payload problem value =
-  Parser (State payload -> PStep payload problem value)
+type Parser payload problem value
+    = Parser (State payload -> PStep payload problem value)
 
 
 type PStep payload problem value
-  = Good { pred : Bool, value : value, state : State payload }
-  | Bad { pred : Bool, bag : Bag payload problem }
+    = Good { pred : Bool, value : value, state : State payload }
+    | Bad { pred : Bool, bag : Bag payload problem }
 
 
 {-| `offset` is a codepoint offset into `chars`, which is `src` materialised
@@ -124,13 +161,13 @@ then both an `Array` operation, so the parser costs the same on a backend whose
 `String` has no code units to index.
 -}
 type alias State payload =
-  { src : String
-  , chars : Array Char
-  , offset : Int
-  , row : Int
-  , col : Int
-  , payload : payload
-  }
+    { src : String
+    , chars : Array Char
+    , offset : Int
+    , row : Int
+    , col : Int
+    , payload : payload
+    }
 
 
 -- RUN
@@ -147,13 +184,12 @@ failure.
 -}
 run : Parser p x a -> p -> String -> Result (Array (DeadEnd p x)) a
 run (Parser parse) initialPayload src =
-  when parse { src = src, chars = String.toArray src, offset = 0, payload = initialPayload, row = 1, col = 1} is
-    Good { value } ->
-      Ok value
+    when parse { src = src, chars = String.toArray src, offset = 0, payload = initialPayload, row = 1, col = 1 } is
+        Good { value } ->
+            Ok value
 
-    Bad { bag } ->
-      Err (bagToArray bag [])
-
+        Bad { bag } ->
+            Err (bagToArray bag [])
 
 
 -- PROBLEMS
@@ -185,43 +221,43 @@ and `col=1`. The `col` increments as characters are chomped. When a `\n` is chom
 `row` is incremented and `col` starts over again at `1`.
 -}
 type alias DeadEnd payload problem =
-  { row : Int
-  , col : Int
-  , problem : problem
-  , payload : payload
-  }
+    { row : Int
+    , col : Int
+    , problem : problem
+    , payload : payload
+    }
 
 
 type Bag c x
-  = Empty
-  | AddRight { bag : Bag c x, deadEnd : DeadEnd c x }
-  | Append { left : Bag c x, right : Bag c x }
+    = Empty
+    | AddRight { bag : Bag c x, deadEnd : DeadEnd c x }
+    | Append { left : Bag c x, right : Bag c x }
 
 
 fromState : State c -> x -> Bag c x
 fromState s x =
-  AddRight
-    { bag = Empty
-    , deadEnd =
-      { row = s.row
-      , col = s.col
-      , problem = x
-      , payload = s.payload
-      }
-    }
+    AddRight
+        { bag = Empty
+        , deadEnd =
+            { row = s.row
+            , col = s.col
+            , problem = x
+            , payload = s.payload
+            }
+        }
 
 
 bagToArray : Bag c x -> Array (DeadEnd c x) -> Array (DeadEnd c x)
 bagToArray bag array =
-  when bag is
-    Empty ->
-      array
+    when bag is
+        Empty ->
+            array
 
-    AddRight { bag = bag1, deadEnd = x } ->
-      bagToArray bag1 (Array.pushFirst x array)
+        AddRight { bag = bag1, deadEnd = x } ->
+            bagToArray bag1 (Array.pushFirst x array)
 
-    Append { left = bag1, right = bag2 } ->
-      bagToArray bag1 (bagToArray bag2 array)
+        Append { left = bag1, right = bag2 } ->
+            bagToArray bag1 (bagToArray bag2 array)
 
 
 -- PRIMITIVES
@@ -234,8 +270,8 @@ It costs O(1).
 -}
 succeed : a -> Parser c x a
 succeed a =
-  Parser <| \s ->
-    Good { pred = False, value = a, state = s }
+    Parser <| \s ->
+        Good { pred = False, value = a, state = s }
 
 
 {-| Just like [String.Parser.problem](String.Parser#problem) except you provide a custom
@@ -246,9 +282,8 @@ It costs O(1).
 -}
 problem : x -> Parser c x a
 problem x =
-  Parser <| \s ->
-    Bad { pred = False, bag = fromState s x }
-
+    Parser <| \s ->
+        Bad { pred = False, bag = fromState s x }
 
 
 -- MAPPING
@@ -261,13 +296,13 @@ It costs O(1) beyond the parser and one call of the function.
 -}
 map : (a -> b) -> Parser c x a -> Parser c x b
 map func (Parser parse) =
-  Parser <| \s0 ->
-    when parse s0 is
-      Good { pred = p, value = a, state = s1 } ->
-        Good { pred = p, value = (func a), state = s1 }
+    Parser <| \s0 ->
+        when parse s0 is
+            Good { pred = p, value = a, state = s1 } ->
+                Good { pred = p, value = (func a), state = s1 }
 
-      Bad { pred, bag } ->
-        Bad { pred = pred, bag = bag }
+            Bad { pred, bag } ->
+                Bad { pred = pred, bag = bag }
 
 
 {-| Transform the `Error` of a parser.
@@ -278,53 +313,53 @@ one call of the function for each dead end it collected.
 -}
 mapError : (errA -> errB) -> Parser c errA x -> Parser c errB x
 mapError func (Parser parse) =
-  Parser <| \s0 ->
-    when parse s0 is
-      Good { pred = p, value = a, state = s1 } ->
-        Good { pred = p, value = a, state = s1 }
+    Parser <| \s0 ->
+        when parse s0 is
+            Good { pred = p, value = a, state = s1 } ->
+                Good { pred = p, value = a, state = s1 }
 
-      Bad { pred, bag } ->
-        Bad { pred = pred, bag = mapBagProblem func bag }
+            Bad { pred, bag } ->
+                Bad { pred = pred, bag = mapBagProblem func bag }
 
 
 mapBagProblem : (a -> b) -> Bag c a -> Bag c b
 mapBagProblem mapper bag =
-  when bag is
-    Empty ->
-      Empty
+    when bag is
+        Empty ->
+            Empty
 
-    AddRight { bag = bag1, deadEnd } ->
-      AddRight
-        { bag = mapBagProblem mapper bag1
-        , deadEnd =
-          { row = deadEnd.row
-          , col = deadEnd.col
-          , problem = mapper deadEnd.problem
-          , payload = deadEnd.payload
-          }
-        }
+        AddRight { bag = bag1, deadEnd } ->
+            AddRight
+                { bag = mapBagProblem mapper bag1
+                , deadEnd =
+                    { row = deadEnd.row
+                    , col = deadEnd.col
+                    , problem = mapper deadEnd.problem
+                    , payload = deadEnd.payload
+                    }
+                }
 
-    Append { left = bag1, right = bag2 } ->
-      Append
-        { left = mapBagProblem mapper bag1
-        , right = mapBagProblem mapper bag2
-        }
+        Append { left = bag1, right = bag2 } ->
+            Append
+                { left = mapBagProblem mapper bag1
+                , right = mapBagProblem mapper bag2
+                }
 
 
 map2 : (a -> b -> value) -> Parser c x a -> Parser c x b -> Parser c x value
 map2 func (Parser parseA) (Parser parseB) =
-  Parser <| \s0 ->
-    when parseA s0 is
-      Bad { pred, bag = x } ->
-        Bad { pred = pred, bag = x }
+    Parser <| \s0 ->
+        when parseA s0 is
+            Bad { pred, bag = x } ->
+                Bad { pred = pred, bag = x }
 
-      Good { pred = p1, value = a, state = s1 } ->
-        when parseB s1 is
-          Bad { pred = p2, bag = x } ->
-            Bad { pred = (p1 || p2), bag = x }
+            Good { pred = p1, value = a, state = s1 } ->
+                when parseB s1 is
+                    Bad { pred = p2, bag = x } ->
+                        Bad { pred = (p1 || p2), bag = x }
 
-          Good { pred = p2, value = b, state = s2 } ->
-            Good { pred = (p1 || p2), value = (func a b), state = s2 }
+                    Good { pred = p2, value = b, state = s2 } ->
+                        Good { pred = (p1 || p2), value = (func a b), state = s2 }
 
 
 {-| Just like [keep](String.Parser#keep) from the `String.Parser` module.
@@ -334,7 +369,7 @@ It costs O(1) beyond the two parsers it runs.
 -}
 keep : Parser c x a -> Parser c x (a -> b) -> Parser c x b
 keep parseArg parseFunc =
-  map2 (<|) parseFunc parseArg
+    map2 (<|) parseFunc parseArg
 
 
 {-| Just like [skip](String.Parser#skip) from the `String.Parser` module.
@@ -344,7 +379,7 @@ It costs O(1) beyond the two parsers it runs.
 -}
 skip : Parser c x ignore -> Parser c x keep -> Parser c x keep
 skip ignoreParser keepParser =
-  map2 (\val _ -> val) keepParser ignoreParser
+    map2 (\val _ -> val) keepParser ignoreParser
 
 
 -- AND THEN
@@ -358,23 +393,22 @@ each time it runs.
 -}
 andThen : (a -> Parser c x b) -> Parser c x a -> Parser c x b
 andThen callback (Parser parseA) =
-  Parser <| \s0 ->
-    when parseA s0 is
-      Bad { pred = p, bag = x } ->
-        Bad { pred = p, bag = x }
+    Parser <| \s0 ->
+        when parseA s0 is
+            Bad { pred = p, bag = x } ->
+                Bad { pred = p, bag = x }
 
-      Good { pred = p1, value = a, state = s1 } ->
-        let
-          (Parser parseB) =
-            callback a
-        in
-        when parseB s1 is
-          Bad { pred = p2, bag = x } ->
-            Bad { pred = (p1 || p2), bag = x }
+            Good { pred = p1, value = a, state = s1 } ->
+                let
+                    (Parser parseB) =
+                        callback a
+                in
+                when parseB s1 is
+                    Bad { pred = p2, bag = x } ->
+                        Bad { pred = (p1 || p2), bag = x }
 
-          Good { pred = p2, value = b, state = s2 } ->
-            Good { pred = (p1 || p2), value = b, state = s2 }
-
+                    Good { pred = p2, value = b, state = s2 } ->
+                        Good { pred = (p1 || p2), value = b, state = s2 }
 
 
 -- LAZY
@@ -388,13 +422,12 @@ each time it runs.
 -}
 lazy : ({} -> Parser c x a) -> Parser c x a
 lazy thunk =
-  Parser <| \s ->
-    let
-      (Parser parse) =
-        thunk {}
-    in
-    parse s
-
+    Parser <| \s ->
+        let
+            (Parser parse) =
+                thunk {}
+        in
+        parse s
 
 
 -- ONE OF
@@ -409,26 +442,26 @@ of an array shorter than 64.
 -}
 oneOf : Array (Parser c x a) -> Parser c x a
 oneOf parsers =
-  Parser <| \s -> oneOfHelp s Empty parsers
+    Parser <| \s -> oneOfHelp s Empty parsers
 
 
 oneOfHelp : State c -> Bag c x -> Array (Parser c x a) -> PStep c x a
 oneOfHelp s0 bag parsers =
-  when Array.popFirst parsers is
-    Nothing ->
-      Bad { pred = False, bag = bag }
+    when Array.popFirst parsers is
+        Nothing ->
+            Bad { pred = False, bag = bag }
 
-    Just { first = Parser parse, rest = remainingParsers } ->
-      when parse s0 is
-        Good _ as step ->
-          step
+        Just { first = Parser parse, rest = remainingParsers } ->
+            when parse s0 is
+                Good _ as step ->
+                    step
 
-        Bad { pred = p, bag = x } as step ->
-          if p then
-            step
-          else
-            oneOfHelp s0 (Append { left = bag, right = x }) remainingParsers
+                Bad { pred = p, bag = x } as step ->
+                    if p then
+                        step
 
+                    else
+                        oneOfHelp s0 (Append { left = bag, right = x }) remainingParsers
 
 
 -- LOOP
@@ -437,8 +470,8 @@ oneOfHelp s0 bag parsers =
 {-| Just like [String.Parser.Step](String.Parser#Step)
 -}
 type Step state a
-  = Loop state
-  | Done a
+    = Loop state
+    | Done a
 
 
 {-| Just like [String.Parser.loop](String.Parser#loop)
@@ -449,27 +482,27 @@ loop costs the sum of its steps.
 -}
 loop : state -> (state -> Parser c x (Step state a)) -> Parser c x a
 loop state callback =
-  Parser <| \s ->
-    loopHelp False state callback s
+    Parser <| \s ->
+        loopHelp False state callback s
 
 
 loopHelp : Bool -> state -> (state -> Parser c x (Step state a)) -> State c -> PStep c x a
 loopHelp p state callback s0 =
-  let
-    (Parser parse) =
-      callback state
-  in
-  when parse s0 is
-    Good { pred = p1, value = step, state = s1 } ->
-      when step is
-        Loop newState ->
-          loopHelp (p || p1) newState callback s1
+    let
+        (Parser parse) =
+            callback state
+    in
+    when parse s0 is
+        Good { pred = p1, value = step, state = s1 } ->
+            when step is
+                Loop newState ->
+                    loopHelp (p || p1) newState callback s1
 
-        Done result ->
-          Good { pred = (p || p1), value = result, state = s1 }
+                Done result ->
+                    Good { pred = (p || p1), value = result, state = s1 }
 
-    Bad { pred = p1, bag = x } ->
-      Bad { pred = (p || p1), bag = x }
+        Bad { pred = p1, bag = x } ->
+            Bad { pred = (p || p1), bag = x }
 
 
 {-| Just like [String.Parser.many](String.Parser#many)
@@ -480,27 +513,26 @@ It costs O(1) per item beyond the item parser, and collects the items in an
 -}
 many : Parser c x a -> Parser c x (Array a)
 many (Parser parse) =
-  Parser <| \s ->
-    manyHelp False parse (Builder.empty 0) s
+    Parser <| \s ->
+        manyHelp False parse (Builder.empty 0) s
 
 
 manyHelp : Bool -> (State c -> PStep c x a) -> (taken items : Builder a) -> State c -> PStep c x (Array a)
 manyHelp p parse items s0 =
-  when parse s0 is
-    Good { pred = p1, value = item, state = s1 } ->
-      if s1.offset == s0.offset then
-        Good { pred = p, value = Builder.toArray items, state = s0 }
+    when parse s0 is
+        Good { pred = p1, value = item, state = s1 } ->
+            if s1.offset == s0.offset then
+                Good { pred = p, value = Builder.toArray items, state = s0 }
 
-      else
-        manyHelp (p || p1) parse (Builder.pushLast item items) s1
+            else
+                manyHelp (p || p1) parse (Builder.pushLast item items) s1
 
-    Bad { pred = p1, bag = x } ->
-      if p1 then
-        Bad { pred = True, bag = x }
+        Bad { pred = p1, bag = x } ->
+            if p1 then
+                Bad { pred = True, bag = x }
 
-      else
-        Good { pred = p, value = Builder.toArray items, state = s0 }
-
+            else
+                Good { pred = p, value = Builder.toArray items, state = s0 }
 
 
 -- BACKTRACKABLE
@@ -513,13 +545,13 @@ It costs O(1) beyond the parser.
 -}
 backtrackable : Parser c x a -> Parser c x a
 backtrackable (Parser parse) =
-  Parser <| \s0 ->
-    when parse s0 is
-      Bad { bag = x } ->
-        Bad { pred = False, bag = x }
+    Parser <| \s0 ->
+        when parse s0 is
+            Bad { bag = x } ->
+                Bad { pred = False, bag = x }
 
-      Good { value = a, state = s1 } ->
-        Good { pred = False, value = a, state = s1 }
+            Good { value = a, state = s1 } ->
+                Good { pred = False, value = a, state = s1 }
 
 
 {-| Just like [String.Parser.commit](String.Parser#commit)
@@ -529,7 +561,7 @@ It costs O(1).
 -}
 commit : a -> Parser c x a
 commit a =
-  Parser <| \s -> Good { pred = True, value = a, state = s }
+    Parser <| \s -> Good { pred = True, value = a, state = s }
 
 
 -- KEYWORD
@@ -552,33 +584,34 @@ after it.
 -}
 keyword : String -> x -> Parser c x {}
 keyword kwd expecting =
-  let
-    progress =
-      not (String.isEmpty kwd)
-
-    kwdChars =
-      String.toArray kwd
-  in
-  Parser <| \s ->
     let
-      { newOffset, newRow, newCol } =
-        isSubString kwdChars s.offset s.row s.col s.chars
+        progress =
+            not (String.isEmpty kwd)
+
+        kwdChars =
+            String.toArray kwd
     in
-    if newOffset == -1 || 0 <= isSubChar isKeywordInner newOffset s.chars then
-      Bad { pred = False, bag = (fromState s expecting) }
-    else
-      Good 
-        { pred = progress
-        , value = {}
-        , state =
-          { src = s.src
-          , chars = s.chars
-          , offset = newOffset
-          , row = newRow
-          , col = newCol
-          , payload = s.payload
-          }
-        }
+    Parser <| \s ->
+        let
+            { newOffset, newRow, newCol } =
+                isSubString kwdChars s.offset s.row s.col s.chars
+        in
+        if newOffset == -1 || 0 <= isSubChar isKeywordInner newOffset s.chars then
+            Bad { pred = False, bag = (fromState s expecting) }
+
+        else
+            Good
+                { pred = progress
+                , value = {}
+                , state =
+                    { src = s.src
+                    , chars = s.chars
+                    , offset = newOffset
+                    , row = newRow
+                    , col = newCol
+                    , payload = s.payload
+                    }
+                }
 
 
 {-| A character that would carry the word on past a keyword: a letter or a
@@ -587,7 +620,7 @@ lets `let1` end at `let`; this keeps the digits.
 -}
 isKeywordInner : Char -> Bool
 isKeywordInner c =
-  c == '_' || Unicode.Lookup.isLetterOrNumber c
+    c == '_' || Unicode.Lookup.isLetterOrNumber c
 
 
 -- TOKEN
@@ -602,33 +635,34 @@ character with the source.
 -}
 token : String -> x -> Parser c x {}
 token str expecting =
-  let
-    progress =
-      not (String.isEmpty str)
-
-    strChars =
-      String.toArray str
-  in
-  Parser <| \s ->
     let
-      { newOffset, newRow, newCol } =
-        isSubString strChars s.offset s.row s.col s.chars
+        progress =
+            not (String.isEmpty str)
+
+        strChars =
+            String.toArray str
     in
-    if newOffset == -1 then
-      Bad { pred = False, bag = (fromState s expecting) }
-    else
-      Good
-        { pred = progress
-        , value = {}
-        , state =
-          { src = s.src
-          , chars = s.chars
-          , offset = newOffset
-          , row = newRow
-          , col = newCol
-          , payload = s.payload
-          }
-        }
+    Parser <| \s ->
+        let
+            { newOffset, newRow, newCol } =
+                isSubString strChars s.offset s.row s.col s.chars
+        in
+        if newOffset == -1 then
+            Bad { pred = False, bag = (fromState s expecting) }
+
+        else
+            Good
+                { pred = progress
+                , value = {}
+                , state =
+                    { src = s.src
+                    , chars = s.chars
+                    , offset = newOffset
+                    , row = newRow
+                    , col = newCol
+                    , payload = s.payload
+                    }
+                }
 
 
 -- INT
@@ -644,22 +678,22 @@ and converts.
 -}
 int : x -> Parser c x Int
 int invalid =
-  oneOf
-    [ succeed 0
-      |> skip (chompChar '0' invalid)
-    , chompIf Char.isDigit invalid
-      |> skip (chompWhile Char.isDigit)
-      |> getChompedString
-      |> andThen
-        (\str ->
-          when String.toInt str is
-            Nothing ->
-              problem invalid
+    oneOf
+        [ succeed 0
+            |> skip (chompChar '0' invalid)
+        , chompIf Char.isDigit invalid
+            |> skip (chompWhile Char.isDigit)
+            |> getChompedString
+            |> andThen
+                (\str ->
+                    when String.toInt str is
+                        Nothing ->
+                            problem invalid
 
-            Just num ->
-              succeed num
-        )
-    ]
+                        Just num ->
+                            succeed num
+                )
+        ]
 
 
 -- END
@@ -673,12 +707,12 @@ It costs O(1).
 -}
 end : x -> Parser c x {}
 end x =
-  Parser <| \s ->
-    if Array.length s.chars == s.offset then
-      Good { pred = False, value = {}, state = s }
-    else
-      Bad { pred = False, bag = (fromState s x) }
+    Parser <| \s ->
+        if Array.length s.chars == s.offset then
+            Good { pred = False, value = {}, state = s }
 
+        else
+            Bad { pred = False, bag = (fromState s x) }
 
 
 -- CHOMPED STRINGS
@@ -692,7 +726,7 @@ chomped, which it copies into a new string.
 -}
 getChompedString : Parser c x a -> Parser c x String
 getChompedString parser =
-  mapChompedString (\str _ -> str) parser
+    mapChompedString (\str _ -> str) parser
 
 
 {-| Just like [String.Parser.mapChompedString](String.Parser#mapChompedString)
@@ -703,14 +737,13 @@ number of characters that parser chomped, which it copies into a new string.
 -}
 mapChompedString : (String -> a -> b) -> Parser c x a -> Parser c x b
 mapChompedString func (Parser parse) =
-  Parser <| \s0 ->
-    when parse s0 is
-      Bad { pred = p, bag = x } ->
-        Bad { pred = p, bag = x }
+    Parser <| \s0 ->
+        when parse s0 is
+            Bad { pred = p, bag = x } ->
+                Bad { pred = p, bag = x }
 
-      Good { pred = p, value = a, state = s1 } ->
-        Good { pred = p, value = (func (sliceChars s0.offset s1.offset s0.chars) a), state = s1 }
-
+            Good { pred = p, value = a, state = s1 } ->
+                Good { pred = p, value = (func (sliceChars s0.offset s1.offset s0.chars) a), state = s1 }
 
 
 -- CHOMP IF
@@ -724,43 +757,46 @@ It costs O(1) and one call of the test.
 -}
 chompIf : (Char -> Bool) -> x -> Parser c x {}
 chompIf isGood expecting =
-  Parser <| \s ->
-    let
-      newOffset = isSubChar isGood s.offset s.chars
-    in
-    -- not found
-    if newOffset == -1 then
-      Bad { pred = False, bag = fromState s expecting }
+    Parser <| \s ->
+        let
+            newOffset =
+                isSubChar isGood s.offset s.chars
+        in
+        -- not found
+        if newOffset == -1 then
+            Bad { pred = False, bag = fromState s expecting }
 
-    -- newline
-    else if newOffset == -2 then
-      Good
-        { pred =True
-        , value = {}
-        , state =
-          { src = s.src
-          , chars = s.chars
-          , offset = s.offset + 1
-          , row = s.row + 1
-          , col = 1
-          , payload = s.payload
-          }
-        }
+        else if
+            -- newline
+            newOffset == -2
+        then
+            Good
+                { pred = True
+                , value = {}
+                , state =
+                    { src = s.src
+                    , chars = s.chars
+                    , offset = s.offset + 1
+                    , row = s.row + 1
+                    , col = 1
+                    , payload = s.payload
+                    }
+                }
 
-    -- found
-    else
-      Good
-        { pred = True
-        , value = {}
-        , state =
-          { src = s.src
-          , chars = s.chars
-          , offset = newOffset
-          , row = s.row
-          , col = s.col + 1
-          , payload = s.payload
-          }
-        }
+        else
+            -- found
+            Good
+                { pred = True
+                , value = {}
+                , state =
+                    { src = s.src
+                    , chars = s.chars
+                    , offset = newOffset
+                    , row = s.row
+                    , col = s.col + 1
+                    , payload = s.payload
+                    }
+                }
 
 
 {-| Just like [String.Parser.chompChar](String.Parser#chompChar) except you provide a problem
@@ -771,7 +807,7 @@ It costs O(1).
 -}
 chompChar : Char -> x -> Parser c x {}
 chompChar chr expecting =
-  chompIf (\c -> c == chr) expecting
+    chompIf (\c -> c == chr) expecting
 
 
 -- CHOMP WHILE
@@ -785,38 +821,40 @@ more for the character that stops it.
 -}
 chompWhile : (Char -> Bool) -> Parser c x {}
 chompWhile isGood =
-  Parser <| \s ->
-    chompWhileHelp isGood s.offset s.row s.col s
+    Parser <| \s ->
+        chompWhileHelp isGood s.offset s.row s.col s
 
 
 chompWhileHelp : (Char -> Bool) -> Int -> Int -> Int -> State c -> PStep c x {}
 chompWhileHelp isGood offset row col s0 =
-  let
-    newOffset = isSubChar isGood offset s0.chars
-  in
-  -- no match
-  if newOffset == -1 then
-    Good
-      { pred = (s0.offset < offset)
-      , value = {}
-      , state =
-        { src = s0.src
-        , chars = s0.chars
-        , offset = offset
-        , row = row
-        , col = col
-        , payload = s0.payload
-        }
-      }
+    let
+        newOffset =
+            isSubChar isGood offset s0.chars
+    in
+    -- no match
+    if newOffset == -1 then
+        Good
+            { pred = (s0.offset < offset)
+            , value = {}
+            , state =
+                { src = s0.src
+                , chars = s0.chars
+                , offset = offset
+                , row = row
+                , col = col
+                , payload = s0.payload
+                }
+            }
 
-  -- matched a newline
-  else if newOffset == -2 then
-    chompWhileHelp isGood (offset + 1) (row + 1) 1 s0
+    else if
+        -- matched a newline
+        newOffset == -2
+    then
+        chompWhileHelp isGood (offset + 1) (row + 1) 1 s0
 
-  -- normal match
-  else
-    chompWhileHelp isGood newOffset row (col + 1) s0
-
+    else
+        -- normal match
+        chompWhileHelp isGood newOffset row (col + 1) s0
 
 
 -- CHOMP UNTIL
@@ -833,31 +871,31 @@ character and stops at the first difference.
 -}
 chompUntil : String -> x -> Parser c x {}
 chompUntil str expecting =
-  let
-    strChars =
-      String.toArray str
-  in
-  Parser <| \s ->
     let
-      { newOffset, newRow, newCol } =
-        findSubString strChars s.offset s.row s.col s.chars
+        strChars =
+            String.toArray str
     in
-    if newOffset == -1 then
-      Bad { pred = False, bag = fromState s expecting }
+    Parser <| \s ->
+        let
+            { newOffset, newRow, newCol } =
+                findSubString strChars s.offset s.row s.col s.chars
+        in
+        if newOffset == -1 then
+            Bad { pred = False, bag = fromState s expecting }
 
-    else
-      Good 
-        { pred = s.offset < newOffset
-        , value = {}
-        , state =
-          { src = s.src
-          , chars = s.chars
-          , offset = newOffset
-          , row = newRow
-          , col = newCol
-          , payload = s.payload
-          }
-        }
+        else
+            Good
+                { pred = s.offset < newOffset
+                , value = {}
+                , state =
+                    { src = s.src
+                    , chars = s.chars
+                    , offset = newOffset
+                    , row = newRow
+                    , col = newCol
+                    , payload = s.payload
+                    }
+                }
 
 
 {-| Just like [String.Parser.chompUntilEndOr](String.Parser#chompUntilEndOr)
@@ -869,34 +907,38 @@ character and stops at the first difference.
 -}
 chompUntilEndOr : String -> Parser c x {}
 chompUntilEndOr str =
-  let
-    strChars =
-      String.toArray str
-  in
-  Parser <| \s ->
     let
-      { newOffset, newRow, newCol } =
-        findSubString strChars s.offset s.row s.col s.chars
-
-      adjustedOffset =
-        if newOffset < 0 then Array.length s.chars else newOffset
+        strChars =
+            String.toArray str
     in
-    Good
-      { pred = (s.offset < adjustedOffset)
-      , value = {}
-      , state =
-        { src = s.src
-        , chars = s.chars
-        , offset = adjustedOffset
-        , row = newRow
-        , col = newCol
-        , payload = s.payload
-        }
-      }
+    Parser <| \s ->
+        let
+            { newOffset, newRow, newCol } =
+                findSubString strChars s.offset s.row s.col s.chars
 
+            adjustedOffset =
+                if newOffset < 0 then
+                    Array.length s.chars
+
+                else
+                    newOffset
+        in
+        Good
+            { pred = (s.offset < adjustedOffset)
+            , value = {}
+            , state =
+                { src = s.src
+                , chars = s.chars
+                , offset = adjustedOffset
+                , row = newRow
+                , col = newCol
+                , payload = s.payload
+                }
+            }
 
 
 -- PAYLOAD
+
 
 {-| This allows you to extract the payload from the parser. You might use this
 during parsing to consult the current, or previous, indentation level. Maybe you
@@ -914,7 +956,7 @@ It costs O(1).
 -}
 getPayload : Parser payload x payload
 getPayload =
-  Parser <| \s -> Good { pred = False, value = s.payload, state = s }
+    Parser <| \s -> Good { pred = False, value = s.payload, state = s }
 
 
 {-| This is how you set the payload. For example, here is a rough outline of some code
@@ -959,7 +1001,7 @@ It costs O(1) beyond the parser.
 -}
 setPayload : payload -> Parser payload x a -> Parser payload x a
 setPayload payload parser =
-  updatePayload (\_ -> payload) parser
+    updatePayload (\_ -> payload) parser
 
 
 {-| Like `setPayload`, but with the option of modifying a subset of the payload
@@ -973,18 +1015,18 @@ It costs O(1) beyond the parser and one call of the function.
 -}
 updatePayload : (payload -> payload) -> Parser payload x a -> Parser payload x a
 updatePayload updater (Parser parse) =
-  Parser <| \s -> parse (setStatePayload (updater s.payload) s)
+    Parser <| \s -> parse (setStatePayload (updater s.payload) s)
 
 
 setStatePayload : payload -> State payload -> State payload
 setStatePayload payload s =
-  { src = s.src
-  , chars = s.chars
-  , offset = s.offset
-  , row = s.row
-  , col = s.col
-  , payload = payload
-  }
+    { src = s.src
+    , chars = s.chars
+    , offset = s.offset
+    , row = s.row
+    , col = s.col
+    , payload = payload
+    }
 
 
 {-| This works like [updatePayload](String.Parser.Advanced#updatePayload), except it
@@ -1014,24 +1056,24 @@ plus one more call of `update` when the parser succeeds.
 -}
 scopedUpdatePayload : (payload -> val) -> (payload -> val) -> (val -> payload -> payload) -> Parser payload x a -> Parser payload x a
 scopedUpdatePayload beforeGet afterGet update (Parser parse) =
-  Parser <| \s ->
-    let
-      before =
-        beforeGet s.payload
+    Parser <| \s ->
+        let
+            before =
+                beforeGet s.payload
 
-      after =
-        afterGet s.payload
-    in
-    when parse (setStatePayload (update before s.payload) s) is
-      Good { pred, value, state } ->
-        Good
-          { pred = pred
-          , value = value
-          , state = setStatePayload (update after state.payload) state
-          }
+            after =
+                afterGet s.payload
+        in
+        when parse (setStatePayload (update before s.payload) s) is
+            Good { pred, value, state } ->
+                Good
+                    { pred = pred
+                    , value = value
+                    , state = setStatePayload (update after state.payload) state
+                    }
 
-      bad ->
-        bad
+            bad ->
+                bad
 
 
 -- POSITION
@@ -1042,9 +1084,9 @@ scopedUpdatePayload beforeGet afterGet update (Parser parse) =
 It costs O(1).
 
 -}
-getPosition : Parser c x { row: Int, col: Int }
+getPosition : Parser c x { row : Int, col : Int }
 getPosition =
-  Parser <| \s -> Good { pred = False, value = { row = s.row, col = s.col }, state = s }
+    Parser <| \s -> Good { pred = False, value = { row = s.row, col = s.col }, state = s }
 
 
 {-| Just like [String.Parser.getRow](String.Parser#getRow)
@@ -1054,7 +1096,7 @@ It costs O(1).
 -}
 getRow : Parser c x Int
 getRow =
-  Parser <| \s -> Good { pred = False, value = s.row, state = s }
+    Parser <| \s -> Good { pred = False, value = s.row, state = s }
 
 
 {-| Just like [String.Parser.getCol](String.Parser#getCol)
@@ -1064,7 +1106,7 @@ It costs O(1).
 -}
 getCol : Parser c x Int
 getCol =
-  Parser <| \s -> Good { pred = False, value = s.col, state = s }
+    Parser <| \s -> Good { pred = False, value = s.col, state = s }
 
 
 {-| Just like [String.Parser.getOffset](String.Parser#getOffset)
@@ -1074,7 +1116,7 @@ It costs O(1).
 -}
 getOffset : Parser c x Int
 getOffset =
-  Parser <| \s -> Good { pred = False, value = s.offset, state = s }
+    Parser <| \s -> Good { pred = False, value = s.offset, state = s }
 
 
 {-| Just like [String.Parser.getSource](String.Parser#getSource)
@@ -1086,8 +1128,7 @@ costs only what it cuts.
 -}
 getSource : Parser c x String
 getSource =
-  Parser <| \s -> Good { pred = False, value = s.src, state = s }
-
+    Parser <| \s -> Good { pred = False, value = s.src, state = s }
 
 
 -- LOW-LEVEL HELPERS
@@ -1106,31 +1147,31 @@ You also provide the current `row` and `col`, which do not align with `offset`
 in a clean way: when you see a `\n` you are at `row = row + 1` and `col = 1`.
 Every other character moves `col` by one, whatever it would take to store.
 -}
-isSubString : Array Char -> Int -> Int -> Int -> Array Char -> { newOffset: Int, newRow: Int, newCol: Int }
+isSubString : Array Char -> Int -> Int -> Int -> Array Char -> { newOffset : Int, newRow : Int, newCol : Int }
 isSubString smallChars offset row col bigChars =
-  isSubStringHelp smallChars 0 offset row col bigChars
+    isSubStringHelp smallChars 0 offset row col bigChars
 
 
-isSubStringHelp : Array Char -> Int -> Int -> Int -> Int -> Array Char -> { newOffset: Int, newRow: Int, newCol: Int }
+isSubStringHelp : Array Char -> Int -> Int -> Int -> Int -> Array Char -> { newOffset : Int, newRow : Int, newCol : Int }
 isSubStringHelp smallChars index offset row col bigChars =
-  when Array.get index smallChars is
-    Nothing ->
-      { newOffset = offset, newRow = row, newCol = col }
-
-    Just small ->
-      when Array.get offset bigChars is
-        Just big ->
-          if small /= big then
-            { newOffset = -1, newRow = row, newCol = col }
-
-          else if small == '\n' then
-            isSubStringHelp smallChars (index + 1) (offset + 1) (row + 1) 1 bigChars
-
-          else
-            isSubStringHelp smallChars (index + 1) (offset + 1) row (col + 1) bigChars
-
+    when Array.get index smallChars is
         Nothing ->
-          { newOffset = -1, newRow = row, newCol = col }
+            { newOffset = offset, newRow = row, newCol = col }
+
+        Just small ->
+            when Array.get offset bigChars is
+                Just big ->
+                    if small /= big then
+                        { newOffset = -1, newRow = row, newCol = col }
+
+                    else if small == '\n' then
+                        isSubStringHelp smallChars (index + 1) (offset + 1) (row + 1) 1 bigChars
+
+                    else
+                        isSubStringHelp smallChars (index + 1) (offset + 1) row (col + 1) bigChars
+
+                Nothing ->
+                    { newOffset = -1, newRow = row, newCol = col }
 
 
 {-| Again, when parsing, you want to allocate as little as possible.
@@ -1151,20 +1192,20 @@ in an `Array Char` to hand it (`gren-lang/core#138`).
 -}
 isSubChar : (Char -> Bool) -> Int -> Array Char -> Int
 isSubChar pred offset chars =
-  when Array.get offset chars is
-    Nothing ->
-      -1
+    when Array.get offset chars is
+        Nothing ->
+            -1
 
-    Just char ->
-      if pred char then
-        if char == '\n' then
-          -2
+        Just char ->
+            if pred char then
+                if char == '\n' then
+                    -2
 
-        else
-          offset + 1
+                else
+                    offset + 1
 
-      else
-        -1
+            else
+                -1
 
 
 {-| Find a substring after a given offset.
@@ -1176,41 +1217,41 @@ If `offset = 0` we would get `{ newOffset = 3, newRow = 1, newCol = 4 }`.
 If `offset = 7` we would get `{ newOffset = -1, newRow = 1, newCol = 18 }`: the
 row and column are where the search stopped, which is the end.
 -}
-findSubString : Array Char -> Int -> Int -> Int -> Array Char -> { newOffset: Int, newRow: Int, newCol: Int }
+findSubString : Array Char -> Int -> Int -> Int -> Array Char -> { newOffset : Int, newRow : Int, newCol : Int }
 findSubString smallChars offset row col bigChars =
-  if isMatchAt smallChars 0 offset bigChars then
-    { newOffset = offset, newRow = row, newCol = col }
+    if isMatchAt smallChars 0 offset bigChars then
+        { newOffset = offset, newRow = row, newCol = col }
 
-  else
-    when Array.get offset bigChars is
-      Nothing ->
-        { newOffset = -1, newRow = row, newCol = col }
+    else
+        when Array.get offset bigChars is
+            Nothing ->
+                { newOffset = -1, newRow = row, newCol = col }
 
-      Just char ->
-        if char == '\n' then
-          findSubString smallChars (offset + 1) (row + 1) 1 bigChars
+            Just char ->
+                if char == '\n' then
+                    findSubString smallChars (offset + 1) (row + 1) 1 bigChars
 
-        else
-          findSubString smallChars (offset + 1) row (col + 1) bigChars
+                else
+                    findSubString smallChars (offset + 1) row (col + 1) bigChars
 
 
 isMatchAt : Array Char -> Int -> Int -> Array Char -> Bool
 isMatchAt smallChars index offset bigChars =
-  when Array.get index smallChars is
-    Nothing ->
-      True
-
-    Just small ->
-      when Array.get (offset + index) bigChars is
-        Just big ->
-          if small == big then
-            isMatchAt smallChars (index + 1) offset bigChars
-
-          else
-            False
-
+    when Array.get index smallChars is
         Nothing ->
-          False
+            True
+
+        Just small ->
+            when Array.get (offset + index) bigChars is
+                Just big ->
+                    if small == big then
+                        isMatchAt smallChars (index + 1) offset bigChars
+
+                    else
+                        False
+
+                Nothing ->
+                    False
 
 
 {-| The characters from `from` up to but not including `to`, as a `String`.
@@ -1218,7 +1259,7 @@ It costs what it cuts, not what comes before it.
 -}
 sliceChars : Int -> Int -> Array Char -> String
 sliceChars from to chars =
-  String.fromArray (Array.slice from to chars)
+    String.fromArray (Array.slice from to chars)
 
 
 -- VARIABLES
@@ -1232,53 +1273,55 @@ each, and copies the name into a new string.
 
 -}
 variable :
-  { start : Char -> Bool
-  , inner : Char -> Bool
-  , expecting : x
-  }
-  -> Parser c x String
+    { start : Char -> Bool
+    , inner : Char -> Bool
+    , expecting : x
+    }
+    -> Parser c x String
 variable i =
-  Parser <| \s ->
-    let
-      firstOffset =
-        isSubChar i.start s.offset s.chars
-    in
-    if firstOffset == -1 then
-      Bad { pred = False, bag = fromState s i.expecting }
-    else
-      let
-        s1 =
-          if firstOffset == -2 then
-            varHelp i.inner (s.offset + 1) (s.row + 1) 1 s
-          else
-            varHelp i.inner firstOffset s.row (s.col + 1) s
+    Parser <| \s ->
+        let
+            firstOffset =
+                isSubChar i.start s.offset s.chars
+        in
+        if firstOffset == -1 then
+            Bad { pred = False, bag = fromState s i.expecting }
 
-        name =
-          sliceChars s.offset s1.offset s.chars
-      in
-      Good { pred = True, value = name, state = s1 }
+        else
+            let
+                s1 =
+                    if firstOffset == -2 then
+                        varHelp i.inner (s.offset + 1) (s.row + 1) 1 s
+
+                    else
+                        varHelp i.inner firstOffset s.row (s.col + 1) s
+
+                name =
+                    sliceChars s.offset s1.offset s.chars
+            in
+            Good { pred = True, value = name, state = s1 }
 
 
 varHelp : (Char -> Bool) -> Int -> Int -> Int -> State payload -> State payload
 varHelp isGood offset row col s0 =
-  let
-    newOffset = isSubChar isGood offset s0.chars
-  in
-  if newOffset == -1 then
-    { src = s0.src
-    , chars = s0.chars
-    , offset = offset
-    , payload = s0.payload
-    , row = row
-    , col = col
-    }
+    let
+        newOffset =
+            isSubChar isGood offset s0.chars
+    in
+    if newOffset == -1 then
+        { src = s0.src
+        , chars = s0.chars
+        , offset = offset
+        , payload = s0.payload
+        , row = row
+        , col = col
+        }
 
-  else if newOffset == -2 then
-    varHelp isGood (offset + 1) (row + 1) 1 s0
+    else if newOffset == -2 then
+        varHelp isGood (offset + 1) (row + 1) 1 s0
 
-  else
-    varHelp isGood newOffset row (col + 1) s0
-
+    else
+        varHelp isGood newOffset row (col + 1) s0
 
 
 -- SEQUENCES
@@ -1288,9 +1331,9 @@ varHelp isGood offset row col s0 =
 the parser fails.
 -}
 type alias Token x =
-  { string : String
-  , expecting : x
-  }
+    { string : String
+    , expecting : x
+    }
 
 
 {-| Just like [String.Parser.sequence](String.Parser#sequence) except with `Token` records for
@@ -1302,100 +1345,103 @@ item onto the newest array, which writes in place, so a sequence of k items is
 linear in k (on the BEAM a push is O(log₃₂ k)).
 
 -}
-sequence
-  : { start : Token x
+sequence :
+    { start : Token x
     , separator : Token x
     , end : Token x
     , spaces : Parser c x {}
     , item : Parser c x a
     , trailing : Trailing
     }
-  -> Parser c x (Array a)
+    -> Parser c x (Array a)
 sequence i =
-  revSkip (token i.start.string i.start.expecting) <|
-    revSkip i.spaces <|
-      sequenceEnd
-        (token i.end.string i.end.expecting)
-        i.spaces
-        i.item
-        (token i.separator.string i.separator.expecting)
-        i.trailing
+    revSkip (token i.start.string i.start.expecting) <|
+        revSkip i.spaces <|
+            sequenceEnd
+                (token i.end.string i.end.expecting)
+                i.spaces
+                i.item
+                (token i.separator.string i.separator.expecting)
+                i.trailing
 
 
 {-| What’s the deal with trailing commas? Are they `Forbidden`?
 Are they `Optional`? Are they `Mandatory`? Welcome to [shapes
 club](https://poorlydrawnlines.com/comic/shapes-club/)!
 -}
-type Trailing = Forbidden | Optional | Mandatory
+type Trailing
+    = Forbidden | Optional | Mandatory
 
 
 revSkip : Parser c x ignore -> Parser c x keep -> Parser c x keep
 revSkip iParser kParser =
-  map2 revAlways iParser kParser
+    map2 revAlways iParser kParser
 
 
 revAlways : a -> b -> b
 revAlways _ b =
-  b
+    b
 
 
 sequenceEnd : Parser c x {} -> Parser c x {} -> Parser c x a -> Parser c x {} -> Trailing -> Parser c x (Array a)
 sequenceEnd ender ws parseItem sep trailing =
-  let
-    chompRest item =
-      when trailing is
-        Forbidden ->
-          loop [ item ] (sequenceEndForbidden ender ws parseItem sep)
+    let
+        chompRest item =
+            when trailing is
+                Forbidden ->
+                    loop [ item ] (sequenceEndForbidden ender ws parseItem sep)
 
-        Optional ->
-          loop [ item ] (sequenceEndOptional ender ws parseItem sep)
+                Optional ->
+                    loop [ item ] (sequenceEndOptional ender ws parseItem sep)
 
-        Mandatory ->
-          skip ender
-            ( revSkip ws <| revSkip sep <| revSkip ws <|
-                loop [ item ] (sequenceEndMandatory ws parseItem sep)
-            )
-  in
-  oneOf
-    [ parseItem |> andThen chompRest
-    , ender |> map (\_ -> [])
-    ]
+                Mandatory ->
+                    skip ender
+                        (revSkip ws <|
+                            revSkip sep <|
+                                revSkip ws <|
+                                    loop [ item ] (sequenceEndMandatory ws parseItem sep)
+                        )
+    in
+    oneOf
+        [ parseItem |> andThen chompRest
+        , ender |> map (\_ -> [])
+        ]
 
 
 sequenceEndForbidden : Parser c x {} -> Parser c x {} -> Parser c x a -> Parser c x {} -> Array a -> Parser c x (Step (Array a) (Array a))
 sequenceEndForbidden ender ws parseItem sep items =
-  revSkip ws <|
-    oneOf
-      [ revSkip sep <| revSkip ws <| map (\item -> Loop (Array.pushLast item items)) parseItem
-      , ender |> map (\_ -> Done items)
-      ]
+    revSkip ws <|
+        oneOf
+            [ revSkip sep <| revSkip ws <| map (\item -> Loop (Array.pushLast item items)) parseItem
+            , ender |> map (\_ -> Done items)
+            ]
 
 
 sequenceEndOptional : Parser c x {} -> Parser c x {} -> Parser c x a -> Parser c x {} -> Array a -> Parser c x (Step (Array a) (Array a))
 sequenceEndOptional ender ws parseItem sep items =
-  let
-    parseEnd =
-      map (\_ -> Done items) ender
-  in
-  revSkip ws <|
-    oneOf
-      [ revSkip sep <| revSkip ws <|
-          oneOf
-            [ parseItem |> map (\item -> Loop (Array.pushLast item items))
+    let
+        parseEnd =
+            map (\_ -> Done items) ender
+    in
+    revSkip ws <|
+        oneOf
+            [ revSkip sep <|
+                revSkip ws <|
+                    oneOf
+                        [ parseItem |> map (\item -> Loop (Array.pushLast item items))
+                        , parseEnd
+                        ]
             , parseEnd
             ]
-      , parseEnd
-      ]
 
 
 sequenceEndMandatory : Parser c x {} -> Parser c x a -> Parser c x {} -> Array a -> Parser c x (Step (Array a) (Array a))
 sequenceEndMandatory ws parseItem sep items =
-  oneOf
-    [ map (\item -> Loop (Array.pushLast item items)) <|
-        skip (skip (skip ws sep) ws) parseItem
-    , map (\_ -> Done items) (succeed {})
-    ]
-
+    oneOf
+        [ map (\item -> Loop (Array.pushLast item items)) <|
+            skip (skip (skip ws sep) ws) parseItem
+        , map (\_ -> Done items) (succeed {})
+        ]
 
 
 -- WHITESPACE
@@ -1408,7 +1454,7 @@ It costs O(k) in the k characters it chomps.
 -}
 spaces : Parser c x {}
 spaces =
-  chompWhile (\c -> c == ' ' || c == '\n' || c == '\r')
+    chompWhile (\c -> c == ' ' || c == '\n' || c == '\r')
 
 
 {-| Just like [String.Parser.lineComment](String.Parser#lineComment) except you provide a
@@ -1420,7 +1466,7 @@ of the line.
 -}
 lineComment : String -> x -> Parser c x {}
 lineComment string expecting =
-  skip (chompUntilEndOr "\n") (token string expecting)
+    skip (chompUntilEndOr "\n") (token string expecting)
 
 
 {-| Just like [String.Parser.multiComment](String.Parser#multiComment) except with a
@@ -1434,61 +1480,63 @@ character it meets that starts the opening or the closing token.
 -}
 multiComment : Token x -> Token x -> Nestable -> Parser c x {}
 multiComment open close nestable =
-  when nestable is
-    NotNestable ->
-      skip (chompUntil close.string close.expecting) (token open.string open.expecting)
+    when nestable is
+        NotNestable ->
+            skip (chompUntil close.string close.expecting) (token open.string open.expecting)
 
-    Nestable ->
-      nestableComment open close
+        Nestable ->
+            nestableComment open close
 
 
 {-| Works just like [String.Parser.Nestable](String.Parser#Nestable) to help distinguish
 between unnestable and nestable comments.
 -}
-type Nestable = NotNestable | Nestable
+type Nestable
+    = NotNestable | Nestable
 
 
 nestableComment : Token x -> Token x -> Parser c x {}
 nestableComment ({ string = oStr, expecting = oX } as open) ({ string = cStr, expecting = cX } as close) =
-  when String.popFirst oStr is
-    Nothing ->
-      problem oX
-
-    Just { first = openChar } ->
-      when String.popFirst cStr is
+    when String.popFirst oStr is
         Nothing ->
-          problem cX
+            problem oX
 
-        Just { first = closeChar } ->
-          let
-            isNotRelevant char =
-              char /= openChar && char /= closeChar
+        Just { first = openChar } ->
+            when String.popFirst cStr is
+                Nothing ->
+                    problem cX
 
-            chompOpen =
-              token oStr oX
-          in
-          skip (nestableHelp isNotRelevant chompOpen (token cStr cX) cX 1) chompOpen
+                Just { first = closeChar } ->
+                    let
+                        isNotRelevant char =
+                            char /= openChar && char /= closeChar
+
+                        chompOpen =
+                            token oStr oX
+                    in
+                    skip (nestableHelp isNotRelevant chompOpen (token cStr cX) cX 1) chompOpen
 
 
 nestableHelp : (Char -> Bool) -> Parser c x {} -> Parser c x {} -> x -> Int -> Parser c x {}
 nestableHelp isNotRelevant open close expectingClose nestLevel =
-  revSkip (chompWhile isNotRelevant) <|
-    oneOf
-      [ if nestLevel == 1 then
-          close
-        else
-          close
-            |> andThen (\_ -> nestableHelp isNotRelevant open close expectingClose (nestLevel - 1))
-      , open
-          |> andThen (\_ -> nestableHelp isNotRelevant open close expectingClose (nestLevel + 1))
-      , chompIf isChar expectingClose
-          |> andThen (\_ -> nestableHelp isNotRelevant open close expectingClose nestLevel)
-      ]
+    revSkip (chompWhile isNotRelevant) <|
+        oneOf
+            [ if nestLevel == 1 then
+                close
+
+              else
+                close
+                    |> andThen (\_ -> nestableHelp isNotRelevant open close expectingClose (nestLevel - 1))
+            , open
+                |> andThen (\_ -> nestableHelp isNotRelevant open close expectingClose (nestLevel + 1))
+            , chompIf isChar expectingClose
+                |> andThen (\_ -> nestableHelp isNotRelevant open close expectingClose nestLevel)
+            ]
 
 
 isChar : Char -> Bool
 isChar char =
-  True
+    True
 
 
 -- ERROR RENDERING
@@ -1518,7 +1566,7 @@ type alias Extract payload problem =
 together.
 -}
 type Expected
-  -- TODO: just go with `Other`? 
+    -- TODO: just go with `Other`?
     = Expected String
     | Other String
 
@@ -1562,23 +1610,23 @@ renderDeadEnds output extract src deadEnds =
 
 gatherEqualsBy : Eq b => (a -> b) -> Array a -> Array (Array a)
 gatherEqualsBy fn array =
-  let
-    helper gathered scattered =
-      when Array.popFirst scattered is
-        Nothing ->
-          gathered  
+    let
+        helper gathered scattered =
+            when Array.popFirst scattered is
+                Nothing ->
+                    gathered
 
-        Just { first, rest } ->
-          let
-            firstComp =
-              fn first
+                Just { first, rest } ->
+                    let
+                        firstComp =
+                            fn first
 
-            { trues = group, falses = stillScattered } =
-              Array.partition (\a -> firstComp == fn a) scattered
-          in
-          helper (Array.pushLast group gathered) stillScattered
-  in
-  helper [] array
+                        { trues = group, falses = stillScattered } =
+                            Array.partition (\a -> firstComp == fn a) scattered
+                    in
+                    helper (Array.pushLast group gathered) stillScattered
+    in
+    helper [] array
 
 
 deadEndToString :
@@ -1595,39 +1643,37 @@ deadEndToString output extract lines deadEnds =
                 |> gatherEqualsBy extract.deadEndToString
                 |> Array.map
                     (\group ->
-                      when Array.popFirst group is
-                        Nothing ->
-                          -- Shouldn't happen :/
-                          { row = 1
-                          , col = 1
-                          , context = ""
-                          , problems = Array.map .problem group
-                          }
+                        when Array.popFirst group is
+                            Nothing ->
+                                -- Shouldn't happen :/
+                                { row = 1
+                                , col = 1
+                                , context = ""
+                                , problems = Array.map .problem group
+                                }
 
-                        Just { first, rest } ->
-                          let
-                            extractedFirst =
-                              extract.deadEndToString first
-                          in
-                          { row = extractedFirst.row
-                          , col = extractedFirst.col
-                          , context = extractedFirst.context
-                          , problems = Array.map .problem group
-                          }
+                            Just { first, rest } ->
+                                let
+                                    extractedFirst =
+                                        extract.deadEndToString first
+                                in
+                                { row = extractedFirst.row
+                                , col = extractedFirst.col
+                                , context = extractedFirst.context
+                                , problems = Array.map .problem group
+                                }
                     )
 
         sourceFragment : Array (Line out)
         sourceFragment =
-          when Array.popFirst deadEnds is
-            Nothing ->
-              []
+            when Array.popFirst deadEnds is
+                Nothing ->
+                    []
 
-            Just { first } ->
-              formatSourceFragment output { row = first.row, col = first.col } lines
+                Just { first } ->
+                    formatSourceFragment output { row = first.row, col = first.col } lines
 
-        groupToString :
-            { row : Int, col : Int, context : String, problems : Array problem }
-            -> Array (Line out)
+        groupToString : { row : Int, col : Int, context : String, problems : Array problem } -> Array (Line out)
         groupToString { context, problems } =
             let
                 { expected, other } =
@@ -1667,20 +1713,20 @@ deadEndToString output extract lines deadEnds =
                 problemsLines
 
             else
-              Array.pushLast
-                ( Line
-                    [ output.text "- "
-                    , output.formatContext (output.text context)
-                    , output.text ":"
-                    ]
-                )
-                problemsLines
+                Array.pushLast
+                    (Line
+                        [ output.text "- "
+                        , output.formatContext (output.text context)
+                        , output.text ":"
+                        ]
+                    )
+                    problemsLines
     in
     Array.flatten
-      [ sourceFragment
-      , [ Line [ output.text "" ] ]
-      , Array.mapAndFlatten groupToString grouped
-      ]
+        [ sourceFragment
+        , [ Line [ output.text "" ] ]
+        , Array.mapAndFlatten groupToString grouped
+        ]
 
 
 formatSourceFragment : Output a -> { row : Int, col : Int } -> Array { row : Int, string : String } -> Array (Line a)

@@ -1,43 +1,42 @@
-module Cli.Parser exposing 
+module Cli.Parser exposing
     ( App
-    , CommandParseResult(..)
-    , run
-    --
-    , GroupParser
-    , defineGroup
-    , withCommand
-    , withPrefix
-    --
-    , Command
-    --
-    , ValueParser
     --
     , ArgumentParser
     , ArgumentParserError(..)
-    , argumentErrorPrettified
-    , noArgs
-    , oneArg
-    , twoArgs
-    , threeArgs
-    , zeroOrMoreArgs
-    , oneArgThenRest
-    , mapArgs
-    , oneOfArgs
+    --
+    , Command
+    , CommandParseResult(..)
     --
     , FlagParser
     , FlagParserError(..)
-    , flagErrorPrettified
-    , noFlags
-    , initFlags
-    , toggle
+    --
+    , GroupParser
+    --
+    , ValueParser
+    , argumentErrorPrettified
+    , defineGroup
     , flag
+    , flagErrorPrettified
+    , grenFileParser
+    , initFlags
+    , mapArgs
+    , noArgs
+    , noFlags
+    , oneArg
+    , oneArgThenRest
+    , oneOfArgs
+    , packageNameParser
     --
     , pathParser
-    , grenFileParser
+    , run
     , semanticVersionParser
-    , packageNameParser
+    , threeArgs
+    , toggle
+    , twoArgs
+    , withCommand
+    , withPrefix
+    , zeroOrMoreArgs
     )
-
 
 {-| A module for parsing arguments from the command line. With this you can turn the following
 
@@ -71,12 +70,11 @@ Into a data structure.
 @docs pathParser, grenFileParser, packageNameParser, semanticVersionParser
 -}
 
-
+import Cli.PrettyPrinter as PP
+import Compiler.PackageName as PackageName exposing (PackageName)
 import Dict exposing (Dict)
 import FileSystem.Path as Path exposing (Path)
-import Cli.PrettyPrinter as PP
 import SemanticVersion exposing (SemanticVersion)
-import Compiler.PackageName as PackageName exposing (PackageName)
 
 
 {-| Defines a command line application.
@@ -100,7 +98,7 @@ type alias App result =
 {-| A parser for a group, or collection, of commands.
 -}
 type GroupParser result
-    = GroupParser 
+    = GroupParser
         { knownCommands : Dict String (Maybe String)
         , parseFn : String -> String -> Array String -> CommandParseResult result
         }
@@ -112,9 +110,10 @@ need to use [withCommand](#withCommand) and [withPrefix](#withPrefix).
 defineGroup : GroupParser result
 defineGroup =
     GroupParser
-        { knownCommands = Dict.empty 
-        , parseFn = \_appName name _args ->
-            UnknownCommand name
+        { knownCommands = Dict.empty
+        , parseFn =
+            \_appName name _args ->
+                UnknownCommand name
         }
 
 
@@ -124,15 +123,15 @@ wins.
 -}
 withCommand : Command args flags result -> GroupParser result -> GroupParser result
 withCommand command (GroupParser { knownCommands, parseFn = next }) =
-    GroupParser 
-        { knownCommands = 
-            Dict.set command.word command.commonDescription knownCommands
-        , parseFn = \appName name args ->
-            if name /= command.word then
-                next appName name args
+    GroupParser
+        { knownCommands = Dict.set command.word command.commonDescription knownCommands
+        , parseFn =
+            \appName name args ->
+                if name /= command.word then
+                    next appName name args
 
-            else
-                runCommand appName args command
+                else
+                    runCommand appName args command
         }
 
 
@@ -141,14 +140,14 @@ withCommand command (GroupParser { knownCommands, parseFn = next }) =
 withPrefix : String -> GroupParser result -> GroupParser result -> GroupParser result
 withPrefix prefix prefixedCommands (GroupParser { knownCommands, parseFn = nextCommand }) =
     GroupParser
-        { knownCommands =
-            Dict.set prefix Nothing knownCommands
-        , parseFn = \appName name args ->
-            if name /= prefix then
-                nextCommand appName name args
+        { knownCommands = Dict.set prefix Nothing knownCommands
+        , parseFn =
+            \appName name args ->
+                if name /= prefix then
+                    nextCommand appName name args
 
-            else
-                runPrefix appName prefix args prefixedCommands
+                else
+                    runPrefix appName prefix args prefixedCommands
         }
 
 
@@ -160,22 +159,28 @@ run appDef tokens =
     let
         (GroupParser { parseFn = parse }) =
             appDef.commands
-        
     in
-        when Array.popFirst tokens is
-            Just { first = command, rest = rawTokensAfterCommand } ->
-                when command is
-                    -- If the "command" that was found is actually
-                    -- one of our special flags, handle it here.
-                    -- Otherwise, call the parse function.
-                    "--version" -> HelpText <| PP.text appDef.version
-                    "--help" -> HelpText <| appHelpText appDef
-                    "-h" -> HelpText <| appHelpText appDef
-                    _ -> parse appDef.name command rawTokensAfterCommand
+    when Array.popFirst tokens is
+        Just { first = command, rest = rawTokensAfterCommand } ->
+            when command is
+                -- If the "command" that was found is actually
+                -- one of our special flags, handle it here.
+                -- Otherwise, call the parse function.
+                "--version" ->
+                    HelpText <| PP.text appDef.version
 
-            Nothing ->
-                -- There's no first token, thus, no command, so show the Help.
-                HelpText <| appHelpText appDef
+                "--help" ->
+                    HelpText <| appHelpText appDef
+
+                "-h" ->
+                    HelpText <| appHelpText appDef
+
+                _ ->
+                    parse appDef.name command rawTokensAfterCommand
+
+        Nothing ->
+            -- There's no first token, thus, no command, so show the Help.
+            HelpText <| appHelpText appDef
 
 
 appHelpText : App result -> PP.Document
@@ -183,7 +188,7 @@ appHelpText appDef =
     let
         (GroupParser { knownCommands }) =
             appDef.commands
-        
+
         commonCommands =
             knownCommands
                 |> Dict.mapAndKeepJust (\_name commonDescription -> commonDescription)
@@ -211,6 +216,7 @@ appHelpText appDef =
                     , PP.empty
                     , knownCommandsDocument
                     ]
+
             else
                 PP.verticalBlock
                     [ PP.words "The most common commands are:"
@@ -247,7 +253,7 @@ appHelpText appDef =
 
 
 runPrefix : String -> String -> Array String -> GroupParser result -> CommandParseResult result
-runPrefix appName prefixName rawTokensAfterPrefix ((GroupParser { parseFn = parse }) as groupParser) =
+runPrefix appName prefixName rawTokensAfterPrefix (GroupParser { parseFn = parse } as groupParser) =
     when Array.popFirst rawTokensAfterPrefix is
         Just { first = "--help" } ->
             HelpText <| prefixHelpText appName prefixName groupParser
@@ -320,26 +326,28 @@ type CommandParseResult a
 parseRawTokens : KnownFlags -> Array String -> { flags : Dict String String, args : Array String }
 parseRawTokens knownFlags tokens =
     let
-
         -- Split a "lhs=rhs" string (left-hand-side, right-hand-side),
         -- on the first equals sign ("="), but where the rhs can have ='s.
         -- If there is indeed a "lhs=rhs" pattern, return Just LHS RHS,
         -- otherwise return Nothing.
-        splitOnFirstEqual : String -> Maybe { lhs: String, rhs: String }
+        splitOnFirstEqual : String -> Maybe { lhs : String, rhs : String }
         splitOnFirstEqual input =
             let
-                equalIndex = String.firstIndexOf "=" input
+                equalIndex =
+                    String.firstIndexOf "=" input
             in
-                when equalIndex is
-                    Nothing -> Nothing
-                    Just i ->
-                        Just
-                            { lhs = String.takeFirst (i) input
-                            , rhs = String.dropFirst (i+1) input
-                            }
+            when equalIndex is
+                Nothing ->
+                    Nothing
+
+                Just i ->
+                    Just
+                        { lhs = String.takeFirst (i) input
+                        , rhs = String.dropFirst (i + 1) input
+                        }
 
         -- Handle a '--flag=value' token, or 'arg'
-        step: String -> Array String -> { flags: Dict String String, args: Array String } -> { flags: Dict String String, args: Array String }
+        step : String -> Array String -> { flags : Dict String String, args : Array String } -> { flags : Dict String String, args : Array String }
         step token rest acc =
             if String.startsWith "--" token then
                 let
@@ -348,13 +356,12 @@ parseRawTokens knownFlags tokens =
 
                     maybeFlagValue =
                         splitOnFirstEqual withoutPrefix
-
                 in
                 when maybeFlagValue is
                     Just { lhs = flagName, rhs = value } ->
                         stepNext rest { acc | flags = Dict.set flagName value acc.flags }
 
-                    Nothing->
+                    Nothing ->
                         -- Handle a flag without a '='
                         -- This is impossible, as 'step' is only called when
                         -- '=' is present. To appease the compiler, we put in the
@@ -382,17 +389,15 @@ parseRawTokens knownFlags tokens =
                             nextToken =
                                 Array.first rest |> Maybe.withDefault ""
                         in
-
                         {- if we wanted to allow '--output --legal-filename',
-                        we would set the withoutPrefix/nextToken as key/value
-                        here, and stepNext into the rest of the tokens.
-                            let
-                                restWithoutValue =
-                                    Array.dropFirst 1 rest
-                            in
-                            stepNext restWithoutValue { acc | flags = Dict.set withoutPrefix nextToken acc.flags }
+                           we would set the withoutPrefix/nextToken as key/value
+                           here, and stepNext into the rest of the tokens.
+                               let
+                                   restWithoutValue =
+                                       Array.dropFirst 1 rest
+                               in
+                               stepNext restWithoutValue { acc | flags = Dict.set withoutPrefix nextToken acc.flags }
                         -}
-
                         -- Check the next token; does it look like a --flag ?
                         if not (String.startsWith "--" nextToken) then
                             -- It does not look like a --flag. Use it as a value
@@ -420,7 +425,7 @@ parseRawTokens knownFlags tokens =
                     stepNext rest { acc | flags = Dict.set withoutPrefix "" acc.flags }
 
         -- Step into the next token
-        stepNext : Array String -> { flags: Dict String String, args: Array String } -> { flags: Dict String String, args: Array String }
+        stepNext : Array String -> { flags : Dict String String, args : Array String } -> { flags : Dict String String, args : Array String }
         stepNext tokens_ acc =
             when Array.popFirst tokens_ is
                 Just { first = token, rest = remaining } ->
@@ -438,6 +443,7 @@ parseRawTokens knownFlags tokens =
                             -- Special case: "--" stops flag parsing (POSIX convention)
                             -- Discard "--" and treat the rest as positional args
                             { acc | args = acc.args ++ remaining }
+
                         else
                             handleBareFlag withoutPrefix remaining acc
 
@@ -455,12 +461,14 @@ parseRawTokens knownFlags tokens =
 runCommand : String -> Array String -> Command args flags result -> CommandParseResult result
 runCommand appName rawTokens spec =
     let
-        (FlagParser { knownFlags, parseFn = parseFlags }) = spec.flags
+        (FlagParser { knownFlags, parseFn = parseFlags }) =
+            spec.flags
 
-        { flags, args } = parseRawTokens knownFlags rawTokens
+        { flags, args } =
+            parseRawTokens knownFlags rawTokens
 
-        (ArgumentParser { parseFn = parseArgs }) = spec.arguments
-
+        (ArgumentParser { parseFn = parseArgs }) =
+            spec.arguments
     in
     when Dict.get "help" flags is
         Just "" ->
@@ -475,10 +483,10 @@ runCommand appName rawTokens spec =
             is
                 { argResult = Ok argValue, flagResult = Ok flagValues } ->
                     Success <| spec.builder argValue flagValues
-    
+
                 { argResult = Err err } ->
                     BadArguments err
-    
+
                 { flagResult = Err err } ->
                     BadFlags err
 
@@ -488,7 +496,7 @@ commandHelpText appName spec =
     let
         (ArgumentParser { description = argumentType }) =
             spec.arguments
-        
+
         (FlagParser { knownFlags }) =
             spec.flags
 
@@ -581,12 +589,12 @@ argumentErrorPrettified err =
     when err is
         ArgumentParserWrongArity info ->
             PP.verticalBlock
-                [ PP.words <| 
+                [ PP.words <|
                     "I was expecting "
-                        ++ String.fromInt info.expected
-                        ++ " arguments, but seem to have received "
-                        ++ String.fromInt info.actual
-                        ++ "."
+                    ++ String.fromInt info.expected
+                    ++ " arguments, but seem to have received "
+                    ++ String.fromInt info.actual
+                    ++ "."
                 , PP.empty
                 ]
 
@@ -619,14 +627,15 @@ arguments were provided.
 -}
 noArgs : ArgumentParser {}
 noArgs =
-    ArgumentParser 
+    ArgumentParser
         { description = ""
-        , parseFn = \args ->
-            if Array.length args /= 0 then
-                Err <| ArgumentParserWrongArity { expected = 0, actual = Array.length args }
+        , parseFn =
+            \args ->
+                if Array.length args /= 0 then
+                    Err <| ArgumentParserWrongArity { expected = 0, actual = Array.length args }
 
-            else
-                Ok {}
+                else
+                    Ok {}
         }
 
 
@@ -636,22 +645,23 @@ oneArg : ValueParser val -> ArgumentParser val
 oneArg parseFn =
     ArgumentParser
         { description = "<" ++ parseFn.singular ++ ">"
-        , parseFn = \args ->
-            when args is
-                [ arg ] ->
-                    parseFn.fn arg
-                        |> Maybe.map Ok
-                        |> Maybe.withDefault 
-                            (Err <| 
-                                ArgumentParserInvalidArgument
-                                    { argument = arg
-                                    , title = parseFn.singular
-                                    , examples = parseFn.examples
-                                    }
-                            )
+        , parseFn =
+            \args ->
+                when args is
+                    [ arg ] ->
+                        parseFn.fn arg
+                            |> Maybe.map Ok
+                            |> Maybe.withDefault
+                                (Err <|
+                                    ArgumentParserInvalidArgument
+                                        { argument = arg
+                                        , title = parseFn.singular
+                                        , examples = parseFn.examples
+                                        }
+                                )
 
-                _ ->
-                    Err <| ArgumentParserWrongArity { expected = 1, actual = Array.length args }
+                    _ ->
+                        Err <| ArgumentParserWrongArity { expected = 1, actual = Array.length args }
         }
 
 
@@ -659,31 +669,34 @@ oneArg parseFn =
 -}
 twoArgs : (a -> b -> c) -> ValueParser a -> ValueParser b -> ArgumentParser c
 twoArgs combine firstValue secondValue =
-    ArgumentParser 
+    ArgumentParser
         { description = "<" ++ firstValue.singular ++ "> <" ++ secondValue.singular ++ ">"
-        , parseFn = \args ->
-            when args is
-                [ first, second ] ->
-                    when { first = firstValue.fn first, second = secondValue.fn second } is
-                        { first = Just firstOk, second = Just secondOk } ->
-                            Ok <| combine firstOk secondOk
+        , parseFn =
+            \args ->
+                when args is
+                    [ first, second ] ->
+                        when { first = firstValue.fn first, second = secondValue.fn second } is
+                            { first = Just firstOk, second = Just secondOk } ->
+                                Ok <| combine firstOk secondOk
 
-                        { first = Nothing } ->
-                            Err <| ArgumentParserInvalidArgument
-                                { argument = first
-                                , title = firstValue.singular
-                                , examples = firstValue.examples
-                                }
-                    
-                        { second = Nothing } ->
-                            Err <| ArgumentParserInvalidArgument
-                                { argument = second
-                                , title = secondValue.singular
-                                , examples = secondValue.examples
-                                }
+                            { first = Nothing } ->
+                                Err <|
+                                    ArgumentParserInvalidArgument
+                                        { argument = first
+                                        , title = firstValue.singular
+                                        , examples = firstValue.examples
+                                        }
 
-                _ ->
-                    Err <| ArgumentParserWrongArity { expected = 2, actual = Array.length args }
+                            { second = Nothing } ->
+                                Err <|
+                                    ArgumentParserInvalidArgument
+                                        { argument = second
+                                        , title = secondValue.singular
+                                        , examples = secondValue.examples
+                                        }
+
+                    _ ->
+                        Err <| ArgumentParserWrongArity { expected = 2, actual = Array.length args }
         }
 
 
@@ -692,37 +705,41 @@ twoArgs combine firstValue secondValue =
 threeArgs : (a -> b -> c -> d) -> ValueParser a -> ValueParser b -> ValueParser c -> ArgumentParser d
 threeArgs combine firstValue secondValue thirdValue =
     ArgumentParser
-        { description = "<" ++ String.join "> <" [firstValue.singular, secondValue.singular, thirdValue.singular] ++ ">"
-        , parseFn = \args ->
-            when args is
-                [ first, second, third ] ->
-                    when { first = firstValue.fn first, second = secondValue.fn second, third = thirdValue.fn third } is
-                        { first = Just firstOk, second = Just secondOk, third = Just thirdOk } ->
-                            Ok <| combine firstOk secondOk thirdOk
+        { description = "<" ++ String.join "> <" [ firstValue.singular, secondValue.singular, thirdValue.singular ] ++ ">"
+        , parseFn =
+            \args ->
+                when args is
+                    [ first, second, third ] ->
+                        when { first = firstValue.fn first, second = secondValue.fn second, third = thirdValue.fn third } is
+                            { first = Just firstOk, second = Just secondOk, third = Just thirdOk } ->
+                                Ok <| combine firstOk secondOk thirdOk
 
-                        { first = Nothing } ->
-                            Err <| ArgumentParserInvalidArgument
-                                { argument = first
-                                , title = firstValue.singular
-                                , examples = firstValue.examples
-                                }
-                    
-                        { second = Nothing } ->
-                            Err <| ArgumentParserInvalidArgument
-                                { argument = second
-                                , title = secondValue.singular
-                                , examples = secondValue.examples
-                                }
+                            { first = Nothing } ->
+                                Err <|
+                                    ArgumentParserInvalidArgument
+                                        { argument = first
+                                        , title = firstValue.singular
+                                        , examples = firstValue.examples
+                                        }
 
-                        { third = Nothing } ->
-                            Err <| ArgumentParserInvalidArgument
-                                { argument = third
-                                , title = thirdValue.singular
-                                , examples = thirdValue.examples
-                                }
+                            { second = Nothing } ->
+                                Err <|
+                                    ArgumentParserInvalidArgument
+                                        { argument = second
+                                        , title = secondValue.singular
+                                        , examples = secondValue.examples
+                                        }
 
-                _ ->
-                    Err <| ArgumentParserWrongArity { expected = 3, actual = Array.length args }
+                            { third = Nothing } ->
+                                Err <|
+                                    ArgumentParserInvalidArgument
+                                        { argument = third
+                                        , title = thirdValue.singular
+                                        , examples = thirdValue.examples
+                                        }
+
+                    _ ->
+                        Err <| ArgumentParserWrongArity { expected = 3, actual = Array.length args }
         }
 
 
@@ -730,22 +747,24 @@ threeArgs combine firstValue secondValue thirdValue =
 -}
 zeroOrMoreArgs : ValueParser val -> ArgumentParser (Array val)
 zeroOrMoreArgs parseFn =
-    ArgumentParser 
-        { description = parseFn.plural 
-        , parseFn = \args ->
-            let
-                parsedArgs =
-                    Array.mapAndKeepJust parseFn.fn args
-            in
-            if Array.length args /= Array.length parsedArgs then
-                Err <| ArgumentParserInvalidArgument
-                    { argument = String.join " " args
-                    , title = parseFn.plural
-                    , examples = parseFn.examples
-                    }
+    ArgumentParser
+        { description = parseFn.plural
+        , parseFn =
+            \args ->
+                let
+                    parsedArgs =
+                        Array.mapAndKeepJust parseFn.fn args
+                in
+                if Array.length args /= Array.length parsedArgs then
+                    Err <|
+                        ArgumentParserInvalidArgument
+                            { argument = String.join " " args
+                            , title = parseFn.plural
+                            , examples = parseFn.examples
+                            }
 
-            else
-                Ok parsedArgs
+                else
+                    Ok parsedArgs
         }
 
 
@@ -757,22 +776,23 @@ oneArgThenRest : ValueParser val -> ArgumentParser { first : val, rest : Array S
 oneArgThenRest parseFn =
     ArgumentParser
         { description = "<" ++ parseFn.singular ++ "> [-- <argument>...]"
-        , parseFn = \args ->
-            when Array.first args is
-                Just arg ->
-                    parseFn.fn arg
-                        |> Maybe.map (\v -> Ok { first = v, rest = Array.dropFirst 1 args })
-                        |> Maybe.withDefault
-                            (Err <|
-                                ArgumentParserInvalidArgument
-                                    { argument = arg
-                                    , title = parseFn.singular
-                                    , examples = parseFn.examples
-                                    }
-                            )
+        , parseFn =
+            \args ->
+                when Array.first args is
+                    Just arg ->
+                        parseFn.fn arg
+                            |> Maybe.map (\v -> Ok { first = v, rest = Array.dropFirst 1 args })
+                            |> Maybe.withDefault
+                                (Err <|
+                                    ArgumentParserInvalidArgument
+                                        { argument = arg
+                                        , title = parseFn.singular
+                                        , examples = parseFn.examples
+                                        }
+                                )
 
-                Nothing ->
-                    Err <| ArgumentParserWrongArity { expected = 1, actual = 0 }
+                    Nothing ->
+                        Err <| ArgumentParserWrongArity { expected = 1, actual = 0 }
         }
 
 
@@ -780,15 +800,16 @@ oneArgThenRest parseFn =
 -}
 mapArgs : (a -> b) -> ArgumentParser a -> ArgumentParser b
 mapArgs mapper (ArgumentParser { description = desc, parseFn = fn }) =
-    ArgumentParser 
-        { description = desc 
-        , parseFn = \args ->
-            when fn args is
-                Ok val ->
-                    Ok (mapper val)
+    ArgumentParser
+        { description = desc
+        , parseFn =
+            \args ->
+                when fn args is
+                    Ok val ->
+                        Ok (mapper val)
 
-                Err err ->
-                    Err err
+                    Err err ->
+                        Err err
         }
 
 
@@ -797,46 +818,48 @@ succeeds.
 -}
 oneOfArgs : Array (ArgumentParser val) -> ArgumentParser val
 oneOfArgs argParsers =
-    ArgumentParser 
-        { description = "<one-of>" 
-        , parseFn = \args ->
-            let
-                parseResults =
-                    Array.map (\(ArgumentParser { parseFn = fn }) -> fn args) argParsers
-            in
-            when Result.firstOk parseResults is
-                Just result ->
-                    Ok result
+    ArgumentParser
+        { description = "<one-of>"
+        , parseFn =
+            \args ->
+                let
+                    parseResults =
+                        Array.map (\(ArgumentParser { parseFn = fn }) -> fn args) argParsers
+                in
+                when Result.firstOk parseResults is
+                    Just result ->
+                        Ok result
 
-                Nothing ->
-                    parseResults
-                        |> Array.findFirst
-                            (\result ->
-                                when result is
-                                    Ok _ ->
-                                        False
+                    Nothing ->
+                        parseResults
+                            |> Array.findFirst
+                                (\result ->
+                                    when result is
+                                        Ok _ ->
+                                            False
 
-                                    Err (ArgumentParserWrongArity _) ->
-                                        False
+                                        Err (ArgumentParserWrongArity _) ->
+                                            False
 
-                                    _ ->
-                                        True
-                            )
-                        |> (\maybeErr ->
-                            when maybeErr is
-                                Nothing ->
-                                    Array.first parseResults
+                                        _ ->
+                                            True
+                                )
+                            |> (\maybeErr ->
+                                    when maybeErr is
+                                        Nothing ->
+                                            Array.first parseResults
 
-                                Just err ->
-                                    Just err.value
-                        )
-                        |> Maybe.withDefault 
-                            (Err <| ArgumentParserInvalidArgument
-                                { argument = String.join " " args
-                                , title = "<one-of>" 
-                                , examples = []
-                                }
-                            )
+                                        Just err ->
+                                            Just err.value
+                               )
+                            |> Maybe.withDefault
+                                (Err <|
+                                    ArgumentParserInvalidArgument
+                                        { argument = String.join " " args
+                                        , title = "<one-of>"
+                                        , examples = []
+                                        }
+                                )
         }
 
 
@@ -846,7 +869,7 @@ oneOfArgs argParsers =
 {-| Flags are prefixed with `--` and are meant to customize a command.
 -}
 type FlagParser val
-    = FlagParser 
+    = FlagParser
         { knownFlags : KnownFlags
         , parseFn : KnownFlags -> Dict String String -> Result FlagParserError val
         }
@@ -908,7 +931,7 @@ flagErrorPrettified err =
                     |> PP.indent
                 , describeFlagUse knownFlags flagName
                 ]
-        
+
         FlagParserInvalidValue { knownFlags, flagName } ->
             PP.verticalBlock
                 [ PP.words "This flag was passed an invalid value:"
@@ -918,7 +941,7 @@ flagErrorPrettified err =
                     |> PP.indent
                 , describeFlagUse knownFlags flagName
                 ]
-        
+
         FlagParserUnknownFlag { knownFlags, flagName } ->
             let
                 otherFlags =
@@ -928,7 +951,7 @@ flagErrorPrettified err =
                                 Array.pushLast (PP.text <| "--" ++ name) doc
 
                             else
-                                Array.pushLast 
+                                Array.pushLast
                                     (PP.text <| "--" ++ name ++ "=<" ++ desc.title ++ ">")
                                     doc
                         )
@@ -971,7 +994,7 @@ describeFlagUse knownFlags flagName =
             in
             PP.verticalBlock
                 [ PP.empty
-                , PP.block 
+                , PP.block
                     [ PP.words ("It neeeds a")
                     , PP.text (" <" ++ flagDescription.title ++ "> ")
                         |> PP.color PP.Yellow
@@ -1000,15 +1023,16 @@ noFlags =
 -}
 initFlags : a -> FlagParser a
 initFlags value =
-    FlagParser 
+    FlagParser
         { knownFlags = Dict.empty
-        , parseFn = \knownFlags remainingFlags -> 
-            when Dict.first remainingFlags is
-                Just unparsedFlag ->
-                    Err <| FlagParserUnknownFlag { knownFlags = knownFlags, flagName = unparsedFlag.key }
+        , parseFn =
+            \knownFlags remainingFlags ->
+                when Dict.first remainingFlags is
+                    Just unparsedFlag ->
+                        Err <| FlagParserUnknownFlag { knownFlags = knownFlags, flagName = unparsedFlag.key }
 
-                Nothing ->
-                    Ok value
+                    Nothing ->
+                        Ok value
         }
 
 
@@ -1024,23 +1048,24 @@ toggle key desc (FlagParser { knownFlags, parseFn = previousSteps }) =
             , examples = []
             }
     in
-    FlagParser 
+    FlagParser
         { knownFlags = Dict.set key descriptor knownFlags
-        , parseFn = \flagDescriptions opts ->
-            when previousSteps flagDescriptions (Dict.remove key opts) is
-                Ok next ->
-                    when Dict.get key opts is
-                        Just "" ->
-                            Ok (next True)
+        , parseFn =
+            \flagDescriptions opts ->
+                when previousSteps flagDescriptions (Dict.remove key opts) is
+                    Ok next ->
+                        when Dict.get key opts is
+                            Just "" ->
+                                Ok (next True)
 
-                        Just _ ->
-                            Err <| FlagParserFoundValueOnToggle { knownFlags = flagDescriptions, flagName = key }
+                            Just _ ->
+                                Err <| FlagParserFoundValueOnToggle { knownFlags = flagDescriptions, flagName = key }
 
-                        Nothing ->
-                            Ok (next False)
+                            Nothing ->
+                                Ok (next False)
 
-                Err err ->
-                    Err err
+                    Err err ->
+                        Err err
         }
 
 
@@ -1057,26 +1082,27 @@ flag key valueParserFn desc (FlagParser { knownFlags, parseFn = previousSteps })
     in
     FlagParser
         { knownFlags = Dict.set key descriptor knownFlags
-        , parseFn = \flagDescriptions opts ->
-            when previousSteps flagDescriptions (Dict.remove key opts) is
-                Ok next ->
-                    when Dict.get key opts is
-                        Just "" ->
-                            Err <| FlagParserMissingValue { knownFlags = flagDescriptions, flagName = key }
-                    
-                        Just value ->
-                            when valueParserFn.fn value is
-                                Just parsedValue ->
-                                    Ok (next <| Just parsedValue)
+        , parseFn =
+            \flagDescriptions opts ->
+                when previousSteps flagDescriptions (Dict.remove key opts) is
+                    Ok next ->
+                        when Dict.get key opts is
+                            Just "" ->
+                                Err <| FlagParserMissingValue { knownFlags = flagDescriptions, flagName = key }
 
-                                Nothing ->
-                                    Err <| FlagParserInvalidValue { knownFlags = flagDescriptions, flagName = key }
+                            Just value ->
+                                when valueParserFn.fn value is
+                                    Just parsedValue ->
+                                        Ok (next <| Just parsedValue)
 
-                        Nothing ->
-                            Ok (next Nothing)
+                                    Nothing ->
+                                        Err <| FlagParserInvalidValue { knownFlags = flagDescriptions, flagName = key }
 
-                Err err ->
-                    Err err
+                            Nothing ->
+                                Ok (next Nothing)
+
+                    Err err ->
+                        Err err
         }
 
 
@@ -1105,17 +1131,18 @@ grenFileParser : ValueParser Path
 grenFileParser =
     { singular = "geng-file"
     , plural = "geng-files"
-    , fn = \input ->
-        pathParser.fn input
-            |> Maybe.andThen
-                (\path ->
-                    if path.extension /= "geng" then
-                        Nothing
-                
-                    else
-                        Just path
-                )
-    , examples = 
+    , fn =
+        \input ->
+            pathParser.fn input
+                |> Maybe.andThen
+                    (\path ->
+                        if path.extension /= "geng" then
+                            Nothing
+
+                        else
+                            Just path
+                    )
+    , examples =
         [ "MyModule.geng"
         , "src/Main.geng"
         ]

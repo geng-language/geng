@@ -1,22 +1,21 @@
 module Node exposing
-    ( Environment
-    , getEnvironment
+    ( CpuArchitecture(..)
+    , Environment
+    --
+    , Listener
     , Platform(..)
-    , getPlatform
-    , CpuArchitecture(..)
-    , getCpuArchitecture
-    , getEnvironmentVariables
     --
     , exit
     , exitWithCode
-    , setExitCode
-    --
-    , Listener
+    , getCpuArchitecture
+    , getEnvironment
+    , getEnvironmentVariables
+    , getPlatform
     , onSignalInterrupt
     , onSignalTerminate
     , removeListener
+    , setExitCode
     )
-
 
 {-| What a program running on NodeJS can learn about where it runs, how it ends,
 and the signals it can listen for.
@@ -39,15 +38,14 @@ the status set by [`setExitCode`](#setExitCode), or sooner with
 
 -}
 
-
 import Bytes exposing (Bytes)
-import Dict exposing ( Dict )
-import Task exposing ( Task )
-import UInt8
+import Dict exposing (Dict)
 import Extern exposing (Handle)
 import FileSystem.Path exposing (Path)
-import WebStream
 import Source exposing (Source)
+import Task exposing (Task)
+import UInt8
+import WebStream
 
 
 -- ENVIRONMENT
@@ -227,7 +225,6 @@ getEnvironmentVariables =
             Array.map2 (\key value -> { key = key, value = value }) keys values
                 |> Dict.fromStringPairs
         )
-
 
 
 -- EXIT

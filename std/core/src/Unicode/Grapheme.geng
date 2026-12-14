@@ -1,4 +1,4 @@
-module Unicode.Grapheme exposing (State, start, step, isBoundary)
+module Unicode.Grapheme exposing (State, isBoundary, start, step)
 
 {-| UAX #29's extended grapheme cluster boundaries, one character at a time.
 
@@ -65,7 +65,6 @@ any marks. So a `State` remembers what those rules need.
 -}
 type State
     = State Int
-
 
 
 -- THE BITS
@@ -203,7 +202,6 @@ isBoundary (State bits) =
     Bitwise.and bits boundaryBit == boundaryBit
 
 
-
 -- THE RULES
 
 
@@ -244,16 +242,11 @@ breaks bits class =
         True
 
     else if
-        before
-            == classes.hangulL
-            && (this
-                    == classes.hangulL
-                    || this
-                    == classes.hangulV
-                    || this
-                    == classes.hangulLv
-                    || this
-                    == classes.hangulLvt
+        before == classes.hangulL
+            && (this == classes.hangulL
+                    || this == classes.hangulV
+                    || this == classes.hangulLv
+                    || this == classes.hangulLvt
                )
     then
         -- GB6: L × (L | V | LV | LVT)
@@ -268,8 +261,7 @@ breaks bits class =
 
     else if
         (before == classes.hangulLvt || before == classes.hangulT)
-            && this
-            == classes.hangulT
+            && this == classes.hangulT
     then
         -- GB8: (LVT | T) × T
         False
@@ -287,19 +279,15 @@ breaks bits class =
         False
 
     else if
-        Bitwise.and bits conjunctBits
-            == conjunctLinked
-            && Bitwise.and class classes.incbMask
-            == classes.incbConsonant
+        Bitwise.and bits conjunctBits == conjunctLinked
+            && Bitwise.and class classes.incbMask == classes.incbConsonant
     then
         -- GB9c: Consonant [Extend Linker]* Linker [Extend Linker]* × Consonant
         False
 
     else if
-        Bitwise.and bits pictographicBits
-            == pictographicJoined
-            && Bitwise.and class classes.pictographic
-            == classes.pictographic
+        Bitwise.and bits pictographicBits == pictographicJoined
+            && Bitwise.and class classes.pictographic == classes.pictographic
     then
         -- GB11: ExtPict Extend* ZWJ × ExtPict
         False

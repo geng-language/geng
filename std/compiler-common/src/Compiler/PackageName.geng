@@ -1,25 +1,24 @@
 module Compiler.PackageName exposing
     ( PackageName
+    , browser
+    --
+    , core
+    , dropPrefix
+    , escapePath
     , example
     --
     , fromString
-    , jsonDecoder
-    , isPrefix
     , hasPrefix
-    , dropPrefix
+    , isCore
+    , isPrefix
+    , isStandard
+    , jsonDecoder
+    , node
+    , toFileName
+    , toJson
     --
     , toString
-    , toJson
-    , toFileName
-    , escapePath
-    , isCore
-    , isStandard
-    --
-    , core
-    , browser
-    , node
     )
-
 
 {-| Functions for working with package identifiers.
 
@@ -47,9 +46,8 @@ module Compiler.PackageName exposing
 
 -}
 
-
-import Json.Encode as Json
 import Json.Decode as Decode exposing (Decoder)
+import Json.Encode as Json
 
 
 {-| An example package identifier. Useful for tests.
@@ -165,7 +163,7 @@ when the prefix is the whole identifier. `Nothing` when it does not have the
 prefix.
 -}
 dropPrefix : String -> PackageName -> Maybe String
-dropPrefix prefix ((PackageName str) as name) =
+dropPrefix prefix (PackageName str as name) =
     if str == prefix then
         Just ""
 
@@ -201,7 +199,7 @@ toString (PackageName str) =
 
 {-| Turn [PackageName](#PackageName) into `Json`.
 -}
-toJson: PackageName -> Json.Value
+toJson : PackageName -> Json.Value
 toJson package =
     Json.string <| toString package
 

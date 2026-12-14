@@ -1,4 +1,4 @@
-module Math.Fdlibm exposing (log, log10, atan, atan2, asin, acos, sin, cos, tan)
+module Math.Fdlibm exposing (acos, asin, atan, atan2, cos, log, log10, sin, tan)
 
 {-| fdlibm: the transcendental functions, the same bits on every backend.
 
@@ -21,7 +21,6 @@ import Array exposing (Array)
 import Basics exposing ((&&), (*), (+), (-), (/), (//), (/=), (<), (<=), (==), (>), (>=), (|>), (||), Float, Int, Num, max, min, toFloat)
 import Bitwise
 import Maybe exposing (Maybe(..))
-
 
 
 -- A DOUBLE'S WORDS
@@ -53,7 +52,6 @@ withHighWord hi x =
     fromWords hi (lowWord x)
 
 
-
 -- THE TRANSCRIPTION
 --
 -- Each function below is one fdlibm file, with its names, its constants and
@@ -75,7 +73,6 @@ withHighWord hi x =
 two54 : Float
 two54 =
     1.8014398509481984e16
-
 
 
 -- e_log.c
@@ -252,7 +249,6 @@ lg7 =
     1.479819860511658591e-1
 
 
-
 -- e_log10.c
 
 
@@ -335,7 +331,6 @@ log10Normal hx x k0 =
         z + y * log10Of2Hi
 
 
-
 -- s_fabs.c
 --
 -- fdlibm's own `fabs`, which clears the sign bit of the high word. It is here
@@ -351,7 +346,6 @@ fabs x =
 
 @prim("f64_sqrt")
 sqrt : Float -> Float
-
 
 
 -- s_atan.c
@@ -542,7 +536,6 @@ aT10 =
     1.62858201153657823623e-2
 
 
-
 -- e_atan2.c
 
 
@@ -727,7 +720,6 @@ atan2 y x =
             _ ->
                 -- atan(-,-)
                 (z - piLo) - pi
-
 
 
 -- e_asin.c and e_acos.c, which share their constants
@@ -979,7 +971,6 @@ acos x =
         2.0 * (df + w)
 
 
-
 -- THE LIBRARY FUNCTIONS THE REDUCTION NEEDS
 --
 -- C's `floor` and its `(int)` on a value already known to fit are the
@@ -1089,7 +1080,6 @@ scalbnNormal x hx k0 n =
             withHighWord (Bitwise.or (Bitwise.and hx -2146435073) (Bitwise.shiftLeftBy 20 (k + 54))) x * twom54
 
 
-
 -- k_sin.c
 
 
@@ -1148,7 +1138,6 @@ sinS5 =
 sinS6 : Float
 sinS6 =
     1.58969099521155010221e-10
-
 
 
 -- k_cos.c
@@ -1227,7 +1216,6 @@ cosC5 =
 cosC6 : Float
 cosC6 =
     -1.13596475577881948265e-11
-
 
 
 -- k_tan.c
@@ -1436,7 +1424,6 @@ tanT12 =
     2.59073051863633712884e-5
 
 
-
 -- s_sin.c, s_cos.c and s_tan.c
 
 
@@ -1536,7 +1523,6 @@ tan x =
         in
         -- 1 -- n even, -1 -- n odd
         kernelTan r.y0 r.y1 (1 - Bitwise.shiftLeftBy 1 (Bitwise.and r.n 1))
-
 
 
 -- e_rem_pio2.c
@@ -1798,12 +1784,38 @@ npio2Hw i =
 
 npio2HwTable : Array Int
 npio2HwTable =
-    [ 0x3FF921FB, 0x400921FB, 0x4012D97C, 0x401921FB, 0x401F6A7A, 0x4022D97C
-    , 0x4025FDBB, 0x402921FB, 0x402C463A, 0x402F6A7A, 0x4031475C, 0x4032D97C
-    , 0x40346B9C, 0x4035FDBB, 0x40378FDB, 0x403921FB, 0x403AB41B, 0x403C463A
-    , 0x403DD85A, 0x403F6A7A, 0x40407E4C, 0x4041475C, 0x4042106C, 0x4042D97C
-    , 0x4043A28C, 0x40446B9C, 0x404534AC, 0x4045FDBB, 0x4046C6CB, 0x40478FDB
-    , 0x404858EB, 0x404921FB
+    [ 0x3FF921FB
+    , 0x400921FB
+    , 0x4012D97C
+    , 0x401921FB
+    , 0x401F6A7A
+    , 0x4022D97C
+    , 0x4025FDBB
+    , 0x402921FB
+    , 0x402C463A
+    , 0x402F6A7A
+    , 0x4031475C
+    , 0x4032D97C
+    , 0x40346B9C
+    , 0x4035FDBB
+    , 0x40378FDB
+    , 0x403921FB
+    , 0x403AB41B
+    , 0x403C463A
+    , 0x403DD85A
+    , 0x403F6A7A
+    , 0x40407E4C
+    , 0x4041475C
+    , 0x4042106C
+    , 0x4042D97C
+    , 0x4043A28C
+    , 0x40446B9C
+    , 0x404534AC
+    , 0x4045FDBB
+    , 0x4046C6CB
+    , 0x40478FDB
+    , 0x404858EB
+    , 0x404921FB
     ]
 
 
@@ -1811,19 +1823,73 @@ npio2HwTable =
 -}
 twoOverPi : Array Int
 twoOverPi =
-    [ 0x00A2F983, 0x006E4E44, 0x001529FC, 0x002757D1, 0x00F534DD, 0x00C0DB62
-    , 0x0095993C, 0x00439041, 0x00FE5163, 0x00ABDEBB, 0x00C561B7, 0x00246E3A
-    , 0x00424DD2, 0x00E00649, 0x002EEA09, 0x00D1921C, 0x00FE1DEB, 0x001CB129
-    , 0x00A73EE8, 0x008235F5, 0x002EBB44, 0x0084E99C, 0x007026B4, 0x005F7E41
-    , 0x003991D6, 0x00398353, 0x0039F49C, 0x00845F8B, 0x00BDF928, 0x003B1FF8
-    , 0x0097FFDE, 0x0005980F, 0x00EF2F11, 0x008B5A0A, 0x006D1F6D, 0x00367ECF
-    , 0x0027CB09, 0x00B74F46, 0x003F669E, 0x005FEA2D, 0x007527BA, 0x00C7EBE5
-    , 0x00F17B3D, 0x000739F7, 0x008A5292, 0x00EA6BFB, 0x005FB11F, 0x008D5D08
-    , 0x00560330, 0x0046FC7B, 0x006BABF0, 0x00CFBC20, 0x009AF436, 0x001DA9E3
-    , 0x0091615E, 0x00E61B08, 0x00659985, 0x005F14A0, 0x0068408D, 0x00FFD880
-    , 0x004D7327, 0x00310606, 0x001556CA, 0x0073A8C9, 0x0060E27B, 0x00C08C6B
+    [ 0x00A2F983
+    , 0x006E4E44
+    , 0x001529FC
+    , 0x002757D1
+    , 0x00F534DD
+    , 0x00C0DB62
+    , 0x0095993C
+    , 0x00439041
+    , 0x00FE5163
+    , 0x00ABDEBB
+    , 0x00C561B7
+    , 0x00246E3A
+    , 0x00424DD2
+    , 0x00E00649
+    , 0x002EEA09
+    , 0x00D1921C
+    , 0x00FE1DEB
+    , 0x001CB129
+    , 0x00A73EE8
+    , 0x008235F5
+    , 0x002EBB44
+    , 0x0084E99C
+    , 0x007026B4
+    , 0x005F7E41
+    , 0x003991D6
+    , 0x00398353
+    , 0x0039F49C
+    , 0x00845F8B
+    , 0x00BDF928
+    , 0x003B1FF8
+    , 0x0097FFDE
+    , 0x0005980F
+    , 0x00EF2F11
+    , 0x008B5A0A
+    , 0x006D1F6D
+    , 0x00367ECF
+    , 0x0027CB09
+    , 0x00B74F46
+    , 0x003F669E
+    , 0x005FEA2D
+    , 0x007527BA
+    , 0x00C7EBE5
+    , 0x00F17B3D
+    , 0x000739F7
+    , 0x008A5292
+    , 0x00EA6BFB
+    , 0x005FB11F
+    , 0x008D5D08
+    , 0x00560330
+    , 0x0046FC7B
+    , 0x006BABF0
+    , 0x00CFBC20
+    , 0x009AF436
+    , 0x001DA9E3
+    , 0x0091615E
+    , 0x00E61B08
+    , 0x00659985
+    , 0x005F14A0
+    , 0x0068408D
+    , 0x00FFD880
+    , 0x004D7327
+    , 0x00310606
+    , 0x001556CA
+    , 0x0073A8C9
+    , 0x0060E27B
+    , 0x00C08C6B
     ]
-
 
 
 -- k_rem_pio2.c

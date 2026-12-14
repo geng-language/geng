@@ -1,8 +1,16 @@
 module Test.Run exposing
-    ( Options, parse, usage
-    , Platform, Ending(..), execute
-    , TestResult, names, matches
-    , Outcome(..), Ran, runSuite
+    ( Ending(..)
+    , Options
+    , Outcome(..)
+    , Platform
+    , Ran
+    , TestResult
+    , execute
+    , matches
+    , names
+    , parse
+    , runSuite
+    , usage
     )
 
 {-| What a test runner is made of. A runner package (`test-runner-node`,
@@ -47,7 +55,6 @@ import Test.Run.Report as Report
 import Test.Tree as Tree exposing (Suite(..))
 import Time
 import UInt32
-
 
 
 -- OPTIONS
@@ -195,7 +202,6 @@ usage =
         ]
 
 
-
 -- RUNNING
 
 
@@ -329,7 +335,8 @@ runAll platform options seed suites =
     let
         context =
             if options.json then
-                contextFor platform options
+                contextFor platform
+                    options
                     seed
                     (\suite test -> event [ action "run", field "suite" suite, field "test" test ])
                     (\r ->
@@ -338,7 +345,8 @@ runAll platform options seed suites =
                     )
 
             else if options.verbose then
-                contextFor platform options
+                contextFor platform
+                    options
                     seed
                     (\_ _ -> Task.succeed {})
                     (\r ->
@@ -490,7 +498,6 @@ line text =
     Console.write (text ++ "\n")
 
 
-
 -- EVENTS
 
 
@@ -620,8 +627,7 @@ isoTime posix =
 
         year =
             yoe
-                + era
-                * 400
+                + era * 400
                 + (if month <= 2 then
                     1
 

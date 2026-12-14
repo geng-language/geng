@@ -1,11 +1,11 @@
 module HttpServer.Response exposing
     ( Response
+    , appendHeader
     , send
     , setBody
     , setBodyAsBytes
     , setBodyAsString
     , setHeader
-    , appendHeader
     , setStatus
     )
 
@@ -52,9 +52,7 @@ same header.
 setHeader : String -> String -> Response -> Response
 setHeader key value (Internal.Response.Response response) =
     Internal.Response.Response
-        { response
-            | headers = Dict.set (String.toLower key) [ value ] response.headers
-        }
+        { response | headers = Dict.set (String.toLower key) [ value ] response.headers }
 
 
 {-| Add a value to a header, which is sent as a line of its own after the ones
@@ -77,7 +75,8 @@ appendHeader key value (Internal.Response.Response response) =
 {-| Alias for [`setBodyAsString`](#setBodyAsString).
 -}
 setBody : String -> Response -> Response
-setBody = setBodyAsString
+setBody =
+    setBodyAsString
 
 
 {-| Set the body of the response to a string.

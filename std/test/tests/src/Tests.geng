@@ -4,12 +4,12 @@ import Expect
 import FloatWithinTests exposing (floatWithinTests)
 import Fuzz exposing (intRange, string)
 import FuzzerTests exposing (fuzzerTests)
-import Helpers exposing (expectTestToFail, expectToFail)
 import GlobTests
+import Helpers exposing (expectTestToFail, expectToFail)
 import RunnerTests
-import SuiteTests
 import ScalingTests exposing (scalingTests)
 import ShrinkingChallengeTests exposing (shrinkingChallenges)
+import SuiteTests
 import Test exposing (Suite, Test, fuzz, group, pure)
 import Test.Distribution
 import Test.Runner
@@ -48,24 +48,21 @@ readmeExample : Test {}
 readmeExample =
     group "The String module"
         [ group "String.reverse"
-            [ pure "has no effect on a palindrome" <|
-                \_ ->
-                    let
-                        palindrome =
-                            "hannah"
-                    in
-                    Expect.equal palindrome (String.reverse palindrome)
-            , pure "reverses a known string" <|
-                \_ ->
-                    "ABCDEFG"
-                        |> String.reverse
-                        |> Expect.equal "GFEDCBA"
-            , fuzz string "restores the original string if you run it again" <|
-                \randomlyGeneratedString ->
-                    randomlyGeneratedString
-                        |> String.reverse
-                        |> String.reverse
-                        |> Expect.equal randomlyGeneratedString
+            [ pure "has no effect on a palindrome" <| \_ ->
+                let
+                    palindrome =
+                        "hannah"
+                in
+                Expect.equal palindrome (String.reverse palindrome)
+            , pure "reverses a known string" <| \_ ->
+                "ABCDEFG"
+                    |> String.reverse
+                    |> Expect.equal "GFEDCBA"
+            , fuzz string "restores the original string if you run it again" <| \randomlyGeneratedString ->
+                randomlyGeneratedString
+                    |> String.reverse
+                    |> String.reverse
+                    |> Expect.equal randomlyGeneratedString
             ]
         ]
 
@@ -74,43 +71,38 @@ expectationTests : Test {}
 expectationTests =
     group "Expectations"
         [ group "Expect.err"
-            [ pure "passes on Err _" <|
-                \_ ->
-                    -- The other side's type is named, because a failure shows the
-                    -- whole `Result` with `inspect` and an unnamed type has no
-                    -- instance to show it with.
-                    let
-                        result : Result Int {}
-                        result =
-                            Err 12
-                    in
-                    result |> Expect.err
-            , pure "passes on Ok _" <|
-                \_ ->
-                    let
-                        result : Result {} Int
-                        result =
-                            Ok 12
-                    in
-                    result
-                        |> Expect.err
-                        |> expectToFail
+            [ pure "passes on Err _" <| \_ ->
+                -- The other side's type is named, because a failure shows the
+                -- whole `Result` with `inspect` and an unnamed type has no
+                -- instance to show it with.
+                let
+                    result : Result Int {}
+                    result =
+                        Err 12
+                in
+                result |> Expect.err
+            , pure "passes on Ok _" <| \_ ->
+                let
+                    result : Result {} Int
+                    result =
+                        Ok 12
+                in
+                result
+                    |> Expect.err
+                    |> expectToFail
             ]
         , group "Expect.all"
-            [ pure "fails with empty list" <|
-                \_ ->
-                    "dummy subject"
-                        |> Expect.all []
-                        |> expectToFail
+            [ pure "fails with empty list" <| \_ ->
+                "dummy subject"
+                    |> Expect.all []
+                    |> expectToFail
             ]
         , group "Expect.equal"
-            [ pure "fails when equating two floats (see #230)" <|
-                \_ ->
-                    1.41
-                        |> Expect.equal 1.41
-                        |> expectToFail
-            , pure "succeeds when equating two ints" <|
-                \_ -> 141 |> Expect.equal 141
+            [ pure "fails when equating two floats (see #230)" <| \_ ->
+                1.41
+                    |> Expect.equal 1.41
+                    |> expectToFail
+            , pure "succeeds when equating two ints" <| \_ -> 141 |> Expect.equal 141
             ]
 
         -- , describe "Expect.equal on unicode strings should show pretty output"
@@ -131,10 +123,9 @@ expectationTests =
 regressions : Test {}
 regressions =
     group "regression tests"
-        [ fuzz (intRange 1 32) "for elm-community/elm-test #39" <|
-            \positiveInt ->
-                positiveInt
-                    |> Expect.greaterThan 0
+        [ fuzz (intRange 1 32) "for elm-community/elm-test #39" <| \positiveInt ->
+            positiveInt
+                |> Expect.greaterThan 0
         , pure "for elm-community/elm-test #127" <|
             {- If fuzz tests actually run 100 times, then asserting that no number
                in 1..8 equals 5 fails with 0.999998 probability. If they only run
@@ -147,12 +138,12 @@ regressions =
                     "fuzz tests run 100 times"
                     (Expect.notEqual 5)
                     |> expectTestToFail
-        {-
-        , test "the String.reverse bug that prevented us from releasing unicode string fuzzers in August 2017 is now fixed" <|
-            -- if characters that span more than one utf-16 character work, this version of the unicode string fuzzer is good to go
-            \_ -> "🔥" |> String.reverse |> Expect.equal "🔥"
-        -}
 
+        {-
+           , test "the String.reverse bug that prevented us from releasing unicode string fuzzers in August 2017 is now fixed" <|
+               -- if characters that span more than one utf-16 character work, this version of the unicode string fuzzer is good to go
+               \_ -> "🔥" |> String.reverse |> Expect.equal "🔥"
+        -}
         {-
            , test "String.reverse implements unicode string reversing correctly" <|
                -- String.reverse still doesn't properly implement unicode string reversing, so combining emojis like skin tones or families break

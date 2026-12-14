@@ -1,18 +1,18 @@
 module Test.Crypto exposing (suites)
 
-{-|-}
+{-| -}
 
-import Math
-import Expect
 import Array
-import Maybe exposing (Maybe(..))
-import Effectful exposing (concat, describe, test, within)
-import Test as Suites exposing (Suite)
 import Await exposing (await, awaitError, differentJwk, sameJwk)
-import Task exposing ( Task )
-import Crypto
-import Bytes exposing ( Bytes )
+import Bytes exposing (Bytes)
 import Bytes.Decode
+import Crypto
+import Effectful exposing (concat, describe, test, within)
+import Expect
+import Math
+import Maybe exposing (Maybe(..))
+import Task exposing (Task)
+import Test as Suites exposing (Suite)
 
 
 {-| All tests on the node platform for the `Crypto` module: `Crypto`'s tests, given a secure context or the host's endianness by their
@@ -52,7 +52,6 @@ suites =
     ]
 
 
-
 -- Random Value Tests
 
 
@@ -79,7 +78,7 @@ type alias RandomValueTestsHelper x n =
 randomValueTests : Bytes.Endianness -> Effectful.Test
 randomValueTests endianness =
     concat
-        [ randomValueTestsHelper 
+        [ randomValueTestsHelper
             endianness
             { label = "int8"
             , generator = Crypto.getRandomInt8Values
@@ -88,7 +87,7 @@ randomValueTests endianness =
             , max = 127
             , maximumPossibleValues = 65536
             }
-        , randomValueTestsHelper 
+        , randomValueTestsHelper
             endianness
             { label = "uint8"
             , generator = Crypto.getRandomUInt8Values
@@ -97,7 +96,7 @@ randomValueTests endianness =
             , max = 255
             , maximumPossibleValues = 65536
             }
-        , randomValueTestsHelper 
+        , randomValueTestsHelper
             endianness
             { label = "int16"
             , generator = Crypto.getRandomInt16Values
@@ -106,7 +105,7 @@ randomValueTests endianness =
             , max = 32767
             , maximumPossibleValues = 32768
             }
-        , randomValueTestsHelper 
+        , randomValueTestsHelper
             endianness
             { label = "uint16"
             , generator = Crypto.getRandomUInt16Values
@@ -115,7 +114,7 @@ randomValueTests endianness =
             , max = 65535
             , maximumPossibleValues = 32768
             }
-        , randomValueTestsHelper 
+        , randomValueTestsHelper
             endianness
             { label = "int32"
             , generator = Crypto.getRandomInt32Values
@@ -124,7 +123,7 @@ randomValueTests endianness =
             , max = 2147483647
             , maximumPossibleValues = 16384
             }
-        , randomValueTestsHelper 
+        , randomValueTestsHelper
             endianness
             { label = "uint32"
             , generator = Crypto.getRandomUInt32Values
@@ -145,14 +144,14 @@ randomValueTestsHelper endianness { label, generator, decoder, min, max, maximum
             (generator 1)
             ("Generate a random " ++ label)
             (\values ->
-                test 
+                test
                     "Generated `Bytes` can be decoded and are within their expected value range"
                     (\_ ->
                         when Bytes.Decode.decode (decoder endianness) values is
                             Just num ->
                                 if num >= min && num <= max then
                                     Expect.pass
-                                    
+
                                 else
                                     Expect.fail "Generated `Bytes` not within expected values"
 
@@ -176,12 +175,14 @@ randomValueTestsHelper endianness { label, generator, decoder, min, max, maximum
                             (\{ valuesLeft, arr } ->
                                 if valuesLeft > 0 then
                                     decoder endianness
-                                        |> Bytes.Decode.map (\val ->
-                                            Bytes.Decode.Loop
-                                                { valuesLeft = valuesLeft - 1
-                                                , arr = Array.pushLast val arr
-                                                }
-                                        )
+                                        |> Bytes.Decode.map
+                                            (\val ->
+                                                Bytes.Decode.Loop
+                                                    { valuesLeft = valuesLeft - 1
+                                                    , arr = Array.pushLast val arr
+                                                    }
+                                            )
+
                                 else
                                     Bytes.Decode.Done arr
                                         |> Bytes.Decode.succeed
@@ -198,9 +199,9 @@ randomValueTestsHelper endianness { label, generator, decoder, min, max, maximum
             (generator -9)
             ("Attempt to generate a negative number of values for " ++ label)
             (\values ->
-                test 
-                    "When attempting to generate values with a negative number, returns 0 values" 
-                    (\_ -> 
+                test
+                    "When attempting to generate values with a negative number, returns 0 values"
+                    (\_ ->
                         Bytes.Decode.decode (decoder endianness) values
                             |> Expect.equal Nothing
                     )
@@ -208,20 +209,19 @@ randomValueTestsHelper endianness { label, generator, decoder, min, max, maximum
         ]
 
 
-
 -- UUID Tests
 
 
-{-|-}
+{-| -}
 uuidTests : Crypto.SecureContext -> Effectful.Test
 uuidTests secureContext =
     concat
-        [ await 
+        [ await
             (Crypto.randomUuidV4 secureContext)
-            "Generate a random V4 UUID" 
+            "Generate a random V4 UUID"
             (\randomUuid ->
                 describe "Tests for generated v4 UUID"
-                    [ test 
+                    [ test
                         "Successfully generates string of 36 characters"
                         (\_ ->
                             let
@@ -230,7 +230,7 @@ uuidTests secureContext =
                             in
                             if String.count randomUuid == expectedLength then
                                 Expect.pass
-                            
+
                             else
                                 Expect.fail "The generated UUID was not equal to the expected 36 character"
                         )
@@ -239,7 +239,7 @@ uuidTests secureContext =
                         (\_ ->
                             if String.slice 14 15 randomUuid == "4" then
                                 Expect.pass
-                            
+
                             else
                                 Expect.fail "The generated UUID is not valid"
                         )
@@ -248,95 +248,94 @@ uuidTests secureContext =
         ]
 
 
-
 -- RSA-OAEP Tests
 
 
-{-|-}
+{-| -}
 rsaOaepKeyTests secureContext =
     let
         encryptionLabel =
             Just (Bytes.fromString "a")
     in
-    concat 
-        [ rsaOaepKeyTestHelper 
+    concat
+        [ rsaOaepKeyTestHelper
             secureContext
             { label = "Crypto.Sha256 + 2048"
             , encryptionLabel = encryptionLabel
             , modulusLength = 2048
             , hash = Crypto.Sha256
             }
-        , rsaOaepKeyTestHelper 
+        , rsaOaepKeyTestHelper
             secureContext
             { label = "Crypto.Sha384 + 2048"
             , encryptionLabel = encryptionLabel
             , modulusLength = 2048
             , hash = Crypto.Sha384
             }
-        , rsaOaepKeyTestHelper 
+        , rsaOaepKeyTestHelper
             secureContext
             { label = "Crypto.Sha512 + 2048"
             , encryptionLabel = encryptionLabel
             , modulusLength = 2048
             , hash = Crypto.Sha512
             }
-        , rsaOaepKeyTestHelper 
+        , rsaOaepKeyTestHelper
             secureContext
             { label = "Crypto.Sha256 + 4096"
             , encryptionLabel = encryptionLabel
             , modulusLength = 4096
             , hash = Crypto.Sha256
             }
-        , rsaOaepKeyTestHelper 
+        , rsaOaepKeyTestHelper
             secureContext
             { label = "Crypto.Sha384 + 4096"
             , encryptionLabel = encryptionLabel
             , modulusLength = 4096
             , hash = Crypto.Sha384
             }
-        , rsaOaepKeyTestHelper 
+        , rsaOaepKeyTestHelper
             secureContext
             { label = "Crypto.Sha512 + 4096"
             , encryptionLabel = encryptionLabel
             , modulusLength = 4096
             , hash = Crypto.Sha512
             }
-        , rsaOaepKeyTestHelper 
+        , rsaOaepKeyTestHelper
             secureContext
             { label = "Crypto.Sha256 + 2048 and no label"
             , encryptionLabel = Nothing
             , modulusLength = 2048
             , hash = Crypto.Sha256
             }
-        , rsaOaepKeyTestHelper 
+        , rsaOaepKeyTestHelper
             secureContext
             { label = "Crypto.Sha384 + 2048 and no label"
             , encryptionLabel = Nothing
             , modulusLength = 2048
             , hash = Crypto.Sha384
             }
-        , rsaOaepKeyTestHelper 
+        , rsaOaepKeyTestHelper
             secureContext
             { label = "Crypto.Sha512 + 2048 and no label"
             , encryptionLabel = Nothing
             , modulusLength = 2048
             , hash = Crypto.Sha512
             }
-        , rsaOaepKeyTestHelper 
+        , rsaOaepKeyTestHelper
             secureContext
             { label = "Crypto.Sha256 + 4096 and no label"
             , encryptionLabel = Nothing
             , modulusLength = 4096
             , hash = Crypto.Sha256
             }
-        , rsaOaepKeyTestHelper 
+        , rsaOaepKeyTestHelper
             secureContext
             { label = "Crypto.Sha384 + 4096 and no label"
             , encryptionLabel = Nothing
             , modulusLength = 4096
             , hash = Crypto.Sha384
             }
-        , rsaOaepKeyTestHelper 
+        , rsaOaepKeyTestHelper
             secureContext
             { label = "Crypto.Sha512 + 4096 and no label"
             , encryptionLabel = Nothing
@@ -346,7 +345,7 @@ rsaOaepKeyTests secureContext =
         ]
 
 
-{-|-}
+{-| -}
 rsaOaepKeyTestHelper secureContext { label, encryptionLabel, modulusLength, hash } =
     let
         withLabel string =
@@ -359,23 +358,21 @@ rsaOaepKeyTestHelper secureContext { label, encryptionLabel, modulusLength, hash
                 (\exportedKey ->
                     concat
                         [ await
-                            (Crypto.importRsaOaepPublicKeyFromSpki 
+                            (Crypto.importRsaOaepPublicKeyFromSpki
                                 secureContext
-                                { hash = hash
-                                }
+                                { hash = hash }
                                 exportedKey
-                            ) 
+                            )
                             (withLabel "Importing a successfully extracted public key")
                             (\importedKey ->
                                 sameJwk Crypto.exportRsaOaepPublicKeyAsJwk importedKey publicKey "The imported key matches the original key"
                             )
                         , await
-                            (Crypto.importRsaOaepPublicKeyFromSpki 
+                            (Crypto.importRsaOaepPublicKeyFromSpki
                                 secureContext
-                                { hash = shuffleDigestAlgorithm hash
-                                }
+                                { hash = shuffleDigestAlgorithm hash }
                                 exportedKey
-                            ) 
+                            )
                             (withLabel "Importing a successfully extracted public key with the wrong hash")
                             (\importedKey ->
                                 differentJwk Crypto.exportRsaOaepPublicKeyAsJwk importedKey publicKey "The imported key does not equal the original key given the different hash used to generate it"
@@ -390,12 +387,11 @@ rsaOaepKeyTestHelper secureContext { label, encryptionLabel, modulusLength, hash
                 (\exportedKey ->
                     concat
                         [ await
-                            (Crypto.importRsaOaepPublicKeyFromJwk 
+                            (Crypto.importRsaOaepPublicKeyFromJwk
                                 secureContext
-                                { hash = hash
-                                }
+                                { hash = hash }
                                 exportedKey
-                            ) 
+                            )
                             (withLabel "Importing a successfully extracted public key")
                             (\importedKey ->
                                 sameJwk Crypto.exportRsaOaepPublicKeyAsJwk importedKey publicKey "The imported key matches the original key"
@@ -403,10 +399,9 @@ rsaOaepKeyTestHelper secureContext { label, encryptionLabel, modulusLength, hash
                         , awaitError
                             (Crypto.importRsaOaepPublicKeyFromJwk
                                 secureContext
-                                { hash = shuffleDigestAlgorithm hash
-                                }
+                                { hash = shuffleDigestAlgorithm hash }
                                 exportedKey
-                            ) 
+                            )
                             (withLabel "Importing a successfully extracted public key with the wrong hash")
                             (\err ->
                                 test "The import fails with the correct error"
@@ -448,10 +443,10 @@ rsaOaepKeyTestHelper secureContext { label, encryptionLabel, modulusLength, hash
                                 (\_ ->
                                     Expect.equal res Crypto.KeyNotExportable
                                 )
-                        ) 
+                        )
                     ]
             )
-        , await 
+        , await
             (Crypto.generateRsaOaepKeyPair
                 secureContext
                 { modulusLength = modulusLength
@@ -472,27 +467,25 @@ rsaOaepKeyTestHelper secureContext { label, encryptionLabel, modulusLength, hash
                         (Crypto.exportRsaOaepPrivateKeyAsPkcs8 privateKey)
                         (withLabel "Exporting private RSA-OAEP key as PKCS8 when extractable")
                         (\exportedKey ->
-                            concat 
+                            concat
                                 [ await
-                                    (Crypto.importRsaOaepPrivateKeyFromPkcs8 
+                                    (Crypto.importRsaOaepPrivateKeyFromPkcs8
                                         secureContext
                                         Crypto.CanBeExtracted
-                                        { hash = hash
-                                        }
+                                        { hash = hash }
                                         exportedKey
-                                    ) 
+                                    )
                                     (withLabel "Importing a successfully extracted private key")
                                     (\importedKey ->
                                         sameJwk Crypto.exportRsaOaepPrivateKeyAsJwk importedKey privateKey "The imported key matches the original key"
                                     )
                                 , await
-                                    (Crypto.importRsaOaepPrivateKeyFromPkcs8 
+                                    (Crypto.importRsaOaepPrivateKeyFromPkcs8
                                         secureContext
                                         Crypto.CanBeExtracted
-                                        { hash = shuffleDigestAlgorithm hash
-                                        }
+                                        { hash = shuffleDigestAlgorithm hash }
                                         exportedKey
-                                    ) 
+                                    )
                                     (withLabel "Importing a successfully extracted private key with the wrong hash")
                                     (\importedKey ->
                                         differentJwk Crypto.exportRsaOaepPrivateKeyAsJwk importedKey privateKey "The imported key does not match the original key"
@@ -503,27 +496,25 @@ rsaOaepKeyTestHelper secureContext { label, encryptionLabel, modulusLength, hash
                         (Crypto.exportRsaOaepPrivateKeyAsJwk privateKey)
                         (withLabel "Exporting private RSA-OAEP key as JWK when extractable")
                         (\exportedKey ->
-                            concat 
+                            concat
                                 [ await
-                                    (Crypto.importRsaOaepPrivateKeyFromJwk 
+                                    (Crypto.importRsaOaepPrivateKeyFromJwk
                                         secureContext
                                         Crypto.CanBeExtracted
-                                        { hash = hash
-                                        }
+                                        { hash = hash }
                                         exportedKey
-                                    ) 
+                                    )
                                     (withLabel "Importing a successfully extracted private key")
                                     (\importedKey ->
                                         sameJwk Crypto.exportRsaOaepPrivateKeyAsJwk importedKey privateKey "The imported key matches the original key"
                                     )
                                 , awaitError
-                                    (Crypto.importRsaOaepPrivateKeyFromJwk 
+                                    (Crypto.importRsaOaepPrivateKeyFromJwk
                                         secureContext
                                         Crypto.CanBeExtracted
-                                        { hash = shuffleDigestAlgorithm hash
-                                        }
+                                        { hash = shuffleDigestAlgorithm hash }
                                         exportedKey
-                                    ) 
+                                    )
                                     (withLabel "Importing a successfully extracted private key with the wrong hash")
                                     (\err ->
                                         test "The error returned matches the expected error"
@@ -535,8 +526,7 @@ rsaOaepKeyTestHelper secureContext { label, encryptionLabel, modulusLength, hash
                         )
                     , await
                         (Crypto.encryptWithRsaOaep
-                            { label = encryptionLabel
-                            }
+                            { label = encryptionLabel }
                             publicKey
                             encryptionBytes
                         )
@@ -549,8 +539,7 @@ rsaOaepKeyTestHelper secureContext { label, encryptionLabel, modulusLength, hash
                                     )
                                 , await
                                     (Crypto.decryptWithRsaOaep
-                                        { label = encryptionLabel
-                                        }
+                                        { label = encryptionLabel }
                                         privateKey
                                         encryptedBytes
                                     )
@@ -563,11 +552,11 @@ rsaOaepKeyTestHelper secureContext { label, encryptionLabel, modulusLength, hash
                                     )
                                 , awaitError
                                     (Crypto.decryptWithRsaOaep
-                                        { label = 
+                                        { label =
                                             when encryptionLabel is
                                                 Just _ ->
                                                     Nothing
-                                                
+
                                                 Nothing ->
                                                     Just encryptionBytes
                                         }
@@ -575,9 +564,9 @@ rsaOaepKeyTestHelper secureContext { label, encryptionLabel, modulusLength, hash
                                         encryptedBytes
                                     )
                                     "When the label does not match the label given, fails"
-                                    (\err -> 
-                                        test "The error equal the expected error" 
-                                            (\_ -> 
+                                    (\err ->
+                                        test "The error equal the expected error"
+                                            (\_ ->
                                                 Expect.equal err Crypto.RsaOaepDecryptionError
                                             )
                                     )
@@ -586,7 +575,6 @@ rsaOaepKeyTestHelper secureContext { label, encryptionLabel, modulusLength, hash
                     ]
             )
         ]
-
 
 
 -- AES-CTR Tests
@@ -601,75 +589,75 @@ have some tests to make sure that remains true.
 -}
 aesCtrTests secureContext =
     concat
-        [ aesCtrTestsHelper 
-            secureContext 
-            "AesLength128 - length 128" 
-            { aesLength = Crypto.AesLength128 
+        [ aesCtrTestsHelper
+            secureContext
+            "AesLength128 - length 128"
+            { aesLength = Crypto.AesLength128
             , encryptionLength = 128
             }
-        , aesCtrTestsHelper 
-            secureContext 
-            "AesLength192 - length 128" 
-            { aesLength = Crypto.AesLength192 
+        , aesCtrTestsHelper
+            secureContext
+            "AesLength192 - length 128"
+            { aesLength = Crypto.AesLength192
             , encryptionLength = 128
             }
-        , aesCtrTestsHelper 
-            secureContext 
-            "AesLength256 - length 128" 
-            { aesLength = Crypto.AesLength256 
+        , aesCtrTestsHelper
+            secureContext
+            "AesLength256 - length 128"
+            { aesLength = Crypto.AesLength256
             , encryptionLength = 128
             }
-        , aesCtrTestsHelper 
-            secureContext 
-            "AesLength128 - length 13040313" 
-            { aesLength = Crypto.AesLength128 
+        , aesCtrTestsHelper
+            secureContext
+            "AesLength128 - length 13040313"
+            { aesLength = Crypto.AesLength128
             , encryptionLength = 13040313
             }
-        , aesCtrTestsHelper 
-            secureContext 
-            "AesLength192 - length 13040313" 
-            { aesLength = Crypto.AesLength192 
+        , aesCtrTestsHelper
+            secureContext
+            "AesLength192 - length 13040313"
+            { aesLength = Crypto.AesLength192
             , encryptionLength = 13040313
             }
-        , aesCtrTestsHelper 
-            secureContext 
-            "AesLength256 - length 13040313" 
-            { aesLength = Crypto.AesLength256 
+        , aesCtrTestsHelper
+            secureContext
+            "AesLength256 - length 13040313"
+            { aesLength = Crypto.AesLength256
             , encryptionLength = 13040313
             }
-        , aesCtrTestsHelper 
-            secureContext 
-            "AesLength128 - length 1" 
-            { aesLength = Crypto.AesLength128 
+        , aesCtrTestsHelper
+            secureContext
+            "AesLength128 - length 1"
+            { aesLength = Crypto.AesLength128
             , encryptionLength = 1
             }
-        , aesCtrTestsHelper 
-            secureContext 
-            "AesLength192 - length 1" 
-            { aesLength = Crypto.AesLength192 
+        , aesCtrTestsHelper
+            secureContext
+            "AesLength192 - length 1"
+            { aesLength = Crypto.AesLength192
             , encryptionLength = 1
             }
-        , aesCtrTestsHelper 
-            secureContext 
-            "AesLength256 - length 1" 
-            { aesLength = Crypto.AesLength256 
+        , aesCtrTestsHelper
+            secureContext
+            "AesLength256 - length 1"
+            { aesLength = Crypto.AesLength256
             , encryptionLength = 1
             }
         ]
 
 
-{-|-}
+{-| -}
 aesCtrTestsHelper secureContext label { aesLength, encryptionLength } =
     let
         withLabel string =
             label ++ ": " ++ string
     in
-    concat 
+    concat
         [ await
             (Crypto.generateAesCtrKey
                 secureContext
                 { length = aesLength
-                , extractable = Crypto.CannotBeExtracted 
+                , extractable = Crypto.CannotBeExtracted
                 }
             )
             (withLabel "Generating a key that is marked as not extractable")
@@ -699,7 +687,7 @@ aesCtrTestsHelper secureContext label { aesLength, encryptionLength } =
             (Crypto.generateAesCtrKey
                 secureContext
                 { length = aesLength
-                , extractable = Crypto.CanBeExtracted 
+                , extractable = Crypto.CanBeExtracted
                 }
             )
             (withLabel "Generating a key that is marked as extractable")
@@ -708,8 +696,8 @@ aesCtrTestsHelper secureContext label { aesLength, encryptionLength } =
                     encryptionBytes =
                         Bytes.fromString "encryption test string"
                 in
-                concat [
-                    await
+                concat
+                    [ await
                         (Crypto.exportAesCtrKeyAsRaw key)
                         "Exporting the generated key as RAW"
                         (\exportedKey ->
@@ -743,9 +731,9 @@ aesCtrTestsHelper secureContext label { aesLength, encryptionLength } =
                         (Crypto.getRandomUInt32Values 4)
                         "Generating 16 bytes of randomness for use as the counter"
                         (\counter ->
-                            concat 
+                            concat
                                 [ await
-                                    (Crypto.encryptWithAesCtr 
+                                    (Crypto.encryptWithAesCtr
                                         { counter = counter
                                         , length = encryptionLength
                                         }
@@ -754,7 +742,7 @@ aesCtrTestsHelper secureContext label { aesLength, encryptionLength } =
                                     )
                                     "Encrypting some bytes"
                                     (\encryptedBytes ->
-                                        concat 
+                                        concat
                                             [ test "The encrypted bytes do not match the original bytes"
                                                 (\_ ->
                                                     Expect.notEqual encryptedBytes encryptionBytes
@@ -783,7 +771,7 @@ aesCtrTestsHelper secureContext label { aesLength, encryptionLength } =
                         "Generating more than 16 bytes of data for the counter"
                         (\counter ->
                             awaitError
-                                (Crypto.encryptWithAesCtr 
+                                (Crypto.encryptWithAesCtr
                                     { counter = counter
                                     , length = encryptionLength
                                     }
@@ -803,7 +791,7 @@ aesCtrTestsHelper secureContext label { aesLength, encryptionLength } =
                         "Generating less than 16 bytes for the counter"
                         (\counter ->
                             awaitError
-                                (Crypto.encryptWithAesCtr 
+                                (Crypto.encryptWithAesCtr
                                     { counter = counter
                                     , length = encryptionLength
                                     }
@@ -818,37 +806,33 @@ aesCtrTestsHelper secureContext label { aesLength, encryptionLength } =
                                         )
                                 )
                         )
-                ]
+                    ]
             )
         ]
-
 
 
 -- AES-CBC Tests
 
 
-{-|-}
+{-| -}
 aesCbcTests secureContext =
-    concat 
-        [ aesCbcTestHelper 
-            secureContext 
-            "AES-CBC : AesLength128" 
-            { aesLength = Crypto.AesLength128
-            }
-        , aesCbcTestHelper 
-            secureContext 
-            "AES-CBC : AesLength192" 
-            { aesLength = Crypto.AesLength192
-            }
-        , aesCbcTestHelper 
-            secureContext 
-            "AES-CBC : AesLength256" 
-            { aesLength = Crypto.AesLength256
-            }
+    concat
+        [ aesCbcTestHelper
+            secureContext
+            "AES-CBC : AesLength128"
+            { aesLength = Crypto.AesLength128 }
+        , aesCbcTestHelper
+            secureContext
+            "AES-CBC : AesLength192"
+            { aesLength = Crypto.AesLength192 }
+        , aesCbcTestHelper
+            secureContext
+            "AES-CBC : AesLength256"
+            { aesLength = Crypto.AesLength256 }
         ]
 
 
-{-|-}
+{-| -}
 aesCbcTestHelper secureContext label { aesLength } =
     let
         withLabel string =
@@ -859,7 +843,7 @@ aesCbcTestHelper secureContext label { aesLength } =
             (Crypto.generateAesCbcKey
                 secureContext
                 { length = aesLength
-                , extractable = Crypto.CannotBeExtracted 
+                , extractable = Crypto.CannotBeExtracted
                 }
             )
             (withLabel "Generating a key that is marked as not extractable")
@@ -889,7 +873,7 @@ aesCbcTestHelper secureContext label { aesLength } =
             (Crypto.generateAesCbcKey
                 secureContext
                 { length = aesLength
-                , extractable = Crypto.CanBeExtracted 
+                , extractable = Crypto.CanBeExtracted
                 }
             )
             (withLabel "Generating a key that is marked as extractable")
@@ -898,7 +882,7 @@ aesCbcTestHelper secureContext label { aesLength } =
                     encryptionBytes =
                         Bytes.fromString "encryption test string"
                 in
-                concat 
+                concat
                     [ await
                         (Crypto.exportAesCbcKeyAsRaw key)
                         "Exporting the generated key as RAW"
@@ -933,25 +917,23 @@ aesCbcTestHelper secureContext label { aesLength } =
                         (Crypto.getRandomUInt32Values 4)
                         "Generating 16 bytes for the iv value"
                         (\generatedBytes ->
-                            concat 
+                            concat
                                 [ await
-                                    (Crypto.encryptWithAesCbc 
-                                        { iv = generatedBytes
-                                        }
+                                    (Crypto.encryptWithAesCbc
+                                        { iv = generatedBytes }
                                         key
                                         encryptionBytes
                                     )
                                     "Encrypting some bytes"
                                     (\encryptedBytes ->
-                                        concat 
+                                        concat
                                             [ test "The encrypted bytes do not match the original bytes"
                                                 (\_ ->
                                                     Expect.notEqual encryptedBytes encryptionBytes
                                                 )
                                             , await
                                                 (Crypto.decryptWithAesCbc
-                                                    { iv = generatedBytes
-                                                    }
+                                                    { iv = generatedBytes }
                                                     key
                                                     encryptedBytes
                                                 )
@@ -968,8 +950,7 @@ aesCbcTestHelper secureContext label { aesLength } =
                                                 (\generatedNewBytes ->
                                                     await
                                                         (Crypto.decryptWithAesCbc
-                                                            { iv = generatedNewBytes
-                                                            }
+                                                            { iv = generatedNewBytes }
                                                             key
                                                             encryptedBytes
                                                         )
@@ -987,8 +968,7 @@ aesCbcTestHelper secureContext label { aesLength } =
                                                 (\generatedTooMayBytes ->
                                                     awaitError
                                                         (Crypto.decryptWithAesCbc
-                                                            { iv = generatedTooMayBytes
-                                                            }
+                                                            { iv = generatedTooMayBytes }
                                                             key
                                                             encryptedBytes
                                                         )
@@ -1006,8 +986,7 @@ aesCbcTestHelper secureContext label { aesLength } =
                                                 (\generatdTooLittleBytes ->
                                                     awaitError
                                                         (Crypto.decryptWithAesCbc
-                                                            { iv = generatdTooLittleBytes
-                                                            }
+                                                            { iv = generatdTooLittleBytes }
                                                             key
                                                             encryptedBytes
                                                         )
@@ -1028,9 +1007,8 @@ aesCbcTestHelper secureContext label { aesLength } =
                         "Generating too many bytes of data for the iv value"
                         (\generatedBytes ->
                             awaitError
-                                (Crypto.encryptWithAesCbc 
-                                    { iv = generatedBytes
-                                    }
+                                (Crypto.encryptWithAesCbc
+                                    { iv = generatedBytes }
                                     key
                                     encryptionBytes
                                 )
@@ -1047,9 +1025,8 @@ aesCbcTestHelper secureContext label { aesLength } =
                         "Generating too little bytes of data for the iv value"
                         (\generatedBytes ->
                             awaitError
-                                (Crypto.encryptWithAesCbc 
-                                    { iv = generatedBytes
-                                    }
+                                (Crypto.encryptWithAesCbc
+                                    { iv = generatedBytes }
                                     key
                                     encryptionBytes
                                 )
@@ -1066,136 +1043,135 @@ aesCbcTestHelper secureContext label { aesLength } =
         ]
 
 
-
 -- AES-GCM Tests
 
 
-{-|-}
+{-| -}
 aesGcmTests secureContext =
     concat
         [ aesGcmTestsHelper
-            secureContext 
-            "AES-GCM : AesLength128" 
+            secureContext
+            "AES-GCM : AesLength128"
             { aesLength = Crypto.AesLength128
             , tagLength = Nothing
             }
         , aesGcmTestsHelper
-            secureContext 
-            "AES-GCM : AesLength128 AesGcmTagLength96" 
+            secureContext
+            "AES-GCM : AesLength128 AesGcmTagLength96"
             { aesLength = Crypto.AesLength128
             , tagLength = Just Crypto.AesGcmTagLength96
             }
         , aesGcmTestsHelper
-            secureContext 
-            "AES-GCM : AesLength128, AesGcmTagLength104" 
+            secureContext
+            "AES-GCM : AesLength128, AesGcmTagLength104"
             { aesLength = Crypto.AesLength128
             , tagLength = Just Crypto.AesGcmTagLength104
             }
         , aesGcmTestsHelper
-            secureContext 
-            "AES-GCM : AesLength128 AesGcmTagLength112" 
+            secureContext
+            "AES-GCM : AesLength128 AesGcmTagLength112"
             { aesLength = Crypto.AesLength128
             , tagLength = Just Crypto.AesGcmTagLength112
             }
         , aesGcmTestsHelper
-            secureContext 
-            "AES-GCM : AesLength128 AesGcmTagLength120" 
+            secureContext
+            "AES-GCM : AesLength128 AesGcmTagLength120"
             { aesLength = Crypto.AesLength128
             , tagLength = Just Crypto.AesGcmTagLength120
             }
         , aesGcmTestsHelper
-            secureContext 
-            "AES-GCM : AesLength128 AesGcmTagLength128" 
+            secureContext
+            "AES-GCM : AesLength128 AesGcmTagLength128"
             { aesLength = Crypto.AesLength128
             , tagLength = Just Crypto.AesGcmTagLength128
             }
-        , aesGcmTestsHelper 
-            secureContext 
-            "AES-GCM : AesLength192" 
+        , aesGcmTestsHelper
+            secureContext
+            "AES-GCM : AesLength192"
             { aesLength = Crypto.AesLength192
             , tagLength = Nothing
             }
-        , aesGcmTestsHelper 
-            secureContext 
-            "AES-GCM : AesLength192 AesGcmTagLength96" 
+        , aesGcmTestsHelper
+            secureContext
+            "AES-GCM : AesLength192 AesGcmTagLength96"
             { aesLength = Crypto.AesLength192
             , tagLength = Just Crypto.AesGcmTagLength96
             }
-        , aesGcmTestsHelper 
-            secureContext 
-            "AES-GCM : AesLength192 AesGcmTagLength104" 
+        , aesGcmTestsHelper
+            secureContext
+            "AES-GCM : AesLength192 AesGcmTagLength104"
             { aesLength = Crypto.AesLength192
             , tagLength = Just Crypto.AesGcmTagLength104
             }
-        , aesGcmTestsHelper 
-            secureContext 
-            "AES-GCM : AesLength192 AesGcmTagLength112" 
+        , aesGcmTestsHelper
+            secureContext
+            "AES-GCM : AesLength192 AesGcmTagLength112"
             { aesLength = Crypto.AesLength192
             , tagLength = Just Crypto.AesGcmTagLength112
             }
-        , aesGcmTestsHelper 
-            secureContext 
-            "AES-GCM : AesLength192 AesGcmTagLength120" 
+        , aesGcmTestsHelper
+            secureContext
+            "AES-GCM : AesLength192 AesGcmTagLength120"
             { aesLength = Crypto.AesLength192
             , tagLength = Just Crypto.AesGcmTagLength120
             }
-        , aesGcmTestsHelper 
-            secureContext 
-            "AES-GCM : AesLength192 AesGcmTagLength128" 
+        , aesGcmTestsHelper
+            secureContext
+            "AES-GCM : AesLength192 AesGcmTagLength128"
             { aesLength = Crypto.AesLength192
             , tagLength = Just Crypto.AesGcmTagLength128
             }
-        , aesGcmTestsHelper 
-            secureContext 
-            "AES-GCM : AesLength256" 
+        , aesGcmTestsHelper
+            secureContext
+            "AES-GCM : AesLength256"
             { aesLength = Crypto.AesLength256
             , tagLength = Nothing
             }
-        , aesGcmTestsHelper 
-            secureContext 
-            "AES-GCM : AesLength256 AesGcmTagLength96" 
+        , aesGcmTestsHelper
+            secureContext
+            "AES-GCM : AesLength256 AesGcmTagLength96"
             { aesLength = Crypto.AesLength256
             , tagLength = Just Crypto.AesGcmTagLength96
             }
-        , aesGcmTestsHelper 
-            secureContext 
-            "AES-GCM : AesLength256 AesGcmTagLength104" 
+        , aesGcmTestsHelper
+            secureContext
+            "AES-GCM : AesLength256 AesGcmTagLength104"
             { aesLength = Crypto.AesLength256
             , tagLength = Just Crypto.AesGcmTagLength104
             }
-        , aesGcmTestsHelper 
-            secureContext 
-            "AES-GCM : AesLength256 AesGcmTagLength112" 
+        , aesGcmTestsHelper
+            secureContext
+            "AES-GCM : AesLength256 AesGcmTagLength112"
             { aesLength = Crypto.AesLength256
             , tagLength = Just Crypto.AesGcmTagLength112
             }
-        , aesGcmTestsHelper 
-            secureContext 
-            "AES-GCM : AesLength256 AesGcmTagLength120" 
+        , aesGcmTestsHelper
+            secureContext
+            "AES-GCM : AesLength256 AesGcmTagLength120"
             { aesLength = Crypto.AesLength256
             , tagLength = Just Crypto.AesGcmTagLength120
             }
-        , aesGcmTestsHelper 
-            secureContext 
-            "AES-GCM : AesLength256 AesGcmTagLength128" 
+        , aesGcmTestsHelper
+            secureContext
+            "AES-GCM : AesLength256 AesGcmTagLength128"
             { aesLength = Crypto.AesLength256
             , tagLength = Just Crypto.AesGcmTagLength128
             }
         ]
 
 
-{-|-}
+{-| -}
 aesGcmTestsHelper secureContext label { aesLength, tagLength } =
     let
         withLabel string =
             label ++ ": " ++ string
     in
-    concat 
+    concat
         [ await
             (Crypto.generateAesGcmKey
                 secureContext
                 { length = aesLength
-                , extractable = Crypto.CannotBeExtracted 
+                , extractable = Crypto.CannotBeExtracted
                 }
             )
             (withLabel "Generating a key that is marked as not extractable")
@@ -1225,7 +1201,7 @@ aesGcmTestsHelper secureContext label { aesLength, tagLength } =
             (Crypto.generateAesGcmKey
                 secureContext
                 { length = aesLength
-                , extractable = Crypto.CanBeExtracted 
+                , extractable = Crypto.CanBeExtracted
                 }
             )
             (withLabel "Generating a key that is marked as extractable")
@@ -1265,6 +1241,7 @@ aesGcmTestsHelper secureContext label { aesLength, tagLength } =
                                     sameJwk Crypto.exportAesGcmKeyAsJwk importedKey key "When importing an exported key, the imported key matches the original"
                                 )
                         )
+
                     -- Can, in the future, fuzz the bytes generated to test random values between 12 and 132 bytes
                     , await
                         (Crypto.getRandomUInt32Values 32)
@@ -1272,7 +1249,7 @@ aesGcmTestsHelper secureContext label { aesLength, tagLength } =
                         (\generatedBytes ->
                             concat
                                 [ await
-                                    (Crypto.encryptWithAesGcm 
+                                    (Crypto.encryptWithAesGcm
                                         { iv = generatedBytes
                                         , tagLength = tagLength
                                         , additionalData = Nothing
@@ -1284,7 +1261,7 @@ aesGcmTestsHelper secureContext label { aesLength, tagLength } =
                                     (\encryptedBytes ->
                                         concat
                                             [ await
-                                                (Crypto.decryptWithAesGcm 
+                                                (Crypto.decryptWithAesGcm
                                                     { iv = generatedBytes
                                                     , tagLength = tagLength
                                                     , additionalData = Nothing
@@ -1302,24 +1279,24 @@ aesGcmTestsHelper secureContext label { aesLength, tagLength } =
                                             , await
                                                 (Crypto.getRandomUInt32Values 32)
                                                 "Generating different additional data"
-                                                    (\differentAdditionalData ->
-                                                        awaitError
-                                                            (Crypto.decryptWithAesGcm 
-                                                                { iv = generatedBytes
-                                                                , tagLength = tagLength
-                                                                , additionalData = Just differentAdditionalData
-                                                                }
-                                                                key
-                                                                encryptedBytes
-                                                            )
-                                                            "Decrypting the bytes with the different additional data"
-                                                            (\err ->
-                                                                test "The error equals the expected error"
-                                                                    (\_ ->
-                                                                        Expect.equal err Crypto.AesGcmDecryptionError
-                                                                    )
-                                                            )
-                                                    )
+                                                (\differentAdditionalData ->
+                                                    awaitError
+                                                        (Crypto.decryptWithAesGcm
+                                                            { iv = generatedBytes
+                                                            , tagLength = tagLength
+                                                            , additionalData = Just differentAdditionalData
+                                                            }
+                                                            key
+                                                            encryptedBytes
+                                                        )
+                                                        "Decrypting the bytes with the different additional data"
+                                                        (\err ->
+                                                            test "The error equals the expected error"
+                                                                (\_ ->
+                                                                    Expect.equal err Crypto.AesGcmDecryptionError
+                                                                )
+                                                        )
+                                                )
                                             ]
                                     )
                                 ]
@@ -1330,7 +1307,7 @@ aesGcmTestsHelper secureContext label { aesLength, tagLength } =
                         (\generatedBytes ->
                             concat
                                 [ awaitError
-                                    (Crypto.encryptWithAesGcm 
+                                    (Crypto.encryptWithAesGcm
                                         { iv = generatedBytes
                                         , tagLength = tagLength
                                         , additionalData = Nothing
@@ -1346,7 +1323,7 @@ aesGcmTestsHelper secureContext label { aesLength, tagLength } =
                                             )
                                     )
                                 , awaitError
-                                    (Crypto.encryptWithAesGcm 
+                                    (Crypto.encryptWithAesGcm
                                         { iv = generatedBytes
                                         , tagLength = tagLength
                                         , additionalData = Just generatedBytes
@@ -1366,7 +1343,7 @@ aesGcmTestsHelper secureContext label { aesLength, tagLength } =
                                     "Generating different additional data..."
                                     (\differentAdditionalData ->
                                         awaitError
-                                            (Crypto.encryptWithAesGcm 
+                                            (Crypto.encryptWithAesGcm
                                                 { iv = generatedBytes
                                                 , tagLength = tagLength
                                                 , additionalData = Just differentAdditionalData
@@ -1390,7 +1367,7 @@ aesGcmTestsHelper secureContext label { aesLength, tagLength } =
                         (\generatedBytes ->
                             concat
                                 [ awaitError
-                                    (Crypto.encryptWithAesGcm 
+                                    (Crypto.encryptWithAesGcm
                                         { iv = generatedBytes
                                         , tagLength = tagLength
                                         , additionalData = Nothing
@@ -1406,7 +1383,7 @@ aesGcmTestsHelper secureContext label { aesLength, tagLength } =
                                             )
                                     )
                                 , awaitError
-                                    (Crypto.encryptWithAesGcm 
+                                    (Crypto.encryptWithAesGcm
                                         { iv = generatedBytes
                                         , tagLength = tagLength
                                         , additionalData = Just generatedBytes
@@ -1426,7 +1403,7 @@ aesGcmTestsHelper secureContext label { aesLength, tagLength } =
                                     "Generating different additional data"
                                     (\differentAdditionalData ->
                                         awaitError
-                                            (Crypto.encryptWithAesGcm 
+                                            (Crypto.encryptWithAesGcm
                                                 { iv = generatedBytes
                                                 , tagLength = tagLength
                                                 , additionalData = Just differentAdditionalData
@@ -1449,11 +1426,10 @@ aesGcmTestsHelper secureContext label { aesLength, tagLength } =
         ]
 
 
-
 -- RSA-SSAPKCS1v1.5 Tests
 
 
-{-|-}
+{-| -}
 rsaSsaPkcs1V1_5KeyTests secureContext =
     let
         encryptionLabel =
@@ -1502,7 +1478,7 @@ rsaSsaPkcs1V1_5KeyTests secureContext =
         ]
 
 
-{-|-}
+{-| -}
 rsaSsaPkcs1V1_5KeyTestsHelper secureContext label { encryptionLabel, modulusLength, hash } =
     let
         withLabel string =
@@ -1527,8 +1503,7 @@ rsaSsaPkcs1V1_5KeyTestsHelper secureContext label { encryptionLabel, modulusLeng
                             await
                                 (Crypto.importRsaSsaPkcs1V1_5PublicKeyFromSpki
                                     secureContext
-                                    { hash = hash
-                                    }
+                                    { hash = hash }
                                     exportedPublicKey
                                 )
                                 "Importing the exported key with the same hash"
@@ -1544,8 +1519,7 @@ rsaSsaPkcs1V1_5KeyTestsHelper secureContext label { encryptionLabel, modulusLeng
                                 [ await
                                     (Crypto.importRsaSsaPkcs1V1_5PublicKeyFromJwk
                                         secureContext
-                                        { hash = hash
-                                        }
+                                        { hash = hash }
                                         exportedPublicKey
                                     )
                                     "Importing the exported key with the same hash"
@@ -1555,8 +1529,7 @@ rsaSsaPkcs1V1_5KeyTestsHelper secureContext label { encryptionLabel, modulusLeng
                                 , awaitError
                                     (Crypto.importRsaSsaPkcs1V1_5PublicKeyFromJwk
                                         secureContext
-                                        { hash = shuffleDigestAlgorithm hash
-                                        }
+                                        { hash = shuffleDigestAlgorithm hash }
                                         exportedPublicKey
                                     )
                                     "Importing the exported key with a different hash"
@@ -1608,10 +1581,9 @@ rsaSsaPkcs1V1_5KeyTestsHelper secureContext label { encryptionLabel, modulusLeng
                         "Exporting the generated public key as SPKI"
                         (\exportedPublicKey ->
                             await
-                                (Crypto.importRsaSsaPkcs1V1_5PublicKeyFromSpki 
+                                (Crypto.importRsaSsaPkcs1V1_5PublicKeyFromSpki
                                     secureContext
-                                    { hash = hash
-                                    }
+                                    { hash = hash }
                                     exportedPublicKey
                                 )
                                 "Importing the exported key with the same hash"
@@ -1627,8 +1599,7 @@ rsaSsaPkcs1V1_5KeyTestsHelper secureContext label { encryptionLabel, modulusLeng
                                 [ await
                                     (Crypto.importRsaSsaPkcs1V1_5PublicKeyFromJwk
                                         secureContext
-                                        { hash = hash
-                                        }
+                                        { hash = hash }
                                         exportedPublicKey
                                     )
                                     "Importing the exported key with the same hash"
@@ -1638,8 +1609,7 @@ rsaSsaPkcs1V1_5KeyTestsHelper secureContext label { encryptionLabel, modulusLeng
                                 , awaitError
                                     (Crypto.importRsaSsaPkcs1V1_5PublicKeyFromJwk
                                         secureContext
-                                        { hash = shuffleDigestAlgorithm hash
-                                        }
+                                        { hash = shuffleDigestAlgorithm hash }
                                         exportedPublicKey
                                     )
                                     "Importing the exported key with a different hash"
@@ -1659,8 +1629,7 @@ rsaSsaPkcs1V1_5KeyTestsHelper secureContext label { encryptionLabel, modulusLeng
                                 (Crypto.importRsaSsaPkcs1V1_5PrivateKeyFromPkcs8
                                     secureContext
                                     Crypto.CanBeExtracted
-                                    { hash = hash
-                                    }
+                                    { hash = hash }
                                     exportedPrivateKey
                                 )
                                 "Importing the exported key with the same hash"
@@ -1677,8 +1646,7 @@ rsaSsaPkcs1V1_5KeyTestsHelper secureContext label { encryptionLabel, modulusLeng
                                     (Crypto.importRsaSsaPkcs1V1_5PrivateKeyFromJwk
                                         secureContext
                                         Crypto.CanBeExtracted
-                                        { hash = hash
-                                        }
+                                        { hash = hash }
                                         exportedPrivateKey
                                     )
                                     "Importing the exported key with the same hash"
@@ -1689,8 +1657,7 @@ rsaSsaPkcs1V1_5KeyTestsHelper secureContext label { encryptionLabel, modulusLeng
                                     (Crypto.importRsaSsaPkcs1V1_5PrivateKeyFromJwk
                                         secureContext
                                         Crypto.CanBeExtracted
-                                        { hash = shuffleDigestAlgorithm hash
-                                        }
+                                        { hash = shuffleDigestAlgorithm hash }
                                         exportedPrivateKey
                                     )
                                     "Importing the exported key with a different hash"
@@ -1732,11 +1699,10 @@ rsaSsaPkcs1V1_5KeyTestsHelper secureContext label { encryptionLabel, modulusLeng
         ]
 
 
-
 -- RSA-PSS Tests
 
 
-{-|-}
+{-| -}
 rsaPssTests secureContext =
     let
         helper =
@@ -1776,7 +1742,7 @@ rsaPssTests secureContext =
         ]
 
 
-{-|-}
+{-| -}
 rsaPssTestsHelper secureContext label { modulusLength, hash } =
     let
         withLabel string =
@@ -1789,7 +1755,7 @@ rsaPssTestsHelper secureContext label { modulusLength, hash } =
                 { modulusLength = modulusLength
                 , hash = hash
                 , extractable = Crypto.CannotBeExtracted
-                } 
+                }
             )
             (withLabel "Generating non-extractable RSA-PSS key pair")
             (\{ publicKey, privateKey } ->
@@ -1799,10 +1765,9 @@ rsaPssTestsHelper secureContext label { modulusLength, hash } =
                         "Exporting the generated public key as SPKI"
                         (\exportedPublicKey ->
                             await
-                                (Crypto.importRsaPssPublicKeyFromSpki 
+                                (Crypto.importRsaPssPublicKeyFromSpki
                                     secureContext
-                                    { hash = hash
-                                    }
+                                    { hash = hash }
                                     exportedPublicKey
                                 )
                                 "Importing the exported key with the same hash"
@@ -1818,8 +1783,7 @@ rsaPssTestsHelper secureContext label { modulusLength, hash } =
                                 [ await
                                     (Crypto.importRsaPssPublicKeyFromJwk
                                         secureContext
-                                        { hash = hash
-                                        }
+                                        { hash = hash }
                                         exportedPublicKey
                                     )
                                     "Importing the exported key with the same hash"
@@ -1829,8 +1793,7 @@ rsaPssTestsHelper secureContext label { modulusLength, hash } =
                                 , awaitError
                                     (Crypto.importRsaPssPublicKeyFromJwk
                                         secureContext
-                                        { hash = shuffleDigestAlgorithm hash
-                                        }
+                                        { hash = shuffleDigestAlgorithm hash }
                                         exportedPublicKey
                                     )
                                     "Importing the exported key with a different hash"
@@ -1862,172 +1825,166 @@ rsaPssTestsHelper secureContext label { modulusLength, hash } =
                         )
                     ]
             )
-            , await
-                (Crypto.generateRsaPssKeyPair
-                    secureContext
-                    { modulusLength = modulusLength
-                    , hash = hash
-                    , extractable = Crypto.CanBeExtracted
-                    }
-                )
-                (withLabel "Generating extractable RSA-PSS key pair")
-                (\{ publicKey, privateKey } ->
-                    let
-                        bytesToSign =
-                            Bytes.fromString "hello"
-                    in
-                    concat
-                        [ await
-                            (Crypto.exportRsaPssPublicKeyAsSpki publicKey)
-                            "Exporting the generated public key as SPKI"
-                            (\exportedPublicKey ->
-                                await
-                                    (Crypto.importRsaPssPublicKeyFromSpki 
+        , await
+            (Crypto.generateRsaPssKeyPair
+                secureContext
+                { modulusLength = modulusLength
+                , hash = hash
+                , extractable = Crypto.CanBeExtracted
+                }
+            )
+            (withLabel "Generating extractable RSA-PSS key pair")
+            (\{ publicKey, privateKey } ->
+                let
+                    bytesToSign =
+                        Bytes.fromString "hello"
+                in
+                concat
+                    [ await
+                        (Crypto.exportRsaPssPublicKeyAsSpki publicKey)
+                        "Exporting the generated public key as SPKI"
+                        (\exportedPublicKey ->
+                            await
+                                (Crypto.importRsaPssPublicKeyFromSpki
+                                    secureContext
+                                    { hash = hash }
+                                    exportedPublicKey
+                                )
+                                "Importing the exported key with the same hash"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportRsaPssPublicKeyAsJwk importedKey publicKey "When importing the key with the same hash, succeeds"
+                                )
+                        )
+                    , await
+                        (Crypto.exportRsaPssPublicKeyAsJwk publicKey)
+                        "Exporting the generated public key as JWK"
+                        (\exportedPublicKey ->
+                            concat
+                                [ await
+                                    (Crypto.importRsaPssPublicKeyFromJwk
                                         secureContext
-                                        { hash = hash
-                                        }
+                                        { hash = hash }
                                         exportedPublicKey
                                     )
                                     "Importing the exported key with the same hash"
                                     (\importedKey ->
                                         sameJwk Crypto.exportRsaPssPublicKeyAsJwk importedKey publicKey "When importing the key with the same hash, succeeds"
                                     )
-                            )
-                        , await
-                            (Crypto.exportRsaPssPublicKeyAsJwk publicKey)
-                            "Exporting the generated public key as JWK"
-                            (\exportedPublicKey ->
-                                concat
-                                    [ await
-                                        (Crypto.importRsaPssPublicKeyFromJwk
-                                            secureContext
-                                            { hash = hash
-                                            }exportedPublicKey
-                                        )
-                                        "Importing the exported key with the same hash"
-                                        (\importedKey ->
-                                            sameJwk Crypto.exportRsaPssPublicKeyAsJwk importedKey publicKey "When importing the key with the same hash, succeeds"
-                                        )
-                                    , awaitError
-                                        (Crypto.importRsaPssPublicKeyFromJwk
-                                            secureContext
-                                            { hash = shuffleDigestAlgorithm hash
-                                            }
-                                            exportedPublicKey
-                                        )
-                                        "Importing the exported key with a different hash"
-                                        (\err ->
-                                            test "When importing a JWK key with a different hash"
-                                                (\_ ->
-                                                    Expect.equal err Crypto.ImportRsaKeyError
-                                                )
-                                        )
-                                    ]
-                            )
-                        , await
-                            (Crypto.exportRsaPssPrivateKeyAsPkcs8 privateKey)
-                            "Exporting the generated private key as PKCS8"
-                            (\exportedPrivateKey ->
-                                await
-                                    (Crypto.importRsaPssPrivateKeyFromPkcs8
+                                , awaitError
+                                    (Crypto.importRsaPssPublicKeyFromJwk
+                                        secureContext
+                                        { hash = shuffleDigestAlgorithm hash }
+                                        exportedPublicKey
+                                    )
+                                    "Importing the exported key with a different hash"
+                                    (\err ->
+                                        test "When importing a JWK key with a different hash"
+                                            (\_ ->
+                                                Expect.equal err Crypto.ImportRsaKeyError
+                                            )
+                                    )
+                                ]
+                        )
+                    , await
+                        (Crypto.exportRsaPssPrivateKeyAsPkcs8 privateKey)
+                        "Exporting the generated private key as PKCS8"
+                        (\exportedPrivateKey ->
+                            await
+                                (Crypto.importRsaPssPrivateKeyFromPkcs8
+                                    secureContext
+                                    Crypto.CanBeExtracted
+                                    { hash = hash }
+                                    exportedPrivateKey
+                                )
+                                "Importing the exported key with the same hash"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportRsaPssPrivateKeyAsJwk importedKey privateKey "When importing the key with the same hash, succeeds"
+                                )
+                        )
+                    , await
+                        (Crypto.exportRsaPssPrivateKeyAsJwk privateKey)
+                        "Exporting the generated private key as JWK"
+                        (\exportedPrivateKey ->
+                            concat
+                                [ await
+                                    (Crypto.importRsaPssPrivateKeyFromJwk
                                         secureContext
                                         Crypto.CanBeExtracted
-                                        { hash = hash
-                                        }
+                                        { hash = hash }
                                         exportedPrivateKey
                                     )
                                     "Importing the exported key with the same hash"
                                     (\importedKey ->
                                         sameJwk Crypto.exportRsaPssPrivateKeyAsJwk importedKey privateKey "When importing the key with the same hash, succeeds"
                                     )
-                            )
-                        , await
-                            (Crypto.exportRsaPssPrivateKeyAsJwk privateKey)
-                            "Exporting the generated private key as JWK"
-                            (\exportedPrivateKey ->
-                                concat
-                                    [ await
-                                        (Crypto.importRsaPssPrivateKeyFromJwk
-                                            secureContext
-                                            Crypto.CanBeExtracted
-                                            { hash = hash
-                                            }
-                                            exportedPrivateKey
-                                        )
-                                        "Importing the exported key with the same hash"
-                                        (\importedKey ->
-                                            sameJwk Crypto.exportRsaPssPrivateKeyAsJwk importedKey privateKey "When importing the key with the same hash, succeeds"
-                                        )
-                                    , awaitError
-                                        (Crypto.importRsaPssPrivateKeyFromJwk
-                                            secureContext
-                                            Crypto.CanBeExtracted
-                                            { hash = shuffleDigestAlgorithm hash
-                                            }
-                                            exportedPrivateKey
-                                        )
-                                        "Importing the exported key with a different hash"
-                                        (\err ->
-                                            test "When importing a JWK key with a different hash"
-                                                (\_ ->
-                                                    Expect.equal err Crypto.ImportRsaKeyError
-                                                )
-                                        )
-                                    ]
-                            )
-                        , await
-                            (Crypto.signWithRsaPss { salt = digestAlgorithmMaxSalt hash } privateKey bytesToSign)
-                            "Sign some bytes"
-                            (\signature ->
-                                concat
-                                    [ await
-                                        (Crypto.verifyWithRsaPss { salt = digestAlgorithmMaxSalt hash } publicKey signature bytesToSign)
-                                        "Verifying signed bytes"
-                                        (\verifiedBytes ->
-                                            test "The verified bytes are the same as the bytes passed to verification function"
-                                                (\_ ->
-                                                    Expect.equal verifiedBytes bytesToSign
-                                                )
-                                        )
-                                    , awaitError
-                                        (Crypto.verifyWithRsaPss { salt = (digestAlgorithmMaxSalt hash + 100) } publicKey signature bytesToSign)
-                                        "Verifying signed bytes with invalid salt"
-                                        (\_ ->
-                                            test "Fails when verifying with the wrong salt"
-                                                (\_ ->
-                                                    Expect.pass
-                                                )
-                                        )
-                                    , awaitError
-                                        (Crypto.verifyWithRsaPss { salt = digestAlgorithmMaxSalt hash } publicKey signature (Bytes.fromString "some other bytes"))
-                                        "Verifying bytes that were not signed"
-                                        (\_ ->
-                                            test "Fails when bytes that are being verified are different than what was signed"
-                                                (\_ ->
-                                                    Expect.pass
-                                                )
-                                        )
-                                    ]
-                            )
-                        , awaitError
-                            (Crypto.signWithRsaPss { salt = (digestAlgorithmMaxSalt hash + 1) } privateKey bytesToSign)
-                            "Sign some bytes with invalid salt"
-                            (\err ->
-                                test "When signing bytes with invalid salt, fails"
-                                    (\_ ->
-                                        Expect.equal err Crypto.RsaPssSigningErrorInvalidSalt
+                                , awaitError
+                                    (Crypto.importRsaPssPrivateKeyFromJwk
+                                        secureContext
+                                        Crypto.CanBeExtracted
+                                        { hash = shuffleDigestAlgorithm hash }
+                                        exportedPrivateKey
                                     )
-                            )
-                        ]
-                )
+                                    "Importing the exported key with a different hash"
+                                    (\err ->
+                                        test "When importing a JWK key with a different hash"
+                                            (\_ ->
+                                                Expect.equal err Crypto.ImportRsaKeyError
+                                            )
+                                    )
+                                ]
+                        )
+                    , await
+                        (Crypto.signWithRsaPss { salt = digestAlgorithmMaxSalt hash } privateKey bytesToSign)
+                        "Sign some bytes"
+                        (\signature ->
+                            concat
+                                [ await
+                                    (Crypto.verifyWithRsaPss { salt = digestAlgorithmMaxSalt hash } publicKey signature bytesToSign)
+                                    "Verifying signed bytes"
+                                    (\verifiedBytes ->
+                                        test "The verified bytes are the same as the bytes passed to verification function"
+                                            (\_ ->
+                                                Expect.equal verifiedBytes bytesToSign
+                                            )
+                                    )
+                                , awaitError
+                                    (Crypto.verifyWithRsaPss { salt = (digestAlgorithmMaxSalt hash + 100) } publicKey signature bytesToSign)
+                                    "Verifying signed bytes with invalid salt"
+                                    (\_ ->
+                                        test "Fails when verifying with the wrong salt"
+                                            (\_ ->
+                                                Expect.pass
+                                            )
+                                    )
+                                , awaitError
+                                    (Crypto.verifyWithRsaPss { salt = digestAlgorithmMaxSalt hash } publicKey signature (Bytes.fromString "some other bytes"))
+                                    "Verifying bytes that were not signed"
+                                    (\_ ->
+                                        test "Fails when bytes that are being verified are different than what was signed"
+                                            (\_ ->
+                                                Expect.pass
+                                            )
+                                    )
+                                ]
+                        )
+                    , awaitError
+                        (Crypto.signWithRsaPss { salt = (digestAlgorithmMaxSalt hash + 1) } privateKey bytesToSign)
+                        "Sign some bytes with invalid salt"
+                        (\err ->
+                            test "When signing bytes with invalid salt, fails"
+                                (\_ ->
+                                    Expect.equal err Crypto.RsaPssSigningErrorInvalidSalt
+                                )
+                        )
+                    ]
+            )
         ]
-
 
 
 -- ECDSA Tests
 
 
-{-|-}
+{-| -}
 ecdsaTests secureContext =
     concat
         [ ecdsaTestsHelper
@@ -2087,7 +2044,7 @@ ecdsaTests secureContext =
         ]
 
 
-{-|-}
+{-| -}
 ecdsaTestsHelper secureContext label { namedCurve, digestAlgorithm } =
     let
         withLabel string =
@@ -2097,7 +2054,7 @@ ecdsaTestsHelper secureContext label { namedCurve, digestAlgorithm } =
         [ await
             (Crypto.generateEcdsaKeyPair
                 secureContext
-                { namedCurve = namedCurve 
+                { namedCurve = namedCurve
                 , extractable = Crypto.CannotBeExtracted
                 }
             )
@@ -2126,12 +2083,12 @@ ecdsaTestsHelper secureContext label { namedCurve, digestAlgorithm } =
                                         exportedKey
                                     )
                                     "Importing the exported key with a different named curve"
-                                        (\err ->
-                                            test "Produces the expected error"
-                                                (\_ ->
-                                                    Expect.equal err Crypto.ImportEcKeyError
-                                                )
-                                        )
+                                    (\err ->
+                                        test "Produces the expected error"
+                                            (\_ ->
+                                                Expect.equal err Crypto.ImportEcKeyError
+                                            )
+                                    )
                                 ]
                         )
                     , await
@@ -2156,19 +2113,19 @@ ecdsaTestsHelper secureContext label { namedCurve, digestAlgorithm } =
                                         exportedKey
                                     )
                                     "Importing the exported key with a different named curve"
-                                            (\err ->
-                                                test "Produces the expected error"
-                                                    (\_ ->
-                                                        Expect.equal err Crypto.ImportEcKeyError
-                                                    )
+                                    (\err ->
+                                        test "Produces the expected error"
+                                            (\_ ->
+                                                Expect.equal err Crypto.ImportEcKeyError
                                             )
+                                    )
                                 ]
                         )
                     , await
                         (Crypto.exportEcdsaPublicKeyAsJwk publicKey)
                         "Exporting public ECDSA key as JWK when not extractable"
                         (\exportedKey ->
-                            concat 
+                            concat
                                 [ await
                                     (Crypto.importEcdsaPublicKeyFromJwk
                                         secureContext
@@ -2217,7 +2174,7 @@ ecdsaTestsHelper secureContext label { namedCurve, digestAlgorithm } =
         , await
             (Crypto.generateEcdsaKeyPair
                 secureContext
-                { namedCurve = namedCurve 
+                { namedCurve = namedCurve
                 , extractable = Crypto.CanBeExtracted
                 }
             )
@@ -2322,7 +2279,7 @@ ecdsaTestsHelper secureContext label { namedCurve, digestAlgorithm } =
                         (Crypto.exportEcdsaPrivateKeyAsPkcs8 privateKey)
                         "Exporting private ECDSA key as PKCS8 when extractable"
                         (\exportedKey ->
-                            concat 
+                            concat
                                 [ await
                                     (Crypto.importEcdsaPrivateKeyFromPkcs8
                                         secureContext
@@ -2421,14 +2378,13 @@ ecdsaTestsHelper secureContext label { namedCurve, digestAlgorithm } =
         ]
 
 
-
 -- Ed25519 Tests
 
 
-{-|-}
+{-| -}
 ed25519Tests secureContext =
     -- Checks to see if generating a key pair succeeds. This assumes that the platform that's
-    -- running the tests supports this algorithm and other tests can be run. If this fails, 
+    -- running the tests supports this algorithm and other tests can be run. If this fails,
     -- it's assumed the platform does not support the algorithm and does not run the test that
     -- will, ultimately, fail.
     await
@@ -2455,7 +2411,7 @@ ed25519Tests secureContext =
         )
 
 
-{-|-}
+{-| -}
 ed25519SupportedTests secureContext { publicKey, privateKey } =
     concat
         [ describe "Ed25519: Generated a key that cannot be extracted"
@@ -2685,11 +2641,10 @@ ed25519SupportedTests secureContext { publicKey, privateKey } =
         ]
 
 
-
 -- HMAC Tests
 
 
-{-|-}
+{-| -}
 hmacTests secureContext =
     let
         helper =
@@ -2733,7 +2688,7 @@ hmacTests secureContext =
             , digestAlgorithm = Crypto.Sha512
             }
         , awaitError
-            (Crypto.generateHmacKey 
+            (Crypto.generateHmacKey
                 secureContext
                 { length = Just 12
                 , hash = Crypto.Sha256
@@ -2758,7 +2713,7 @@ generateHmacTestsHelper secureContext label { length, digestAlgorithm } =
     in
     concat
         [ await
-            (Crypto.generateHmacKey 
+            (Crypto.generateHmacKey
                 secureContext
                 { length = length
                 , hash = digestAlgorithm
@@ -2789,7 +2744,7 @@ generateHmacTestsHelper secureContext label { length, digestAlgorithm } =
                     ]
             )
         , await
-            (Crypto.generateHmacKey 
+            (Crypto.generateHmacKey
                 secureContext
                 { length = length
                 , hash = digestAlgorithm
@@ -2807,8 +2762,8 @@ generateHmacTestsHelper secureContext label { length, digestAlgorithm } =
                         (Crypto.exportHmacKeyAsRaw key)
                         "Exporting key as RAW"
                         (\exportedKey ->
-                            await 
-                                (Crypto.importHmacKeyFromRaw 
+                            await
+                                (Crypto.importHmacKeyFromRaw
                                     secureContext
                                     Crypto.CanBeExtracted
                                     digestAlgorithm
@@ -2824,7 +2779,7 @@ generateHmacTestsHelper secureContext label { length, digestAlgorithm } =
                         (Crypto.exportHmacKeyAsJwk key)
                         "Exporting key as JWK"
                         (\exportedKey ->
-                            await 
+                            await
                                 (Crypto.importHmacKeyFromJwk
                                     secureContext
                                     Crypto.CanBeExtracted
@@ -2867,11 +2822,10 @@ generateHmacTestsHelper secureContext label { length, digestAlgorithm } =
         ]
 
 
-
 -- Digest Tests
 
 
-{-|-}
+{-| -}
 digestTests secureContext =
     let
         helper =
@@ -2884,7 +2838,7 @@ digestTests secureContext =
         ]
 
 
-{-|-}
+{-| -}
 digestTestsHelper secureContext label digestAlgorithm =
     let
         bytesToHash =
@@ -2898,12 +2852,12 @@ digestTestsHelper secureContext label digestAlgorithm =
             (Crypto.digest secureContext digestAlgorithm bytesToHash)
             (withLabel "Hashing some bytes")
             (\hash ->
-                concat 
+                concat
                     [ test "The hashed bytes do not equal the original bytes"
                         (\_ ->
                             Expect.notEqual hash bytesToHash
                         )
-                    , await 
+                    , await
                         (Crypto.digest secureContext digestAlgorithm bytesToHash)
                         "Hashing the same bytes again"
                         (\secondHash ->
@@ -2926,11 +2880,10 @@ digestTestsHelper secureContext label digestAlgorithm =
         ]
 
 
-
 -- PBKDF2 Tests
 
 
-{-|-}
+{-| -}
 pbkdf2Tests secureContext =
     let
         password =
@@ -3278,11 +3231,10 @@ pbkdf2Tests secureContext =
         ]
 
 
-
 -- Utilities
 
 
-{-|-}
+{-| -}
 digestAlgorithmMaxSalt : Crypto.DigestAlgorithm -> Int
 digestAlgorithmMaxSalt hash =
     when hash is
@@ -3296,7 +3248,7 @@ digestAlgorithmMaxSalt hash =
             64
 
 
-{-|-}
+{-| -}
 shuffleNamedCurve : Crypto.EcNamedCurve -> Crypto.EcNamedCurve
 shuffleNamedCurve namedCurve =
     when namedCurve is

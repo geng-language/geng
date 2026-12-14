@@ -1,18 +1,18 @@
 module Main exposing (main)
 
 import Bytes exposing (Bytes)
-import Node
-import Task exposing (Task)
-import FileSystem
-import FileSystem.Path as Path
-import Compiler.Paths as Paths
 import Compiler.Outline as Outline
 import Compiler.PackageName as PackageName
+import Compiler.Paths as Paths
 import Dict
+import FileSystem
+import FileSystem.Path as Path
+import Json.Encode as Encode
+import Node
 import SemanticVersion
 import SemanticVersionRange
+import Task exposing (Task)
 import WebStream
-import Json.Encode as Encode
 
 
 main : Task Never {}
@@ -28,19 +28,20 @@ main =
 
             Just "parse geng.toml" ->
                 Paths.projectOutline fsPerm
-                    |> Task.andThen (\manifestPath ->
-                        FileSystem.readFile fsPerm manifestPath
-                            |> Task.map (Maybe.withDefault "" << Bytes.toString)
-                            |> Task.map
-                                (\toml ->
-                                    when Outline.readFromString toml is
-                                        Ok outline ->
-                                            Encode.encode 4 (describe outline)
+                    |> Task.andThen
+                        (\manifestPath ->
+                            FileSystem.readFile fsPerm manifestPath
+                                |> Task.map (Maybe.withDefault "" << Bytes.toString)
+                                |> Task.map
+                                    (\toml ->
+                                        when Outline.readFromString toml is
+                                            Ok outline ->
+                                                Encode.encode 4 (describe outline)
 
-                                        Err err ->
-                                            Outline.readErrorToString err
-                                )
-                    )
+                                            Err err ->
+                                                Outline.readErrorToString err
+                                    )
+                        )
                     |> Task.onError (\fsErr -> Task.succeed (FileSystem.errorCode fsErr))
                     |> Task.andThen (log env.stdout)
 

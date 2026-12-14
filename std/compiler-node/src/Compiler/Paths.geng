@@ -1,28 +1,26 @@
-module Compiler.Paths exposing 
-    ( projectRoot
-    , projectOutline
+module Compiler.Paths exposing
     --
-    , CacheRoot
+    ( CacheRoot
+    , backendBinary
     , cacheRoot
     , cacheRootToPath
-    , backendBinary
-    , packageSources
     , exists
+    , packageSources
+    , projectOutline
+    , projectRoot
     )
-
 
 {-| Paths commonly used by the compiler.
 
 @docs projectRoot, projectOutline, CacheRoot, cacheRoot, cacheRootToPath, backendBinary, packageSources, exists
 -}
 
-
+import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
-import Task exposing (Task)
-import Dict exposing (Dict)
 import Node
 import SemanticVersion exposing (SemanticVersion)
+import Task exposing (Task)
 
 
 {-| Search the filesystem for the root of a Geng project, starting with the current working
@@ -40,21 +38,22 @@ projectOutline : FileSystem.Permission -> Task FileSystem.Error Path
 projectOutline perm =
     FileSystem.currentWorkingDirectory perm
         |> Task.andThen (\workingDir -> projectOutlineHelp perm workingDir)
-    
+
 
 projectOutlineHelp : FileSystem.Permission -> Path -> Task FileSystem.Error Path
 projectOutlineHelp perm dir =
     Path.append (Path.fromPosixString "geng.toml") dir
         |> FileSystem.checkAccess perm []
-        |> Task.onError (\err ->
-            if dir /= Path.empty && FileSystem.errorIsNoSuchFileOrDirectory err then
-                Path.parentPath dir
-                    |> Maybe.withDefault Path.empty
-                    |> projectOutlineHelp perm
-            
-            else
-                Task.fail err
-        )
+        |> Task.onError
+            (\err ->
+                if dir /= Path.empty && FileSystem.errorIsNoSuchFileOrDirectory err then
+                    Path.parentPath dir
+                        |> Maybe.withDefault Path.empty
+                        |> projectOutlineHelp perm
+
+                else
+                    Task.fail err
+            )
 
 
 {-| A system specific `Path` to a directory where it's common to cache things. The compiler
@@ -76,8 +75,8 @@ cacheRoot platform envVars homeDir grenVersion =
                     envVars
                         |> Dict.get "LOCALAPPDATA"
                         |> Maybe.map Path.fromWin32String
-                        |> Maybe.withDefault (
-                            "AppData/Local"
+                        |> Maybe.withDefault
+                            ("AppData/Local"
                                 |> Path.fromPosixString
                                 |> Path.prepend homeDir
                             )
@@ -93,7 +92,6 @@ cacheRoot platform envVars homeDir grenVersion =
                         |> Maybe.map Path.fromPosixString
                         |> Maybe.withDefault (Path.append (Path.fromPosixString ".cache") homeDir)
 
-        
         endPath =
             [ "geng"
             , SemanticVersion.toString grenVersion

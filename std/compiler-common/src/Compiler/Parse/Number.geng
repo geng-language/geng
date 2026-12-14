@@ -1,13 +1,12 @@
 module Compiler.Parse.Number exposing
-    ( Outcome (..)
-    , Error (..)
+    ( Error(..)
+    , Outcome(..)
+    , errorToString
+    , hexDigits
+    , hexParser
     , parser
     , zeroOrHigher
-    , hexParser
-    , hexDigits
-    , errorToString
     )
-
 
 {-| This module provides parsers for Geng numeric literals.
 
@@ -18,9 +17,8 @@ module Compiler.Parse.Number exposing
 @docs zeroOrHigher, hexParser, hexDigits
 -}
 
-
-import String.Parser.Advanced as Parser exposing (Parser)
 import Compiler.Parse.Context exposing (Context)
+import String.Parser.Advanced as Parser exposing (Parser)
 
 
 {-| The `parser` tolerates different kind of numbers: integers, floats and hex-encoded integers.
@@ -66,13 +64,13 @@ errorToString error =
     when error is
         NotANumber ->
             "Not a valid number"
-        
+
         LeadingZero ->
             "Leading zero is not allowed"
-        
+
         ExpectedInt ->
             "Expected integer"
-        
+
         ExpectedHex ->
             "Expected hexadecimal digits"
 
@@ -222,7 +220,8 @@ fractalParser str =
         |> Parser.andThen
             (\postDot ->
                 let
-                    base = str ++ "." ++ postDot
+                    base =
+                        str ++ "." ++ postDot
                 in
                 Parser.oneOf
                     [ exponentParser base
@@ -249,25 +248,27 @@ exponentParser base =
                         |> Parser.getChompedString
                     , Parser.succeed ""
                     ]
-                |> Parser.andThen
-                    (\sign ->
-                        Parser.chompIf Char.isDigit ExpectedInt
-                            |> Parser.skip (Parser.chompWhile Char.isDigit)
-                            |> Parser.getChompedString
-                            |> Parser.andThen
-                                (\expDigits ->
-                                    let
-                                        fullText = base ++ eChar ++ sign ++ expDigits
-                                    in
-                                    when String.toFloat fullText is
-                                        Nothing ->
-                                            Parser.problem NotANumber
+                    |> Parser.andThen
+                        (\sign ->
+                            Parser.chompIf Char.isDigit ExpectedInt
+                                |> Parser.skip (Parser.chompWhile Char.isDigit)
+                                |> Parser.getChompedString
+                                |> Parser.andThen
+                                    (\expDigits ->
+                                        let
+                                            fullText =
+                                                base ++ eChar ++ sign ++ expDigits
+                                        in
+                                        when String.toFloat fullText is
+                                            Nothing ->
+                                                Parser.problem NotANumber
 
-                                        Just float ->
-                                            Parser.succeed (FloatingPoint { val = float, text = fullText })
-                                )
-                    )
+                                            Just float ->
+                                                Parser.succeed (FloatingPoint { val = float, text = fullText })
+                                    )
+                        )
             )
+
 
 {-| A parser that only parses hex-encoded integers, like `0xAB`.
 

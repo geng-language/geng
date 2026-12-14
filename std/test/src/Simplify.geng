@@ -27,12 +27,12 @@ import Fuzz.Float
 import Fuzz.Internal exposing (Fuzzer)
 import GenResult exposing (GenResult(..))
 import Int64
+import Math
 import PRNG
 import RandomRun exposing (Chunk, RandomRun)
 import Simplify.Cmd exposing (SimplifyCmd, SimplifyCmdType(..))
-import Math
-import UInt32
 import Test.Expectation exposing (Expectation(..))
+import UInt32
 
 
 type alias State a =
@@ -68,6 +68,7 @@ type alias SimplifyStepResult a =
     , expectation : Expectation
     }
 
+
 simplify : State a -> SimplifyStepResult a
 simplify state =
     if RandomRun.isEmpty state.randomRun then
@@ -90,7 +91,7 @@ simplifyWhileProgress state =
     if RandomRun.equal nextState.randomRun state.randomRun then
         { value = nextState.value
         , run = nextState.randomRun
-        , expectation = nextState.expectation 
+        , expectation = nextState.expectation
         }
 
     else
@@ -192,7 +193,6 @@ keepIfBetter newRandomRun state =
 
             Rejected _ ->
                 noImprovement state
-
 
 
 -- SIMPLIFY CMD IMPLEMENTATIONS
@@ -461,7 +461,6 @@ redistributeChoicesAndMaybeIncrement options state =
 
                 else
                     afterSwap
-
 
 
 -- BINARY SEARCH SHRINKING

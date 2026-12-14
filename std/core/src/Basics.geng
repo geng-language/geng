@@ -1,14 +1,52 @@
 module Basics exposing
-    ( Int, Nat, Num, (+), (-), (*), (^)
-    , Integral, (//)
-    , Float, Fractional, (/), toFloat
-    , Int64, UInt32, UInt64, BigInt, Float32
-    , Int8, UInt8, Int16, UInt16
-    , Eq, (==), (/=)
-    , Ord, (<), (>), (<=), (>=), max, min, clamp, Order(..)
-    , Bool(..), not, (&&), (||), xor
-    , Appendable, (++)
-    , identity, (<|), (|>), (<<), (>>), Never, never
+    ( (&&)
+    , (*)
+    , (+)
+    , (++)
+    , (-)
+    , (/)
+    , (//)
+    , (/=)
+    , (<)
+    , (<<)
+    , (<=)
+    , (<|)
+    , (==)
+    , (>)
+    , (>=)
+    , (>>)
+    , (^)
+    , (|>)
+    , (||)
+    , Appendable
+    , BigInt
+    , Bool(..)
+    , Eq
+    , Float
+    , Float32
+    , Fractional
+    , Int
+    , Int16
+    , Int64
+    , Int8
+    , Integral
+    , Nat
+    , Never
+    , Num
+    , Ord
+    , Order(..)
+    , UInt16
+    , UInt32
+    , UInt64
+    , UInt8
+    , clamp
+    , identity
+    , max
+    , min
+    , never
+    , not
+    , toFloat
+    , xor
     )
 
 {-| Tons of useful functions that get imported by default.
@@ -155,10 +193,7 @@ derives or writes an instance for.
 -}
 
 
-
-
 -- INFIX OPERATORS
-
 
 infix right 0 (<|) = apL
 infix left  0 (|>) = apR
@@ -179,7 +214,6 @@ infix left  7 (//) = idiv
 infix right 8 (^) = pow
 infix left  9 (<<) = composeL
 infix right 9 (>>) = composeR
-
 
 
 -- MATHEMATICS
@@ -412,7 +446,6 @@ class Num a where
     negate : a -> a
     pow : a -> a -> a
     fromInt : Int -> a
-
 
 
 -- `Int`'s four bodies are the `i32` primitives and `Float`'s are the `f64`
@@ -1705,7 +1738,6 @@ signsDisagreeInt64 r d =
     and (not (eqInt64 r 0)) (not (eq (ltInt64 r 0) (ltInt64 d 0)))
 
 
-
 -- UINT32
 --
 -- A11: on an unsigned type the truncating and the Euclidean pairing coincide,
@@ -1816,7 +1848,6 @@ instance Integral UInt32 where
             remUInt32 n d
 
 
-
 -- UINT64
 
 
@@ -1913,7 +1944,6 @@ instance Integral UInt64 where
 
         else
             remUInt64 n d
-
 
 
 -- D342'S FOUR NARROW TYPES
@@ -2051,7 +2081,6 @@ instance Integral BigInt where
 signsDisagreeBigInt : BigInt -> BigInt -> Bool
 signsDisagreeBigInt r d =
     and (not (eqBigInt r 0)) (not (eq (ltBigInt r 0) (ltBigInt d 0)))
-
 
 
 -- INT8
@@ -2505,7 +2534,6 @@ instance Fractional Float32 where
         narrowToFloat32 a
 
 
-
 -- INT TO FLOAT / FLOAT TO INT
 
 
@@ -2525,7 +2553,6 @@ toFloat =
     -- function answering its argument, which is the JavaScript of the
     -- conversion and nothing a second backend could call (D344).
     intToFloat
-
 
 
 -- EQUALITY
@@ -2665,7 +2692,6 @@ instance Eq Int16 where
 instance Eq UInt16 where
     eq a b =
         eqInt (uint16ToInt a) (uint16ToInt b)
-
 
 
 -- COMPARISONS
@@ -3008,7 +3034,6 @@ type Order
     | GT
 
 
-
 -- BOOLEANS
 
 
@@ -3128,7 +3153,6 @@ xor a b =
             b
 
 
-
 -- APPEND
 
 
@@ -3148,7 +3172,6 @@ type at that use, and what used to decide it — a `typeof` test inside the kern
 -}
 class Appendable a where
     append : a -> a -> a
-
 
 
 -- FUNCTION HELPERS

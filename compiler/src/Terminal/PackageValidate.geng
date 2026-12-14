@@ -1,37 +1,36 @@
 module Terminal.PackageValidate exposing
     ( Config
+    , Error(..)
     , Options
-    , Error (..)
     , Result
-    , run
     , prettifyError
+    , run
     )
 
-
 import Bytes
+import Bytes exposing (Bytes)
 import ChildProcess
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
 import Compiler.Backend
+import Compiler.Dependencies
 import Compiler.License as License
+import Compiler.Outline as Outline exposing (Outline)
 import Compiler.PackageName as PackageName exposing (PackageName)
 import Compiler.Paths
-import Compiler.Outline as Outline exposing (Outline)
-import Compiler.Dependencies
-import Git
-import WebStream
-import WebStream.Log
-import Task exposing (Task)
 import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
-import Bytes exposing (Bytes)
+import Git
+import Json.Decode as Decode exposing (Decoder)
+import Json.Encode as Json
 import SemanticVersion exposing (SemanticVersion)
 import SemanticVersionRange exposing (SemanticVersionRange)
-import Json.Encode as Json
-import Json.Decode as Decode exposing (Decoder)
-import Terminal.PackageInstall
+import Task exposing (Task)
 import Terminal.Help as Help
-import Cli.PrettyPrinter as PP
-import Cli.Report as Report exposing (Report)
+import Terminal.PackageInstall
+import WebStream
+import WebStream.Log
 
 
 type alias Config =
@@ -74,12 +73,11 @@ type Error
 type alias Result =
     { projectPath : Path
     , knownVersions : Array SemanticVersion
-    , previousVersion :
-        Maybe
-            { outline : Outline
-            , rootSources : Dict String Compiler.Backend.SourceFile
-            , dependencies : Dict String { path : Path, outline : Outline.PkgOutline, sources : Dict String String, local : Bool }
-            }
+    , previousVersion : Maybe
+        { outline : Outline
+        , rootSources : Dict String Compiler.Backend.SourceFile
+        , dependencies : Dict String { path : Path, outline : Outline.PkgOutline, sources : Dict String String, local : Bool }
+        }
     , currentVersion :
         { outline : Outline
         , rootSources : Dict String Compiler.Backend.SourceFile
@@ -134,7 +132,7 @@ run config { projectPath, outline } =
                         |> Task.mapError PackageInstallError
                         |> Task.andThen
                             (\currentPackage ->
-                                 let
+                                let
                                     maybePreviousPackageVersion =
                                         knownVersions
                                             |> Array.keepIf (\v -> SemanticVersion.compare v pkgOutline.version == LT)
@@ -261,7 +259,8 @@ verifyVersion vsn publishedVersions =
 verifyReadme : FileSystem.Permission -> Path -> Task Error {}
 verifyReadme permission projectPath =
     let
-        readmePath = Path.append (Path.fromPosixString "README.md") projectPath
+        readmePath =
+            Path.append (Path.fromPosixString "README.md") projectPath
     in
     FileSystem.readFile permission readmePath
         |> Task.mapError FailedToReadReadme
@@ -347,12 +346,11 @@ prettifyError error =
                     ]
                 )
 
-
         HasLocalDependencies ->
             Report.create
                 "FOUND LOCAL DEPENDENCIES"
                 (Just (Path.fromPosixString Outline.fileName))
-                ( PP.verticalBlock
+                (PP.verticalBlock
                     [ PP.words
                         """
                         When installing a package, all of the package's dependencies are also installed.
@@ -399,7 +397,7 @@ prettifyError error =
             Report.create
                 "NO LICENSE FILE"
                 (Just (Path.fromPosixString "LICENSE"))
-                ( PP.verticalBlock
+                (PP.verticalBlock
                     [ PP.words
                         """
                         By making a package available you are inviting the Geng community to build
@@ -422,7 +420,7 @@ prettifyError error =
             Report.create
                 "BAD VERSION"
                 (Just (Path.fromPosixString Outline.fileName))
-                ( PP.words
+                (PP.words
                     """
                     I cannot find a previous published version of this package, but the
                     version you've set in your geng.toml file is not 1.0.0.
@@ -433,7 +431,7 @@ prettifyError error =
             Report.create
                 "NO TAG"
                 Nothing
-                ( PP.verticalBlock
+                (PP.verticalBlock
                     [ PP.words
                         """
                         Packages must be tagged in git, but I cannot find a tag for the version
@@ -451,7 +449,7 @@ prettifyError error =
             Report.create
                 "LOCAL CHANGES"
                 Nothing
-                ( PP.words
+                (PP.words
                     """
                     The code in the tagged commit does not match the code in your working
                     directory. This means you have commits or local changes that are not
@@ -466,7 +464,7 @@ prettifyError error =
             Report.create
                 "CANNOT INSTALL PREVIOUS VERSION OF THIS PACKAGE"
                 Nothing
-                ( PP.verticalBlock
+                (PP.verticalBlock
                     [ PP.words
                         """
                         I'm trying to install a previous version of this package in order to

@@ -1,18 +1,59 @@
 module Fuzz exposing
-    ( Fuzzer, examples, labelExamples
-    , int, intRange, uniformInt, intAtLeast, intAtMost
-    , float, niceFloat, percentage, floatRange, floatAtLeast, floatAtMost
-    , char, asciiChar
-    , string, stringOfLength, stringOfLengthBetween, asciiString, asciiStringOfLength, asciiStringOfLengthBetween
-    , pair, triple
-    , array, arrayOfLength, arrayOfLengthBetween, shuffledArray
-    , maybe, result
-    , bool, unit, order, weightedBool
-    , oneOf, oneOfValues, frequency, frequencyValues
-    , constant, invalid, filter
-    , map, map2, map3, map4, map5, map6, map7, map8, andMap
-    , andThen, lazy, sequence, traverse
+    ( Fuzzer
+    , andMap
+    , andThen
+    , array
+    , arrayOfLength
+    , arrayOfLengthBetween
+    , asciiChar
+    , asciiString
+    , asciiStringOfLength
+    , asciiStringOfLengthBetween
+    , bool
+    , char
+    , constant
+    , examples
+    , filter
+    , float
+    , floatAtLeast
+    , floatAtMost
+    , floatRange
+    , frequency
+    , frequencyValues
     , fromGenerator
+    , int
+    , intAtLeast
+    , intAtMost
+    , intRange
+    , invalid
+    , labelExamples
+    , lazy
+    , map
+    , map2
+    , map3
+    , map4
+    , map5
+    , map6
+    , map7
+    , map8
+    , maybe
+    , niceFloat
+    , oneOf
+    , oneOfValues
+    , order
+    , pair
+    , percentage
+    , result
+    , sequence
+    , shuffledArray
+    , string
+    , stringOfLength
+    , stringOfLengthBetween
+    , traverse
+    , triple
+    , uniformInt
+    , unit
+    , weightedBool
     )
 
 {-| This is a library of _fuzzers_ you can use to supply values to your fuzz
@@ -81,11 +122,11 @@ import Fuzz.Float
 import Fuzz.Internal exposing (Fuzzer(..))
 import GenResult exposing (GenResult(..))
 import Int64
+import Math
 import MicroDictExtra as Dict
 import PRNG exposing (PRNG(..))
 import Random
 import RandomRun
-import Math
 import UInt32
 
 
@@ -452,9 +493,10 @@ floatRange lo hi =
             [ { weight = 1, fuzzer = constant lo }
             , { weight = 1, fuzzer = constant hi }
             , { weight = 4
-              , fuzzer = scaledFloat (negate hi) (negate lo)
-                    -- simplify towards zero
-                    |> map negate
+              , fuzzer =
+                    scaledFloat (negate hi) (negate lo)
+                        -- simplify towards zero
+                        |> map negate
               }
             ]
 
@@ -509,8 +551,9 @@ percentage =
         [ { weight = 1, fuzzer = constant 0 }
         , { weight = 1, fuzzer = constant Fuzz.Float.maxFractionalFloat } -- just barely below 1
         , { weight = 4
-          , fuzzer = pair (uniformChoice 0x000FFFFF) int32
-                |> map (\{ first, second } -> Fuzz.Float.fractionalFloat { hi = first, lo = second })
+          , fuzzer =
+                pair (uniformChoice 0x000FFFFF) int32
+                    |> map (\{ first, second } -> Fuzz.Float.fractionalFloat { hi = first, lo = second })
           }
         ]
 
@@ -788,288 +831,279 @@ helper when creating more complicated fuzzers.
 -}
 constant : a -> Fuzzer a
 constant x =
-    Fuzzer <|
-        \prng ->
-            Generated
-                { value = x
-                , prng = prng
-                }
+    Fuzzer <| \prng ->
+        Generated
+            { value = x
+            , prng = prng
+            }
 
 
 {-| Map a function over a fuzzer.
 -}
 map : (a -> b) -> Fuzzer a -> Fuzzer b
 map fn (Fuzzer fuzzer) =
-    Fuzzer <|
-        \prng ->
-            when fuzzer prng is
-                Generated g ->
-                    Generated
-                        { value = fn g.value
-                        , prng = g.prng
-                        }
+    Fuzzer <| \prng ->
+        when fuzzer prng is
+            Generated g ->
+                Generated
+                    { value = fn g.value
+                    , prng = g.prng
+                    }
 
-                Rejected r ->
-                    Rejected r
+            Rejected r ->
+                Rejected r
 
 
 {-| Map over two fuzzers.
 -}
 map2 : (a -> b -> c) -> Fuzzer a -> Fuzzer b -> Fuzzer c
 map2 fn (Fuzzer fuzzerA) (Fuzzer fuzzerB) =
-    Fuzzer <|
-        \prng ->
-            when fuzzerA prng is
-                Generated a ->
-                    when fuzzerB a.prng is
-                        Generated b ->
-                            Generated
-                                { value = fn a.value b.value
-                                , prng = b.prng
-                                }
+    Fuzzer <| \prng ->
+        when fuzzerA prng is
+            Generated a ->
+                when fuzzerB a.prng is
+                    Generated b ->
+                        Generated
+                            { value = fn a.value b.value
+                            , prng = b.prng
+                            }
 
-                        Rejected r ->
-                            Rejected r
+                    Rejected r ->
+                        Rejected r
 
-                Rejected r ->
-                    Rejected r
+            Rejected r ->
+                Rejected r
 
 
 {-| Map over three fuzzers.
 -}
 map3 : (a -> b -> c -> d) -> Fuzzer a -> Fuzzer b -> Fuzzer c -> Fuzzer d
 map3 fn (Fuzzer fuzzerA) (Fuzzer fuzzerB) (Fuzzer fuzzerC) =
-    Fuzzer <|
-        \prng ->
-            when fuzzerA prng is
-                Generated a ->
-                    when fuzzerB a.prng is
-                        Generated b ->
-                            when fuzzerC b.prng is
-                                Generated c ->
-                                    Generated
-                                        { value = fn a.value b.value c.value
-                                        , prng = c.prng
-                                        }
+    Fuzzer <| \prng ->
+        when fuzzerA prng is
+            Generated a ->
+                when fuzzerB a.prng is
+                    Generated b ->
+                        when fuzzerC b.prng is
+                            Generated c ->
+                                Generated
+                                    { value = fn a.value b.value c.value
+                                    , prng = c.prng
+                                    }
 
-                                Rejected r ->
-                                    Rejected r
+                            Rejected r ->
+                                Rejected r
 
-                        Rejected r ->
-                            Rejected r
+                    Rejected r ->
+                        Rejected r
 
-                Rejected r ->
-                    Rejected r
+            Rejected r ->
+                Rejected r
 
 
 {-| Map over four fuzzers.
 -}
 map4 : (a -> b -> c -> d -> e) -> Fuzzer a -> Fuzzer b -> Fuzzer c -> Fuzzer d -> Fuzzer e
 map4 fn (Fuzzer fuzzerA) (Fuzzer fuzzerB) (Fuzzer fuzzerC) (Fuzzer fuzzerD) =
-    Fuzzer <|
-        \prng ->
-            when fuzzerA prng is
-                Generated a ->
-                    when fuzzerB a.prng is
-                        Generated b ->
-                            when fuzzerC b.prng is
-                                Generated c ->
-                                    when fuzzerD c.prng is
-                                        Generated d ->
-                                            Generated
-                                                { value = fn a.value b.value c.value d.value
-                                                , prng = d.prng
-                                                }
+    Fuzzer <| \prng ->
+        when fuzzerA prng is
+            Generated a ->
+                when fuzzerB a.prng is
+                    Generated b ->
+                        when fuzzerC b.prng is
+                            Generated c ->
+                                when fuzzerD c.prng is
+                                    Generated d ->
+                                        Generated
+                                            { value = fn a.value b.value c.value d.value
+                                            , prng = d.prng
+                                            }
 
-                                        Rejected r ->
-                                            Rejected r
+                                    Rejected r ->
+                                        Rejected r
 
-                                Rejected r ->
-                                    Rejected r
+                            Rejected r ->
+                                Rejected r
 
-                        Rejected r ->
-                            Rejected r
+                    Rejected r ->
+                        Rejected r
 
-                Rejected r ->
-                    Rejected r
+            Rejected r ->
+                Rejected r
 
 
 {-| Map over five fuzzers.
 -}
 map5 : (a -> b -> c -> d -> e -> f) -> Fuzzer a -> Fuzzer b -> Fuzzer c -> Fuzzer d -> Fuzzer e -> Fuzzer f
 map5 fn (Fuzzer fuzzerA) (Fuzzer fuzzerB) (Fuzzer fuzzerC) (Fuzzer fuzzerD) (Fuzzer fuzzerE) =
-    Fuzzer <|
-        \prng ->
-            when fuzzerA prng is
-                Generated a ->
-                    when fuzzerB a.prng is
-                        Generated b ->
-                            when fuzzerC b.prng is
-                                Generated c ->
-                                    when fuzzerD c.prng is
-                                        Generated d ->
-                                            when fuzzerE d.prng is
-                                                Generated e ->
-                                                    Generated
-                                                        { value = fn a.value b.value c.value d.value e.value
-                                                        , prng = e.prng
-                                                        }
+    Fuzzer <| \prng ->
+        when fuzzerA prng is
+            Generated a ->
+                when fuzzerB a.prng is
+                    Generated b ->
+                        when fuzzerC b.prng is
+                            Generated c ->
+                                when fuzzerD c.prng is
+                                    Generated d ->
+                                        when fuzzerE d.prng is
+                                            Generated e ->
+                                                Generated
+                                                    { value = fn a.value b.value c.value d.value e.value
+                                                    , prng = e.prng
+                                                    }
 
-                                                Rejected r ->
-                                                    Rejected r
+                                            Rejected r ->
+                                                Rejected r
 
-                                        Rejected r ->
-                                            Rejected r
+                                    Rejected r ->
+                                        Rejected r
 
-                                Rejected r ->
-                                    Rejected r
+                            Rejected r ->
+                                Rejected r
 
-                        Rejected r ->
-                            Rejected r
+                    Rejected r ->
+                        Rejected r
 
-                Rejected r ->
-                    Rejected r
+            Rejected r ->
+                Rejected r
 
 
 {-| Map over six fuzzers.
 -}
 map6 : (a -> b -> c -> d -> e -> f -> g) -> Fuzzer a -> Fuzzer b -> Fuzzer c -> Fuzzer d -> Fuzzer e -> Fuzzer f -> Fuzzer g
 map6 fn (Fuzzer fuzzerA) (Fuzzer fuzzerB) (Fuzzer fuzzerC) (Fuzzer fuzzerD) (Fuzzer fuzzerE) (Fuzzer fuzzerF) =
-    Fuzzer <|
-        \prng ->
-            when fuzzerA prng is
-                Generated a ->
-                    when fuzzerB a.prng is
-                        Generated b ->
-                            when fuzzerC b.prng is
-                                Generated c ->
-                                    when fuzzerD c.prng is
-                                        Generated d ->
-                                            when fuzzerE d.prng is
-                                                Generated e ->
-                                                    when fuzzerF e.prng is
-                                                        Generated f ->
-                                                            Generated
-                                                                { value = fn a.value b.value c.value d.value e.value f.value
-                                                                , prng = f.prng
-                                                                }
+    Fuzzer <| \prng ->
+        when fuzzerA prng is
+            Generated a ->
+                when fuzzerB a.prng is
+                    Generated b ->
+                        when fuzzerC b.prng is
+                            Generated c ->
+                                when fuzzerD c.prng is
+                                    Generated d ->
+                                        when fuzzerE d.prng is
+                                            Generated e ->
+                                                when fuzzerF e.prng is
+                                                    Generated f ->
+                                                        Generated
+                                                            { value = fn a.value b.value c.value d.value e.value f.value
+                                                            , prng = f.prng
+                                                            }
 
-                                                        Rejected r ->
-                                                            Rejected r
+                                                    Rejected r ->
+                                                        Rejected r
 
-                                                Rejected r ->
-                                                    Rejected r
+                                            Rejected r ->
+                                                Rejected r
 
-                                        Rejected r ->
-                                            Rejected r
+                                    Rejected r ->
+                                        Rejected r
 
-                                Rejected r ->
-                                    Rejected r
+                            Rejected r ->
+                                Rejected r
 
-                        Rejected r ->
-                            Rejected r
+                    Rejected r ->
+                        Rejected r
 
-                Rejected r ->
-                    Rejected r
+            Rejected r ->
+                Rejected r
 
 
 {-| Map over seven fuzzers.
 -}
 map7 : (a -> b -> c -> d -> e -> f -> g -> h) -> Fuzzer a -> Fuzzer b -> Fuzzer c -> Fuzzer d -> Fuzzer e -> Fuzzer f -> Fuzzer g -> Fuzzer h
 map7 fn (Fuzzer fuzzerA) (Fuzzer fuzzerB) (Fuzzer fuzzerC) (Fuzzer fuzzerD) (Fuzzer fuzzerE) (Fuzzer fuzzerF) (Fuzzer fuzzerG) =
-    Fuzzer <|
-        \prng ->
-            when fuzzerA prng is
-                Generated a ->
-                    when fuzzerB a.prng is
-                        Generated b ->
-                            when fuzzerC b.prng is
-                                Generated c ->
-                                    when fuzzerD c.prng is
-                                        Generated d ->
-                                            when fuzzerE d.prng is
-                                                Generated e ->
-                                                    when fuzzerF e.prng is
-                                                        Generated f ->
-                                                            when fuzzerG f.prng is
-                                                                Generated g ->
-                                                                    Generated
-                                                                        { value = fn a.value b.value c.value d.value e.value f.value g.value
-                                                                        , prng = g.prng
-                                                                        }
+    Fuzzer <| \prng ->
+        when fuzzerA prng is
+            Generated a ->
+                when fuzzerB a.prng is
+                    Generated b ->
+                        when fuzzerC b.prng is
+                            Generated c ->
+                                when fuzzerD c.prng is
+                                    Generated d ->
+                                        when fuzzerE d.prng is
+                                            Generated e ->
+                                                when fuzzerF e.prng is
+                                                    Generated f ->
+                                                        when fuzzerG f.prng is
+                                                            Generated g ->
+                                                                Generated
+                                                                    { value = fn a.value b.value c.value d.value e.value f.value g.value
+                                                                    , prng = g.prng
+                                                                    }
 
-                                                                Rejected r ->
-                                                                    Rejected r
+                                                            Rejected r ->
+                                                                Rejected r
 
-                                                        Rejected r ->
-                                                            Rejected r
+                                                    Rejected r ->
+                                                        Rejected r
 
-                                                Rejected r ->
-                                                    Rejected r
+                                            Rejected r ->
+                                                Rejected r
 
-                                        Rejected r ->
-                                            Rejected r
+                                    Rejected r ->
+                                        Rejected r
 
-                                Rejected r ->
-                                    Rejected r
+                            Rejected r ->
+                                Rejected r
 
-                        Rejected r ->
-                            Rejected r
+                    Rejected r ->
+                        Rejected r
 
-                Rejected r ->
-                    Rejected r
+            Rejected r ->
+                Rejected r
 
 
 {-| Map over eight fuzzers.
 -}
 map8 : (a -> b -> c -> d -> e -> f -> g -> h -> i) -> Fuzzer a -> Fuzzer b -> Fuzzer c -> Fuzzer d -> Fuzzer e -> Fuzzer f -> Fuzzer g -> Fuzzer h -> Fuzzer i
 map8 fn (Fuzzer fuzzerA) (Fuzzer fuzzerB) (Fuzzer fuzzerC) (Fuzzer fuzzerD) (Fuzzer fuzzerE) (Fuzzer fuzzerF) (Fuzzer fuzzerG) (Fuzzer fuzzerH) =
-    Fuzzer <|
-        \prng ->
-            when fuzzerA prng is
-                Generated a ->
-                    when fuzzerB a.prng is
-                        Generated b ->
-                            when fuzzerC b.prng is
-                                Generated c ->
-                                    when fuzzerD c.prng is
-                                        Generated d ->
-                                            when fuzzerE d.prng is
-                                                Generated e ->
-                                                    when fuzzerF e.prng is
-                                                        Generated f ->
-                                                            when fuzzerG f.prng is
-                                                                Generated g ->
-                                                                    when fuzzerH g.prng is
-                                                                        Generated h ->
-                                                                            Generated
-                                                                                { value = fn a.value b.value c.value d.value e.value f.value g.value h.value
-                                                                                , prng = h.prng
-                                                                                }
+    Fuzzer <| \prng ->
+        when fuzzerA prng is
+            Generated a ->
+                when fuzzerB a.prng is
+                    Generated b ->
+                        when fuzzerC b.prng is
+                            Generated c ->
+                                when fuzzerD c.prng is
+                                    Generated d ->
+                                        when fuzzerE d.prng is
+                                            Generated e ->
+                                                when fuzzerF e.prng is
+                                                    Generated f ->
+                                                        when fuzzerG f.prng is
+                                                            Generated g ->
+                                                                when fuzzerH g.prng is
+                                                                    Generated h ->
+                                                                        Generated
+                                                                            { value = fn a.value b.value c.value d.value e.value f.value g.value h.value
+                                                                            , prng = h.prng
+                                                                            }
 
-                                                                        Rejected r ->
-                                                                            Rejected r
+                                                                    Rejected r ->
+                                                                        Rejected r
 
-                                                                Rejected r ->
-                                                                    Rejected r
+                                                            Rejected r ->
+                                                                Rejected r
 
-                                                        Rejected r ->
-                                                            Rejected r
+                                                    Rejected r ->
+                                                        Rejected r
 
-                                                Rejected r ->
-                                                    Rejected r
+                                            Rejected r ->
+                                                Rejected r
 
-                                        Rejected r ->
-                                            Rejected r
+                                    Rejected r ->
+                                        Rejected r
 
-                                Rejected r ->
-                                    Rejected r
+                            Rejected r ->
+                                Rejected r
 
-                        Rejected r ->
-                            Rejected r
+                    Rejected r ->
+                        Rejected r
 
-                Rejected r ->
-                    Rejected r
+            Rejected r ->
+                Rejected r
 
 
 {-| Map over many fuzzers. This can act as `mapN` for `N > 8`.
@@ -1310,12 +1344,11 @@ are also invalid. Any tests using an invalid fuzzer fail.
 -}
 invalid : String -> Fuzzer a
 invalid reason =
-    Fuzzer <|
-        \prng ->
-            Rejected
-                { reason = reason
-                , prng = prng
-                }
+    Fuzzer <| \prng ->
+        Rejected
+            { reason = reason
+            , prng = prng
+            }
 
 
 {-| A fuzzer that only lets through values satisfying the given predicate
@@ -1402,18 +1435,17 @@ what you already have; inside `andThen` you do.
 -}
 andThen : (a -> Fuzzer b) -> Fuzzer a -> Fuzzer b
 andThen fn (Fuzzer fuzzer) =
-    Fuzzer <|
-        \prng ->
-            when fuzzer prng is
-                Generated g ->
-                    let
-                        (Fuzzer newFuzzer) =
-                            fn g.value
-                    in
-                    newFuzzer g.prng
+    Fuzzer <| \prng ->
+        when fuzzer prng is
+            Generated g ->
+                let
+                    (Fuzzer newFuzzer) =
+                        fn g.value
+                in
+                newFuzzer g.prng
 
-                Rejected r ->
-                    Rejected r
+            Rejected r ->
+                Rejected r
 
 
 {-| A fuzzer that delays its execution. Handy for recursive types and preventing
@@ -1421,13 +1453,12 @@ infinite recursion.
 -}
 lazy : ({} -> Fuzzer a) -> Fuzzer a
 lazy thunk =
-    Fuzzer <|
-        \prng ->
-            let
-                (Fuzzer fuzzer) =
-                    thunk {}
-            in
-            fuzzer prng
+    Fuzzer <| \prng ->
+        let
+            (Fuzzer fuzzer) =
+                thunk {}
+        in
+        fuzzer prng
 
 
 {-| A fuzzer that shuffles the given array.
@@ -1547,62 +1578,61 @@ choice as large as 2^32 - 1 is not an `Int`.
 -}
 rollDiceChoice : UInt32 -> Random.Generator UInt32 -> Fuzzer UInt32
 rollDiceChoice maxValue diceGenerator =
-    Fuzzer <|
-        \prng ->
-            if RandomRun.isFull (PRNG.getRun prng) then
-                Rejected
-                    { reason = "Fuzz.rollDice: Your fuzzers have hit the max size of RandomRun (generating too much data)."
-                    , prng = prng
-                    }
+    Fuzzer <| \prng ->
+        if RandomRun.isFull (PRNG.getRun prng) then
+            Rejected
+                { reason = "Fuzz.rollDice: Your fuzzers have hit the max size of RandomRun (generating too much data)."
+                , prng = prng
+                }
 
-            else
-                when prng is
-                    Random r ->
-                        let
-                            { value = diceRoll, seed = newSeed } =
-                                Random.step diceGenerator r.seed
-                        in
-                        if diceRoll > maxValue then
+        else
+            when prng is
+                Random r ->
+                    let
+                        { value = diceRoll, seed = newSeed } =
+                            Random.step diceGenerator r.seed
+                    in
+                    if diceRoll > maxValue then
+                        Rejected
+                            { reason = "elm-test bug: generated a choice > maxChoice"
+                            , prng = prng
+                            }
+
+                    else
+                        Generated
+                            { value = diceRoll
+                            , prng =
+                                Random
+                                    { seed = newSeed
+                                    , run = RandomRun.append diceRoll r.run
+                                    }
+                            }
+
+                Hardcoded h ->
+                    when RandomRun.nextChoice h.unusedPart is
+                        Nothing ->
+                            -- This happens if we simplified too much / in an incompatible way
                             Rejected
-                                { reason = "elm-test bug: generated a choice > maxChoice"
+                                { reason = "elm-test internals: hardcoded PRNG run out of numbers"
                                 , prng = prng
                                 }
 
-                        else
-                            Generated
-                                { value = diceRoll
-                                , prng =
-                                    Random
-                                        { seed = newSeed
-                                        , run = RandomRun.append diceRoll r.run
-                                        }
-                                }
-
-                    Hardcoded h ->
-                        when RandomRun.nextChoice h.unusedPart is
-                            Nothing ->
-                                -- This happens if we simplified too much / in an incompatible way
+                        Just { first = hardcodedChoice, rest = restOfChoices } ->
+                            -- A choice below zero, which a decrement after a delete
+                            -- shrink makes, is never stored: `RandomRun.replace`
+                            -- skips it.
+                            if hardcodedChoice > maxValue then
+                                -- This happens eg. when redistributing choices
                                 Rejected
-                                    { reason = "elm-test internals: hardcoded PRNG run out of numbers"
+                                    { reason = "elm-test internals: generated a choice > maxChoice"
                                     , prng = prng
                                     }
 
-                            Just { first = hardcodedChoice, rest = restOfChoices } ->
-                                -- A choice below zero, which a decrement after a delete
-                                -- shrink makes, is never stored: `RandomRun.replace`
-                                -- skips it.
-                                if hardcodedChoice > maxValue then
-                                    -- This happens eg. when redistributing choices
-                                    Rejected
-                                        { reason = "elm-test internals: generated a choice > maxChoice"
-                                        , prng = prng
-                                        }
-
-                                else
-                                    Generated
-                                        { value = hardcodedChoice
-                                        , prng = Hardcoded { h | unusedPart = restOfChoices }
-                                        }
+                            else
+                                Generated
+                                    { value = hardcodedChoice
+                                    , prng = Hardcoded { h | unusedPart = restOfChoices }
+                                    }
 
 
 forcedChoice : Int -> Fuzzer Int
@@ -1612,49 +1642,48 @@ forcedChoice n_ =
         n =
             UInt32.fromIntWrap n_
     in
-    Fuzzer <|
-        \prng ->
-            if n_ < 0 then
-                Rejected
-                    { reason = "elm-test bug: forcedChoice: n < 0"
-                    , prng = prng
-                    }
+    Fuzzer <| \prng ->
+        if n_ < 0 then
+            Rejected
+                { reason = "elm-test bug: forcedChoice: n < 0"
+                , prng = prng
+                }
 
-            else if RandomRun.isFull (PRNG.getRun prng) then
-                Rejected
-                    { reason = "Fuzz.forcedChoice: Your fuzzers have hit the max size of RandomRun (generating too much data)."
-                    , prng = prng
-                    }
+        else if RandomRun.isFull (PRNG.getRun prng) then
+            Rejected
+                { reason = "Fuzz.forcedChoice: Your fuzzers have hit the max size of RandomRun (generating too much data)."
+                , prng = prng
+                }
 
-            else
-                when prng is
-                    Random r ->
-                        Generated
-                            { value = n_
-                            , prng = Random { r | run = RandomRun.append n r.run }
-                            }
+        else
+            when prng is
+                Random r ->
+                    Generated
+                        { value = n_
+                        , prng = Random { r | run = RandomRun.append n r.run }
+                        }
 
-                    Hardcoded h ->
-                        when RandomRun.nextChoice h.unusedPart is
-                            Nothing ->
-                                -- This happens if we simplified too much / in an incompatible way
+                Hardcoded h ->
+                    when RandomRun.nextChoice h.unusedPart is
+                        Nothing ->
+                            -- This happens if we simplified too much / in an incompatible way
+                            Rejected
+                                { reason = "elm-test internals: hardcoded PRNG run out of numbers"
+                                , prng = prng
+                                }
+
+                        Just { first = hardcodedChoice, rest = restOfChoices } ->
+                            if hardcodedChoice /= n then
                                 Rejected
-                                    { reason = "elm-test internals: hardcoded PRNG run out of numbers"
+                                    { reason = "elm-test internals: hardcoded value was not the same as the forced one"
                                     , prng = prng
                                     }
 
-                            Just { first = hardcodedChoice, rest = restOfChoices } ->
-                                if hardcodedChoice /= n then
-                                    Rejected
-                                        { reason = "elm-test internals: hardcoded value was not the same as the forced one"
-                                        , prng = prng
-                                        }
-
-                                else
-                                    Generated
-                                        { value = n_
-                                        , prng = Hardcoded { h | unusedPart = restOfChoices }
-                                        }
+                            else
+                                Generated
+                                    { value = n_
+                                    , prng = Hardcoded { h | unusedPart = restOfChoices }
+                                    }
 
 
 {-| We could golf this to ((/=) 0) but this is perhaps more readable.
@@ -1791,7 +1820,8 @@ labelExamples n labels fuzzer =
 
                                 else
                                     acc
-                                        |> Dict.update categories
+                                        |> Dict.update
+                                            categories
                                             (\maybeExample ->
                                                 when maybeExample is
                                                     Nothing ->
@@ -1806,7 +1836,7 @@ labelExamples n labels fuzzer =
                 combinations : Array { key : Array String, value : a }
                 combinations =
                     foundExamples
-                        |> Dict.foldl 
+                        |> Dict.foldl
                             (\k v arr ->
                                 if Array.length k > 1 then
                                     Array.pushLast { key = k, value = v } arr

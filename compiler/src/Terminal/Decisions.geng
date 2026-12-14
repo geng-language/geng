@@ -69,7 +69,14 @@ reasonKey : String -> String
 reasonKey why =
     String.words why
         |> Array.map plain
-        |> Array.map (\w -> if String.all Char.isDigit w then "N" else w)
+        |> Array.map
+            (\w ->
+                if String.all Char.isDigit w then
+                    "N"
+
+                else
+                    w
+            )
         |> String.join " "
 
 
@@ -112,7 +119,16 @@ copies us =
             Basics.not u.inPlace && Basics.not (String.startsWith "hands " u.why) && Basics.not (String.startsWith "jumps " u.why)
 
         copiers =
-            Array.foldl (\u acc -> if own u then Dict.set (plain (lastPart u.function)) {} acc else acc) Dict.empty us
+            Array.foldl
+                (\u acc ->
+                    if own u then
+                        Dict.set (plain (lastPart u.function)) {} acc
+
+                    else
+                        acc
+                )
+                Dict.empty
+                us
 
         counts u =
             own u
@@ -251,7 +267,15 @@ report top old new =
         notFresh =
             grew
                 |> Array.mapAndFlatten (\g -> Array.mapAndKeepJust notFreshIn g.more)
-                |> Array.foldl (\f acc -> if Array.member f acc then acc else Array.pushLast f acc) []
+                |> Array.foldl
+                    (\f acc ->
+                        if Array.member f acc then
+                            acc
+
+                        else
+                            Array.pushLast f acc
+                    )
+                    []
 
         oldCalls =
             leftCalls old.inline
@@ -298,7 +322,10 @@ report top old new =
     in
     String.join "\n"
         (missing
-            ++ [ "Updates in place: " ++ String.fromInt (totalInPlace oldUpdates) ++ " then " ++ String.fromInt (totalInPlace newUpdates)
+            ++ [ "Updates in place: "
+                    ++ String.fromInt (totalInPlace oldUpdates)
+                    ++ " then "
+                    ++ String.fromInt (totalInPlace newUpdates)
                     ++ "; copied: "
                     ++ String.fromInt (totalCopies oldUpdates)
                     ++ " then "

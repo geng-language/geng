@@ -113,41 +113,41 @@ suites =
         [ Test.test "a test's qualified name has its suite's and groups' names" <| \_ ->
             Task.succeed (Expect.equal [ "S / g / a", "S / g / h / b", "S / c" ] (Test.Run.names [ nested ]))
         , Test.test "a result's name is the test's inside its suite" <| \_ ->
-            ran everything nested <| \r ->
-                Expect.equal [ "g / a", "g / h / b", "c" ] (Array.map .name r.tests)
+          ran everything nested <| \r ->
+            Expect.equal [ "g / a", "g / h / b", "c" ] (Array.map .name r.tests)
         , Test.test "a group's tests are selected by their qualified names" <| \_ ->
-            ran (String.startsWith "S / g / ") nested <| \r ->
-                Expect.equal [ "g / a", "g / h / b" ] (Array.map .name r.tests)
+          ran (String.startsWith "S / g / ") nested <| \r ->
+            Expect.equal [ "g / a", "g / h / b" ] (Array.map .name r.tests)
         ]
     , inner "Suite.Names"
         [ Test.test "two tests with one qualified name are the suite's error" <| \_ ->
-            ran everything (inner "S" [ Test.pure "x" <| \_ -> Expect.pass, Test.pure "x" <| \_ -> Expect.pass ]) <| \r ->
-                Expect.equal (Just "two tests are named S / x") r.suiteError
+          ran everything (inner "S" [ Test.pure "x" <| \_ -> Expect.pass, Test.pure "x" <| \_ -> Expect.pass ]) <| \r ->
+            Expect.equal (Just "two tests are named S / x") r.suiteError
         , Test.test "a test and a group's test may share a name" <| \_ ->
-            ran everything (inner "S" [ Test.pure "x" <| \_ -> Expect.pass, Test.group "g" [ Test.pure "x" <| \_ -> Expect.pass ] ]) <| \r ->
-                Expect.equal Nothing r.suiteError
+          ran everything (inner "S" [ Test.pure "x" <| \_ -> Expect.pass, Test.group "g" [ Test.pure "x" <| \_ -> Expect.pass ] ]) <| \r ->
+            Expect.equal Nothing r.suiteError
         , Test.test "a test with a blank name is the suite's error" <| \_ ->
-            ran everything (inner "S" [ Test.pure " " <| \_ -> Expect.pass ]) <| \r ->
-                Expect.equal True (Maybe.map (String.startsWith "a test or group has no name") r.suiteError == Just True)
+          ran everything (inner "S" [ Test.pure " " <| \_ -> Expect.pass ]) <| \r ->
+            Expect.equal True (Maybe.map (String.startsWith "a test or group has no name") r.suiteError == Just True)
         , Test.test "a group with a blank name is the suite's error" <| \_ ->
-            ran everything (inner "S" [ Test.group "" [ Test.pure "x" <| \_ -> Expect.pass ] ]) <| \r ->
-                Expect.equal True (Maybe.map (String.startsWith "a test or group has no name") r.suiteError == Just True)
+          ran everything (inner "S" [ Test.group "" [ Test.pure "x" <| \_ -> Expect.pass ] ]) <| \r ->
+            Expect.equal True (Maybe.map (String.startsWith "a test or group has no name") r.suiteError == Just True)
         ]
     , inner "Suite.Crashes"
         [ Test.test "a pure test that reaches Debug.todo is an error, and the run goes on" <| \_ ->
-            ran everything (inner "S" [ Test.pure "crashes" <| \_ -> Debug.todo "a test that crashes", Test.pure "passes" <| \_ -> Expect.pass ]) <| \r ->
-                Expect.equal [ False, True ]
-                    (Array.map
-                        (\t ->
-                            when t.outcome is
-                                Test.Run.Passed ->
-                                    True
+          ran everything (inner "S" [ Test.pure "crashes" <| \_ -> Debug.todo "a test that crashes", Test.pure "passes" <| \_ -> Expect.pass ]) <| \r ->
+            Expect.equal [ False, True ]
+                (Array.map
+                    (\t ->
+                        when t.outcome is
+                            Test.Run.Passed ->
+                                True
 
-                                _ ->
-                                    False
-                        )
-                        r.tests
+                            _ ->
+                                False
                     )
+                    r.tests
+                )
         , Test.test "what a pure test that crashes says" <| \_ ->
             ran everything (inner "S" [ Test.pure "crashes" <| \_ -> Debug.todo "a test that crashes" ]) <|
                 onlyOutcome (erredWith "it crashed: ")
@@ -203,8 +203,7 @@ suites =
                     , tearDown = Test.noTearDown
                     , tests = [ Test.pure "is 42" <| \n -> Expect.equal 42 n ]
                     }
-                )
-            <|
+                ) <|
                 onlyOutcome (Expect.equal Test.Run.Passed)
         ]
     , inner "Suite.Arguments"

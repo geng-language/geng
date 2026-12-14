@@ -417,22 +417,17 @@ def fixtures(
     return failures
 
 
-# The trees folded in from the forks (releasing.md §RL21), which check 6 did
-# not reach while they were checkouts under `vendor/` and which `geng fmt` has
-# never been run over: 315 of their files are not in its layout, and
-# `std/test`'s performance regressions, which its suite never builds, are
-# written with a tuple type Gren dropped. Formatting them is a change of its
-# own, not part of the move; until it is made they are left out as before.
-FOLDED = (
-    "compiler/",
-    "std/compiler-common/",
-    "std/compiler-node/",
-    "std/core/",
-    "std/node/",
-    "std/test/",
-    "std/test-runner-node/",
-    "std/format/",
-    "tools/coverage/",
+# Tracked `.geng` files check 6 leaves out. The formatter's own fixtures, its
+# test inputs (`*.dirty.geng`, written unformatted on purpose) and the examples
+# of its divergences, are what they are to show something. `std/test`'s
+# performance regressions, which its suite never builds (`Tests.geng` names
+# them in a comment), are written with a tuple type, which Gren dropped. The
+# rest of the trees folded in from the forks (releasing.md §RL21) were
+# formatted when the check first reached them (§RL21.6).
+NOT_CHECKED = (
+    "std/format/tests/testfiles/",
+    "std/format/example/",
+    "std/test/tests/src/PerformanceRegressionTests.geng",
 )
 
 
@@ -451,7 +446,7 @@ def own_sources(fmt: Formatter, only: str | None) -> list[str]:
         for f in listed
         if not f.startswith("corpus/")
         and "/tools/templates/" not in f
-        and not f.startswith(FOLDED)
+        and not f.startswith(NOT_CHECKED)
         and (only is None or only in f)
     ]
     if not files:

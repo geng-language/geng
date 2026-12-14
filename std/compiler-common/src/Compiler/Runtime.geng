@@ -1,18 +1,17 @@
 module Compiler.Runtime exposing
-    ( Runtime (..)
-    , parent
-    , isAtOrBelow
-    --
-    , toString
-    , fromString
-    , fromPlatform
-    , toPlatform
-    , isBuilt
+    ( Runtime(..)
     , built
     , builtNames
+    , fromPlatform
+    , fromString
     , impliedTargets
+    , isAtOrBelow
+    , isBuilt
+    , parent
+    , toPlatform
+    --
+    , toString
     )
-
 
 {-| The runtimes a package can declare, from the most general to the most particular.
 
@@ -103,15 +102,32 @@ isAtOrBelow build declared =
 toString : Runtime -> String
 toString runtime =
     when runtime is
-        Any -> "any"
-        Browser -> "browser"
-        Node -> "node"
-        Beam -> "beam"
-        Os -> "os"
-        Linux -> "linux"
-        Darwin -> "darwin"
-        Windows -> "windows"
-        Host -> "host"
+        Any ->
+            "any"
+
+        Browser ->
+            "browser"
+
+        Node ->
+            "node"
+
+        Beam ->
+            "beam"
+
+        Os ->
+            "os"
+
+        Linux ->
+            "linux"
+
+        Darwin ->
+            "darwin"
+
+        Windows ->
+            "windows"
+
+        Host ->
+            "host"
 
 
 {-| The runtime a name names, the inverse of [toString](#toString).
@@ -119,16 +135,35 @@ toString runtime =
 fromString : String -> Maybe Runtime
 fromString value =
     when value is
-        "any" -> Just Any
-        "browser" -> Just Browser
-        "node" -> Just Node
-        "beam" -> Just Beam
-        "os" -> Just Os
-        "linux" -> Just Linux
-        "darwin" -> Just Darwin
-        "windows" -> Just Windows
-        "host" -> Just Host
-        _ -> Nothing
+        "any" ->
+            Just Any
+
+        "browser" ->
+            Just Browser
+
+        "node" ->
+            Just Node
+
+        "beam" ->
+            Just Beam
+
+        "os" ->
+            Just Os
+
+        "linux" ->
+            Just Linux
+
+        "darwin" ->
+            Just Darwin
+
+        "windows" ->
+            Just Windows
+
+        "host" ->
+            Just Host
+
+        _ ->
+            Nothing
 
 
 {-| The runtime a platform is: `common` was `any`.
@@ -136,10 +171,17 @@ fromString value =
 fromPlatform : Platform -> Runtime
 fromPlatform platform =
     when platform is
-        Platform.Common -> Any
-        Platform.Browser -> Browser
-        Platform.Node -> Node
-        Platform.Host -> Host
+        Platform.Common ->
+            Any
+
+        Platform.Browser ->
+            Browser
+
+        Platform.Node ->
+            Node
+
+        Platform.Host ->
+            Host
 
 
 {-| The platform the compiler builds a runtime as, if it builds for it.
@@ -164,17 +206,34 @@ each held to what crosses to C, and the backend has to be told that.
 toPlatform : Runtime -> Maybe Platform
 toPlatform runtime =
     when runtime is
-        Any -> Just Platform.Common
-        Browser -> Just Platform.Browser
-        Node -> Just Platform.Node
-        Beam -> Just Platform.Node
-        Os -> Just Platform.Node
+        Any ->
+            Just Platform.Common
+
+        Browser ->
+            Just Platform.Browser
+
+        Node ->
+            Just Platform.Node
+
+        Beam ->
+            Just Platform.Node
+
+        Os ->
+            Just Platform.Node
+
         -- the platforms under `os` (geng-lang D1074) are `os`'s to the
         -- backend; which one a build is for is the build's own input
-        Linux -> Just Platform.Node
-        Windows -> Just Platform.Node
-        Host -> Just Platform.Host
-        _ -> Nothing
+        Linux ->
+            Just Platform.Node
+
+        Windows ->
+            Just Platform.Node
+
+        Host ->
+            Just Platform.Host
+
+        _ ->
+            Nothing
 
 
 {-| The targets a package of this runtime is taken to serve when its
@@ -187,15 +246,32 @@ less must say so with `target`, so that a reader of its manifest is not told
 impliedTargets : Runtime -> Array String
 impliedTargets runtime =
     when runtime is
-        Any -> [ "beam", "js", "native", "wasm" ]
-        Browser -> [ "js", "wasm" ]
-        Node -> [ "js", "wasm" ]
-        Beam -> [ "beam" ]
-        Os -> [ "native" ]
-        Linux -> [ "native" ]
-        Darwin -> [ "native" ]
-        Windows -> [ "native" ]
-        Host -> [ "native" ]
+        Any ->
+            [ "beam", "js", "native", "wasm" ]
+
+        Browser ->
+            [ "js", "wasm" ]
+
+        Node ->
+            [ "js", "wasm" ]
+
+        Beam ->
+            [ "beam" ]
+
+        Os ->
+            [ "native" ]
+
+        Linux ->
+            [ "native" ]
+
+        Darwin ->
+            [ "native" ]
+
+        Windows ->
+            [ "native" ]
+
+        Host ->
+            [ "native" ]
 
 
 {-| Whether the compiler builds for a runtime.
@@ -203,8 +279,11 @@ impliedTargets runtime =
 isBuilt : Runtime -> Bool
 isBuilt runtime =
     when toPlatform runtime is
-        Just _ -> True
-        Nothing -> False
+        Just _ ->
+            True
+
+        Nothing ->
+            False
 
 
 {-| The runtimes the compiler builds for, in the order they are named to a

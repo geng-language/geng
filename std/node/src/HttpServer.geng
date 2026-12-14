@@ -1,25 +1,23 @@
 module HttpServer exposing
     -- Init
-    ( Permission
-    , initialize
-
+    ( Listener
+    , Method(..)
+    , Permission
+    -- Requests
+    , Request
     -- Server
     , Server
     , ServerError(..)
+    , bodyAsString
+    , bodyFromJson
     , createServer
     , createServerWithOptions
     , defaultMaxBodyBytes
-
-    -- Requests
-    , Request
-    , Method(..)
+    , initialize
     , methodToString
-    , bodyAsString
-    , bodyFromJson
-    , requestInfo
-    , Listener
     , onRequest
     , removeListener
+    , requestInfo
     )
 
 {-| Create a server that can respond to HTTP requests.
@@ -50,14 +48,14 @@ import Bytes exposing (Bytes)
 import Bytes.Decode as Decode
 import Dict exposing (Dict)
 import Extern exposing (Handle)
-import Json.Encode
-import Json.Decode
-import Node
-import Task exposing (Task)
 import HttpServer.Response exposing (Response)
 import Internal.Response
+import Json.Decode
+import Json.Encode
+import Node
 import Source exposing (Source)
-import Url exposing (Url, Protocol(..))
+import Task exposing (Task)
+import Url exposing (Protocol(..), Url)
 
 
 -- INITIALIZATION
@@ -70,6 +68,7 @@ You get this from [`initialize`](HttpServer.initialize).
 type Permission
     = Permission
 
+
 {-| The HTTP server.
 -}
 type Server
@@ -80,8 +79,8 @@ type Server
 Most likely from a failed attempt to start the server (e.g. `EADDRINUSE`).
 Refer to the [node docs](https://nodejs.org/docs/latest-v18.x/api/errors.html) for details.
 -}
-type ServerError =
-    ServerError { code : String, message : String }
+type ServerError
+    = ServerError { code : String, message : String }
 
 
 {-| Initialize the [`HttpServer`](HttpServer) module and get permission to create a server.
@@ -93,7 +92,6 @@ package that needs it takes a `Permission` from its caller.
 initialize : Task x Permission
 initialize =
     Task.succeed Permission
-
 
 
 {-| Task to initialize a [`Server`](HttpServer#Server), which takes request
@@ -152,7 +150,7 @@ type alias Request =
     , method : Method
     , body : Bytes
     , url : Url
-   }
+    }
 
 
 {-| HTTP request methods.
@@ -176,28 +174,28 @@ methodToString method =
     when method is
         GET ->
             "GET"
-        
+
         HEAD ->
             "HEAD"
-        
+
         POST ->
             "POST"
-        
+
         PUT ->
             "PUT"
-        
+
         DELETE ->
             "DELETE"
-        
+
         CONNECT ->
             "CONNECT"
-        
+
         TRACE ->
             "TRACE"
-        
+
         PATCH ->
             "PATCH"
-        
+
         UNKNOWN value ->
             value
 
@@ -213,15 +211,14 @@ toRequest :
     , body : Bytes
     }
     -> Request
-toRequest 
-    { url
-    , headers
-    , method
-    , body 
-    } =
+toRequest { url
+          , headers
+          , method
+          , body
+          } =
     { method = toMethod method
     , body = body
-    , url = 
+    , url =
         Url.fromString url
             |> Maybe.withDefault
                 { protocol = Http
@@ -262,8 +259,8 @@ Good for logging.
 requestInfo : Request -> String
 requestInfo req =
     let
-        method
-            = when req.method is
+        method =
+            when req.method is
                 GET ->
                     "GET"
 
@@ -299,28 +296,28 @@ toMethod s =
     when s is
         "GET" ->
             GET
-        
+
         "HEAD" ->
             HEAD
 
         "POST" ->
             POST
-        
+
         "PUT" ->
             PUT
-        
+
         "DELETE" ->
             DELETE
-        
+
         "CONNECT" ->
             CONNECT
-        
+
         "TRACE" ->
             TRACE
-        
+
         "PATCH" ->
             PATCH
-        
+
         _ ->
             UNKNOWN s
 
@@ -328,19 +325,19 @@ toMethod s =
 arrayPairs : Array String -> Array (Array String)
 arrayPairs a =
     let
-        pair = 
+        pair =
             Array.takeFirst 2 a
-        
+
         rest =
             Array.dropFirst 2 a
-        
+
         allPairs =
             [ pair ] ++ when rest is
-                [] ->
-                    []
-                
-                _ ->
-                    arrayPairs rest
+                            [] ->
+                                []
+
+                            _ ->
+                                arrayPairs rest
     in
     allPairs
 
@@ -355,9 +352,9 @@ dictFromPairs pairs =
         mapper : Array String -> Dict String String -> Dict String String
         mapper p dict =
             when p is
-                [a, b] ->
+                [ a, b ] ->
                     Dict.set a b dict
-                
+
                 _ ->
                     dict
     in

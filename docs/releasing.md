@@ -3661,3 +3661,27 @@ The old checkouts are set aside, ignored, as
 `vendor/gilramir/gren-coverage-node.folded`, and can be deleted once every
 machine has cloned again. Their GitHub repositories are left as they are;
 what happens to them is step 5's.
+
+### RL21.6 · The folded trees formatted (2026-12-14, on gmktec7)
+
+Gilbert's answer to §RL21.5's question: format them, as a change of its own.
+`geng fmt` formatted 142 files: 32 of `compiler/`, 45 of `std/core`, 26 of
+`std/test`, 20 of `std/compiler-common`, 14 of `std/node` and 5 of
+`std/compiler-node`. `fmt`'s check of this tree's own sources now reaches
+them, and leaves out only what is meant to stay as written: `std/format`'s
+fixtures (its tests' `testfiles/`, whose `*.dirty.geng` inputs are
+unformatted on purpose, and the divergence examples in `example/`) and
+`std/test`'s performance regressions, written with a tuple type its suite
+never builds.
+
+- **The front end** built after it is the one built before, byte for byte.
+- **Core** moved only where it records a position: every dependency module
+  of `accept/array-edges`, dumped against `core` before and after, is the
+  same with its line and column numbers masked. So the three `deps.sha256`
+  digests are re-recorded, `corpus/refine/core`'s 807 goals are re-recorded
+  at their new places (the same goals, masked the same way), and
+  `compiler/core-proved` names the `core` they prove. `harness/wire/SIZES.txt`
+  is 1,332 bytes of encoded Core larger, its positions' digits.
+- **The gates:** all twenty pass, but for two timeouts under the whole set's
+  load, `accept/string-promoted` on geng-c-gc and scaling's chain of 64,000
+  declarations made native, as on the fold's run; both pass alone.

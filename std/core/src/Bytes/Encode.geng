@@ -1,14 +1,18 @@
 module Bytes.Encode exposing
-  ( encode
-  , encodeChecked
-  , Encoder
-  , signedInt8, signedInt16, signedInt32
-  , unsignedInt8, unsignedInt16, unsignedInt32
-  , float32, float64
-  , bytes
-  , sequence
-  )
-
+    ( Encoder
+    , bytes
+    , encode
+    , encodeChecked
+    , float32
+    , float64
+    , sequence
+    , signedInt16
+    , signedInt32
+    , signedInt8
+    , unsignedInt16
+    , unsignedInt32
+    , unsignedInt8
+    )
 
 {-| Functions for turning things into bytes.
 
@@ -36,14 +40,12 @@ accumulator copies the whole accumulator each time. Each cost is per call.
 
 -}
 
-
 import Array exposing (Array)
 import Basics exposing ((&&), (+), (-), (<), (<=), (==), (|>), (||), Bool(..), Float, Float32, Int, Int16, Int8, Nat, UInt16, UInt32, UInt64, UInt8)
-import Bytes.Transient exposing (Transient)
 import Bytes exposing (Bytes, Endianness(..))
+import Bytes.Transient exposing (Transient)
 import Maybe exposing (Maybe(..))
 import String exposing (String)
-
 
 
 -- ENCODER
@@ -55,22 +57,22 @@ These encoders snap together with [`sequence`](#sequence) so you can start with
 small building blocks and put them together into a more complex encoding.
 -}
 type Encoder
-  = I8 Int
-  | I16 (WithEndian Int)
-  | I32 (WithEndian Int)
-  | U8 Int
-  | U16 (WithEndian Int)
-  | U32 (WithEndian UInt32)
-  | F32 (WithEndian Float)
-  | F64 (WithEndian Float)
-  | Seq { width : Int, items : Array Encoder }
-  | Bytes Bytes
+    = I8 Int
+    | I16 (WithEndian Int)
+    | I32 (WithEndian Int)
+    | U8 Int
+    | U16 (WithEndian Int)
+    | U32 (WithEndian UInt32)
+    | F32 (WithEndian Float)
+    | F64 (WithEndian Float)
+    | Seq { width : Int, items : Array Encoder }
+    | Bytes Bytes
 
 
 type alias WithEndian a =
-  { endian : Endianness
-  , number : a
-  }
+    { endian : Endianness
+    , number : a
+    }
 
 
 -- ENCODE
@@ -122,7 +124,7 @@ It costs O(n) for the n bytes it writes, plus O(1) for each encoder in it.
 -}
 encode : Encoder -> Bytes
 encode encoder =
-  primToBytes (write encoder (primNewOrCrash (getLength encoder)) 0)
+    primToBytes (write encoder (primNewOrCrash (getLength encoder)) 0)
 
 
 {-| [`encode`](#encode), or `Nothing` where the bytes would be longer than
@@ -133,16 +135,15 @@ encode encoder =
 -}
 encodeChecked : Encoder -> Maybe Bytes
 encodeChecked encoder =
-  let
-    width =
-      getLength encoder
-  in
-  if width < 0 then
-    Nothing
+    let
+        width =
+            getLength encoder
+    in
+    if width < 0 then
+        Nothing
 
-  else
-    Just (primToBytes (write encoder (Bytes.Transient.new width) 0))
-
+    else
+        Just (primToBytes (write encoder (Bytes.Transient.new width) 0))
 
 
 -- INTEGERS
@@ -161,7 +162,7 @@ It costs O(1).
 -}
 signedInt8 : Int8 -> Encoder
 signedInt8 n =
-  I8 (i8ToI32 n)
+    I8 (i8ToI32 n)
 
 
 {-| Encode an `Int16` in two bytes.
@@ -171,7 +172,7 @@ It costs O(1).
 -}
 signedInt16 : Endianness -> Int16 -> Encoder
 signedInt16 e n =
-  I16 { endian = e, number = i16ToI32 n }
+    I16 { endian = e, number = i16ToI32 n }
 
 
 {-| Encode integers from `-2147483648` to `2147483647` in four bytes.
@@ -181,7 +182,7 @@ It costs O(1).
 -}
 signedInt32 : Endianness -> Int -> Encoder
 signedInt32 e n =
-  I32 { endian = e, number = n }
+    I32 { endian = e, number = n }
 
 
 {-| Encode a `UInt8`, a byte, in one byte.
@@ -191,7 +192,7 @@ It costs O(1).
 -}
 unsignedInt8 : UInt8 -> Encoder
 unsignedInt8 n =
-  U8 (u8ToI32 n)
+    U8 (u8ToI32 n)
 
 
 {-| Encode a `UInt16` in two bytes.
@@ -201,7 +202,7 @@ It costs O(1).
 -}
 unsignedInt16 : Endianness -> UInt16 -> Encoder
 unsignedInt16 e n =
-  U16 { endian = e, number = u16ToI32 n }
+    U16 { endian = e, number = u16ToI32 n }
 
 
 {-| Encode a `UInt32` in four bytes.
@@ -215,7 +216,7 @@ It costs O(1).
 -}
 unsignedInt32 : Endianness -> UInt32 -> Encoder
 unsignedInt32 e n =
-  U32 { endian = e, number = n }
+    U32 { endian = e, number = n }
 
 
 -- FLOATS
@@ -228,7 +229,7 @@ It costs O(1).
 -}
 float32 : Endianness -> Float -> Encoder
 float32 e n =
-  F32 { endian = e, number = n }
+    F32 { endian = e, number = n }
 
 
 {-| Encode 64-bit floating point numbers in eight bytes.
@@ -238,8 +239,7 @@ It costs O(1).
 -}
 float64 : Endianness -> Float -> Encoder
 float64 e n =
-  F64 { endian = e, number = n }
-
+    F64 { endian = e, number = n }
 
 
 -- BYTES
@@ -271,7 +271,7 @@ It costs O(1), and [`encode`](#encode) copies the bytes, O(n).
 -}
 bytes : Bytes -> Encoder
 bytes =
-  Bytes
+    Bytes
 
 
 -- SEQUENCE
@@ -301,7 +301,7 @@ the largest `Int` holds that it does, which [`encode`](#encode) and
 -}
 sequence : Array Encoder -> Encoder
 sequence builders =
-  Seq { width = (getLengths 0 builders), items = builders }
+    Seq { width = (getLengths 0 builders), items = builders }
 
 
 -- WRITE
@@ -364,79 +364,119 @@ f32Bits : Float32 -> UInt32
 
 setWord16 : Bool -> (taken t : Transient) -> (o : Int where 0 <= o && o <= Bytes.Transient.length t - 2) -> Int -> (r : Transient where Bytes.Transient.length r == Bytes.Transient.length t)
 setWord16 isLE t o n =
-  if isLE then
-    Bytes.Transient.setU8 (Bytes.Transient.setU8 t o (band n 255)) (o + 1) (band (ushr n 8) 255)
-  else
-    Bytes.Transient.setU8 (Bytes.Transient.setU8 t o (band (ushr n 8) 255)) (o + 1) (band n 255)
+    if isLE then
+        Bytes.Transient.setU8 (Bytes.Transient.setU8 t o (band n 255)) (o + 1) (band (ushr n 8) 255)
+
+    else
+        Bytes.Transient.setU8 (Bytes.Transient.setU8 t o (band (ushr n 8) 255)) (o + 1) (band n 255)
 
 
 setWord32 : Bool -> (taken t : Transient) -> (o : Int where 0 <= o && o <= Bytes.Transient.length t - 4) -> Int -> (r : Transient where Bytes.Transient.length r == Bytes.Transient.length t)
 setWord32 isLE t o n =
-  if isLE then
-    Bytes.Transient.setU8 (Bytes.Transient.setU8 (Bytes.Transient.setU8 (Bytes.Transient.setU8 t o (band n 255)) (o + 1) (band (ushr n 8) 255)) (o + 2) (band (ushr n 16) 255)) (o + 3) (ushr n 24)
-  else
-    Bytes.Transient.setU8 (Bytes.Transient.setU8 (Bytes.Transient.setU8 (Bytes.Transient.setU8 t o (ushr n 24)) (o + 1) (band (ushr n 16) 255)) (o + 2) (band (ushr n 8) 255)) (o + 3) (band n 255)
+    if isLE then
+        Bytes.Transient.setU8 (Bytes.Transient.setU8 (Bytes.Transient.setU8 (Bytes.Transient.setU8 t o (band n 255)) (o + 1) (band (ushr n 8) 255)) (o + 2) (band (ushr n 16) 255)) (o + 3) (ushr n 24)
+
+    else
+        Bytes.Transient.setU8 (Bytes.Transient.setU8 (Bytes.Transient.setU8 (Bytes.Transient.setU8 t o (ushr n 24)) (o + 1) (band (ushr n 16) 255)) (o + 2) (band (ushr n 8) 255)) (o + 3) (band n 255)
 
 
 write : Encoder -> (taken mb : Transient) -> Int -> Transient
 write builder mb offset =
-  if offset < 0 then
-    mb
+    if offset < 0 then
+        mb
 
-  else
-    when builder is
-      I8 n ->
-        if offset <= Bytes.Transient.length mb - 1 then Bytes.Transient.setU8 mb offset (band n 255) else mb
+    else
+        when builder is
+            I8 n ->
+                if offset <= Bytes.Transient.length mb - 1 then
+                    Bytes.Transient.setU8 mb offset (band n 255)
 
-      I16 { endian = e, number = n } ->
-        if offset <= Bytes.Transient.length mb - 2 then setWord16 (e == LE) mb offset n else mb
+                else
+                    mb
 
-      I32 { endian = e, number = n } ->
-        if offset <= Bytes.Transient.length mb - 4 then setWord32 (e == LE) mb offset n else mb
+            I16 { endian = e, number = n } ->
+                if offset <= Bytes.Transient.length mb - 2 then
+                    setWord16 (e == LE) mb offset n
 
-      U8 n ->
-        if offset <= Bytes.Transient.length mb - 1 then Bytes.Transient.setU8 mb offset (band n 255) else mb
+                else
+                    mb
 
-      U16 { endian = e, number = n } ->
-        if offset <= Bytes.Transient.length mb - 2 then setWord16 (e == LE) mb offset n else mb
+            I32 { endian = e, number = n } ->
+                if offset <= Bytes.Transient.length mb - 4 then
+                    setWord32 (e == LE) mb offset n
 
-      U32 { endian = e, number = n } ->
-        if offset <= Bytes.Transient.length mb - 4 then setWord32 (e == LE) mb offset (u32AsI32 n) else mb
+                else
+                    mb
 
-      F32 { endian = e, number = n } ->
-        if offset <= Bytes.Transient.length mb - 4 then setWord32 (e == LE) mb offset (u32AsI32 (f32Bits (f64ToF32 n))) else mb
+            U8 n ->
+                if offset <= Bytes.Transient.length mb - 1 then
+                    Bytes.Transient.setU8 mb offset (band n 255)
 
-      F64 { endian = e, number = n } ->
-        if offset <= Bytes.Transient.length mb - 8 then
-          let
-            bits = f64Bits n
-            high = u32AsI32 (u64ToU32 (ushr64 bits 32))
-            low = u32AsI32 (u64ToU32 bits)
-          in
-          if e == LE then
-            setWord32 True (setWord32 True mb offset low) (offset + 4) high
-          else
-            setWord32 False (setWord32 False mb offset high) (offset + 4) low
+                else
+                    mb
 
-        else
-          mb
+            U16 { endian = e, number = n } ->
+                if offset <= Bytes.Transient.length mb - 2 then
+                    setWord16 (e == LE) mb offset n
 
-      Seq { items = bs } ->
-        writeSequence bs mb offset
+                else
+                    mb
 
-      Bytes bs ->
-        if primLength bs <= Bytes.Transient.length mb - offset then primSetBytes mb offset bs else mb
+            U32 { endian = e, number = n } ->
+                if offset <= Bytes.Transient.length mb - 4 then
+                    setWord32 (e == LE) mb offset (u32AsI32 n)
+
+                else
+                    mb
+
+            F32 { endian = e, number = n } ->
+                if offset <= Bytes.Transient.length mb - 4 then
+                    setWord32 (e == LE) mb offset (u32AsI32 (f32Bits (f64ToF32 n)))
+
+                else
+                    mb
+
+            F64 { endian = e, number = n } ->
+                if offset <= Bytes.Transient.length mb - 8 then
+                    let
+                        bits =
+                            f64Bits n
+
+                        high =
+                            u32AsI32 (u64ToU32 (ushr64 bits 32))
+
+                        low =
+                            u32AsI32 (u64ToU32 bits)
+                    in
+                    if e == LE then
+                        setWord32 True (setWord32 True mb offset low) (offset + 4) high
+
+                    else
+                        setWord32 False (setWord32 False mb offset high) (offset + 4) low
+
+                else
+                    mb
+
+            Seq { items = bs } ->
+                writeSequence bs mb offset
+
+            Bytes bs ->
+                if primLength bs <= Bytes.Transient.length mb - offset then
+                    primSetBytes mb offset bs
+
+                else
+                    mb
 
 
 writeSequence : Array Encoder -> (taken mb : Transient) -> Int -> Transient
 writeSequence builders mb offset =
-  Array.foldl
-    (\builder acc ->
-      { t = write builder acc.t acc.offset, offset = acc.offset + getLength builder }
-    )
-    { t = mb, offset = offset }
-    builders
-    |> .t
+    Array.foldl
+        (\builder acc ->
+            { t = write builder acc.t acc.offset, offset = acc.offset + getLength builder }
+        )
+        { t = mb, offset = offset }
+        builders
+        |> .t
 
 
 -- LENGTHS
@@ -444,17 +484,36 @@ writeSequence builders mb offset =
 
 getLength : Encoder -> Int
 getLength builder =
-  when builder is
-    I8  _ -> 1
-    I16 _ -> 2
-    I32 _ -> 4
-    U8  _ -> 1
-    U16 _ -> 2
-    U32 _ -> 4
-    F32 _ -> 4
-    F64 _ -> 8
-    Seq { width = w } -> w
-    Bytes bs -> primLength bs
+    when builder is
+        I8 _ ->
+            1
+
+        I16 _ ->
+            2
+
+        I32 _ ->
+            4
+
+        U8 _ ->
+            1
+
+        U16 _ ->
+            2
+
+        U32 _ ->
+            4
+
+        F32 _ ->
+            4
+
+        F64 _ ->
+            8
+
+        Seq { width = w } ->
+            w
+
+        Bytes bs ->
+            primLength bs
 
 
 {-| The widths added up, or -1 once the sum would pass the largest `Int` or
@@ -463,23 +522,23 @@ where a sum can.
 -}
 getLengths : Int -> Array Encoder -> Int
 getLengths length builders =
-  Array.foldl
-    (\builder sum ->
-      let
-        width =
-          getLength builder
-      in
-      if sum < 0 || width < 0 then
-        -1
+    Array.foldl
+        (\builder sum ->
+            let
+                width =
+                    getLength builder
+            in
+            if sum < 0 || width < 0 then
+                -1
 
-      else if width <= 2147483647 - sum then
-        sum + width
+            else if width <= 2147483647 - sum then
+                sum + width
 
-      else
-        -1
-    )
-    length
-    builders
+            else
+                -1
+        )
+        length
+        builders
 
 
 {-| `Bytes.Transient.new` without its requirement: a width below 0 stands for

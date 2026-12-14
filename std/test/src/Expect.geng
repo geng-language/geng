@@ -1,9 +1,23 @@
 module Expect exposing
-    ( Expectation, equal, notEqual, all
-    , lessThan, atMost, greaterThan, atLeast
-    , FloatingPointTolerance(..), within, notWithin
-    , ok, err, equalArrays, equalDicts, equalSets
-    , pass, fail, onFail
+    ( Expectation
+    , FloatingPointTolerance(..)
+    , all
+    , atLeast
+    , atMost
+    , equal
+    , equalArrays
+    , equalDicts
+    , equalSets
+    , err
+    , fail
+    , greaterThan
+    , lessThan
+    , notEqual
+    , notWithin
+    , ok
+    , onFail
+    , pass
+    , within
     )
 
 {-| A library to create `Expectation`s, which describe a claim to be tested.
@@ -103,9 +117,9 @@ Another example is comparing values that are on either side of zero. `0.0001` is
 -}
 
 import Dict exposing (Dict)
-import Set exposing (Set)
 import Int64
 import Math
+import Set exposing (Set)
 import Test.Distribution
 import Test.Expectation
 import Test.Internal as Internal
@@ -478,10 +492,11 @@ equalArrays expected actual =
 
     else
         { description = "Expect.equalArrays"
-        , reason = ArrayDiff 
-            { expected = (Array.map inspect expected)
-            , actual = (Array.map inspect actual)
-            }
+        , reason =
+            ArrayDiff
+                { expected = (Array.map inspect expected)
+                , actual = (Array.map inspect actual)
+                }
         }
             |> Test.Expectation.fail
 
@@ -700,7 +715,6 @@ allHelp list query =
                     outcome
 
 
-
 {---- Private helper functions ----}
 
 
@@ -733,8 +747,7 @@ equateWith reason comparison b a =
             when String.toFloat x is
                 Just f ->
                     not
-                        (Math.abs f
-                            < 1.0e21
+                        (Math.abs f < 1.0e21
                             && (Math.abs f >= 4503599627370496 || Int64.toFloat (Int64.truncate f) == f)
                         )
 
@@ -773,7 +786,6 @@ testWith makeReason label runTest expected actual =
         , reason = makeReason (inspect expected) (inspect actual)
         }
             |> Test.Expectation.fail
-
 
 
 {---- Private *floating point* helper functions ----}

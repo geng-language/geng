@@ -1,13 +1,51 @@
 module BigInt exposing
-    ( zero, one, fromInt, toInt, toIntProven, fromInt64, toInt64, fromFloat, toFloat
-    , fromString, toString, fromStringWithBase, toStringWithBase
-    , fromStringWithin, fromStringWithBaseWithin, Error(..)
-    , add, subBy, mul, negate, abs, powBy
-    , quotRemBy, quotBy, remainderBy
-    , divModBy, divBy, modBy
-    , compare, isZero, isNegative, isEven, isOdd, max, min
-    , and, or, xor, complement, shiftLeftBy, shiftRightBy, bitLength, popCount
-    , maskTo, toSigned, fitsSigned, fitsUnsigned
+    ( Error(..)
+    , abs
+    , add
+    , and
+    , bitLength
+    , compare
+    , complement
+    , divBy
+    , divModBy
+    , fitsSigned
+    , fitsUnsigned
+    , fromFloat
+    , fromInt
+    , fromInt64
+    , fromString
+    , fromStringWithBase
+    , fromStringWithBaseWithin
+    , fromStringWithin
+    , isEven
+    , isNegative
+    , isOdd
+    , isZero
+    , maskTo
+    , max
+    , min
+    , modBy
+    , mul
+    , negate
+    , one
+    , or
+    , popCount
+    , powBy
+    , quotBy
+    , quotRemBy
+    , remainderBy
+    , shiftLeftBy
+    , shiftRightBy
+    , subBy
+    , toFloat
+    , toInt
+    , toInt64
+    , toIntProven
+    , toSigned
+    , toString
+    , toStringWithBase
+    , xor
+    , zero
     )
 
 {-| What an integer of any size can do beyond `+`, `-`, `*`, `//` and the
@@ -123,7 +161,6 @@ import String exposing (String)
 import UInt64
 
 
-
 -- THE PRIMITIVES
 
 
@@ -170,7 +207,6 @@ fromInt64Prim : Int64 -> BigInt
 {-| The low 64 bits, as two's complement. -}
 @prim("big_to_i64")
 lowInt64 : BigInt -> Int64
-
 
 
 -- MAKING THEM
@@ -316,7 +352,6 @@ toFloat value =
             |> Maybe.withDefault 0
 
 
-
 -- ARITHMETIC
 
 
@@ -399,7 +434,6 @@ powLoop exponent base acc =
 
     else
         powLoop (exponent // 2) (base * base) acc
-
 
 
 -- DIVIDING
@@ -517,7 +551,6 @@ modBy divisor dividend =
         |> Maybe.map .modulus
 
 
-
 -- COMPARING
 
 
@@ -572,7 +605,6 @@ max a b =
 min : BigInt -> BigInt -> BigInt
 min a b =
     Basics.min a b
-
 
 
 -- BITS
@@ -683,7 +715,6 @@ popCountOf magnitude acc =
         popCountOf (shrPrim magnitude 64) (acc + Bitwise.popCount (lowInt64 magnitude))
 
 
-
 -- WIDTHS
 
 
@@ -758,7 +789,6 @@ fitsUnsigned width value =
 powerOfTwo : Int -> BigInt
 powerOfTwo exponent =
     shlPrim 1 exponent
-
 
 
 -- READING
@@ -1051,7 +1081,6 @@ digitValue char =
 
     else
         Nothing
-
 
 
 -- WRITING

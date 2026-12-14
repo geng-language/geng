@@ -1,28 +1,27 @@
 module Terminal.PackageInstall exposing
-    ( Config
-    , PackageInstallError (..)
+    --
+    ( AddPackageError(..)
+    , Config
+    , PackageInstallError(..)
     , PackageResolution
-    , run
-    , resolve
-    , includeStandard
-    , includeEveryStandard
-    , checkEntries
-    , writeLock
-    , newerVersions
-    , prettifyError
-    , notUtf8
     --
-    , AddPackageError (..)
+    , ReadProjectOutlineError(..)
     , addPackage
-    , prettifyAddPackageError
-    --
-    , ReadProjectOutlineError (..)
-    , readProjectOutline
-    , readOutline
-    , prettifyProjectOutlineError
+    , checkEntries
+    , includeEveryStandard
+    , includeStandard
+    , newerVersions
+    , notUtf8
     , outlineFindSourcesErrorToString
+    , prettifyAddPackageError
+    , prettifyError
+    , prettifyProjectOutlineError
+    , readOutline
+    , readProjectOutline
+    , resolve
+    , run
+    , writeLock
     )
-
 
 {-| Which packages a project is built with, and their sources.
 
@@ -36,37 +35,36 @@ choice is written to `geng.lock` with the commit each version was taken from.
 `core` is never among them. It comes with the compiler (K7, D307).
 -}
 
-
-import Cli.PrettyPrinter as PP
+import Bytes exposing (Bytes)
 import ChildProcess
-import Meta
-import Compiler.PackageName as PackageName exposing (PackageName)
-import Compiler.Paths
-import Compiler.Outline as Outline exposing (Outline)
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
+import Compiler.Backend
 import Compiler.Dependencies as Dependencies
 import Compiler.Lock as Lock exposing (Lock)
-import Compiler.Backend
+import Compiler.ModuleName as ModuleName
+import Compiler.Outline as Outline exposing (Outline)
+import Compiler.Package as Package
+import Compiler.PackageName as PackageName exposing (PackageName)
+import Compiler.Paths
 import Compiler.Platform as Platform exposing (Platform)
 import Compiler.Runtime as Runtime exposing (Runtime)
-import Compiler.Package as Package
-import Git
-import Node
-import Terminal.Workspace as Workspace exposing (Workspace)
-import WebStream
-import WebStream.Log
-import Task exposing (Task)
 import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
-import Bytes exposing (Bytes)
+import Git
+import Meta
+import Node
 import SemanticVersion exposing (SemanticVersion)
 import SemanticVersionRange exposing (SemanticVersionRange)
-import Terminal.Help as Help
-import Cli.Report as Report exposing (Report)
-import Compiler.ModuleName as ModuleName
 import Set
+import Task exposing (Task)
+import Terminal.Help as Help
 import Terminal.StandardLibrary as StandardLibrary
+import Terminal.Workspace as Workspace exposing (Workspace)
 import Terminal.WriteWhole as WriteWhole
+import WebStream
+import WebStream.Log
 
 
 type alias Config =
@@ -191,139 +189,139 @@ setup config { projectPath, outline } =
     Task.await Node.getEnvironmentVariables <| \envVars ->
     Task.await (FileSystem.homeDirectory config.fsPermission) <| \homeDir ->
     Task.await (Workspace.find config.fsPermission projectPath |> Task.mapError (\bad -> PackageInstallInvalidWorkspace bad)) <| \workspace ->
-    let
-        userConfigPath =
-            Dict.get "XDG_CONFIG_HOME" envVars
-                |> Maybe.map Path.fromPosixString
-                |> Maybe.withDefault (Path.append (Path.fromPosixString ".config") homeDir)
-                |> Path.append (Path.fromPosixString "geng/config.toml")
+        let
+            userConfigPath =
+                Dict.get "XDG_CONFIG_HOME" envVars
+                    |> Maybe.map Path.fromPosixString
+                    |> Maybe.withDefault (Path.append (Path.fromPosixString ".config") homeDir)
+                    |> Path.append (Path.fromPosixString "geng/config.toml")
 
-        rootSources =
-            when outline is
-                Outline.App app ->
-                    app.sources
+            rootSources =
+                when outline is
+                    Outline.App app ->
+                        app.sources
 
-                Outline.Pkg pkg ->
-                    pkg.sources
+                    Outline.Pkg pkg ->
+                        pkg.sources
 
-        lockPath =
-            when workspace is
-                Just ws ->
-                    Workspace.lockFile ws
+            lockPath =
+                when workspace is
+                    Just ws ->
+                        Workspace.lockFile ws
 
-                Nothing ->
-                    Path.append (Path.fromPosixString Lock.fileName) projectPath
+                    Nothing ->
+                        Path.append (Path.fromPosixString Lock.fileName) projectPath
 
-        -- a member's: the workspace's and its members', beside the
-        -- member's own, which win (Dnene124)
-        workspaceSources =
-            when workspace is
-                Just ws ->
-                    Workspace.sourcesFor ws
+            -- a member's: the workspace's and its members', beside the
+            -- member's own, which win (Dnene124)
+            workspaceSources =
+                when workspace is
+                    Just ws ->
+                        Workspace.sourcesFor ws
 
-                Nothing ->
-                    Dict.empty
+                    Nothing ->
+                        Dict.empty
 
-        gitEnvironment =
-            -- A git that wants a password or a host key answer would wait for
-            -- one forever, since nothing is at its terminal.
-            Dict.singleton "GIT_TERMINAL_PROMPT" "0"
-                |> (if Dict.member "GIT_SSH_COMMAND" envVars then
-                        identity
+            gitEnvironment =
+                -- A git that wants a password or a host key answer would wait for
+                -- one forever, since nothing is at its terminal.
+                Dict.singleton "GIT_TERMINAL_PROMPT" "0"
+                    |> (if Dict.member "GIT_SSH_COMMAND" envVars then
+                            identity
 
-                    else
-                        -- An unreachable host is given up on: without a
-                        -- timeout, ssh waits for the kernel's (geng-lang
-                        -- gren-open-issues.md §GI9).
-                        Dict.set "GIT_SSH_COMMAND" "ssh -o BatchMode=yes -o ConnectTimeout=15"
-                   )
-                -- git's own transports only: a source URL in a project being
-                -- built cannot name a remote helper (`<helper>::`, `fd::`),
-                -- which runs a program of that name (a security review's T7).
-                -- One the user set is theirs.
-                |> (if Dict.member "GIT_ALLOW_PROTOCOL" envVars then
-                        identity
+                        else
+                            -- An unreachable host is given up on: without a
+                            -- timeout, ssh waits for the kernel's (geng-lang
+                            -- gren-open-issues.md §GI9).
+                            Dict.set "GIT_SSH_COMMAND" "ssh -o BatchMode=yes -o ConnectTimeout=15"
+                       )
+                    -- git's own transports only: a source URL in a project being
+                    -- built cannot name a remote helper (`<helper>::`, `fd::`),
+                    -- which runs a program of that name (a security review's T7).
+                    -- One the user set is theirs.
+                    |> (if Dict.member "GIT_ALLOW_PROTOCOL" envVars then
+                            identity
 
-                    else
-                        Dict.set "GIT_ALLOW_PROTOCOL" "file:git:http:https:ssh"
-                   )
-    in
-    Task.await (readUserSources config.fsPermission userConfigPath) <| \userSources ->
-    Task.await (readLock config.fsPermission lockPath) <| \oldLock ->
-    let
-        absolute base source =
-            when source is
-                Outline.LocalPath path ->
-                    if path.root == "" then
-                        Outline.LocalPath (Path.prepend base path)
-
-                    else
-                        source
-
-                _ ->
-                    source
-
-        userBase =
-            Path.parentPath userConfigPath |> Maybe.withDefault Path.empty
-
-        sources =
-            Dict.union
-                (Dict.map (\_ source -> absolute projectPath source) rootSources)
-                (Dict.union workspaceSources (Dict.map (\_ source -> absolute userBase source) userSources))
-
-        lockPathsFrom base table =
-            Dict.foldl
-                (\key source acc ->
-                    when absolute base source is
+                        else
+                            Dict.set "GIT_ALLOW_PROTOCOL" "file:git:http:https:ssh"
+                       )
+        in
+        Task.await (readUserSources config.fsPermission userConfigPath) <| \userSources ->
+        Task.await (readLock config.fsPermission lockPath) <| \oldLock ->
+            let
+                absolute base source =
+                    when source is
                         Outline.LocalPath path ->
-                            Dict.set key
-                                (when source is
-                                    Outline.LocalPath written ->
-                                        if written.root == "" && base == projectPath && Basics.not (Maybe.isJust workspace) then
-                                            Path.toPosixString written
+                            if path.root == "" then
+                                Outline.LocalPath (Path.prepend base path)
 
-                                        else
-                                            Path.toPosixString path
-
-                                    _ ->
-                                        Path.toPosixString path
-                                )
-                                acc
+                            else
+                                source
 
                         _ ->
-                            acc
-                )
-                Dict.empty
-                table
-    in
-    Task.succeed
-        { config = config
-        , projectPath = projectPath
-        , sources = sources
-        , lockPaths =
-            Dict.union (lockPathsFrom projectPath rootSources)
-                (Dict.union
-                    (when workspace is
-                        Just ws ->
-                            -- written from the root, where the lock is
-                            Dict.map (\_ path -> relativeTo ws.root path) (localPaths workspaceSources)
+                            source
 
-                        Nothing ->
-                            Dict.empty
-                    )
-                    (lockPathsFrom userBase userSources)
-                )
-        , oldLock = oldLock
-        , workspace = workspace
-        , lockPath = lockPath
-        , git =
-            { cpPermission = config.cpPermission
-            , fsPermission = config.fsPermission
-            , cacheRoot = config.cacheRoot
-            , sources = sources
-            , environment = gitEnvironment
-            }
-        }
+                userBase =
+                    Path.parentPath userConfigPath |> Maybe.withDefault Path.empty
+
+                sources =
+                    Dict.union
+                        (Dict.map (\_ source -> absolute projectPath source) rootSources)
+                        (Dict.union workspaceSources (Dict.map (\_ source -> absolute userBase source) userSources))
+
+                lockPathsFrom base table =
+                    Dict.foldl
+                        (\key source acc ->
+                            when absolute base source is
+                                Outline.LocalPath path ->
+                                    Dict.set key
+                                        (when source is
+                                            Outline.LocalPath written ->
+                                                if written.root == "" && base == projectPath && Basics.not (Maybe.isJust workspace) then
+                                                    Path.toPosixString written
+
+                                                else
+                                                    Path.toPosixString path
+
+                                            _ ->
+                                                Path.toPosixString path
+                                        )
+                                        acc
+
+                                _ ->
+                                    acc
+                        )
+                        Dict.empty
+                        table
+            in
+            Task.succeed
+                { config = config
+                , projectPath = projectPath
+                , sources = sources
+                , lockPaths =
+                    Dict.union (lockPathsFrom projectPath rootSources)
+                        (Dict.union
+                            (when workspace is
+                                Just ws ->
+                                    -- written from the root, where the lock is
+                                    Dict.map (\_ path -> relativeTo ws.root path) (localPaths workspaceSources)
+
+                                Nothing ->
+                                    Dict.empty
+                            )
+                            (lockPathsFrom userBase userSources)
+                        )
+                , oldLock = oldLock
+                , workspace = workspace
+                , lockPath = lockPath
+                , git =
+                    { cpPermission = config.cpPermission
+                    , fsPermission = config.fsPermission
+                    , cacheRoot = config.cacheRoot
+                    , sources = sources
+                    , environment = gitEnvironment
+                    }
+                }
 
 
 readUserSources : FileSystem.Permission -> Path -> Task PackageInstallError (Dict String Outline.Source)
@@ -662,7 +660,13 @@ loadPinned env state nameStr =
                 lockText =
                     Dict.get prefix env.lockPaths
                         |> Maybe.withDefault (Path.toPosixString dir)
-                        |> (\base -> if rest == "" then base else base ++ "/" ++ rest)
+                        |> (\base ->
+                                if rest == "" then
+                                    base
+
+                                else
+                                    base ++ "/" ++ rest
+                           )
             in
             loadPackageFromPath env.config.fsPermission name packageDir
                 |> Task.andThen
@@ -1180,7 +1184,6 @@ finish env { projectPath, outline } isCore state =
             else if not (Runtime.isBuilt rootRuntime) then
                 Task.fail (PackageInstallRootRuntimeNotBuilt rootRuntime)
 
-
             else
                 when incompatible is
                     Just err ->
@@ -1666,13 +1669,13 @@ prettifyError error =
                 Nothing
                 (PP.verticalBlock
                     [ PP.words
-                        ( "The geng.toml file says this project is compatible with a Geng compiler in the "
+                        ("The geng.toml file says this project is compatible with a Geng compiler in the "
                             ++ SemanticVersionRange.toString rootCompiler
                             ++ " version range."
                         )
                     , PP.empty
                     , PP.words
-                        ( "However, you're currently using a Geng compiler with version "
+                        ("However, you're currently using a Geng compiler with version "
                             ++ SemanticVersion.toString Meta.version
                             ++ ", which is not compatible."
                         )
@@ -1692,14 +1695,14 @@ prettifyError error =
                 Nothing
                 (PP.verticalBlock
                     ([ PP.words
-                        ( PackageName.toString package
+                        (PackageName.toString package
                             ++ " requires a Geng compiler in the "
                             ++ SemanticVersionRange.toString packageCompiler
                             ++ " version range."
                         )
                      , PP.empty
                      , PP.words
-                        ( "However, you're currently using a Geng compiler with version "
+                        ("However, you're currently using a Geng compiler with version "
                             ++ SemanticVersion.toString Meta.version
                             ++ ", which is not compatible."
                         )
@@ -1736,7 +1739,7 @@ prettifyError error =
                 Nothing
                 (PP.verticalBlock
                     [ PP.words
-                        ( PackageName.toString package
+                        (PackageName.toString package
                             ++ " works on the "
                             ++ Runtime.toString packageRuntime
                             ++ " runtime, and this project is for "
@@ -2379,11 +2382,12 @@ loadPackageFromPath fsPermission name path =
                     |> Task.andThen
                         (\package ->
                             if name /= package.outline.name then
-                                Task.fail <| PackageInstallNameMismatch
-                                    { package = name
-                                    , found = package.outline.name
-                                    , path = Path.append (Path.fromPosixString Outline.fileName) realPath
-                                    }
+                                Task.fail <|
+                                    PackageInstallNameMismatch
+                                        { package = name
+                                        , found = package.outline.name
+                                        , path = Path.append (Path.fromPosixString Outline.fileName) realPath
+                                        }
 
                             else
                                 Task.succeed

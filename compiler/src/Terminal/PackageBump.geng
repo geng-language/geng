@@ -1,35 +1,34 @@
 module Terminal.PackageBump exposing
     ( Config
+    , Error(..)
     , Options
-    , Error (..)
     , Result
-    , run
     , prettifyError
+    , run
     )
 
-
+import Bytes exposing (Bytes)
 import ChildProcess
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
 import Compiler.Backend
+import Compiler.Dependencies
+import Compiler.Outline as Outline exposing (Outline)
 import Compiler.PackageName as PackageName exposing (PackageName)
 import Compiler.Paths
-import Compiler.Outline as Outline exposing (Outline)
-import Compiler.Dependencies
-import Git
-import WebStream
-import WebStream.Log
-import Task exposing (Task)
 import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
-import Bytes exposing (Bytes)
+import Git
+import Json.Decode as Decode exposing (Decoder)
+import Json.Encode as Json
 import SemanticVersion exposing (SemanticVersion)
 import SemanticVersionRange exposing (SemanticVersionRange)
-import Json.Encode as Json
-import Json.Decode as Decode exposing (Decoder)
-import Terminal.PackageInstall
+import Task exposing (Task)
 import Terminal.Help as Help
-import Cli.PrettyPrinter as PP
-import Cli.Report as Report exposing (Report)
+import Terminal.PackageInstall
+import WebStream
+import WebStream.Log
 
 
 type alias Config =
@@ -181,7 +180,6 @@ run config { projectPath, outline } =
                         )
 
 
-
 prettifyError : Error -> Report
 prettifyError error =
     when error is
@@ -195,7 +193,7 @@ prettifyError error =
             Report.create
                 "CANNOT BUMP APPLICATIONS"
                 Nothing
-                ( PP.words
+                (PP.words
                     """
                     This project is defined as an application, so there is no version number to bump.
                     """
@@ -205,7 +203,7 @@ prettifyError error =
             Report.create
                 "CURRENT VERSION IS NOT PUBLISHED"
                 Nothing
-                ( PP.words
+                (PP.words
                     """
                     The version you're trying to bump from doesn't seem to exist in the remote repository.
                     """
@@ -215,7 +213,7 @@ prettifyError error =
             Report.create
                 "CANNOT BUILD PREVIOUS VERSION"
                 Nothing
-                ( PP.verticalBlock
+                (PP.verticalBlock
                     [ PP.words
                         """
                         In order to know what the next version of your package should be, I try to compare your current
@@ -229,10 +227,10 @@ prettifyError error =
                         """
                     ]
                 )
-        
+
         InstallError installErr ->
             Terminal.PackageInstall.prettifyError installErr
-        
+
         VersionFetchError gitError ->
             Git.report
                 "FAILED TO FETCH VERSIONS FOR PACKAGE"

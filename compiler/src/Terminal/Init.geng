@@ -1,33 +1,33 @@
 module Terminal.Init exposing
     ( Config
-    , Error (..)
+    , Error(..)
+    , prettifyError
     , run
     , runNonInteractive
-    , prettifyError
     )
 
-import Cli.PrettyPrinter as PP
+import Bytes exposing (Bytes)
 import ChildProcess
-import WebStream
-import WebStream.Log
-import Task exposing (Task)
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
+import Compiler.Backend
+import Compiler.License as License
+import Compiler.Outline as Outline exposing (Outline)
+import Compiler.PackageName as PackageName exposing (PackageName)
+import Compiler.Paths
+import Compiler.Platform as Platform exposing (Platform)
+import Compiler.Runtime as Runtime
+import Dict
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
-import Bytes exposing (Bytes)
 import Json.Encode as Json
-import Compiler.Backend
-import Compiler.Runtime as Runtime
-import Compiler.Platform as Platform exposing (Platform)
-import Compiler.PackageName as PackageName exposing (PackageName)
-import Compiler.Outline as Outline exposing (Outline)
-import Compiler.License as License
-import Compiler.Paths
-import Terminal.Help
-import SemanticVersionRange
-import Dict
 import Meta
+import SemanticVersionRange
+import Task exposing (Task)
+import Terminal.Help
 import Terminal.PackageInstall as PackageInstall
-import Cli.Report as Report exposing (Report)
+import WebStream
+import WebStream.Log
 
 
 type alias Config =
@@ -68,7 +68,6 @@ run config =
                         else
                             Task.fail (FileSystemFailure err)
                     )
-    
     in
     grenJsonExists
         |> Task.andThen

@@ -1,9 +1,23 @@
 module Result exposing
     ( Result(..)
-    , hasValue, checkValue, isOk, firstOk, allOk, sequence, sequenceMap
-    , map, map2, map3, andMap
-    , andThen, onError
-    , withDefault, withDefaultLazy, toMaybe, fromMaybe, mapError
+    , allOk
+    , andMap
+    , andThen
+    , checkValue
+    , firstOk
+    , fromMaybe
+    , hasValue
+    , isOk
+    , map
+    , map2
+    , map3
+    , mapError
+    , onError
+    , sequence
+    , sequenceMap
+    , toMaybe
+    , withDefault
+    , withDefaultLazy
     )
 
 {-| A `Result` is the result of a computation that may fail. This is a great
@@ -33,11 +47,11 @@ way to manage errors in Geng.
 
 -}
 
-import Basics exposing ((+), (<|), (==), (>), (|>), Bool(..), Eq, Int)
-import Maybe exposing (Maybe(..))
 import Array exposing (Array)
 import Array.Builder
 import Array.Transient
+import Basics exposing ((+), (<|), (==), (>), (|>), Bool(..), Eq, Int)
+import Maybe exposing (Maybe(..))
 
 
 {-| A `Result` is either `Ok` meaning the computation succeeded, or it is an
@@ -84,7 +98,7 @@ checkValue : (a -> Bool) -> Result x a -> Bool
 checkValue test result =
     when result is
         Ok a ->
-            test a 
+            test a
 
         Err _ ->
             False
@@ -493,7 +507,6 @@ fromMaybe err maybe =
 
         Nothing ->
             Err err
-
 
 
 {-| Whether a `Result` is an `Ok`.

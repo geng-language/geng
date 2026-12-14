@@ -1,34 +1,33 @@
 module FileSystem.FileHandle exposing
     ( FileHandle
-    , ReadableFileHandle
-    , WriteableFileHandle
-    , ReadWriteableFileHandle
-    , ReadPermission
-    , WritePermission
-    , makeReadOnly
-    , makeWriteOnly
-    --
-    , openForRead
     , OpenForWriteBehaviour(..)
-    , openForWrite
-    , openForReadAndWrite
-    , close
-    --
-    , metadata
+    , ReadPermission
+    , ReadWriteableFileHandle
+    , ReadableFileHandle
+    , WritePermission
+    , WriteableFileHandle
     , changeAccess
     , changeOwner
     , changeTimes
+    , close
+    , makeReadOnly
+    , makeWriteOnly
+    --
+    , metadata
+    --
+    , openForRead
+    , openForReadAndWrite
+    , openForWrite
     --
     , read
     , readFromOffset
+    , sync
+    , syncData
+    , truncate
     --
     , write
     , writeFromOffset
-    , truncate
-    , sync
-    , syncData
     )
-
 
 {-| This module provides access to files through FileHandles. A [FileHandle](#FileHandle) represents an open file.
 If you know you're going to perform repeated operations on a file, it will be more efficient through a [FileHandle](#FileHandle).
@@ -55,12 +54,11 @@ return an empty path.
 @docs write, writeFromOffset, truncate, sync, syncData
 -}
 
-
-import Internal.Host exposing (pathToString)
 import Bytes exposing (Bytes)
-import Task exposing (Task)
-import FileSystem.Path exposing (Path)
 import FileSystem exposing (Permission)
+import FileSystem.Path exposing (Path)
+import Internal.Host exposing (pathToString)
+import Task exposing (Task)
 import Time
 
 
@@ -78,27 +76,32 @@ type FileHandle readAccess writeAccess
 
 {-| A type that represents the permission to read from a file.
 -}
-type ReadPermission = ReadPermission
+type ReadPermission
+    = ReadPermission
 
 
 {-| A type that represents the permission to write to a file.
 -}
-type WritePermission = WritePermission
+type WritePermission
+    = WritePermission
 
 
 {-| An alias for a [FileHandle](#FileHandle) that can be used in read operations.
 -}
-type alias ReadableFileHandle a = FileHandle ReadPermission a
+type alias ReadableFileHandle a =
+    FileHandle ReadPermission a
 
 
 {-| An alias for a [FileHandle](#FileHandle) that can be used in write operations.
 -}
-type alias WriteableFileHandle a = FileHandle a WritePermission
+type alias WriteableFileHandle a =
+    FileHandle a WritePermission
 
 
 {-| An alias for a [FileHandle](#FileHandle) that can be used for both read and write operations.
 -}
-type alias ReadWriteableFileHandle = FileHandle ReadPermission WritePermission
+type alias ReadWriteableFileHandle =
+    FileHandle ReadPermission WritePermission
 
 
 {-| This lets you downgrade a [ReadWriteableFileHandle](#ReadWriteableFileHandle) to a [FileHandle](#FileHandle) that only has read permission.
@@ -150,9 +153,14 @@ openForWrite _ behaviour path =
     let
         access =
             when behaviour is
-                EnsureEmpty -> "w"
-                ExpectExisting -> "r+"
-                ExpectNotExisting -> "wx"
+                EnsureEmpty ->
+                    "w"
+
+                ExpectExisting ->
+                    "r+"
+
+                ExpectNotExisting ->
+                    "wx"
     in
     openImpl access path
 
@@ -164,9 +172,14 @@ openForReadAndWrite _ behaviour path =
     let
         access =
             when behaviour is
-                EnsureEmpty -> "w+"
-                ExpectExisting -> "r+"
-                ExpectNotExisting -> "wx+"
+                EnsureEmpty ->
+                    "w+"
+
+                ExpectExisting ->
+                    "r+"
+
+                ExpectNotExisting ->
+                    "wx+"
     in
     openImpl access path
 
@@ -196,19 +209,19 @@ metadata (FileHandle { path, fd }) =
 
 {-| Change how different users can access a file.
 -}
-changeAccess 
-    : { owner : Array FileSystem.AccessPermission
-      , group : Array FileSystem.AccessPermission
-      , others : Array FileSystem.AccessPermission
-      }
+changeAccess :
+    { owner : Array FileSystem.AccessPermission
+    , group : Array FileSystem.AccessPermission
+    , others : Array FileSystem.AccessPermission
+    }
     -> WriteableFileHandle a
     -> Task FileSystem.Error (WriteableFileHandle a)
 changeAccess permissions fh =
     let
         mode =
             (String.fromInt <| FileSystem.accessPermissionsToInt permissions.owner)
-            ++ (String.fromInt <| FileSystem.accessPermissionsToInt permissions.group)
-            ++ (String.fromInt <| FileSystem.accessPermissionsToInt permissions.others)
+                ++ (String.fromInt <| FileSystem.accessPermissionsToInt permissions.group)
+                ++ (String.fromInt <| FileSystem.accessPermissionsToInt permissions.others)
     in
     withHandle fh (\makeError fd -> fchmodExtern makeError mode fd)
 
@@ -223,10 +236,10 @@ changeOwner { userID, groupID } fh =
 {-| This will let you set the timestamp for when the file was last accessed, and last modified.
 The times will be rounded down to the closest second.
 -}
-changeTimes 
-    : { lastAccessed : Time.Posix
-      , lastModified : Time.Posix 
-      }
+changeTimes :
+    { lastAccessed : Time.Posix
+    , lastModified : Time.Posix
+    }
     -> WriteableFileHandle a
     -> Task FileSystem.Error (WriteableFileHandle a)
 changeTimes { lastAccessed, lastModified } fh =
@@ -313,7 +326,7 @@ syncData fh =
 path, and answer the handle itself, as the kernel did.
 -}
 withHandle : FileHandle a b -> ((String -> String -> FileSystem.Error) -> Int -> Task FileSystem.Error {}) -> Task FileSystem.Error (FileHandle a b)
-withHandle ((FileHandle { path, fd }) as fh) run =
+withHandle (FileHandle { path, fd } as fh) run =
     run (FileSystem.errorAt path) fd
         |> Task.map (\_ -> fh)
 

@@ -1,9 +1,21 @@
 module Task exposing
     ( Task
-    , andThen, await, succeed, fail, sequence, concurrent, parallel, race
-    , map, map2, map3, andMap
-    , onError, mapError
-    , bracket, finally
+    , andMap
+    , andThen
+    , await
+    , bracket
+    , concurrent
+    , fail
+    , finally
+    , map
+    , map2
+    , map3
+    , mapError
+    , onError
+    , parallel
+    , race
+    , sequence
+    , succeed
     )
 
 {-| Tasks make it easy to describe asynchronous operations that may fail, like
@@ -75,7 +87,6 @@ type alias Task x a =
     Task.Internal.Task x a
 
 
-
 -- BASICS
 
 
@@ -112,7 +123,6 @@ It costs O(1): one node.
 -}
 @prim("task_fail")
 fail : x -> Task x a
-
 
 
 -- MAPPING
@@ -212,7 +222,6 @@ It costs a `map2`.
 andMap : Task x a -> Task x (a -> b) -> Task x b
 andMap =
     map2 (|>)
-
 
 
 {-| Start with an array of tasks, and turn them into a single task that returns a
@@ -399,7 +408,6 @@ settles the cancellation of the rest, release handlers included.
 race : Task x a -> Array (Task x a) -> Task x a
 
 
-
 -- CHAINING
 
 
@@ -492,7 +500,6 @@ mapError : (x -> y) -> Task x a -> Task y a
 mapError convert task =
     task
         |> onError (fail << convert)
-
 
 
 -- RESOURCES

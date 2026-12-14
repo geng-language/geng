@@ -1,16 +1,9 @@
 module Git exposing
-    ( Error(..)
-    , report
     --
-    , Context
+    ( Context
+    , Error(..)
     , Refs
     , Remote
-    , sourceFor
-    , knownRoot
-    , probe
-    , listRefs
-    , versions
-    , tagName
     , checkout
     , checkoutRev
     --
@@ -20,8 +13,14 @@ module Git exposing
     , fetchVersions
     , hasLocalTag
     , hasNoLocalChangesSinceTag
+    , knownRoot
+    , listRefs
+    , probe
+    , report
+    , sourceFor
+    , tagName
+    , versions
     )
-
 
 {-| Packages come from git servers (Geng's `packaging.md` K9).
 
@@ -47,21 +46,20 @@ validate`, `bump` and `diff`, which publish from a repository's root and keep
 that until a package is published from somewhere else (D300).
 -}
 
-
 import Bytes
 import ChildProcess
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
 import Compiler.Outline as Outline
+import Compiler.PackageName as PackageName exposing (PackageName)
+import Compiler.Paths
 import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
-import Compiler.PackageName as PackageName exposing (PackageName)
 import Random
 import SemanticVersion exposing (SemanticVersion)
 import Task exposing (Task)
 import Terminal.Help as Help
-import Cli.PrettyPrinter as PP
-import Compiler.Paths
-import Cli.Report as Report exposing (Report)
 
 
 type Error
@@ -80,154 +78,153 @@ report : String -> String -> Error -> Report
 report title context err =
     when err is
         NoVersions ->
-          Report.create
-            title
-            Nothing
-            ( PP.verticalBlock
-                [ PP.words (context ++ ", but I couldn't find any version tags in this repository.")
-                , PP.empty
-                , PP.words
-                    """
-                    A package's versions are its repository's tags: v1.2.0 for a package at the
-                    root of the repository, and path/v1.2.0 for one in a directory below it.
-                    """
-                ]
-            )
+            Report.create
+                title
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words (context ++ ", but I couldn't find any version tags in this repository.")
+                    , PP.empty
+                    , PP.words
+                        """
+                        A package's versions are its repository's tags: v1.2.0 for a package at the
+                        root of the repository, and path/v1.2.0 for one in a directory below it.
+                        """
+                    ]
+                )
 
         NoSuchRepo ->
-          Report.create
-            title
-            Nothing
-            ( PP.verticalBlock
-                [ PP.words (context ++ ", but I couldn't find the repository.")
-                ]
-            )
+            Report.create
+                title
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words (context ++ ", but I couldn't find the repository.") ]
+                )
 
         NoSuchRepoOrVersion vsn ->
-          Report.create
-            title
-            Nothing
-            ( PP.verticalBlock
-                [ PP.words <| context ++ ", but I couldn't find the repository, or its tag v" ++ SemanticVersion.toString vsn ++ "."
-                ]
-            )
+            Report.create
+                title
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words <| context ++ ", but I couldn't find the repository, or its tag v" ++ SemanticVersion.toString vsn ++ "." ]
+                )
 
         FailedCommand { args, message } ->
-          Report.create
-            title
-            Nothing
-            ( PP.verticalBlock
-                [ PP.words (context ++ ", so I tried to execute:")
-                , PP.empty
-                , PP.words (String.join " " args)
-                    |> PP.indent
-                , PP.empty
-                , PP.words "But it returned the following error message:"
-                , PP.empty
-                , PP.words message
-                    |> PP.indent
-                ]
-            )
+            Report.create
+                title
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words (context ++ ", so I tried to execute:")
+                    , PP.empty
+                    , PP.words (String.join " " args)
+                        |> PP.indent
+                    , PP.empty
+                    , PP.words "But it returned the following error message:"
+                    , PP.empty
+                    , PP.words message
+                        |> PP.indent
+                    ]
+                )
 
         NoRepository { identifier, tried } ->
-          Report.create
-            title
-            Nothing
-            ( PP.verticalBlock
-                [ PP.words (context ++ ", but no git server answered for " ++ identifier ++ ". I tried:")
-                , PP.empty
-                , PP.verticalBlock
-                    (Array.map
-                        (\attempt ->
-                            if attempt.why == "" then
-                                PP.text attempt.url
+            Report.create
+                title
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words (context ++ ", but no git server answered for " ++ identifier ++ ". I tried:")
+                    , PP.empty
+                    , PP.verticalBlock
+                        (Array.map
+                            (\attempt ->
+                                if attempt.why == "" then
+                                    PP.text attempt.url
 
-                            else
-                                PP.verticalBlock [ PP.text attempt.url, PP.indent (PP.words attempt.why) ]
+                                else
+                                    PP.verticalBlock [ PP.text attempt.url, PP.indent (PP.words attempt.why) ]
+                            )
+                            tried
                         )
-                        tried
-                    )
-                    |> PP.indent
-                , PP.empty
-                , PP.words
-                    """
-                    A package is found from its identifier: the repository is the first path
-                    element that ends in .git, or the first three elements on github.com,
-                    bitbucket.org, codeberg.org and sr.ht, or else the shortest prefix a server
-                    answers for. A [sources] entry can say where the repository is and how to
-                    reach it.
-                    """
-                ]
-            )
+                        |> PP.indent
+                    , PP.empty
+                    , PP.words
+                        """
+                        A package is found from its identifier: the repository is the first path
+                        element that ends in .git, or the first three elements on github.com,
+                        bitbucket.org, codeberg.org and sr.ht, or else the shortest prefix a server
+                        answers for. A [sources] entry can say where the repository is and how to
+                        reach it.
+                        """
+                    ]
+                )
 
         NoSuchTag { repository, tag } ->
-          Report.create
-            title
-            Nothing
-            ( PP.verticalBlock
-                [ PP.words (context ++ ", but " ++ repository ++ " has no tag " ++ tag ++ ".")
-                , PP.empty
-                , PP.words
-                    """
-                    The version a dependency asks for is the lower bound of its range, and
-                    that version has to have been released: minimal version selection never
-                    looks for the next version up.
-                    """
-                ]
-            )
+            Report.create
+                title
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words (context ++ ", but " ++ repository ++ " has no tag " ++ tag ++ ".")
+                    , PP.empty
+                    , PP.words
+                        """
+                        The version a dependency asks for is the lower bound of its range, and
+                        that version has to have been released: minimal version selection never
+                        looks for the next version up.
+                        """
+                    ]
+                )
 
         MovedTag { repository, tag, locked, found } ->
-          Report.create
-            title
-            Nothing
-            ( PP.verticalBlock
-                [ PP.words (context ++ ", but the tag " ++ tag ++ " in " ++ repository ++ " no longer names the commit geng.lock recorded:")
-                , PP.empty
-                , PP.verticalBlock
-                    [ PP.text ("geng.lock: " ++ locked)
-                    , PP.text ("the tag:   " ++ found)
+            Report.create
+                title
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words (context ++ ", but the tag " ++ tag ++ " in " ++ repository ++ " no longer names the commit geng.lock recorded:")
+                    , PP.empty
+                    , PP.verticalBlock
+                        [ PP.text ("geng.lock: " ++ locked)
+                        , PP.text ("the tag:   " ++ found)
+                        ]
+                        |> PP.indent
+                    , PP.empty
+                    , PP.words
+                        """
+                        A released version does not change, so a tag that has moved is refused rather
+                        than followed. If the move is one you trust, delete this package's entries
+                        from geng.lock and build again.
+                        """
                     ]
-                    |> PP.indent
-                , PP.empty
-                , PP.words
-                    """
-                    A released version does not change, so a tag that has moved is refused rather
-                    than followed. If the move is one you trust, delete this package's entries
-                    from geng.lock and build again.
-                    """
-                ]
-            )
+                )
 
         CacheError fsErr ->
-          Report.create
-            title
-            (Just (FileSystem.errorPath fsErr))
-            ( PP.verticalBlock
-                [ PP.words (context ++ ", but I could not use the package cache:")
-                , PP.empty
-                , PP.words (FileSystem.errorToString fsErr)
-                    |> PP.indent
-                ]
-            )
+            Report.create
+                title
+                (Just (FileSystem.errorPath fsErr))
+                (PP.verticalBlock
+                    [ PP.words (context ++ ", but I could not use the package cache:")
+                    , PP.empty
+                    , PP.words (FileSystem.errorToString fsErr)
+                        |> PP.indent
+                    ]
+                )
 
         ChangedCheckout { directory, commit, why } ->
-          Report.create
-            title
-            Nothing
-            ( PP.verticalBlock
-                [ PP.words (context ++ ", but the package cache's checkout of commit " ++ commit ++ " is not that commit as it was cloned: " ++ why ++ ".")
-                , PP.empty
-                -- words, not text: text splits a line at 80 columns wherever it
-                -- falls, and a path is one word, which words never splits.
-                , PP.indent (PP.words directory)
-                , PP.empty
-                , PP.words
-                    """
-                    A build never changes a checkout once it is in the cache, so something else
-                    did. Remove the directory and the next build will clone it again.
-                    """
-                ]
-            )
+            Report.create
+                title
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words (context ++ ", but the package cache's checkout of commit " ++ commit ++ " is not that commit as it was cloned: " ++ why ++ ".")
+                    , PP.empty
+
+                    -- words, not text: text splits a line at 80 columns wherever it
+                    -- falls, and a path is one word, which words never splits.
+                    , PP.indent (PP.words directory)
+                    , PP.empty
+                    , PP.words
+                        """
+                        A build never changes a checkout once it is in the cache, so something else
+                        did. Remove the directory and the next build will clone it again.
+                        """
+                    ]
+                )
 
 
 -- RESOLUTION
@@ -556,7 +553,8 @@ checkout context { root, url, tag, commit } =
                         cloneFrom candidate temporary =
                             runGit context [ "clone", "--quiet", "--depth", "1", "--branch", tag, "--", candidate, Path.toPosixString temporary ] Nothing
                     in
-                    withTemporary context root
+                    withTemporary context
+                        root
                         (\temporary ->
                             tryUrls context root url (\candidate -> cloneFrom candidate temporary)
                                 |> Task.andThen (\_ -> headOf context temporary)
@@ -593,7 +591,7 @@ checkoutRev context { root, rev } =
 
                     else
                         cloneRev context root rev
-            )
+                )
 
     else
         cloneRev context root rev
@@ -818,7 +816,16 @@ whyNoAnswer err =
 
             else
                 String.lines message
-                    |> Array.map (\line -> String.trim (if String.startsWith "Message: " line then String.dropFirst 9 line else line))
+                    |> Array.map
+                        (\line ->
+                            String.trim
+                                (if String.startsWith "Message: " line then
+                                    String.dropFirst 9 line
+
+                                 else
+                                    line
+                                )
+                        )
                     |> Array.keepIf (\line -> line /= "" && not (String.startsWith "It " line) && not (String.startsWith "Exit code:" line))
                     |> Array.first
                     |> Maybe.withDefault "no answer"
@@ -1005,12 +1012,12 @@ fetchVersions cpPerm name =
                             |> Array.map .version
                             |> Array.sortWith SemanticVersion.compare
                             |> (\vsns ->
-                                if Array.isEmpty vsns then
-                                    Task.fail NoVersions
+                                    if Array.isEmpty vsns then
+                                        Task.fail NoVersions
 
-                                else
-                                    Task.succeed vsns
-                            )
+                                    else
+                                        Task.succeed vsns
+                               )
             )
 
 
@@ -1020,7 +1027,9 @@ hasLocalTag permission vsn =
         args =
             [ "show", "--name-only", tagName "" vsn ]
     in
-    ChildProcess.run permission "git" args
+    ChildProcess.run permission
+        "git"
+        args
         { shell = ChildProcess.NoShell
         , workingDirectory = ChildProcess.InheritWorkingDirectory
         , environmentVariables = ChildProcess.InheritEnvironmentVariables
@@ -1037,7 +1046,9 @@ hasNoLocalChangesSinceTag permission vsn =
         args =
             [ "diff-index", "--quiet", tagName "" vsn ]
     in
-    ChildProcess.run permission "git" args
+    ChildProcess.run permission
+        "git"
+        args
         { shell = ChildProcess.NoShell
         , workingDirectory = ChildProcess.InheritWorkingDirectory
         , environmentVariables = ChildProcess.InheritEnvironmentVariables

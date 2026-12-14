@@ -1,11 +1,34 @@
 module Dict exposing
     ( Dict
-    , empty, singleton, set, update, updateWithDefault, remove
-    , isEmpty, count, get, member, first, last, findFirst, findLast, any, all
-    , keys, values
-    , map, foldl, foldr, keepIf, mapAndKeepJust, partition
-    , union, intersect, diff, merge
+    , all
+    , any
+    , count
+    , diff
+    , empty
+    , findFirst
+    , findLast
+    , first
+    , foldl
+    , foldr
     , fromStringPairs
+    , get
+    , intersect
+    , isEmpty
+    , keepIf
+    , keys
+    , last
+    , map
+    , mapAndKeepJust
+    , member
+    , merge
+    , partition
+    , remove
+    , set
+    , singleton
+    , union
+    , update
+    , updateWithDefault
+    , values
     )
 
 {-| A dictionary mapping unique keys to values. The keys can be any type with
@@ -63,14 +86,12 @@ reads only their common prefix.
 
 -}
 
-
 import Array exposing (Array)
 import Array.Builder
 import Basics exposing ((&&), (*), (+), (<), (<|), (==), (>), (>=), (|>), (||), Bool(..), Eq, Int, Ord, Order(..), not)
 import Inspect exposing (Inspect)
 import Maybe exposing (Maybe(..))
 import String exposing (String)
-
 
 
 -- DICTIONARIES
@@ -433,7 +454,7 @@ setHelp key value dict =
             -- when balancing.
             node Red key value RBEmpty_gren_builtin RBEmpty_gren_builtin
 
-        RBNode_gren_builtin { color = nColor, key = nKey, value = nValue, left =  nLeft, right = nRight } ->
+        RBNode_gren_builtin { color = nColor, key = nKey, value = nValue, left = nLeft, right = nRight } ->
             when compare key nKey is
                 LT ->
                     balance nColor nKey nValue (setHelp key value nLeft) nRight
@@ -567,7 +588,7 @@ removeHelpEQGT targetKey dict =
 getMin : Dict k v -> Dict k v
 getMin dict =
     when dict is
-        RBNode_gren_builtin { left = ((RBNode_gren_builtin _) as left) } ->
+        RBNode_gren_builtin { left = RBNode_gren_builtin _ as left } ->
             getMin left
 
         _ ->
@@ -577,7 +598,7 @@ getMin dict =
 removeMin : Dict k v -> Dict k v
 removeMin dict =
     when dict is
-        RBNode_gren_builtin { color, key, value, left = ((RBNode_gren_builtin { color = lColor, left = lLeft }) as left), right } ->
+        RBNode_gren_builtin { color, key, value, left = RBNode_gren_builtin { color = lColor, left = lLeft } as left, right } ->
             when lColor is
                 Black ->
                     when lLeft is
@@ -602,7 +623,7 @@ removeMin dict =
 moveRedLeft : Dict k v -> Dict k v
 moveRedLeft dict =
     when dict is
-        RBNode_gren_builtin { color = clr, key = k, value = v, left = RBNode_gren_builtin { color = lClr, key = lK, value = lV, left = lLeft, right = lRight }, right = RBNode_gren_builtin { color = rClr, key = rK, value = rV, left = (RBNode_gren_builtin { color = Red, key = rlK, value = rlV, left = rlL, right = rlR }) as rLeft, right = rRight } } ->
+        RBNode_gren_builtin { color = clr, key = k, value = v, left = RBNode_gren_builtin { color = lClr, key = lK, value = lV, left = lLeft, right = lRight }, right = RBNode_gren_builtin { color = rClr, key = rK, value = rV, left = RBNode_gren_builtin { color = Red, key = rlK, value = rlV, left = rlL, right = rlR } as rLeft, right = rRight } } ->
             node
                 Red
                 rlK
@@ -745,7 +766,6 @@ singleton key value =
     node Black key value RBEmpty_gren_builtin RBEmpty_gren_builtin
 
 
-
 -- TRANSIENT
 --
 -- A loop that threads a `Dict` through itself and keeps no old version of it
@@ -834,7 +854,7 @@ balanceT owner n color left right =
 
         _ ->
             when left is
-                RBNode_gren_builtin { color = Red, left = (RBNode_gren_builtin { color = Red, left = llLeft, right = llRight }) as ll, right = lRight } ->
+                RBNode_gren_builtin { color = Red, left = RBNode_gren_builtin { color = Red, left = llLeft, right = llRight } as ll, right = lRight } ->
                     dictEdit owner left Red (dictEdit owner ll Black llLeft llRight) (dictEdit owner n Black lRight right)
 
                 _ ->
@@ -934,7 +954,7 @@ removeHelpT owner targetKey dict =
 
                             _ ->
                                 when moveRedLeftT owner dict is
-                                    (RBNode_gren_builtin { color = nColor, left = nLeft, right = nRight }) as moved ->
+                                    RBNode_gren_builtin { color = nColor, left = nLeft, right = nRight } as moved ->
                                         balanceT owner moved nColor (removeHelpT owner targetKey nLeft) nRight
 
                                     RBEmpty_gren_builtin ->
@@ -995,7 +1015,7 @@ removeHelpEQGTT owner targetKey dict =
 removeMinT : Int -> Dict k v -> Dict k v
 removeMinT owner dict =
     when dict is
-        RBNode_gren_builtin { color, left = ((RBNode_gren_builtin { color = lColor, left = lLeft }) as left), right } ->
+        RBNode_gren_builtin { color, left = RBNode_gren_builtin { color = lColor, left = lLeft } as left, right } ->
             when lColor is
                 Black ->
                     when lLeft is
@@ -1004,7 +1024,7 @@ removeMinT owner dict =
 
                         _ ->
                             when moveRedLeftT owner dict is
-                                (RBNode_gren_builtin { color = nColor, left = nLeft, right = nRight }) as moved ->
+                                RBNode_gren_builtin { color = nColor, left = nLeft, right = nRight } as moved ->
                                     balanceT owner moved nColor (removeMinT owner nLeft) nRight
 
                                 RBEmpty_gren_builtin ->
@@ -1020,10 +1040,10 @@ removeMinT owner dict =
 moveRedLeftT : Int -> Dict k v -> Dict k v
 moveRedLeftT owner dict =
     when dict is
-        RBNode_gren_builtin { left = (RBNode_gren_builtin { left = lLeft, right = lRight }) as left, right = (RBNode_gren_builtin { left = (RBNode_gren_builtin { color = Red, left = rlL, right = rlR }) as rLeft, right = rRight }) as right } ->
+        RBNode_gren_builtin { left = RBNode_gren_builtin { left = lLeft, right = lRight } as left, right = RBNode_gren_builtin { left = RBNode_gren_builtin { color = Red, left = rlL, right = rlR } as rLeft, right = rRight } as right } ->
             dictEdit owner rLeft Red (dictEdit owner dict Black (dictEdit owner left Red lLeft lRight) rlL) (dictEdit owner right Black rlR rRight)
 
-        RBNode_gren_builtin { left = (RBNode_gren_builtin { left = lLeft, right = lRight }) as left, right = (RBNode_gren_builtin { left = rLeft, right = rRight }) as right } ->
+        RBNode_gren_builtin { left = RBNode_gren_builtin { left = lLeft, right = lRight } as left, right = RBNode_gren_builtin { left = rLeft, right = rRight } as right } ->
             dictEdit owner dict Black (dictEdit owner left Red lLeft lRight) (dictEdit owner right Red rLeft rRight)
 
         _ ->
@@ -1033,15 +1053,14 @@ moveRedLeftT owner dict =
 moveRedRightT : Int -> Dict k v -> Dict k v
 moveRedRightT owner dict =
     when dict is
-        RBNode_gren_builtin { left = (RBNode_gren_builtin { left = (RBNode_gren_builtin { color = Red, left = llLeft, right = llRight }) as ll, right = lRight }) as left, right = (RBNode_gren_builtin { left = rLeft, right = rRight }) as right } ->
+        RBNode_gren_builtin { left = RBNode_gren_builtin { left = RBNode_gren_builtin { color = Red, left = llLeft, right = llRight } as ll, right = lRight } as left, right = RBNode_gren_builtin { left = rLeft, right = rRight } as right } ->
             dictEdit owner left Red (dictEdit owner ll Black llLeft llRight) (dictEdit owner dict Black lRight (dictEdit owner right Red rLeft rRight))
 
-        RBNode_gren_builtin { left = (RBNode_gren_builtin { left = lLeft, right = lRight }) as left, right = (RBNode_gren_builtin { left = rLeft, right = rRight }) as right } ->
+        RBNode_gren_builtin { left = RBNode_gren_builtin { left = lLeft, right = lRight } as left, right = RBNode_gren_builtin { left = rLeft, right = rRight } as right } ->
             dictEdit owner dict Black (dictEdit owner left Red lLeft lRight) (dictEdit owner right Red rLeft rRight)
 
         _ ->
             dict
-
 
 
 -- COMBINE
@@ -1098,7 +1117,6 @@ diff t1 t2 =
 
     else
         keepIf (\k _ -> not (member k t2)) t1
-
 
 
 -- TRANSFORM
@@ -1240,7 +1258,6 @@ partition isGood dict =
     foldl add { trues = empty, falses = empty } dict
 
 
-
 -- ARRAYS
 
 
@@ -1304,7 +1321,8 @@ merge leftStep bothStep rightStep leftDict rightDict initialResult =
 
                 Just { first = { key = lKey, value = lValue }, rest } ->
                     if lKey < rKey then
-                        stepState rKey rValue 
+                        stepState rKey
+                            rValue
                             { array = rest
                             , result = leftStep lKey lValue result
                             }
@@ -1325,7 +1343,6 @@ merge leftStep bothStep rightStep leftDict rightDict initialResult =
     Array.foldl (\{ key, value } result -> leftStep key value result) intermediateResult leftovers
 
 
-
 {-| The entries in key order, built through the transient: `Array.pushLast`
 copies, so a fold over it is quadratic.
 
@@ -1334,7 +1351,6 @@ toKeyValues : Dict k v -> Array { key : k, value : v }
 toKeyValues dict =
     foldl (\key value builder -> Array.Builder.pushLast { key = key, value = value } builder) (Array.Builder.empty 0) dict
         |> Array.Builder.toArray
-
 
 
 -- Two dictionaries with the same contents have the same *contents* and

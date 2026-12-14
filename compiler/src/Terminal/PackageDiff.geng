@@ -1,38 +1,37 @@
 module Terminal.PackageDiff exposing
     ( Config
+    , GlobalError(..)
+    , LocalError(..)
     , Options
-    , LocalError (..)
     , Result
-    , runLocal
-    , prettifyLocalError
-    , GlobalError (..)
-    , runGlobal
     , prettifyGlobalError
+    , prettifyLocalError
+    , runGlobal
+    , runLocal
     )
 
-
+import Bytes exposing (Bytes)
 import ChildProcess
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
 import Compiler.Backend
+import Compiler.Dependencies
+import Compiler.Outline as Outline exposing (Outline)
 import Compiler.PackageName as PackageName exposing (PackageName)
 import Compiler.Paths
-import Compiler.Outline as Outline exposing (Outline)
-import Compiler.Dependencies
-import Git
-import WebStream
-import WebStream.Log
-import Task exposing (Task)
 import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
-import Bytes exposing (Bytes)
+import Git
+import Json.Decode as Decode exposing (Decoder)
+import Json.Encode as Json
 import SemanticVersion exposing (SemanticVersion)
 import SemanticVersionRange exposing (SemanticVersionRange)
-import Json.Encode as Json
-import Json.Decode as Decode exposing (Decoder)
-import Terminal.PackageInstall
+import Task exposing (Task)
 import Terminal.Help as Help
-import Cli.PrettyPrinter as PP
-import Cli.Report as Report exposing (Report)
+import Terminal.PackageInstall
+import WebStream
+import WebStream.Log
 
 
 type alias Config =
@@ -165,25 +164,24 @@ prettifyLocalError error =
     when error is
         LocalReadProjectOutlineError outlineError ->
             Terminal.PackageInstall.prettifyProjectOutlineError outlineError
-    
+
         LocalCannotDiffApplication ->
             Report.create
                 "CANNOT DIFF APPLICATIONS"
                 Nothing
-                ( PP.words "This project is an application, but I can only diff packages!" )
-    
+                (PP.words "This project is an application, but I can only diff packages!")
+
         LocalFetchVersionsFailed gitError ->
             Git.report
                 "FAILED TO FETCH PACKAGE VERSIONS"
                 "I was attempting to fetch the versions for a package"
                 gitError
-    
+
         LocalInstallError installError ->
             Terminal.PackageInstall.prettifyError installError
-    
+
         LocalHiddenProjectError hiddenError ->
             prettifyHiddenProjectError hiddenError
-    
 
 
 type InstallHiddenProjectError
@@ -271,10 +269,9 @@ prettifyHiddenProjectError error =
                         |> PP.indent
                     ]
                 )
-        
+
         HiddenProjectInstallError installError ->
             Terminal.PackageInstall.prettifyError installError
-        
 
 
 type GlobalError

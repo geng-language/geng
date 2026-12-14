@@ -3,8 +3,8 @@ module Test.Fuzz exposing (fuzzTest)
 import Dict exposing (Dict)
 import Fuzz.Internal exposing (Fuzzer)
 import GenResult exposing (GenResult(..))
-import MicroDictExtra as Dict
 import MicroArrayExtra as Array
+import MicroDictExtra as Dict
 import MicroMaybeExtra as Maybe
 import PRNG
 import Random
@@ -484,14 +484,15 @@ runOnce c state =
         { failure = maybeFailure, distributionCount = newDistributionCounter } =
             when genResult is
                 Rejected { reason } ->
-                    { failure = Just
-                        { given = Nothing
-                        , expectation =
-                            Test.Expectation.fail
-                                { description = reason
-                                , reason = Invalid InvalidFuzzer
-                                }
-                        }
+                    { failure =
+                        Just
+                            { given = Nothing
+                            , expectation =
+                                Test.Expectation.fail
+                                    { description = reason
+                                    , reason = Invalid InvalidFuzzer
+                                    }
+                            }
                     , distributionCount = state.distributionCount
                     }
 

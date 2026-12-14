@@ -13,9 +13,9 @@ import Bitwise
 import Bytes exposing (Endianness(..))
 import Bytes.Decode
 import Bytes.Encode
-import MicroBitwiseExtra as Bitwise
 import Int64
 import Math
+import MicroBitwiseExtra as Bitwise
 import UInt32
 
 
@@ -266,15 +266,16 @@ getMantissaTuple { hi, lo } =
 
 setExponent : Int -> { hi : UInt32, lo : UInt32 } -> { hi : UInt32, lo : UInt32 }
 setExponent exponent { hi, lo } =
-    { hi = hi
-        |> Bitwise.and 0x800FFFFF
-        |> Bitwise.or
-            (exponent
-                |> UInt32.fromIntWrap
-                |> Bitwise.keepBits 11
-                |> Bitwise.shiftLeftBy 20
-            )
-        |> Bitwise.signedToUnsigned
+    { hi =
+        hi
+            |> Bitwise.and 0x800FFFFF
+            |> Bitwise.or
+                (exponent
+                    |> UInt32.fromIntWrap
+                    |> Bitwise.keepBits 11
+                    |> Bitwise.shiftLeftBy 20
+                )
+            |> Bitwise.signedToUnsigned
     , lo = lo
     }
 
@@ -285,15 +286,17 @@ setMantissa mantissa { hi } =
         { hi = mantissaHi, lo = mantissaLo } =
             Bitwise.int52ToTuple mantissa
     in
-    { hi = hi
-        |> Bitwise.and 0xFFF00000
-        |> Bitwise.or
-            (mantissaHi
-                |> Bitwise.keepBits 20
-            )
-        |> Bitwise.signedToUnsigned
-    , lo = mantissaLo
-        |> Bitwise.signedToUnsigned
+    { hi =
+        hi
+            |> Bitwise.and 0xFFF00000
+            |> Bitwise.or
+                (mantissaHi
+                    |> Bitwise.keepBits 20
+                )
+            |> Bitwise.signedToUnsigned
+    , lo =
+        mantissaLo
+            |> Bitwise.signedToUnsigned
     }
 
 

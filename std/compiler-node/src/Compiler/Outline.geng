@@ -1,38 +1,37 @@
 module Compiler.Outline exposing
-    ( Outline (..)
-    , AppOutline
+    ( AppOutline
+    , Exposed(..)
+    --
+    , FindSourceFilesError(..)
+    , Manifest(..)
     , NativeFlags
-    , noNativeFlags
-    , appPlatform
-    , runtimesFor
+    , Outline(..)
+    , PackageTarget(..)
     , PkgOutline
-    , Exposed (..)
-    , PackageTarget (..)
-    , Source (..)
-    , fileName
-    , defaultSummary
     --
-    , ReadFromPathError (..)
-    , readFromPath
-    , readFromPathIn
+    , ReadFromPathError(..)
+    , Source(..)
     , WorkspaceOutline
-    , Manifest (..)
-    , readManifest
-    , readFromString
-    , readSources
-    , readErrorToString
-    --
-    , FindSourceFilesError (..)
+    , appPlatform
+    , defaultSummary
+    , fileName
     , findSourceFiles
-    --
-    , toToml
-    , setDependency
-    , removeDependency
+    , noNativeFlags
     --
     , pkgJsonDecoder
+    , readErrorToString
+    , readFromPath
+    , readFromPathIn
+    , readFromString
+    , readManifest
+    , readSources
+    , removeDependency
+    , runtimesFor
+    , setDependency
     , toJson
+    --
+    , toToml
     )
-
 
 {-| Module for working with `geng.toml` files.
 
@@ -78,18 +77,18 @@ inherits.
 -}
 
 import Bytes
-import SemanticVersion exposing (SemanticVersion)
-import SemanticVersionRange exposing (SemanticVersionRange)
+import Compiler.License as License exposing (License)
+import Compiler.ModuleName as ModuleName exposing (ModuleName)
+import Compiler.PackageName as PackageName exposing (PackageName)
+import Compiler.Platform as Platform exposing (Platform)
+import Compiler.Runtime as Runtime exposing (Runtime)
+import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
 import Json.Decode
 import Json.Encode as Encode
-import Compiler.PackageName as PackageName exposing (PackageName)
-import Compiler.ModuleName as ModuleName exposing (ModuleName)
-import Compiler.License as License exposing (License)
-import Compiler.Platform as Platform exposing (Platform)
-import Compiler.Runtime as Runtime exposing (Runtime)
-import Dict exposing (Dict)
+import SemanticVersion exposing (SemanticVersion)
+import SemanticVersionRange exposing (SemanticVersionRange)
 import Task exposing (Task)
 import Toml
 import Toml.Decode as Decode exposing (Decoder)
@@ -1458,8 +1457,7 @@ findSourceFiles fsPerm outline outlinePath =
                     appOutline.sourceDirectories
 
                 Pkg _ ->
-                    [ Path.fromPosixString "src"
-                    ]
+                    [ Path.fromPosixString "src" ]
     in
     Array.map (\srcDir -> Path.append srcDir outlinePath) sourceDirs
         |> Array.map (findSourceFilesHelp fsPerm Path.empty)
@@ -1702,14 +1700,17 @@ toToml outline =
                 Pkg pkg ->
                     pkg.fromWorkspace
 
-
         stringArray values =
             "[" ++ String.join ", " (Array.map quote values) ++ "]"
 
         native modules libraries subsystem flags =
             let
                 list key values =
-                    if Array.isEmpty values then "" else line key (stringArray values)
+                    if Array.isEmpty values then
+                        ""
+
+                    else
+                        line key (stringArray values)
             in
             if Array.isEmpty modules && Array.isEmpty libraries && subsystem == "console" && not (hasNativeFlags flags) then
                 ""
@@ -1718,7 +1719,12 @@ toToml outline =
                 "\n[native]\n"
                     ++ list "pkg-config" modules
                     ++ list "libraries" libraries
-                    ++ (if subsystem == "console" then "" else line "subsystem" (quote subsystem))
+                    ++ (if subsystem == "console" then
+                            ""
+
+                        else
+                            line "subsystem" (quote subsystem)
+                       )
                     ++ list "include-directories" (Array.map Path.toPosixString flags.includeDirectories)
                     ++ list "library-directories" (Array.map Path.toPosixString flags.libraryDirectories)
                     ++ list "c-flags" flags.cFlags
@@ -1730,9 +1736,19 @@ toToml outline =
             "[application]\n"
                 ++ line "geng" (quote (SemanticVersionRange.toString app.gengVersion))
                 ++ line "runtime" (quote (Runtime.toString app.runtime))
-                ++ (if app.target == "js" then "" else line "target" (quote app.target))
+                ++ (if app.target == "js" then
+                        ""
+
+                    else
+                        line "target" (quote app.target)
+                   )
                 ++ line "source-directories" (stringArray (Array.map Path.toPosixString app.sourceDirectories))
-                ++ (if Array.isEmpty app.erlangLibraries then "" else line "erlang-libraries" (stringArray (Array.map Path.toPosixString app.erlangLibraries)))
+                ++ (if Array.isEmpty app.erlangLibraries then
+                        ""
+
+                    else
+                        line "erlang-libraries" (stringArray (Array.map Path.toPosixString app.erlangLibraries))
+                   )
                 ++ (when app.name is
                         Just name ->
                             line "name" (quote name)
@@ -1754,14 +1770,24 @@ toToml outline =
                         Nothing ->
                             ""
                    )
-                ++ (if Array.isEmpty app.allowNewer then "" else line "allow-newer" (stringArray (Array.map PackageName.toString app.allowNewer)))
+                ++ (if Array.isEmpty app.allowNewer then
+                        ""
+
+                    else
+                        line "allow-newer" (stringArray (Array.map PackageName.toString app.allowNewer))
+                   )
                 ++ native app.pkgConfig app.libraries app.subsystem app.nativeFlags
                 ++ dependencies app.dependencies
 
         Pkg pkg ->
             "[package]\n"
                 ++ line "name" (quote (PackageName.toString pkg.name))
-                ++ (if pkg.versioned then line "version" (quote (SemanticVersion.toString pkg.version)) else "")
+                ++ (if pkg.versioned then
+                        line "version" (quote (SemanticVersion.toString pkg.version))
+
+                    else
+                        ""
+                   )
                 ++ line "summary" (quote pkg.summary)
                 ++ line "license" (quote (License.toString pkg.license))
                 ++ line "geng" (quote (SemanticVersionRange.toString pkg.gengVersion))
@@ -1949,55 +1975,57 @@ toJson chosen outline =
                 , { key = "gren-version", value = SemanticVersion.toJson (SemanticVersionRange.lowerBound app.gengVersion) }
                 , { key = "dependencies"
                   , value =
-                    Encode.object
-                        [ { key = "direct", value = encodeChosen (Dict.keepIf (\name _ -> Dict.member name app.dependencies) chosen) }
-                        , { key = "indirect", value = encodeChosen (Dict.keepIf (\name _ -> not (Dict.member name app.dependencies)) chosen) }
-                        ]
+                        Encode.object
+                            [ { key = "direct", value = encodeChosen (Dict.keepIf (\name _ -> Dict.member name app.dependencies) chosen) }
+                            , { key = "indirect", value = encodeChosen (Dict.keepIf (\name _ -> not (Dict.member name app.dependencies)) chosen) }
+                            ]
                   }
                 ]
 
         Pkg pkg ->
             Encode.object
                 ([ { key = "type", value = Encode.string "package" }
-                -- A runtime the compiler does not build for goes by its own
-                -- name, which the backend refuses. PackageInstall has refused
-                -- it first, in a project and in each dependency (D319).
-                , { key = "platform"
-                  , value =
-                    when Runtime.toPlatform pkg.runtime is
-                        Just platform ->
-                            Platform.toJson platform
 
-                        Nothing ->
-                            Encode.string (Runtime.toString pkg.runtime)
-                  }
-                , { key = "name", value = PackageName.toJson pkg.name }
-                , { key = "summary", value = Encode.string pkg.summary }
-                , { key = "license", value = License.toJson pkg.license }
-                , { key = "version", value = SemanticVersion.toJson pkg.version }
-                , { key = "exposed-modules", value = exposedModulesEncoder pkg.exposedModules }
-                , { key = "gren-version", value = SemanticVersionRange.toJson pkg.gengVersion }
-                , { key = "dependencies"
-                  , value =
-                    -- a dependency written "workspace" is the version the
-                    -- build chose for it, as a range the backend reads
-                    -- (geng-lang `workspaces.md` Dnene145)
-                    Encode.dict identity SemanticVersionRange.toJson
-                        (Dict.map
-                            (\name range ->
-                                if Array.member name pkg.fromWorkspace then
-                                    SemanticVersionRange.fromExact
-                                        (Dict.get name chosen
-                                            |> Maybe.withDefault (SemanticVersionRange.lowerBound range)
-                                        )
+                 -- A runtime the compiler does not build for goes by its own
+                 -- name, which the backend refuses. PackageInstall has refused
+                 -- it first, in a project and in each dependency (D319).
+                 , { key = "platform"
+                   , value =
+                        when Runtime.toPlatform pkg.runtime is
+                            Just platform ->
+                                Platform.toJson platform
 
-                                else
-                                    range
+                            Nothing ->
+                                Encode.string (Runtime.toString pkg.runtime)
+                   }
+                 , { key = "name", value = PackageName.toJson pkg.name }
+                 , { key = "summary", value = Encode.string pkg.summary }
+                 , { key = "license", value = License.toJson pkg.license }
+                 , { key = "version", value = SemanticVersion.toJson pkg.version }
+                 , { key = "exposed-modules", value = exposedModulesEncoder pkg.exposedModules }
+                 , { key = "gren-version", value = SemanticVersionRange.toJson pkg.gengVersion }
+                 , { key = "dependencies"
+                   , value =
+                        -- a dependency written "workspace" is the version the
+                        -- build chose for it, as a range the backend reads
+                        -- (geng-lang `workspaces.md` Dnene145)
+                        Encode.dict identity
+                            SemanticVersionRange.toJson
+                            (Dict.map
+                                (\name range ->
+                                    if Array.member name pkg.fromWorkspace then
+                                        SemanticVersionRange.fromExact
+                                            (Dict.get name chosen
+                                                |> Maybe.withDefault (SemanticVersionRange.lowerBound range)
+                                            )
+
+                                    else
+                                        range
+                                )
+                                pkg.dependencies
                             )
-                            pkg.dependencies
-                        )
-                  }
-                ]
+                   }
+                 ]
                     ++ (when pkg.target is
                             Nothing ->
                                 -- the runtime's targets, which its externs

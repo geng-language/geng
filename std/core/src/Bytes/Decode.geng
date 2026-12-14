@@ -1,15 +1,29 @@
 module Bytes.Decode exposing
-  ( Decoder, decode, decodeWithReason
-  , signedInt8, signedInt16, signedInt32
-  , unsignedInt8, unsignedInt16, unsignedInt32
-  , float32, float64
-  , string
-  , bytes
-  , map, map2, map3, map4, map5
-  , andThen, succeed, fail, failWith
-  , Step(..), loop
-  )
-
+    ( Decoder
+    , Step(..)
+    , andThen
+    , bytes
+    , decode
+    , decodeWithReason
+    , fail
+    , failWith
+    , float32
+    , float64
+    , loop
+    , map
+    , map2
+    , map3
+    , map4
+    , map5
+    , signedInt16
+    , signedInt32
+    , signedInt8
+    , string
+    , succeed
+    , unsignedInt16
+    , unsignedInt32
+    , unsignedInt8
+    )
 
 {-| Functions for creating things from a sequence of bytes.
 
@@ -48,7 +62,6 @@ BEAM. Each cost is per call, n being the number of bytes read.
 
 -}
 
-
 import Basics exposing ((&&), (+), (-), (<), (<=), (<|), (==), (||), Bool, Float, Float32, Int, Int16, Int8, Nat, UInt16, UInt32, UInt64, UInt8)
 import Bytes exposing (Bytes, Endianness(..))
 import Inspect
@@ -57,14 +70,13 @@ import Result exposing (Result(..))
 import String exposing (String)
 
 
-
 -- PARSER
 
 
 {-| Describes how to turn a sequence of bytes into a nice Geng value.
 -}
-type Decoder a =
-  Decoder (Bytes -> Int -> Res a)
+type Decoder a
+    = Decoder (Bytes -> Int -> Res a)
 
 
 -- A step answers its failure rather than throwing it, since Geng has no
@@ -83,8 +95,8 @@ type Decoder a =
 
 
 type Res a
-  = Good { offset : Int, value : a }
-  | Bad { offset : Int, reason : String }
+    = Good { offset : Int, value : a }
+    | Bad { offset : Int, reason : String }
 
 
 @prim("i32_lt")
@@ -154,36 +166,39 @@ f64FromBits : UInt64 -> Float
 
 byte : (bites : Bytes) -> (offset : Int where 0 <= offset && offset < Bytes.length bites) -> Int
 byte bites offset =
-  u8ToI32 (primGetU8 bites offset)
+    u8ToI32 (primGetU8 bites offset)
 
 
 ended : Bytes -> Res a
 ended bites =
-  Bad { offset = primLength bites, reason = "the input ended" }
+    Bad { offset = primLength bites, reason = "the input ended" }
 
 
 word32 : Bool -> (bites : Bytes) -> (o : Int where 0 <= o && o + 4 <= Bytes.length bites) -> Int
 word32 isLE bites o =
-  if isLE then
-    bor (bor (bor (byte bites o) (shl (byte bites (add o 1)) 8)) (shl (byte bites (add o 2)) 16)) (shl (byte bites (add o 3)) 24)
-  else
-    bor (bor (bor (shl (byte bites o) 24) (shl (byte bites (add o 1)) 16)) (shl (byte bites (add o 2)) 8)) (byte bites (add o 3))
+    if isLE then
+        bor (bor (bor (byte bites o) (shl (byte bites (add o 1)) 8)) (shl (byte bites (add o 2)) 16)) (shl (byte bites (add o 3)) 24)
+
+    else
+        bor (bor (bor (shl (byte bites o) 24) (shl (byte bites (add o 1)) 16)) (shl (byte bites (add o 2)) 8)) (byte bites (add o 3))
 
 
 word16 : Bool -> (bites : Bytes) -> (o : Int where 0 <= o && o + 2 <= Bytes.length bites) -> Int
 word16 isLE bites o =
-  if isLE then
-    bor (byte bites o) (shl (byte bites (add o 1)) 8)
-  else
-    bor (shl (byte bites o) 8) (byte bites (add o 1))
+    if isLE then
+        bor (byte bites o) (shl (byte bites (add o 1)) 8)
+
+    else
+        bor (shl (byte bites o) 8) (byte bites (add o 1))
 
 
 sized : (width : Nat) -> ((b : Bytes) -> (o : Int where 0 <= o && o + width <= Bytes.length b) -> a) -> Bytes -> Int -> Res a
 sized width read bites offset =
-  if lt offset 0 || lt (sub (primLength bites) offset) width then
-    ended bites
-  else
-    Good { offset = add offset width, value = read bites offset }
+    if lt offset 0 || lt (sub (primLength bites) offset) width then
+        ended bites
+
+    else
+        Good { offset = add offset width, value = read bites offset }
 
 
 {-| Turn a sequence of bytes into a nice Geng value.
@@ -202,17 +217,17 @@ It costs what running the decoder costs.
 -}
 decode : Decoder a -> Bytes -> Maybe a
 decode (Decoder decoder) bs =
-  guard
-    (\input ->
-      when decoder input 0 is
-        Good g ->
-          Just g.value
+    guard
+        (\input ->
+            when decoder input 0 is
+                Good g ->
+                    Just g.value
 
-        Bad _ ->
-          Nothing
-    )
-    bs
-    Nothing
+                Bad _ ->
+                    Nothing
+        )
+        bs
+        Nothing
 
 
 {-| Like [`decode`](#decode), but a failure says where and why.
@@ -238,17 +253,17 @@ It costs what running the decoder costs.
 -}
 decodeWithReason : Decoder a -> Bytes -> Result { offset : Int, reason : String } a
 decodeWithReason (Decoder decoder) bs =
-  guard
-    (\input ->
-      when decoder input 0 is
-        Good g ->
-          Ok g.value
+    guard
+        (\input ->
+            when decoder input 0 is
+                Good g ->
+                    Ok g.value
 
-        Bad e ->
-          Err e
-    )
-    bs
-    (Err { offset = 0, reason = "the stack was exhausted" })
+                Bad e ->
+                    Err e
+        )
+        bs
+        (Err { offset = 0, reason = "the stack was exhausted" })
 
 
 {-| Run a decode, and answer the third argument if it exhausts the stack. A
@@ -259,8 +274,7 @@ JavaScript catches it once per decode, not per read. A backend with no row runs 
 @externPure(js, "Bytes", "guard")
 guard : (x -> r) -> x -> r -> r
 guard run input _ =
-  run input
-
+    run input
 
 
 -- SIGNED INTEGERS
@@ -281,7 +295,7 @@ It costs O(1).
 -}
 signedInt8 : Decoder Int8
 signedInt8 =
-  Decoder (sized 1 (\b o -> i32ToI8 (byte b o)))
+    Decoder (sized 1 (\b o -> i32ToI8 (byte b o)))
 
 
 {-| Decode two bytes into an `Int16`.
@@ -291,7 +305,7 @@ It costs O(1).
 -}
 signedInt16 : Endianness -> Decoder Int16
 signedInt16 endianness =
-  Decoder (sized 2 (\b o -> i32ToI16 (word16 (endianness == LE) b o)))
+    Decoder (sized 2 (\b o -> i32ToI16 (word16 (endianness == LE) b o)))
 
 
 {-| Decode four bytes into an integer from `-2147483648` to `2147483647`.
@@ -301,8 +315,7 @@ It costs O(1).
 -}
 signedInt32 : Endianness -> Decoder Int
 signedInt32 endianness =
-  Decoder (sized 4 (\b o -> word32 (endianness == LE) b o))
-
+    Decoder (sized 4 (\b o -> word32 (endianness == LE) b o))
 
 
 -- UNSIGNED INTEGERS
@@ -315,15 +328,17 @@ It costs O(1).
 -}
 unsignedInt8 : Decoder UInt8
 unsignedInt8 =
-  Decoder
-    (\bites offset ->
-      if lt offset 0 then
-        ended bites
-      else if lt offset (primLength bites) then
-        Good { offset = add offset 1, value = primGetU8 bites offset }
-      else
-        ended bites
-    )
+    Decoder
+        (\bites offset ->
+            if lt offset 0 then
+                ended bites
+
+            else if lt offset (primLength bites) then
+                Good { offset = add offset 1, value = primGetU8 bites offset }
+
+            else
+                ended bites
+        )
 
 
 {-| Decode two bytes into a `UInt16`.
@@ -333,7 +348,7 @@ It costs O(1).
 -}
 unsignedInt16 : Endianness -> Decoder UInt16
 unsignedInt16 endianness =
-  Decoder (sized 2 (\b o -> i32ToU16 (word16 (endianness == LE) b o)))
+    Decoder (sized 2 (\b o -> i32ToU16 (word16 (endianness == LE) b o)))
 
 
 {-| Decode four bytes into a `UInt32`.
@@ -348,8 +363,7 @@ It costs O(1).
 -}
 unsignedInt32 : Endianness -> Decoder UInt32
 unsignedInt32 endianness =
-  Decoder (sized 4 (\b o -> asU32 (word32 (endianness == LE) b o)))
-
+    Decoder (sized 4 (\b o -> asU32 (word32 (endianness == LE) b o)))
 
 
 -- FLOATS
@@ -362,7 +376,7 @@ It costs O(1).
 -}
 float32 : Endianness -> Decoder Float
 float32 endianness =
-  Decoder (sized 4 (\b o -> f32ToF64 (f32FromBits (asU32 (word32 (endianness == LE) b o)))))
+    Decoder (sized 4 (\b o -> f32ToF64 (f32FromBits (asU32 (word32 (endianness == LE) b o)))))
 
 
 {-| Decode eight bytes into a floating point number.
@@ -372,20 +386,23 @@ It costs O(1).
 -}
 float64 : Endianness -> Decoder Float
 float64 endianness =
-  Decoder (sized 8 (\b o -> float64At (endianness == LE) b o))
+    Decoder (sized 8 (\b o -> float64At (endianness == LE) b o))
 
 
 float64At : Bool -> (b : Bytes) -> (o : Int where 0 <= o && o + 8 <= Bytes.length b) -> Float
 float64At isLE b o =
-  let
-    first = u32ToU64 (asU32 (word32 isLE b o))
-    second = u32ToU64 (asU32 (word32 isLE b (add o 4)))
-  in
-  if isLE then
-    f64FromBits (or64 (shl64 second 32) first)
-  else
-    f64FromBits (or64 (shl64 first 32) second)
+    let
+        first =
+            u32ToU64 (asU32 (word32 isLE b o))
 
+        second =
+            u32ToU64 (asU32 (word32 isLE b (add o 4)))
+    in
+    if isLE then
+        f64FromBits (or64 (shl64 second 32) first)
+
+    else
+        f64FromBits (or64 (shl64 first 32) second)
 
 
 -- BYTES
@@ -400,17 +417,15 @@ It costs O(1), a view that keeps all of the input alive.
 -}
 bytes : Int -> Decoder Bytes
 bytes n =
-  Decoder <|
-    \bites offset ->
-      if lt n 0 then
-        Bad { offset = offset, reason = "a negative length" }
+    Decoder <| \bites offset ->
+        if lt n 0 then
+            Bad { offset = offset, reason = "a negative length" }
 
-      else if lt offset 0 || lt (sub (primLength bites) offset) n then
-        ended bites
+        else if lt offset 0 || lt (sub (primLength bites) offset) n then
+            ended bites
 
-      else
-        Good { offset = add offset n, value = primSlice bites offset (add offset n) }
-
+        else
+            Good { offset = add offset n, value = primSlice bites offset (add offset n) }
 
 
 -- STRINGS
@@ -442,23 +457,22 @@ decoding them as well.
 -}
 string : Int -> Decoder String
 string n =
-  let
-    (Decoder readBytes) = bytes n
-  in
-  Decoder <|
-    \bites offset ->
-      when readBytes bites offset is
-        Good read ->
-          when Bytes.toString read.value is
-            Just str ->
-              Good { offset = read.offset, value = str }
+    let
+        (Decoder readBytes) =
+            bytes n
+    in
+    Decoder <| \bites offset ->
+        when readBytes bites offset is
+            Good read ->
+                when Bytes.toString read.value is
+                    Just str ->
+                        Good { offset = read.offset, value = str }
 
-            Nothing ->
-              Bad { offset = offset, reason = "not UTF-8" }
+                    Nothing ->
+                        Bad { offset = offset, reason = "not UTF-8" }
 
-        Bad e ->
-          Bad e
-
+            Bad e ->
+                Bad e
 
 
 -- MAP
@@ -481,14 +495,13 @@ It costs O(1) beyond the decoder it runs.
 -}
 map : (a -> b) -> Decoder a -> Decoder b
 map func (Decoder decodeA) =
-  Decoder <|
-    \bites offset ->
-      when decodeA bites offset is
-        Good a ->
-          Good { offset = a.offset, value = func a.value }
+    Decoder <| \bites offset ->
+        when decodeA bites offset is
+            Good a ->
+                Good { offset = a.offset, value = func a.value }
 
-        Bad e ->
-          Bad e
+            Bad e ->
+                Bad e
 
 
 {-| Combine two decoders.
@@ -516,19 +529,18 @@ It costs O(1) beyond the decoders it runs.
 -}
 map2 : (a -> b -> result) -> Decoder a -> Decoder b -> Decoder result
 map2 func (Decoder decodeA) (Decoder decodeB) =
-  Decoder <|
-    \bites offset ->
-      when decodeA bites offset is
-        Bad x ->
-          Bad x
-
-        Good a ->
-          when decodeB bites a.offset is
+    Decoder <| \bites offset ->
+        when decodeA bites offset is
             Bad x ->
-              Bad x
+                Bad x
 
-            Good b ->
-              Good { offset = b.offset, value = func a.value b.value }
+            Good a ->
+                when decodeB bites a.offset is
+                    Bad x ->
+                        Bad x
+
+                    Good b ->
+                        Good { offset = b.offset, value = func a.value b.value }
 
 
 {-| Combine three decoders.
@@ -538,24 +550,23 @@ It costs O(1) beyond the decoders it runs.
 -}
 map3 : (a -> b -> c -> result) -> Decoder a -> Decoder b -> Decoder c -> Decoder result
 map3 func (Decoder decodeA) (Decoder decodeB) (Decoder decodeC) =
-  Decoder <|
-    \bites offset ->
-      when decodeA bites offset is
-        Bad x ->
-          Bad x
-
-        Good a ->
-          when decodeB bites a.offset is
+    Decoder <| \bites offset ->
+        when decodeA bites offset is
             Bad x ->
-              Bad x
+                Bad x
 
-            Good b ->
-              when decodeC bites b.offset is
-                Bad x ->
-                  Bad x
+            Good a ->
+                when decodeB bites a.offset is
+                    Bad x ->
+                        Bad x
 
-                Good c ->
-                  Good { offset = c.offset, value = func a.value b.value c.value }
+                    Good b ->
+                        when decodeC bites b.offset is
+                            Bad x ->
+                                Bad x
+
+                            Good c ->
+                                Good { offset = c.offset, value = func a.value b.value c.value }
 
 
 {-| Combine four decoders.
@@ -565,29 +576,28 @@ It costs O(1) beyond the decoders it runs.
 -}
 map4 : (a -> b -> c -> d -> result) -> Decoder a -> Decoder b -> Decoder c -> Decoder d -> Decoder result
 map4 func (Decoder decodeA) (Decoder decodeB) (Decoder decodeC) (Decoder decodeD) =
-  Decoder <|
-    \bites offset ->
-      when decodeA bites offset is
-        Bad x ->
-          Bad x
-
-        Good a ->
-          when decodeB bites a.offset is
+    Decoder <| \bites offset ->
+        when decodeA bites offset is
             Bad x ->
-              Bad x
+                Bad x
 
-            Good b ->
-              when decodeC bites b.offset is
-                Bad x ->
-                  Bad x
-
-                Good c ->
-                  when decodeD bites c.offset is
+            Good a ->
+                when decodeB bites a.offset is
                     Bad x ->
-                      Bad x
+                        Bad x
 
-                    Good d ->
-                      Good { offset = d.offset, value = func a.value b.value c.value d.value }
+                    Good b ->
+                        when decodeC bites b.offset is
+                            Bad x ->
+                                Bad x
+
+                            Good c ->
+                                when decodeD bites c.offset is
+                                    Bad x ->
+                                        Bad x
+
+                                    Good d ->
+                                        Good { offset = d.offset, value = func a.value b.value c.value d.value }
 
 
 {-| Combine five decoders. If you need to combine more things, it is possible
@@ -598,35 +608,33 @@ It costs O(1) beyond the decoders it runs.
 -}
 map5 : (a -> b -> c -> d -> e -> result) -> Decoder a -> Decoder b -> Decoder c -> Decoder d -> Decoder e -> Decoder result
 map5 func (Decoder decodeA) (Decoder decodeB) (Decoder decodeC) (Decoder decodeD) (Decoder decodeE) =
-  Decoder <|
-    \bites offset ->
-      when decodeA bites offset is
-        Bad x ->
-          Bad x
-
-        Good a ->
-          when decodeB bites a.offset is
+    Decoder <| \bites offset ->
+        when decodeA bites offset is
             Bad x ->
-              Bad x
+                Bad x
 
-            Good b ->
-              when decodeC bites b.offset is
-                Bad x ->
-                  Bad x
-
-                Good c ->
-                  when decodeD bites c.offset is
+            Good a ->
+                when decodeB bites a.offset is
                     Bad x ->
-                      Bad x
+                        Bad x
 
-                    Good d ->
-                      when decodeE bites d.offset is
-                        Bad x ->
-                          Bad x
+                    Good b ->
+                        when decodeC bites b.offset is
+                            Bad x ->
+                                Bad x
 
-                        Good e ->
-                          Good { offset = e.offset, value = func a.value b.value c.value d.value e.value }
+                            Good c ->
+                                when decodeD bites c.offset is
+                                    Bad x ->
+                                        Bad x
 
+                                    Good d ->
+                                        when decodeE bites d.offset is
+                                            Bad x ->
+                                                Bad x
+
+                                            Good e ->
+                                                Good { offset = e.offset, value = func a.value b.value c.value d.value e.value }
 
 
 -- AND THEN
@@ -652,17 +660,17 @@ It costs O(1) beyond the two decoders it runs and the callback.
 -}
 andThen : (a -> Decoder b) -> Decoder a -> Decoder b
 andThen callback (Decoder decodeA) =
-  Decoder <|
-    \bites offset ->
-      when decodeA bites offset is
-        Good new ->
-          let
-            (Decoder decodeB) = callback new.value
-          in
-          decodeB bites new.offset
+    Decoder <| \bites offset ->
+        when decodeA bites offset is
+            Good new ->
+                let
+                    (Decoder decodeB) =
+                        callback new.value
+                in
+                decodeB bites new.offset
 
-        Bad e ->
-          Bad e
+            Bad e ->
+                Bad e
 
 
 {-| A decoder that always succeeds with a certain value. Maybe we are making
@@ -690,7 +698,7 @@ It costs O(1).
 -}
 succeed : a -> Decoder a
 succeed a =
-  Decoder (\_ offset -> Good { offset = offset, value = a })
+    Decoder (\_ offset -> Good { offset = offset, value = a })
 
 
 {-| A decoder that always fails. This can be useful when using `andThen` to
@@ -729,7 +737,7 @@ It costs O(1).
 -}
 fail : Decoder a
 fail =
-  failWith "Bytes.Decode.fail"
+    failWith "Bytes.Decode.fail"
 
 
 {-| A decoder that always fails, with a reason.
@@ -752,8 +760,7 @@ It costs O(1).
 -}
 failWith : String -> Decoder a
 failWith reason =
-  Decoder (\_ offset -> Bad { offset = offset, reason = reason })
-
+    Decoder (\_ offset -> Bad { offset = offset, reason = reason })
 
 
 -- LOOP
@@ -774,8 +781,8 @@ them as you consume characters.
 [fsm]: https://en.wikipedia.org/wiki/Finite-state_machine
 -}
 type Step state a
-  = Loop state
-  | Done a
+    = Loop state
+    | Done a
 
 
 {-| A decoder that can loop indefinitely. This can be helpful when parsing
@@ -808,25 +815,26 @@ is linear on every target when it pushes onto what the step before answered.
 -}
 loop : state -> (state -> Decoder (Step state a)) -> Decoder a
 loop state callback =
-  Decoder (loopHelp state callback)
+    Decoder (loopHelp state callback)
 
 
 loopHelp : state -> (state -> Decoder (Step state a)) -> Bytes -> Int -> Res a
 loopHelp state callback bites offset =
-  let
-    (Decoder decoder) = callback state
-  in
-  when decoder bites offset is
-    Good new ->
-      when new.value is
-        Loop newState ->
-          loopHelp newState callback bites new.offset
+    let
+        (Decoder decoder) =
+            callback state
+    in
+    when decoder bites offset is
+        Good new ->
+            when new.value is
+                Loop newState ->
+                    loopHelp newState callback bites new.offset
 
-        Done result ->
-          Good { offset = new.offset, value = result }
+                Done result ->
+                    Good { offset = new.offset, value = result }
 
-    Bad e ->
-      Bad e
+        Bad e ->
+            Bad e
 
 
 @prim("bytes_get_u8")

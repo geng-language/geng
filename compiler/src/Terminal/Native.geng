@@ -5,8 +5,8 @@ module Terminal.Native exposing
     , Profile(..)
     , abandon
     , build
-    , expandLinked
     , checkDirectories
+    , expandLinked
     , isTarget
     , otherPlatform
     , plan
@@ -135,7 +135,6 @@ named and their values (Dgmk75).
 
 import Bytes
 import ChildProcess
-import Terminal.Ending as Ending
 import Cli.PrettyPrinter as PP
 import Cli.Report as Report exposing (Report)
 import Compiler.Backend
@@ -148,10 +147,11 @@ import Geng.C.Build as Build
 import Geng.C.Runtime as Carried
 import Json.Decode as Decode
 import Json.Encode as Encode
-import WebStream
-import WebStream.Log
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
+import Terminal.Ending as Ending
+import WebStream
+import WebStream.Log
 
 
 {-| Whether this project is built for the `native` target. -}
@@ -1091,9 +1091,7 @@ rawProfiles config path =
 
 mergeProfiles : Config -> String -> Array String -> Task Report {}
 mergeProfiles config output raws =
-    { (ChildProcess.defaultSpawnOptions ChildProcess.Integrated)
-        | shell = ChildProcess.NoShell
-    }
+    { (ChildProcess.defaultSpawnOptions ChildProcess.Integrated) | shell = ChildProcess.NoShell }
         |> ChildProcess.spawn config.cp config.tools.profdata ([ "merge", "-o", output ] ++ raws)
         |> Task.mapError
             (\err ->
@@ -1235,7 +1233,12 @@ gives, which the worker found as `libraryName` does here, so it is there
 whenever the name is. -}
 buildLibrary : Config -> Plan -> Maybe String -> Task Report Int
 buildLibrary config thePlan header =
-    when (if config.platform == Runtime.Windows then Err windowsLibrary else libraryName thePlan.exe) is
+    when (if config.platform == Runtime.Windows then
+            Err windowsLibrary
+
+          else
+            libraryName thePlan.exe
+         ) is
         Err report ->
             abandon config.fs thePlan
                 |> Task.andThen (\_ -> Task.fail report)
@@ -1813,20 +1816,20 @@ compile config thePlan compiled =
                     ++ systemLibraries config
                     ++ config.tools.linkFlags
                     ++ (if config.platform == Runtime.Windows then
-                        -- ws2_32: os's connections (geng-lang Dnene41)
-                        [ "-static", "-lws2_32", "-lm" ]
-                            ++ (if config.subsystem == "gui" then
-                                    [ "-mwindows" ]
+                            -- ws2_32: os's connections (geng-lang Dnene41)
+                            [ "-static", "-lws2_32", "-lm" ]
+                                ++ (if config.subsystem == "gui" then
+                                        [ "-mwindows" ]
 
-                                else
-                                    []
-                               )
+                                    else
+                                        []
+                                   )
 
-                    else
-                        -- dl: Boehm's dlopen, in libc only from glibc 2.34;
-                        -- RHEL8's 2.28 keeps it in libdl (puritty
-                        -- docs/rhel8-etx.md RE4)
-                        [ "-lpthread", "-ldl", "-lm" ]
+                        else
+                            -- dl: Boehm's dlopen, in libc only from glibc 2.34;
+                            -- RHEL8's 2.28 keeps it in libdl (puritty
+                            -- docs/rhel8-etx.md RE4)
+                            [ "-lpthread", "-ldl", "-lm" ]
                        )
                 )
     in
@@ -1900,7 +1903,15 @@ systemLibraries : Config -> Array String
 systemLibraries config =
     config.linked
         |> Array.mapAndFlatten .libraries
-        |> Array.foldl (\l acc -> if Array.member l acc then acc else Array.pushLast l acc) []
+        |> Array.foldl
+            (\l acc ->
+                if Array.member l acc then
+                    acc
+
+                else
+                    Array.pushLast l acc
+            )
+            []
         |> Array.map (\l -> "-l" ++ l)
 
 
@@ -2092,15 +2103,20 @@ compileLibrary config thePlan name compiled =
                         thePlan
                         compiled
                         (libraryFlags config thePlan name ++ versionScript)
-            ([ in_ "program.c", in_ "geng.c", in_ "geng_rt.c", in_ (platformName config.platform ++ "/geng_sys.c"), in_ "geng_embed.c" ] ++ Array.map config.toString compiled.sources)
-            ([ boehm "gc.o" ]
-                ++ compiled.objects
-                ++ compiled.libraries
-                ++ compiled.linkFlags
-                ++ systemLibraries config
-            ++ config.tools.linkFlags
-            ++ (if config.platform == Runtime.Windows then [ "-lws2_32", "-lm" ] else [ "-ldl", "-lm" ])
-        )
+                        ([ in_ "program.c", in_ "geng.c", in_ "geng_rt.c", in_ (platformName config.platform ++ "/geng_sys.c"), in_ "geng_embed.c" ] ++ Array.map config.toString compiled.sources)
+                        ([ boehm "gc.o" ]
+                            ++ compiled.objects
+                            ++ compiled.libraries
+                            ++ compiled.linkFlags
+                            ++ systemLibraries config
+                            ++ config.tools.linkFlags
+                            ++ (if config.platform == Runtime.Windows then
+                                    [ "-lws2_32", "-lm" ]
+
+                                else
+                                    [ "-ldl", "-lm" ]
+                               )
+                        )
             )
 
 

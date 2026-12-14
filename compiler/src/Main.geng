@@ -2,7 +2,6 @@ module Main exposing (main, serveBackend, start)
 
 import Bytes exposing (Bytes)
 import ChildProcess
-import Terminal.Ending as Ending
 import Cli.Parser
 import Cli.PrettyPrinter as PP
 import Cli.Report as Report exposing (Report)
@@ -22,22 +21,18 @@ import Meta
 import Node
 import SemanticVersion exposing (SemanticVersion)
 import SemanticVersionRange
-import WebStream
-import WebStream.Log
 import Task exposing (Task)
-import UInt8
 import Terminal
 import Terminal.Ast
 import Terminal.BackendWorker
-import Terminal.Color
 import Terminal.Beam
 import Terminal.Checks
+import Terminal.Color
 import Terminal.Decisions
-import Terminal.Unknown
 import Terminal.Doc
 import Terminal.DocsHtml
+import Terminal.Ending as Ending
 import Terminal.Format
-import Terminal.Workspace
 import Terminal.Guide
 import Terminal.Help
 import Terminal.Init
@@ -57,6 +52,11 @@ import Terminal.Refine
 import Terminal.Run
 import Terminal.SimulateRunner
 import Terminal.Test
+import Terminal.Unknown
+import Terminal.Workspace
+import UInt8
+import WebStream
+import WebStream.Log
 
 
 {-| The front end is a task (D72): it reads its environment, does what the
@@ -454,7 +454,14 @@ parseUserArgs context compilerPath =
                                             )
                                             (Task.succeed False)
                                             ws.members
-                                            |> Task.map (\failed -> if failed then 1 else 0)
+                                            |> Task.map
+                                                (\failed ->
+                                                    if failed then
+                                                        1
+
+                                                    else
+                                                        0
+                                                )
 
                                     else
                                         WebStream.Log.line context.stderr
@@ -1213,10 +1220,9 @@ commandSimulate context compilerPath opts =
                                     |> Task.mapError (\_ -> Report.create "CANNOT WRITE THE RUNNER" Nothing (PP.words ("I could not write " ++ context.pathToString runnerPath)))
                                     |> Task.andThen
                                         (\_ ->
-                                            { (ChildProcess.defaultSpawnOptions ChildProcess.Integrated)
-                                                | shell = ChildProcess.NoShell
-                                            }
-                                                |> ChildProcess.spawn context.cpPermission
+                                            { (ChildProcess.defaultSpawnOptions ChildProcess.Integrated) | shell = ChildProcess.NoShell }
+                                                |> ChildProcess.spawn
+                                                    context.cpPermission
                                                     "node"
                                                     [ context.pathToString runnerPath
                                                     , context.pathToString compiling.outputPath
@@ -1767,7 +1773,8 @@ commandDocsHtml context compilerPath flags dir =
                 resolveProject context
                     |> Task.andThen
                         (\resolved ->
-                            docsBackendIn context compilerPath
+                            docsBackendIn context
+                                compilerPath
                                 (Compiler.Backend.Docs
                                     { output = Just (Compiler.Backend.DocsJson (context.pathToString out.file))
                                     , report = flags.report

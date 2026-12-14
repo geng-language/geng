@@ -27,19 +27,19 @@ write : FileSystem.Permission -> Bytes -> Path -> Task FileSystem.Error {}
 write fs bytes path =
     Task.await (FileSystem.realPath fs path |> Task.onError (\_ -> Task.succeed path)) <| \target ->
     Task.await (Random.generate (Random.int 0 999999999)) <| \n ->
-    let
-        copy =
-            Path.append
-                (Path.fromPosixString ("." ++ Path.filenameWithExtension target ++ "." ++ String.fromInt n ++ ".tmp"))
-                (Path.parentPath target |> Maybe.withDefault Path.empty)
-    in
-    FileSystem.writeFile fs bytes copy
-        |> Task.andThen (\_ -> FileSystem.move fs target copy)
-        |> Task.map (\_ -> {})
-        |> Task.onError
-            (\error ->
-                FileSystem.remove fs { recursive = False } copy
-                    |> Task.map (\_ -> {})
-                    |> Task.onError (\_ -> Task.succeed {})
-                    |> Task.andThen (\_ -> Task.fail error)
-            )
+        let
+            copy =
+                Path.append
+                    (Path.fromPosixString ("." ++ Path.filenameWithExtension target ++ "." ++ String.fromInt n ++ ".tmp"))
+                    (Path.parentPath target |> Maybe.withDefault Path.empty)
+        in
+        FileSystem.writeFile fs bytes copy
+            |> Task.andThen (\_ -> FileSystem.move fs target copy)
+            |> Task.map (\_ -> {})
+            |> Task.onError
+                (\error ->
+                    FileSystem.remove fs { recursive = False } copy
+                        |> Task.map (\_ -> {})
+                        |> Task.onError (\_ -> Task.succeed {})
+                        |> Task.andThen (\_ -> Task.fail error)
+                )

@@ -1,13 +1,12 @@
 module Compiler.Platform exposing
-    ( Platform (..)
+    ( Platform(..)
+    , fromString
     , isCompatible
+    , jsonDecoder
+    , toJson
     --
     , toString
-    , fromString
-    , toJson
-    , jsonDecoder
     )
-
 
 {-| Functions for working with a project's target platform.
 
@@ -18,8 +17,8 @@ module Compiler.Platform exposing
 @docs toString, fromString, toJson, jsonDecoder
 -}
 
-import Json.Encode as Encode
 import Json.Decode as Decode exposing (Decoder)
+import Json.Encode as Encode
 
 
 {-| You'll find this value in `gren.json`
@@ -49,10 +48,17 @@ isCompatible a b =
 toString : Platform -> String
 toString platform =
     when platform is
-        Common -> "common"
-        Browser -> "browser"
-        Node -> "node"
-        Host -> "host"
+        Common ->
+            "common"
+
+        Browser ->
+            "browser"
+
+        Node ->
+            "node"
+
+        Host ->
+            "host"
 
 
 {-| The [Platform](#Platform) a string names, the inverse of [toString](#toString).
@@ -60,11 +66,20 @@ toString platform =
 fromString : String -> Maybe Platform
 fromString value =
     when value is
-        "common" -> Just Common
-        "browser" -> Just Browser
-        "node" -> Just Node
-        "host" -> Just Host
-        _ -> Nothing
+        "common" ->
+            Just Common
+
+        "browser" ->
+            Just Browser
+
+        "node" ->
+            Just Node
+
+        "host" ->
+            Just Host
+
+        _ ->
+            Nothing
 
 
 {-| Convert a [Platform](#Platform) value to it's JSON representation.
@@ -79,11 +94,21 @@ toJson platform =
 jsonDecoder : Decoder Platform
 jsonDecoder =
     Decode.string
-        |> Decode.andThen (\value ->
-            when String.toLower value is
-                "common" -> Decode.succeed Common
-                "browser" -> Decode.succeed Browser
-                "node" -> Decode.succeed Node
-                "host" -> Decode.succeed Host
-                _ -> Decode.fail (value ++ " is not a valid platform value")
-        )
+        |> Decode.andThen
+            (\value ->
+                when String.toLower value is
+                    "common" ->
+                        Decode.succeed Common
+
+                    "browser" ->
+                        Decode.succeed Browser
+
+                    "node" ->
+                        Decode.succeed Node
+
+                    "host" ->
+                        Decode.succeed Host
+
+                    _ ->
+                        Decode.fail (value ++ " is not a valid platform value")
+            )

@@ -1,19 +1,18 @@
 module Terminal exposing
-    ( Permission
-    , Configuration
-    , Size
-    , initialize
+    ( Configuration
     , Description
-    , describe
-    --
-    , setStdInRawMode
-    , setProcessTitle
     --
     , Listener
+    , Permission
+    , Size
+    , describe
+    , initialize
     , onResize
     , removeListener
+    , setProcessTitle
+    --
+    , setStdInRawMode
     )
-
 
 {-| This lets you interact with the user's terminal, if an interactive
 terminal is connected to this application.
@@ -31,7 +30,6 @@ terminal is connected to this application.
 @docs Listener, onResize, removeListener
 
 -}
-
 
 import Extern exposing (Handle)
 import Source exposing (Source)
@@ -75,18 +73,19 @@ can happen in CI-setups or when used as part of a unix pipe.
 initialize : Task x (Maybe Configuration)
 initialize =
     initWith (\isTTY colorDepth columns rows -> { isTTY = isTTY, colorDepth = colorDepth, columns = columns, rows = rows })
-        |> Task.map (\raw ->
-            if raw.isTTY then
-                Just
-                    { permission = Permission
-                    , colorDepth = raw.colorDepth
-                    , columns = raw.columns
-                    , rows = raw.rows
-                    }
+        |> Task.map
+            (\raw ->
+                if raw.isTTY then
+                    Just
+                        { permission = Permission
+                        , colorDepth = raw.colorDepth
+                        , columns = raw.columns
+                        , rows = raw.rows
+                        }
 
-            else
-                Nothing
-        )
+                else
+                    Nothing
+            )
 
 
 {-| What the attached interactive terminal is like, without the permission to

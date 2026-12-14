@@ -1,8 +1,8 @@
 module Test.Runner.String.Format exposing (format)
 
 import Diff exposing (Change(..))
-import Test.Runner.Failure exposing (InvalidReason(..), Reason(..))
 import Math
+import Test.Runner.Failure exposing (InvalidReason(..), Reason(..))
 
 
 format : String -> Reason -> String
@@ -124,8 +124,8 @@ escapeUnicodeChars s =
         isAsciiChar v =
             (32 <= v && v <= 125)
                 -- in ascii a-z A-Z with a few common special characters
-                && (-- except ` and ^ because they're combining marks, like in è and ê.
-                    Array.member v [ 94, 96 ] == False
+                && -- except ` and ^ because they're combining marks, like in è and ê.
+                   (Array.member v [ 94, 96 ] == False
                    )
     in
     s
@@ -273,15 +273,16 @@ formatEqualityDiffArrows below above =
         , above = { arrows = diffArrowsAbove, value = valueAbove }
         }
 
+
 collectPairs : Array { first : a, second : b } -> { firsts : Array a, seconds : Array b }
 collectPairs arr =
-    Array.foldl 
-        (\{ first, second } acc -> 
+    Array.foldl
+        (\{ first, second } acc ->
             { firsts = Array.pushLast first acc.firsts
-            , seconds = Array.pushLast second acc.seconds 
+            , seconds = Array.pushLast second acc.seconds
             }
         )
-        { firsts = [], seconds = [] } 
+        { firsts = [], seconds = [] }
         arr
 
 

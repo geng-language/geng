@@ -1,20 +1,19 @@
-module Compiler.Backend exposing 
+module Compiler.Backend exposing
     ( Command(..)
-    , MakeFlags
-    , MakeOutput(..)
     , DocsFlags
     , DocsOutput(..)
-    , PackageValidateFlags
+    , MakeFlags
+    , MakeOutput(..)
     , PackageDiffFlags
+    , PackageValidateFlags
     , SourceFile
-    , encodeCommand
-    , run
     --
     , UnsupportedPlatform(..)
-    , downloadUrl
     , download
+    , downloadUrl
+    , encodeCommand
+    , run
     )
-
 
 {-| Functions for working with the Haskell-based Gren compiler backend.
 
@@ -31,21 +30,20 @@ much code as possible shared with the community through `gren-lang/compiler-node
 
 -}
 
-
-import Node
-import FileSystem
-import FileSystem.Path as Path exposing (Path)
+import Bytes exposing (Bytes)
+import ChildProcess exposing (Shell(..))
+import Compiler.ModuleName as ModuleName exposing (ModuleName)
+import Compiler.Outline as Outline exposing (Outline)
 import Compiler.PackageName as PackageName exposing (PackageName)
 import Compiler.Platform as Platform exposing (Platform)
-import Compiler.Outline as Outline exposing (Outline)
-import Compiler.ModuleName as ModuleName exposing (ModuleName)
-import SemanticVersion exposing (SemanticVersion)
-import ChildProcess exposing (Shell(..))
-import Json.Encode as Json
 import Dict exposing (Dict)
-import Task exposing (Task)
-import Bytes exposing (Bytes)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
 import HttpClient
+import Json.Encode as Json
+import Node
+import SemanticVersion exposing (SemanticVersion)
+import Task exposing (Task)
 import WebStream
 
 
@@ -66,13 +64,13 @@ downloadUrl version platform cpuArch =
             when { platform = platform, cpuArch = cpuArch } is
                 { platform = Node.Win32, cpuArch = Node.X64 } ->
                     Just "gren.exe"
-                
+
                 { platform = Node.Darwin, cpuArch = Node.X64 } ->
                     Just "gren_mac"
-                
+
                 { platform = Node.Darwin, cpuArch = Node.Arm64 } ->
                     Just "gren_mac_aarch64"
-                
+
                 { platform = Node.Linux, cpuArch = Node.X64 } ->
                     Just "gren_linux"
 
@@ -123,14 +121,14 @@ type Command
     | PackageDiff PackageDiffFlags
 
 
-{-|-}
+{-| -}
 type alias SourceFile =
     { path : Path
     , data : String
     }
 
 
-{-|-}
+{-| -}
 type alias MakeFlags =
     { optimize : Bool
     , sourcemaps : Bool
@@ -145,7 +143,7 @@ type alias MakeFlags =
     }
 
 
-{-|-}
+{-| -}
 type MakeOutput
     = StdOut
     | DevNull
@@ -154,7 +152,7 @@ type MakeOutput
     | Exe String
 
 
-{-|-}
+{-| -}
 type alias DocsFlags =
     { output : Maybe DocsOutput
     , report : Maybe {}
@@ -176,16 +174,15 @@ type DocsOutput
     | DocsLookup String
 
 
-{-|-}
+{-| -}
 type alias PackageValidateFlags =
     { projectPath : Path
     , knownVersions : Array SemanticVersion
-    , previousVersion :
-        Maybe
-            { outline : Outline
-            , rootSources : Dict String SourceFile
-            , dependencies : Dict String { path : Path, outline : Outline.PkgOutline, sources : Dict String String, local : Bool }
-            }
+    , previousVersion : Maybe
+        { outline : Outline
+        , rootSources : Dict String SourceFile
+        , dependencies : Dict String { path : Path, outline : Outline.PkgOutline, sources : Dict String String, local : Bool }
+        }
     , currentVersion :
         { outline : Outline
         , rootSources : Dict String SourceFile
@@ -194,7 +191,7 @@ type alias PackageValidateFlags =
     }
 
 
-{-|-}
+{-| -}
 type alias PackageBumpFlags =
     { projectPath : Path
     , knownVersions : Array SemanticVersion
@@ -211,7 +208,7 @@ type alias PackageBumpFlags =
     }
 
 
-{-|-}
+{-| -}
 type alias PackageDiffFlags =
     { projectPath : Path
     , firstPackage :
@@ -254,16 +251,17 @@ run permission options =
         colorEnvVar =
             if options.useColor then
                 Dict.singleton "FORCE_COLOR" "1"
+
             else
                 Dict.singleton "NO_COLOR" "1"
     in
-    ChildProcess.spawn 
+    ChildProcess.spawn
         permission
-        (options.pathToString options.compilerPath) 
+        (options.pathToString options.compilerPath)
         []
-        { ( ChildProcess.defaultSpawnOptions ChildProcess.External )
+        { (ChildProcess.defaultSpawnOptions ChildProcess.External)
             | shell = NoShell
-            , environmentVariables = 
+            , environmentVariables =
                 ChildProcess.MergeWithEnvironmentVariables
                     (Dict.union options.environment colorEnvVar)
         }
@@ -298,7 +296,7 @@ commandEncoder interactive pathToString command =
                 , { key = "dependencies", value = Json.dict identity (depsToJson pathToString (chosenVersions flags.dependencies)) flags.dependencies }
                 , { key = "simulate", value = Json.bool flags.simulate }
                 ]
-        
+
         Docs flags ->
             Json.object
                 [ { key = "command", value = Json.string "docs" }
@@ -309,7 +307,7 @@ commandEncoder interactive pathToString command =
                 , { key = "sources", value = Json.dict identity (sourceFileToJson pathToString) flags.rootSources }
                 , { key = "dependencies", value = Json.dict identity (depsToJson pathToString (chosenVersions flags.dependencies)) flags.dependencies }
                 ]
-        
+
         PackageValidate flags ->
             Json.object
                 [ { key = "command", value = Json.string "packageValidate" }
@@ -318,26 +316,26 @@ commandEncoder interactive pathToString command =
                 , { key = "project-path", value = Json.string <| pathToString flags.projectPath }
                 , { key = "current-version"
                   , value =
-                    Json.object
-                        [ { key = "project-outline", value = Outline.toJson (chosenVersions flags.currentVersion.dependencies) flags.currentVersion.outline }
-                        , { key = "sources", value = Json.dict identity (sourceFileToJson pathToString) flags.currentVersion.rootSources }
-                        , { key = "dependencies", value = Json.dict identity (depsToJson pathToString (chosenVersions flags.currentVersion.dependencies)) flags.currentVersion.dependencies }
-                        ]
+                        Json.object
+                            [ { key = "project-outline", value = Outline.toJson (chosenVersions flags.currentVersion.dependencies) flags.currentVersion.outline }
+                            , { key = "sources", value = Json.dict identity (sourceFileToJson pathToString) flags.currentVersion.rootSources }
+                            , { key = "dependencies", value = Json.dict identity (depsToJson pathToString (chosenVersions flags.currentVersion.dependencies)) flags.currentVersion.dependencies }
+                            ]
                   }
                 , { key = "previous-version"
                   , value =
-                    maybeEncoder
-                        (\package ->
-                            Json.object
-                                [ { key = "project-outline", value = Outline.toJson (chosenVersions package.dependencies) package.outline }
-                                , { key = "sources", value = Json.dict identity (sourceFileToJson pathToString) package.rootSources }
-                                , { key = "dependencies", value = Json.dict identity (depsToJson pathToString (chosenVersions package.dependencies)) package.dependencies }
-                                ]
-                        )
-                        flags.previousVersion
+                        maybeEncoder
+                            (\package ->
+                                Json.object
+                                    [ { key = "project-outline", value = Outline.toJson (chosenVersions package.dependencies) package.outline }
+                                    , { key = "sources", value = Json.dict identity (sourceFileToJson pathToString) package.rootSources }
+                                    , { key = "dependencies", value = Json.dict identity (depsToJson pathToString (chosenVersions package.dependencies)) package.dependencies }
+                                    ]
+                            )
+                            flags.previousVersion
                   }
                 ]
-        
+
         PackageBump flags ->
             Json.object
                 [ { key = "command", value = Json.string "packageBump" }
@@ -346,22 +344,22 @@ commandEncoder interactive pathToString command =
                 , { key = "project-path", value = Json.string <| pathToString flags.projectPath }
                 , { key = "current-version"
                   , value =
-                    Json.object
-                        [ { key = "project-outline", value = Outline.toJson (chosenVersions flags.currentVersion.dependencies) flags.currentVersion.outline }
-                        , { key = "sources", value = Json.dict identity (sourceFileToJson pathToString) flags.currentVersion.rootSources }
-                        , { key = "dependencies", value = Json.dict identity (depsToJson pathToString (chosenVersions flags.currentVersion.dependencies)) flags.currentVersion.dependencies }
-                        ]
+                        Json.object
+                            [ { key = "project-outline", value = Outline.toJson (chosenVersions flags.currentVersion.dependencies) flags.currentVersion.outline }
+                            , { key = "sources", value = Json.dict identity (sourceFileToJson pathToString) flags.currentVersion.rootSources }
+                            , { key = "dependencies", value = Json.dict identity (depsToJson pathToString (chosenVersions flags.currentVersion.dependencies)) flags.currentVersion.dependencies }
+                            ]
                   }
                 , { key = "published-version"
                   , value =
-                    Json.object
-                        [ { key = "project-outline", value = Outline.toJson (chosenVersions flags.publishedVersion.dependencies) flags.publishedVersion.outline }
-                        , { key = "sources", value = Json.dict identity (sourceFileToJson pathToString) flags.publishedVersion.rootSources }
-                        , { key = "dependencies", value = Json.dict identity (depsToJson pathToString (chosenVersions flags.publishedVersion.dependencies)) flags.publishedVersion.dependencies }
-                        ]
+                        Json.object
+                            [ { key = "project-outline", value = Outline.toJson (chosenVersions flags.publishedVersion.dependencies) flags.publishedVersion.outline }
+                            , { key = "sources", value = Json.dict identity (sourceFileToJson pathToString) flags.publishedVersion.rootSources }
+                            , { key = "dependencies", value = Json.dict identity (depsToJson pathToString (chosenVersions flags.publishedVersion.dependencies)) flags.publishedVersion.dependencies }
+                            ]
                   }
                 ]
-        
+
         PackageDiff flags ->
             Json.object
                 [ { key = "command", value = Json.string "packageDiff" }
@@ -369,19 +367,19 @@ commandEncoder interactive pathToString command =
                 , { key = "project-path", value = Json.string <| pathToString flags.projectPath }
                 , { key = "first-package"
                   , value =
-                    Json.object
-                        [ { key = "project-outline", value = Outline.toJson (chosenVersions flags.firstPackage.dependencies) flags.firstPackage.outline }
-                        , { key = "sources", value = Json.dict identity (sourceFileToJson pathToString) flags.firstPackage.rootSources }
-                        , { key = "dependencies", value = Json.dict identity (depsToJson pathToString (chosenVersions flags.firstPackage.dependencies)) flags.firstPackage.dependencies }
-                        ]
+                        Json.object
+                            [ { key = "project-outline", value = Outline.toJson (chosenVersions flags.firstPackage.dependencies) flags.firstPackage.outline }
+                            , { key = "sources", value = Json.dict identity (sourceFileToJson pathToString) flags.firstPackage.rootSources }
+                            , { key = "dependencies", value = Json.dict identity (depsToJson pathToString (chosenVersions flags.firstPackage.dependencies)) flags.firstPackage.dependencies }
+                            ]
                   }
                 , { key = "second-package"
                   , value =
-                    Json.object
-                        [ { key = "project-outline", value = Outline.toJson (chosenVersions flags.secondPackage.dependencies) flags.secondPackage.outline }
-                        , { key = "sources", value = Json.dict identity (sourceFileToJson pathToString) flags.secondPackage.rootSources }
-                        , { key = "dependencies", value = Json.dict identity (depsToJson pathToString (chosenVersions flags.secondPackage.dependencies)) flags.secondPackage.dependencies }
-                        ]
+                        Json.object
+                            [ { key = "project-outline", value = Outline.toJson (chosenVersions flags.secondPackage.dependencies) flags.secondPackage.outline }
+                            , { key = "sources", value = Json.dict identity (sourceFileToJson pathToString) flags.secondPackage.rootSources }
+                            , { key = "dependencies", value = Json.dict identity (depsToJson pathToString (chosenVersions flags.secondPackage.dependencies)) flags.secondPackage.dependencies }
+                            ]
                   }
                 ]
 
@@ -440,28 +438,26 @@ maybeToBool maybeVal =
 makeOutputEncoder : MakeOutput -> Json.Value
 makeOutputEncoder output =
     when output is
-        StdOut -> 
+        StdOut ->
             Json.object
-                [ { key = "type", value = Json.string "stdout" }
-                ]
-        
+                [ { key = "type", value = Json.string "stdout" } ]
+
         DevNull ->
             Json.object
-                [ { key = "type", value = Json.string "null" }
-                ]
-        
+                [ { key = "type", value = Json.string "null" } ]
+
         Html path ->
             Json.object
                 [ { key = "type", value = Json.string "html" }
                 , { key = "path", value = Json.string path }
                 ]
-        
+
         Js path ->
             Json.object
                 [ { key = "type", value = Json.string "js" }
                 , { key = "path", value = Json.string path }
                 ]
-        
+
         Exe path ->
             Json.object
                 [ { key = "type", value = Json.string "exe" }
@@ -472,16 +468,14 @@ makeOutputEncoder output =
 docsOutputEncoder : DocsOutput -> Json.Value
 docsOutputEncoder output =
     when output is
-        DocsStdOut -> 
+        DocsStdOut ->
             Json.object
-                [ { key = "type", value = Json.string "stdout" }
-                ]
-        
+                [ { key = "type", value = Json.string "stdout" } ]
+
         DocsDevNull ->
             Json.object
-                [ { key = "type", value = Json.string "null" }
-                ]
-        
+                [ { key = "type", value = Json.string "null" } ]
+
         DocsJson path ->
             Json.object
                 [ { key = "type", value = Json.string "json" }

@@ -1,44 +1,44 @@
 module Terminal.Run exposing
-    ( Error (..)
+    ( Build
     , Compiling
+    , Error(..)
     , ProjectOutline
-    , Build
     , Runner(..)
     , make
     , makeProjectWith
     , makeSimulation
-    , run
     , prettifyError
+    , run
     )
 
 {-| Support the `geng run ModuleName` command.
 -}
 
-import Cli.PrettyPrinter as PP
-import Compiler.PackageName as PackageName exposing (PackageName)
-import Compiler.Backend as Backend
-import Compiler.Paths
 import Bytes exposing (Bytes)
 import ChildProcess
-import Terminal.Ending as Ending
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
+import Compiler.Backend as Backend
 import Compiler.Backend
+import Compiler.ModuleName as ModuleName exposing (ModuleName)
 import Compiler.Outline as Outline exposing (Outline)
-import Compiler.Runtime as Runtime
+import Compiler.PackageName as PackageName exposing (PackageName)
+import Compiler.Paths
 import Compiler.Platform as Platform
+import Compiler.Runtime as Runtime
 import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
-import Compiler.ModuleName as ModuleName exposing (ModuleName)
 import Git
 import Json.Decode as Decode
 import Node
-import WebStream
 import Task exposing (Task)
-import Terminal.PackageInstall as PackageInstall exposing (PackageResolution)
 import Terminal.Beam
-import Terminal.Native
+import Terminal.Ending as Ending
 import Terminal.Help as Help
-import Cli.Report as Report exposing (Report)
+import Terminal.Native
+import Terminal.PackageInstall as PackageInstall exposing (PackageResolution)
+import WebStream
 
 
 type Error
@@ -115,6 +115,7 @@ make config =
         Just packageName ->
             clonePackage config packageName
                 |> Task.andThen (makeProject config)
+
         Nothing ->
             PackageInstall.readProjectOutline config.fsPermission
                 |> Task.mapError ReadProjectOutlineError
@@ -189,7 +190,7 @@ makeProjectWith config build projectOutline =
                         , stdin = nullStream |> WebStream.readable
                         }
                         projectOutline
-                            |> Task.mapError PackageInstallError
+                        |> Task.mapError PackageInstallError
 
                 backendCommand : PackageResolution -> Bytes
                 backendCommand packageResolution =
@@ -197,7 +198,7 @@ makeProjectWith config build projectOutline =
                         { interactiveSession = False
                         , pathToString = config.pathToString
                         }
-                        ( Compiler.Backend.Make
+                        (Compiler.Backend.Make
                             { optimize = False
                             , sourcemaps = False
                             , simulate = build.simulate
@@ -254,7 +255,7 @@ clonePackage config packageName =
     let
         clone =
             Git.fetchLatestVersion config.cpPermission packageName
-                |> Task.andThen 
+                |> Task.andThen
                     (\version ->
                         Git.clonePackageCached
                             { childProcessPermission = config.cpPermission
@@ -264,7 +265,7 @@ clonePackage config packageName =
                             , version = version
                             }
                     )
-                |> Task.mapError 
+                |> Task.mapError
                     (\e ->
                         PackageInstallError <|
                             PackageInstall.PackageInstallGitError <|
@@ -310,9 +311,7 @@ so `Os.Env.setExitCode`'s (D509) and a crash's 1 (D489) reach the caller.
 -}
 runExecutable : RunConfig -> Task Error Int
 runExecutable config =
-    { (ChildProcess.defaultSpawnOptions ChildProcess.Integrated)
-        | shell = ChildProcess.NoShell
-    }
+    { (ChildProcess.defaultSpawnOptions ChildProcess.Integrated) | shell = ChildProcess.NoShell }
         |> ChildProcess.spawn config.cpPermission (config.pathToString config.path) config.arguments
         |> Task.mapError SpawnError
         |> Task.andThen ChildProcess.waitForExit
@@ -363,19 +362,18 @@ runForPlatform config outline =
                     Outline.Pkg outline_ ->
                         Runtime.toPlatform outline_.runtime
                             |> Maybe.withDefault Platform.Common
+
                     Outline.App outline_ ->
                         Outline.appPlatform outline_
 
             path =
                 config.pathToString config.path
-            
+
             -- no shell, as runExecutable and runEscript: under one, a
             -- project in a directory named `x$(touch y)` ran `touch` (a
             -- security review's T2), and a path with a space broke
             runWith command =
-                { (ChildProcess.defaultSpawnOptions ChildProcess.Integrated)
-                    | shell = ChildProcess.NoShell
-                }
+                { (ChildProcess.defaultSpawnOptions ChildProcess.Integrated) | shell = ChildProcess.NoShell }
                     |> ChildProcess.spawn config.cpPermission command (Array.pushFirst path config.arguments)
                     |> Task.mapError SpawnError
                     |> Task.andThen ChildProcess.waitForExit
@@ -422,12 +420,14 @@ getProjectOutline fsPermission path =
                 when decodeResult is
                     Ok outline ->
                         Task.succeed outline
+
                     Err err ->
                         { path = Path.append (Path.fromPosixString Outline.fileName) path, message = err }
                             |> PackageInstall.ReadProjectOutlineInvalid
                             |> ReadProjectOutlineError
                             |> Task.fail
             )
+
 
 getOutputPath : String -> ProjectOutline -> Maybe { outputType : (String -> Backend.MakeOutput), outputPath : Path }
 getOutputPath exeName projectOutline =
@@ -437,12 +437,12 @@ getOutputPath exeName projectOutline =
                 Outline.Pkg outline ->
                     Runtime.toPlatform outline.runtime
                         |> Maybe.withDefault Platform.Common
+
                 Outline.App outline ->
                     Outline.appPlatform outline
 
         getPath outputType fileName =
-            { outputType =
-                outputType
+            { outputType = outputType
             , outputPath =
                 ".geng/" ++ fileName
                     |> Path.fromPosixString
@@ -452,10 +452,13 @@ getOutputPath exeName projectOutline =
     when platform is
         Platform.Node ->
             Just (getPath Backend.Exe exeName)
+
         Platform.Browser ->
             Just (getPath Backend.Html "app.html")
+
         Platform.Common ->
             Nothing
+
         Platform.Host ->
             Nothing
 
@@ -467,7 +470,7 @@ prettifyError error =
             Report.create
                 "NOT AN APPLICATION"
                 Nothing
-                ( PP.words 
+                (PP.words
                     "The module you are trying to run is not an application."
                 )
 
@@ -492,7 +495,6 @@ prettifyError error =
             Report.create
                 "CANNOT START A PROCESS"
                 Nothing
-                ( PP.words
+                (PP.words
                     ("I could not start `" ++ err.program ++ "`: " ++ err.errorCode)
                 )
-

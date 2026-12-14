@@ -44,7 +44,6 @@ parse source =
                 |> Result.map (\found -> { statements = found.value })
 
 
-
 -- PLUMBING
 
 
@@ -288,7 +287,6 @@ block what element tokens i =
                 neverClosed open what close
 
 
-
 -- NUMBERS
 
 
@@ -397,7 +395,6 @@ number signed what tokens i =
             expected digits what
 
 
-
 -- STATEMENTS
 
 
@@ -445,13 +442,13 @@ statement tokens i =
                         i + 2
             in
             next (text "the imported file's path, in quotes" tokens pathAt) <| \path j ->
-                next (symbol ';' "after the import" tokens j) <| \_ k ->
-                    done (Just (Syntax.Import { at = at, modifier = modifier, path = path })) k
+            next (symbol ';' "after the import" tokens j) <| \_ k ->
+                done (Just (Syntax.Import { at = at, modifier = modifier, path = path })) k
 
         Identifier "package" ->
             next (dottedName False "the package's name" tokens (i + 1)) <| \name j ->
-                next (symbol ';' "after the package's name" tokens j) <| \_ k ->
-                    done (Just (Syntax.Package { at = at, name = name.name })) k
+            next (symbol ';' "after the package's name" tokens j) <| \_ k ->
+                done (Just (Syntax.Package { at = at, name = name.name })) k
 
         Identifier "option" ->
             next (optionStatement tokens i) <| \option j ->
@@ -467,13 +464,13 @@ statement tokens i =
 
         Identifier "service" ->
             next (identifier "the service's name" tokens (i + 1)) <| \name j ->
-                next (skipBlock ("the service `" ++ name.name ++ "`") tokens j) <| \_ k ->
-                    done (Just (Syntax.Service { at = at, name = name.name })) k
+            next (skipBlock ("the service `" ++ name.name ++ "`") tokens j) <| \_ k ->
+                done (Just (Syntax.Service { at = at, name = name.name })) k
 
         Identifier "extend" ->
             next (dottedName True "the name of the message being extended" tokens (i + 1)) <| \name j ->
-                next (skipBlock ("the `extend " ++ name.name ++ "`") tokens j) <| \_ k ->
-                    done (Just (Syntax.Extend { at = at, extendee = name.name })) k
+            next (skipBlock ("the `extend " ++ name.name ++ "`") tokens j) <| \_ k ->
+                done (Just (Syntax.Extend { at = at, extendee = name.name })) k
 
         _ ->
             expected t "`syntax`, `package`, `import`, `option`, `message`, `enum` or `service`"
@@ -486,10 +483,9 @@ syntaxStatement keyword tokens i =
             positionOf (tokenAt tokens i)
     in
     next (symbol '=' ("after `" ++ keyword ++ "`") tokens (i + 1)) <| \_ j ->
-        next (text "a quoted name such as \"proto3\"" tokens j) <| \value k ->
-            next (symbol ';' ("after the " ++ keyword) tokens k) <| \_ l ->
-                done (Just (Syntax.Syntax { at = at, keyword = keyword, value = value })) l
-
+    next (text "a quoted name such as \"proto3\"" tokens j) <| \value k ->
+    next (symbol ';' ("after the " ++ keyword) tokens k) <| \_ l ->
+        done (Just (Syntax.Syntax { at = at, keyword = keyword, value = value })) l
 
 
 -- OPTIONS
@@ -498,8 +494,8 @@ syntaxStatement keyword tokens i =
 optionStatement : Tokens -> Int -> Parsed Syntax.Option
 optionStatement tokens i =
     next (optionBody tokens (i + 1)) <| \option j ->
-        next (symbol ';' "after the option's value" tokens j) <| \_ k ->
-            done option k
+    next (symbol ';' "after the option's value" tokens j) <| \_ k ->
+        done option k
 
 
 {-| `name = value`, where a name is dotted parts and a part in parentheses is a
@@ -512,9 +508,9 @@ optionBody tokens i =
             positionOf (tokenAt tokens i)
     in
     next (optionName tokens i []) <| \name j ->
-        next (symbol '=' "after the option's name" tokens j) <| \_ k ->
-            next (constant tokens k) <| \value l ->
-                done { at = at, name = name, value = value } l
+    next (symbol '=' "after the option's name" tokens j) <| \_ k ->
+    next (constant tokens k) <| \value l ->
+        done { at = at, name = name, value = value } l
 
 
 optionName : Tokens -> Int -> Array Syntax.OptionPart -> Parsed (Array Syntax.OptionPart)
@@ -536,8 +532,8 @@ optionName tokens i acc =
 
         Symbol '(' ->
             next (dottedName True "the custom option's name" tokens (i + 1)) <| \name j ->
-                next (symbol ')' "after the custom option's name" tokens j) <| \_ k ->
-                    continue (Syntax.Extension name.name) k
+            next (symbol ')' "after the custom option's name" tokens j) <| \_ k ->
+                continue (Syntax.Extension name.name) k
 
         _ ->
             expected t "an option's name"
@@ -635,7 +631,6 @@ fieldOptionsFrom tokens i acc =
             expected t "`,` or `]` after an option"
 
 
-
 -- MESSAGES
 
 
@@ -646,8 +641,8 @@ message tokens i =
             positionOf (tokenAt tokens i)
     in
     next (identifier "the message's name" tokens (i + 1)) <| \name j ->
-        next (block ("the message `" ++ name.name ++ "`") (messageElement tokens) tokens j) <| \elements k ->
-            done (Syntax.Message { at = at, name = name.name, elements = elements }) k
+    next (block ("the message `" ++ name.name ++ "`") (messageElement tokens) tokens j) <| \elements k ->
+        done (Syntax.Message { at = at, name = name.name, elements = elements }) k
 
 
 messageElement : Tokens -> Int -> Parsed (Maybe Syntax.Element)
@@ -689,8 +684,8 @@ messageElement tokens i =
 
         Identifier "extend" ->
             next (dottedName True "the name of the message being extended" tokens (i + 1)) <| \name j ->
-                next (skipBlock ("the `extend " ++ name.name ++ "`") tokens j) <| \_ k ->
-                    done (Just (Syntax.NestedExtend at)) k
+            next (skipBlock ("the `extend " ++ name.name ++ "`") tokens j) <| \_ k ->
+                done (Just (Syntax.NestedExtend at)) k
 
         _ ->
             next (fieldLike tokens i) <| \found j ->
@@ -772,32 +767,32 @@ fieldLike tokens i =
 
     else if isWord "group" typeToken && isIdentifier (tokenAt tokens (j + 1)) && isSymbol '=' (tokenAt tokens (j + 2)) then
         next (identifier "the group's name" tokens (j + 1)) <| \name k ->
-            next (number False "the group's field number" tokens (k + 1)) <| \_ l ->
-                next (fieldOptions tokens l) <| \_ m ->
-                    next (block ("the group `" ++ name.name ++ "`") (messageElement tokens) tokens m) <| \_ n ->
-                        done (GroupLike { at = positionOf t, name = name.name }) n
+        next (number False "the group's field number" tokens (k + 1)) <| \_ l ->
+        next (fieldOptions tokens l) <| \_ m ->
+        next (block ("the group `" ++ name.name ++ "`") (messageElement tokens) tokens m) <| \_ n ->
+            done (GroupLike { at = positionOf t, name = name.name }) n
 
     else
         next (dottedName True "a field's type" tokens j) <| \typeName k ->
-            next (identifier "the field's name" tokens k) <| \name l ->
-                next (symbol '=' ("after the field `" ++ name.name ++ "`") tokens l) <| \_ m ->
-                    next (number False "the field's number" tokens m) <| \fieldNumber n ->
-                        next (fieldOptions tokens n) <| \options o ->
-                            next (symbol ';' ("after the field `" ++ name.name ++ "`") tokens o) <| \_ p ->
-                                done
-                                    (PlainField
-                                        { at = positionOf t
-                                        , label = label
-                                        , labelAt = positionOf t
-                                        , typeName = typeName.name
-                                        , typeAt = typeName.at
-                                        , name = name.name
-                                        , nameAt = name.at
-                                        , number = fieldNumber
-                                        , options = options
-                                        }
-                                    )
-                                    p
+        next (identifier "the field's name" tokens k) <| \name l ->
+        next (symbol '=' ("after the field `" ++ name.name ++ "`") tokens l) <| \_ m ->
+        next (number False "the field's number" tokens m) <| \fieldNumber n ->
+        next (fieldOptions tokens n) <| \options o ->
+        next (symbol ';' ("after the field `" ++ name.name ++ "`") tokens o) <| \_ p ->
+            done
+                (PlainField
+                    { at = positionOf t
+                    , label = label
+                    , labelAt = positionOf t
+                    , typeName = typeName.name
+                    , typeAt = typeName.at
+                    , name = name.name
+                    , nameAt = name.at
+                    , number = fieldNumber
+                    , options = options
+                    }
+                )
+                p
 
 
 isIdentifier : Located -> Bool
@@ -817,26 +812,26 @@ mapField tokens i =
             positionOf (tokenAt tokens i)
     in
     next (dottedName True "the map's key type" tokens (i + 2)) <| \key j ->
-        next (symbol ',' "after the map's key type" tokens j) <| \_ k ->
-            next (dottedName True "the map's value type" tokens k) <| \value l ->
-                next (symbol '>' "after the map's value type" tokens l) <| \_ m ->
-                    next (identifier "the map's name" tokens m) <| \name n ->
-                        next (symbol '=' ("after the map `" ++ name.name ++ "`") tokens n) <| \_ o ->
-                            next (number False "the map's field number" tokens o) <| \fieldNumber p ->
-                                next (fieldOptions tokens p) <| \options q ->
-                                    next (symbol ';' ("after the map `" ++ name.name ++ "`") tokens q) <| \_ r ->
-                                        done
-                                            { at = at
-                                            , keyType = key.name
-                                            , keyAt = key.at
-                                            , valueType = value.name
-                                            , valueAt = value.at
-                                            , name = name.name
-                                            , nameAt = name.at
-                                            , number = fieldNumber
-                                            , options = options
-                                            }
-                                            r
+    next (symbol ',' "after the map's key type" tokens j) <| \_ k ->
+    next (dottedName True "the map's value type" tokens k) <| \value l ->
+    next (symbol '>' "after the map's value type" tokens l) <| \_ m ->
+    next (identifier "the map's name" tokens m) <| \name n ->
+    next (symbol '=' ("after the map `" ++ name.name ++ "`") tokens n) <| \_ o ->
+    next (number False "the map's field number" tokens o) <| \fieldNumber p ->
+    next (fieldOptions tokens p) <| \options q ->
+    next (symbol ';' ("after the map `" ++ name.name ++ "`") tokens q) <| \_ r ->
+        done
+            { at = at
+            , keyType = key.name
+            , keyAt = key.at
+            , valueType = value.name
+            , valueAt = value.at
+            , name = name.name
+            , nameAt = name.at
+            , number = fieldNumber
+            , options = options
+            }
+            r
 
 
 oneof : Tokens -> Int -> Parsed Syntax.Oneof
@@ -846,8 +841,8 @@ oneof tokens i =
             positionOf (tokenAt tokens i)
     in
     next (identifier "the oneof's name" tokens (i + 1)) <| \name j ->
-        next (block ("the oneof `" ++ name.name ++ "`") (oneofElement tokens) tokens j) <| \elements k ->
-            done { at = at, name = name.name, elements = elements } k
+    next (block ("the oneof `" ++ name.name ++ "`") (oneofElement tokens) tokens j) <| \elements k ->
+        done { at = at, name = name.name, elements = elements } k
 
 
 oneofElement : Tokens -> Int -> Parsed (Maybe Syntax.OneofElement)
@@ -880,7 +875,6 @@ oneofElement tokens i =
                         )
                     )
                     j
-
 
 
 -- RESERVED
@@ -962,7 +956,6 @@ reservedRanges tokens i acc =
             continue Syntax.Single j
 
 
-
 -- ENUMS
 
 
@@ -973,8 +966,8 @@ enum tokens i =
             positionOf (tokenAt tokens i)
     in
     next (identifier "the enum's name" tokens (i + 1)) <| \name j ->
-        next (block ("the enum `" ++ name.name ++ "`") (enumElement tokens) tokens j) <| \elements k ->
-            done { at = at, name = name.name, elements = elements } k
+    next (block ("the enum `" ++ name.name ++ "`") (enumElement tokens) tokens j) <| \elements k ->
+        done { at = at, name = name.name, elements = elements } k
 
 
 enumElement : Tokens -> Int -> Parsed (Maybe Syntax.EnumElement)
@@ -997,8 +990,8 @@ enumElement tokens i =
 
         _ ->
             next (identifier "an enum value's name" tokens i) <| \name j ->
-                next (symbol '=' ("after the enum value `" ++ name.name ++ "`") tokens j) <| \_ k ->
-                    next (number True ("the number of `" ++ name.name ++ "`") tokens k) <| \value l ->
-                        next (fieldOptions tokens l) <| \options m ->
-                            next (symbol ';' ("after the enum value `" ++ name.name ++ "`") tokens m) <| \_ n ->
-                                done (Just (Syntax.ValueElement { at = name.at, name = name.name, number = value, options = options })) n
+            next (symbol '=' ("after the enum value `" ++ name.name ++ "`") tokens j) <| \_ k ->
+            next (number True ("the number of `" ++ name.name ++ "`") tokens k) <| \value l ->
+            next (fieldOptions tokens l) <| \options m ->
+            next (symbol ';' ("after the enum value `" ++ name.name ++ "`") tokens m) <| \_ n ->
+                done (Just (Syntax.ValueElement { at = name.at, name = name.name, number = value, options = options })) n

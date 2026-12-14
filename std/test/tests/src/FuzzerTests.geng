@@ -247,6 +247,7 @@ fuzzerSpecificationTests =
                 , simplifiesTowards "(-,0) non-zero" -1 (Fuzz.intRange -5 0) (\n -> n == 0)
                 , simplifiesTowards "(-,-) simplest" -1 (Fuzz.intRange -5 -1) fullySimplify
                 , simplifiesTowards "(-,-) non-high" -2 (Fuzz.intRange -5 -1) (\n -> n == -1)
+
                 -- On Geng an `Int` stops at 0x7FFFFFFF, so the range 2^32 wide
                 -- that this case was about is minInt..maxInt, whose upper half
                 -- starts at zero.
@@ -268,6 +269,7 @@ fuzzerSpecificationTests =
             , group "intAtLeast"
                 [ cannotGenerateSatisfying "below the limit" (Fuzz.intAtLeast 5) (\n -> n < 5)
                 , canGenerateSatisfying "above the limit" (Fuzz.intAtLeast 5) (\n -> n > 5)
+
                 -- On Geng the range ends at `Random.maxInt`, which an `Int` cannot
                 -- exceed, so the check is that the top of it is reached.
                 , canGenerateSatisfying "the upper half of Int" (Fuzz.intAtLeast 5) (\n -> n > Random.maxInt // 2)
@@ -275,6 +277,7 @@ fuzzerSpecificationTests =
             , group "intAtMost"
                 [ canGenerateSatisfying "below the limit" (Fuzz.intAtMost 5) (\n -> n < 5)
                 , cannotGenerateSatisfying "above the limit" (Fuzz.intAtMost 5) (\n -> n > 5)
+
                 -- On Geng the range starts at `Random.minInt`, which an `Int`
                 -- cannot go below, so the check is that the bottom of it is reached.
                 , canGenerateSatisfying "the lower half of Int" (Fuzz.intAtMost 5) (\n -> n < Random.minInt // 2)
@@ -1102,6 +1105,7 @@ fuzzerSpecificationTests =
                 , simplifiesTowards "(-,+) non-zero" -5 (Fuzz.floatRange -5 5) (\n -> n == 0)
                 , simplifiesTowards "(-,+) non-zero non-low" 5 (Fuzz.floatRange -5 5) (\n -> n == 0 || n == -5)
                 , simplifiesTowards "(0,+) simplest" 0 (Fuzz.floatRange 0 5) fullySimplify
+
                 -- This said 1.1102230246251567e-15, and passed on stock only because the
                 -- check is `String.contains`: the value it shrinks to is 5, and "5"
                 -- is inside "1.1102230246251567e-15". Stock shrinks to 5 from each of

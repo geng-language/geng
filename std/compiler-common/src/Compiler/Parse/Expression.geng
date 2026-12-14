@@ -1,30 +1,28 @@
 module Compiler.Parse.Expression exposing
-    ( Error (..)
-    , parser
-    , letDefNamedParser
+    ( Error(..)
     , defArgsAndBodyParser
     , errorToString
+    , letDefNamedParser
+    , parser
     )
-
 
 {-| This module provides parsers for Geng expressions.
 
 @docs parser, Error, errorToString, letDefNamedParser, defArgsAndBodyParser
 -}
 
-
-import String.Parser.Advanced as Parser exposing (Parser)
 import Compiler.Ast.Source as AST
-import Compiler.SourcePosition as SourcePosition
+import Compiler.Parse.Context exposing (Context)
 import Compiler.Parse.Number as Number
 import Compiler.Parse.Operator as Operator
-import Compiler.Parse.String as String
-import Compiler.Parse.Space as Space
-import Compiler.Parse.Variable as Variable
 import Compiler.Parse.Pattern as Pattern
+import Compiler.Parse.Space as Space
+import Compiler.Parse.String as String
 import Compiler.Parse.Type as Type
+import Compiler.Parse.Variable as Variable
+import Compiler.SourcePosition as SourcePosition
 import Set exposing (Set)
-import Compiler.Parse.Context exposing (Context)
+import String.Parser.Advanced as Parser exposing (Parser)
 
 
 {-| The kind of errors that can happen while parsing expressions.
@@ -56,52 +54,52 @@ errorToString error =
     when error is
         ExpectedChar char ->
             "Expected character '" ++ String.fromChar char ++ "'"
-        
+
         ExpectedKeyword keyword ->
             "Expected keyword '" ++ keyword ++ "'"
-        
+
         VariableError varError ->
             Variable.errorToString varError
-        
+
         NumberError numError ->
             Number.errorToString numError
-        
+
         StringError strError ->
             String.errorToString strError
-        
+
         PatternError patError ->
             Pattern.errorToString patError
-        
+
         TypeError typeError ->
             Type.errorToString typeError
-        
+
         WildcardAttempt ->
             "Wildcard patterns are not allowed in expressions"
-        
+
         ExpectedLowerVariable _ ->
             "Expected lower case variable"
-        
+
         NameMismatch { first, second } ->
             "Name mismatch: expected '" ++ first ++ "' but got '" ++ second ++ "'"
 
         DefinitionNotUnderAnnotation name ->
             "Expected the definition of '" ++ name ++ "' to start in the column its type annotation does"
-        
+
         IndentError ->
             "Indentation error"
-        
+
         BadOperator op ->
             "Invalid operator: '" ++ op ++ "'"
-        
+
         InvalidOperatorChar ->
             "Invalid operator character"
-        
+
         SpaceError spaceError ->
             Space.errorToString spaceError
-        
+
         OperatorError opError ->
             Operator.errorToString opError
-        
+
         InternalError ->
             "Internal parser error"
 
@@ -144,7 +142,7 @@ parser =
                                                         , right = finalExpression
                                                         }
                                                     )
-                                        
+
                                             Nothing ->
                                                 finalExpression
                                     )
@@ -227,7 +225,7 @@ argOrOperatorLoop state =
                     else
                         rightOperand operator state
                 )
-                |> Parser.skip spaceParser
+            |> Parser.skip spaceParser
         , Parser.succeed (\arg -> Parser.Loop <| pushStateArg arg state)
             |> Parser.skip checkIndent
             |> Parser.keep term
@@ -254,17 +252,17 @@ the newest array and writes in place (geng-lang D703); the arguments were a
 Builder while a push copied (m3-sweep.md §SW37), and are an Array again since
 D927, as every loop's accumulator is.
 -}
-pushStateArg : AST.Expression -> ArgOrOperatorState -> ArgOrOperatorState 
+pushStateArg : AST.Expression -> ArgOrOperatorState -> ArgOrOperatorState
 pushStateArg arg state =
     { state | currentArgs = Array.pushLast arg state.currentArgs }
 
 
-pushStateOperator : AST.Expression -> SourcePosition.Located String -> ArgOrOperatorState -> ArgOrOperatorState 
+pushStateOperator : AST.Expression -> SourcePosition.Located String -> ArgOrOperatorState -> ArgOrOperatorState
 pushStateOperator expr operator state =
     let
         leftExpression =
             toCall state.currentTerm state.currentArgs
-        
+
         binopExpression =
             SourcePosition.at
                 leftExpression.start
@@ -295,7 +293,7 @@ pushStateOperator expr operator state =
                     , operator = operator
                     }
             }
-        
+
         Nothing ->
             { currentTerm = expr
             , currentArgs = []
@@ -413,7 +411,7 @@ letDefNamedParser =
                                         |> Parser.mapError TypeError
                                     )
                                 |> Parser.keep
-                                    ( SourcePosition.parser lowerCaseVariable
+                                    (SourcePosition.parser lowerCaseVariable
                                         |> Parser.andThen
                                             (\var2 ->
                                                 if var.value /= var2.value then
@@ -423,16 +421,17 @@ letDefNamedParser =
                                                             , second = var2.value
                                                             }
 
-                                                -- `gren make` holds the definition to the
-                                                -- column of its annotation's name
-                                                -- (geng-lang `m3-sweep.md` D685).
-                                                else if var2.start.col /= var.start.col then
+                                                else if
+                                                    -- `gren make` holds the definition to the
+                                                    -- column of its annotation's name
+                                                    -- (geng-lang `m3-sweep.md` D685).
+                                                    var2.start.col /= var.start.col
+                                                then
                                                     Parser.problem (DefinitionNotUnderAnnotation var.value)
 
                                                 else
                                                     Parser.succeed var2
                                             )
-                            
                                     )
                                 |> Parser.skip spaceParser
                             , Parser.succeed Nothing
@@ -734,6 +733,7 @@ functionArgsParser terminator array =
 
 -- TERM
 
+
 possiblyNegativeTerm : Parser Context Error AST.Expression
 possiblyNegativeTerm =
     Parser.oneOf
@@ -744,7 +744,6 @@ possiblyNegativeTerm =
             |> Parser.keep Parser.getPosition
         , term
         ]
-
 
 
 {-| The end of a parenthesized expression: `)`, or an annotation and then `)`.
@@ -781,7 +780,7 @@ term =
     Parser.succeed (\start expr end -> SourcePosition.at start end expr)
         |> Parser.keep Parser.getPosition
         |> Parser.keep
-            ( Parser.oneOf
+            (Parser.oneOf
                 [ Parser.succeed AST.Parens
                     |> Parser.skip (Parser.chompChar '(' (ExpectedChar '('))
                     |> Parser.skip spaceParser
@@ -810,7 +809,7 @@ term =
                                     )
                                 |> Parser.skip spaceParser
                                 |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
-                             , Parser.lazy (\_ -> parser)
+                            , Parser.lazy (\_ -> parser)
                                 |> Parser.skip spaceParser
                                 |> Parser.andThen parenthesizedEnd
                             ]
@@ -898,7 +897,6 @@ term =
                                 expr.start
                                 body.end
                                 expr.value
-                                
 
                     _ ->
                         Parser.succeed expr

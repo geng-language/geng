@@ -1,7 +1,10 @@
 module Inspect exposing
     ( Inspect
-    , ctor, record, arg
-    , Proxy, none
+    , Proxy
+    , arg
+    , ctor
+    , none
+    , record
     )
 
 {-| Turning a value into a string a person can read.
@@ -155,7 +158,6 @@ brackets render xs =
     "[" ++ String.join ", " (Array.map render xs) ++ "]"
 
 
-
 -- THE THREE SHAPES A DERIVED INSTANCE PRODUCES
 --
 -- The generator decides *which* components to render and this module decides
@@ -277,7 +279,6 @@ hasTopLevelSpace depth quote chars =
 
                     else
                         hasTopLevelSpace depth Nothing rest
-
 
 
 -- THE PRIMITIVES
@@ -468,20 +469,20 @@ instance Inspect Float32 where
 float32Digits : Float32 -> String
 float32Digits f =
     if isNaN f then
-            "nan"
+        "nan"
 
-        else if isInfinite f then
-            if f < 0 then
-                "-infinity"
-
-            else
-                "infinity"
-
-        else if isNegativeZero32 f then
-            "-0.0"
+    else if isInfinite f then
+        if f < 0 then
+            "-infinity"
 
         else
-            String.fromFloat32 f
+            "infinity"
+
+    else if isNegativeZero32 f then
+        "-0.0"
+
+    else
+        String.fromFloat32 f
 
 
 {-| `1.0 / f` is the only thing that tells the two zeros apart, and it has to be
@@ -602,7 +603,6 @@ hex n =
 hexDigit : Int -> String
 hexDigit n =
     String.slice n (n + 1) "0123456789ABCDEF"
-
 
 
 -- THE TYPES BELOW THIS MODULE IN THE IMPORT GRAPH

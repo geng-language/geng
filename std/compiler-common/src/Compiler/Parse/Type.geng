@@ -1,26 +1,24 @@
 module Compiler.Parse.Type exposing
-    ( Error (..)
-    , expression
-    , term
+    ( Error(..)
     , annotation
     , errorToString
+    , expression
+    , term
     )
-
 
 {-| This module provides parsers for Geng type expressions.
 
 @docs expression, term, annotation, Error, errorToString
 -}
 
-
-import Compiler.Parse.Context exposing (Context)
-import String.Parser.Advanced as Parser exposing (Parser)
-import Compiler.SourcePosition as SourcePosition
 import Compiler.Ast.Source as AST
-import Compiler.Parse.Variable as Variable
+import Compiler.Parse.Context exposing (Context)
 import Compiler.Parse.Number as Number
 import Compiler.Parse.Operator as Operator
 import Compiler.Parse.Space as Space
+import Compiler.Parse.Variable as Variable
+import Compiler.SourcePosition as SourcePosition
+import String.Parser.Advanced as Parser exposing (Parser)
 
 
 {-| The kind of errors that can happen while parsing types.
@@ -42,16 +40,16 @@ errorToString error =
     when error is
         ExpectedChar char ->
             "Expected '" ++ String.fromChar char ++ "'"
-        
+
         ExpectedString str ->
             "Expected string '" ++ str ++ "'"
-        
+
         VariableError varError ->
             Variable.errorToString varError
-        
+
         ExpectedIndent ->
             "Expected indentation"
-        
+
         SpaceError spaceError ->
             Space.errorToString spaceError
 
@@ -372,7 +370,6 @@ namedHead =
             |> Parser.skip (Parser.chompChar ':' (ExpectedChar ':'))
             |> Parser.backtrackable
         ]
-
 
 
 -- PREDICATES

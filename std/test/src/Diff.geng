@@ -111,8 +111,8 @@ testDiff a b =
 
 
 makeChanges :
-    Eq a =>
-    (Int -> Maybe a)
+    Eq a
+    => (Int -> Maybe a)
     -> (Int -> Maybe a)
     -> Array { x : Int, y : Int }
     -> Result BugReport (Array (Change a))
@@ -126,8 +126,8 @@ makeChanges getA getB path =
 
 
 makeChangesHelp :
-    Eq a =>
-    Array (Change a)
+    Eq a
+    => Array (Change a)
     -> (Int -> Maybe a)
     -> (Int -> Maybe a)
     -> { x : Int, y : Int }
@@ -170,7 +170,7 @@ makeChangesHelp changes getA getB { x, y } path =
             in
             when change is
                 Ok c ->
-                    makeChangesHelp (Array.pushFirst c changes) getA getB { x =  prevX, y = prevY } tail
+                    makeChangesHelp (Array.pushFirst c changes) getA getB { x = prevX, y = prevY } tail
 
                 Err e ->
                     Err e
@@ -206,7 +206,6 @@ ondLoopDK snake_ offset d k v =
 
             Continue v_ ->
                 ondLoopDK snake_ offset d (k + 2) v_
-
 
 
 -- Wu's O(NP) algorithm (http://myerslab.mpi-cbg.de/wp-content/uploads/2014/06/np_diff.pdf)
@@ -314,8 +313,8 @@ step snake_ offset k v =
 
 
 snake :
-    Eq a =>
-    (Int -> Maybe a)
+    Eq a
+    => (Int -> Maybe a)
     -> (Int -> Maybe a)
     -> Int
     -> Int

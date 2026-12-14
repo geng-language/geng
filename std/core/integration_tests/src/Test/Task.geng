@@ -1,16 +1,16 @@
 module Test.Task exposing (tests)
 
 import Array
+import Await exposing (await, awaitError)
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Crypto
+import Effectful exposing (concat, describe, test)
 import Expect exposing (Expectation)
 import Math
 import Maybe exposing (Maybe(..))
 import Process
 import Task exposing (Task)
-import Effectful exposing (concat, describe, test)
-import Await exposing (await, awaitError)
 import Time
 
 
@@ -278,7 +278,6 @@ tests =
         ]
 
 
-
 -- Task duration helpers
 
 
@@ -297,26 +296,23 @@ duration d =
 
 withDuration : Task x a -> Task (Duration x) (Duration a)
 withDuration task =
-    Task.await Time.now <|
-        \start ->
-            task
-                |> Task.onError
-                    (\x ->
-                        Task.await Time.now <|
-                            \end ->
-                                Task.fail
-                                    { start = start
-                                    , end = end
-                                    , value = x
-                                    }
-                    )
-                |> Task.andThen
-                    (\a ->
-                        Task.await Time.now <|
-                            \end ->
-                                Task.succeed
-                                    { start = start
-                                    , end = end
-                                    , value = a
-                                    }
-                    )
+    Task.await Time.now <| \start ->
+        task
+            |> Task.onError
+                (\x ->
+                    Task.await Time.now <| \end ->
+                        Task.fail
+                            { start = start
+                            , end = end
+                            , value = x
+                            }
+                )
+            |> Task.andThen
+                (\a ->
+                    Task.await Time.now <| \end ->
+                        Task.succeed
+                            { start = start
+                            , end = end
+                            , value = a
+                            }
+                )

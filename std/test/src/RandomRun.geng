@@ -38,7 +38,6 @@ is not a choice.
 -}
 type alias RandomRun =
     { data : Queue UInt32
-
     -- derived precomputed data:
     , length : Int
     }
@@ -89,16 +88,17 @@ isFull run =
 nextChoice : RandomRun -> Maybe { first : UInt32, rest : RandomRun }
 nextChoice run =
     when Queue.dequeue run.data is
-        {  first = Nothing } ->
+        { first = Nothing } ->
             Nothing
 
-        {  first = Just first, rest } ->
+        { first = Just first, rest } ->
             Just
                 { first = first
-                , rest = { run
-                    | length = run.length - 1
-                    , data = rest
-                  }
+                , rest =
+                    { run
+                        | length = run.length - 1
+                        , data = rest
+                    }
                 }
 
 
@@ -265,12 +265,11 @@ swapChunks { leftChunk, rightChunk } run =
 swapIfOutOfOrder :
     { leftIndex : Int, rightIndex : Int }
     -> RandomRun
-    ->
-        Maybe
-            { newRun : RandomRun
-            , newLeftValue : UInt32
-            , newRightValue : UInt32
-            }
+    -> Maybe
+        { newRun : RandomRun
+        , newLeftValue : UInt32
+        , newRightValue : UInt32
+        }
 swapIfOutOfOrder { leftIndex, rightIndex } run =
     let
         list =
@@ -333,7 +332,7 @@ compare a b =
 
         GT ->
             GT
-    
+
 
 toArray : RandomRun -> Array UInt32
 toArray run =

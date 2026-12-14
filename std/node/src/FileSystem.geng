@@ -1,70 +1,69 @@
 module FileSystem exposing
-    ( Permission
-    , initialize
+    ( AccessPermission(..)
+    , EntityType(..)
     -- Errors
     , Error
-    , errorPath
-    , errorCode
-    , errorToString
-    , errorIsPermissionDenied
-    , errorIsFileExists
-    , errorIsDirectoryFound
-    , errorIsTooManyOpenFiles
-    , errorIsNoSuchFileOrDirectory
-    , errorIsNotADirectory
-    , errorIsDirectoryNotEmpty
-    , errorIsNotPermitted
-    , errorIsLinkLoop
-    , errorIsPathTooLong
-    , errorIsInvalidInput
-    , errorIsIO
     -- Metadata
     , Metadata
-    , EntityType(..)
-    , metadata
-    , AccessPermission(..)
-    , checkAccess
-    , changeAccess
+    , Permission
+    , ReadFileStreamMode(..)
+    -- Watch
+    , WatchEvent(..)
+    , Watcher
+    , WriteFileStreamMode(..)
     , accessPermissionsToInt
-    , errorAt
-    , metadataFromHost
-    , changeOwner
-    , changeTimes
-    , move
-    , realPath
     -- Files
     , appendToFile
+    , changeAccess
+    , changeOwner
+    , changeTimes
+    , checkAccess
     , copyFile
-    , readFile
-    , ReadFileStreamMode (..)
-    , readFileStream
-    , writeFile
-    , WriteFileStreamMode (..)
-    , writeFileStream
-    , truncateFile
-    , remove
+    , currentWorkingDirectory
+    , devNull
+    , errorAt
+    , errorCode
+    , errorIsDirectoryFound
+    , errorIsDirectoryNotEmpty
+    , errorIsFileExists
+    , errorIsIO
+    , errorIsInvalidInput
+    , errorIsLinkLoop
+    , errorIsNoSuchFileOrDirectory
+    , errorIsNotADirectory
+    , errorIsNotPermitted
+    , errorIsPathTooLong
+    , errorIsPermissionDenied
+    , errorIsTooManyOpenFiles
+    , errorPath
+    , errorToString
+    -- Links
+    , hardLink
+    --
+    , homeDirectory
+    , initialize
     -- Directories
     , listDirectory
     , makeDirectory
     , makeTempDirectory
-    -- Links
-    , hardLink
-    , softLink
+    , metadata
+    , metadataFromHost
+    , move
+    , readFile
+    , readFileStream
     , readLink
+    , realPath
+    , remove
+    , softLink
+    , tmpDirectory
+    , truncateFile
     , unlink
-    -- Watch
-    , WatchEvent(..)
-    , Watcher
+    , unwatch
     , watch
     , watchRecursive
-    , unwatch
-    --
-    , homeDirectory
-    , currentWorkingDirectory
-    , tmpDirectory
-    , devNull
+    , writeFile
+    , writeFileStream
     )
-
 
 {-| This module provides access to the file system. It allows you to read and write files, create directories and links etc.
 
@@ -108,13 +107,12 @@ this module's [`Error`](#Error) and answer its [`Metadata`](#Metadata).
 
 -}
 
-
-import Internal.Host exposing (pathToString, pathFromString)
 import Bytes exposing (Bytes)
 import Extern exposing (Handle)
+import FileSystem.Path exposing (Path)
+import Internal.Host exposing (pathFromString, pathToString)
 import Source exposing (Source)
 import Task exposing (Task)
-import FileSystem.Path exposing (Path)
 import Time
 import WebStream
 
@@ -343,20 +341,21 @@ checkAccess _ permissions path =
 
 {-| Change the access permissions for the entity's owner, group and everyone else.
 -}
-changeAccess 
-    : Permission
-    -> { owner : Array AccessPermission 
-       , group : Array AccessPermission
-       , others : Array AccessPermission
-       }
+changeAccess :
+    Permission
+    ->
+        { owner : Array AccessPermission
+        , group : Array AccessPermission
+        , others : Array AccessPermission
+        }
     -> Path
     -> Task Error Path
 changeAccess _ permissions path =
     let
         mode =
             (String.fromInt <| accessPermissionsToInt permissions.owner)
-            ++ (String.fromInt <| accessPermissionsToInt permissions.group)
-            ++ (String.fromInt <| accessPermissionsToInt permissions.others)
+                ++ (String.fromInt <| accessPermissionsToInt permissions.group)
+                ++ (String.fromInt <| accessPermissionsToInt permissions.others)
     in
     chmodExtern (errorAt path) mode (pathToString path)
         |> Task.map (\_ -> path)
@@ -405,10 +404,10 @@ not the entity it points to.
 changeTimes : Permission -> { lastAccessed : Time.Posix, lastModified : Time.Posix, resolveLink : Bool } -> Path -> Task Error Path
 changeTimes _ { lastAccessed, lastModified, resolveLink } path =
     let
-        lastAccessedSeconds = 
+        lastAccessedSeconds =
             Time.posixToMillis lastAccessed // 1000
-        
-        lastModifiedSeconds = 
+
+        lastModifiedSeconds =
             Time.posixToMillis lastModified // 1000
     in
     (if resolveLink then

@@ -1,34 +1,33 @@
 module Terminal.Parser exposing
-    ( Command (..)
-    , MakeFlags
-    , ReleaseFlags
-    , FormatFlags
-    , AstFlags
-    , ProtobufFlags
+    ( AstFlags
     , ChecksOptions
-    , DocsFlags
+    , Command(..)
+    , DiffArgs(..)
     , DocOptions
+    , DocsFlags
+    , FormatFlags
     , HelpOptions
+    , MakeFlags
     , ProfileOptions
+    , ProtobufFlags
+    , ReleaseFlags
     , RunOptions
     , SimulateOptions
     , TestOptions
-    , DiffArgs (..)
     , parser
     )
-
 
 import Cli.Parser
 import Cli.PrettyPrinter as PP
 import Compiler.Backend
+import Compiler.ModuleName as ModuleName exposing (ModuleName)
 import Compiler.PackageName as PackageName exposing (PackageName)
 import Compiler.Platform as Platform exposing (Platform)
 import Compiler.Runtime as Runtime exposing (Runtime)
-import Compiler.ModuleName as ModuleName exposing (ModuleName)
-import Terminal.Paths as Paths
-import SemanticVersion exposing (SemanticVersion)
 import FileSystem.Path as Path exposing (Path)
 import Meta
+import SemanticVersion exposing (SemanticVersion)
+import Terminal.Paths as Paths
 
 
 type Command
@@ -218,7 +217,7 @@ parser =
     in
     { name = "geng"
     , version = versionString
-    , intro = 
+    , intro =
         PP.verticalBlock
             [ PP.block
                 [ PP.text "This is "
@@ -231,7 +230,7 @@ parser =
                 geng help lists the topics of the built-in guide, starting with geng help language, Geng for Elm and Gren programmers. geng doc shows a package's, a module's or a name's documentation. A language model should read geng help --llm first.
                 """
             ]
-    , outro = 
+    , outro =
         PP.words
             """
             When something goes wrong that the error message does not explain, the issues of https://github.com/geng-language/geng are the place to ask.
@@ -240,13 +239,12 @@ parser =
         Cli.Parser.defineGroup
             |> Cli.Parser.withCommand
                 { word = "init"
-                , arguments =
-                    Cli.Parser.noArgs
+                , arguments = Cli.Parser.noArgs
                 , flags =
-                    Cli.Parser.initFlags 
+                    Cli.Parser.initFlags
                         (\package maybePlatform ->
                             { package = package
-                            , platform = 
+                            , platform =
                                 if package then
                                     Maybe.withDefault Platform.Common maybePlatform
 
@@ -256,23 +254,19 @@ parser =
                         )
                         |> Cli.Parser.toggle "package" "Create a package (as opposed to an application)"
                         |> Cli.Parser.flag "platform" initPlatformParser "Which platform to target"
-                , commonDescription =
-                    Just "Start a Geng project. It creates a starter geng.toml file."
-                , summary =
-                    "The `init` command starts a Geng project:"
-                , example = 
+                , commonDescription = Just "Start a Geng project. It creates a starter geng.toml file."
+                , summary = "The `init` command starts a Geng project:"
+                , example =
                     PP.words
                         """
                         It will ask permission to create a geng.toml file, the one thing
                         common to all Geng project.
                         """
-                , builder =
-                    \_args flags -> Init flags
+                , builder = \_args flags -> Init flags
                 }
             |> Cli.Parser.withCommand
                 { word = "paths"
-                , arguments =
-                    Cli.Parser.noArgs
+                , arguments = Cli.Parser.noArgs
                 , flags =
                     Cli.Parser.initFlags
                         (\project cache backend json ->
@@ -287,9 +281,8 @@ parser =
                         |> Cli.Parser.toggle "backend" "Only output the path to the compiler backend"
                         |> Cli.Parser.toggle "json" "Output in JSON format"
                 , commonDescription = Nothing
-                , summary =
-                    "Return the paths used for compiling a project."
-                , example = 
+                , summary = "Return the paths used for compiling a project."
+                , example =
                     PP.verticalBlock
                         [ PP.words "For example:"
                         , PP.empty
@@ -303,23 +296,19 @@ parser =
                             Executing the command without any flags will print _all_ relevant paths.
                             """
                         ]
-                , builder =
-                    \_args flags -> Paths flags
+                , builder = \_args flags -> Paths flags
                 }
             |> Cli.Parser.withCommand
                 { word = "fmt"
-                , arguments =
-                    Cli.Parser.zeroOrMoreArgs Cli.Parser.pathParser
+                , arguments = Cli.Parser.zeroOrMoreArgs Cli.Parser.pathParser
                 , flags =
                     Cli.Parser.initFlags
                         (\check ->
-                            { check = check
-                            }
+                            { check = check }
                         )
                         |> Cli.Parser.toggle "check" "Do not write anything. Exit with an error listing the files that are not formatted, which is what CI wants."
                 , commonDescription = Nothing
-                , summary =
-                    "Format Geng source code."
+                , summary = "Format Geng source code."
                 , example =
                     PP.verticalBlock
                         [ PP.words
@@ -341,15 +330,13 @@ parser =
                             care.
                             """
                         ]
-                , builder =
-                    \args flags -> Format { paths = args, check = flags.check }
+                , builder = \args flags -> Format { paths = args, check = flags.check }
                 }
             |> Cli.Parser.withCommand
                 { word = "make"
-                , arguments =
-                    Cli.Parser.zeroOrMoreArgs moduleNameParser
+                , arguments = Cli.Parser.zeroOrMoreArgs moduleNameParser
                 , flags =
-                    Cli.Parser.initFlags 
+                    Cli.Parser.initFlags
                         (\optimize sourcemaps output report erlc escript debugInfo platform profileGenerate profileUse simulate ->
                             { optimize = optimize
                             , sourcemaps = sourcemaps
@@ -375,11 +362,9 @@ parser =
                         |> Cli.Parser.toggle "profile-generate" "Build a native program that counts where it goes as it runs, for --profile-use: its runs write the counts into a directory beside it named after it, with .profile on the end. It runs slower; train it on the work the program is for. The C compiler has to be clang. Only the native target reads this."
                         |> Cli.Parser.flag "profile-use" profileParser "Compile a native program with the counts runs of a --profile-generate build wrote: the .profile directory, a .profraw file, or a .profdata file. A directory or .profraw file is merged with llvm-profdata, or the one GENG_LLVM_PROFDATA names. Code the runs never reached is laid out as rarely run, so train on every kind of work that matters. Only the native target reads this."
                         |> Cli.Parser.toggle "simulate" "Build JavaScript whose effects are simulated: timers, the clock, entropy and the console run on a virtual clock, in an order a seed chooses, so a run can be repeated exactly. Each extern that returns a Task is its package's simulation, src/Ext/Sim/<Module>.js, and the build is refused if one has none. GENG_SIMULATION_SEED chooses the run, and GENG_SIMULATION_LATE how many milliseconds late a timer may fire. Only the js target reads this."
-                , commonDescription =
-                    Nothing
-                , summary =
-                    "The `make` command compiles Geng code into JS, HTML, a BEAM program or a native one:"
-                , example = 
+                , commonDescription = Nothing
+                , summary = "The `make` command compiles Geng code into JS, HTML, a BEAM program or a native one:"
+                , example =
                     PP.verticalBlock
                         [ PP.words "For example:"
                         , PP.empty
@@ -417,8 +402,7 @@ parser =
                 }
             |> Cli.Parser.withCommand
                 { word = "release"
-                , arguments =
-                    Cli.Parser.zeroOrMoreArgs moduleNameParser
+                , arguments = Cli.Parser.zeroOrMoreArgs moduleNameParser
                 , flags =
                     Cli.Parser.initFlags
                         (\output erlc escript ->
@@ -430,10 +414,8 @@ parser =
                         |> Cli.Parser.flag "output" releaseDirParser "The directory to write the release in, release by default. A directory that already holds an earlier version of the release gets this one beside it, with an appup and a relup that upgrade a running node from the earlier one."
                         |> Cli.Parser.flag "erlc" programParser "The Erlang compiler the build runs. Without this I look for GENG_ERLC, and then for erlc on your PATH."
                         |> Cli.Parser.flag "escript" programParser "The escript runner the build and the release are made with. Without this I look for GENG_ESCRIPT, and then for escript on your PATH."
-                , commonDescription =
-                    Nothing
-                , summary =
-                    "The `release` command builds a beam application and makes an OTP release of it:"
+                , commonDescription = Nothing
+                , summary = "The `release` command builds a beam application and makes an OTP release of it:"
                 , example =
                     PP.verticalBlock
                         [ PP.words "For example:"
@@ -458,10 +440,9 @@ parser =
                 }
             |> Cli.Parser.withCommand
                 { word = "run"
-                , arguments =
-                    Cli.Parser.oneArgThenRest moduleNameParser
+                , arguments = Cli.Parser.oneArgThenRest moduleNameParser
                 , flags =
-                    Cli.Parser.initFlags 
+                    Cli.Parser.initFlags
                         (\package erlc escript debugInfo ->
                             { package = package
                             , erlc = erlc
@@ -473,11 +454,9 @@ parser =
                         |> Cli.Parser.flag "erlc" programParser "The Erlang compiler a beam build runs. Without this I look for GENG_ERLC, and then for erlc on your PATH."
                         |> Cli.Parser.flag "escript" programParser "The escript runner a beam build writes its program with, and runs it with. Without this I look for GENG_ESCRIPT, and then for escript on your PATH."
                         |> Cli.Parser.toggle "debug-info" "Put debug information in the program. A native program is for gdb, perf and gcov: the C is compiled with -g, and the directory holding the C and the runtime's sources is kept beside the program. A beam program's modules are compiled with +debug_info, which tools such as Concuerror, dialyzer and the debugger read."
-                , commonDescription =
-                    Nothing
-                , summary =
-                    "The `run` command compiles a Geng module and runs it:"
-                , example = 
+                , commonDescription = Nothing
+                , summary = "The `run` command compiles a Geng module and runs it:"
+                , example =
                     PP.verticalBlock
                         [ PP.words "For example:"
                         , PP.empty
@@ -505,16 +484,13 @@ parser =
                 }
             |> Cli.Parser.withCommand
                 { word = "doc"
-                , arguments =
-                    Cli.Parser.zeroOrMoreArgs docNameParser
+                , arguments = Cli.Parser.zeroOrMoreArgs docNameParser
                 , flags =
                     Cli.Parser.initFlags (\json search -> { json = json, search = search })
                         |> Cli.Parser.toggle "json" "Answer in JSON, for a tool."
                         |> Cli.Parser.flag "search" docNameParser "List every module and name that contains this word, each with its package."
-                , commonDescription =
-                    Nothing
-                , summary =
-                    "The `doc` command shows the documentation of a package, a module or a name the project can reach:"
+                , commonDescription = Nothing
+                , summary = "The `doc` command shows the documentation of a package, a module or a name the project can reach:"
                 , example =
                     PP.verticalBlock
                         [ PP.words "For example:"
@@ -538,15 +514,12 @@ parser =
                 }
             |> Cli.Parser.withCommand
                 { word = "help"
-                , arguments =
-                    Cli.Parser.zeroOrMoreArgs topicParser
+                , arguments = Cli.Parser.zeroOrMoreArgs topicParser
                 , flags =
                     Cli.Parser.initFlags (\llm -> { llm = llm })
                         |> Cli.Parser.toggle "llm" "Print what a language model should read first: the syntax summary, the packages this project can reach and their modules, and how to find more."
-                , commonDescription =
-                    Nothing
-                , summary =
-                    "The `help` command prints a page of Geng's built-in guide:"
+                , commonDescription = Nothing
+                , summary = "The `help` command prints a page of Geng's built-in guide:"
                 , example =
                     PP.verticalBlock
                         [ PP.words "For example:"
@@ -569,8 +542,7 @@ parser =
                 }
             |> Cli.Parser.withCommand
                 { word = "simulate"
-                , arguments =
-                    Cli.Parser.oneArg moduleNameParser
+                , arguments = Cli.Parser.oneArg moduleNameParser
                 , flags =
                     Cli.Parser.initFlags
                         (\budget late name replay ->
@@ -584,10 +556,8 @@ parser =
                         |> Cli.Parser.flag "late" millisecondsParser "How many milliseconds late a timer may fire, each lateness a choice. 2 without this, since a real timer is often a millisecond late and exact timers hide races."
                         |> Cli.Parser.flag "name" simulationNameParser "Run only the simulation of this name."
                         |> Cli.Parser.flag "replay" choicesParser "Run one run again, from the choices a failure printed, and print its events. With more than one simulation, --name says which."
-                , commonDescription =
-                    Nothing
-                , summary =
-                    "The `simulate` command runs a module's simulations on a simulated clock, every order of their events and then by seed:"
+                , commonDescription = Nothing
+                , summary = "The `simulate` command runs a module's simulations on a simulated clock, every order of their events and then by seed:"
                 , example =
                     PP.verticalBlock
                         [ PP.words "For example:"
@@ -613,8 +583,7 @@ parser =
                 }
             |> Cli.Parser.withCommand
                 { word = "profile"
-                , arguments =
-                    Cli.Parser.oneArgThenRest moduleNameParser
+                , arguments = Cli.Parser.oneArgThenRest moduleNameParser
                 , flags =
                     Cli.Parser.initFlags
                         (\package ops json html top ->
@@ -630,10 +599,8 @@ parser =
                         |> Cli.Parser.flag "json" fileParser "Write the profile as JSON too, to this file."
                         |> Cli.Parser.flag "html" fileParser "Write the profile as a page too, to this file: the source with each line's cost in its margin."
                         |> Cli.Parser.flag "top" countParser "How many functions and lines each table lists. 20 without this."
-                , commonDescription =
-                    Nothing
-                , summary =
-                    "The `profile` command builds a Geng module for the native target and reports where its instructions go:"
+                , commonDescription = Nothing
+                , summary = "The `profile` command builds a Geng module for the native target and reports where its instructions go:"
                 , example =
                     PP.verticalBlock
                         [ PP.words "For example:"
@@ -661,8 +628,7 @@ parser =
                 }
             |> Cli.Parser.withCommand
                 { word = "test"
-                , arguments =
-                    Cli.Parser.zeroOrMoreArgs patternParser
+                , arguments = Cli.Parser.zeroOrMoreArgs patternParser
                 , flags =
                     Cli.Parser.initFlags
                         (\verbose list json junitXml seed fuzz erlc escript ->
@@ -684,10 +650,8 @@ parser =
                         |> Cli.Parser.flag "fuzz" countParser "How many inputs each fuzz test tries. 100 without this."
                         |> Cli.Parser.flag "erlc" programParser "The Erlang compiler a beam build runs. Without this I look for GENG_ERLC, and then for erlc on your PATH."
                         |> Cli.Parser.flag "escript" programParser "The escript runner a beam build writes its program with. The node an application's tests run in is started by the erl beside it. Without this I look for GENG_ESCRIPT, and then for escript on your PATH."
-                , commonDescription =
-                    Nothing
-                , summary =
-                    "The `test` command builds a project's tests and runs them:"
+                , commonDescription = Nothing
+                , summary = "The `test` command builds a project's tests and runs them:"
                 , example =
                     PP.verticalBlock
                         [ PP.words "For example:"
@@ -758,10 +722,9 @@ generateCommands =
     Cli.Parser.defineGroup
         |> Cli.Parser.withCommand
             { word = "docs"
-            , arguments =
-                Cli.Parser.noArgs
+            , arguments = Cli.Parser.noArgs
             , flags =
-                Cli.Parser.initFlags 
+                Cli.Parser.initFlags
                     (\output report html ->
                         { output = output
                         , report = report
@@ -771,11 +734,9 @@ generateCommands =
                     |> Cli.Parser.flag "output" docsOutputParser "Specify the name of the resulting JSON file. For example --output=assets/docs.json to generate the JSON at assets/docs.json. You can also use --output=/dev/stdout to output the JSON to the terminal, or --output=/dev/null to verify that generating the documentation would work."
                     |> Cli.Parser.flag "report" reportParser "You can say --report=json to get error messages as JSON. This is only really useful if you are an editor plugin. Humans should avoid it!"
                     |> Cli.Parser.flag "html" fileParser "Write the documentation as web pages too, into this directory: a page per module, with the same page in markdown beside it, and the package's overview from its README. Each package goes in a directory of its own, so several packages documented into one directory link to each other, share one search, and are listed on its index.html. Without --output, no docs.json is written."
-            , commonDescription =
-                Nothing
-            , summary =
-                "The `generate docs` command collects all documentation for a package in a JSON file:"
-            , example = 
+            , commonDescription = Nothing
+            , summary = "The `generate docs` command collects all documentation for a package in a JSON file:"
+            , example =
                 PP.verticalBlock
                     [ PP.words "For example:"
                     , PP.empty
@@ -792,13 +753,11 @@ generateCommands =
                         or an abstract type that derives Ord without saying what order that is.
                         """
                     ]
-            , builder =
-                \_args flags -> Docs flags
+            , builder = \_args flags -> Docs flags
             }
         |> Cli.Parser.withCommand
             { word = "ast"
-            , arguments =
-                Cli.Parser.zeroOrMoreArgs Cli.Parser.pathParser
+            , arguments = Cli.Parser.zeroOrMoreArgs Cli.Parser.pathParser
             , flags =
                 Cli.Parser.initFlags
                     (\output report ->
@@ -809,8 +768,7 @@ generateCommands =
                     |> Cli.Parser.flag "output" Cli.Parser.pathParser "Write the trees to this file instead of the terminal."
                     |> Cli.Parser.flag "report" reportParser "You can say --report=json to get error messages as JSON. This is only really useful if you are an editor plugin. Humans should avoid it!"
             , commonDescription = Nothing
-            , summary =
-                "The `generate ast` command writes each module's syntax tree as JSON, for other tools to read:"
+            , summary = "The `generate ast` command writes each module's syntax tree as JSON, for other tools to read:"
             , example =
                 PP.verticalBlock
                     [ PP.words "geng generate ast src/Main.geng"
@@ -827,13 +785,11 @@ generateCommands =
                         the command fails. `geng help ast` describes the tree.
                         """
                     ]
-            , builder =
-                \args flags -> Ast { paths = args, output = flags.output, report = flags.report }
+            , builder = \args flags -> Ast { paths = args, output = flags.output, report = flags.report }
             }
         |> Cli.Parser.withCommand
             { word = "protobuf"
-            , arguments =
-                Cli.Parser.zeroOrMoreArgs Cli.Parser.pathParser
+            , arguments = Cli.Parser.zeroOrMoreArgs Cli.Parser.pathParser
             , flags =
                 Cli.Parser.initFlags
                     (\describe protoPath output ->
@@ -846,8 +802,7 @@ generateCommands =
                     |> Cli.Parser.flag "proto-path" Cli.Parser.pathParser "The directory each file's module name is taken from, as protoc's --proto_path is: schema/geng/core/v7.proto below schema is the module Geng.Core.V7. The current directory when it is not given."
                     |> Cli.Parser.flag "output" Cli.Parser.pathParser "The directory to write the modules into, each at the path its module name gives it."
             , commonDescription = Nothing
-            , summary =
-                "The `generate protobuf` command writes Geng modules from proto3 files:"
+            , summary = "The `generate protobuf` command writes Geng modules from proto3 files:"
             , example =
                 PP.verticalBlock
                     [ PP.words
@@ -868,8 +823,7 @@ generateCommands =
                         it prints every message, enum and field the file declares instead.
                         """
                     ]
-            , builder =
-                \args flags -> Protobuf { paths = args, describe = flags.describe, protoPath = flags.protoPath, output = flags.output }
+            , builder = \args flags -> Protobuf { paths = args, describe = flags.describe, protoPath = flags.protoPath, output = flags.output }
             }
 
 
@@ -880,8 +834,7 @@ reportCommands =
     Cli.Parser.defineGroup
         |> Cli.Parser.withCommand
             { word = "proofs"
-            , arguments =
-                Cli.Parser.zeroOrMoreArgs moduleNameParser
+            , arguments = Cli.Parser.zeroOrMoreArgs moduleNameParser
             , flags =
                 Cli.Parser.initFlags
                     (\json html baseline update ->
@@ -895,10 +848,8 @@ reportCommands =
                     |> Cli.Parser.flag "html" fileParser "Write the report as a page too, index.html in this directory: each fallback with the source around it, and each module's source with every check marked on its line."
                     |> Cli.Parser.flag "baseline" fileParser "Hold the program to a list of its fallbacks that can run and its checks that are open, kept in this file: one not on the list fails the command, for a CI job. A file that is not there is written."
                     |> Cli.Parser.toggle "update" "With --baseline, write the list again from this report."
-            , commonDescription =
-                Nothing
-            , summary =
-                "The `report proofs` command reports what the compiler proves about your program, and where it falls back to a default:"
+            , commonDescription = Nothing
+            , summary = "The `report proofs` command reports what the compiler proves about your program, and where it falls back to a default:"
             , example =
                 PP.verticalBlock
                     [ PP.words "For example:"
@@ -925,15 +876,12 @@ reportCommands =
             }
         |> Cli.Parser.withCommand
             { word = "decisions"
-            , arguments =
-                Cli.Parser.twoArgs (\old new -> { old = old, new = new }) fileParser fileParser
+            , arguments = Cli.Parser.twoArgs (\old new -> { old = old, new = new }) fileParser fileParser
             , flags =
                 Cli.Parser.initFlags (\top -> { top = top })
                     |> Cli.Parser.flag "top" countParser "How many functions and callees each table lists. 20 without this."
-            , commonDescription =
-                Nothing
-            , summary =
-                "The `report decisions` command says what the compiler decided differently in two builds of a program:"
+            , commonDescription = Nothing
+            , summary = "The `report decisions` command says what the compiler decided differently in two builds of a program:"
             , example =
                 PP.verticalBlock
                     [ PP.words "For example:"
@@ -969,15 +917,12 @@ packageCommands =
                     , Cli.Parser.oneArg Cli.Parser.packageNameParser
                         |> Cli.Parser.mapArgs Just
                     ]
-            , flags =
-                Cli.Parser.noFlags 
-            , commonDescription =
-                Nothing
-            , summary =
-                "The `install` command fetches packages from their git repositories for use in your project:"
-            , example = 
+            , flags = Cli.Parser.noFlags
+            , commonDescription = Nothing
+            , summary = "The `install` command fetches packages from their git repositories for use in your project:"
+            , example =
                 PP.verticalBlock
-                    [ PP.words 
+                    [ PP.words
                         """
                         For example, if you want to parse your program's command line with the
                         argparse package, you would say:
@@ -1007,17 +952,13 @@ packageCommands =
             }
         |> Cli.Parser.withCommand
             { word = "uninstall"
-            , arguments =
-                Cli.Parser.oneArg Cli.Parser.packageNameParser
-            , flags =
-                Cli.Parser.noFlags 
-            , commonDescription =
-                Nothing
-            , summary =
-                "The `uninstall` command removes packages from your project:"
-            , example = 
+            , arguments = Cli.Parser.oneArg Cli.Parser.packageNameParser
+            , flags = Cli.Parser.noFlags
+            , commonDescription = Nothing
+            , summary = "The `uninstall` command removes packages from your project:"
+            , example =
                 PP.verticalBlock
-                    [ PP.words 
+                    [ PP.words
                         """
                         For example, if you want to get rid of the argparse package in your project,
                         you would say:
@@ -1027,7 +968,7 @@ packageCommands =
                         |> PP.indent
                         |> PP.color PP.Green
                     , PP.empty
-                    , PP.words 
+                    , PP.words
                         """
                         Notice that you must say the package's whole name, as your geng.toml
                         lists it!
@@ -1039,48 +980,40 @@ packageCommands =
                         I'll let you know if that's the case, and help you resolve the situation. 
                         """
                     ]
-            , builder =
-                \arg _flags -> PackageUninstall arg
+            , builder = \arg _flags -> PackageUninstall arg
             }
         |> Cli.Parser.withCommand
             { word = "outdated"
-            , arguments =
-                Cli.Parser.noArgs
-            , flags =
-                Cli.Parser.noFlags 
-            , commonDescription =
-                Nothing
+            , arguments = Cli.Parser.noArgs
+            , flags = Cli.Parser.noFlags
+            , commonDescription = Nothing
             , summary =
                 "The `outdated` command lists the latest version of your dependencies,"
                     ++ " if you're not already up to date:"
-            , example = 
+            , example =
                 PP.text "geng package outdated"
                     |> PP.indent
                     |> PP.color PP.Green
-            , builder =
-                \_args _flags -> PackageOutdated
+            , builder = \_args _flags -> PackageOutdated
             }
         |> Cli.Parser.withCommand
             { word = "validate"
-            , arguments =
-                Cli.Parser.noArgs
-            , flags =
-                Cli.Parser.noFlags 
-            , commonDescription =
-                Nothing
+            , arguments = Cli.Parser.noArgs
+            , flags = Cli.Parser.noFlags
+            , commonDescription = Nothing
             , summary =
                 "The `validate` command checks that you've done everything necessary for"
                     ++ " others in the Geng community to use your package as a dependency:"
-            , example = 
+            , example =
                 PP.verticalBlock
-                    [ PP.words 
+                    [ PP.words
                         """
                         Geng packages are \"just\" git repositories. As
                         long as you've tagged your repository with semver formatted tags,
                         anyone can add your package as a dependency.
                         """
                     , PP.empty
-                    , PP.words 
+                    , PP.words
                         """
                         However, a package is no better than its documentation. This command
                         therefore checks that your package exposes a bare minimum of
@@ -1101,29 +1034,23 @@ packageCommands =
                         documentation, and geng doc reads it.
                         """
                     ]
-            , builder =
-                \_args _flags -> PackageValidate
+            , builder = \_args _flags -> PackageValidate
             }
         |> Cli.Parser.withCommand
             { word = "bump"
-            , arguments =
-                Cli.Parser.noArgs
-            , flags =
-                Cli.Parser.noFlags 
-            , commonDescription =
-                Nothing
-            , summary =
-                "The `bump` command figures out the next version number based on API changes:"
-            , example = 
-                PP.words 
+            , arguments = Cli.Parser.noArgs
+            , flags = Cli.Parser.noFlags
+            , commonDescription = Nothing
+            , summary = "The `bump` command figures out the next version number based on API changes:"
+            , example =
+                PP.words
                     """
                     Say you just published version 1.0.0, but then decided to remove a function.
                     I will compare the published API to what you have locally, figure out that
                     it is a MAJOR change, and bump your version number to 2.0.0. I do this with
                     all packages, so there cannot be MAJOR changes hiding in PATCH releases in Geng!
                     """
-            , builder =
-                \_args _flags -> PackageBump
+            , builder = \_args _flags -> PackageBump
             }
         |> Cli.Parser.withCommand
             { word = "diff"
@@ -1154,15 +1081,12 @@ packageCommands =
                         Cli.Parser.semanticVersionParser
                         Cli.Parser.semanticVersionParser
                     ]
-            , flags =
-                Cli.Parser.noFlags 
-            , commonDescription =
-                Nothing
-            , summary =
-                "The `diff` command detects API changes:"
-            , example = 
+            , flags = Cli.Parser.noFlags
+            , commonDescription = Nothing
+            , summary = "The `diff` command detects API changes:"
+            , example =
                 PP.verticalBlock
-                    [ PP.words 
+                    [ PP.words
                         """
                         For example, to see what changed in the argparse package between
                         versions 1.0.0 and 2.0.0, you can say:
@@ -1172,14 +1096,13 @@ packageCommands =
                         |> PP.indent
                         |> PP.color PP.Green
                     , PP.empty
-                    , PP.words 
+                    , PP.words
                         """
                         Sometimes a MAJOR change is not actually very big, so
                         this can help you plan your upgrade timelines.
                         """
                     ]
-            , builder =
-                \args _flags -> PackageDiff args
+            , builder = \args _flags -> PackageDiff args
             }
 
 
@@ -1187,12 +1110,20 @@ initPlatformParser : Cli.Parser.ValueParser Platform
 initPlatformParser =
     { singular = "platform"
     , plural = "platforms"
-    , fn = \str ->
-        when str is
-            "common" -> Just Platform.Common
-            "browser" -> Just Platform.Browser
-            "node" -> Just Platform.Node
-            _ -> Nothing
+    , fn =
+        \str ->
+            when str is
+                "common" ->
+                    Just Platform.Common
+
+                "browser" ->
+                    Just Platform.Browser
+
+                "node" ->
+                    Just Platform.Node
+
+                _ ->
+                    Nothing
     , examples =
         [ "common"
         , "browser"
@@ -1205,14 +1136,14 @@ reportParser : Cli.Parser.ValueParser {}
 reportParser =
     { singular = "report-type"
     , plural = "report-types"
-    , fn = \str ->
-        if str == "json" then
-            Just {}
+    , fn =
+        \str ->
+            if str == "json" then
+                Just {}
 
-        else
-            Nothing
-    , examples =
-        [ "json" ]
+            else
+                Nothing
+    , examples = [ "json" ]
     }
 
 
@@ -1239,10 +1170,18 @@ countParser : Cli.Parser.ValueParser Int
 countParser =
     { singular = "count"
     , plural = "counts"
-    , fn = \s -> String.toInt s |> Maybe.andThen (\n -> if n > 0 then Just n else Nothing)
-    , examples =
-        [ "200000"
-        ]
+    , fn =
+        \s ->
+            String.toInt s
+                |> Maybe.andThen
+                    (\n ->
+                        if n > 0 then
+                            Just n
+
+                        else
+                            Nothing
+                    )
+    , examples = [ "200000" ]
     }
 
 
@@ -1251,10 +1190,14 @@ patternParser : Cli.Parser.ValueParser String
 patternParser =
     { singular = "pattern"
     , plural = "patterns"
-    , fn = \s -> if String.isEmpty s then Nothing else Just s
-    , examples =
-        [ "Dict / insert*"
-        ]
+    , fn =
+        \s ->
+            if String.isEmpty s then
+                Nothing
+
+            else
+                Just s
+    , examples = [ "Dict / insert*" ]
     }
 
 
@@ -1262,10 +1205,18 @@ millisecondsParser : Cli.Parser.ValueParser Int
 millisecondsParser =
     { singular = "milliseconds"
     , plural = "milliseconds"
-    , fn = \s -> String.toInt s |> Maybe.andThen (\n -> if n >= 0 then Just n else Nothing)
-    , examples =
-        [ "2"
-        ]
+    , fn =
+        \s ->
+            String.toInt s
+                |> Maybe.andThen
+                    (\n ->
+                        if n >= 0 then
+                            Just n
+
+                        else
+                            Nothing
+                    )
+    , examples = [ "2" ]
     }
 
 
@@ -1273,10 +1224,14 @@ simulationNameParser : Cli.Parser.ValueParser String
 simulationNameParser =
     { singular = "name"
     , plural = "names"
-    , fn = \s -> if String.isEmpty s then Nothing else Just s
-    , examples =
-        [ "both updates are kept"
-        ]
+    , fn =
+        \s ->
+            if String.isEmpty s then
+                Nothing
+
+            else
+                Just s
+    , examples = [ "both updates are kept" ]
     }
 
 
@@ -1294,9 +1249,7 @@ choicesParser =
 
             else
                 Nothing
-    , examples =
-        [ "0.0.1.0.0"
-        ]
+    , examples = [ "0.0.1.0.0" ]
     }
 
 
@@ -1304,10 +1257,18 @@ seedParser : Cli.Parser.ValueParser Int
 seedParser =
     { singular = "seed"
     , plural = "seeds"
-    , fn = \s -> String.toInt s |> Maybe.andThen (\n -> if n >= 0 then Just n else Nothing)
-    , examples =
-        [ "1224171812"
-        ]
+    , fn =
+        \s ->
+            String.toInt s
+                |> Maybe.andThen
+                    (\n ->
+                        if n >= 0 then
+                            Just n
+
+                        else
+                            Nothing
+                    )
+    , examples = [ "1224171812" ]
     }
 
 
@@ -1315,10 +1276,14 @@ docNameParser : Cli.Parser.ValueParser String
 docNameParser =
     { singular = "name"
     , plural = "names"
-    , fn = \s -> if String.isEmpty s then Nothing else Just s
-    , examples =
-        [ "Array.map"
-        ]
+    , fn =
+        \s ->
+            if String.isEmpty s then
+                Nothing
+
+            else
+                Just s
+    , examples = [ "Array.map" ]
     }
 
 
@@ -1326,10 +1291,14 @@ topicParser : Cli.Parser.ValueParser String
 topicParser =
     { singular = "topic"
     , plural = "topics"
-    , fn = \s -> if String.isEmpty s then Nothing else Just s
-    , examples =
-        [ "language"
-        ]
+    , fn =
+        \s ->
+            if String.isEmpty s then
+                Nothing
+
+            else
+                Just s
+    , examples = [ "language" ]
     }
 
 
@@ -1337,10 +1306,14 @@ fileParser : Cli.Parser.ValueParser String
 fileParser =
     { singular = "file"
     , plural = "files"
-    , fn = \s -> if String.isEmpty s then Nothing else Just s
-    , examples =
-        [ "profile.html"
-        ]
+    , fn =
+        \s ->
+            if String.isEmpty s then
+                Nothing
+
+            else
+                Just s
+    , examples = [ "profile.html" ]
     }
 
 
@@ -1353,9 +1326,14 @@ platformParser =
     , fn =
         \str ->
             when str is
-                "linux" -> Just Runtime.Linux
-                "windows" -> Just Runtime.Windows
-                _ -> Nothing
+                "linux" ->
+                    Just Runtime.Linux
+
+                "windows" ->
+                    Just Runtime.Windows
+
+                _ ->
+                    Nothing
     , examples =
         [ "linux"
         , "windows"
@@ -1391,21 +1369,30 @@ outputParser : Cli.Parser.ValueParser Compiler.Backend.MakeOutput
 outputParser =
     { singular = "output-file"
     , plural = "output-files"
-    , fn = \str ->
-        when str is
-            "/dev/stdout" -> Just Compiler.Backend.StdOut
-            "/dev/null" -> Just Compiler.Backend.DevNull
-            "NUL" -> Just Compiler.Backend.DevNull
-            "$null" -> Just Compiler.Backend.DevNull
-            _ ->
-                if String.endsWith ".html" str then
-                    Just <| Compiler.Backend.Html str
-                
-                else if String.endsWith ".js" str then
-                    Just <| Compiler.Backend.Js str
+    , fn =
+        \str ->
+            when str is
+                "/dev/stdout" ->
+                    Just Compiler.Backend.StdOut
 
-                else
-                    Just <| Compiler.Backend.Exe str
+                "/dev/null" ->
+                    Just Compiler.Backend.DevNull
+
+                "NUL" ->
+                    Just Compiler.Backend.DevNull
+
+                "$null" ->
+                    Just Compiler.Backend.DevNull
+
+                _ ->
+                    if String.endsWith ".html" str then
+                        Just <| Compiler.Backend.Html str
+
+                    else if String.endsWith ".js" str then
+                        Just <| Compiler.Backend.Js str
+
+                    else
+                        Just <| Compiler.Backend.Exe str
     , examples =
         [ "/dev/stdout"
         , "/dev/null"
@@ -1420,18 +1407,27 @@ docsOutputParser : Cli.Parser.ValueParser Compiler.Backend.DocsOutput
 docsOutputParser =
     { singular = "output-file"
     , plural = "output-files"
-    , fn = \str ->
-        when str is
-            "/dev/stdout" -> Just Compiler.Backend.DocsStdOut
-            "/dev/null" -> Just Compiler.Backend.DocsDevNull
-            "NUL" -> Just Compiler.Backend.DocsDevNull
-            "$null" -> Just Compiler.Backend.DocsDevNull
-            _ ->
-                if String.endsWith ".json" str then
-                    Just <| Compiler.Backend.DocsJson str
+    , fn =
+        \str ->
+            when str is
+                "/dev/stdout" ->
+                    Just Compiler.Backend.DocsStdOut
 
-                else
-                    Nothing
+                "/dev/null" ->
+                    Just Compiler.Backend.DocsDevNull
+
+                "NUL" ->
+                    Just Compiler.Backend.DocsDevNull
+
+                "$null" ->
+                    Just Compiler.Backend.DocsDevNull
+
+                _ ->
+                    if String.endsWith ".json" str then
+                        Just <| Compiler.Backend.DocsJson str
+
+                    else
+                        Nothing
     , examples =
         [ "/dev/stdout"
         , "/dev/null"

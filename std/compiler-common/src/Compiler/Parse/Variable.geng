@@ -1,16 +1,15 @@
 module Compiler.Parse.Variable exposing
-    ( Error (..)
-    , lowerCase
-    , upperCase
-    , ForeignVar (..)
-    , foreignVarToString
+    ( Error(..)
+    , ForeignVar(..)
+    , errorToString
     , foreignUpper
     , foreignVar
-    , reservedWords
+    , foreignVarToString
     , keyword
-    , errorToString
+    , lowerCase
+    , reservedWords
+    , upperCase
     )
-
 
 {-| This module provides parsers for Geng variables and identifiers.
 
@@ -25,11 +24,10 @@ module Compiler.Parse.Variable exposing
 @docs Error, errorToString
 -}
 
-
-import String.Parser.Advanced as Parser exposing (Parser)
+import Compiler.Parse.Context exposing (Context)
 import Compiler.Parse.Letters as Letters
 import Set exposing (Set)
-import Compiler.Parse.Context exposing (Context)
+import String.Parser.Advanced as Parser exposing (Parser)
 
 
 {-| The kind of errors that can happen while parsing variables.
@@ -47,10 +45,10 @@ errorToString error =
     when error is
         InvalidCharacter ->
             "Invalid character in variable name"
-        
+
         ExpectedDot ->
             "Expected '.' character"
-        
+
         ReservedWord word ->
             "Reserved word used as variable: '" ++ word ++ "'"
 

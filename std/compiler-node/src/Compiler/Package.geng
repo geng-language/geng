@@ -1,15 +1,14 @@
 module Compiler.Package exposing
-    ( Package
     --
-    , LoadFromPathError (..)
+    ( LoadFromPathError(..)
+    --
+    , LoadFromStreamError(..)
+    , Package
     , loadFromPath
     , loadFromPathIn
-    --
-    , LoadFromStreamError (..)
     , loadFromStream
     , saveToStream
     )
-
 
 {-| A module for loading and saving the outline and source code of
 packages (projects whose `geng.toml` has a `[package]` table).
@@ -31,18 +30,18 @@ files, also known as package bundles.
 -}
 
 import Bytes exposing (Bytes)
-import Dict exposing (Dict)
 import Compiler.ModuleName as ModuleName
-import Compiler.PackageName as PackageName exposing (PackageName)
 import Compiler.Outline as Outline
+import Compiler.PackageName as PackageName exposing (PackageName)
+import Dict exposing (Dict)
 import FileSystem
-import SemanticVersionRange exposing (SemanticVersionRange)
 import FileSystem.Path as Path exposing (Path)
-import SemanticVersion exposing (SemanticVersion)
-import WebStream
-import Task exposing (Task)
-import Json.Encode as Json
 import Json.Decode as Decode exposing (Decoder)
+import Json.Encode as Json
+import SemanticVersion exposing (SemanticVersion)
+import SemanticVersionRange exposing (SemanticVersionRange)
+import Task exposing (Task)
+import WebStream
 
 
 {-| The [outline](Compiler.Outline) and source files of a package.

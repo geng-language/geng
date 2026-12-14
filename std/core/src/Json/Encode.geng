@@ -1,8 +1,15 @@
 module Json.Encode exposing
-    ( encode, Value
-    , string, int, float, bool, null
-    , array, set
-    , object, dict
+    ( Value
+    , array
+    , bool
+    , dict
+    , encode
+    , float
+    , int
+    , null
+    , object
+    , set
+    , string
     )
 
 {-| Functions for turning Geng values into Json values.
@@ -37,13 +44,12 @@ functions given.
 
 -}
 
-import Basics exposing ((|>), Bool, Float, Int, toFloat)
 import Array exposing (Array)
+import Basics exposing ((|>), Bool, Float, Int, toFloat)
 import Dict exposing (Dict)
+import Json.Value
 import Set exposing (Set)
 import String exposing (String)
-import Json.Value
-
 
 
 -- ENCODE
@@ -87,7 +93,6 @@ It costs O(n) in the length of the text it writes, indentation included.
 encode : Int -> Value -> String
 encode =
     Json.Value.encode
-
 
 
 -- PRIMITIVES
@@ -170,7 +175,6 @@ bool =
     Json.Value.Bool
 
 
-
 -- NULLS
 
 
@@ -187,7 +191,6 @@ It costs O(1).
 null : Value
 null =
     Json.Value.Null
-
 
 
 -- ARRAYS
@@ -219,7 +222,6 @@ maps.
 set : (a -> Value) -> Set a -> Value
 set func entries =
     Json.Value.Arr (Array.map func (Set.toArray entries))
-
 
 
 -- OBJECTS

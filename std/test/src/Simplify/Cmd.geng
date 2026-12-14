@@ -19,65 +19,65 @@ type SimplifyCmdType
     = DeleteChunkAndMaybeDecrementPrevious Chunk
     | ReplaceChunkWithZero Chunk
     | SortChunk Chunk
-    | {- 64bit floats are represented by pairs of two 32bit integers (plus one
-         0/1 bool-int to the right of them to handle the sign).
+    {- 64bit floats are represented by pairs of two 32bit integers (plus one
+       0/1 bool-int to the right of them to handle the sign).
 
-         That makes them harder to shrink: the MinimizeChoice shrinker just cares
-         about one number and the RedistributeChoices shrinker has the (unhelpful
-         for floats) property that the sum of the integers must be preserved.
+       That makes them harder to shrink: the MinimizeChoice shrinker just cares
+       about one number and the RedistributeChoices shrinker has the (unhelpful
+       for floats) property that the sum of the integers must be preserved.
 
-         What we need is to minimize parts of the integers in separation:
+       What we need is to minimize parts of the integers in separation:
 
-         high 32 bits integer                | low 32 bits integer
-         ------------------------------------|------------------------------------
-         00000000 00000000 00000000 00000000 | 00000000 00000000 00000000 00000000
-         ^            ^^^^ ^^^^^^^^ ^^^^^^^^   ^^^^^^^^ ^^^^^^^^ ^^^^^^^^ ^^^^^^^^
-         |^^^^^^^ ^^^^ |
-         |  |         mantissa bits (52 in total)
-         | exponent bits            (11 in total)
-         "is fractional?" bit        (1 in total)
+       high 32 bits integer                | low 32 bits integer
+       ------------------------------------|------------------------------------
+       00000000 00000000 00000000 00000000 | 00000000 00000000 00000000 00000000
+       ^            ^^^^ ^^^^^^^^ ^^^^^^^^   ^^^^^^^^ ^^^^^^^^ ^^^^^^^^ ^^^^^^^^
+       |^^^^^^^ ^^^^ |
+       |  |         mantissa bits (52 in total)
+       | exponent bits            (11 in total)
+       "is fractional?" bit        (1 in total)
 
-         We can use our trusty binary search algorithm for each of these, but
-         it's important to make sure we can transfer mantissa bits between the
-         two underlying integers. Thus, we should extract the mantissa from the
-         number (JS can handle 52bit integers) and be able to overwrite it:
+       We can use our trusty binary search algorithm for each of these, but
+       it's important to make sure we can transfer mantissa bits between the
+       two underlying integers. Thus, we should extract the mantissa from the
+       number (JS can handle 52bit integers) and be able to overwrite it:
 
-         Fuzz.Float.getMantissa : (Int, Int) -> Int
-         Fuzz.Float.setMantissa : Int -> (Int, Int) -> (Int, Int)
+       Fuzz.Float.getMantissa : (Int, Int) -> Int
+       Fuzz.Float.setMantissa : Int -> (Int, Int) -> (Int, Int)
 
-         ----
+       ----
 
-         The leftIndex in this Cmd relates to the `hi` int. Remember the float
-         representation inside RandomRun:
+       The leftIndex in this Cmd relates to the `hi` int. Remember the float
+       representation inside RandomRun:
 
-         [ high int (32bit), low int (32bit), sign int (1bit) ]
-            ^
-            |
-           leftIndex
+       [ high int (32bit), low int (32bit), sign int (1bit) ]
+          ^
+          |
+         leftIndex
 
-      -}
-      MinimizeFloat { leftIndex : Int }
+    -}
+    | MinimizeFloat { leftIndex : Int }
     | MinimizeChoice { index : Int }
-    | {- For notes about why the increment, see a comment in
-         Simplify.redistributeChoicesAndMaybeIncrement.
+    {- For notes about why the increment, see a comment in
+       Simplify.redistributeChoicesAndMaybeIncrement.
 
-         TL;DR: we're trying to increase the success rate of Fuzz.intFrequency
-         by incrementing the "bucket index" of the right number.
-      -}
-      RedistributeChoicesAndMaybeIncrement { leftIndex : Int, rightIndex : Int }
-    | {- DecrementTogether is tailored to how we generate ints:
-         each Fuzz.int contributes two numbers into the RandomRun:
+       TL;DR: we're trying to increase the success rate of Fuzz.intFrequency
+       by incrementing the "bucket index" of the right number.
+    -}
+    | RedistributeChoicesAndMaybeIncrement { leftIndex : Int, rightIndex : Int }
+    {- DecrementTogether is tailored to how we generate ints:
+       each Fuzz.int contributes two numbers into the RandomRun:
 
-         [ smallIntFrequencies | uniformInt ]
+       [ smallIntFrequencies | uniformInt ]
 
-         If we have two integers next to each other, we can try to decrement them
-         both at the same time.
+       If we have two integers next to each other, we can try to decrement them
+       both at the same time.
 
-         Also, we're removing one bit from the `uniformInt` value for the
-         sign bit, effectively halving the numbers in the process. So it's useful
-         to be able to decrement by 2 instead of just by 1.
-      -}
-      DecrementTogether { leftIndex : Int, rightIndex : Int, by : Int }
+       Also, we're removing one bit from the `uniformInt` value for the
+       sign bit, effectively halving the numbers in the process. So it's useful
+       to be able to decrement by 2 instead of just by 1.
+    -}
+    | DecrementTogether { leftIndex : Int, rightIndex : Int, by : Int }
     | SwapChunkWithNeighbour Chunk
 
 

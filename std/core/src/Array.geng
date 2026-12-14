@@ -1,12 +1,62 @@
 module Array exposing
     ( Array
-    , singleton, initialize, repeat, range, rangeChecked
-    , map, indexedMap, foldl, foldr, indexedFoldl, indexedFoldr, keepIf, indexedKeepIf, mapAndKeepJust, reverse
-    , isEmpty, length, get, getProven, findFirst, findIndex, findLast, member, any, all, minimum, maximum
-    , set, setMany, update, insert, insertMany, remove, removeMany, pushFirst, pushLast, splice
-    , prepend, append, flatten, mapAndFlatten, intersperse, map2, map3
-    , first, last, slice, dropFirst, dropLast, takeFirst, takeLast, popFirst, popLast, partition
-    , sort, sortBy, sortWith
+    , all
+    , any
+    , append
+    , dropFirst
+    , dropLast
+    , findFirst
+    , findIndex
+    , findLast
+    , first
+    , flatten
+    , foldl
+    , foldr
+    , get
+    , getProven
+    , indexedFoldl
+    , indexedFoldr
+    , indexedKeepIf
+    , indexedMap
+    , initialize
+    , insert
+    , insertMany
+    , intersperse
+    , isEmpty
+    , keepIf
+    , last
+    , length
+    , map
+    , map2
+    , map3
+    , mapAndFlatten
+    , mapAndKeepJust
+    , maximum
+    , member
+    , minimum
+    , partition
+    , popFirst
+    , popLast
+    , prepend
+    , pushFirst
+    , pushLast
+    , range
+    , rangeChecked
+    , remove
+    , removeMany
+    , repeat
+    , reverse
+    , set
+    , setMany
+    , singleton
+    , slice
+    , sort
+    , sortBy
+    , sortWith
+    , splice
+    , takeFirst
+    , takeLast
+    , update
     )
 
 {-| You can create an `Array` using the `[1, 2, 3]` syntax. This module has a bunch of
@@ -66,9 +116,9 @@ call, n being the array's length.
 
 -}
 
+import Array.Transient as T exposing (Transient)
 import Basics exposing ((&&), (+), (-), (<), (<<), (<=), (<|), (==), (>), (||), Appendable, Bool(..), Eq, Int, Nat, Ord, Order(..), clamp, identity, min, not)
 import Maybe exposing (Maybe(..))
-import Array.Transient as T exposing (Transient)
 
 
 {-| An Array is an ordered collection of elements.
@@ -157,7 +207,7 @@ range from to =
         []
 
     else if from == to then
-        [from]
+        [ from ]
 
     else if from <= 0 && 2147483646 + from < to then
         -- The span is 2^31 - 1 or more, and the count, one more, past the
@@ -295,6 +345,7 @@ keepIf fn array =
             unsafeLength array
     in
     transientToArray (keepIfHelp fn array 0 len (T.new len))
+
 
 {-| Same as `keepIf` but the test is also applied to the index of each element.
 
@@ -757,7 +808,6 @@ removeMany index toRemove array =
 
         start =
             spliceStart index len
-
     in
     -- nothing to remove: no count, or no element from `start` on
     if lt toRemove 1 || not (lt start len) then
@@ -1286,7 +1336,6 @@ sortWith fn array =
         transientToArray (sortPasses fn (transientFromArray array) (transientFromArray array) 1 len)
 
 
-
 -- An array is ordered lexicographically by its elements, which is what the
 -- kernel's structural comparison did for a `comparable` array. Written in Gren
 -- rather than in the kernel because the element's ordering is the witness the
@@ -1529,7 +1578,10 @@ keepIfHelp fn array index len acc =
             value =
                 unsafeGet array index
         in
-        keepIfHelp fn array (add index 1) len
+        keepIfHelp fn
+            array
+            (add index 1)
+            len
             (if fn value then
                 T.push acc value
 
@@ -1548,7 +1600,10 @@ indexedKeepIfHelp fn array index len acc =
             value =
                 unsafeGet array index
         in
-        indexedKeepIfHelp fn array (add index 1) len
+        indexedKeepIfHelp fn
+            array
+            (add index 1)
+            len
             (if fn index value then
                 T.push acc value
 

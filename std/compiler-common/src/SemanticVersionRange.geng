@@ -1,20 +1,19 @@
 module SemanticVersionRange exposing
     ( SemanticVersionRange
-    , of
     , atLeast
-    , example
-    , lowerBound
-    , upperBound
-    , intersect
-    , contains
     , compatibleWith
+    , contains
+    , example
     , fromExact
     , fromString
+    , intersect
     , jsonDecoder
-    , toString
+    , lowerBound
+    , of
     , toJson
+    , toString
+    , upperBound
     )
-
 
 {-| A module for working with ranges of semantic versions, like `1.0.0 <= v < 2.0.0`,
 or `1.0.0 <= v` for a range with no upper bound.
@@ -34,10 +33,9 @@ or `1.0.0 <= v` for a range with no upper bound.
 @docs toString, toJson
 -}
 
-
-import SemanticVersion exposing (SemanticVersion)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import SemanticVersion exposing (SemanticVersion)
 
 
 {-| A range of `SemanticVersion` values between a lower value (inclusive) and an upper
@@ -71,6 +69,7 @@ of lower upper =
 atLeast : SemanticVersion -> SemanticVersionRange
 atLeast lower =
     SemanticVersionRange { lower = lower, upper = Nothing }
+
 
 {-| An example range. More specifically, the range `1.0.0 <= v < 2.0.0`.
 -}
@@ -203,11 +202,11 @@ fromString str =
                 , maybeUpper = SemanticVersion.fromString upperStr
                 }
             is
-            { maybeLower = Just lower, maybeUpper = Just upper } ->
-                of lower upper
+                { maybeLower = Just lower, maybeUpper = Just upper } ->
+                    of lower upper
 
-            _ ->
-                Nothing
+                _ ->
+                    Nothing
 
         [ _ ] ->
             if String.endsWith "<=v" compact then
@@ -234,7 +233,7 @@ jsonDecoder =
 
                     Nothing ->
                         Decode.fail ("Not a valid range: " ++ strValue)
-            )    
+            )
 
 
 {-| Create a `String` representation of a [SemanticVersionRange](#SemanticVersionRange).
