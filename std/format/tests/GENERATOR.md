@@ -421,8 +421,8 @@ seed to confirm → `--promote` into the fixture suite.
 ./gen-random.py --promote <seed> --name Foo --dir SuiteDirName  # promote a fixed find
 ```
 
-**Rebuild the `gren-format` app first** (`cd ../../gren-format && ./build.sh`) —
-this shells out to `../../gren-format/app`, same as the other gates.
+**Rebuild the `gren-format` app first** (`cd ../../../vendor/gilramir/gren-format && ./build.sh`) —
+this shells out to `../../../vendor/gilramir/gren-format/app`, same as the other gates.
 
 ## Grammar scope
 

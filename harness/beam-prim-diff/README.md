@@ -2,7 +2,7 @@
 
 `docs/m2-beam.md` §BM19.5. `harness/beam.py` runs this.
 
-`packages/beam-backend/runtime/geng_prim_rules.erl` states the *edges* of C13's
+`internal/beam-backend/runtime/geng_prim_rules.erl` states the *edges* of C13's
 primitive table in a form a reader can check by eye. This is the other half:
 every primitive of a group, at every combination of a list of values chosen to
 sit on the boundaries, against **the JavaScript the JavaScript backend emits

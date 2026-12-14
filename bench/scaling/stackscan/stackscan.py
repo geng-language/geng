@@ -142,7 +142,7 @@ def main() -> None:
                 out.write(row("nesting", "KIND=parens", n, v, measure(v, [str(tree("nesting", "KIND=parens", n))], a.nursery)))
                 out.flush()
     elif a.command == "real":
-        dirs = [str(REPO / "vendor" / "gren-lang" / "core" / "src"), str(REPO / "vendor" / "gren-lang" / "compiler" / "src")]
+        dirs = [str(REPO / "std" / "core" / "src"), str(REPO / "compiler" / "src")]
         for k in range(a.runs):
             for v in variants:
                 out.write(row("real", "-", k, v, measure(v, dirs, a.nursery)))

@@ -38,12 +38,12 @@ import run  # noqa: E402
 
 WORK = REPO / ".harness-work" / "bench-fmt"
 PACKAGES = {
-    "github.com/geng-language/compiler-common": REPO / "vendor" / "gren-lang" / "compiler-common",
-    "github.com/gilramir/gren-format-lib": REPO / "vendor" / "gilramir" / "gren-format-lib",
+    "github.com/geng-language/compiler-common": REPO / "std" / "compiler-common",
+    "github.com/gilramir/gren-format-lib": REPO / "std" / "format",
 }
 DIRECTORIES = [
-    REPO / "vendor" / "gren-lang" / "core" / "src",
-    REPO / "vendor" / "gren-lang" / "compiler" / "src",
+    REPO / "std" / "core" / "src",
+    REPO / "compiler" / "src",
 ]
 
 
@@ -66,7 +66,7 @@ def project(name: str, driver: str, target: run.Target) -> Path:
     # The formatter's library from its sources, since the AST comparison and
     # the logical tree the benchmark drives are not exposed (releasing.md
     # Dnene118).
-    shutil.copytree(REPO / "vendor" / "gilramir" / "gren-format-lib" / "src", where / "src", dirs_exist_ok=True)
+    shutil.copytree(REPO / "std" / "format" / "src", where / "src", dirs_exist_ok=True)
     target.write_manifest(where, PACKAGES)
     return where
 

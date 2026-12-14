@@ -41,7 +41,7 @@ Usage:
 Every depth that isn't "ok" has its generated source saved to
 `pathological-out/<shape>_<depth>.gren` for follow-up.
 
-Rebuild the `gren-format` app first (`cd ../../gren-format && ./build.sh`) —
+Rebuild the `gren-format` app first (`cd ../../../vendor/gilramir/gren-format && ./build.sh`) —
 this shells out to it.
 """
 
@@ -52,7 +52,7 @@ import sys
 from appcmd import NODE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-APP = os.path.join(HERE, "..", "..", "gren-format", "app")
+APP = os.path.join(HERE, "..", "..", "..", "vendor", "gilramir", "gren-format", "app")
 OUT_DIR = os.path.join(HERE, "pathological-out")
 
 
@@ -323,7 +323,7 @@ def main():
     args = ap.parse_args()
 
     if not os.path.exists(APP):
-        print("app not found: %s\n(cd ../../gren-format && ./build.sh)" % APP,
+        print("app not found: %s\n(cd ../../../vendor/gilramir/gren-format && ./build.sh)" % APP,
               file=sys.stderr)
         return 2
 

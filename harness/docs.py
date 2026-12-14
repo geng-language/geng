@@ -81,7 +81,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 CORPUS = REPO / "corpus" / "docs"
-FORK = REPO / "vendor" / "gren-lang" / "compiler"
+FORK = REPO / "compiler"
 WORK = REPO / ".harness-work" / "docs"
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -90,20 +90,20 @@ import run  # noqa: E402
 
 # `releasing.md` §RL3.1's standard packages, by where their sources are.
 STANDARD = {
-    "core": REPO / "vendor/gren-lang/core",
-    "node": REPO / "vendor/gren-lang/node",
-    "browser": REPO / "packages/browser",
-    "beam": REPO / "packages/beam",
-    "os": REPO / "packages/os",
-    "web-streams": REPO / "packages/web-streams",
-    "url": REPO / "packages/url",
-    "log": REPO / "packages/log",
-    "crypto": REPO / "packages/crypto",
-    "protobuf": REPO / "packages/protobuf",
-    "test": REPO / "vendor/gren-lang/test",
-    "test-runner-node": REPO / "vendor/gren-lang/test-runner-node",
-    "test-runner-beam": REPO / "packages/test-runner-beam",
-    "test-runner-os": REPO / "packages/test-runner-os",
+    "core": REPO / "std/core",
+    "node": REPO / "std/node",
+    "browser": REPO / "std/browser",
+    "beam": REPO / "std/beam",
+    "os": REPO / "std/os",
+    "web-streams": REPO / "std/web-streams",
+    "url": REPO / "std/url",
+    "log": REPO / "std/log",
+    "crypto": REPO / "std/crypto",
+    "protobuf": REPO / "std/protobuf",
+    "test": REPO / "std/test",
+    "test-runner-node": REPO / "std/test-runner-node",
+    "test-runner-beam": REPO / "std/test-runner-beam",
+    "test-runner-os": REPO / "std/test-runner-os",
 }
 
 GENG_RANGE = "0.6.0 <= v < 0.7.0"
@@ -117,8 +117,9 @@ def packages_by_name() -> dict[str, Path]:
     """Every package checkout in the tree, by its manifest's name."""
     found = {}
     manifests = (
-        list(REPO.glob("packages/*/geng.toml"))
-        + list(REPO.glob("vendor/gren-lang/*/geng.toml"))
+        list(REPO.glob("std/*/geng.toml"))
+        + list(REPO.glob("internal/*/geng.toml"))
+        + list(REPO.glob("packages/*/geng.toml"))
         + list(REPO.glob("vendor/gilramir/*/geng.toml"))
     )
     for manifest in manifests:
@@ -438,7 +439,7 @@ GATED_PAGES = ["language.md", "testing.md", "simulation.md", "llm.md"]
 # The packages a gated page's examples use beyond `core`, by path: the
 # simulation guide's are `github.com/geng-language/simulation`'s
 # (m4-simulation.md §SM25).
-PAGE_PACKAGES = {"simulation.md": {"github.com/geng-language/simulation": REPO / "packages" / "simulation"}}
+PAGE_PACKAGES = {"simulation.md": {"github.com/geng-language/simulation": REPO / "internal" / "simulation"}}
 
 
 def example_module(block: str, n: int) -> tuple[str, str]:
@@ -617,8 +618,8 @@ def help_pages_current() -> list[str]:
 # The documentation site's packages (§DC24): the standard ones above, and the
 # two that joined the standard library at step 1.2 (`releasing.md` §RL16).
 SITE_PACKAGES = dict(STANDARD)
-SITE_PACKAGES["toml"] = REPO / "packages/toml"
-SITE_PACKAGES["civil-time"] = REPO / "packages/civil-time"
+SITE_PACKAGES["toml"] = REPO / "std/toml"
+SITE_PACKAGES["civil-time"] = REPO / "std/civil-time"
 SITE_KNOWN = HERE / "docs-site-known.txt"
 
 

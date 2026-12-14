@@ -6,9 +6,9 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../.." && pwd)"
 export PATH="$repo/.devbox/nix/profile/default/bin:$PATH"
-export GENG_BIN="$repo/vendor/gren-lang/compiler/geng"
+export GENG_BIN="$repo/compiler/geng"
 export GENG_DEP_ERRORS=1
 export GENG_STD="${GENG_STD:-$repo/std}"
 cd "$here"
-node "$repo/vendor/gren-lang/compiler/app" make Sorts --optimize --output=app > build.log 2>&1 || { cat build.log; exit 1; }
+node "$repo/compiler/app" make Sorts --optimize --output=app > build.log 2>&1 || { cat build.log; exit 1; }
 node app | diff -u expected.txt -

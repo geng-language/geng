@@ -4,8 +4,8 @@
 #   ./check.sh [DIR]
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; repo="$here/../.."
-compiler="$repo/vendor/gren-lang/compiler"; node="$repo/.devbox/nix/profile/default/bin/node"
-export GENG_BIN="$compiler/geng" GENG_CORE="$repo/vendor/gren-lang/core"
+compiler="$repo/compiler"; node="$repo/.devbox/nix/profile/default/bin/node"
+export GENG_BIN="$compiler/geng" GENG_CORE="$repo/std/core"
 cd "$here"
 dir="${1:-}"
 if [ -z "$dir" ]; then

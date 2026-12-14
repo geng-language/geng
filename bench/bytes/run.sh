@@ -27,11 +27,11 @@ work="$repo/.harness-work/bytes-bench"
 kernel="$repo/.harness-work/core-kernel"
 rounds="${ROUNDS:-5}"
 export PATH="$repo/.devbox/nix/profile/default/bin:$PATH"
-export GENG_BIN="$repo/vendor/gren-lang/compiler/geng"
-app="$repo/vendor/gren-lang/compiler/app"
+export GENG_BIN="$repo/compiler/geng"
+app="$repo/compiler/app"
 
 if [ ! -d "$kernel" ]; then
-    git -C "$repo/vendor/gren-lang/core" worktree add --detach "$kernel" 73cb621
+    git -C "$repo/std/core" worktree add --detach "$kernel" 73cb621
 fi
 
 project() { # DIR CORE EXTRA-PACKAGES...
@@ -39,14 +39,14 @@ project() { # DIR CORE EXTRA-PACKAGES...
     # `core` is not listed since 5b: it is the column's `GENG_CORE` (D297).
     local dir="$1"; shift 2
     python3 "$repo/bench/manifest.py" "$dir" \
-        "github.com/geng-language/web-streams=$repo/packages/web-streams" \
-        "github.com/geng-language/node=$repo/vendor/gren-lang/node" \
-        "github.com/geng-language/url=$repo/packages/url" "$@"
+        "github.com/geng-language/web-streams=$repo/std/web-streams" \
+        "github.com/geng-language/node=$repo/std/node" \
+        "github.com/geng-language/url=$repo/std/url" "$@"
 }
 
-wire=("github.com/geng-language/protobuf=$repo/packages/protobuf" "github.com/geng-language/core-wire=$repo/packages/core-wire")
+wire=("github.com/geng-language/protobuf=$repo/std/protobuf" "github.com/geng-language/core-wire=$repo/internal/core-wire")
 for v in kernel built; do
-    core="$repo/vendor/gren-lang/core"; [ $v = kernel ] && core="$kernel"
+    core="$repo/std/core"; [ $v = kernel ] && core="$kernel"
     rm -rf "$work/micro-$v" "$work/wire-$v"
     project "$work/micro-$v" "$core"
     cp "$here/src/Bench.geng" "$work/micro-$v/src/"

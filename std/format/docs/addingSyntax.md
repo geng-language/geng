@@ -533,7 +533,7 @@ main =
 the first, the whole call sits on one row, so the flag is `False`. In the
 second, `(Just newValue)` starts a row after `model`, so it is `True` — visible
 as `"forceVertical": true` on the call's `AcrossOrVertical` node under
-`node ../gren-format/app --lpt`. The two then render as:
+`node ../../vendor/gilramir/gren-format/app --lpt`. The two then render as:
 
 ```gren
 main =
@@ -1024,13 +1024,13 @@ comment, or as a bug report that a file changed on the *second* run of
 **Inspect what the formatter is doing** (run from `gren-format-lib/`):
 
 ```bash
-node ../gren-format/app --show   src/F.gren   # formatted output to stdout
-node ../gren-format/app --pre-ast  src/F.gren # parsed AST + comment context as JSON
-node ../gren-format/app --lpt    src/F.gren   # the Logical Printing Tree as JSON
-node ../gren-format/app --rt     src/F.gren   # the same tree the renderer gets: no positions, plus lower's flags
-node ../gren-format/app --post-ast src/F.gren # format, verify ASTs match, print formatted AST
-node ../gren-format/app --box    src/F.gren   # the Box tree, one entry per top-level decl
-node ../gren-format/app --decisions src/F.gren # which layout decisions moved between two formats
+node ../../vendor/gilramir/gren-format/app --show   src/F.gren   # formatted output to stdout
+node ../../vendor/gilramir/gren-format/app --pre-ast  src/F.gren # parsed AST + comment context as JSON
+node ../../vendor/gilramir/gren-format/app --lpt    src/F.gren   # the Logical Printing Tree as JSON
+node ../../vendor/gilramir/gren-format/app --rt     src/F.gren   # the same tree the renderer gets: no positions, plus lower's flags
+node ../../vendor/gilramir/gren-format/app --post-ast src/F.gren # format, verify ASTs match, print formatted AST
+node ../../vendor/gilramir/gren-format/app --box    src/F.gren   # the Box tree, one entry per top-level decl
+node ../../vendor/gilramir/gren-format/app --decisions src/F.gren # which layout decisions moved between two formats
 ```
 
 `--lpt` is your best friend for a placement bug: it shows exactly where a comment
@@ -1056,7 +1056,7 @@ appropriate suite's directory, then an
 `tests/src/Test/Formatter/Format.gren`. Generate the `.formatted` with:
 
 ```bash
-node ../../gren-format/app --show <Name>.dirty.geng > testfiles/<SuiteDir>/<Name>.formatted.geng
+node ../../../vendor/gilramir/gren-format/app --show <Name>.dirty.geng > testfiles/<SuiteDir>/<Name>.formatted.geng
 ```
 
 **Read it** to confirm it is actually canonical before trusting it.
@@ -1065,7 +1065,7 @@ node ../../gren-format/app --show <Name>.dirty.geng > testfiles/<SuiteDir>/<Name
 one of them itself, before it builds:
 `check-divergence-index.py` (the divergence catalogue and its fixture suite stay
 1:1). The rest are run by hand and need a fresh build of `gren-format/app` —
-**rebuild it first** (`cd ../gren-format && ./build.sh`), since every one of them
+**rebuild it first** (`cd ../../vendor/gilramir/gren-format && ./build.sh`), since every one of them
 shells out to the built binary and a stale one tests the wrong code.
 
 The two that matter most for new syntax:

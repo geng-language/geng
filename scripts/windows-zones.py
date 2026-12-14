@@ -38,7 +38,7 @@ PINS = {
     "common/supplemental/windowsZones.xml": "5f902f94106a396cb7774f0b0e1ca4dfecb686494045350c0b4935d378e3913b",
     "common/bcp47/timezone.xml": "1f63924aba623465ad487bc3452bdc269f01fa787477610f8f526e9ad25efcae",
 }
-OUT = ROOT / "vendor" / "gren-lang" / "core" / "src" / "Ext" / "windows" / "geng_core_time_zones.c"
+OUT = ROOT / "std" / "core" / "src" / "Ext" / "windows" / "geng_core_time_zones.c"
 
 
 def source(path: str) -> str:

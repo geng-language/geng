@@ -10,7 +10,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-fork="$repo/vendor/gren-lang/compiler"
+fork="$repo/compiler"
 export PATH="$repo/.devbox/nix/profile/default/bin:$PATH"
 
 work="$(mktemp -d)"
@@ -26,9 +26,9 @@ runtime = "node"
 "github.com/geng-language/node" = "6.1.3 <= v < 7.0.0"
 
 [sources]
-"github.com/geng-language/node" = { path = "$repo/vendor/gren-lang/node" }
-"github.com/geng-language/web-streams" = { path = "$repo/packages/web-streams" }
-"github.com/geng-language/url" = { path = "$repo/packages/url" }
+"github.com/geng-language/node" = { path = "$repo/std/node" }
+"github.com/geng-language/web-streams" = { path = "$repo/std/web-streams" }
+"github.com/geng-language/url" = { path = "$repo/std/url" }
 EOF
 
 (cd "$work/project" &&

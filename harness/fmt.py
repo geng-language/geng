@@ -113,7 +113,7 @@ WORK = REPO / ".harness-work" / "fmt"
 
 # The fork's front-end bundle, which is where `geng fmt` lives. `devbox run
 # build` in that checkout produces it.
-DEFAULT_FMT = REPO / "vendor" / "gren-lang" / "compiler" / "app"
+DEFAULT_FMT = REPO / "compiler" / "app"
 
 # What gets mirrored and formatted. The first two carry goldens; the others do
 # not and are here for their syntax.
@@ -121,38 +121,38 @@ TREES = ("corpus", "probe", "bench", "core", "packages")
 
 # `core`'s sources: the one tree that may declare a class or an instance, since
 # §8.3's gate makes every corpus case third-party.
-CORE_SRC = REPO / "vendor" / "gren-lang" / "core" / "src"
+CORE_SRC = REPO / "std" / "core" / "src"
 
 # Every other package the fork builds, by the name its mirror has, and the
 # directory its sources are in. A package's own tests are its suite's to check
 # (`harness/suites.py`), not the parser's, so it is `src/` only.
 PACKAGE_SRCS = {
-    "node": "vendor/gren-lang/node/src",
-    "test": "vendor/gren-lang/test/src",
-    "test-runner-node": "vendor/gren-lang/test-runner-node/src",
-    "compiler-common": "vendor/gren-lang/compiler-common/src",
-    "compiler-node": "vendor/gren-lang/compiler-node/src",
+    "node": "std/node/src",
+    "test": "std/test/src",
+    "test-runner-node": "std/test-runner-node/src",
+    "compiler-common": "std/compiler-common/src",
+    "compiler-node": "std/compiler-node/src",
     # The command line's parser, printer and reports, in the fork since
     # releasing.md Dnene118.
-    "cli": "vendor/gren-lang/compiler/cli",
-    "url": "packages/url/src",
-    "web-streams": "packages/web-streams/src",
-    "crypto": "packages/crypto/src",
-    "log": "packages/log/src",
-    "protobuf": "packages/protobuf/src",
-    "core-wire": "packages/core-wire/src",
-    "beam-backend": "packages/beam-backend/src",
-    "beam": "packages/beam/src",
-    "os": "packages/os/src",
+    "cli": "compiler/cli",
+    "url": "std/url/src",
+    "web-streams": "std/web-streams/src",
+    "crypto": "std/crypto/src",
+    "log": "std/log/src",
+    "protobuf": "std/protobuf/src",
+    "core-wire": "internal/core-wire/src",
+    "beam-backend": "internal/beam-backend/src",
+    "beam": "std/beam/src",
+    "os": "std/os/src",
     "gren-argparse": "vendor/gilramir/gren-argparse/src",
-    "civil-time": "packages/civil-time/src",
-    "toml": "packages/toml/src",
-    "gren-format-lib": "vendor/gilramir/gren-format-lib/src",
-    "gren-coverage-node": "vendor/gilramir/gren-coverage-node/src",
+    "civil-time": "std/civil-time/src",
+    "toml": "std/toml/src",
+    "gren-format-lib": "std/format/src",
+    "gren-coverage-node": "tools/coverage/src",
 }
 
 # The formatter's fixture pairs (check 5).
-FIXTURES = REPO / "vendor" / "gilramir" / "gren-format-lib" / "tests" / "testfiles"
+FIXTURES = REPO / "std" / "format" / "tests" / "testfiles"
 
 # Sources the formatter cannot parse yet, with the issue that says why.
 KNOWN = HERE / "fmt-known.txt"
@@ -170,7 +170,7 @@ class Formatter:
         if not self.app.exists():
             return (
                 f"no front-end at {self.app} — run `devbox run build` in "
-                f"vendor/gren-lang/compiler"
+                f"compiler"
             )
         if not (devbox_bin() / "node").exists():
             return "no node in the devbox profile"
@@ -417,6 +417,25 @@ def fixtures(
     return failures
 
 
+# The trees folded in from the forks (releasing.md §RL21), which check 6 did
+# not reach while they were checkouts under `vendor/` and which `geng fmt` has
+# never been run over: 315 of their files are not in its layout, and
+# `std/test`'s performance regressions, which its suite never builds, are
+# written with a tuple type Gren dropped. Formatting them is a change of its
+# own, not part of the move; until it is made they are left out as before.
+FOLDED = (
+    "compiler/",
+    "std/compiler-common/",
+    "std/compiler-node/",
+    "std/core/",
+    "std/node/",
+    "std/test/",
+    "std/test-runner-node/",
+    "std/format/",
+    "tools/coverage/",
+)
+
+
 def own_sources(fmt: Formatter, only: str | None) -> list[str]:
     """Check 6: the tracked `.geng` files outside `corpus/` and templates that
     `geng fmt --check` says are not formatted, read back off its report."""
@@ -425,12 +444,15 @@ def own_sources(fmt: Formatter, only: str | None) -> list[str]:
     ).stdout.split()
     # A package's `tools/templates/` holds Jinja2 templates of the test modules
     # its generators write, which are not Geng until rendered: the rendered
-    # modules are held here, the templates never (`packages/civil-time`'s and
-    # `packages/toml`'s, releasing.md §RL16).
+    # modules are held here, the templates never (`std/civil-time`'s and
+    # `std/toml`'s, releasing.md §RL16).
     files = [
         f
         for f in listed
-        if not f.startswith("corpus/") and "/tools/templates/" not in f and (only is None or only in f)
+        if not f.startswith("corpus/")
+        and "/tools/templates/" not in f
+        and not f.startswith(FOLDED)
+        and (only is None or only in f)
     ]
     if not files:
         return []

@@ -8,7 +8,7 @@
 
 if [ "${1:-}" = "--coverage" ]; then
   shift
-  COV="$(dirname "$(realpath "$0")")/../../gren-coverage-node/run-coverage.sh"
+  COV="$(dirname "$(realpath "$0")")/../../../tools/coverage/run-coverage.sh"
   if [ ! -x "${COV}" ]; then
     echo "coverage needs the gren-coverage-node sibling repo at ${COV}" >&2
     exit 1
@@ -28,20 +28,20 @@ fi
 # surfacing as a missing-file error inside the suite.
 python3 "$(dirname "$(realpath "$0")")/check-divergence-index.py" || exit 1
 
-# Built with the Geng fork beside this checkout (geng-lang's vendor/), which
-# reads tests/geng.toml and the [sources] paths it names, as ../../gren-format's
-# build.sh does. It needs `devbox run build` to have been run in
-# vendor/gren-lang/compiler, and its runtime needs that checkout's Node.
+# Built with geng-lang's compiler/ (this is geng-lang's std/format since the
+# fold, releasing.md §RL21), which reads tests/geng.toml and the [sources]
+# paths it names, as vendor/gilramir/gren-format's build.sh does. It needs `devbox run build` to have been run in
+# compiler, and its runtime needs that checkout's Node.
 cd "$(dirname "$(realpath "$0")")"
-geng_lang="$(cd ../../../.. && pwd)"
-compiler="$geng_lang/vendor/gren-lang/compiler"
+geng_lang="$(cd ../../.. && pwd)"
+compiler="$geng_lang/compiler"
 if [ ! -f "$compiler/app" ]; then
   echo "run-tests.sh: no Geng front end at $compiler/app; run \`devbox run build\` there" >&2
   exit 1
 fi
 export PATH="$geng_lang/.devbox/nix/profile/default/bin:$PATH"
 # The standard library is the tree's std/ (geng-lang releasing.md §RL15),
-# which the front end does not find beside vendor/gren-lang/compiler.
+# which the front end does not find beside compiler.
 export GENG_STD="${GENG_STD:-$geng_lang/std}"
 
 # A failed build must NOT fall through to `node app` — the app from the previous

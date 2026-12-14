@@ -12,7 +12,7 @@
 #   [home-name] names a private compiler cache; use one name per agent.
 set -u
 REPO=/home/gram/prj/geng-lang
-FORK=$REPO/vendor/gren-lang/compiler
+FORK=$REPO/compiler
 case=$(realpath "$1"); name=${2:-default}
 export PATH=$REPO/.devbox/nix/profile/default/bin:$PATH
 export GENG_BIN=$FORK/geng GENG_HOME=$(dirname "$(realpath "$0")")/homes/$name GENG_DEP_ERRORS=1 NO_COLOR=1

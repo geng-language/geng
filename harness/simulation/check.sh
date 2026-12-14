@@ -12,7 +12,7 @@
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 R=$(cd "$here/../.." && pwd)
-C=$R/vendor/gren-lang/compiler
+C=$R/compiler
 export PATH=$R/.devbox/nix/profile/default/bin:$PATH
 work=$(mktemp -d "${TMPDIR:-/tmp}/geng-simulation-check.XXXXXX")
 trap 'rm -rf "${work:?}"' EXIT

@@ -32,6 +32,11 @@
 # checkout sitting on `main` would silently build `geng fmt` from unforked
 # sources, so the summary prints the branch each checkout is actually on and
 # says so when it is not `geng`.
+#
+# Since the fold (releasing.md §RL21, Dnene96), the seven gren-lang forks,
+# gren-format-lib and gren-coverage-node are this tree's compiler/, std/ and
+# tools/coverage, and PINS names only Gilbert's own libraries that are not
+# folded: what follows about forks and backups no longer has a row to apply to.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

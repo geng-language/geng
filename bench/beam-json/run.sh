@@ -3,7 +3,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$here/../.."
-compiler="$repo/vendor/gren-lang/compiler"
+compiler="$repo/compiler"
 export GENG_BIN="$compiler/geng" GENG_STD="$repo/std"
 cd "$here"
 "$repo/.devbox/nix/profile/default/bin/node" "$compiler/app" make Bench --output=app >/dev/null

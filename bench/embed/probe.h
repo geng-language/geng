@@ -6,7 +6,7 @@
 
 #include "geng_embed.h"
 
-/* Built against packages/c-backend/runtime (embed.py's `runtime` mode), whose
+/* Built against internal/c-backend/runtime (embed.py's `runtime` mode), whose
  * geng_embed.h names these as the generator will. */
 #ifdef GENG_LIBRARY
 #define EMBED(name) GENG_EXPORT(name)

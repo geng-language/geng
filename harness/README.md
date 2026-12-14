@@ -88,7 +88,7 @@ bundle (§F9), not the standalone `gren-format` the same library also backs, so
 it needs the front-end built:
 
 ```bash
-./scripts/vendor.sh && (cd vendor/gren-lang/compiler && devbox run build)
+./scripts/vendor.sh && (cd compiler && devbox run build)
 ./harness/fmt.py                        # all six checks
 ./harness/fmt.py --no-core              # all but the Core comparison
 ./harness/fmt.py -f string -v
@@ -237,7 +237,7 @@ Six checks, and two of them are reports rather than pass/fail:
   hand in `tests/Core/WireSpec.hs` in the fork.
 - **The generated codec and Core's Geng reader** (`docs/m1b-protobuf.md` §Q18,
   §Q19). A third codec, the module `geng generate protobuf` writes from `v7.proto`, and
-  `Geng.Core.Wire.read` over it, both in `packages/core-wire`, compiled with
+  `Geng.Core.Wire.read` over it, both in `internal/core-wire`, compiled with
   `harness/wire-codec/Main.geng`. Every distinct module must decode, encode
   back to the same bytes, pass `canonical` and be read. Each malformed file must
   get the three answers `GENG_SAYS` authors for it: `canonical` refuses what
@@ -719,7 +719,7 @@ passing, because no corpus case had a record deep enough to show it.
 nothing noticed until `m1b-str.md` §T21.4 happened to try it, which is why this
 is a gate and not a script. Builds go to
 `.harness-work/suites/`. The toml-test binary is the one
-`packages/toml/toml-test/conformance.sh` installs with `go install`,
+`std/toml/toml-test/conformance.sh` installs with `go install`,
 and the gate fails, saying so, when it is missing. It takes about 16 s on its
 own with warm caches, and took 55 s beside the other nine gates.
 
@@ -730,7 +730,7 @@ own with warm caches, and took 55 s beside the other nine gates.
 
 ## The BEAM runtime: `beam.py`
 
-`./harness/beam.py` compiles `packages/beam-backend/runtime/` with `erlc
+`./harness/beam.py` compiles `internal/beam-backend/runtime/` with `erlc
 +warnings_as_errors` and runs its rules (`docs/m2-beam.md` §BM17.4, §BM19).
 The runtime is the Erlang every program the BEAM backend emits calls:
 `m1b-bracket.md` §E18's scheduler as D375 runs it, with D377's give-back, the
@@ -815,7 +815,7 @@ compiler's two build outputs to each other: `geng make` over
 but itself and `erl -pa` over the `<output>.ebin` the same build left, which
 must print the same bytes and exit the same way (§BM24.5). And it holds
 `Geng.Beam.Runtime` — the runtime the compiler carries — to the `.erl` beside
-it in `packages/beam-backend`; `./harness/beam.py --embed` rewrites it (D389).
+it in `internal/beam-backend`; `./harness/beam.py --embed` rewrites it (D389).
 `prim-coverage` is the
 largest program the corpus has, so one emit covers every path that writes a
 form. What this does *not* pin is the drift inside a form longer than its
@@ -1234,7 +1234,7 @@ A target is a (compiler, backend, runtime) triple, not just a backend.
 | Target | What it is |
 |---|---|
 | `stock-gren` | The published `gren` 0.6.6 from devbox → JS → node. The pre-fork baseline. |
-| `geng-hs` | The Haskell fork in `vendor/gren-lang/compiler` on the `geng` branch → JS → node, as it ships. One backend: `Generate.CoreJS` reads `Core.Program.link`'s output and writes JavaScript. Since D169 (`docs/m1b-classes.md` §G47.7) that includes all three Core→Core passes — specialization, decision trees, self tail calls — which are the compiler's default. It is the target where a join point compiles to a labelled block and a `break` rather than to a closure and a call. |
+| `geng-hs` | The Haskell fork in `compiler` on the `geng` branch → JS → node, as it ships. One backend: `Generate.CoreJS` reads `Core.Program.link`'s output and writes JavaScript. Since D169 (`docs/m1b-classes.md` §G47.7) that includes all three Core→Core passes — specialization, decision trees, self tail calls — which are the compiler's default. It is the target where a join point compiles to a labelled block and a `break` rather than to a closure and a call. |
 | `geng-hs-nopasses` | The same with `GENG_CORE_PASSES=none`: witnesses passed at run time, pattern matches as nested tests, tail calls as calls. `docs/core.md` C4 says the passes are optional and their output is still Core, so this and `geng-hs` answering identically is what makes that true rather than stated. It was `geng-hs-passes`, the passes turned *on*, until the default flipped on 2026-09-13. |
 | `geng-hs-spec` | The same with `GENG_CORE_PASSES=specialize` and nothing else: a constrained definition is compiled once per witness it is handed and the witness is gone from the emitted program (`docs/m1b-classes.md` §G27). It has a target of its own rather than riding on `geng-hs` because it is the one pass that is not a function of a single module — it reads every module's Core and writes new bindings into the module that declared the generic one — so a failure here is the specializer's and a failure only in `geng-hs` is the three of them interacting. It also sets `GENG_SPECIALIZE_STRICT=1`, which refuses to emit a linked program still carrying a witness node (D127): the corpus running green is the standing form of "the pass is complete on every program we have". |
 | `geng-hs-mono` | `geng-hs` with native's pass list (`NATIVE_PASSES`: `specialize`, `mono`, then the rest) and `GENG_MONO_STRICT=1`. `Core.Pass.Mono` copies every polymorphic definition a program reaches once per shape of its variables and leaves no type variable behind (D491–D493, D498, `docs/m3-native.md` §NA19). It is native's pass and there is no native backend yet, but JavaScript runs what it makes, so the copies, their names and every rewritten reference are held to what the program answered before the pass, and the strict flag refuses a linked program in which a reachable binding still has a type variable. What it cannot see is a wrong shape, since JavaScript erases types; `core-golden.py`'s `mono/` and `accept/mono-shapes` hold that. |
@@ -1243,7 +1243,7 @@ A target is a (compiler, backend, runtime) triple, not just a backend.
 | `geng-hs-bodies` | `geng-hs` with `GENG_EXTERN_BODIES=1`: every extern that has a Geng body (D222) is compiled as its body, even where JavaScript has an implementation. On every other target the implementation wins, so this is the only place a body runs until a backend without a `js` row exists, and D225 makes it a target over the whole corpus so that an implementation and its body are held to the same answers. `accept/ffi-extern-body`'s `path` row is the one recorded difference, and it is there to show the setting is on. |
 | `geng-hs-staged` | `geng-hs` built as four processes over Core files, one of them Geng, which is `docs/m2-seam.md` §DS3's seam cut (§DS5 items 5 and 6). `Core.Stage`'s two switches make one `geng make` three — the front end writes its Core to a directory, the passes read a directory and write theirs, and the backend reads that one — and `harness/core-pass` is the fourth, between the first two: a Geng program that reads the front end's Core into `Geng.Core`, writes it back with D92–D94's tables and D95's deltas rebuilt from the content (D381), and fails if the bytes are not the ones it read. A directory is a `.corepb` per module beside a `program.corepb` holding D378's roots, target, mode and runtime. `geng-hs-wire` puts Core through the bytes inside one process; this puts it through files between four, one of which is not the Haskell binary. **Reject cases are compiled in one process here**: most refusals come before a program exists, so there would be no directory for a second process to read, and a build that failed for that reason is indistinguishable from one that refused the case. A failure names the stage that ended the build, `geng pass` among them. |
 | `geng-beam` | The fork's front end and passes, and then a **Geng** backend that writes Erlang: **one process, `geng make Main`**, which is the command a person runs. Inside it the binary is run with `GENG_STAGE_WRITE=passed:`, the stage directory is linked and emitted in that same process — the backend being a Geng package the front end imports (D382, `m2-beam.md` §BM23) — the runtime the compiler carries is written out beside the emitted modules, `erlc` compiles those and each package's `src/Ext/*.erl`, and `geng_escript.erl` writes the escript (§BM24). `erlc` and `escript` come off `PATH`, which `Target.env` puts the devbox profile on; `--erlc=` and `--escript=` point a build at another toolchain (D390). What runs the program is **the escript**, by its shebang and with nothing on the code path: D384's build writes both a directory of `.beam` files and a self-contained escript beside it, and the escript carries the runtime (`m2-beam.md` §BM22). `geng_main:main/1` is what an escript enters and `main/0` is what `erl -s` enters; either way it halts with what `geng_rt:run_main` answered. It is the first target whose runtime is not JavaScript, and the first whose backend is not in the Haskell binary at all (D382): the compiler builds for `target = "beam"`, has no backend for it, and says so only where a backend is needed, so a build that stops at a stage is one the compiler's own front end finishes. **A case the backend has no Erlang for yet is a skip, and the skip says what is missing** — `harness/run.py`'s `Target.unbuilt` — so the corpus measures how far the backend has got rather than being kept to a list. |
-| `geng-c` | The fork built for **`target = "native"`**, as a `native` application running on `os`, as far as a native pipeline exists: the front end, D320's gate, native's passes with `GENG_MONO_STRICT=1`, the passed stage written (`GENG_STAGE_WRITE=passed:`), and then **that stage read back in Geng** by `harness/core-pass`, byte for byte, since `Geng.Core.Wire` is what `packages/c-backend` will read it with (`docs/m3-native.md` §NA20). There is no C backend yet, so a case that builds is **skipped, and the skip says it built** (`Target.unrun`). `GENG_STAGE_WRITE` is in every build's environment, a reject case's too, so a build nothing refuses exits 0 rather than on `NO BACKEND FOR THE TARGET`. A case refused at the gate is a skip naming the externs with no `c` row (`Target.unbuilt`): three today, the ones §NA4 said need rows of their own or a package's. Its features are `geng-beam`'s. |
+| `geng-c` | The fork built for **`target = "native"`**, as a `native` application running on `os`, as far as a native pipeline exists: the front end, D320's gate, native's passes with `GENG_MONO_STRICT=1`, the passed stage written (`GENG_STAGE_WRITE=passed:`), and then **that stage read back in Geng** by `harness/core-pass`, byte for byte, since `Geng.Core.Wire` is what `internal/c-backend` will read it with (`docs/m3-native.md` §NA20). There is no C backend yet, so a case that builds is **skipped, and the skip says it built** (`Target.unrun`). `GENG_STAGE_WRITE` is in every build's environment, a reject case's too, so a build nothing refuses exits 0 rather than on `NO BACKEND FOR THE TARGET`. A case refused at the gate is a skip naming the externs with no `c` row (`Target.unbuilt`): three today, the ones §NA4 said need rows of their own or a package's. Its features are `geng-beam`'s. |
 | `geng-c-gc` | `geng-c` with the runtime built with `-DGENG_GC_STRESS=1000`: Boehm collects before every thousandth allocation, so an object held only by a pointer Boehm does not recognise is freed and its memory reused, and the output shows it. It holds D521's premise, that with interior pointers off nothing in the heap keeps an object only through a pointer more than 4 KB into it (`docs/m3-native.md` §NA36). It also allocates each object by its header word (D559, `docs/m3-memory.md` §MM11), Boehm's typed allocation with the header's map as the descriptor, so the collector scans only the words the header says are pointers: a header that leaves one out has what it points at freed (`accept/gc-wide-layouts` for the widest structs). `accept/json-deep` is skipped by name (`Target.skipped`): its live heap makes the collections quadratic, and it does not finish. |
 | `geng-c-windows` | `geng-c` built for **Windows** and run under **Wine** (`docs/m4-windows.md` §WN15, D1080): `geng make --output=app.exe --platform=windows` with `pkgsCross.ucrt64`'s clang from `scripts/windows-toolchain.sh` (D1073), then `wine ./app.exe` in a prefix of the target's own (`.harness-work/geng-c-windows/prefix`, made by `wineboot` before the workers start), with Wine's debugger off. UBSan's runtime is not in that toolchain (§WN8), so the C is compiled with UBSan in **trap mode**: undefined behaviour is an illegal instruction, status 29 and no message. Its features are `geng-c`'s with `windows` for `posix`, and a case reaching an `os` row with no Windows C yet is skipped, naming the rows (`Target.unbuilt`, §WN16). Its `pkg-config` is nixpkgs' wrapper for the Windows target, answering from the toolchain's Windows zlib alone. `TZ` is taken out of its environment, since Windows names a zone only from it (`accept/core-time`'s record). `accept/process-work` is skipped by name (`Target.skipped`): Wine's process times move in 10 ms steps, and the case's loop is shorter than one. Every `os` row has its Windows C since step 4d (§WN18), so `unbuilt` skips nothing now; it stays for a row added later. Unavailable, and skipped by the `run` gate, until the toolchain is built. |
 
@@ -1257,7 +1257,7 @@ needs its own runner — the wrapper that turns a case's `results`, or drives it
 runtime code at all.
 
 **A `geng-*` target compiles against the fork's `core`**, the checkout in
-`vendor/gren-lang/core`, and `stock-gren` against the published 7.4.2
+`std/core`, and `stock-gren` against the published 7.4.2
 (`docs/m1b-bracket.md` §E4, D104). That is what `Target.core()` and
 `Target.shell()` are for, and every gate here builds its project shell from the
 target's rather than from `PROJECT_SHELL` directly.
@@ -1427,7 +1427,7 @@ The vocabulary so far:
 | `refinement-syntax` | D814: `(name : Type where predicate)`, a named and refined argument or result, read by both parsers and printed by the formatter, and checked by `geng make` on every target (D833, `m4-refine.md` §RF24). Stock's parser refuses the colon | `accept/refinements-checked`, `reject/refinement-not-proved`, `reject/refinement-float-literal`, `reject/refinement-operator-outside-grammar` | `geng-*` since 2026-10-20 |
 | `port-not-reserved` | D279: `port` is an ordinary name — a value, an argument, a record field (`m1b-source.md` §SO20). Stock reserves it | `accept/port-is-a-name` | `geng-*` since 2026-09-16 |
 | `toolchain-core` | K7, D297: `core` comes with the compiler, is found beside the front end or at `GENG_CORE`, and a manifest that lists it is refused for that (`m1b-manifest.md` §MF7). Stock's `core` is a published package every manifest lists | `reject/core-in-dependencies` | `geng-*` since 2026-09-17 |
-| `protobuf-runtime` | `geng/protobuf`, the protobuf runtime in `packages/protobuf`, is a dependency of the project shell. `run.py`'s `LOCAL_PACKAGES` puts every package in `packages/` into each `geng-*` target's shell, not per case, because a workspace is warmed once and reused. Stock's shell leaves it out, since the package is written against D2's types (`m1b-protobuf.md` §Q13) | `accept/protobuf-wire`, `accept/protobuf-messages`, `accept/protobuf-edges` | `geng-*` since 2026-09-13 |
+| `protobuf-runtime` | `geng/protobuf`, the protobuf runtime in `std/protobuf`, is a dependency of the project shell. `run.py`'s `LOCAL_PACKAGES` puts every package in `packages/` into each `geng-*` target's shell, not per case, because a workspace is warmed once and reused. Stock's shell leaves it out, since the package is written against D2's types (`m1b-protobuf.md` §Q13) | `accept/protobuf-wire`, `accept/protobuf-messages`, `accept/protobuf-edges` | `geng-*` since 2026-09-13 |
 
 `harness/core-golden.py` skips a case naming a feature **the fork** does not
 have, for the same reason the run reports it as a skip: the case does not

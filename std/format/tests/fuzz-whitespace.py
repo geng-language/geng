@@ -56,7 +56,7 @@ import threading
 from corpus import add_corpus_argument, corpus_files_for
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-GREN_FORMAT = os.path.join(HERE, "..", "..", "gren-format", "gren-format.sh")
+GREN_FORMAT = os.path.join(HERE, "..", "..", "..", "vendor", "gilramir", "gren-format", "gren-format.sh")
 
 # Each worker thread formats in its own project dir so concurrent `gren format`
 # invocations never write the same Fuzz.gren. Created lazily, reused across the

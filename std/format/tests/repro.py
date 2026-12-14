@@ -58,7 +58,7 @@ import tempfile
 from appcmd import NODE
 
 HERE = pathlib.Path(__file__).resolve().parent
-APP = HERE.parent.parent / "gren-format" / "app"
+APP = HERE.parents[2] / "vendor" / "gilramir" / "gren-format" / "app"
 
 
 def _load_fuzz_idempotency():
@@ -182,7 +182,7 @@ def main(argv):
     args = ap.parse_args(argv[1:])
 
     if not APP.exists():
-        raise Bail(f"{APP} not found -- run (cd ../../gren-format && ./build.sh) first")
+        raise Bail(f"{APP} not found -- run (cd ../../../vendor/gilramir/gren-format && ./build.sh) first")
 
     path = resolve_fixture(args.fixture)
     src = path.read_text()

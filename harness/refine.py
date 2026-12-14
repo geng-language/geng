@@ -85,7 +85,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 CORPUS = REPO / "corpus" / "refine"
-FORK = REPO / "vendor" / "gren-lang" / "compiler"
+FORK = REPO / "compiler"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 WORK = REPO / ".harness-work" / "refine"
 
@@ -355,14 +355,14 @@ def unproved_core() -> str | None:
     # A standard library of its own, holding the broken copy of `core` alone
     # (`releasing.md` §RL15).
     copy = work / "std" / "core"
-    shutil.copytree(FORK.parent / "core", copy, ignore=shutil.ignore_patterns(".git", ".gren", ".geng", ".devbox"))
+    shutil.copytree(REPO / "std" / "core", copy, ignore=shutil.ignore_patterns(".git", ".gren", ".geng", ".devbox"))
     array = copy / "src" / "Array.geng"
     text = array.read_text()
     if text.count(BROKEN_FIND_INDEX[0]) != 1:
         return "Array.findIndex's body is not the one this check breaks; update BROKEN_FIND_INDEX"
     array.write_text(text.replace(*BROKEN_FIND_INDEX))
     results = {}
-    for label, core in (("copy", copy), ("proved", FORK.parent / "core")):
+    for label, core in (("copy", copy), ("proved", REPO / "std" / "core")):
         app = work / label
         (app / "src").mkdir(parents=True)
         shutil.copy(UNPROVED / "Main.geng", app / "src" / "Main.geng")

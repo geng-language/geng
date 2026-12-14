@@ -16,7 +16,7 @@ def build(label, cwd, module, report, extra_env=None):
     out.parent.mkdir(exist_ok=True)
     cmd = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G", "-p", "MemorySwapMax=0",
            *[f"-E{k}={v}" for k, v in env.items() if k.startswith(("GENG", "PATH"))],
-           "node", str(R / "vendor/gren-lang/compiler/app"), "make", module, f"--output={out}"]
+           "node", str(R / "compiler/app"), "make", module, f"--output={out}"]
     before = report.stat().st_size if report.exists() else 0
     p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=1800)
     after = report.stat().st_size if report.exists() else 0

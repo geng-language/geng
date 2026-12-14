@@ -10,13 +10,13 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo="$here/../.."
 work="$repo/.harness-work/beam-test"
 export PATH="$repo/.devbox/nix/profile/default/bin:$PATH"
-export GENG_BIN="$repo/vendor/gren-lang/compiler/geng" GENG_DEP_ERRORS=1 NO_COLOR=1
+export GENG_BIN="$repo/compiler/geng" GENG_DEP_ERRORS=1 NO_COLOR=1
 elixir_bin="${ELIXIR_BIN:-$(dirname "$(ls /nix/store/*-elixir-1.*/bin/elixir 2>/dev/null | sort | tail -1)")}"
 
 capped() { local mem=$1; shift; systemd-run --user --scope -q -p MemoryMax="$mem" -p MemorySwapMax=0 "$@"; }
 
 build() { # directory module output
-  (cd "$1" && capped 8G node "$repo/vendor/gren-lang/compiler/app" make "$2" --output="$3" > "build-$2.txt" 2>&1) \
+  (cd "$1" && capped 8G node "$repo/compiler/app" make "$2" --output="$3" > "build-$2.txt" 2>&1) \
     || { echo "build of $2 failed:"; grep -v '^Compiling' "$1/build-$2.txt" | head -20; return 1; }
 }
 

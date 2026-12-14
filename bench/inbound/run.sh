@@ -7,10 +7,10 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 export PATH="$repo/.devbox/nix/profile/default/bin:$PATH"
-export GENG_BIN="$repo/vendor/gren-lang/compiler/geng"
+export GENG_BIN="$repo/compiler/geng"
 build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
 cp -r "$here/app" "$here/proto" "$build/"
-(cd "$build/app" && node "$repo/vendor/gren-lang/compiler/app" make Bench --output=lib >/dev/null)
+(cd "$build/app" && node "$repo/compiler/app" make Bench --output=lib >/dev/null)
 erlc -o "$build/app/lib.otp/ebin" "$here/driver.erl"
 erl -noshell -pa "$build/app/lib.otp/ebin" -s driver main -s init stop

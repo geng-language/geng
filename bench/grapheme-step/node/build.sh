@@ -5,6 +5,6 @@ cd "$(dirname "$0")"
 # The probes are the native build's, copied, since a link is not followed.
 cp ../src/Probes.geng src/Probes.geng
 R=$(cd ../../.. && pwd)
-C=$R/vendor/gren-lang/compiler
+C=$R/compiler
 PATH=$R/.devbox/nix/profile/default/bin:$PATH GENG_BIN=$C/geng GENG_STD=$R/std \
   exec node $C/app make Main --output=probe "$@"

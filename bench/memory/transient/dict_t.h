@@ -23,7 +23,7 @@
  * is walked and nothing above the change is touched.
  *
  * The functions below are core's `setHelp`, `balance`, `set` and
- * `updateHelp`/`update` (vendor/gren-lang/core/src/Dict.geng) case for case,
+ * `updateHelp`/`update` (std/core/src/Dict.geng) case for case,
  * with `node c k v l r` replaced by a reuse of the node the case took apart. */
 
 #ifndef GENG_T_COMMON

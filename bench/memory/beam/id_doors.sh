@@ -9,7 +9,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 work="$repo/.harness-work/id-doors"
 export PATH="$repo/.devbox/nix/profile/default/bin:$PATH"
-export GENG_BIN="$repo/vendor/gren-lang/compiler/geng" GENG_STD="$repo/std"
+export GENG_BIN="$repo/compiler/geng" GENG_STD="$repo/std"
 cap() { systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 -- timeout 300 "$@"; }
 
 mkdir -p "$work/src"
@@ -24,12 +24,12 @@ target = "beam"
 "github.com/geng-language/beam" = "0.1.0 <= v < 0.2.0"
 
 [sources]
-"github.com/geng-language/beam" = { path = "$repo/packages/beam" }
+"github.com/geng-language/beam" = { path = "$repo/std/beam" }
 TOML
 cd "$work"
 for p in Spawns Sets Bracketed KilledLater Kept; do
   l=$(echo $p | tr A-Z a-z)
-  cap node "$repo/vendor/gren-lang/compiler/app" make $p --output=$l >/dev/null
+  cap node "$repo/compiler/app" make $p --output=$l >/dev/null
   rm -rf $l.counted $l.walk
   cp -r $l.otp/ebin $l.counted
   cp $l.otp/src/geng_rt.erl $l.counted/

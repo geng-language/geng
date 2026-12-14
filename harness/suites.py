@@ -59,7 +59,7 @@ the same 4 GB scope, and not held to a specializer report, which a native
 build does not write either.
 
 `toml-conformance` runs toml-test v2.2.0 against `toml`'s two interfaces.
-Its binary is `packages/toml/toml-test/.bin/toml-test`, which
+Its binary is `std/toml/toml-test/.bin/toml-test`, which
 `toml-test/conformance.sh` installs with `go install` the first time; the gate
 fails, saying so, when it is not there.
 """
@@ -80,10 +80,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-FORK = REPO / "vendor" / "gren-lang" / "compiler"
+FORK = REPO / "compiler"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 WORK = REPO / ".harness-work" / "suites"
-TOML_TEST = REPO / "packages" / "toml" / "toml-test" / ".bin" / "toml-test"
+TOML_TEST = REPO / "std" / "toml" / "toml-test" / ".bin" / "toml-test"
 
 
 @dataclass
@@ -174,10 +174,10 @@ SUITES = [
     # 2026-12-03: the 51st, primEnd's, through popFirst and popLast
     # (stdlib-refinements.md §SR7). 1056 since 2026-12-04: the 52nd,
     # Builder's primSlice's length, through slice and copy (§SR13).
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 1056, "failed": 0})], beam=True, native=True),
+    Suite("core", "std/core/tests", [Run("Main", {"passed": 1056, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
-        "vendor/gren-lang/test/tests",
+        "std/test/tests",
         [
             # 393 since 2026-10-16: D755's Test.Scaling.expect (m3-cost.md §CO13).
             # 394 since 2026-10-17: a test reaching Debug.todo is a failure,
@@ -263,14 +263,14 @@ SUITES = [
     # "operators over multiple lines without indent" now holds that ending.
     Suite(
         "compiler-common",
-        "vendor/gren-lang/compiler-common/tests",
+        "std/compiler-common/tests",
         [Run("Main", {"passed": 547, "failed": 0})],
         beam=True,
         native=True,
     ),
     Suite(
         "cli",
-        "vendor/gren-lang/compiler/cli-tests",
+        "compiler/cli-tests",
         # 76 since 2026-12-04: a command under a prefix names the prefix in its
         # help's usage line (geng-doc.md §DC12). The fork's own since
         # releasing.md Dnene118 moved Cli.* out of compiler-node, whose tests
@@ -285,7 +285,7 @@ SUITES = [
     # with no / in it is told how a package from elsewhere is named.
     Suite(
         "compiler-node-cli",
-        "vendor/gren-lang/compiler-node/integration-tests",
+        "std/compiler-node/integration-tests",
         [Run("Main", {"passed": 6, "failed": 0}, output="bin/app", script="test/commands.mjs")],
         kind="node-test",
     ),
@@ -293,7 +293,7 @@ SUITES = [
     # git+ssh, an upper-case HTTP, four refused schemes, two round trips),
     # where one test had refused ftp; and Dnene134's encoded and decoded
     # segments (three built, four parsed) (gren-open-issues.md §GI12).
-    Suite("url", "packages/url/tests", [Run("Main", {"passed": 122, "failed": 0})], beam=True, native=True),
+    Suite("url", "std/url/tests", [Run("Main", {"passed": 122, "failed": 0})], beam=True, native=True),
     # 42 since m4-refine-wrap.md §WR10: §WR9's atoms, and the report as JSON.
     # 55 since §WR12: `Bitwise` by a constant against `Bitwise` itself.
     # 60 since §WR14: `popCount` of a constant, of a value left to a call
@@ -325,58 +325,58 @@ SUITES = [
     # 317 since §WR92: an atom with no word, `substitute` at a compound atom,
     # and `productsHold`, eight (R19b-d). 318 since 2026-12-03: `str_length`
     # is read as `String.count` (stdlib-refinements.md §SR12).
-    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 318, "failed": 0})], beam=True, native=True),
+    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 318, "failed": 0})], beam=True, native=True),
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
-    Suite("own", "packages/own/tests", [Run("Main", {"passed": 1, "failed": 0})]),
+    Suite("own", "internal/own/tests", [Run("Main", {"passed": 1, "failed": 0})]),
     # The BEAM backend's own (review-2026-11-21 E6): `Geng.Beam.Range`, which
     # the corpus reaches only through whole programs.
-    Suite("beam-backend", "packages/beam-backend/tests", [Run("Main", {"passed": 15, "failed": 0})]),
+    Suite("beam-backend", "internal/beam-backend/tests", [Run("Main", {"passed": 15, "failed": 0})]),
     # The SAT solver the checker gives questions encoded as clauses
     # (m4-refine-wrap.md §WR23, Dgmk21): small random problems against brute
     # force, every model checked, pigeonhole and parity, the budget and the
     # learnt clauses' reduction.
-    Suite("sat", "packages/sat/tests", [Run("Main", {"passed": 37, "failed": 0})], beam=True, native=True),
+    Suite("sat", "internal/sat/tests", [Run("Main", {"passed": 37, "failed": 0})], beam=True, native=True),
     # m4-model-check.md §MK10: Geng.Explore, a lost update found and its
     # lock checked, a node of builders, the limit; §MK16: `eventually` on a
     # spin lock, with and without fairness, a hung holder, a give-up weakly
     # and strongly fair, a wait that blocks, and breadthFirst's count beside
     Suite("explore", "packages/explore/tests", [Run("Main", {"passed": 11, "failed": 0})], beam=True, native=True),
-    Suite("node", "vendor/gren-lang/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
+    Suite("node", "std/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",
-        "vendor/gren-lang/node/integration-tests/file-system",
+        "std/node/integration-tests/file-system",
         [Run("Main", {"passed": 13, "failed": 0}, output="bin/app", script="test/requests.mjs")],
         kind="node-test",
     ),
     Suite(
         "node-child-process",
-        "vendor/gren-lang/node/integration-tests/child-process",
+        "std/node/integration-tests/child-process",
         [Run("Main", {"passed": 6, "failed": 0}, output="bin/app", script="test/requests.mjs")],
         kind="node-test",
     ),
     Suite(
         "node-signals",
-        "vendor/gren-lang/node/integration-tests/signals",
+        "std/node/integration-tests/signals",
         [Run("Main", {"passed": 3, "failed": 0}, output="bin/app", script="test/requests.mjs")],
         kind="node-test",
     ),
     Suite(
         "node-http-server",
-        "vendor/gren-lang/node/integration-tests/http-server",
+        "std/node/integration-tests/http-server",
         [Run("Main", {"passed": 8, "failed": 0}, output="app", script="test/requests.mjs")],
         kind="node-test",
     ),
     Suite(
         "node-http-client",
-        "vendor/gren-lang/node/integration-tests/http-client",
+        "std/node/integration-tests/http-client",
         [Run("Tests", {"passed": 19, "failed": 0}, output="tests-app", script="test/requests.mjs")],
         kind="node-test",
-        prebuild=[("vendor/gren-lang/node/integration-tests/http-client", "TestsServer", "server-app")],
+        prebuild=[("std/node/integration-tests/http-client", "TestsServer", "server-app")],
     ),
     Suite(
         "node-websocket",
-        "vendor/gren-lang/node/integration-tests/websocket",
+        "std/node/integration-tests/websocket",
         # 17 since Dnene83: another origin refused, its own taken, a message
         # past the limit closed with 1009, a client that does not read with 1008
         [Run("Main", {"passed": 17, "failed": 0}, output="app", script="test/requests.mjs")],
@@ -384,7 +384,7 @@ SUITES = [
     ),
     Suite(
         "core-integration",
-        "vendor/gren-lang/core/integration_tests",
+        "std/core/integration_tests",
         # 23 since 2026-12-05 (releasing.md §RL17): a suite names its tests
         # before it runs, and these name theirs after an awaited task has
         # answered, so each await that is not under another is one test of
@@ -415,20 +415,20 @@ SUITES = [
     # and `BigDecimal`.
     Suite(
         "bigint",
-        "vendor/gren-lang/core/bigint_tests",
+        "std/core/bigint_tests",
         [Run("Main", {"passed": 208, "failed": 0})],
         kind="unit-node",
     ),
     # The same suite natively, where `BigInt` is the C runtime's limbs.
     Suite(
         "bigint-native",
-        "vendor/gren-lang/core/bigint_tests/os",
+        "std/core/bigint_tests/os",
         [Run("Native", {"passed": 208, "failed": 0})],
         kind="unit-node-native",
     ),
     Suite(
         "civil-time",
-        "packages/civil-time/tests",
+        "std/civil-time/tests",
         # 103 since 2026-11-30: year 0 is a date (puritty's LB11), and the
         # probe walks from 0000-01-01.
         [
@@ -439,7 +439,7 @@ SUITES = [
     ),
     Suite(
         "toml",
-        "packages/toml/tests",
+        "std/toml/tests",
         # 268 since 2026-10-20: set and respell on an empty path (D818).
         # 271 since 2026-11-28: removeTable keeps the next header's comments
         # and takes a table written with dotted keys (puritty's LB1, LB2);
@@ -475,7 +475,7 @@ SUITES = [
     # context's comment run and a lambda item in a list written across rows.
     Suite(
         "format",
-        "vendor/gilramir/gren-format-lib/tests",
+        "std/format/tests",
         # 404 since geng-doc.md Dnene128: `Classes/MethodDoc`. 405 since
         # syntax.md Dnene139: `NegativePatterns/`.
         [Run("Main", {"passed": 405, "failed": 0})],
@@ -497,7 +497,7 @@ SUITES = [
     ),
     Suite(
         "toml-conformance",
-        "packages/toml/toml-test",
+        "std/toml/toml-test",
         [
             Run(
                 "Main",

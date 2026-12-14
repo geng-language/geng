@@ -1,6 +1,6 @@
 // fsops.c's two measurements on node (m3-os.md §OS4): its callback API, which
 // runs each call on libuv's thread pool, and its Sync API, which runs in place.
-// This is what node's FileSystem externs call (vendor/gren-lang/node/src/Ext/FileSystem.js).
+// This is what node's FileSystem externs call (std/node/src/Ext/FileSystem.js).
 const fs = require("fs");
 const [mode, target, count] = process.argv.slice(2);
 const now = () => Number(process.hrtime.bigint()) / 1e9;

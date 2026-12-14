@@ -24,7 +24,7 @@ sys.path.insert(0, str(HERE.parent / "sweep"))
 import sweep  # noqa: E402
 import run  # noqa: E402
 
-RUNTIME = sweep.REPO / "packages" / "c-backend" / "runtime"
+RUNTIME = sweep.REPO / "internal" / "c-backend" / "runtime"
 LIB = sweep.WORK / "library"
 WORK = sweep.REPO / ".harness-work" / "native-memory"
 FILES = ["geng.h", "geng_prim.h", "geng.c", "geng_rt.c"]

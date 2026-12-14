@@ -5,10 +5,10 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../../.."
-export PATH="$root/.devbox/nix/profile/default/bin:$PATH" GENG_BIN="$root/vendor/gren-lang/compiler/geng"
+export PATH="$root/.devbox/nix/profile/default/bin:$PATH" GENG_BIN="$root/compiler/geng"
 cd "$here"
 cp ../src/Fdlibm.geng src/Fdlibm.geng
-node "$root/vendor/gren-lang/compiler/app" make Main --output=app
+node "$root/compiler/app" make Main --output=app
 python3 words.py
 erlc -pa app.ebin app@FdlibmWords.erl hand_log.erl
 escript bench.escript ../work/unary.txt ../work/j.log

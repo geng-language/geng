@@ -13,7 +13,7 @@ W=$root/.harness-work/windows-survey; mkdir -p "$W"
 export WINEPREFIX=$W/prefix WINEDEBUG=-all WINEDLLOVERRIDES=winedbg.exe=d
 unset DISPLAY
 [ -d "$WINEPREFIX" ] || { wineboot -i >/dev/null 2>&1; wineserver -w; }
-B=$root/packages/c-backend/boehm
+B=$root/internal/c-backend/boehm
 CC=(x86_64-w64-mingw32-clang x86_64-w64-mingw32-gcc)
 fail=0
 check() { # name, expected, actual
@@ -42,7 +42,7 @@ for cc in "${CC[@]}"; do
 done
 # The stack exhausted on the program's thread (§WN14, D1084): caught three
 # times in a row, as deep each time, then the crash.
-R=$root/packages/c-backend/runtime
+R=$root/internal/c-backend/runtime
 for cc in "${CC[@]}"; do
   n=${cc##*-}
   $cc -std=c11 -O2 -I "$B/include/gc" -I "$B/include" -I "$R" -I "$R/windows" -o "$W/catch-$n.exe" "$here/catch.c" \

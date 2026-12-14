@@ -32,8 +32,8 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-WIDTH = REPO / "packages" / "refine" / "src" / "Geng" / "Refine" / "Width.geng"
-CORE = REPO / "vendor" / "gren-lang" / "core" / "src"
+WIDTH = REPO / "internal" / "refine" / "src" / "Geng" / "Refine" / "Width.geng"
+CORE = REPO / "std" / "core" / "src"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import oracle_bits  # noqa: E402

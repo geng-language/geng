@@ -134,8 +134,8 @@ def main() -> int:
     shutil.copy2(float_dir / "parse_check.py", KIT / "strtod" / "parse_check.py")
 
     print("building the stack probe")
-    boehm = REPO / "packages" / "c-backend" / "boehm"
-    rt = REPO / "packages" / "c-backend" / "runtime"
+    boehm = REPO / "internal" / "c-backend" / "boehm"
+    rt = REPO / "internal" / "c-backend" / "runtime"
     (KIT / "stack").mkdir()
     gc_obj = OUT / "gct-clang.o"
     cc(["x86_64-w64-mingw32-clang", "-c", "-O2", "-fPIC", "-fvisibility=hidden", "-I", str(boehm / "include" / "gc"), "-DGC_THREADS", "-o", str(gc_obj), str(boehm / "geng_gc.c")])

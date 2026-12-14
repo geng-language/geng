@@ -47,7 +47,7 @@ BOT = None   # no value: nothing reaches it
 
 
 def prim_names():
-    s = (ROOT / "packages/core-wire/src/Geng/Core/Prim.geng").read_text()
+    s = (ROOT / "internal/core-wire/src/Geng/Core/Prim.geng").read_text()
     i = s.index("names =")
     return re.findall(r'"([^"]+)"', s[i:s.index("\n\n\n", i)])
 

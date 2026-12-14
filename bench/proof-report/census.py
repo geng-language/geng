@@ -12,13 +12,13 @@ import pathlib, re, collections
 
 HOME = pathlib.Path.home() / "prj"
 TREES = {
-    "core": HOME / "geng-lang/vendor/gren-lang/core/src",
+    "core": HOME / "geng-lang/std/core/src",
     "packages": HOME / "geng-lang/packages",
     "gilramir libraries": HOME / "geng-lang/vendor/gilramir",
     "puritty vt": HOME / "puritty/vt/src",
     "puritty app": HOME / "puritty/app/src",
-    "compiler front end": HOME / "geng-lang/vendor/gren-lang/compiler/src",
-    "compiler-common": HOME / "geng-lang/vendor/gren-lang/compiler-common/src",
+    "compiler front end": HOME / "geng-lang/compiler/src",
+    "compiler-common": HOME / "geng-lang/std/compiler-common/src",
 }
 SKIP = {"tests", "test", ".gren", "gren_packages", "node_modules"}
 

@@ -5,10 +5,10 @@ elements to `core`'s signatures (review-2026-11-21 R21,
 
     ./harness/element_table.py        # one line a disagreement; exit 1 if any
 
-Each row of `packages/refine/src/Geng/Refine/Check/Table.geng` is one line,
+Each row of `internal/refine/src/Geng/Refine/Check/Table.geng` is one line,
 `row "Module" "name" [ roles ] result`, naming a function of `core`, the
 role of each of its arguments (`Container`, `Callback`, `Value`) and of its
-result. The function's signature is read from `vendor/gren-lang/core/src`,
+result. The function's signature is read from `std/core/src`,
 its arguments' types split at the top-level arrows, each refinement's binder
 and `where` dropped, and each type given its role: a function type is a
 `Callback`; one whose head is `Array`, `Builder`, `Set`, `Dict`, `Maybe`,
@@ -28,8 +28,8 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-TABLE = REPO / "packages" / "refine" / "src" / "Geng" / "Refine" / "Check" / "Table.geng"
-CORE = REPO / "vendor" / "gren-lang" / "core" / "src"
+TABLE = REPO / "internal" / "refine" / "src" / "Geng" / "Refine" / "Check" / "Table.geng"
+CORE = REPO / "std" / "core" / "src"
 
 CONTAINERS = {"Array", "Builder", "Set", "Dict", "Maybe", "Result", "String"}
 

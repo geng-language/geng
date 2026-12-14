@@ -5,7 +5,7 @@
 #
 # usage: ablate.sh WORK      (WORK an empty directory; prints a table)
 set -e
-W=$(realpath "$1"); R=/home/gram/prj/geng-lang; C=$R/vendor/gren-lang/compiler
+W=$(realpath "$1"); R=/home/gram/prj/geng-lang; C=$R/compiler
 P=$HOME/prj/puritty/probes/geng/core; IN=$R/.harness-work/compare/inputs/puritty
 cp $IN/vte-scrolling.txt $IN/vte-scrolling_bottom_region.txt $W/; : > $W/empty.txt
 

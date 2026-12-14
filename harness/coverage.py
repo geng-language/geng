@@ -57,7 +57,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 WORK = REPO / ".harness-work" / "coverage"
-TOOL_SRC = REPO / "vendor" / "gilramir" / "gren-coverage-node"
+TOOL_SRC = REPO / "tools" / "coverage"
 TOOL = WORK / "tool" / "app"
 ENGINE = TOOL_SRC / "gren-coverage.js"
 REPORT = HERE / "coverage" / "REPORT.txt"
@@ -65,16 +65,16 @@ MERGED = WORK / "merged.json"
 
 # The packages measured, by the directory whose `geng.toml` names their sources.
 PACKAGES = {
-    "core": "vendor/gren-lang/core",
-    "node": "vendor/gren-lang/node",
-    "url": "packages/url",
-    "web-streams": "packages/web-streams",
-    "crypto": "packages/crypto",
-    "log": "packages/log",
-    "protobuf": "packages/protobuf",
-    "core-wire": "packages/core-wire",
-    "compiler-common": "vendor/gren-lang/compiler-common",
-    "compiler-node": "vendor/gren-lang/compiler-node",
+    "core": "std/core",
+    "node": "std/node",
+    "url": "std/url",
+    "web-streams": "std/web-streams",
+    "crypto": "std/crypto",
+    "log": "std/log",
+    "protobuf": "std/protobuf",
+    "core-wire": "internal/core-wire",
+    "compiler-common": "std/compiler-common",
+    "compiler-node": "std/compiler-node",
 }
 
 # The corpus runs on both: `geng-hs` is what JavaScript runs, and
@@ -259,7 +259,7 @@ def codec_program(run) -> tuple[list[Program], list[str]]:
     project = WORK / "codec"
     shutil.rmtree(project, ignore_errors=True)
     (project / "src").mkdir(parents=True)
-    target.write_manifest(project, {"github.com/geng-language/core-wire": REPO / "packages" / "core-wire"})
+    target.write_manifest(project, {"github.com/geng-language/core-wire": REPO / "internal" / "core-wire"})
     shutil.copyfile(wire.CODEC / "Main.geng", project / "src" / "Main.geng")
     app = WORK / "apps" / "cov-core-wire"
     proc = subprocess.run(

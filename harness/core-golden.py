@@ -647,7 +647,7 @@ def main() -> int:
     ap.add_argument("--update", action="store_true", help="rewrite the goldens")
     ap.add_argument(
         "--geng-bin",
-        help="backend binary to use instead of vendor/gren-lang/compiler/geng",
+        help="backend binary to use instead of compiler/geng",
     )
     ap.add_argument(
         "--no-determinism",

@@ -39,8 +39,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 CORPUS = REPO / "corpus" / "browser"
-FORK = REPO / "vendor" / "gren-lang" / "compiler"
-FORK_CORE = REPO / "vendor" / "gren-lang" / "core"
+FORK = REPO / "compiler"
+FORK_CORE = REPO / "std" / "core"
 FORK_STD = REPO / "std"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 RUNNER = HERE / "browser-runner"
@@ -49,7 +49,7 @@ ENGINES = ["chromium", "firefox", "webkit"]
 # the engine the optimized page is loaded in (§BR21)
 OPTIMIZED_ENGINE = "chromium"
 
-BROWSER = REPO / "packages" / "browser"
+BROWSER = REPO / "std" / "browser"
 
 MANIFEST = f"""[application]
 geng = "0.6.0 <= v < 0.7.0"

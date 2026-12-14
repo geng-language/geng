@@ -1,0 +1,3835 @@
+module Geng.C.Print exposing
+    ( Options
+    , Output
+    , program
+    )
+
+{-| C from [`Geng.C.Low`](Geng-C-Low): the second of D4's two stages, and
+deliberately the dull one (`docs/m3-native.md` §NA21).
+
+**This module decides nothing about representation.** What a value is, what a
+record's struct and a constructor's tag are, what a closure captures and where
+an allocation happens arrived decided, as shapes and layouts; this writes them
+down. It does not import `Geng.Core`, which is the cheap test of the split
+`DESIGN.md` §4.3a asks for.
+
+**The C is statement-shaped.** A switch, a join and an allocation filled in
+field by field are statements in C, so an expression is printed either into a
+destination — returned or assigned to a slot — or,
+where C wants an expression, as statements that compute it into a temporary
+named for the node's path, followed by the temporary.
+
+**Every line of a Geng function's C says which Geng row it is** (D511): an
+`XAt` from `Low` is a marker line here, and [`program`](#program) makes the
+markers `#line`s once the text is whole, so a debugger, a profiler and gcov
+report Geng files and rows (`docs/m3-native.md` §NA30).
+
+**Every allocation goes through `geng_alloc` or `geng_alloc_atomic`** (§4.3c's
+first reversibility condition, D488), and the atomic one wherever the layout
+holds no pointer: a record or a constructor of scalars, a closure capturing
+only scalars. Each hands the allocator the object's header word (D559,
+`m3-memory.md` §MM11), which [`header`](#header) writes from the layout.
+
+**Eval/apply** (§NA19). A call through a closure goes through a helper per
+calling signature, `geng_apply_<shapes>`, which calls the closure's code when
+the closure takes as many arguments as the call gives, calls it with fewer and
+applies the rest to what it answers when it takes fewer, and asks the closure
+for a partial application when it takes more: every function that can be a
+closure carries, in its `geng_info`, a maker for each number of arguments short
+of its arity, since only the function knows the shapes of the arguments it has
+not been given yet.
+
+@docs Options, Output, program
+
+-}
+
+import Array.Builder as Builder
+import Dict exposing (Dict)
+import Float32
+import Geng.C.Low as Low
+import Geng.C.Low.Names as Names
+import Geng.C.Low.Reading as Reading
+import Geng.C.Low.Size as Size
+import Set exposing (Set)
+
+
+{-| `primPrototypes` is for checking C whose primitives the kernel has not all
+got yet (§NA16 step 5): after `geng_prim.h`, the program declares every
+primitive it calls, `static inline`, at the signature it calls it at. One the
+kernel defines is then held to its definition — a declaration that disagrees
+is a conflicting type — and one it does not is only declared, which a
+type check accepts and a link would not.
+-}
+type alias Options =
+    { primPrototypes : Bool }
+
+
+{-| The C, and the primitives a program calls at more than one signature,
+each with the signatures: the ones a kernel written by shape has to be told
+apart. `noEntry` is why the C has no `main`, when it has none: a driver asks
+this rather than reading the text, which for a program holding the backend
+holds the backend's own strings (§NA32). `header` is a library's
+(`docs/m3-embed.md` §EM17), for the name it is built under, which the C does
+not need: it names every export through `GENG_EXPORT`, and the build defines
+`GENG_LIBRARY`.
+
+`rows` is `geng_rows.h`: the prototype of every `c` row the program calls, as
+the C calls it, which the build includes after each package's `src/Ext/*.c`,
+so that a row defined at another type is the C compiler's error and not a
+corrupt heap (`ffi.md` F1, geng-lang `m4-puritty.md` §VA3, D893).
+-}
+type alias Output =
+    { text : String
+    , rows : String
+    , noEntry : Maybe String
+    , header : Maybe (String -> String)
+    , polymorphicPrims : Array { name : String, signatures : Array String }
+    , polymorphicExterns : Array { name : String, signatures : Array String }
+    }
+
+
+-- COLLECTING
+
+
+type alias Sig =
+    { args : Array Low.Shape
+    , result : Low.Shape
+    }
+
+
+type alias Found =
+    { records : Dict String (Array Low.Field)
+    , clashes : Set String
+    , ctors : Dict String Low.Ctor
+    , statics : Set String
+    , lifted : Dict String Low.Fun
+    , closured : Set String
+    , applies : Dict String Sig
+    , prims : Dict String (Dict String Sig)
+    , externs : Dict String (Dict String Sig)
+    , strings : Set String
+    , adapters : Dict String Sig
+    , tasks : Set String
+    , dicts : Dict String { op : String, ctor : Low.Ctor }
+    }
+
+
+nothingFound : Found
+nothingFound =
+    { records = Dict.empty
+    , clashes = Set.empty
+    , ctors = Dict.empty
+    , statics = Set.empty
+    , lifted = Dict.empty
+    , closured = Set.empty
+    , applies = Dict.empty
+    , prims = Dict.empty
+    , externs = Dict.empty
+    , strings = Set.empty
+    , adapters = Dict.empty
+    , tasks = Set.empty
+    , dicts = Dict.empty
+    }
+
+
+ctorStruct : Low.Ctor -> String
+ctorStruct c =
+    c.data ++ "__c" ++ String.fromInt c.tag
+
+
+sigName : Sig -> String
+sigName sig =
+    String.join "" (Array.map Low.shapeCode sig.args) ++ "_" ++ Low.shapeCode sig.result
+
+
+{-| A record layout, under its struct's name. A name given a second, different
+layout is a clash of two hashed spellings (`Names.recordName`), which the
+program refuses with an `#error` rather than build both as one struct.
+-}
+record : Array Low.Field -> Found -> Found
+record layout found =
+    let
+        name =
+            Names.recordName layout
+    in
+    when Dict.get name found.records is
+        Just known ->
+            if known == layout then
+                found
+
+            else
+                { found | clashes = Set.set name found.clashes }
+
+        Nothing ->
+            { found | records = Dict.set name layout found.records }
+
+
+collect : Low.Expr -> Found -> Found
+collect expr found =
+    let
+        here =
+            when expr is
+                Low.XRecord r ->
+                    record r.layout found
+
+                Low.XUpdate u ->
+                    record u.layout found
+
+                Low.XField f ->
+                    record f.layout found
+
+                Low.XData d ->
+                    { found | ctors = Dict.set (ctorStruct d.ctor) d.ctor found.ctors }
+
+                Low.XStaticData d ->
+                    { found
+                        | ctors = Dict.set (ctorStruct d.ctor) d.ctor found.ctors
+                        , statics = Set.set (ctorStruct d.ctor) found.statics
+                    }
+
+                Low.XPayload p ->
+                    { found | ctors = Dict.set (ctorStruct p.ctor) p.ctor found.ctors }
+
+                Low.XDict d ->
+                    { found
+                        | ctors = Dict.set (ctorStruct d.ctor) d.ctor found.ctors
+                        , dicts = Dict.set (dictHelperName d.op d.ctor) { op = d.op, ctor = d.ctor } found.dicts
+                    }
+
+                Low.XClosure c ->
+                    if Dict.member c.fun.name found.lifted then
+                        found
+
+                    else
+                        collect c.fun.body { found | lifted = Dict.set c.fun.name c.fun found.lifted }
+
+                Low.XLetRec l ->
+                    Array.foldl
+                        (\c acc ->
+                            if Dict.member c.fun.name acc.lifted then
+                                acc
+
+                            else
+                                collect c.fun.body { acc | lifted = Dict.set c.fun.name c.fun acc.lifted }
+                        )
+                        found
+                        l.closures
+
+                Low.XTopClosure t ->
+                    { found | closured = Set.set t.fn found.closured }
+
+                Low.XPap p ->
+                    { found | closured = Set.set p.fn found.closured }
+
+                Low.XApply a ->
+                    let
+                        sig =
+                            { args = a.argShapes, result = a.shape }
+                    in
+                    { found | applies = Dict.set (sigName sig) sig found.applies }
+
+                Low.XPrim p ->
+                    let
+                        sig =
+                            { args = p.argShapes, result = p.shape }
+                    in
+                    { found
+                        | prims =
+                            Dict.set p.name
+                                (Dict.set (sigName sig) sig (Maybe.withDefault Dict.empty (Dict.get p.name found.prims)))
+                                found.prims
+                    }
+
+                Low.XLit l ->
+                    when l.lit is
+                        Low.LString text ->
+                            { found | strings = Set.set text found.strings }
+
+                        _ ->
+                            found
+
+                Low.XStrCases c ->
+                    { found
+                        | strings =
+                            Array.foldl
+                                (\arm acc ->
+                                    when arm.label is
+                                        Low.LString text ->
+                                            Set.set text acc
+
+                                        _ ->
+                                            acc
+                                )
+                                found.strings
+                                c.arms
+                    }
+
+                Low.XAdapter a ->
+                    let
+                        sig =
+                            { args = a.args, result = a.result }
+                    in
+                    { found
+                        | adapters = Dict.set (sigName sig) sig found.adapters
+                        , applies = Dict.set (sigName sig) sig found.applies
+                    }
+
+                Low.XCallExtern c ->
+                    let
+                        sig =
+                            { args = c.argShapes, result = c.shape }
+                    in
+                    { found
+                        | tasks =
+                            if c.task then
+                                Set.set c.symbol found.tasks
+
+                            else
+                                found.tasks
+                        , externs =
+                            Dict.set c.symbol
+                                (Dict.set (sigName sig) sig (Maybe.withDefault Dict.empty (Dict.get c.symbol found.externs)))
+                                found.externs
+                    }
+
+                _ ->
+                    found
+    in
+    Array.foldl collect here (shallowChildren expr)
+
+
+{-| An expression's subexpressions in the function it is in: a lifted
+lambda's body is its own function's, and `collect` reaches it once. -}
+shallowChildren : Low.Expr -> Array Low.Expr
+shallowChildren expr =
+    when expr is
+        Low.XAt a ->
+            [ a.body ]
+
+        Low.XLet l ->
+            [ l.value, l.body ]
+
+        Low.XLetRec l ->
+            Array.pushLast l.body (Array.mapAndFlatten .captures l.closures)
+
+        Low.XSwitch s ->
+            Array.pushFirst s.on (Array.pushLast s.default (Array.map .body s.arms))
+
+        Low.XStrCases s ->
+            Array.pushFirst s.on (Array.pushLast s.default (Array.map .body s.arms))
+
+        Low.XCallTop c ->
+            c.args
+
+        Low.XCallExtern c ->
+            c.args
+
+        Low.XSlot l ->
+            [ l.value ]
+
+        Low.XUnslot u ->
+            [ u.slot ]
+
+        Low.XPrim p ->
+            p.args
+
+        Low.XDict d ->
+            d.args
+
+        Low.XApply a ->
+            Array.pushFirst a.fn a.args
+
+        Low.XClosure c ->
+            c.captures
+
+        Low.XPap p ->
+            p.args
+
+        Low.XRecord r ->
+            r.fields
+
+        Low.XUpdate u ->
+            Array.pushFirst u.base (Array.map .value u.fields)
+
+        Low.XField f ->
+            [ f.base ]
+
+        Low.XData d ->
+            d.args
+
+        Low.XTag t ->
+            [ t.on ]
+
+        Low.XPayload p ->
+            [ p.on ]
+
+        Low.XArray a ->
+            a.items
+
+        Low.XArrayLength a ->
+            [ a.on ]
+
+        Low.XArrayItem a ->
+            [ a.on ]
+
+        Low.XJoin j ->
+            Array.pushLast j.rest (Array.map .body j.joins)
+
+        Low.XJump j ->
+            j.args
+
+        Low.XBounce b ->
+            b.args
+
+        Low.XCrash c ->
+            when c.crash is
+                Low.Todo t ->
+                    [ t.message ]
+
+                Low.Because _ ->
+                    []
+
+        _ ->
+            []
+
+
+{-| The apply helpers a set of call signatures needs, with the ones each
+needs for what is left of its arguments after a closure that takes fewer. -}
+closeApplies : Dict String Sig -> Dict String Sig
+closeApplies applies =
+    let
+        suffixes sig =
+            Array.range 1 (Array.length sig.args - 1)
+                |> Array.map (\m -> { args = Array.dropFirst m sig.args, result = sig.result })
+
+        grown =
+            Dict.foldl
+                (\_ sig acc -> Array.foldl (\s inner -> Dict.set (sigName s) s inner) acc (suffixes sig))
+                applies
+                applies
+    in
+    if Dict.count grown == Dict.count applies then
+        applies
+
+    else
+        closeApplies grown
+
+
+-- THE PROGRAM
+
+
+{-| The whole C file. -}
+program : Options -> Low.Program -> Output
+program options low =
+    let
+        found =
+            Array.foldl (\f acc -> collect f.body acc) nothingFound low.funs
+                |> (\acc -> Array.foldl (\c inner -> collect c.body inner) acc low.cafs)
+
+        applies =
+            closeApplies found.applies
+
+        topFuns =
+            Array.foldl (\f acc -> Dict.set f.name f acc) Dict.empty low.funs
+
+        -- Every function that can be a closure, which is every one that needs
+        -- a `geng_info`: the lifted ones, and the top-level ones used as values.
+        closable =
+            Dict.values found.lifted
+                ++ (Set.toArray found.closured |> Array.mapAndKeepJust (\n -> Dict.get n topFuns))
+
+        layouts =
+            low.groups
+                |> Array.map
+                    (\g ->
+                        layoutOf
+                            (Array.any
+                                (\m ->
+                                    when Dict.get m.fn topFuns is
+                                        Just f ->
+                                            Array.length f.captures > 0
+
+                                        Nothing ->
+                                            False
+                                )
+                                g.members
+                            )
+                            g
+                    )
+
+        groupOf =
+            Array.foldl
+                (\l acc -> Array.indexedFoldl (\i m inner -> Dict.set m.fn { layout = l, index = i } inner) acc l.group.members)
+                Dict.empty
+                layouts
+
+        strings =
+            Set.toArray found.strings |> Array.indexedFoldl (\i text acc -> Dict.set text i acc) Dict.empty
+
+        ctx =
+            { options = options
+            , env = Nothing
+            , groupOf = groupOf
+            , groups = Array.foldl (\l acc -> Dict.set l.group.name l acc) Dict.empty layouts
+            , strings = strings
+            , loc = ""
+            }
+
+        polymorphic table =
+            Dict.foldl
+                (\name sigs acc ->
+                    if Dict.count sigs > 1 then
+                        Array.pushLast { name = name, signatures = Dict.keys sigs } acc
+
+                    else
+                        acc
+                )
+                []
+                table
+
+        allFuns =
+            low.funs ++ Dict.values found.lifted
+    in
+    { text =
+        String.join ""
+            [ prologue low
+            , "#include \"geng_prim.h\"\n"
+
+            -- A local that shadows another is an error in the program's C,
+            -- and only there: `geng.c` and a package's own C are compiled
+            -- with the same flags. The names `Low` hashes past its path
+            -- limit rely on it (D780).
+            , "#pragma GCC diagnostic error \"-Wshadow\"\n"
+            , String.join "" (Array.map (\name -> "#error \"two record layouts hash to the struct name " ++ name ++ "\"\n") (Set.toArray found.clashes))
+            , if options.primPrototypes then
+                "\n/* the primitives, declared by the signatures they are called at */\n"
+                    ++ String.join ""
+                        (Dict.foldl
+                            (\name sigs acc ->
+                                acc ++ Array.map (\s -> "static inline " ++ ctype s.result ++ " geng_prim_" ++ name ++ "(" ++ params (Array.map ctype s.args) ++ ");\n") (Dict.values sigs)
+                            )
+                            []
+                            found.prims
+                        )
+
+              else
+                ""
+            , "\n/* the c rows this program calls, by the signature each call makes (ffi.md F2, D499) */\n"
+            , String.join ""
+                (Dict.foldl
+                    (\symbol sigs acc ->
+                        when Array.first (Dict.values sigs) is
+                            Just sig ->
+                                if Set.member symbol found.tasks then
+                                    Builder.pushLast (row symbol sig) acc
+
+                                else
+                                    Builder.pushLast (rowPrototype False symbol sig) acc
+
+                            Nothing ->
+                                acc
+                    )
+                    (Builder.empty (Dict.count found.externs))
+                    found.externs
+                    |> Builder.toArray
+                )
+            , "\n/* string literals: static, since a String's bytes are never written (§NA22) */\n"
+            , String.join ""
+                (Dict.foldl
+                    (\text i acc ->
+                        let
+                            bytes =
+                                utf8 text
+                        in
+                        Builder.pushLast
+                            ("static uint8_t geng_sd_"
+                                ++ String.fromInt i
+                                ++ "[] = "
+                                ++ bytes.text
+                                ++ ";\nstatic geng_bytes geng_sl_"
+                                ++ String.fromInt i
+                                ++ " = { "
+                                ++ String.fromInt bytes.length
+                                ++ ", 0, geng_sd_"
+                                ++ String.fromInt i
+                                ++ ", NULL, NULL };\n"
+                            )
+                            acc
+                    )
+                    (Builder.empty (Dict.count strings))
+                    strings
+                    |> Builder.toArray
+                )
+            , "\n/* records */\n"
+            , String.join "" (Array.map recordStruct (Dict.values found.records))
+            , "/* constructors: the tag, then the fields (D488); a type's only constructor has no tag (Dnene7) */\n"
+            , String.join "" (Array.map ctorStructDef (Dict.values found.ctors))
+            , String.join "" (Array.map (staticCtor (Dict.values found.ctors)) (Set.toArray found.statics |> Array.mapAndKeepJust (\n -> Dict.get n found.ctors)))
+            , "/* closures */\n"
+            , String.join "" (Array.map envStruct (Dict.values found.lifted))
+            , String.join "" (Array.map papStructs closable)
+            , String.join "" (Array.map groupStruct layouts)
+            , "/* declarations */\n"
+            , String.join "" (Array.map (\f -> declareFun groupOf f) allFuns)
+            , String.join "" (Array.map (\c -> "GENG_UNUSED static " ++ ctype c.shape ++ " " ++ c.name ++ "(void);\n") low.cafs)
+            , String.join "" (Array.map declareMaker (Dict.values found.lifted))
+            , String.join "" (Array.map declarePaps closable)
+            , String.join "" (Array.map (\s -> applySignature s ++ ";\n") (Dict.values applies))
+            , String.join "" (Array.map (\sig -> "static geng_slot geng_adapt_" ++ sigName sig ++ "(void *geng_f, geng_slot *geng_a);\n") (Dict.values found.adapters))
+            , String.join "" (Array.map recordMakerDecl (Dict.values found.records))
+            , String.join "" (Array.map ctorMakerDecl (Dict.values found.ctors |> Array.keepIf (\c -> Array.length c.fields > 0)))
+            , "\n/* closure infos: each arity, and the makers of a partial application (§NA19) */\n"
+            , String.join "" (Array.map infos closable)
+            , String.join "" (Array.map staticClosure (closable |> Array.keepIf (\f -> Array.length f.captures == 0)))
+            , "\n/* allocation sites: every one calls geng_alloc or geng_alloc_atomic (D488) */\n"
+            , String.join "" (Array.map recordMaker (Dict.values found.records))
+            , String.join "" (Array.map ctorMaker (Dict.values found.ctors |> Array.keepIf (\c -> Array.length c.fields > 0)))
+            , String.join "" (Array.map dictHelper (Dict.values found.dicts))
+            , String.join "" (Array.map maker (Dict.values found.lifted |> Array.keepIf (\f -> Array.length f.captures > 0)))
+            , String.join "" (Array.map paps closable)
+            , "\n/* the adapters the runtime calls a Geng function through (D507) */\n"
+            , String.join "" (Array.map adapterDef (Dict.values found.adapters))
+            , "\n/* eval/apply */\n"
+            , String.join "" (Array.map applyHelper (Dict.values applies))
+            , "\n/* functions */\n"
+            , String.join "" (Array.map (\f -> located ctx f.body (\inner -> defineFun inner f)) allFuns)
+            , String.join "" (Array.map (\c -> located ctx c.body (\inner -> defineCaf inner c)) low.cafs)
+            , marker ""
+            , entry low.entry
+            ]
+            |> lineDirectives
+    , noEntry =
+        when low.entry is
+            Low.EntryNone why ->
+                Just why
+
+            Low.EntryLibrary _ ->
+                Just "a library for runtime = \"host\", which has no main"
+
+            _ ->
+                Nothing
+    , header =
+        when low.entry is
+            Low.EntryLibrary lib ->
+                Just (\name -> libraryHeader name lib)
+
+            _ ->
+                Nothing
+    , polymorphicPrims = polymorphic found.prims
+    , polymorphicExterns = polymorphic found.externs
+    , rows =
+        String.join ""
+            [ "/* Generated by internal/c-backend: the c rows this program calls, as it\n"
+            , " * calls them, which the build includes after each package's C files so\n"
+            , " * that a row defined at another type does not compile (ffi.md F1, D893).\n"
+            , " * Do not edit. */\n\n"
+            , "#ifndef GENG_ROWS_H\n#define GENG_ROWS_H\n\n#include \"geng.h\"\n\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n"
+            , rowRecordsC low.rowRecords
+            , String.join ""
+                (Dict.foldl
+                    (\symbol sigs acc ->
+                        when Array.first (Dict.values sigs) is
+                            Just sig ->
+                                Array.pushLast (rowPrototype (Set.member symbol found.tasks) symbol sig) acc
+
+                            Nothing ->
+                                acc
+                    )
+                    []
+                    found.externs
+                )
+            , "\n#ifdef __cplusplus\n}\n#endif\n\n#endif\n"
+            ]
+    }
+
+
+prologue : Low.Program -> String
+prologue low =
+    "/* Generated by internal/c-backend (docs/m3-native.md). Do not edit. */\n\n"
+        ++ String.join "" (Array.map (\d -> "#define " ++ d.name ++ " " ++ String.fromInt d.value ++ "\n") low.defines)
+        ++ "#include \"geng.h\"\n"
+        ++ (if Array.any (\d -> d.name == "GENG_TRUE") low.defines then
+                "\n/* `Bool`'s tags, for a row, which is compiled apart from the program */\nconst int32_t geng_true = GENG_TRUE;\nconst int32_t geng_false = GENG_FALSE;\n"
+
+            else
+                ""
+           )
+
+
+-- TYPES
+
+
+ctype : Low.Shape -> String
+ctype shape =
+    when shape is
+        Low.I1 ->
+            "int8_t"
+
+        Low.I2 ->
+            "int16_t"
+
+        Low.I4 ->
+            "int32_t"
+
+        Low.I8 ->
+            "int64_t"
+
+        Low.F4 ->
+            "float"
+
+        Low.F8 ->
+            "double"
+
+        Low.U ->
+            "geng_unit"
+
+        Low.S ->
+            "geng_slot"
+
+        Low.P ->
+            "void *"
+
+
+decl : Low.Shape -> String -> String
+decl shape name =
+    when shape is
+        Low.P ->
+            "void *" ++ name
+
+        _ ->
+            ctype shape ++ " " ++ name
+
+
+params : Array String -> String
+params items =
+    String.join ", " items
+
+
+fieldName : String -> String
+fieldName f =
+    "f_" ++ f
+
+
+{-| Whether an object of these shapes may hold a pointer: a slot (`S`) may,
+so a struct with one is never atomic, whose old copy Boehm would not scan. -}
+hasPointer : Array Low.Shape -> Bool
+hasPointer shapes =
+    Array.any (\s -> s == Low.P || s == Low.S) shapes
+
+
+allocator : Array Low.Shape -> String
+allocator shapes =
+    if hasPointer shapes then
+        "geng_alloc"
+
+    else
+        "geng_alloc_atomic"
+
+
+{-| The header word an allocation hands the allocator (D559, `m3-memory.md`
+§MM11), for a struct and its members: the members that are pointers are its `P`
+ones, and C's own `sizeof` and `offsetof` say where they are, so the layout is
+the C compiler's and is not worked out a second time here. A struct of more
+members than WORDS' map is sure to cover is described by its table instead
+([`layoutTable`](#layoutTable)), and so is one holding a slot, whose shape only
+the slot knows: its table marks the slot, which a collection reads as a pointer
+while its shape is `P` (D565, `m3-memory.md` §MM14).
+-}
+header : String -> Array Low.Param -> String
+header struct members =
+    if fitsWords members then
+        "GENG_HEADER_WORDS(struct "
+            ++ struct
+            ++ ")"
+            ++ String.join "" (Array.map (\m -> " | GENG_HEADER_POINTER(struct " ++ struct ++ ", " ++ m.name ++ ")") (Array.keepIf (\m -> m.shape == Low.P) members))
+
+    else
+        "GENG_HEADER_LAYOUT(geng_layout_" ++ struct ++ ")"
+
+
+{-| Whether WORDS' map, 48 words, covers a struct: no member is more than a
+word, and no struct has more than three words before its members (a partial
+application's code, info and function). -}
+fitsMap : Array a -> Bool
+fitsMap members =
+    Array.length members + 3 <= 48
+
+
+{-| Whether a struct's header is WORDS': it fits the map and holds no slot. -}
+fitsWords : Array Low.Param -> Bool
+fitsWords members =
+    fitsMap members && not (Array.any (\m -> m.shape == Low.S) members)
+
+
+{-| The table a LAYOUT header points at, after the struct it describes: its
+size, the number of its pointers, and their offsets, a slot's with its low bit
+set. Empty for a struct whose header is not one. -}
+layoutTable : String -> Array Low.Param -> String
+layoutTable struct members =
+    if fitsWords members then
+        ""
+
+    else
+        let
+            pointers =
+                Array.keepIf (\m -> m.shape == Low.P || m.shape == Low.S) members
+
+            tableEntry m =
+                if m.shape == Low.S then
+                    ", GENG_LAYOUT_SLOT(struct " ++ struct ++ ", " ++ m.name ++ ")"
+
+                else
+                    ", offsetof(struct " ++ struct ++ ", " ++ m.name ++ ")"
+        in
+        "GENG_UNUSED static _Alignas(8) const uint32_t geng_layout_"
+            ++ struct
+            ++ "[] = { sizeof(struct "
+            ++ struct
+            ++ "), "
+            ++ String.fromInt (Array.length pointers)
+            ++ String.join "" (Array.map tableEntry pointers)
+            ++ " };\n\n"
+
+
+recordMembers : Array Low.Field -> Array Low.Param
+recordMembers layout =
+    Array.map (\f -> { name = fieldName f.field, shape = f.shape }) layout
+
+
+ctorMembers : Low.Ctor -> Array Low.Param
+ctorMembers c =
+    Array.indexedMap (\i s -> { name = "f" ++ String.fromInt i, shape = s }) c.fields
+
+
+recordStruct : Array Low.Field -> String
+recordStruct layout =
+    "struct "
+        ++ Names.recordName layout
+        ++ " {\n"
+        ++ String.join "" (Array.map (\f -> "    " ++ decl f.shape (fieldName f.field) ++ ";\n") (packed [ 8, 4, 2, 1 ] .shape layout))
+        ++ "};\n\n"
+        ++ layoutTable (Names.recordName layout) (recordMembers layout)
+
+
+ctorStructDef : Low.Ctor -> String
+ctorStructDef c =
+    let
+        fields =
+            Array.indexedMap (\i s -> { name = "f" ++ String.fromInt i, shape = s }) c.fields
+    in
+    "struct "
+        ++ ctorStruct c
+        ++ " { /* "
+        ++ c.name
+        ++ (if c.tagged then
+                " */\n    int32_t tag;\n"
+
+            else
+                " */\n"
+           )
+        ++ String.join ""
+            (Array.map (\f -> "    " ++ decl f.shape f.name ++ ";\n")
+                (packed
+                    (if c.tagged then
+                        [ 4, 2, 1, 8 ]
+
+                     else
+                        [ 8, 4, 2, 1 ]
+                    )
+                    .shape
+                    fields
+                )
+            )
+        ++ "};\n\n"
+        ++ layoutTable (ctorStruct c) (ctorMembers c)
+
+
+{-| A struct's members in the order that leaves the least padding (D523): by
+the alignment of their shapes, in the order given, and otherwise as they came.
+Every member is read and written by name, so only the declaration moves. A
+record takes its eight-byte members first; a constructor its four-byte ones,
+which fill the four bytes after its tag, then the smaller, then the
+eight-byte ones; the only constructor of its type, which has no tag (Dnene7),
+a record's order. A `Dict` node, a tag, a colour, an `Int` key and value and
+two subtrees, is 32 bytes where it was 40, one of Boehm's 16-byte size classes
+less.
+-}
+packed : Array Int -> (a -> Low.Shape) -> Array a -> Array a
+packed order shapeOf items =
+    Array.foldl (\align acc -> acc ++ Array.keepIf (\x -> alignment (shapeOf x) == align) items) [] order
+
+
+alignment : Low.Shape -> Int
+alignment shape =
+    when shape is
+        Low.I1 ->
+            1
+
+        Low.U ->
+            1
+
+        Low.I2 ->
+            2
+
+        Low.I4 ->
+            4
+
+        Low.F4 ->
+            4
+
+        _ ->
+            8
+
+
+{-| A constructor with no field of a type that has some: one static object,
+since there is nothing to allocate. It is a union of every constructor of its
+type the program has, so that it is as large as anything read through a
+pointer to it: a read of another constructor's field from it is on a path the
+tag test has already closed, and gcc at `-O2`, seeing the object's size and not
+the test, warned of one (§NA24). -}
+staticCtor : Array Low.Ctor -> Low.Ctor -> String
+staticCtor all c =
+    let
+        siblings =
+            Array.keepIf (\o -> o.data == c.data) all
+    in
+    "static union {\n    struct "
+        ++ ctorStruct c
+        ++ " it;\n"
+        ++ String.join "" (Array.indexedMap (\i o -> "    struct " ++ ctorStruct o ++ " o" ++ String.fromInt i ++ ";\n") siblings)
+        ++ "} geng_static_"
+        ++ ctorStruct c
+        ++ " = { { "
+        ++ String.fromInt c.tag
+        ++ " } };\n\n"
+
+
+envName : Low.Fun -> String
+envName f =
+    "geng_env_" ++ f.name
+
+
+{-| A closure that captures something is a struct of its own: the header, then
+the captures. -}
+envStruct : Low.Fun -> String
+envStruct f =
+    if Array.length f.captures == 0 then
+        ""
+
+    else
+        "struct "
+            ++ envName f
+            ++ " {\n    geng_code code;\n    const geng_info *info;\n"
+            ++ String.join "" (Array.map (\c -> "    " ++ decl c.shape c.name ++ ";\n") f.captures)
+            ++ "};\n\n"
+            ++ layoutTable (envName f) f.captures
+
+
+-- FUNCTIONS
+
+
+signature : Low.Fun -> String
+signature f =
+    ctype f.result ++ " " ++ f.name ++ "(" ++ params (Array.pushFirst "void *geng_self" (Array.map (\p -> decl p.shape p.name) f.params)) ++ ")"
+
+
+declareFun : Dict String { layout : Layout, index : Int } -> Low.Fun -> String
+declareFun groupOf f =
+    "GENG_UNUSED static "
+        ++ signature f
+        ++ ";\n"
+        ++ (when Dict.get f.name groupOf is
+                Just g ->
+                    "GENG_UNUSED static " ++ stepSignature g.layout g.index f ++ ";\n"
+
+                Nothing ->
+                    ""
+           )
+
+
+{-| How a group's members are called (D14, D989): every member's step takes
+the same C parameters, since both C compilers make a `musttail` call only
+between functions of one signature. Each C type gets as many slots as the
+member with the most parameters of it needs, a member's parameter is the next
+slot of its type, and a slot a member does not use is handed a zero. The
+closure argument is kept only when a member captures, or when there would be
+no parameter without it. -}
+type alias Layout =
+    { group : Low.Group
+    , slots : Array Low.Shape
+    , place : Array (Array Int)
+    , self : Bool
+    }
+
+
+layoutOf : Bool -> Low.Group -> Layout
+layoutOf captures g =
+    let
+        -- for each C type, the most parameters of it one member takes
+        widest =
+            Array.foldl
+                (\m acc ->
+                    Array.foldl (\p inner -> Dict.updateWithDefault (ctype p.shape) { shape = p.shape, n = 0 } (\c -> { c | n = c.n + 1 }) inner) Dict.empty m.params
+                        |> Dict.foldl
+                            (\k c inner ->
+                                Dict.updateWithDefault k
+                                    c
+                                    (\have ->
+                                        if c.n > have.n then
+                                            c
+
+                                        else
+                                            have
+                                    )
+                                    inner
+                            )
+                            acc
+                )
+                Dict.empty
+                g.members
+
+        firsts =
+            Dict.foldl (\k c acc -> { at = Dict.set k acc.next acc.at, next = acc.next + c.n }) { at = Dict.empty, next = 0 } widest
+
+        slots =
+            Dict.foldl (\_ c acc -> acc ++ Array.repeat c.n c.shape) [] widest
+    in
+    { group = g
+    , slots = slots
+    , place =
+        Array.map
+            (\m ->
+                Array.foldl
+                    (\p acc ->
+                        let
+                            k =
+                                ctype p.shape
+
+                            used =
+                                Maybe.withDefault 0 (Dict.get k acc.used)
+                        in
+                        { used = Dict.set k (used + 1) acc.used
+                        , out = Array.pushLast (Maybe.withDefault 0 (Dict.get k firsts.at) + used) acc.out
+                        }
+                    )
+                    { used = Dict.empty, out = [] }
+                    m.params
+                    |> .out
+            )
+            g.members
+    , self = captures || Array.length slots == 0
+    }
+
+
+{-| A member's values for every slot: its own where it has them, a zero where
+it has none. -}
+slotValues : Layout -> Int -> (Int -> String) -> Array String
+slotValues l i own =
+    let
+        place =
+            Maybe.withDefault [] (Array.get i l.place)
+
+        mine =
+            Array.indexedFoldl (\j k acc -> Dict.set k j acc) Dict.empty place
+    in
+    Array.indexedMap
+        (\k shape ->
+            when Dict.get k mine is
+                Just j ->
+                    own j
+
+                Nothing ->
+                    zeroOf shape
+        )
+        l.slots
+
+
+zeroOf : Low.Shape -> String
+zeroOf shape =
+    if shape == Low.S then
+        "(geng_slot){0}"
+
+    else
+        "0"
+
+
+{-| A step's arguments after the trampoline's: the closure, if kept, then the
+slots. -}
+stepArgs : Layout -> Array String -> String
+stepArgs l slots =
+    params
+        (if l.self then
+            Array.pushFirst "geng_self" slots
+
+         else
+            slots
+        )
+
+
+{-| A member's step, the function a sibling's tail call is made to.
+`GENG_TR` is the trampoline's pointer where there is no `musttail`, and
+nothing where there is (`geng.h`). -}
+stepSignature : Layout -> Int -> Low.Fun -> String
+stepSignature l i f =
+    let
+        place =
+            Maybe.withDefault [] (Array.get i l.place)
+
+        mine =
+            Array.map2 (\k p -> { k = k, name = p.name }) place f.params
+                |> Array.foldl (\x acc -> Dict.set x.k x.name acc) Dict.empty
+
+        slots =
+            Array.indexedMap (\k shape -> decl shape (Maybe.withDefault ("geng_u" ++ String.fromInt k) (Dict.get k mine))) l.slots
+    in
+    ctype l.group.result
+        ++ " geng_step_"
+        ++ f.name
+        ++ "(GENG_TR(struct "
+        ++ l.group.name
+        ++ " *geng_b) "
+        ++ (if l.self then
+                params (Array.pushFirst "void *geng_self" slots)
+
+            else
+                params slots
+           )
+        ++ ")"
+
+
+{-| Where there is no `musttail`, a sibling's tail call is stored here and
+made by the member's entry: the step to call next, and its slots. -}
+groupStruct : Layout -> String
+groupStruct l =
+    let
+        g =
+            l.group
+    in
+    "/* D14: "
+        ++ String.join ", " (Array.map .fn g.members)
+        ++ " tail-call one another */\nstruct "
+        ++ g.name
+        ++ " {\n    int32_t next;\n"
+        ++ String.join "" (Array.indexedMap (\k shape -> "    " ++ decl shape ("s" ++ String.fromInt k) ++ ";\n") l.slots)
+        ++ "};\n\n"
+
+
+type Dest
+    = Return
+    | Slot String
+
+
+type alias Ctx =
+    { options : Options
+    , env : Maybe String
+    , groupOf : Dict String { layout : Layout, index : Int }
+    , groups : Dict String Layout
+    , strings : Dict String Int
+    , loc : String
+    }
+
+
+{-| The marker line for a location, which `lineDirectives` turns into `#line`s:
+`/*@L row file*/` for a Geng row, `/*@C*/` for the C's own lines (D511). A
+location is `ctx.loc`'s spelling, `row file`, and `""` is the C's. -}
+marker : String -> String
+marker loc =
+    if loc == "" then
+        "/*@C*/\n"
+
+    else
+        "/*@L " ++ loc ++ "*/\n"
+
+
+atLoc : { file : String, row : Int, body : Low.Expr } -> String
+atLoc a =
+    String.fromInt a.row ++ " " ++ a.file
+
+
+{-| A function at its body's location, its head and closing brace included,
+since the compiler puts the prologue and the epilogue on those lines. -}
+located : Ctx -> Low.Expr -> (Ctx -> String) -> String
+located ctx body define =
+    when body is
+        Low.XAt a ->
+            marker (atLoc a) ++ define { ctx | loc = atLoc a } ++ marker ""
+
+        _ ->
+            marker "" ++ define ctx
+
+
+{-| The markers made `#line`s (D511, §NA30).
+
+`#line N` renumbers every line after it, so a node printed as several lines of
+C would claim several rows counting up from N. So **every line under a Geng
+location has its own directive**; they cost nothing measurable and change no
+code (§NA29.6). Where the Geng code ends, the directive gives the C back its own
+name and true line, so the helpers and the entry keep theirs.
+-}
+lineDirectives : String -> String
+lineDirectives text =
+    let
+        step line acc =
+            if String.startsWith "/*@L " line then
+                { acc | want = String.dropLast 2 (String.dropFirst 5 line) }
+
+            else if line == "/*@C*/" then
+                { acc | want = "" }
+
+            else if acc.want /= "" then
+                when String.split " " acc.want is
+                    [ at, file ] ->
+                        { acc
+                            | out = acc.out ++ "#line " ++ at ++ " \"" ++ file ++ "\"\n" ++ line ++ "\n"
+                            , lines = acc.lines + 2
+                            , geng = True
+                        }
+
+                    _ ->
+                        { acc | out = acc.out ++ line ++ "\n", lines = acc.lines + 1 }
+
+            else if acc.geng then
+                -- The directive is line `lines + 1`, so the line after it is
+                -- `lines + 2`.
+                { acc
+                    | out = acc.out ++ "#line " ++ String.fromInt (acc.lines + 2) ++ " \"program.c\"\n" ++ line ++ "\n"
+                    , lines = acc.lines + 2
+                    , geng = False
+                }
+
+            else
+                { acc | out = acc.out ++ line ++ "\n", lines = acc.lines + 1 }
+    in
+    -- A string, not an array of lines: `Array.pushLast` copies on the
+    -- JavaScript runtime, and over `prim-coverage`'s 90,000 lines that was 15 s.
+    (String.split "\n" text
+        |> Array.foldl step { out = "", lines = 0, want = "", geng = False }
+    ).out
+        |> String.dropLast 1
+
+
+voids : Low.Fun -> String
+voids f =
+    "    (void) geng_self;\n" ++ String.join "" (Array.map (\p -> "    (void) " ++ p.name ++ ";\n") f.params)
+
+
+unpack : Low.Fun -> String
+unpack f =
+    if Array.length f.captures == 0 then
+        ""
+
+    else
+        "    struct " ++ envName f ++ " *geng_env = geng_self;\n"
+
+
+defineFun : Ctx -> Low.Fun -> String
+defineFun ctx0 f =
+    let
+        ctx =
+            { ctx0
+                | env =
+                    if Array.length f.captures == 0 then
+                        Nothing
+
+                    else
+                        Just (envName f)
+            }
+    in
+    when Dict.get f.name ctx.groupOf is
+        Just g ->
+            trampoline ctx g.layout g.index f
+
+        Nothing ->
+            "static "
+                ++ signature f
+                ++ " {\n"
+                ++ voids f
+                ++ unpack f
+                ++ stmt ctx "    " Return f.body
+                ++ "}\n\n"
+
+
+{-| D14's tail calls between the members of a group, made two ways in the one
+text (D989). The member's body is a step whose sibling tail calls are
+`musttail` calls where the compiler has the attribute, so a chain of them
+costs one frame and no store; where it has not, a tail call stores the step
+and its slots in the entry's struct and returns, and the entry calls the next
+step until one answers, which costs two frames. Every member has an entry of
+its own signature, which a call from outside makes.
+-}
+trampoline : Ctx -> Layout -> Int -> Low.Fun -> String
+trampoline ctx l i f =
+    let
+        g =
+            l.group
+
+        first =
+            slotValues l i (\j -> Array.get j f.params |> Maybe.map .name |> Maybe.withDefault "0")
+
+        again =
+            Array.indexedMap (\k _ -> "geng_b.s" ++ String.fromInt k) l.slots
+    in
+    "static "
+        ++ stepSignature l i f
+        ++ " {\n"
+        ++ (if l.self then
+                "    (void) geng_self;\n"
+
+            else
+                ""
+           )
+        ++ String.join "" (Array.map (\p -> "    (void) " ++ p.name ++ ";\n") f.params)
+        ++ String.join ""
+            (slotValues l i (\_ -> "")
+                |> Array.indexedMap (\k v -> { k = k, v = v })
+                |> Array.keepIf (\x -> x.v /= "")
+                |> Array.map (\x -> "    (void) geng_u" ++ String.fromInt x.k ++ ";\n")
+            )
+        ++ "#ifndef GENG_MUSTTAIL\n    (void) geng_b;\n#endif\n"
+        ++ unpack f
+        ++ stmt ctx "    " Return f.body
+        ++ "}\n\nstatic "
+        ++ signature f
+        ++ " {\n"
+        ++ voids f
+        ++ "#ifdef GENG_MUSTTAIL\n    return geng_step_"
+        ++ f.name
+        ++ "("
+        ++ stepArgs l first
+        ++ ");\n#else\n    struct "
+        ++ g.name
+        ++ " geng_b = {0};\n    "
+        ++ decl g.result "geng_v"
+        ++ " = geng_step_"
+        ++ f.name
+        ++ "("
+        ++ params [ "&geng_b", stepArgs l first ]
+        ++ ");\n    while (geng_b.next) {\n        int32_t geng_n = geng_b.next;\n        geng_b.next = 0;\n        switch (geng_n) {\n"
+        ++ String.join ""
+            (Array.indexedMap
+                (\j m ->
+                    "        case "
+                        ++ String.fromInt (j + 1)
+                        ++ ":\n            geng_v = geng_step_"
+                        ++ m.fn
+                        ++ "("
+                        ++ params [ "&geng_b", stepArgs l again ]
+                        ++ ");\n            break;\n"
+                )
+                g.members
+            )
+        ++ "        }\n    }\n    return geng_v;\n#endif\n}\n\n"
+
+
+{-| A top-level binding that is not a function: computed once, on first use,
+into a static slot, which Boehm scans as a root. One of a pointer shape is
+`GENG_CAF`, a precise root of the nursery's too, so that a value computed
+young is promoted and not pinned for the rest of the run (D767). -}
+defineCaf : Ctx -> { name : String, shape : Low.Shape, body : Low.Expr } -> String
+defineCaf ctx c =
+    "static int geng_done_"
+        ++ c.name
+        ++ ";\nstatic "
+        ++ decl c.shape ("geng_slot_" ++ c.name)
+        ++ (when c.shape is
+                Low.P ->
+                    " GENG_CAF"
+
+                _ ->
+                    ""
+           )
+        ++ ";\nstatic "
+        ++ ctype c.shape
+        ++ " "
+        ++ c.name
+        ++ "(void) {\n    if (!geng_done_"
+        ++ c.name
+        ++ ") {\n"
+        ++ stmt ctx "        " (Slot ("geng_slot_" ++ c.name)) c.body
+        ++ "        geng_done_"
+        ++ c.name
+        ++ " = 1;\n    }\n    return geng_slot_"
+        ++ c.name
+        ++ ";\n}\n\n"
+
+
+-- CLOSURES AND PARTIAL APPLICATION
+
+
+declareMaker : Low.Fun -> String
+declareMaker f =
+    if Array.length f.captures == 0 then
+        ""
+
+    else
+        "GENG_UNUSED static void *geng_mk_" ++ f.name ++ "(" ++ params (Array.map (\c -> decl c.shape c.name) f.captures) ++ ");\n"
+
+
+maker : Low.Fun -> String
+maker f =
+    "static void *geng_mk_"
+        ++ f.name
+        ++ "("
+        ++ params (Array.map (\c -> decl c.shape c.name) f.captures)
+        ++ ") {\n    struct "
+        ++ envName f
+        ++ " *geng_it = "
+        ++ allocator (Array.map .shape f.captures)
+        ++ "(sizeof *geng_it, "
+        ++ header (envName f) f.captures
+        ++ ");\n    geng_it->code = (geng_code) "
+        ++ f.name
+        ++ ";\n    geng_it->info = &geng_info_"
+        ++ f.name
+        ++ "_0;\n"
+        ++ String.join "" (Array.map (\c -> "    geng_it->" ++ c.name ++ " = " ++ c.name ++ ";\n") f.captures)
+        ++ "    return geng_it;\n}\n\n"
+
+
+staticClosure : Low.Fun -> String
+staticClosure f =
+    "static geng_closure geng_clo_" ++ f.name ++ " = { (geng_code) " ++ f.name ++ ", &geng_info_" ++ f.name ++ "_0 };\n"
+
+
+arity : Low.Fun -> Int
+arity f =
+    Array.length f.params
+
+
+papName : Low.Fun -> Int -> String
+papName f j =
+    "geng_pap_" ++ f.name ++ "_" ++ String.fromInt j
+
+
+papCode : Low.Fun -> Int -> String
+papCode f j =
+    "geng_papc_" ++ f.name ++ "_" ++ String.fromInt j
+
+
+papMaker : Low.Fun -> Int -> Int -> String
+papMaker f j k =
+    "geng_papm_" ++ f.name ++ "_" ++ String.fromInt j ++ "_" ++ String.fromInt k
+
+
+{-| A partial application's members after its code and info: the function,
+and the arguments it holds. -}
+papMembers : Low.Fun -> Int -> Array Low.Param
+papMembers f j =
+    Array.pushFirst { name = "fn", shape = Low.P } (Array.indexedMap (\k p -> { name = "a" ++ String.fromInt k, shape = p.shape }) (Array.takeFirst j f.params))
+
+
+{-| A partial application of `f` holding `j` arguments: the closure it was made
+from, whose code is `f` and whose environment `f` reads, and the arguments.
+-}
+papStructs : Low.Fun -> String
+papStructs f =
+    Array.range 1 (arity f - 1)
+        |> Array.map
+            (\j ->
+                "struct "
+                    ++ papName f j
+                    ++ " {\n    geng_code code;\n    const geng_info *info;\n    void *fn;\n"
+                    ++ String.join "" (Array.indexedMap (\k p -> "    " ++ decl p.shape ("a" ++ String.fromInt k) ++ ";\n") (Array.takeFirst j f.params))
+                    ++ "};\n\n"
+                    ++ layoutTable (papName f j) (papMembers f j)
+            )
+        |> String.join ""
+
+
+papCodeSignature : Low.Fun -> Int -> String
+papCodeSignature f j =
+    ctype f.result
+        ++ " "
+        ++ papCode f j
+        ++ "("
+        ++ params (Array.pushFirst "void *geng_self" (Array.indexedMap (\k p -> decl p.shape ("b" ++ String.fromInt k)) (Array.dropFirst j f.params)))
+        ++ ")"
+
+
+papMakerSignature : Low.Fun -> Int -> Int -> String
+papMakerSignature f j k =
+    "void *"
+        ++ papMaker f j k
+        ++ "("
+        ++ params (Array.pushFirst "void *geng_self" (Array.indexedMap (\n p -> decl p.shape ("b" ++ String.fromInt n)) (Array.slice j (j + k) f.params)))
+        ++ ")"
+
+
+declarePaps : Low.Fun -> String
+declarePaps f =
+    let
+        m =
+            arity f
+    in
+    (Array.range 1 (m - 1) |> Array.map (\j -> "GENG_UNUSED static " ++ papCodeSignature f j ++ ";\n") |> String.join "")
+        ++ (Array.range 0 (m - 2)
+                |> Array.mapAndFlatten (\j -> Array.range 1 (m - j - 1) |> Array.map (\k -> "GENG_UNUSED static " ++ papMakerSignature f j k ++ ";\n"))
+                |> String.join ""
+           )
+
+
+{-| A closure's `geng_info` at each number of arguments it may already hold:
+the arity left, and the makers for each number short of it. -}
+infos : Low.Fun -> String
+infos f =
+    let
+        m =
+            arity f
+    in
+    Array.range 0 (m - 1)
+        |> Array.map
+            (\j ->
+                let
+                    left =
+                        m - j
+
+                    table =
+                        if left >= 2 then
+                            "static const geng_code geng_paps_"
+                                ++ f.name
+                                ++ "_"
+                                ++ String.fromInt j
+                                ++ "[] = { "
+                                ++ String.join ", " (Array.range 1 (left - 1) |> Array.map (\k -> "(geng_code) " ++ papMaker f j k))
+                                ++ " };\n"
+
+                        else
+                            ""
+                in
+                table
+                    ++ "static const geng_info geng_info_"
+                    ++ f.name
+                    ++ "_"
+                    ++ String.fromInt j
+                    ++ " = { "
+                    ++ String.fromInt left
+                    ++ ", "
+                    ++ (if left >= 2 then
+                            "geng_paps_" ++ f.name ++ "_" ++ String.fromInt j
+
+                        else
+                            "NULL"
+                       )
+                    ++ " };\n"
+            )
+        |> String.join ""
+
+
+paps : Low.Fun -> String
+paps f =
+    let
+        m =
+            arity f
+
+        call j =
+            f.name
+                ++ "("
+                ++ params
+                    (Array.pushFirst "geng_p->fn"
+                        (Array.indexedMap (\k _ -> "geng_p->a" ++ String.fromInt k) (Array.takeFirst j f.params)
+                            ++ Array.indexedMap (\k _ -> "b" ++ String.fromInt k) (Array.dropFirst j f.params)
+                        )
+                    )
+                ++ ")"
+
+        codes =
+            Array.range 1 (m - 1)
+                |> Array.map
+                    (\j ->
+                        "static "
+                            ++ papCodeSignature f j
+                            ++ " {\n    struct "
+                            ++ papName f j
+                            ++ " *geng_p = geng_self;\n    return "
+                            ++ call j
+                            ++ ";\n}\n\n"
+                    )
+
+        makers =
+            Array.range 0 (m - 2)
+                |> Array.mapAndFlatten
+                    (\j ->
+                        Array.range 1 (m - j - 1)
+                            |> Array.map
+                                (\k ->
+                                    let
+                                        total =
+                                            j + k
+                                    in
+                                    "static "
+                                        ++ papMakerSignature f j k
+                                        ++ " {\n    struct "
+                                        ++ papName f total
+                                        ++ " *geng_p = geng_alloc(sizeof *geng_p, "
+                                        ++ header (papName f total) (papMembers f total)
+                                        ++ ");\n    geng_p->code = (geng_code) "
+                                        ++ papCode f total
+                                        ++ ";\n    geng_p->info = &geng_info_"
+                                        ++ f.name
+                                        ++ "_"
+                                        ++ String.fromInt total
+                                        ++ ";\n"
+                                        ++ (if j == 0 then
+                                                "    geng_p->fn = geng_self;\n"
+
+                                            else
+                                                "    struct "
+                                                    ++ papName f j
+                                                    ++ " *geng_q = geng_self;\n    geng_p->fn = geng_q->fn;\n"
+                                                    ++ String.join "" (Array.range 0 (j - 1) |> Array.map (\n -> "    geng_p->a" ++ String.fromInt n ++ " = geng_q->a" ++ String.fromInt n ++ ";\n"))
+                                           )
+                                        ++ String.join "" (Array.range 0 (k - 1) |> Array.map (\n -> "    geng_p->a" ++ String.fromInt (j + n) ++ " = b" ++ String.fromInt n ++ ";\n"))
+                                        ++ "    return geng_p;\n}\n\n"
+                                )
+                    )
+    in
+    String.join "" codes ++ String.join "" makers
+
+
+applyName : Sig -> String
+applyName sig =
+    "geng_apply_" ++ sigName sig
+
+
+applySignature : Sig -> String
+applySignature sig =
+    "GENG_UNUSED static " ++ applyHead sig
+
+
+applyHead : Sig -> String
+applyHead sig =
+    ctype sig.result
+        ++ " "
+        ++ applyName sig
+        ++ "("
+        ++ params (Array.pushFirst "void *geng_f" (Array.indexedMap (\i s -> decl s ("a" ++ String.fromInt i)) sig.args))
+        ++ ")"
+
+
+fnPointer : Low.Shape -> Array Low.Shape -> String
+fnPointer result args =
+    ctype result ++ " (*)(" ++ params (Array.pushFirst "void *" (Array.map ctype args)) ++ ")"
+
+
+{-| One call signature's apply: exactly as many, fewer, or more. -}
+applyHelper : Sig -> String
+applyHelper sig =
+    let
+        n =
+            Array.length sig.args
+
+        names =
+            Array.indexedMap (\i _ -> "a" ++ String.fromInt i) sig.args
+
+        fewer =
+            Array.range 1 (n - 1)
+                |> Array.map
+                    (\m ->
+                        let
+                            rest =
+                                { args = Array.dropFirst m sig.args, result = sig.result }
+                        in
+                        "    case "
+                            ++ String.fromInt m
+                            ++ ": {\n        void *geng_g = (("
+                            ++ fnPointer Low.P (Array.takeFirst m sig.args)
+                            ++ ") geng_c->code)("
+                            ++ params (Array.pushFirst "geng_f" (Array.takeFirst m names))
+                            ++ ");\n        return "
+                            ++ applyName rest
+                            ++ "("
+                            ++ params (Array.pushFirst "geng_g" (Array.dropFirst m names))
+                            ++ ");\n    }\n"
+                    )
+                |> String.join ""
+
+        more =
+            if sig.result == Low.P then
+                "    default:\n        return ((" ++ fnPointer Low.P sig.args ++ ") geng_c->info->paps[" ++ String.fromInt (n - 1) ++ "])(" ++ params (Array.pushFirst "geng_f" names) ++ ");\n"
+
+            else
+                "    default:\n        geng_crash(\"a closure of the wrong arity\");\n"
+    in
+    "static "
+        ++ applyHead sig
+        ++ " {\n    geng_closure *geng_c = geng_f;\n    switch (geng_c->info->arity) {\n    case "
+        ++ String.fromInt n
+        ++ ":\n        return (("
+        ++ fnPointer sig.result sig.args
+        ++ ") geng_c->code)("
+        ++ params (Array.pushFirst "geng_f" names)
+        ++ ");\n"
+        ++ fewer
+        ++ more
+        ++ "    }\n}\n\n"
+
+
+{-| What `geng_rows.h` gives a package's C for each record its rows take or
+answer (Dnene146, `ffi.md` F2): a maker taking the fields in alphabetical
+order, and a reader per field, each `static inline`, so that a read is the
+load the program's own would be. The struct they read is the program's
+(`representation.md`), here so that they can, and is not the contract: its
+name, its members' order and its header word may change, and the makers and
+readers will not. A name two of them spell the same is defined for neither,
+and a comment says what wants it: C that calls it does not compile, and C
+that does not still does, as it did before records had these.
+-}
+rowRecordsC : Low.RowRecords -> String
+rowRecordsC rr =
+    if Array.length rr.records == 0 && Array.length rr.customs == 0 then
+        ""
+
+    else
+        let
+            layouts =
+                rr.records
+                    |> Array.foldl (\r acc -> Dict.set (Names.recordName r.layout) r.layout acc) Dict.empty
+                    |> Dict.values
+
+            one r =
+                let
+                    struct =
+                        Names.recordName r.layout
+
+                    public =
+                        "geng_" ++ r.name
+
+                    clashing name =
+                        Array.any (\c -> c.name == name) rr.clashes
+                in
+                String.join ""
+                    [ "/* " ++ r.shown ++ " */\n"
+                    , if clashing (public ++ "_new") then
+                        ""
+
+                      else
+                        makerC public struct r.layout
+                    , String.join ""
+                        (Array.map
+                            (\f ->
+                                if clashing (public ++ "_" ++ f.field) then
+                                    ""
+
+                                else
+                                    "GENG_UNUSED static inline "
+                                        ++ decl f.shape (public ++ "_" ++ f.field)
+                                        ++ "(void *geng_r) { return ((struct "
+                                        ++ struct
+                                        ++ " *) geng_r)->"
+                                        ++ fieldName f.field
+                                        ++ "; }\n"
+                            )
+                            r.layout
+                        )
+                    , "\n"
+                    ]
+
+            clashes name =
+                Array.any (\c -> c.name == name) rr.clashes
+
+            ctorStructs =
+                rr.customs
+                    |> Array.keepIf (\c -> not c.enum)
+                    |> Array.mapAndFlatten (\c -> Array.map .ctor c.ctors)
+                    |> Array.foldl (\k acc -> Dict.set (ctorStruct k) k acc) Dict.empty
+                    |> Dict.values
+
+            custom c =
+                let
+                    public =
+                        "geng_" ++ c.name
+
+                    tags =
+                        c.ctors
+                            |> Array.keepIf (\k -> not (clashes (public ++ "_" ++ k.ctor.name)))
+                            |> Array.map (\k -> "    " ++ public ++ "_" ++ k.ctor.name ++ " = " ++ String.fromInt k.ctor.tag ++ ",\n")
+
+                    tagReader =
+                        if c.enum || clashes (public ++ "_tag") then
+                            ""
+
+                        else
+                            when Array.first c.ctors is
+                                Just k ->
+                                    "GENG_UNUSED static inline int32_t "
+                                        ++ public
+                                        ++ "_tag(void *geng_v) { "
+                                        ++ (if k.ctor.tagged then
+                                                "return ((struct " ++ ctorStruct k.ctor ++ " *) geng_v)->tag; }\n"
+
+                                            else
+                                                "(void) geng_v; return " ++ String.fromInt k.ctor.tag ++ "; }\n"
+                                           )
+
+                                Nothing ->
+                                    ""
+
+                    perCtor k =
+                        let
+                            prefix =
+                                public ++ "_" ++ k.ctor.name
+
+                            named =
+                                Array.map2 (\name shape -> { name = name, shape = shape }) k.fields k.ctor.fields
+                                    |> Array.indexedMap (\i f -> { name = f.name, shape = f.shape, member = "f" ++ String.fromInt i })
+                        in
+                        (if clashes (prefix ++ "_new") then
+                            ""
+
+                         else
+                            String.join ""
+                                [ "GENG_UNUSED static inline void *"
+                                , prefix ++ "_new("
+                                , if Array.length named == 0 then
+                                    "void"
+
+                                  else
+                                    params (Array.map (\f -> decl f.shape (fieldName f.name)) named)
+                                , ") {\n    struct "
+                                , ctorStruct k.ctor
+                                , " *geng_it = (struct "
+                                , ctorStruct k.ctor
+                                , " *) "
+                                , allocator k.ctor.fields
+                                , "(sizeof *geng_it, "
+                                , header (ctorStruct k.ctor) (ctorMembers k.ctor)
+                                , if k.ctor.tagged then
+                                    ");\n    geng_it->tag = " ++ String.fromInt k.ctor.tag ++ ";\n"
+
+                                  else
+                                    ");\n"
+                                , String.join "" (Array.map (\f -> "    geng_it->" ++ f.member ++ " = " ++ fieldName f.name ++ ";\n") named)
+                                , "    return geng_it;\n}\n"
+                                ]
+                        )
+                            ++ String.join ""
+                                (named
+                                    |> Array.keepIf (\f -> not (clashes (prefix ++ "_" ++ f.name)))
+                                    |> Array.map
+                                        (\f ->
+                                            "GENG_UNUSED static inline "
+                                                ++ decl f.shape (prefix ++ "_" ++ f.name)
+                                                ++ "(void *geng_v) { return ((struct "
+                                                ++ ctorStruct k.ctor
+                                                ++ " *) geng_v)->"
+                                                ++ f.member
+                                                ++ "; }\n"
+                                        )
+                                )
+                in
+                String.join ""
+                    [ "/* "
+                        ++ c.shown
+                        ++ (if c.enum then
+                                ", an enumeration: a tag and nothing else */\n"
+
+                            else
+                                " */\n"
+                           )
+                    , if Array.length tags == 0 then
+                        ""
+
+                      else
+                        "enum {\n" ++ String.join "" tags ++ "};\n"
+                    , tagReader
+                    , if c.enum then
+                        ""
+
+                      else
+                        String.join "" (Array.map perCtor c.ctors)
+                    , "\n"
+                    ]
+
+            makerC public struct layout =
+                String.join ""
+                    [ "GENG_UNUSED static inline void *"
+                    , public ++ "_new("
+                    , params (Array.map (\f -> decl f.shape (fieldName f.field)) layout)
+                    , ") {\n    struct "
+                    , struct
+                    , " *geng_it = (struct "
+                    , struct
+                    , " *) "
+                    , allocator (Array.map .shape layout)
+                    , "(sizeof *geng_it, "
+                    , header struct (recordMembers layout)
+                    , ");\n"
+                    , String.join "" (Array.map (\f -> "    geng_it->" ++ fieldName f.field ++ " = " ++ fieldName f.field ++ ";\n") layout)
+                    , "    return geng_it;\n}\n"
+                    ]
+        in
+        String.join ""
+            [ "/* The records and custom types the c rows of every package take or\n"
+            , " * answer, called by the program or not, since every package's C is\n"
+            , " * compiled (ffi.md F2, Dnene146, Dgmk77). Make a record with its _new,\n"
+            , " * which takes the fields in alphabetical order, and read a field with\n"
+            , " * its reader. A custom type has\n"
+            , " * a constant per constructor, a _tag reader answering one of them, and per\n"
+            , " * constructor a _new and a reader per field, by its name for a constructor\n"
+            , " * whose one field is a record and by its position otherwise. An\n"
+            , " * enumeration is a tag, and has only the constants. The structs below are\n"
+            , " * the program's, for these functions to use: their names, the order of\n"
+            , " * their members and the word before them may change from one release to\n"
+            , " * the next, so read nothing through them but by these functions. A Bool\n"
+            , " * is a tag, as at a row: geng_true or geng_false. */\n\n"
+            , String.join "" (Array.map (\c -> "/* " ++ c.name ++ " is not defined, since two want it: " ++ String.join "; " c.whats ++ ". */\n") rr.clashes)
+            , if Array.length rr.clashes == 0 then
+                ""
+
+              else
+                "\n"
+            , String.join "" (Array.map recordStruct layouts)
+            , String.join "" (Array.map ctorStructDef ctorStructs)
+            , String.join "" (Array.map one rr.records)
+            , String.join "" (Array.map custom rr.customs)
+            ]
+
+
+{-| A `c` row's prototype as the program calls it: a `Task` row takes its
+arguments and the wait, and answers what cancels it; a pure one is a plain
+function. -}
+rowPrototype : Bool -> String -> Sig -> String
+rowPrototype task symbol sig =
+    if task then
+        "extern geng_cancel " ++ symbol ++ "(" ++ params (Array.pushLast "geng_wait *" (Array.map ctype sig.args)) ++ ");\n"
+
+    else
+        "extern " ++ ctype sig.result ++ " " ++ symbol ++ "(" ++ params (Array.map ctype sig.args) ++ ");\n"
+
+
+{-| A row whose Geng type is a `Task` (D193's convention in C, §NA24): it is
+called with its arguments and then the wait, and answers through
+`geng_succeed` or `geng_fail`, returning what cancels it. So a call is a
+binding node holding the arguments, and running the node calls the row.
+-}
+row : String -> Sig -> String
+row symbol sig =
+    let
+        fields =
+            Array.indexedMap (\i s -> decl s ("a" ++ String.fromInt i)) sig.args
+
+        members =
+            Array.indexedMap (\i s -> { name = "a" ++ String.fromInt i, shape = s }) sig.args
+
+        env =
+            "struct geng_row_env_" ++ symbol
+    in
+    rowPrototype True symbol sig
+        ++ env
+        ++ " {\n"
+        ++ (if Array.length fields == 0 then
+                "    char geng_empty;\n"
+
+            else
+                String.join "" (Array.map (\f -> "    " ++ f ++ ";\n") fields)
+           )
+        ++ "};\n"
+        ++ layoutTable ("geng_row_env_" ++ symbol) members
+        ++ "static geng_cancel geng_row_run_"
+        ++ symbol
+        ++ "(void *geng_env, geng_wait *geng_w) {\n    "
+        ++ env
+        ++ " *geng_e = geng_env;\n    (void) geng_e;\n    return "
+        ++ symbol
+        ++ "("
+        ++ params (Array.pushLast "geng_w" (Array.indexedMap (\i _ -> "geng_e->a" ++ String.fromInt i) sig.args))
+        ++ ");\n}\nGENG_UNUSED static void *geng_row_"
+        ++ symbol
+        ++ "("
+        ++ (if Array.length fields == 0 then
+                "void"
+
+            else
+                params fields
+           )
+        ++ ") {\n    "
+        ++ env
+        ++ " *geng_e = geng_alloc(sizeof *geng_e, "
+        ++ header ("geng_row_env_" ++ symbol) members
+        ++ ");\n"
+        ++ String.join "" (Array.indexedMap (\i _ -> "    geng_e->a" ++ String.fromInt i ++ " = a" ++ String.fromInt i ++ ";\n") sig.args)
+        ++ "    return geng_task_binding(geng_row_run_"
+        ++ symbol
+        ++ ", geng_e);\n}\n"
+
+
+{-| An adapter: a Geng closure called at these shapes, its arguments and its
+answer slots (D507). -}
+adapterDef : Sig -> String
+adapterDef sig =
+    let
+        name =
+            sigName sig
+    in
+    "static geng_slot geng_adapt_"
+        ++ name
+        ++ "(void *geng_f, geng_slot *geng_a) {\n    (void) geng_a;\n    return geng_slot_"
+        ++ Low.shapeCode sig.result
+        ++ "("
+        ++ applyName sig
+        ++ "("
+        ++ params (Array.pushFirst "geng_f" (Array.indexedMap (\i s -> "geng_get_" ++ Low.shapeCode s ++ "(geng_a[" ++ String.fromInt i ++ "])") sig.args))
+        ++ "));\n}\nstatic geng_adapter geng_adapter_"
+        ++ name
+        ++ " = { geng_adapt_"
+        ++ name
+        ++ " };\n"
+
+
+-- RECORDS AND CONSTRUCTORS
+
+
+recordMakerDecl : Array Low.Field -> String
+recordMakerDecl layout =
+    "GENG_UNUSED static void *geng_new_" ++ Names.recordName layout ++ "(" ++ params (Array.map (\f -> decl f.shape (fieldName f.field)) layout) ++ ");\n"
+
+
+recordMaker : Array Low.Field -> String
+recordMaker layout =
+    let
+        name =
+            Names.recordName layout
+    in
+    "static void *geng_new_"
+        ++ name
+        ++ "("
+        ++ params (Array.map (\f -> decl f.shape (fieldName f.field)) layout)
+        ++ ") {\n    struct "
+        ++ name
+        ++ " *geng_it = "
+        ++ allocator (Array.map .shape layout)
+        ++ "(sizeof *geng_it, "
+        ++ header name (recordMembers layout)
+        ++ ");\n"
+        ++ String.join "" (Array.map (\f -> "    geng_it->" ++ fieldName f.field ++ " = " ++ fieldName f.field ++ ";\n") layout)
+        ++ "    return geng_it;\n}\n\n"
+
+
+ctorMakerDecl : Low.Ctor -> String
+ctorMakerDecl c =
+    "GENG_UNUSED static void *geng_new_" ++ ctorStruct c ++ "(" ++ params (Array.indexedMap (\i s -> decl s ("f" ++ String.fromInt i)) c.fields) ++ ");\n"
+
+
+ctorMaker : Low.Ctor -> String
+ctorMaker c =
+    "static void *geng_new_"
+        ++ ctorStruct c
+        ++ "("
+        ++ params (Array.indexedMap (\i s -> decl s ("f" ++ String.fromInt i)) c.fields)
+        ++ ") {\n    struct "
+        ++ ctorStruct c
+        ++ " *geng_it = "
+        ++ allocator c.fields
+        ++ "(sizeof *geng_it, "
+        ++ header (ctorStruct c) (ctorMembers c)
+        ++ (if c.tagged then
+                ");\n    geng_it->tag = " ++ String.fromInt c.tag ++ ";\n"
+
+            else
+                ");\n"
+           )
+        ++ String.join "" (Array.indexedMap (\i _ -> "    geng_it->f" ++ String.fromInt i ++ " = f" ++ String.fromInt i ++ ";\n") c.fields)
+        ++ "    return geng_it;\n}\n\n"
+
+
+{-| D582's helpers for a `Dict` node at one layout (`m3-fold.md` §FL10):
+`dict_node`, `dict_edit` and `dict_edit_value`, by the node's struct. The
+fields are the flat record's, in Core's order: the colour, the key, the two
+subtrees, the value. A node's colour field carries its owner above the colour
+bit (D576), and every read of a colour elsewhere is masked (`Low.XPayload`'s
+`mask`). Owner 0 is no loop's, so nothing is written under it.
+
+A node written in place may be old while what is written into it is young,
+so each pointer written goes through the nursery's barrier, as an `Array`
+transient's does (D565); a subtree that comes back the same pointer is not
+written at all. -}
+dictHelperName : String -> Low.Ctor -> String
+dictHelperName op ctor =
+    "geng_dict_" ++ op ++ "_" ++ ctorStruct ctor
+
+
+dictHelper : { op : String, ctor : Low.Ctor } -> String
+dictHelper d =
+    let
+        c =
+            d.ctor
+
+        struct =
+            "struct " ++ ctorStruct c
+
+        shapeAt i =
+            Maybe.withDefault Low.P (Array.get i c.fields)
+
+        make color key left right val =
+            "geng_new_" ++ ctorStruct c ++ "(" ++ String.join ", " [ color, key, left, right, val ] ++ ")"
+
+        stamp color =
+            "(int32_t) (((uint32_t) (" ++ color ++ ") & 1u) | ((uint32_t) o << 1))"
+
+        owned =
+            "o != 0 && (int32_t) ((uint32_t) n->f0 >> 1) == o"
+
+        name =
+            dictHelperName d.op c
+
+        valueBarrier =
+            when shapeAt 4 is
+                Low.P ->
+                    "        geng_write_barrier(n, &n->f4, (void *) v);\n"
+
+                _ ->
+                    ""
+    in
+    when d.op is
+        "node" ->
+            "GENG_UNUSED static void *"
+                ++ name
+                ++ "("
+                ++ params [ "int32_t o", "int32_t c", decl (shapeAt 1) "k", decl (shapeAt 4) "v", "void *l", "void *r" ]
+                ++ ") {\n    return "
+                ++ make (stamp "c") "k" "l" "r" "v"
+                ++ ";\n}\n\n"
+
+        "edit" ->
+            "GENG_UNUSED static void *"
+                ++ name
+                ++ "(int32_t o, void *node, int32_t c, void *l, void *r) {\n    "
+                ++ struct
+                ++ " *n = node;\n    if ("
+                ++ owned
+                ++ ") {\n        n->f0 = "
+                ++ stamp "c"
+                ++ ";\n        if (n->f2 != l) {\n            n->f2 = l;\n            geng_write_barrier(n, &n->f2, l);\n        }\n        if (n->f3 != r) {\n            n->f3 = r;\n            geng_write_barrier(n, &n->f3, r);\n        }\n        return n;\n    }\n    if ((n->f0 & 1) == c && n->f2 == l && n->f3 == r)\n        return n;\n    return "
+                ++ make (stamp "c") "n->f1" "l" "r" "n->f4"
+                ++ ";\n}\n\n"
+
+        _ ->
+            "GENG_UNUSED static void *"
+                ++ name
+                ++ "("
+                ++ params [ "int32_t o", "void *node", decl (shapeAt 4) "v" ]
+                ++ ") {\n    "
+                ++ struct
+                ++ " *n = node;\n    if ("
+                ++ owned
+                ++ ") {\n        n->f4 = v;\n"
+                ++ valueBarrier
+                ++ "        return n;\n    }\n    return "
+                ++ make (stamp "n->f0") "n->f1" "n->f2" "n->f3" "v"
+                ++ ";\n}\n\n"
+
+
+-- STATEMENTS
+
+
+put : String -> Dest -> String -> String
+put ind dest v =
+    when dest is
+        Return ->
+            ind ++ "return " ++ v ++ ";\n"
+
+        Slot s ->
+            ind ++ s ++ " = " ++ v ++ ";\n"
+
+
+{-| An expression, printed into where its value goes. -}
+stmt : Ctx -> String -> Dest -> Low.Expr -> String
+stmt ctx ind dest expr =
+    when expr is
+        Low.XAt a ->
+            marker (atLoc a) ++ stmt { ctx | loc = atLoc a } ind dest a.body ++ marker ctx.loc
+
+        Low.XLet l ->
+            (if isValue l.value then
+                let
+                    v =
+                        value ctx ind l.value
+                in
+                v.pre ++ ind ++ decl l.shape l.name ++ " = " ++ v.v ++ ";\n"
+
+             else
+                ind ++ decl l.shape l.name ++ ";\n" ++ stmt ctx ind (Slot l.name) l.value
+            )
+                ++ ind
+                ++ "(void) "
+                ++ l.name
+                ++ ";\n"
+                ++ stmt ctx ind dest l.body
+
+        Low.XLetRec l ->
+            let
+                siblings =
+                    Set.fromArray (Array.map .name l.closures)
+
+                made =
+                    Array.map
+                        (\c ->
+                            let
+                                caps =
+                                    Array.map2
+                                        (\p e ->
+                                            if Set.member p.name siblings then
+                                                { pre = "", v = "NULL" }
+
+                                            else
+                                                value ctx ind e
+                                        )
+                                        c.fun.captures
+                                        c.captures
+                            in
+                            String.join "" (Array.map .pre caps)
+                                ++ ind
+                                ++ "void *"
+                                ++ c.name
+                                ++ " = "
+                                ++ (if Array.length c.fun.captures == 0 then
+                                        "(void *) &geng_clo_" ++ c.fun.name
+
+                                    else
+                                        "geng_mk_" ++ c.fun.name ++ "(" ++ params (Array.map .v caps) ++ ")"
+                                   )
+                                ++ ";\n"
+                        )
+                        l.closures
+
+                tied =
+                    Array.mapAndFlatten
+                        (\c ->
+                            c.fun.captures
+                                |> Array.keepIf (\p -> Set.member p.name siblings)
+                                |> Array.map
+                                    (\p ->
+                                        let
+                                            slot =
+                                                "((struct " ++ envName c.fun ++ " *) " ++ c.name ++ ")->" ++ p.name
+                                        in
+                                        -- a sibling made after this closure,
+                                        -- which may have come back old and been
+                                        -- scanned already (Dnene92)
+                                        ind ++ slot ++ " = " ++ p.name ++ "; geng_write_barrier(" ++ c.name ++ ", &" ++ slot ++ ", " ++ p.name ++ ");\n"
+                                    )
+                        )
+                        l.closures
+            in
+            String.join "" made ++ String.join "" tied ++ stmt ctx ind dest l.body
+
+        Low.XSwitch s ->
+            let
+                on =
+                    value ctx ind s.on
+
+                arm inner a =
+                    inner
+                        ++ "case "
+                        ++ literal ctx s.onShape a.label
+                        ++ ": {\n"
+                        ++ stmt ctx (inner ++ "    ") dest a.body
+                        ++ inner
+                        ++ "    break;\n"
+                        ++ inner
+                        ++ "}\n"
+
+                switch inner scrutinee arms =
+                    inner
+                        ++ "switch ("
+                        ++ scrutinee
+                        ++ ") {\n"
+                        ++ String.join "" (Array.map (arm inner) arms)
+                        ++ inner
+                        ++ "default: {\n"
+                        ++ stmt ctx (inner ++ "    ") dest s.default
+                        ++ inner
+                        ++ "    break;\n"
+                        ++ inner
+                        ++ "}\n"
+                        ++ inner
+                        ++ "}\n"
+            in
+            when { dest = dest, last = Array.last s.arms } is
+                { dest = Return, last = Just final } ->
+                    -- Every arm and the default return, so the last arm needs
+                    -- no case of its own: the others are guarded off it and it
+                    -- is written after them at the same depth. An `else if`
+                    -- chain of n is then not n nested switches, which clang
+                    -- refused past 2,048 brackets and which indented each level
+                    -- four columns further (geng-lang `m3-sweep.md` D652).
+                    let
+                        scrutinee =
+                            "geng_w_" ++ s.id
+                    in
+                    on.pre
+                        ++ ind
+                        ++ decl s.onShape scrutinee
+                        ++ " = "
+                        ++ on.v
+                        ++ ";\n"
+                        ++ ind
+                        ++ "if ("
+                        ++ scrutinee
+                        ++ " != "
+                        ++ literal ctx s.onShape final.label
+                        ++ ") {\n"
+                        ++ switch (ind ++ "    ") scrutinee (Array.dropLast 1 s.arms)
+                        ++ ind
+                        ++ "}\n"
+                        ++ stmt ctx ind dest final.body
+
+                _ ->
+                    on.pre ++ switch ind on.v s.arms
+
+        Low.XStrCases s ->
+            let
+                on =
+                    value ctx ind s.on
+
+                temp =
+                    "geng_s_" ++ s.id
+            in
+            on.pre
+                ++ ind
+                ++ "void *"
+                ++ temp
+                ++ " = "
+                ++ on.v
+                ++ ";\n"
+                ++ String.join ""
+                    (Array.indexedMap
+                        (\i arm ->
+                            ind
+                                ++ (if i == 0 then
+                                        "if"
+
+                                    else
+                                        "} else if"
+                                   )
+                                ++ (when arm.label is
+                                        -- Dgmk30's `BigInt`, by its value
+                                        Low.LBigInt _ ->
+                                            " (geng_prim_big_eq("
+
+                                        _ ->
+                                            " (geng_string_equal("
+                                   )
+                                ++ temp
+                                ++ ", "
+                                ++ literal ctx Low.P arm.label
+                                ++ (when arm.label is
+                                        Low.LBigInt _ ->
+                                            ") == GENG_TRUE) {\n"
+
+                                        _ ->
+                                            ")) {\n"
+                                   )
+                                ++ stmt ctx (ind ++ "    ") dest arm.body
+                        )
+                        s.arms
+                    )
+                ++ ind
+                ++ "} else {\n"
+                ++ stmt ctx (ind ++ "    ") dest s.default
+                ++ ind
+                ++ "}\n"
+
+        Low.XJoin j ->
+            let
+                end =
+                    "geng_join_end_" ++ j.id
+            in
+            String.join "" (Array.mapAndFlatten (\x -> Array.map (\p -> ind ++ decl p.shape p.name ++ ";\n") x.params) j.joins)
+                ++ stmt ctx ind dest j.rest
+                ++ ind
+                ++ "goto "
+                ++ end
+                ++ ";\n"
+                ++ String.join ""
+                    (Array.map
+                        (\x ->
+                            x.label
+                                ++ ": GENG_UNUSED;\n"
+                                ++ stmt ctx ind dest x.body
+                                ++ ind
+                                ++ "goto "
+                                ++ end
+                                ++ ";\n"
+                        )
+                        j.joins
+                    )
+                ++ end
+                ++ ": GENG_UNUSED;\n"
+
+        Low.XJump j ->
+            let
+                args =
+                    Array.map (value ctx (ind ++ "    ")) j.args
+            in
+            ind
+                ++ "{\n"
+                ++ String.join "" (Array.map .pre args)
+                ++ String.join "" (Array.map2 (\p a -> ind ++ "    " ++ decl p.shape ("geng_j_" ++ p.name) ++ " = " ++ a.v ++ ";\n") j.params args)
+                ++ String.join "" (Array.map (\p -> ind ++ "    " ++ p.name ++ " = geng_j_" ++ p.name ++ ";\n") j.params)
+                ++ ind
+                ++ "    goto "
+                ++ j.label
+                ++ ";\n"
+                ++ ind
+                ++ "}\n"
+
+        Low.XBounce b ->
+            let
+                args =
+                    Array.map (value ctx (ind ++ "    ")) b.args
+            in
+            when Dict.get b.group ctx.groups is
+                Just l ->
+                    let
+                        sibling =
+                            Array.get b.member l.group.members |> Maybe.map .fn |> Maybe.withDefault ""
+
+                        own j =
+                            "geng_j" ++ String.fromInt j
+
+                        slots =
+                            slotValues l b.member own
+                    in
+                    ind
+                        ++ "{\n"
+                        ++ String.join "" (Array.map .pre args)
+                        ++ String.join "" (Array.indexedMap (\k pair -> ind ++ "    " ++ decl (Reading.shapeOfExpr pair.expr) (own k) ++ " = " ++ pair.v ++ ";\n") (Array.map2 (\e a -> { expr = e, v = a.v }) b.args args))
+                        ++ "#ifdef GENG_MUSTTAIL\n"
+                        ++ ind
+                        ++ "    GENG_MUSTTAIL return geng_step_"
+                        ++ sibling
+                        ++ "("
+                        ++ stepArgs l slots
+                        ++ ");\n#else\n"
+                        ++ String.join "" (Array.indexedMap (\k v -> ind ++ "    geng_b->s" ++ String.fromInt k ++ " = " ++ v ++ ";\n") slots)
+                        ++ ind
+                        ++ "    geng_b->next = "
+                        ++ String.fromInt (b.member + 1)
+                        ++ ";\n"
+                        ++ ind
+                        ++ "    return "
+                        ++ zeroOf l.group.result
+                        ++ ";\n#endif\n"
+                        ++ ind
+                        ++ "}\n"
+
+                Nothing ->
+                    ind ++ "geng_crash(" ++ cString ("the C backend has no group " ++ b.group) ++ ");\n"
+
+        Low.XCrash c ->
+            when c.crash is
+                Low.Todo t ->
+                    let
+                        m =
+                            value ctx ind t.message
+                    in
+                    m.pre ++ ind ++ "geng_crash_todo(" ++ cString t.todo ++ ", " ++ m.v ++ ");\n"
+
+                Low.Because why ->
+                    ind ++ "geng_crash(" ++ cString why ++ ");\n"
+
+        Low.XCannot c ->
+            ind ++ "geng_crash(" ++ cString ("the C backend cannot lower this: " ++ c.why) ++ ");\n"
+
+        Low.XUpdate u ->
+            let
+                base =
+                    value ctx ind u.base
+
+                fields =
+                    Array.map (\f -> { field = f.field, v = value ctx ind f.value }) u.fields
+
+                temp =
+                    "geng_u_" ++ u.id
+
+                struct =
+                    "struct " ++ Names.recordName u.layout
+
+                shapeOfField name =
+                    Array.findFirst (\f -> f.field == name) u.layout
+                        |> Maybe.map (\found -> found.value.shape)
+                        |> Maybe.withDefault Low.P
+
+                -- Every value is made before the first field is written, since
+                -- one may read the record as it was; a pointer written into a
+                -- record the nursery has let go of is remembered (D561). A
+                -- pointer the field holds already is not written at all
+                -- (D993): the field is accounted for, and most of a threaded
+                -- state's updates put back the builder the field holds.
+                written i f =
+                    let
+                        slot =
+                            temp ++ "->" ++ fieldName f.field
+
+                        held =
+                            temp ++ "_v" ++ String.fromInt i
+
+                        store =
+                            slot ++ " = " ++ held ++ ";"
+                    in
+                    when shapeOfField f.field is
+                        Low.P ->
+                            ind
+                                ++ "if ("
+                                ++ slot
+                                ++ " != "
+                                ++ held
+                                ++ ") { "
+                                ++ store
+                                ++ " geng_write_barrier("
+                                ++ temp
+                                ++ ", &"
+                                ++ slot
+                                ++ ", (void *) "
+                                ++ slot
+                                ++ "); }\n"
+
+                        Low.S ->
+                            ind ++ store ++ "\n" ++ ind ++ "geng_write_barrier_slot(" ++ temp ++ ", &" ++ slot ++ ");\n"
+
+                        _ ->
+                            ind ++ store ++ "\n"
+            in
+            if u.inPlace then
+                base.pre
+                    ++ String.join "" (Array.map (\f -> f.v.pre) fields)
+                    ++ ind
+                    ++ struct
+                    ++ " *"
+                    ++ temp
+                    ++ " = ("
+                    ++ struct
+                    ++ " *) "
+                    ++ base.v
+                    ++ ";\n"
+                    ++ String.join "" (Array.indexedMap (\i f -> ind ++ ctype (shapeOfField f.field) ++ " " ++ temp ++ "_v" ++ String.fromInt i ++ " = " ++ f.v.v ++ ";\n") fields)
+                    ++ String.join "" (Array.indexedMap written fields)
+                    ++ put ind dest temp
+
+            else
+                -- The record updated, and every value written into the copy,
+                -- are made before the copy is allocated, so nothing allocates
+                -- between the allocation and the last store. A call after it
+                -- would start a collection that scans the copy, pinned by its
+                -- pointer on the stack, with its fields unset; and a copy that
+                -- came back old (`N.full`) is scanned at that one collection
+                -- and forgotten, so a young value stored after it would be
+                -- unremembered (Dnene92).
+                base.pre
+                    ++ ind
+                    ++ struct
+                    ++ " *"
+                    ++ temp
+                    ++ "_b = ("
+                    ++ struct
+                    ++ " *) "
+                    ++ base.v
+                    ++ ";\n"
+                    ++ String.join "" (Array.map (\f -> f.v.pre) fields)
+                    ++ String.join "" (Array.indexedMap (\i f -> ind ++ ctype (shapeOfField f.field) ++ " " ++ temp ++ "_v" ++ String.fromInt i ++ " = " ++ f.v.v ++ ";\n") fields)
+                    ++ ind
+                    ++ struct
+                    ++ " *"
+                    ++ temp
+                    ++ " = "
+                    ++ allocator (Array.map .shape u.layout)
+                    ++ "(sizeof *"
+                    ++ temp
+                    ++ ", "
+                    ++ header (Names.recordName u.layout) (recordMembers u.layout)
+                    ++ ");\n"
+                    ++ ind
+                    ++ "*"
+                    ++ temp
+                    ++ " = *"
+                    ++ temp
+                    ++ "_b;\n"
+                    ++ String.join "" (Array.indexedMap (\i f -> ind ++ temp ++ "->" ++ fieldName f.field ++ " = " ++ temp ++ "_v" ++ String.fromInt i ++ ";\n") fields)
+                    ++ put ind dest temp
+
+        Low.XArray a ->
+            let
+                temp =
+                    "geng_a_" ++ a.id
+
+                alloc =
+                    ind
+                        ++ "void *"
+                        ++ temp
+                        ++ " = geng_array_alloc("
+                        ++ String.fromInt (Array.length a.items)
+                        ++ ", sizeof("
+                        ++ ctype a.shape
+                        ++ "), "
+                        ++ (if a.shape == Low.P then
+                                "0"
+
+                            else
+                                "1"
+                           )
+                        ++ ");\n"
+
+                slot i =
+                    "((" ++ ctype a.shape ++ " *) geng_array_items(" ++ temp ++ "))[" ++ i ++ "]"
+
+                -- An array of pointers too large for a nursery chunk is
+                -- allocated old and remembered once, for the next minor
+                -- collection; an item that allocates can start one in the
+                -- middle of the fill, and every young pointer stored after
+                -- it is in an old object nothing remembers. Each store is
+                -- followed by the barrier, which costs a test while the
+                -- array is young (review-2026-11-21 N1).
+                barrier i =
+                    if a.shape == Low.P then
+                        " geng_write_barrier(" ++ temp ++ ", &" ++ slot i ++ ", " ++ slot i ++ ");"
+
+                    else
+                        ""
+            in
+            when constantTable a.items is
+                Just table ->
+                    alloc
+                        ++ literalTable ctx ind a.id slot barrier table
+                        ++ put ind dest temp
+
+                Nothing ->
+                    let
+                        items =
+                            Array.map (value ctx ind) a.items
+                    in
+                    String.join "" (Array.map .pre items)
+                        ++ alloc
+                        ++ String.join "" (Array.indexedMap (\i v -> ind ++ slot (String.fromInt i) ++ " = " ++ v.v ++ ";" ++ barrier (String.fromInt i) ++ "\n") items)
+                        ++ put ind dest temp
+
+        _ ->
+            let
+                v =
+                    value ctx ind expr
+            in
+            v.pre ++ put ind dest v.v
+
+
+{-| An array literal of at least sixteen items, each of them a constant or one
+record or constructor of constants, all of one form: a table of their constants
+and the function that makes an item from a row, `Nothing` for an item that is
+its row's one constant. Written as it is, one store per item, 16,000 records
+took clang 55 s and 690 MB at `-O2`; as a table and a loop, 0.6 s and 180 MB
+(`docs/m3-sweep.md` §SW33, D664).
+-}
+constantTable : Array Low.Expr -> Maybe { maker : Maybe String, shapes : Array Low.Shape, rows : Array (Array Low.Expr) }
+constantTable items =
+    let
+        unwrap expr =
+            when expr is
+                Low.XAt a ->
+                    unwrap a.body
+
+                _ ->
+                    expr
+
+        constant expr =
+            when unwrap expr is
+                Low.XLit l ->
+                    -- a BigInt literal is a call, `geng_big_from_decimal`,
+                    -- which no static initializer may hold (Dnene92)
+                    when l.lit is
+                        Low.LBigInt _ ->
+                            False
+
+                        _ ->
+                            l.shape /= Low.S
+
+                Low.XStaticData _ ->
+                    True
+
+                _ ->
+                    False
+
+        form expr =
+            let
+                item =
+                    unwrap expr
+            in
+            when item is
+                Low.XRecord r ->
+                    { maker = Just ("geng_new_" ++ Names.recordName r.layout), leaves = r.fields }
+
+                Low.XData d ->
+                    { maker = Just ("geng_new_" ++ ctorStruct d.ctor), leaves = d.args }
+
+                _ ->
+                    { maker = Nothing, leaves = [ item ] }
+
+        forms =
+            Array.map form items
+    in
+    when Array.first forms is
+        Just first ->
+            let
+                shapes =
+                    Array.map Reading.shapeOfExpr first.leaves
+
+                fits f =
+                    f.maker == first.maker
+                        && Array.map Reading.shapeOfExpr f.leaves == shapes
+                        && Array.all constant f.leaves
+            in
+            if Array.length items >= 16 && not (Array.isEmpty shapes) && Array.all fits forms then
+                Just { maker = first.maker, shapes = shapes, rows = Array.map (\f -> Array.map unwrap f.leaves) forms }
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| `constantTable`'s table, as a block-scope constant array the items
+are made from in a loop. Every constant prints as a C constant expression, a
+string literal and a static object as their addresses.
+-}
+literalTable : Ctx -> String -> String -> (String -> String) -> (String -> String) -> { maker : Maybe String, shapes : Array Low.Shape, rows : Array (Array Low.Expr) } -> String
+literalTable ctx ind id slot barrier table =
+    let
+        name =
+            "geng_lit_" ++ id
+
+        index =
+            "geng_li_" ++ id
+
+        constant expr =
+            (value ctx ind expr).v
+
+        column i =
+            "c" ++ String.fromInt i
+
+        rowType =
+            when table.maker is
+                Just _ ->
+                    "struct { " ++ String.join "" (Array.indexedMap (\i s -> decl s (column i) ++ "; ") table.shapes) ++ "}"
+
+                Nothing ->
+                    String.join "" (Array.map ctype table.shapes)
+
+        initialiser cells =
+            when table.maker is
+                Just _ ->
+                    "{ " ++ params (Array.map constant cells) ++ " }"
+
+                Nothing ->
+                    params (Array.map constant cells)
+
+        item =
+            when table.maker is
+                Just make ->
+                    make ++ "(" ++ params (Array.indexedMap (\i _ -> name ++ "[" ++ index ++ "]." ++ column i) table.shapes) ++ ")"
+
+                Nothing ->
+                    name ++ "[" ++ index ++ "]"
+    in
+    ind
+        ++ "static "
+        ++ rowType
+        ++ " const "
+        ++ name
+        ++ "["
+        ++ String.fromInt (Array.length table.rows)
+        ++ "] = {\n"
+        ++ String.join "" (Array.map (\cells -> ind ++ "    " ++ initialiser cells ++ ",\n") table.rows)
+        ++ ind
+        ++ "};\n"
+        ++ ind
+        ++ "for (int32_t "
+        ++ index
+        ++ " = 0; "
+        ++ index
+        ++ " < "
+        ++ String.fromInt (Array.length table.rows)
+        ++ "; "
+        ++ index
+        ++ "++) "
+        ++ "{ "
+        ++ slot index
+        ++ " = "
+        ++ item
+        ++ ";"
+        ++ barrier index
+        ++ " }\n"
+
+
+{-| Whether an expression prints as a C expression with nothing before it. -}
+isValue : Low.Expr -> Bool
+isValue expr =
+    when expr is
+        Low.XAt a ->
+            isValue a.body
+
+        Low.XLet _ ->
+            False
+
+        Low.XLetRec _ ->
+            False
+
+        Low.XSwitch _ ->
+            False
+
+        Low.XStrCases _ ->
+            False
+
+        Low.XJoin _ ->
+            False
+
+        Low.XJump _ ->
+            False
+
+        Low.XBounce _ ->
+            False
+
+        Low.XCrash _ ->
+            False
+
+        Low.XCannot _ ->
+            False
+
+        Low.XUpdate _ ->
+            False
+
+        Low.XArray _ ->
+            False
+
+        _ ->
+            True
+
+
+{-| An expression as C: what has to run first, and the expression. -}
+value : Ctx -> String -> Low.Expr -> { pre : String, v : String }
+value ctx ind expr =
+    let
+        -- D506: an argument that is a call is computed into a temporary
+        -- first, so a call's arguments run left to right, as they do on
+        -- JavaScript and the BEAM, and a log or a crash in two of them is
+        -- seen in the same order. A primitive is a value here and not a call,
+        -- but for one that is seen, frees or writes in place (`Size.ordered`).
+        -- An argument before one of these that prints anything when it is read
+        -- `Size.shallow` has already bound ahead of it (review N2).
+        all items =
+            let
+                vs =
+                    Array.map
+                        (\located_ ->
+                            let
+                                -- A call hoisted into a temporary is on the
+                                -- temporary's line, so that line has the
+                                -- call's row, and the parent's comes back after.
+                                at =
+                                    when located_ is
+                                        Low.XAt a ->
+                                            { item = a.body, ctx = { ctx | loc = atLoc a }, open = marker (atLoc a), close = marker ctx.loc }
+
+                                        _ ->
+                                            { item = located_, ctx = ctx, open = "", close = "" }
+
+                                item =
+                                    at.item
+
+                                v =
+                                    value at.ctx ind item
+                            in
+                            when callId item is
+                                Just id ->
+                                    let
+                                        temp =
+                                            "geng_h_" ++ id
+                                    in
+                                    { pre = at.open ++ v.pre ++ ind ++ decl (Reading.shapeOfExpr item) temp ++ " = " ++ v.v ++ ";\n" ++ at.close, v = temp }
+
+                                Nothing ->
+                                    { pre = at.open ++ v.pre ++ at.close, v = v.v }
+                        )
+                        items
+            in
+            { pre = String.join "" (Array.map .pre vs), vs = Array.map .v vs }
+
+        simple v =
+            { pre = "", v = v }
+    in
+    when expr is
+        Low.XAt a ->
+            let
+                v =
+                    value { ctx | loc = atLoc a } ind a.body
+            in
+            { pre = marker (atLoc a) ++ v.pre ++ marker ctx.loc, v = v.v }
+
+        Low.XLit l ->
+            simple (literal ctx l.shape l.lit)
+
+        Low.XVar v ->
+            simple v.name
+
+        Low.XCapture c ->
+            simple ("geng_env->" ++ c.name)
+
+        Low.XCallTop c ->
+            let
+                a =
+                    all c.args
+            in
+            { pre = a.pre, v = c.fn ++ "(" ++ params (Array.pushFirst "NULL" a.vs) ++ ")" }
+
+        Low.XCallExtern c ->
+            let
+                a =
+                    all c.args
+            in
+            if c.task then
+                { pre = a.pre, v = "geng_row_" ++ c.symbol ++ "(" ++ params a.vs ++ ")" }
+
+            else
+                { pre = a.pre, v = c.symbol ++ "(" ++ params a.vs ++ ")" }
+
+        Low.XAdapter a ->
+            simple ("(void *) &geng_adapter_" ++ sigName { args = a.args, result = a.result })
+
+        Low.XSlot l ->
+            let
+                a =
+                    all [ l.value ]
+            in
+            { pre = a.pre, v = "geng_slot_" ++ Low.shapeCode l.from ++ "(" ++ params a.vs ++ ")" }
+
+        Low.XUnslot u ->
+            let
+                a =
+                    all [ u.slot ]
+            in
+            { pre = a.pre, v = "geng_get_" ++ Low.shapeCode u.shape ++ "(" ++ params a.vs ++ ")" }
+
+        Low.XPrim p ->
+            let
+                a =
+                    all p.args
+            in
+            { pre = a.pre, v = primName ctx.options p.name { args = p.argShapes, result = p.shape } ++ "(" ++ params a.vs ++ ")" }
+
+        Low.XDict d ->
+            let
+                a =
+                    all d.args
+            in
+            { pre = a.pre, v = dictHelperName d.op d.ctor ++ "(" ++ params a.vs ++ ")" }
+
+        Low.XApply ap ->
+            let
+                f =
+                    value ctx ind ap.fn
+
+                a =
+                    all ap.args
+            in
+            { pre = f.pre ++ a.pre, v = applyName { args = ap.argShapes, result = ap.shape } ++ "(" ++ params (Array.pushFirst f.v a.vs) ++ ")" }
+
+        Low.XCaf c ->
+            simple (c.fn ++ "()")
+
+        Low.XClosure c ->
+            if Array.length c.fun.captures == 0 then
+                simple ("(void *) &geng_clo_" ++ c.fun.name)
+
+            else
+                let
+                    a =
+                        all c.captures
+                in
+                { pre = a.pre, v = "geng_mk_" ++ c.fun.name ++ "(" ++ params a.vs ++ ")" }
+
+        Low.XTopClosure t ->
+            simple ("(void *) &geng_clo_" ++ t.fn)
+
+        Low.XPap p ->
+            let
+                a =
+                    all p.args
+            in
+            { pre = a.pre, v = "geng_papm_" ++ p.fn ++ "_0_" ++ String.fromInt (Array.length p.args) ++ "(" ++ params (Array.pushFirst ("(void *) &geng_clo_" ++ p.fn) a.vs) ++ ")" }
+
+        Low.XRecord r ->
+            let
+                a =
+                    all r.fields
+            in
+            { pre = a.pre, v = "geng_new_" ++ Names.recordName r.layout ++ "(" ++ params a.vs ++ ")" }
+
+        Low.XField f ->
+            let
+                b =
+                    value ctx ind f.base
+            in
+            { pre = b.pre, v = "((struct " ++ Names.recordName f.layout ++ " *) " ++ b.v ++ ")->" ++ fieldName f.field }
+
+        Low.XData d ->
+            let
+                a =
+                    all d.args
+            in
+            { pre = a.pre, v = "geng_new_" ++ ctorStruct d.ctor ++ "(" ++ params a.vs ++ ")" }
+
+        Low.XStaticData d ->
+            simple ("(void *) &geng_static_" ++ ctorStruct d.ctor)
+
+        Low.XTag t ->
+            let
+                o =
+                    value ctx ind t.on
+            in
+            { pre = o.pre, v = "(*(int32_t *) " ++ o.v ++ ")" }
+
+        Low.XPayload p ->
+            let
+                o =
+                    value ctx ind p.on
+            in
+            { pre = o.pre
+            , v =
+                if p.mask then
+                    "(((struct " ++ ctorStruct p.ctor ++ " *) " ++ o.v ++ ")->f" ++ String.fromInt p.index ++ " & 1)"
+
+                else
+                    "((struct " ++ ctorStruct p.ctor ++ " *) " ++ o.v ++ ")->f" ++ String.fromInt p.index
+            }
+
+        Low.XArrayLength a ->
+            let
+                o =
+                    value ctx ind a.on
+            in
+            { pre = o.pre, v = "geng_array_length(" ++ o.v ++ ")" }
+
+        Low.XArrayItem a ->
+            let
+                o =
+                    value ctx ind a.on
+            in
+            { pre = o.pre, v = "((" ++ ctype a.shape ++ " *) geng_array_items(" ++ o.v ++ "))[" ++ String.fromInt a.index ++ "]" }
+
+        _ ->
+            -- A statement: computed into a temporary named for where it is.
+            let
+                temp =
+                    "geng_t_" ++ tempId expr
+            in
+            { pre = ind ++ decl (Reading.shapeOfExpr expr) temp ++ ";\n" ++ stmt ctx ind (Slot temp) expr
+            , v = temp
+            }
+
+
+{-| A call's node, when an argument is one D506 hoists. -}
+callId : Low.Expr -> Maybe String
+callId expr =
+    when expr is
+        Low.XAt a ->
+            callId a.body
+
+        Low.XCallTop c ->
+            Just c.id
+
+        Low.XCallExtern c ->
+            Just c.id
+
+        Low.XApply a ->
+            Just a.id
+
+        Low.XCaf c ->
+            Just c.id
+
+        Low.XPrim p ->
+            if Size.ordered p.name then
+                Just p.id
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+tempId : Low.Expr -> String
+tempId expr =
+    when expr is
+        Low.XAt a ->
+            tempId a.body
+
+        Low.XLet l ->
+            l.name
+
+        Low.XLetRec l ->
+            "r" ++ l.id
+
+        Low.XSwitch s ->
+            "s" ++ s.id
+
+        Low.XStrCases s ->
+            "c" ++ s.id
+
+        Low.XJoin j ->
+            "j" ++ j.id
+
+        Low.XUpdate u ->
+            "u" ++ u.id
+
+        Low.XArray a ->
+            "a" ++ a.id
+
+        _ ->
+            "x"
+
+
+primName : Options -> String -> Sig -> String
+primName _ name _ =
+    "geng_prim_" ++ name
+
+
+-- LITERALS
+
+
+literal : Ctx -> Low.Shape -> Low.Lit -> String
+literal ctx shape lit =
+    when lit is
+        Low.LInt n ->
+            when shape is
+                Low.F8 ->
+                    String.fromInt n ++ ".0"
+
+                Low.F4 ->
+                    String.fromInt n ++ ".0f"
+
+                Low.I8 ->
+                    "INT64_C(" ++ String.fromInt n ++ ")"
+
+                Low.I4 ->
+                    int32 n
+
+                _ ->
+                    "((" ++ ctype shape ++ ") " ++ int32 n ++ ")"
+
+        Low.LInt64 n ->
+            if n == -9223372036854775807 - 1 then
+                "INT64_MIN"
+
+            else
+                "INT64_C(" ++ String.fromInt64 n ++ ")"
+
+        Low.LUInt32 n ->
+            "((int32_t) UINT32_C(" ++ String.fromUInt32 n ++ "))"
+
+        Low.LUInt64 n ->
+            "((int64_t) UINT64_C(" ++ String.fromUInt64 n ++ "))"
+
+        Low.LBigInt digits ->
+            "geng_big_from_decimal(\"" ++ digits ++ "\")"
+
+        Low.LFloat f ->
+            float "" f
+
+        Low.LFloat32 f ->
+            float "f" (Float32.toFloat f)
+
+        Low.LChar c ->
+            int32 c
+
+        Low.LString s ->
+            "((void *) &geng_sl_" ++ String.fromInt (Maybe.withDefault -1 (Dict.get s ctx.strings)) ++ ")"
+
+        Low.LUnit ->
+            "0"
+
+
+int32 : Int -> String
+int32 n =
+    if n == -2147483648 then
+        "INT32_MIN"
+
+    else
+        "INT32_C(" ++ String.fromInt n ++ ")"
+
+
+float : String -> Float -> String
+float suffix f =
+    if f /= f then
+        "((" ++ floatType suffix ++ ") NAN)"
+
+    else if f == 1 / 0 then
+        "((" ++ floatType suffix ++ ") INFINITY)"
+
+    else if f == -1 / 0 then
+        "((" ++ floatType suffix ++ ") -INFINITY)"
+
+    else
+        let
+            digits =
+                String.fromFloat f
+
+            written =
+                if String.contains "." digits || String.contains "e" digits then
+                    digits
+
+                else
+                    digits ++ ".0"
+        in
+        "(" ++ written ++ suffix ++ ")"
+
+
+floatType : String -> String
+floatType suffix =
+    if suffix == "f" then
+        "float"
+
+    else
+        "double"
+
+
+{-| A Geng string as a C string literal of its UTF-8 bytes, and how many there
+are. Printable ASCII is written as itself, and every other byte as a
+three-digit octal escape, which cannot run into the character after it; `?`
+is escaped, since `-std=c11` reads trigraphs.
+-}
+utf8 : String -> { text : String, length : Int }
+utf8 s =
+    let
+        -- A builder: `acc ++` copied the bytes so far for every character, so
+        -- a literal of n cost n² (geng-lang `m3-sweep.md` D648). One piece a
+        -- character, and no array of the bytes beside the array of pieces: on
+        -- node each was about 8 bytes a byte (`m3-closeout.md` §CL22, D782).
+        pieces =
+            String.foldl (\c acc -> Builder.pushLast (character (Char.toCode c)) acc) (Builder.empty (String.count s)) s
+                |> Builder.toArray
+    in
+    { text = "\"" ++ String.join "" pieces ++ "\""
+    , length = String.foldl (\c n -> n + width (Char.toCode c)) 0 s
+    }
+
+
+width : Int -> Int
+width code =
+    if code < 0x80 then
+        1
+
+    else if code < 0x800 then
+        2
+
+    else if code < 0x10000 then
+        3
+
+    else
+        4
+
+
+character : Int -> String
+character code =
+    if code < 0x80 then
+        byte code
+
+    else
+        String.join "" (Array.map byte (encode code))
+
+
+encode : Int -> Array Int
+encode code =
+    if code < 0x80 then
+        [ code ]
+
+    else if code < 0x800 then
+        [ 0xC0 + code // 64, 0x80 + modBy 64 code ]
+
+    else if code < 0x10000 then
+        [ 0xE0 + code // 4096, 0x80 + modBy 64 (code // 64), 0x80 + modBy 64 code ]
+
+    else
+        [ 0xF0 + code // 262144, 0x80 + modBy 64 (code // 4096), 0x80 + modBy 64 (code // 64), 0x80 + modBy 64 code ]
+
+
+byte : Int -> String
+byte b =
+    if b == 0x22 then
+        "\\\""
+
+    else if b == 0x5C then
+        "\\\\"
+
+    else if b == 0x3F then
+        "\\?"
+
+    else if b >= 0x20 && b < 0x7F then
+        String.slice (b - 0x20) (b - 0x1F) " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+
+    else
+        "\\" ++ String.fromInt (b // 64) ++ String.fromInt (modBy 8 (b // 8)) ++ String.fromInt (modBy 8 b)
+
+
+cString : String -> String
+cString s =
+    (utf8 s).text
+
+
+-- THE ENTRY
+
+
+entry : Low.Entry -> String
+entry e =
+    let
+        run body =
+            "static int geng_entry(int argc, char **argv) {\n    (void) argc;\n    (void) argv;\n"
+                ++ body
+                ++ "}\n\nint main(int argc, char **argv) {\n    return geng_main(argc, argv, geng_entry);\n}\n"
+    in
+    when e is
+        Low.EntryMain root ->
+            run ("    return geng_run_main(argc, argv, " ++ root ++ "());\n")
+
+        Low.EntryInt root ->
+            run ("    geng_print_i32(" ++ root ++ "());\n    return 0;\n")
+
+        Low.EntryFloat root ->
+            run ("    geng_print_f64(" ++ root ++ "());\n    return 0;\n")
+
+        Low.EntryString root ->
+            run ("    geng_print_string(" ++ root ++ "());\n    return 0;\n")
+
+        Low.EntryNone why ->
+            "/* no entry: " ++ why ++ " */\n"
+
+        Low.EntryLibrary lib ->
+            libraryC lib
+
+
+-- A LIBRARY
+
+
+{-| A library's functions, as `geng_embed.h` has them entered
+(`docs/m3-embed.md` §EM17, §EM18, `ffi.md` F5's layer 1): each export, maker,
+reader and caller a struct of its arguments and answer, a job, and the function
+a host calls, which hands the job to `geng_embed_enter`, or to
+`geng_embed_read` for a reader (D633), and answers its status. A handle is read
+inside the job, since the table is the runtime's; an enumeration's tag is
+checked before it, since no Geng code need run to refuse one.
+-}
+libraryC : Low.Library -> String
+libraryC lib =
+    String.join ""
+        [ "/* the library's boundary (docs/m3-embed.md §EM17, §EM18): layer 1, the\n * host functions, and what looks inside a handle */\n"
+        , "#ifndef GENG_LIBRARY\n#error \"a library is compiled with GENG_LIBRARY defined to its name\"\n#endif\n"
+        , "#include <stdbool.h>\n#include \"geng_embed.h\"\n\n"
+        , String.join "" (Array.map hostFnC (Array.mapAndKeepJust .hostFn lib.types))
+        , String.join "" (Array.map gateC (lib.exports ++ Array.mapAndFlatten .gates lib.types))
+        ]
+
+
+crossShape : Low.Cross -> Low.Shape
+crossShape c =
+    when c is
+        Low.CrossScalar s ->
+            s.shape
+
+        Low.CrossBool ->
+            Low.I4
+
+        Low.CrossUnit ->
+            Low.U
+
+        Low.CrossEnum _ ->
+            Low.I4
+
+        Low.CrossHandle _ ->
+            Low.P
+
+
+{-| The C type a host sees, in the program's C: an enumeration is its tag,
+which the header's typedef names. Nothing for the empty record. -}
+hostC : Low.Cross -> Maybe String
+hostC c =
+    when c is
+        Low.CrossScalar s ->
+            Just s.c
+
+        Low.CrossBool ->
+            Just "bool"
+
+        Low.CrossUnit ->
+            Nothing
+
+        Low.CrossEnum _ ->
+            Just "int32_t"
+
+        Low.CrossHandle _ ->
+            Just "geng_handle"
+
+
+{-| A value the host handed in, as Geng's, once a handle has been read into
+`held`. -}
+toGeng : Low.Cross -> String -> String -> String
+toGeng c v held =
+    when c is
+        Low.CrossScalar s ->
+            "(" ++ ctype s.shape ++ ") " ++ v
+
+        Low.CrossBool ->
+            "(" ++ v ++ " ? GENG_TRUE : GENG_FALSE)"
+
+        Low.CrossUnit ->
+            "(geng_unit) 0"
+
+        Low.CrossEnum _ ->
+            v
+
+        Low.CrossHandle _ ->
+            held
+
+
+{-| A Geng value as the host's: a handle is made for it. -}
+toHost : Low.Cross -> String -> String
+toHost c v =
+    when c is
+        Low.CrossScalar s ->
+            "(" ++ s.c ++ ") " ++ v
+
+        Low.CrossBool ->
+            "(" ++ v ++ " == GENG_TRUE)"
+
+        Low.CrossUnit ->
+            ""
+
+        Low.CrossEnum _ ->
+            v
+
+        Low.CrossHandle h ->
+            "geng_embed_handle_new(" ++ v ++ ", " ++ String.fromInt h.handle ++ "u)"
+
+
+tagCheck : Low.Cross -> String -> Maybe String
+tagCheck c v =
+    when c is
+        Low.CrossEnum e ->
+            Just ("!(" ++ String.join " || " (Array.map (\t -> v ++ " == " ++ String.fromInt t) e.tags) ++ ")")
+
+        _ ->
+            Nothing
+
+
+{-| The struct's members, the parameters a host passes and the arguments in
+the order the struct has them: the empty record has no member and no
+parameter. -}
+argMembers : Array Low.Cross -> Array { i : Int, c : Low.Cross, t : String }
+argMembers cs =
+    cs
+        |> Array.indexedMap (\i c -> Maybe.map (\t -> { i = i, c = c, t = t }) (hostC c))
+        |> Array.mapAndKeepJust identity
+
+
+gateC : Low.Gate -> String
+gateC e =
+    let
+        n =
+            e.name
+
+        args =
+            argMembers (Array.map .cross e.params)
+
+        guard =
+            when e.guard is
+                Just g ->
+                    "    if (" ++ g.tagOf ++ "(NULL, h0) != " ++ String.fromInt g.tag ++ ") {\n        a->status = GENG_TYPE_ERROR;\n        return;\n    }\n"
+
+                Nothing ->
+                    ""
+
+        enter =
+            if e.reads then
+                "geng_embed_read"
+
+            else
+                "geng_embed_enter"
+
+        out =
+            hostC e.result
+
+        members =
+            Array.map (\m -> "    " ++ m.t ++ " a" ++ String.fromInt m.i ++ ";\n") args
+                ++ (when out is
+                        Just t ->
+                            [ "    " ++ t ++ " out;\n" ]
+
+                        Nothing ->
+                            []
+                   )
+
+        reads =
+            args
+                |> Array.mapAndKeepJust
+                    (\m ->
+                        when m.c is
+                            Low.CrossHandle h ->
+                                Just
+                                    ("    void *h" ++ String.fromInt m.i ++ ";\n    if ((a->status = geng_embed_handle_get(a->a" ++ String.fromInt m.i ++ ", " ++ String.fromInt h.handle ++ "u, &h" ++ String.fromInt m.i ++ ")) != GENG_OK) return;\n")
+
+                            _ ->
+                                Nothing
+                    )
+
+        callArgs =
+            Array.indexedMap (\i p -> toGeng p.cross ("a->a" ++ String.fromInt i) ("h" ++ String.fromInt i)) e.params
+
+        call =
+            if e.caf then
+                e.call ++ "()"
+
+            else
+                e.call ++ "(" ++ params (Array.pushFirst "NULL" callArgs) ++ ")"
+
+        hostParams =
+            Array.map (\m -> m.t ++ " a" ++ String.fromInt m.i) args
+                ++ (when out is
+                        Just t ->
+                            [ t ++ " *out" ]
+
+                        Nothing ->
+                            []
+                   )
+
+        checks =
+            args
+                |> Array.mapAndKeepJust (\m -> tagCheck m.c ("a" ++ String.fromInt m.i))
+                |> Array.map (\cond -> "    if (" ++ cond ++ ") return GENG_TYPE_ERROR;\n")
+    in
+    String.join ""
+        [ "/* " ++ e.doc ++ " */\n"
+        , "typedef struct {\n"
+        , String.join "" members
+        , "    geng_status status;\n} geng_x_" ++ n ++ ";\n\n"
+        , "static void geng_job_" ++ n ++ "(void *geng_arg) {\n"
+        , "    geng_x_" ++ n ++ " *a = geng_arg;\n"
+        , String.join "" reads
+        , guard
+        , when out is
+            Just _ ->
+                "    " ++ ctype (crossShape e.result) ++ " r = " ++ call ++ ";\n    a->out = " ++ toHost e.result "r" ++ ";\n"
+
+            Nothing ->
+                "    (void) " ++ call ++ ";\n"
+        , "}\n\n"
+        , "GENG_API geng_status GENG_EXPORT("
+            ++ n
+            ++ ")("
+            ++ (if Array.length hostParams == 0 then
+                    "void"
+
+                else
+                    params hostParams
+               )
+            ++ ") {\n"
+        , String.join "" checks
+        , "    geng_x_" ++ n ++ " a;\n"
+        , String.join "" (Array.map (\m -> "    a.a" ++ String.fromInt m.i ++ " = a" ++ String.fromInt m.i ++ ";\n") args)
+        , "    a.status = GENG_OK;\n"
+        , "    geng_status s = " ++ enter ++ "(geng_job_" ++ n ++ ", &a);\n"
+        , "    if (s != GENG_OK) return s;\n"
+        , when out is
+            Just _ ->
+                "    if (a.status == GENG_OK) *out = a.out;\n"
+
+            Nothing ->
+                ""
+        , "    return a.status;\n}\n\n"
+        ]
+
+
+{-| A host function: its type, the call its closure's code makes, which runs
+the host's function on the host's stack (D615) and turns a failure into a
+crash of the call it was called from, and the maker a host calls. A handle
+handed to the host function is the host's, to release; the one it answers is
+read, and stays the host's.
+-}
+hostFnC : Low.HostFn -> String
+hostFnC h =
+    let
+        sp =
+            h.spelled
+
+        ty =
+            "GENG_EXPORT(" ++ sp ++ ")"
+
+        args =
+            argMembers h.params
+
+        out =
+            hostC h.result
+
+        members =
+            [ "    " ++ ty ++ " f;\n", "    void *ctx;\n" ]
+                ++ Array.map (\m -> "    " ++ m.t ++ " a" ++ String.fromInt m.i ++ ";\n") args
+                ++ (when out is
+                        Just t ->
+                            [ "    " ++ t ++ " out;\n" ]
+
+                        Nothing ->
+                            []
+                   )
+
+        typeParams =
+            Array.pushFirst "void *ctx" (Array.map (\m -> m.t ++ " a" ++ String.fromInt m.i) args)
+                ++ (when out is
+                        Just t ->
+                            [ t ++ " *out" ]
+
+                        Nothing ->
+                            []
+                   )
+
+        callParams =
+            [ "int64_t geng_f", "int64_t geng_ctx" ]
+                ++ Array.indexedMap (\i c -> ctype (crossShape c) ++ " geng_a" ++ String.fromInt i) h.params
+
+        unused i c =
+            if c == Low.CrossUnit then
+                "    (void) geng_a" ++ String.fromInt i ++ ";\n"
+
+            else
+                ""
+
+        outArg =
+            when out is
+                Just _ ->
+                    [ "&c->out" ]
+
+                Nothing ->
+                    []
+
+        failed what =
+            "geng_crash(\"a host function for " ++ h.type_ ++ " " ++ what ++ "\")"
+
+        answer =
+            when h.result is
+                Low.CrossUnit ->
+                    "    return 0;\n"
+
+                Low.CrossHandle handle ->
+                    "    void *v;\n    if (geng_embed_handle_get(c.out, " ++ String.fromInt handle.handle ++ "u, &v) != GENG_OK) " ++ failed "answered a handle that is not one of its type" ++ ";\n    return v;\n"
+
+                Low.CrossEnum _ ->
+                    "    if ("
+                        ++ (tagCheck h.result "c.out" |> Maybe.withDefault "0")
+                        ++ ") "
+                        ++ failed "answered a tag its type has not got"
+                        ++ ";\n    return c.out;\n"
+
+                other ->
+                    "    return " ++ toGeng other "c.out" "" ++ ";\n"
+    in
+    String.join ""
+        [ "/* a host function for " ++ h.type_ ++ " */\n"
+        , "typedef geng_status (*" ++ ty ++ ")(" ++ params typeParams ++ ");\n\n"
+        , "typedef struct {\n"
+        , String.join "" members
+        , "    geng_status status;\n} geng_hc_" ++ sp ++ ";\n\n"
+        , "static void geng_hcjob_" ++ sp ++ "(void *geng_arg) {\n"
+        , "    geng_hc_" ++ sp ++ " *c = geng_arg;\n"
+        , "    c->status = c->f(" ++ params (Array.pushFirst "c->ctx" (Array.map (\m -> "c->a" ++ String.fromInt m.i) args) ++ outArg) ++ ");\n"
+        , "}\n\n"
+        , ctype (crossShape h.result) ++ " " ++ h.call ++ "(" ++ params callParams ++ ") {\n"
+        , "    geng_hc_" ++ sp ++ " c;\n"
+        , "    c.f = (" ++ ty ++ ") (intptr_t) geng_f;\n"
+        , "    c.ctx = (void *) (intptr_t) geng_ctx;\n"
+        , String.join "" (Array.map (\m -> "    c.a" ++ String.fromInt m.i ++ " = " ++ toHost m.c ("geng_a" ++ String.fromInt m.i) ++ ";\n") args)
+        , String.join "" (Array.indexedMap unused h.params)
+        , "    c.status = GENG_OK;\n"
+        , "    geng_embed_on_host(geng_hcjob_" ++ sp ++ ", &c);\n"
+        , "    if (c.status != GENG_OK) " ++ failed "failed" ++ ";\n"
+        , answer
+        , "}\n\n"
+        , "typedef struct {\n    " ++ ty ++ " f;\n    void *ctx;\n    geng_handle out;\n} geng_mk_" ++ sp ++ ";\n\n"
+        , "static void geng_mkjob_" ++ sp ++ "(void *geng_arg) {\n"
+        , "    geng_mk_" ++ sp ++ " *a = geng_arg;\n"
+        , "    a->out = geng_embed_handle_new(" ++ h.maker ++ "(NULL, (int64_t) (intptr_t) a->f, (int64_t) (intptr_t) a->ctx), " ++ String.fromInt h.handle ++ "u);\n"
+        , "}\n\n"
+        , "GENG_API geng_status GENG_EXPORT(" ++ sp ++ "_new)(" ++ ty ++ " f, void *ctx, geng_handle *out) {\n"
+        , "    geng_mk_" ++ sp ++ " a;\n    a.f = f;\n    a.ctx = ctx;\n"
+        , "    geng_status s = geng_embed_enter(geng_mkjob_" ++ sp ++ ", &a);\n"
+        , "    if (s == GENG_OK) *out = a.out;\n"
+        , "    return s;\n}\n\n"
+        ]
+
+
+{-| The header a host includes: layer 0, and every export, enumeration and
+host function, each under the library's name (D617). Two libraries' headers
+in one host share the statuses and the handle type, which are the same in
+every library. -}
+libraryHeader : String -> Low.Library -> String
+libraryHeader name lib =
+    let
+        prefixed x =
+            name ++ "_" ++ x
+
+        guard =
+            "GENG_LIBRARY_" ++ name ++ "_H"
+
+        host c =
+            when c is
+                Low.CrossEnum e ->
+                    Just (prefixed e.spelled)
+
+                _ ->
+                    hostC c
+
+        hostSignature params_ result =
+            let
+                args =
+                    params_
+                        |> Array.indexedMap (\i c -> Maybe.map (\t -> t ++ " a" ++ String.fromInt i) (host c))
+                        |> Array.mapAndKeepJust identity
+            in
+            args
+                ++ (when host result is
+                        Just t ->
+                            [ t ++ " *out" ]
+
+                        Nothing ->
+                            []
+                   )
+
+        enum e =
+            "typedef int32_t "
+                ++ prefixed e.spelled
+                ++ ";\nenum {\n"
+                ++ String.join "" (Array.map (\c -> "    " ++ prefixed (e.spelled ++ "_" ++ c.name) ++ " = " ++ String.fromInt c.tag ++ ",\n") e.ctors)
+                ++ "};\n\n"
+
+        fn h =
+            "/* a function the host writes, made a handle by "
+                ++ prefixed (h.spelled ++ "_new")
+                ++ ": a status but GENG_OK\n * crashes the call that called it */\ntypedef geng_status (*"
+                ++ prefixed h.spelled
+                ++ ")("
+                ++ params (Array.pushFirst "void *ctx" (hostSignature h.params h.result))
+                ++ ");\ngeng_status "
+                ++ prefixed (h.spelled ++ "_new")
+                ++ "("
+                ++ prefixed h.spelled
+                ++ " f, void *ctx, geng_handle *out);\n\n"
+
+        named params_ result =
+            let
+                args =
+                    params_
+                        |> Array.mapAndKeepJust (\p -> Maybe.map (\t -> t ++ " " ++ p.name) (host p.cross))
+            in
+            args
+                ++ (when host result is
+                        Just t ->
+                            [ t ++ " *out" ]
+
+                        Nothing ->
+                            []
+                   )
+
+        tagSet e =
+            "enum {\n"
+                ++ String.join "" (Array.map (\c -> "    " ++ prefixed (e.spelled ++ "_" ++ c.name) ++ " = " ++ String.fromInt c.tag ++ ",\n") e.ctors)
+                ++ "};\n\n"
+
+        shut ty =
+            Array.length ty.gates == 0
+                && (when ty.hostFn is
+                        Just _ ->
+                            False
+
+                        Nothing ->
+                            True
+                   )
+
+        inside ty =
+            if shut ty then
+                ""
+
+            else
+                String.join ""
+                    [ "/* ---- " ++ ty.shown ++ ", as " ++ prefixed ty.spelled ++ " ---- */\n\n"
+                    , if Array.length ty.tags == 0 then
+                        ""
+
+                      else
+                        tagSet { spelled = ty.spelled, ctors = ty.tags }
+                    , when ty.hostFn is
+                        Just h ->
+                            fn h
+
+                        Nothing ->
+                            ""
+                    , String.join "" (Array.map exported ty.gates)
+                    ]
+
+        opaque =
+            when Array.keepIf shut lib.types is
+                [] ->
+                    ""
+
+                closed ->
+                    "/* A host holds these as handles and cannot look inside them: "
+                        ++ String.join ", " (Array.map .shown closed)
+                        ++ ". */\n\n"
+
+        exported e =
+            let
+                ps =
+                    named e.params e.result
+            in
+            (if e.reads then
+                "/* " ++ e.doc ++ "; may be called from inside a host function */\ngeng_status "
+
+             else
+                "/* " ++ e.doc ++ " */\ngeng_status "
+            )
+                ++ prefixed e.name
+                ++ "("
+                ++ (if Array.length ps == 0 then
+                        "void"
+
+                    else
+                        params ps
+                   )
+                ++ ");\n\n"
+    in
+    String.join ""
+        [ "/* " ++ name ++ ".h: the library " ++ name ++ ", written by geng make. Do not edit.\n"
+        , " *\n"
+        , " * Call " ++ prefixed "init" ++ " first. Every call answers a status, and an answer through\n"
+        , " * its last argument when the status is GENG_OK. One call runs at a time, and a\n"
+        , " * call made from a host function the library called answers GENG_REENTRANT,\n"
+        , " * but for a read: " ++ prefixed "release" ++ ", " ++ prefixed "string_to_utf8" ++ ", and a tag or a field's\n"
+        , " * reader, which allocate nothing and may be called from inside one.\n"
+        , " * A value that is not a number, a Bool or an enumeration is a handle, which\n"
+        , " * the host releases with " ++ prefixed "release" ++ ", including one a host function\n"
+        , " * is handed. A record or a custom type whose constructors are exposed has\n"
+        , " * a maker and readers; a function, a caller. (geng-lang docs/ffi.md F5,\n"
+        , " * docs/m3-embed.md §EM17, §EM18.) */\n\n"
+        , "#ifndef " ++ guard ++ "\n#define " ++ guard ++ "\n\n"
+        , "#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n\n"
+        , "#ifndef GENG_STATUS_DEFINED\n#define GENG_STATUS_DEFINED\n"
+        , "typedef enum {\n    GENG_OK = 0,\n    GENG_CRASH,\n    GENG_INVALID_HANDLE,\n    GENG_TYPE_ERROR,\n    GENG_NOT_INITIALIZED,\n    GENG_REENTRANT,\n    GENG_BAD_UTF8,\n    GENG_UNUSABLE,\n} geng_status;\n\n"
+        , "typedef uint64_t geng_handle;\n#endif\n\n"
+        , "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n"
+        , "geng_status " ++ prefixed "init" ++ "(void);\n"
+        , "geng_status " ++ prefixed "last_error" ++ "(const char **message, size_t *length);\n"
+        , "geng_status " ++ prefixed "release" ++ "(geng_handle h);\n"
+        , "geng_status " ++ prefixed "string_from_utf8" ++ "(const uint8_t *bytes, size_t length, geng_handle *out);\n"
+        , "/* Borrowed: valid until the handle's release, whatever is called meanwhile,\n * from this thread or another. */\n"
+        , "geng_status " ++ prefixed "string_to_utf8" ++ "(geng_handle s, const uint8_t **bytes, size_t *length);\n"
+        , "/* Bytes, copied as they are. */\n"
+        , "geng_status " ++ prefixed "bytes_from" ++ "(const uint8_t *bytes, size_t length, geng_handle *out);\n\n"
+        , String.join "" (Array.map enum lib.enums)
+        , "/* THE EXPORTS */\n\n"
+        , String.join "" (Array.map exported lib.exports)
+        , String.join "" (Array.map inside lib.types)
+        , opaque
+        , "#ifdef __cplusplus\n}\n#endif\n\n#endif\n"
+        ]

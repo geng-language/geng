@@ -5,9 +5,9 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../.."
-export PATH="$root/.devbox/nix/profile/default/bin:$PATH" GENG_BIN="$root/vendor/gren-lang/compiler/geng"
+export PATH="$root/.devbox/nix/profile/default/bin:$PATH" GENG_BIN="$root/compiler/geng"
 cd "$here"
-node "$root/vendor/gren-lang/compiler/app" make Bench --optimize --output=Bench.js
+node "$root/compiler/app" make Bench --optimize --output=Bench.js
 ./export.sh
 python3 words.py
 for lib in Bench.lib.js BenchWords.lib.js handjs.js handtyped.js; do

@@ -2,8 +2,8 @@
 # The float rows against core before them: ./floats.sh [RANDOM-COUNT]
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; repo="$here/../.."
-compiler="$repo/vendor/gren-lang/compiler"; node="$repo/.devbox/nix/profile/default/bin/node"
-export GENG_BIN="$compiler/geng" GENG_CORE="$repo/vendor/gren-lang/core"
+compiler="$repo/compiler"; node="$repo/.devbox/nix/profile/default/bin/node"
+export GENG_BIN="$compiler/geng" GENG_CORE="$repo/std/core"
 cd "$here"
 "$node" "$compiler/app" make Bench --output=app >/dev/null
 # The reference: `core` before the rows (CORE_REF), its Geng code on the BEAM.

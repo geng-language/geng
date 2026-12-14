@@ -9,16 +9,16 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 PACKAGES = {
-    "core": REPO / "vendor/gren-lang/core/src",
-    "node": REPO / "vendor/gren-lang/node/src",
-    "web-streams": REPO / "packages/web-streams/src",
-    "crypto": REPO / "packages/crypto/src",
-    "log": REPO / "packages/log/src",
-    "url": REPO / "packages/url/src",
-    "protobuf": REPO / "packages/protobuf/src",
-    "beam": REPO / "packages/beam/src",
-    "beam-backend": REPO / "packages/beam-backend/src",
-    "core-wire": REPO / "packages/core-wire/src",
+    "core": REPO / "std/core/src",
+    "node": REPO / "std/node/src",
+    "web-streams": REPO / "std/web-streams/src",
+    "crypto": REPO / "std/crypto/src",
+    "log": REPO / "std/log/src",
+    "url": REPO / "std/url/src",
+    "protobuf": REPO / "std/protobuf/src",
+    "beam": REPO / "std/beam/src",
+    "beam-backend": REPO / "internal/beam-backend/src",
+    "core-wire": REPO / "internal/core-wire/src",
 }
 ROW = re.compile(r'^@(extern|externPure)\(\s*(\w+)\s*,')
 

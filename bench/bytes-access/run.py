@@ -44,7 +44,7 @@ def sh(cmd: list[str], cwd: Path, env: dict[str, str]) -> str:
 def prototype_core() -> None:
     if CORE.exists():
         return
-    vendored = REPO / "vendor" / "gren-lang" / "core"
+    vendored = REPO / "std" / "core"
     subprocess.run(["git", "-C", str(vendored), "worktree", "add", "--detach", str(CORE), "HEAD"], check=True, capture_output=True)
     subprocess.run(["git", "-C", str(CORE), "apply", str(HERE / "prototype.patch")], check=True)
 

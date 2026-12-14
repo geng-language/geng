@@ -2,7 +2,7 @@
 # The drift experiment's ground truth and materials: for the code as it is
 # and each change, the Core report, the trace check and the explorer.
 D=${D:-$(mktemp -d)}   # where the materials go
-R=/home/gram/prj/geng-lang; C=$R/vendor/gren-lang/compiler; export PATH=$R/.devbox/nix/profile/default/bin:$PATH
+R=/home/gram/prj/geng-lang; C=$R/compiler; export PATH=$R/.devbox/nix/profile/default/bin:$PATH
 P=/home/gram/prj/puritty; M=$P/app/src/RestoreMachine.geng
 cp $M $D/RestoreMachine.base.geng
 trap 'cp $D/RestoreMachine.base.geng $M' EXIT

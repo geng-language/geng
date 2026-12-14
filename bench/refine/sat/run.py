@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""m4-refine-wrap.md §WR22, §WR23: `Geng.Sat` (`packages/sat`) on the bit
+"""m4-refine-wrap.md §WR22, §WR23: `Geng.Sat` (`internal/sat`) on the bit
 questions' CNFs, natively and on node, against Z3's SAT core.
 
     ./run.py Z3 [CNF...]
@@ -37,7 +37,7 @@ def build(name, driver, target):
     shutil.rmtree(where, ignore_errors=True)
     shutil.copytree(HERE / "src", where / "src")
     shutil.copyfile(driver, where / "src" / "Main.geng")
-    target.write_manifest(where, {"github.com/geng-language/sat": REPO / "packages" / "sat"})
+    target.write_manifest(where, {"github.com/geng-language/sat": REPO / "internal" / "sat"})
     done = subprocess.run(capped(target.gren() + ["make", "Main", "--output=sat"]), cwd=where, env=target.env(), capture_output=True, text=True)
     if done.returncode != 0:
         sys.exit(f"!! building {name}:\n{done.stdout}{done.stderr}")

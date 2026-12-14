@@ -18,8 +18,8 @@
 MODE is `thread` (each call handed to a thread the library owns), `switch`
 (each call run on a stack the library owns, on the caller's thread) or
 `direct` (no boundary but the lock and the jump: the cost floor), §EM4; or
-`runtime`, which is none of the prototypes: packages/c-backend/runtime's own
-boundary (geng_embed.c, built with GENG_LIBRARY) and packages/c-backend/boehm's
+`runtime`, which is none of the prototypes: internal/c-backend/runtime's own
+boundary (geng_embed.c, built with GENG_LIBRARY) and internal/c-backend/boehm's
 Boehm, with geng.c unedited (§EM16). Of the FLAGs it takes `system`,
 `noreserve`, which builds it with GENG_EMBED_RESERVE=0, and `stress`, with
 GENG_GC_STRESS=1000 as run.py's geng-c-gc builds a program.
@@ -59,7 +59,7 @@ import sweep  # noqa: E402
 
 WORK = REPO / ".harness-work" / "embed"
 LIB = WORK / "lib"
-RUNTIME = REPO / "packages" / "c-backend" / "runtime"
+RUNTIME = REPO / "internal" / "c-backend" / "runtime"
 
 
 def sh(cmd: list[str], cwd: Path, env: dict[str, str] | None = None) -> None:
@@ -209,11 +209,11 @@ def edit(source: str, flags: set[str]) -> str:
     return source
 
 
-BOEHM_VENDORED = REPO / "packages" / "c-backend" / "boehm"
+BOEHM_VENDORED = REPO / "internal" / "c-backend" / "boehm"
 
 
 def vendored_gc(out: Path, flags: set[str]) -> Path:
-    """packages/c-backend/boehm's one unit, as `geng make` will build it."""
+    """internal/c-backend/boehm's one unit, as `geng make` will build it."""
     cc, env = toolchain(flags)
     sh([cc, "-c", "-O2", "-fPIC", "-fvisibility=hidden", "-I", str(BOEHM_VENDORED / "include" / "gc"), "-o", "gc.o", str(BOEHM_VENDORED / "geng_gc.c")], out, env)
     return out / "gc.o"

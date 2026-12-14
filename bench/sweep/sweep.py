@@ -373,11 +373,11 @@ def toolchain() -> str:
     fmt` build from (a library fix left a stale formatter otherwise, §SW33)."""
     parts = []
     for where in (
-        REPO / "vendor" / "gren-lang" / "compiler",
+        REPO / "compiler",
         REPO,
-        REPO / "vendor" / "gren-lang" / "core",
-        REPO / "vendor" / "gren-lang" / "compiler-common",
-        REPO / "vendor" / "gilramir" / "gren-format-lib",
+        REPO / "std" / "core",
+        REPO / "std" / "compiler-common",
+        REPO / "std" / "format",
     ):
         parts.append(git_head(where) + git_dirty(where))
     return " ".join(parts)
@@ -524,10 +524,12 @@ def fmt_std(probe: Probe) -> Path:
     gets a standard library of its own, links to this tree's `std/` but for
     those, which are each exported at its commit with its manifest's name made
     the bare one and its dependencies on the other dropped."""
-    checkouts = {
-        "compiler-common": REPO / "vendor" / "gren-lang" / "compiler-common",
-        "format": REPO / "vendor" / "gilramir" / "gren-format-lib",
-    }
+    # Both are folded into this tree with their history (releasing.md §RL21),
+    # and a pin is one of their own commits from before, whose tree is the
+    # package's: it is exported from the root, since `git archive` in a
+    # subdirectory keeps only that subdirectory's path, which those commits
+    # do not have.
+    checkouts = {"compiler-common": REPO, "format": REPO}
     # A probe names the formatter library by its checkout, as it did before.
     pins = {("format" if k == "gren-format-lib" else k): v for k, v in probe.packages.items()}
     if not pins:

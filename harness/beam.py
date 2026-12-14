@@ -6,7 +6,7 @@
     ./harness/beam.py --no-link        # the rules alone, in seconds
     ./harness/beam.py -f bracket       # only cases whose name contains this
 
-`packages/beam-backend/runtime/` is the Erlang the BEAM backend's programs call: the
+`internal/beam-backend/runtime/` is the Erlang the BEAM backend's programs call: the
 scheduler §E18 specifies, D375's green threads, D377's give-back, `Source` and
 `main`'s endings. It is an ordinary Erlang module rather than emitted code,
 which is the one place the BEAM backend is smaller than the JavaScript one
@@ -98,12 +98,12 @@ REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 
 import run as harness  # noqa: E402
-RUNTIME = REPO / "packages" / "beam-backend" / "runtime"
+RUNTIME = REPO / "internal" / "beam-backend" / "runtime"
 # `core`'s `erlang` extern implementations, where `ffi.md` F1 puts them:
 # ordinary Erlang modules under `src/Ext/`, compiled by `erlc`. They are in the
 # `core` checkout and not in this repository, and they are compiled here
 # because nothing else compiles them until the backend does.
-CORE_EXT = REPO / "vendor" / "gren-lang" / "core" / "src" / "Ext"
+CORE_EXT = REPO / "std" / "core" / "src" / "Ext"
 WORK = REPO / ".harness-work" / "beam"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 
@@ -129,12 +129,12 @@ CONSOLE_BYTES = "e\u0301 caf\u00e9 \U0001f642\0\n".encode("utf-8")
 ERLC = ["+warnings_as_errors", "+debug_info"]
 
 # The driver that reads a stage directory and links it, and the package it
-# calls. It is under `harness/` and not under `packages/beam-backend/` because a Geng
+# calls. It is under `harness/` and not under `internal/beam-backend/` because a Geng
 # package cannot also be an application, and because this is the harness's way
 # of invoking the backend until `geng make` does (D382).
 BACKEND = HERE / "beam-backend"
-BEAM_PKG = REPO / "packages" / "beam-backend"
-WIRE_PKG = REPO / "packages" / "core-wire"
+BEAM_PKG = REPO / "internal" / "beam-backend"
+WIRE_PKG = REPO / "internal" / "core-wire"
 
 # What the compiler wrote for the same programs (D380: the second half of each
 # file is the link the build emits).
@@ -313,7 +313,7 @@ def embedded() -> str:
         "{-| The Erlang a BEAM build needs that no program emits.",
         "",
         "**This module is generated.** `./harness/beam.py --embed` writes it from",
-        "`packages/beam-backend/runtime/*.erl` and `packages/beam-backend/build/*.erl`, and a",
+        "`internal/beam-backend/runtime/*.erl` and `internal/beam-backend/build/*.erl`, and a",
         "plain run of that gate holds it to them, so the two cannot drift.",
         "",
         "It is carried rather than found on disk because the runtime is the backend's,",
@@ -519,7 +519,7 @@ def run_prim_diff(verbose: bool) -> int:
 
 
 def build_backend() -> Path:
-    """`harness/beam-backend/Main.geng`, compiled against `packages/beam-backend`.
+    """`harness/beam-backend/Main.geng`, compiled against `internal/beam-backend`.
 
     `run.py`'s, because `geng-beam` builds the same program for the same
     reason and two copies of the incantation would drift.
@@ -726,13 +726,13 @@ FILE_ATTR = re.compile(r'^-file\("([^"]+)", (\d+)\)\.$')
 # and it is here rather than in the backend because it is *this checkout's*
 # answer and not a property of the program.
 SOURCE_ROOTS = {
-    "core": REPO / "vendor" / "gren-lang" / "core" / "src",
-    "node": REPO / "vendor" / "gren-lang" / "node" / "src",
-    "crypto": REPO / "packages" / "crypto" / "src",
-    "protobuf": REPO / "packages" / "protobuf" / "src",
-    "web-streams": REPO / "packages" / "web-streams" / "src",
-    "url": REPO / "packages" / "url" / "src",
-    "log": REPO / "packages" / "log" / "src",
+    "core": REPO / "std" / "core" / "src",
+    "node": REPO / "std" / "node" / "src",
+    "crypto": REPO / "std" / "crypto" / "src",
+    "protobuf": REPO / "std" / "protobuf" / "src",
+    "web-streams": REPO / "std" / "web-streams" / "src",
+    "url": REPO / "std" / "url" / "src",
+    "log": REPO / "std" / "log" / "src",
 }
 
 
@@ -1148,8 +1148,8 @@ INTEROP = REPO / "corpus" / "interop"
 # would read the wrong fields. So the comment is held to the Geng type's
 # fields, alphabetical (the review of 2026-11-21, its BEAM lows).
 SPEC_LAYOUTS = [
-    ("packages/beam/src/Beam/Server.geng", "packages/beam/src/Ext/geng_server.erl"),
-    ("packages/beam/src/Beam/StateMachine.geng", "packages/beam/src/Ext/geng_statem.erl"),
+    ("std/beam/src/Beam/Server.geng", "std/beam/src/Ext/geng_server.erl"),
+    ("std/beam/src/Beam/StateMachine.geng", "std/beam/src/Ext/geng_statem.erl"),
 ]
 
 
@@ -1416,7 +1416,7 @@ def interop_one(ws, case) -> str | None:
                 sorted((otp / "src").glob("*.erl"))
                 + sorted(CORE_EXT.glob("*.erl"))
                 + sorted((harness.BEAM_PLATFORM / "src" / "Ext").glob("*.erl"))
-                + sorted((REPO / "packages" / "log" / "src" / "Ext").glob("*.erl"))
+                + sorted((REPO / "std" / "log" / "src" / "Ext").glob("*.erl"))
                 + externs
                 + libraries,
                 includes,
@@ -1675,7 +1675,7 @@ def main() -> int:
     ap.add_argument(
         "--embed",
         action="store_true",
-        help="rewrite packages/beam-backend/src/Geng/Beam/Runtime.geng and stop",
+        help="rewrite internal/beam-backend/src/Geng/Beam/Runtime.geng and stop",
     )
     # The rules are one Erlang node; `-j` is how many corpus cases the link
     # check compiles at once.

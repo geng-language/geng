@@ -9,7 +9,7 @@
 #
 # usage: packs.sh WORK
 set -e
-W=$(realpath "$1"); R=/home/gram/prj/geng-lang; C=$R/vendor/gren-lang/compiler
+W=$(realpath "$1"); R=/home/gram/prj/geng-lang; C=$R/compiler
 P=$HOME/prj/puritty/probes/geng/core; IN=$R/.harness-work/compare/inputs/puritty-va43
 for i in vte-scrolling gitlog ls cup editing vte-unicode; do cp $IN/$i.txt $W/; done
 make_() { # SRC OUT

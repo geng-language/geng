@@ -1,12 +1,12 @@
 import sys,os,glob,re
 R='/home/gram/prj/geng-lang'
-PK={'core':R+'/vendor/gren-lang/core','github.com/geng-language/c-backend':R+'/packages/c-backend','github.com/geng-language/refine':R+'/packages/refine',
-'github.com/gilramir/gren-format-lib':R+'/vendor/gilramir/gren-format-lib','github.com/gilramir/puritty-vt':'/home/gram/prj/puritty/vt',
+PK={'core':R+'/std/core','github.com/geng-language/c-backend':R+'/internal/c-backend','github.com/geng-language/refine':R+'/internal/refine',
+'github.com/gilramir/gren-format-lib':R+'/std/format','github.com/gilramir/puritty-vt':'/home/gram/prj/puritty/vt',
 'github.com/gilramir/gren-toml':R+'/vendor/gilramir/gren-toml',
-'github.com/geng-language/compiler-node':R+'/vendor/gren-lang/compiler-node','github.com/geng-language/test':R+'/vendor/gren-lang/test',
+'github.com/geng-language/compiler-node':R+'/std/compiler-node','github.com/geng-language/test':R+'/std/test',
 'github.com/gilramir/gren-argparse':R+'/vendor/gilramir/gren-argparse','github.com/gilramir/gren-civil-time':R+'/vendor/gilramir/gren-civil-time',
-'github.com/geng-language/compiler-common':R+'/vendor/gren-lang/compiler-common','github.com/geng-language/core-wire':R+'/packages/core-wire',
-'github.com/geng-language/os':R+'/packages/os'}
+'github.com/geng-language/compiler-common':R+'/std/compiler-common','github.com/geng-language/core-wire':R+'/internal/core-wire',
+'github.com/geng-language/os':R+'/std/os'}
 APPROOTS=[R+'/corpus',R+'/vendor',R+'/packages','/home/gram/prj/puritty/app',R+'/harness/geng-test',R+'/.harness-work/bench-self/quad-self-node']
 rows=set()
 for f in sys.argv[1:]:

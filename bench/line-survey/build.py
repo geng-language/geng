@@ -41,7 +41,7 @@ def main() -> int:
     shutil.copytree(HERE / args.program / "src", project / "src")
     target.write_manifest(project)
 
-    core = REPO / "vendor" / "gren-lang" / "core" / "src"
+    core = REPO / "std" / "core" / "src"
     env = target.env()
     env["REAL_CC"] = str(run.devbox_bin() / args.cc)
     env["GENG_CC"] = str(HERE / "cc-keep.sh")

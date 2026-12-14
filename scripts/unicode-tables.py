@@ -68,10 +68,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 PINS = REPO / "scripts" / "ucd-pins.tsv"
 UCD = REPO / "vendor" / "unicode"
-CORE = REPO / "vendor" / "gren-lang" / "core" / "src"
+CORE = REPO / "std" / "core" / "src"
 CASE = REPO / "corpus" / "accept" / "graphemes"
-COMMON = REPO / "vendor" / "gren-lang" / "compiler-common" / "src"
-HASKELL = REPO / "vendor" / "gren-lang" / "compiler" / "compiler" / "src"
+COMMON = REPO / "std" / "compiler-common" / "src"
+HASKELL = REPO / "compiler" / "compiler" / "src"
 
 MAX_CODEPOINT = 0x10FFFF
 

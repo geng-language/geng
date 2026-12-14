@@ -6,7 +6,7 @@ the module doc's first `@docs`. What has no doc comment to go in is listed.
 """
 import re, sys, textwrap, pathlib
 
-CORE = pathlib.Path("/home/gram/prj/geng-lang/vendor/gren-lang/core/src")
+CORE = pathlib.Path("/home/gram/prj/geng-lang/std/core/src")
 drafts = sys.argv[1:]
 
 entries = {}   # module -> list of (name, text)

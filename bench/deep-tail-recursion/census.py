@@ -47,7 +47,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 HARNESS = REPO / "harness"
-FORK = REPO / "vendor" / "gren-lang" / "compiler"
+FORK = REPO / "compiler"
 WORK = REPO / ".harness-work" / "tail-census"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 

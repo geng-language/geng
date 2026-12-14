@@ -3,7 +3,7 @@
 echo "Gren Orginal --------------"
 cat Divergence20.gren
 echo "Gren Formatted --------------"
-../../gren-format/gren-format.sh --show Divergence20.gren
+../../../vendor/gilramir/gren-format/gren-format.sh --show Divergence20.gren
 
 echo
 
@@ -16,7 +16,7 @@ elm-format --stdin --elm-version=0.19 < Divergence20.elm
 echo "Gren Prebroken Orginal --------------"
 cat Divergence20-prebroken.gren
 echo "Gren Prebroken Formatted --------------"
-../../gren-format/gren-format.sh --show Divergence20-prebroken.gren
+../../../vendor/gilramir/gren-format/gren-format.sh --show Divergence20-prebroken.gren
 
 echo
 

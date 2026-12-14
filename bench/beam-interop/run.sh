@@ -7,9 +7,9 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../.."
-export PATH="$root/.devbox/nix/profile/default/bin:$PATH" GENG_BIN="$root/vendor/gren-lang/compiler/geng"
+export PATH="$root/.devbox/nix/profile/default/bin:$PATH" GENG_BIN="$root/compiler/geng"
 cd "$here"
-node "$root/vendor/gren-lang/compiler/app" make Main --output=app
+node "$root/compiler/app" make Main --output=app
 # The probes' gen_server glue, which a build no longer carries (§EI12) and the
 # runtime's rules no longer use (§EI16).
 erlc -pa app.otp/ebin triv.erl sup_probe.erl geng_rt_server.erl

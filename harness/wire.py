@@ -64,7 +64,7 @@ reader, and stays out of the reports, which measure the corpus.
   6. **The generated codec and Core's Geng reader** (`docs/m1b-protobuf.md` §Q6
      gate 1, §Q18, §Q19). A third codec, the one `geng generate protobuf` writes from
      `v7.proto`, and `Geng.Core.Wire.read` over it, both in
-     `packages/core-wire`, compiled with `harness/wire-codec/Main.geng` on
+     `internal/core-wire`, compiled with `harness/wire-codec/Main.geng` on
      `geng-hs`. Every distinct module must decode, encode back to the same
      bytes, pass `canonical` and be read; each file of check 3 must get the
      three answers `GENG_SAYS` authors for it. `canonical` accepts the files
@@ -1787,7 +1787,7 @@ def build_codec(harness) -> Path:
     # `github.com/geng-language/core-wire` joins this shell only. In `run.py`'s `LOCAL_PACKAGES` it
     # would be compiled into every case's workspace and its two modules into
     # `core-golden.py`'s `deps.sha256`, for a package no corpus case imports.
-    target.write_manifest(project, {"github.com/geng-language/core-wire": REPO / "packages" / "core-wire"})
+    target.write_manifest(project, {"github.com/geng-language/core-wire": REPO / "internal" / "core-wire"})
     shutil.copyfile(CODEC / "Main.geng", project / "src" / "Main.geng")
     cmd = target.compile_cmd("Main", "app")
     proc = subprocess.run(cmd, cwd=project, env=target.env(), capture_output=True, timeout=900)
@@ -1819,7 +1819,7 @@ def codec_says(harness, app: Path, paths: list[Path], command: str = "check", ar
 
 def gren_reads(path: Path) -> tuple[int, str]:
     """What the Haskell reader says about a file, through `GENG_WIRE_READ`."""
-    root = REPO / "vendor" / "gren-lang" / "compiler"
+    root = REPO / "compiler"
     proc = subprocess.run(
         [str(root / "geng")],
         env={"GENG_WIRE_READ": str(path), "PATH": "/usr/bin:/bin"},

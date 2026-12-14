@@ -13,14 +13,14 @@ runs="$1"; shift
 rounds=20
 workloads=(Base Fib MapSum SplitCount WordCount)
 export PATH="$root/.devbox/nix/profile/default/bin:$PATH"
-app="$root/vendor/gren-lang/compiler/app"
+app="$root/compiler/app"
 work="$root/.harness-work/js-inline-languages"
 cols=()
 for spec in "$@"; do
   name="${spec%%:*}"; settings=""; [ "$spec" != "$name" ] && settings="${spec#*:}"
   cols+=("$name"); rm -rf "$work/$name"; mkdir -p "$work/$name"; cp -r "$here/geng/src" "$here/geng/geng.toml" "$work/$name/"
   for w in "${workloads[@]}"; do
-    (cd "$work/$name" && env GENG_BIN="${GENG_BIN:-$root/vendor/gren-lang/compiler/geng}" GENG_STD="$root/std" $(echo "$settings" | tr ',' ' ' | sed 's/;/,/g') \
+    (cd "$work/$name" && env GENG_BIN="${GENG_BIN:-$root/compiler/geng}" GENG_STD="$root/std" $(echo "$settings" | tr ',' ' ' | sed 's/;/,/g') \
       node "$app" make "$w" --output="app-$w" >/dev/null) || exit 1
   done
 done

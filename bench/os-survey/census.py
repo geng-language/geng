@@ -14,7 +14,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-NODE_SRC = os.path.join(ROOT, "vendor/gren-lang/node/src")
+NODE_SRC = os.path.join(ROOT, "std/node/src")
 MODULES = [
     "Node", "Terminal", "FileSystem", "FileSystem.Path", "FileSystem.FileHandle",
     "ChildProcess", "HttpClient", "HttpServer", "HttpServer.Response",
@@ -28,7 +28,7 @@ def exposed(module):
     rel = module.replace(".", "/") + ".geng"
     path = os.path.join(NODE_SRC, rel)
     if not os.path.exists(path):
-        path = os.path.join(ROOT, "packages/web-streams/src", rel)
+        path = os.path.join(ROOT, "std/web-streams/src", rel)
     text = open(path).read()
     start = text.index("(", text.index("exposing"))
     depth, i = 0, start
@@ -60,7 +60,7 @@ def main():
     importers = collections.defaultdict(set)
     for dirpath, dirnames, filenames in os.walk(ROOT):
         dirnames[:] = [d for d in dirnames if d not in SKIP]
-        if dirpath.startswith(NODE_SRC) or dirpath.startswith(os.path.join(ROOT, "packages/web-streams/src")):
+        if dirpath.startswith(NODE_SRC) or dirpath.startswith(os.path.join(ROOT, "std/web-streams/src")):
             continue
         for name in filenames:
             if not name.endswith(".geng"):
@@ -85,7 +85,7 @@ def main():
                         n = len(re.findall(r"(?<![\w.])" + use + r"\b", body)) - 1
                         sites[(module, use)] += max(n, 0)
                         projects[(module, use)].add(proj)
-    own = lambda p: p.startswith("vendor/gren-lang/node/")
+    own = lambda p: p.startswith("std/node/")
     print("module\tvalue\tsites\tprojects\tprojects outside node's own tests")
     for module in MODULES:
         for value in sorted(api[module]):

@@ -26,9 +26,9 @@ import run  # noqa: E402
 WORK = REPO / ".harness-work" / "bench-blast"
 REPEAT = 11
 PACKAGES = {
-    "github.com/geng-language/refine": REPO / "packages" / "refine",
-    "github.com/geng-language/sat": REPO / "packages" / "sat",
-    "github.com/geng-language/core-wire": REPO / "packages" / "core-wire",
+    "github.com/geng-language/refine": REPO / "internal" / "refine",
+    "github.com/geng-language/sat": REPO / "internal" / "sat",
+    "github.com/geng-language/core-wire": REPO / "internal" / "core-wire",
 }
 GOALS = ["restrict", "addFlag", "removeFlags", "lowest", "lowestWrong", "clearLowest", "oneFlag", "openMode", "bitAbove",
          "shifted", "shiftedTop", "pack", "unpackGreen", "unpackLeaky", "mixByte", "undo", "grayStep"]

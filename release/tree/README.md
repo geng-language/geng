@@ -30,6 +30,6 @@ uses are in `hackage/`.
 
 Half the compiler is written in Geng and runs on Node. It is built by the
 previous build of itself, so this tarball carries one as a seed,
-`vendor/gren-lang/compiler/app`. `build.sh` builds a new front end with the
+`compiler/app`. `build.sh` builds a new front end with the
 seed and then builds it again with the new one, and refuses the result unless
 the two agree byte for byte; it then says whether the result is the seed.

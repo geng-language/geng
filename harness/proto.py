@@ -31,7 +31,7 @@ modules `accept/protobuf-messages` and `accept/protobuf-edges` run, which were
 written by hand before the generator existed. A refused file is run the way a
 user generates, so a refusal from the mangling (D182) and one from the checker
 look the same. `schema/geng/core/v7.proto` must be accepted and generate
-exactly `packages/core-wire/src/Geng/Core/V7.geng`: that is M2's Core codec,
+exactly `internal/core-wire/src/Geng/Core/V7.geng`: that is M2's Core codec,
 checked in so a Geng program can depend on it, and `harness/wire.py` runs it.
 
 Then two things of everything generated: `geng fmt --check` must pass on it, so
@@ -55,7 +55,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 CORPUS = REPO / "corpus" / "proto"
-FORK = REPO / "vendor" / "gren-lang" / "compiler"
+FORK = REPO / "compiler"
 V7 = REPO / "schema" / "geng" / "core" / "v7.proto"
 DESCRIBE = REPO / "scripts" / "protobuf-survey" / "parser" / "describe.py"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"

@@ -102,7 +102,7 @@ PROJECT_SHELL = {
 # standard package, `core` among them, so a target names it as `GENG_STD`, and
 # what a run compiles against is written here and not inferred from where the
 # front end happens to sit (D297, `m1b-manifest.md` §MF7, `releasing.md` §RL15).
-FORK_CORE = REPO / "vendor" / "gren-lang" / "core"
+FORK_CORE = REPO / "std" / "core"
 FORK_STD = REPO / "std"
 
 # ... and `node` with it, from the `Ord` flag day on (D131, `m1b-classes.md`
@@ -112,7 +112,7 @@ FORK_STD = REPO / "std"
 # package — it is what `DESIGN.md` §9 and §G10 mean by the fork's `core`
 # diverging — and the fork's own checkout is where the corresponding edit lives.
 # `stock-gren` keeps the published one, because it is still the pre-fork oracle.
-FORK_NODE = REPO / "vendor" / "gren-lang" / "node"
+FORK_NODE = REPO / "std" / "node"
 
 # The standard packages, `node`, `web-streams`, `protobuf` and the rest, are in no
 # fork shell: a build includes the ones its modules import (`releasing.md`
@@ -139,8 +139,8 @@ ALL_PASSES = "specialize,foldspec,inline,float,floatin,mutual,case,tailcall"
 # and `core-golden.py` pins what it makes (`docs/m3-native.md` §NA19).
 NATIVE_PASSES = "specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace,drop,appends"
 
-BEAM_PLATFORM = REPO / "packages" / "beam"
-OS_PLATFORM = REPO / "packages" / "os"
+BEAM_PLATFORM = REPO / "std" / "beam"
+OS_PLATFORM = REPO / "std" / "os"
 
 # The compilers a fork shell says it builds with: the series the fork is.
 GENG_RANGE = "0.6.0 <= v < 0.7.0"
@@ -482,7 +482,7 @@ class Target:
         Only `geng-c` has one, for as long as it has no backend: its build
         stops at the passed stage and its last step reads that stage back in
         Geng, so a case it skips has built and been read, which is all there
-        is to hold until `packages/c-backend` exists (`docs/m3-native.md`
+        is to hold until `internal/c-backend` exists (`docs/m3-native.md`
         §NA20).
         """
         return None
@@ -576,7 +576,7 @@ class StockGren(GrenJsTarget):
 
 
 class GengHaskell(GrenJsTarget):
-    """The Haskell fork in `vendor/gren-lang/compiler`, on the `geng` branch.
+    """The Haskell fork in `compiler`, on the `geng` branch.
 
     Built by `devbox run build` in that checkout, which produces the `geng`
     backend binary and the `app` front-end bundle.
@@ -627,14 +627,14 @@ class GengHaskell(GrenJsTarget):
             # `m1b-classes.md` §G50): an unannotated value does not generalize a
             # constrained variable. Stock has no sized types for a width to be
             # wrong at, so there is nothing of stock's to compare.
-            # `protobuf-runtime` is `packages/protobuf` in the project shell
+            # `protobuf-runtime` is `std/protobuf` in the project shell
             # (`LOCAL_PACKAGES`), which stock's shell does not have and could
             # not build (`m1b-protobuf.md` §Q13).
             # `bytes-decode-reason` is D187's `Bytes.Decode.failWith` and
             # `decodeWithReason` (§Q16), which are the fork's `core` only.
             features=PLATFORM
             | {
-                # D441's `Log`, which is `packages/log` in the project shell.
+                # D441's `Log`, which is `std/log` in the project shell.
                 "log",
                 # Dnene132's `ChildProcess.ProgramEnding`: the fork's `node`
                 # says how a failed run ended, where stock has `exitCode`.
@@ -645,7 +645,7 @@ class GengHaskell(GrenJsTarget):
                 # Dnene139: a pattern matches a negative number, `-1 ->`;
                 # stock refuses one as "not possible ... at this time".
                 "negative-number-patterns",
-                # `packages/url`, the fork's since D298, in the project shell;
+                # `std/url`, the fork's since D298, in the project shell;
                 # stock's has the published `gren-lang/url` under another name.
                 "url",
                 "task-bracket",
@@ -794,7 +794,7 @@ class GengHaskell(GrenJsTarget):
                 "time-monotonic",
             },
         )
-        self.root = REPO / "vendor" / "gren-lang" / "compiler"
+        self.root = REPO / "compiler"
 
     def available(self) -> str | None:
         base = super().available()
@@ -802,7 +802,7 @@ class GengHaskell(GrenJsTarget):
             return base
         if not (self.root / "geng").exists() or not (self.root / "app").exists():
             return (
-                "not built — run `devbox run build` in vendor/gren-lang/compiler"
+                "not built — run `devbox run build` in compiler"
             )
         return None
 
@@ -1137,7 +1137,7 @@ CORE_PASS = REPO / "harness" / "core-pass"
 
 
 def build_core_pass(target: Target) -> Path:
-    """`harness/core-pass/Main.geng`, compiled against `packages/core-wire`.
+    """`harness/core-pass/Main.geng`, compiled against `internal/core-wire`.
 
     Its own shell, for the reason `wire.py`'s codec has one: in
     `LOCAL_PACKAGES` the package would be compiled into every case's workspace
@@ -1148,7 +1148,7 @@ def build_core_pass(target: Target) -> Path:
     shutil.rmtree(project, ignore_errors=True)
     (project / "src").mkdir(parents=True)
     target.write_manifest(
-        project, {"github.com/geng-language/core-wire": REPO / "packages" / "core-wire"}
+        project, {"github.com/geng-language/core-wire": REPO / "internal" / "core-wire"}
     )
     shutil.copyfile(CORE_PASS / "Main.geng", project / "src" / "Main.geng")
     app = project / "app"
@@ -1175,13 +1175,13 @@ STAGE_DIR = ".geng-stage"
 
 # THE BEAM TARGET (`docs/m2-beam.md` §BM19.4)
 
-BEAM_PKG = REPO / "packages" / "beam-backend"
-WIRE_PKG = REPO / "packages" / "core-wire"
+BEAM_PKG = REPO / "internal" / "beam-backend"
+WIRE_PKG = REPO / "internal" / "core-wire"
 BEAM_BACKEND = REPO / "harness" / "beam-backend"
 
 
 def build_beam_backend(target: Target, project: Path) -> Path:
-    """`harness/beam-backend/Main.geng`, compiled against `packages/beam-backend`.
+    """`harness/beam-backend/Main.geng`, compiled against `internal/beam-backend`.
 
     Its own shell, for the reason `build_core_pass`'s is: in `LOCAL_PACKAGES`
     these packages would be compiled into every corpus case's workspace and
@@ -1222,7 +1222,7 @@ def build_beam_backend(target: Target, project: Path) -> Path:
 
 # THE C TARGET (`docs/m3-native.md` §NA20, §NA21)
 
-C_PKG = REPO / "packages" / "c-backend"
+C_PKG = REPO / "internal" / "c-backend"
 C_RUNTIME = C_PKG / "runtime"
 C_BACKEND = REPO / "harness" / "c-backend"
 
@@ -1246,7 +1246,7 @@ C_UBSAN = ["-O1", "-g", "-fsanitize=undefined,float-cast-overflow", "-fno-saniti
 C_RUNTIME_SOURCES = [C_RUNTIME / "geng.c", C_RUNTIME / "geng_rt.c", C_RUNTIME / "linux" / "geng_sys.c"]
 C_RUNTIME_INCLUDES = [f"-I{C_RUNTIME}", f"-I{C_RUNTIME / 'linux'}"]
 # `core`'s `c` rows, where ffi.md F1 puts them (D499, §NA24).
-C_CORE_ROWS = REPO / "vendor" / "gren-lang" / "core" / "src" / "Ext"
+C_CORE_ROWS = REPO / "std" / "core" / "src" / "Ext"
 
 
 C_BOEHM = C_PKG / "boehm"
@@ -1296,7 +1296,7 @@ def c_env() -> dict[str, str]:
 
 
 def build_c_backend(target: Target, project: Path) -> Path:
-    """`harness/c-backend/Main.geng`, compiled against `packages/c-backend`,
+    """`harness/c-backend/Main.geng`, compiled against `internal/c-backend`,
     in a shell of its own for `build_beam_backend`'s reason."""
     shutil.rmtree(project, ignore_errors=True)
     (project / "src").mkdir(parents=True)
@@ -1431,7 +1431,7 @@ class GengBeam(GengHaskell):
 
 class GengC(GengHaskell):
     """The fork built for `target = "native"`: `geng make`, which runs the
-    front end, D320's gate and native's passes, then `packages/c-backend` and
+    front end, D320's gate and native's passes, then `internal/c-backend` and
     the C compiler in the same process (`Terminal.Native`, §NA25), and then
     the executable it made.
 

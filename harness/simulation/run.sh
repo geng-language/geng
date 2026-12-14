@@ -5,7 +5,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 R=$(cd "$here/../.." && pwd)
-C=$R/vendor/gren-lang/compiler
+C=$R/compiler
 export PATH=$R/.devbox/nix/profile/default/bin:$PATH
 seeds=${1:-200}
 work=${TMPDIR:-/tmp}/geng-simulation

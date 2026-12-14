@@ -32,7 +32,7 @@ lowered, and the passes after it may not change what it read: a builder is
 written in place. Every case the checker accepts is built a third time with
 `ORACLE_PASSES`, the passes that move or make a value up to `floatin`, and
 `arraytr`, which takes every loop `arraypop` does and more, and the Core they
-answer dumped (`GENG_DUMP_PASSED`); the checker, `packages/own/report`'s app,
+answer dumped (`GENG_DUMP_PASSED`); the checker, `internal/own/report`'s app,
 is run over it and must find no violation. `case` and `tailcall`, which come
 after, change the shape of a loop and not its order, and the checker does not
 read their joins. `passes-order` and `passes-array` are cases for the two
@@ -62,7 +62,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 CORPUS = REPO / "corpus" / "own"
-FORK = REPO / "vendor" / "gren-lang" / "compiler"
+FORK = REPO / "compiler"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 WORK = REPO / ".harness-work" / "own"
 
@@ -133,7 +133,7 @@ REPORT_APP = WORK / "report-app"
 
 
 def report_app() -> Path | str:
-    """`packages/own/report`'s app, built once a run with the checker as it is."""
+    """`internal/own/report`'s app, built once a run with the checker as it is."""
     if REPORT_APP.exists():
         return REPORT_APP
     WORK.mkdir(parents=True, exist_ok=True)
@@ -142,7 +142,7 @@ def report_app() -> Path | str:
         e.pop(name, None)
     proc = subprocess.run(
         ["systemd-run", "--user", "--scope", "-p", "MemoryMax=8G", "-q", "node", str(FORK / "app"), "make", "Main", f"--output={REPORT_APP}"],
-        cwd=REPO / "packages" / "own" / "report",
+        cwd=REPO / "internal" / "own" / "report",
         env=e,
         capture_output=True,
         timeout=900,

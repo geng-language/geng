@@ -13,7 +13,7 @@ no operator stranded alone on a row, no break the formatter invented, no author
 break it threw away. See the "layout oracles" section and GENERATOR.md.
 
 See GENERATOR.md for the full design (oracles, legal-layout emission, shrinking,
-artifact management). Rebuild the app first: `cd ../../gren-format && ./build.sh`.
+artifact management). Rebuild the app first: `cd ../../../vendor/gilramir/gren-format && ./build.sh`.
 
 A tenth oracle is opt-in: `--diff-against OTHER_APP` also formats every module
 with a second binary and reports any byte difference. That turns the sweep from
@@ -34,7 +34,7 @@ Build the baseline binary FIRST and keep it somewhere stable -- `gren-format`'s
 `gren.json` pins the library as a published package, so building a baseline is
 "set the pin, build, copy the app aside, set the pin back":
 
-    cd ../../gren-format
+    cd ../../../vendor/gilramir/gren-format
     sed -i 's|"local:../gren-format-lib"|"1.0.1"|' gren.json   # or whichever baseline
     ./build.sh && cp app /tmp/app.baseline
     sed -i 's|"1.0.1"|"local:../gren-format-lib"|' gren.json
@@ -76,7 +76,7 @@ import time
 from appcmd import NODE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-APP = os.path.join(HERE, "..", "..", "gren-format", "app")
+APP = os.path.join(HERE, "..", "..", "..", "vendor", "gilramir", "gren-format", "app")
 OUT_DEFAULT = os.path.join(HERE, "gen-out")
 TESTFILES = os.path.join(HERE, "testfiles")
 
@@ -5042,7 +5042,7 @@ def main():
         return promote(args.out, args.promote, args.name, args.dir)
 
     if not os.path.exists(APP):
-        print("app not found: %s\n(cd ../../gren-format && ./build.sh)" % APP,
+        print("app not found: %s\n(cd ../../../vendor/gilramir/gren-format && ./build.sh)" % APP,
               file=sys.stderr)
         return 2
 

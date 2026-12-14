@@ -2,26 +2,39 @@
 
 ## Where the code is
 
-This repository holds the design documents, the conformance corpus, the
-benchmarks and the differential harness. **The compiler is not in it.** The fork
-is a separate git checkout at `vendor/gren-lang/compiler`, on branch `geng`,
-remote `gilramir`. Changes there are committed there; changes here are committed
-here, and a piece of work usually touches both.
+This repository holds the compiler, the standard library, the design
+documents, the conformance corpus, the benchmarks and the differential
+harness. Since the fold (`releasing.md` §RL21, Dnene96) the seven `gren-lang`
+forks, `format-lib` and the coverage tool are directories here, with their
+history:
 
-`scripts/vendor.sh` sets the checkouts up, `scripts/push.sh` backs them up,
-and `scripts/pull.sh` brings another machine's checkouts, puritty's, the
-Story Point Saloon's, the site's (`~/prj/geng-language.github.io`) and the
-standard library documentation's (`~/prj/packages.geng-lang.org`) too, up
-to what was pushed (fast-forward only; a dirty
-or diverged checkout is reported).
-`scripts/fetch.sh` fetches the same checkouts and only reports: behind,
-ahead or diverged, with nothing moved.
-`devbox run build` inside the fork checkout builds it, which the `geng-*`
-harness targets need — and it reads vendored working trees, not one: it
-builds against `std/`, whose links point into `vendor/gren-lang/` (`core`,
-`node`, `compiler-common`, `compiler-node`, `test`, `test-runner-node`),
-`vendor/gilramir/gren-format-lib` and `packages/` (`releasing.md` §RL15,
-§RL16), so a checkout sitting on `main` silently builds the wrong thing.
+- `compiler/`: the compiler, the Haskell backend and the front end;
+- `std/<name>`: the standard packages, `core` among them;
+- `internal/<name>`: the backends, `core-wire`, `own`, `refine`, `sat` and
+  `simulation`;
+- `packages/explore`, until it has a repository of its own (§RL21.2 step 5);
+- `tools/coverage`.
+
+`vendor/` holds only checkouts that are not folded: Gilbert's libraries named
+in `scripts/vendor-pins.tsv` (`gren-argparse`, `gren-diff`, `gren-i18next`,
+`gren-format`) and reference sources. `scripts/vendor.sh` sets them up,
+`scripts/push.sh` backs them up, and `scripts/pull.sh` brings another
+machine's checkouts, puritty's, the Story Point Saloon's, the site's
+(`~/prj/geng-language.github.io`) and the standard library documentation's
+(`~/prj/packages.geng-lang.org`) too, up to what was pushed (fast-forward
+only; a dirty or diverged checkout is reported). `scripts/fetch.sh` fetches
+the same checkouts and only reports: behind, ahead or diverged, with nothing
+moved.
+
+`devbox run build` inside `compiler/` builds the compiler, which the
+`geng-*` harness targets need. The front end finds `std/` beside the
+directory it runs from, as an install's does.
+
+Documents and benchmark records written before the fold name the old paths:
+`vendor/gren-lang/compiler` is `compiler/`, `vendor/gren-lang/<name>` and
+`packages/<standard name>` are `std/<name>`, `vendor/gilramir/gren-format-lib`
+is `std/format`, `vendor/gilramir/gren-coverage-node` is `tools/coverage`, and
+`packages/<internal name>` is `internal/<name>`.
 
 **When a dependency will not build, set `GENG_DEP_ERRORS=1`.** A dependency
 whose modules cannot be found (an import nothing provides, a header naming
@@ -36,13 +49,12 @@ modules does not compile", and only the variable prints the errors
 - **Commit at good checkpoints** — a coherent, self-contained step, not at the
   end of a session and not after every edit. A checkpoint is a point where the
   corpus still passes and the documents still describe what the code does.
-- When one change spans both repositories, commit both at the same checkpoint
-  with messages that name the same work.
-- **Pushes are the user's.** The sandbox has no ssh agent and `gh`'s PAT is 403
-  on `gilramir/gren-compiler`, so `git push` does not work here. Commit, say
-  what is unpushed, and leave it. `scripts/push.sh` is what the user runs to
-  push all of it — this repo and every vendored fork with commits on `geng` —
-  so name it rather than listing `git push` commands. `~/prj/gren-bug-reports`
+- When one change spans this repository and a sibling (puritty, the saloon,
+  the site), commit both at the same checkpoint with messages that name the
+  same work.
+- **Pushes are the user's.** Commit, say what is unpushed, and leave it.
+  `scripts/push.sh` is what the user runs to push all of it — this repo, the
+  vendored libraries with commits on `geng`, and the siblings — so name it rather than listing `git push` commands. `~/prj/gren-bug-reports`
   is not in it: the user pushes that one by hand, so say when it has
   unpushed commits.
   `scripts/push.sh --dry-run` does work here and is a way to check that a
@@ -60,13 +72,9 @@ unpushed.
 
 ## Upstream drift
 
-**Before each close-out step, run `scripts/upstream-drift.sh`** over the
-checkouts the step touches (`--path` narrows it to their files). It lists the
-upstream commits past each fork's merge base that nobody has decided on yet,
-and marks each file the fork has rewritten, since a fix to one of those is a
-hand port. Decide on each commit (take it, carry it by hand, or not), and record
-the decision in `scripts/upstream-seen.tsv`, so the next run lists only what is
-new. It fetches over `https` and works from the sandbox.
+Geng no longer follows upstream Gren (Dnene98): `scripts/upstream-drift.sh`
+and `scripts/upstream-seen.tsv` were retired with the fold (§RL21). If an
+upstream change matters later, read its diff and check the code by hand.
 
 ## Upstream bugs
 

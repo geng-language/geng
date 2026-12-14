@@ -8,11 +8,11 @@
 # Needs GHC 9.10, cabal 3.12, Node 22 or later, and a C compiler (clang, or gcc
 # with GENG_CC=gcc) for native programs. Nothing is downloaded: the Haskell
 # packages are in hackage/, and the front end is built by the seed in
-# vendor/gren-lang/compiler/app.
+# compiler/app.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 version=$(cat "$here/VERSION")
-C=$here/vendor/gren-lang/compiler
+C=$here/compiler
 
 say() { printf 'build.sh: %s\n' "$*"; }
 fail() { printf 'build.sh: %s\n' "$*" >&2; exit 1; }
@@ -64,8 +64,8 @@ build() {
 # manifests are the ones a program's [sources] names.
 library_manifests() {
     cd "$1"
-    find packages vendor -name geng.toml \
-        -not -path 'vendor/gren-lang/compiler/*' \
+    find std internal packages vendor -name geng.toml \
+        -not -path 'compiler/*' \
         -not -path '*/tests/*' -not -path '*/integration_tests/*' \
         -not -path '*/bigint_tests/*' -not -path '*/examples/*' \
         -not -path '*/example/*' -not -path '*/benchmarks/*' | sort
@@ -83,9 +83,8 @@ install() {
     # the pages `geng help` reads (geng-lang geng-doc.md §DC19, Dgmk57)
     rm -rf "$L/help"
     cp -R "$C/help" "$L/help"
-    (cd "$here" && tar -cf - --exclude=.gren --exclude=node_modules packages std vendor/gren-lang/core \
-        vendor/gren-lang/node vendor/gren-lang/test vendor/gren-lang/test-runner-node \
-        vendor/gren-lang/compiler-common vendor/gren-lang/compiler-node vendor/gilramir) |
+    (cd "$here" && tar -cf - --exclude=.gren --exclude=.geng --exclude=node_modules \
+        std internal packages vendor/gilramir) |
         (cd "$L" && tar -xf -)
     library_manifests "$L" | while read -r m; do
         name=$(sed -n 's/^name = "\(.*\)"/\1/p' "$m" | head -n 1)
@@ -162,7 +161,7 @@ check() {
         failed=1
     fi
 
-    dir=$(project node github.com/geng-language/node "$L/vendor/gren-lang/node/geng.toml" "")
+    dir=$(project node github.com/geng-language/node "$L/std/node/geng.toml" "")
     if (cd "$dir" && "$geng" make Main --output=hello >build.log 2>&1); then
         verdict "node runtime" "$(node "$dir/hello" 2>&1)"
     else
@@ -185,7 +184,7 @@ check() {
 
     for cc in clang gcc; do
         command -v "$cc" >/dev/null || { say "skip  native with $cc: none on PATH"; continue; }
-        dir=$(project os github.com/geng-language/os "$L/packages/os/geng.toml" 'target = "native"')
+        dir=$(project os github.com/geng-language/os "$L/std/os/geng.toml" 'target = "native"')
         if (cd "$dir" && GENG_CC=$cc "$geng" make Main --output=hello >build.log 2>&1); then
             verdict "native with $cc ($($cc -dumpversion))" "$("$dir/hello" 2>&1)"
         else

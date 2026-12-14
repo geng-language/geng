@@ -32,7 +32,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-OUT = REPO / "vendor" / "gren-lang" / "core" / "src" / "String" / "Ryu" / "Tables.geng"
+OUT = REPO / "std" / "core" / "src" / "String" / "Ryu" / "Tables.geng"
 
 # Ryu's two widths. Both are 125: a 128-bit product of a 55-bit value and a
 # 125-bit one leaves the three bits `mulShiftAll` needs above it.

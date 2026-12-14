@@ -6,7 +6,7 @@
 Every accept case `geng-c` builds, through `harness/run.py`'s own workspace
 and steps, and then:
 
-  - the lines of C `packages/c-backend` prints for it;
+  - the lines of C `internal/c-backend` prints for it;
   - the primitives and externs the program calls at more than one C
     signature (`--prototypes`' report), which a kernel written by shape has to
     tell apart (§NA16 step 5);

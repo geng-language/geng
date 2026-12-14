@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 work="$repo/.harness-work/memory-beam"
 export PATH="$repo/.devbox/nix/profile/default/bin:$PATH"
-export GENG_BIN="$repo/vendor/gren-lang/compiler/geng" GENG_STD="$repo/std"
+export GENG_BIN="$repo/compiler/geng" GENG_STD="$repo/std"
 cap() { systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 -- timeout 300 "$@"; }
 
 mkdir -p "$work/src"
@@ -18,8 +18,8 @@ runtime = "beam"
 target = "beam"
 TOML
 cp "$here/Closed.geng" "$work/src/"
-(cd "$work" && cap node "$repo/vendor/gren-lang/compiler/app" make Parked --output=app >/dev/null)
-(cd "$work" && cap node "$repo/vendor/gren-lang/compiler/app" make Closed --output=closed >/dev/null)
+(cd "$work" && cap node "$repo/compiler/app" make Parked --output=app >/dev/null)
+(cd "$work" && cap node "$repo/compiler/app" make Closed --output=closed >/dev/null)
 erlc -o "$work" "$here/beam_parked.erl"
 
 for probe in "${@:-split trace procs refc closed}"; do

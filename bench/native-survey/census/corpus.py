@@ -50,14 +50,14 @@ def linked_externs(name: str) -> list[str]:
     return out
 
 PACKAGE_ROOTS = {
-    "core": REPO / "vendor/gren-lang/core/src",
-    "node": REPO / "vendor/gren-lang/node/src",
-    "web-streams": REPO / "packages/web-streams/src",
-    "crypto": REPO / "packages/crypto/src",
-    "url": REPO / "packages/url/src",
-    "log": REPO / "packages/log/src",
-    "protobuf": REPO / "packages/protobuf/src",
-    "beam": REPO / "packages/beam/src",
+    "core": REPO / "std/core/src",
+    "node": REPO / "std/node/src",
+    "web-streams": REPO / "std/web-streams/src",
+    "crypto": REPO / "std/crypto/src",
+    "url": REPO / "std/url/src",
+    "log": REPO / "std/log/src",
+    "protobuf": REPO / "std/protobuf/src",
+    "beam": REPO / "std/beam/src",
 }
 
 

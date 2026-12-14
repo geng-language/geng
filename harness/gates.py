@@ -56,7 +56,7 @@ import jobsched as sched  # noqa: E402
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 LOGS = REPO / ".harness-work" / "gates"
-FORK = REPO / "vendor" / "gren-lang" / "compiler"
+FORK = REPO / "compiler"
 
 # In the order `CLAUDE.md` lists them. `run.py` has always taken `-j`; the other
 # gates that compile case after case took it when this driver was written, and

@@ -113,7 +113,7 @@ Usage:
     ./matrix-syntax.py --comments --comment-runs -j 12   # the RUN axis (slower still)
     ./matrix-syntax.py --comments --comment-mix multi,line --construct binop -v
 
-Requires an up-to-date ../../gren-format/app (cd ../../gren-format && ./build.sh).
+Requires an up-to-date ../../../vendor/gilramir/gren-format/app (cd ../../../vendor/gilramir/gren-format && ./build.sh).
 Oracle 4 additionally requires `elm-format` on PATH.
 Exit status is non-zero if any cell fails.
 """
@@ -132,7 +132,7 @@ import tempfile
 from appcmd import NODE
 
 HERE = pathlib.Path(__file__).resolve().parent
-APP = HERE.parent.parent / "gren-format" / "app"
+APP = HERE.parents[2] / "vendor" / "gilramir" / "gren-format" / "app"
 BASELINE = HERE / "matrix-parity-baseline.json"
 COMMENT_BASELINE = HERE / "matrix-comment-baseline.json"
 COMMENT_RUN_BASELINE = HERE / "matrix-comment-run-baseline.json"
@@ -2087,7 +2087,7 @@ def main():
     args.comment_kinds = run_kinds or None
 
     if not APP.exists():
-        sys.exit(f"{APP} not found -- run (cd ../../gren-format && ./build.sh) first")
+        sys.exit(f"{APP} not found -- run (cd ../../../vendor/gilramir/gren-format && ./build.sh) first")
 
     global PARITY
     PARITY = not args.no_parity

@@ -1,7 +1,7 @@
 # Splitting a large `.geng` module
 
-What split `packages/refine`'s `Check.geng`, `packages/c-backend`'s
-`Low.geng` and `packages/own`'s `Check.geng` on 2026-11-20 (`open-items.md`,
+What split `internal/refine`'s `Check.geng`, `internal/c-backend`'s
+`Low.geng` and `internal/own`'s `Check.geng` on 2026-11-20 (`open-items.md`,
 "The largest hand-written sources split"). The split moves whole top-level
 definitions and changes none of their text; `verify.py` holds it to that.
 

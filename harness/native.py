@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The C backend's gate: the spike's seven programs through `packages/c-backend`.
+"""The C backend's gate: the spike's seven programs through `internal/c-backend`.
 `docs/m3-native.md` §NA21.
 
     ./harness/native.py                 # every program
@@ -288,7 +288,7 @@ def embedded() -> str:
         "Boehm's source.",
         "",
         "**This module is generated.** `./harness/native.py --embed` writes it from",
-        "`packages/c-backend/runtime/` and `packages/c-backend/boehm/`, and a plain",
+        "`internal/c-backend/runtime/` and `internal/c-backend/boehm/`, and a plain",
         "run of that gate holds it to the files, so the two cannot drift.",
         "",
         "It is carried rather than found on disk for D389's reason: the runtime is the",
@@ -329,7 +329,7 @@ def embedded() -> str:
         "",
         "",
         "{-| Boehm's source, which a library compiles into itself single-threaded and",
-        "hidden (D616, D626): `packages/c-backend/boehm/`'s files, each its path and its",
+        "hidden (D616, D626): `internal/c-backend/boehm/`'s files, each its path and its",
         "text after a NUL, gzipped and in base64 (D627), which",
         "[`Geng.C.Build.boehm`](Geng-C-Build#boehm) reads back once it is",
         "decompressed. -}",

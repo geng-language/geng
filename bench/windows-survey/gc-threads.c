@@ -1,4 +1,4 @@
-/* The threaded collector packages/c-backend/boehm carries, built for Windows
+/* The threaded collector internal/c-backend/boehm carries, built for Windows
  * (m4-windows.md §WN4.3, D1073): four threads and the main one each build a
  * list of 500,000 cells 20 times, while one list per thread stays live across
  * every collection and is summed again at the end. The world must stop on

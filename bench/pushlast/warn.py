@@ -30,7 +30,7 @@ import census  # noqa: E402
 
 def build() -> None:
     OUT.mkdir(exist_ok=True)
-    geng = str(census.REPO / "vendor" / "gren-lang" / "compiler" / "geng")
+    geng = str(census.REPO / "compiler" / "geng")
     mem = census.load("memrun", census.REPO / "bench" / "memory" / "run.py")
     js = mem.run.TARGETS["geng-hs"]
     extra = lambda out: {"GENG_BIN": geng, "GENG_ARRAYTR_CENSUS": str(out), "GENG_CORE_PASSES": PASSES}

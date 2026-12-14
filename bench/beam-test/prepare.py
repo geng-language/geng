@@ -8,7 +8,7 @@ copied into the repository.
 
   test/        gren-lang/test, with an `erlang` row for `runThunkWith`, its
                one extern (ext/geng_test.erl)
-  url/         packages/url, with `erlang` rows for its two externs
+  url/         std/url, with `erlang` rows for its two externs
                (ext/geng_url.erl)
   effectful/   blaix/gren-effectful-tests on `beam`: `run` takes no
                `Node.Environment`, writes with `Console` and sets the status
@@ -28,10 +28,10 @@ REPO = HERE.parent.parent
 WORK = REPO / ".harness-work" / "beam-test"
 
 SUITES = {
-    "core": "vendor/gren-lang/core/tests",
-    "test": "vendor/gren-lang/test/tests",
-    "compiler-common": "vendor/gren-lang/compiler-common/tests",
-    "url": "packages/url/tests",
+    "core": "std/core/tests",
+    "test": "std/test/tests",
+    "compiler-common": "std/compiler-common/tests",
+    "url": "std/url/tests",
     "diff": "vendor/gilramir/gren-diff/tests",
 }
 
@@ -63,7 +63,7 @@ def edit(path: Path, pairs: list[tuple[str, str]]) -> None:
 
 
 def test_package() -> None:
-    out = copy_package(REPO / "vendor/gren-lang/test", "test")
+    out = copy_package(REPO / "std/test", "test")
     # Since D459 the package has the row; the survey's implementation, which
     # can also run a test in the runner's process, replaces its file.
     if '@externPure(erlang, "geng_test"' not in (out / "src/Test/Runner.geng").read_text():
@@ -75,7 +75,7 @@ def test_package() -> None:
 
 
 def url_package() -> None:
-    out = copy_package(REPO / "packages/url", "url")
+    out = copy_package(REPO / "std/url", "url")
     if "@externPure(erlang" in (out / "src/Url.geng").read_text():
         return  # its own rows, since D459
     edit(out / "src/Url.geng", [
@@ -199,7 +199,7 @@ def suite(name: str, project: str) -> None:
     text = "\n".join(lines) + "\n"
     if '"github.com/geng-language/beam"' not in text:
         text = text.replace("[dependencies]\n", '[dependencies]\n"github.com/geng-language/beam" = "0.1.0 <= v < 0.2.0"\n', 1)
-        text = text.replace("[sources]\n", f'[sources]\n"github.com/geng-language/beam" = {{ path = "{REPO}/packages/beam" }}\n', 1)
+        text = text.replace("[sources]\n", f'[sources]\n"github.com/geng-language/beam" = {{ path = "{REPO}/std/beam" }}\n', 1)
     (out / "geng.toml").write_text(text)
 
 
@@ -223,10 +223,10 @@ supervisor = "Tree"
 "github.com/geng-language/web-streams" = "0.1.0 <= v < 0.2.0"
 
 [sources]
-"github.com/geng-language/beam" = {{ path = "{REPO}/packages/beam" }}
+"github.com/geng-language/beam" = {{ path = "{REPO}/std/beam" }}
 "github.com/geng-language/test" = {{ path = "{WORK}/test" }}
 "github.com/blaix/gren-effectful-tests" = {{ path = "{WORK}/effectful" }}
-"github.com/geng-language/web-streams" = {{ path = "{REPO}/packages/web-streams" }}
+"github.com/geng-language/web-streams" = {{ path = "{REPO}/std/web-streams" }}
 """)
 
 

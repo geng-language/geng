@@ -20,8 +20,8 @@ find /tmp/geng-wire/dump -name '*.corepb' | while read -r f; do
 done
 echo "$(ls files | wc -l) distinct modules, $(cat files/* | wc -c) bytes"
 
-GENG_BIN="$REPO/vendor/gren-lang/compiler/geng" \
-  node "$REPO/vendor/gren-lang/compiler/app" make Main --output=app >/dev/null
+GENG_BIN="$REPO/compiler/geng" \
+  node "$REPO/compiler/app" make Main --output=app >/dev/null
 
 python3 - <<'PY'
 s = open("app").read()

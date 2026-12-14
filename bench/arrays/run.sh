@@ -29,12 +29,12 @@ kernel="$repo/.harness-work/core-arr-kernel"
 rounds="${ROUNDS:-5}"
 parts="${PARTS:-micro wire fmt}"
 export PATH="$repo/.devbox/nix/profile/default/bin:$PATH"
-export GENG_BIN="$repo/vendor/gren-lang/compiler/geng"
+export GENG_BIN="$repo/compiler/geng"
 export GENG_DEP_ERRORS=1
-app="$repo/vendor/gren-lang/compiler/app"
+app="$repo/compiler/app"
 
 if [ ! -d "$kernel" ]; then
-    git -C "$repo/vendor/gren-lang/core" worktree add --detach "$kernel" 0dc32f7
+    git -C "$repo/std/core" worktree add --detach "$kernel" 0dc32f7
 fi
 
 project() { # DIR CORE EXTRA-PACKAGES...
@@ -42,9 +42,9 @@ project() { # DIR CORE EXTRA-PACKAGES...
     # `core` is not listed since 5b: it is the column's `GENG_CORE` (D297).
     local dir="$1"; shift 2
     python3 "$repo/bench/manifest.py" "$dir" \
-        "github.com/geng-language/web-streams=$repo/packages/web-streams" \
-        "github.com/geng-language/node=$repo/vendor/gren-lang/node" \
-        "github.com/geng-language/url=$repo/packages/url" "$@"
+        "github.com/geng-language/web-streams=$repo/std/web-streams" \
+        "github.com/geng-language/node=$repo/std/node" \
+        "github.com/geng-language/url=$repo/std/url" "$@"
 }
 
 build() { # DIR MODULE CORE
@@ -55,10 +55,10 @@ out="$work/runs" && rm -rf "$out" && mkdir -p "$out"
 # The differentials are written beside the timings, not into them: median.py
 # reads every file in `$out` as a run.
 diff="$work/diff" && rm -rf "$diff" && mkdir -p "$diff"
-wire=("github.com/geng-language/protobuf=$repo/packages/protobuf" "github.com/geng-language/core-wire=$repo/packages/core-wire")
+wire=("github.com/geng-language/protobuf=$repo/std/protobuf" "github.com/geng-language/core-wire=$repo/internal/core-wire")
 
 for v in kernel built; do
-    core="$repo/vendor/gren-lang/core"; [ $v = kernel ] && core="$kernel"
+    core="$repo/std/core"; [ $v = kernel ] && core="$kernel"
 
     if [[ " $parts " == *" micro "* ]]; then
         rm -rf "$work/micro-$v"
@@ -80,7 +80,7 @@ for v in kernel built; do
     if [[ " $parts " == *" fmt "* ]]; then
         rm -rf "$work/fmt-$v"
         mkdir -p "$work/fmt-$v"
-        python3 "$repo/bench/manifest.py" "$work/fmt-$v" --from "$repo/vendor/gren-lang/compiler/geng.toml"
+        python3 "$repo/bench/manifest.py" "$work/fmt-$v" --from "$repo/compiler/geng.toml"
         build "$work/fmt-$v" Main "$core"
     fi
 done
@@ -88,7 +88,7 @@ done
 # What `fmt --check` reads: every `.geng` under `core`'s own src, which is the
 # same input for both columns.
 sources=()
-while IFS= read -r f; do sources+=("$f"); done < <(find "$repo/vendor/gren-lang/core/src" -name '*.geng' | sort)
+while IFS= read -r f; do sources+=("$f"); done < <(find "$repo/std/core/src" -name '*.geng' | sort)
 echo "fmt inputs: ${#sources[@]} modules"
 
 inputs="$work/inputs"
@@ -127,7 +127,7 @@ if [[ " $parts " == *" fmt "* ]]; then
     # recurses into.
     for v in kernel built; do
         rm -rf "$diff/fmt-out-$v"
-        cp -r "$repo/vendor/gren-lang/core/src" "$diff/fmt-out-$v"
+        cp -r "$repo/std/core/src" "$diff/fmt-out-$v"
         (cd "$work/fmt-$v" && GENG_BIN="$GENG_BIN" node app fmt "$diff/fmt-out-$v") \
             > "$diff/fmt-write.$v" 2>&1 || true
     done

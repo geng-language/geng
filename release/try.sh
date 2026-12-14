@@ -29,7 +29,7 @@ tar -xzf /tmp/src.tar.gz
 cd geng-*-src
 echo "== $(. /etc/os-release && echo "$PRETTY_NAME"), glibc $(ldd --version | head -n 1 | sed "s/.* //")"
 ./build.sh
-if [ -d /out ]; then cp vendor/gren-lang/compiler/app vendor/gren-lang/compiler/app.prev /out/; fi
+if [ -d /out ]; then cp compiler/app compiler/app.prev /out/; fi
 t1=$(date +%s)
 ./build.sh install "$HOME/geng"
 ./build.sh check "$HOME/geng"

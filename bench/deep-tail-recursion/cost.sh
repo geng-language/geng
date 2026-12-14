@@ -8,9 +8,9 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../.."
 export PATH="$root/.devbox/nix/profile/default/bin:$PATH"
-export GENG_BIN="$root/vendor/gren-lang/compiler/geng"
+export GENG_BIN="$root/compiler/geng"
 export GENG_STD="$root/std"
-app="$root/vendor/gren-lang/compiler/app"
+app="$root/compiler/app"
 runs=${RUNS:-6}
 roots=("$@")
 [ ${#roots[@]} -gt 0 ] || roots=(CostPairOriginal CostPairIndexed CostAccOriginal CostAccIndexed CostAccSum)

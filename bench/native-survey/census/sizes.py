@@ -13,10 +13,10 @@ import re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-JS = REPO / "vendor/gren-lang/compiler/compiler/src/Generate/CoreJS/Prim.hs"
-ERL_PRIM = REPO / "packages/beam-backend/runtime/geng_prim.erl"
-ERL_RT = REPO / "packages/beam-backend/runtime/geng_rt.erl"
-GENG_PRIM = REPO / "packages/beam-backend/src/Geng/Beam/Prim.geng"
+JS = REPO / "compiler/compiler/src/Generate/CoreJS/Prim.hs"
+ERL_PRIM = REPO / "internal/beam-backend/runtime/geng_prim.erl"
+ERL_RT = REPO / "internal/beam-backend/runtime/geng_rt.erl"
+GENG_PRIM = REPO / "internal/beam-backend/src/Geng/Beam/Prim.geng"
 KERNEL = REPO / "harness/spike/kernel"
 
 

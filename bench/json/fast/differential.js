@@ -201,7 +201,7 @@ const input = docs.join("\u0000");
 if (args.keep) fs.writeFileSync(args.keep, input);
 
 // Which path each document takes, asked of core's own implementation.
-const core = path.join(here, "../../../vendor/gren-lang/core/src/Ext/Json.js");
+const core = path.join(here, "../../../std/core/src/Ext/Json.js");
 const parseWith = vm.runInThisContext("(function () {" + fs.readFileSync(core, "utf8") + "; return parseWith; })")();
 const FOUND = {};
 const NOT_FOUND = {};

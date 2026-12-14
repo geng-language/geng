@@ -6,7 +6,7 @@ import pathlib, subprocess, sys
 d = pathlib.Path(sys.argv[1])
 repo = pathlib.Path(__file__).resolve().parents[3]
 for name in ["geng.h", "geng_prim.h", "geng.c"]:
-    text = subprocess.run(["git", "-C", str(repo), "show", f"6973dce1:packages/c-backend/runtime/{name}"],
+    text = subprocess.run(["git", "-C", str(repo), "show", f"6973dce1:internal/c-backend/runtime/{name}"],
                           check=True, capture_output=True, text=True).stdout
     assert (d / name).exists(), f"{name}: not in the build"
     (d / name).write_text(text)

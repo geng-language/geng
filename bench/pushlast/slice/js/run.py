@@ -10,7 +10,7 @@ emitted code calls `_Arr_len`, `_Arr_get`, `_Arr_append` and the rest where it
 used a JS array's own `length`, index and methods. So each program is built
 twice, by two builds of the fork: `control` by the fork as it is, `slice` by
 the fork with `slice-js.patch` applied (`git apply` it in
-`vendor/gren-lang/compiler`, `devbox run build`, `build --variant slice`,
+`compiler`, `devbox run build`, `build --variant slice`,
 then take it back out and rebuild, and `build --variant control`). `build`
 refuses a variant whose output does not say which it is.
 

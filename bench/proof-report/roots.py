@@ -6,7 +6,7 @@ LINE = re.compile(r"^((?:[A-Z]\w*\.)*[A-Z]\w*)\.(\S+) (\d+):(\d+) (.*?): (proved
 
 def roots():
     r = {"puritty vt": H / "puritty/vt/src", "puritty app": H / "puritty/app/src",
-         "puritty x11": H / "puritty/packages/x11/src", "core": H / "geng-lang/vendor/gren-lang/core/src"}
+         "puritty x11": H / "puritty/packages/x11/src", "core": H / "geng-lang/std/core/src"}
     for p in sorted((H / "geng-lang/packages").iterdir()):
         if (p / "src").is_dir():
             r["geng-language/" + p.name] = p / "src"

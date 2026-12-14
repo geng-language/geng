@@ -81,9 +81,9 @@ def build(column: str, repr_: str, program: str | None = None, source: str | Non
 
 
 PACKAGES = {
-    "github.com/geng-language/refine": REPO / "packages" / "refine",
-    "github.com/geng-language/sat": REPO / "packages" / "sat",
-    "github.com/geng-language/core-wire": REPO / "packages" / "core-wire",
+    "github.com/geng-language/refine": REPO / "internal" / "refine",
+    "github.com/geng-language/sat": REPO / "internal" / "sat",
+    "github.com/geng-language/core-wire": REPO / "internal" / "core-wire",
 }
 
 

@@ -43,7 +43,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 WORK = REPO / ".harness-work" / "compare"
-FORK = REPO / "vendor" / "gren-lang" / "compiler"
+FORK = REPO / "compiler"
 DEVBOX = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 
 
@@ -85,7 +85,7 @@ class Spec:
         self.project = expand(b["project"], here)
         self.main = b["main"]
         self.passes = b.get("passes", "")
-        self.core = expand(b.get("core", REPO / "vendor/gren-lang/core"), here)
+        self.core = expand(b.get("core", REPO / "std/core"), here)
         r = d["run"]
         self.inputs = sorted(expand(r["inputs"], here).glob(r.get("glob", "*.txt")))
         self.strip = re.compile(r.get("strip", r"$^"))

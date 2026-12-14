@@ -67,7 +67,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 CLI = REPO / "vendor" / "gilramir" / "gren-format"
-TESTS = REPO / "vendor" / "gilramir" / "gren-format-lib" / "tests"
+TESTS = REPO / "std" / "format" / "tests"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 
 GENG_SUITES = ("Classes", "Attributes", "ExpressionAnnotation", "Refinements", "Meant", "VariantDoc", "NegativePatterns")
@@ -81,7 +81,7 @@ def env() -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
     e["GREN_FORMAT_NODE"] = str(DEVBOX_BIN / "node")
-    e["GENG_STD"] = str(REPO / "std")  # the CLI looks beside vendor/gren-lang/compiler otherwise
+    e["GENG_STD"] = str(REPO / "std")  # the CLI looks beside compiler otherwise
     return e
 
 
@@ -104,8 +104,8 @@ def main() -> int:
     args = ap.parse_args()
     jobs = str(args.jobs)
 
-    if not (REPO / "vendor" / "gren-lang" / "compiler" / "app").exists():
-        print("no front end: run `devbox run build` in vendor/gren-lang/compiler")
+    if not (REPO / "compiler" / "app").exists():
+        print("no front end: run `devbox run build` in compiler")
         return 1
 
     ok, _ = step("build CLI", ["./build.sh"], CLI)

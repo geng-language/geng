@@ -1,5 +1,5 @@
 import re, sys, textwrap, pathlib
-CORE = pathlib.Path("/home/gram/prj/geng-lang/vendor/gren-lang/core/src")
+CORE = pathlib.Path("/home/gram/prj/geng-lang/std/core/src")
 want = {
  "String": ["String.String"], "Inspect": ["Inspect.Inspect"],
  "Basics": ["Basics.(+)","Basics.(-)","Basics.(*)","Basics.(/)","Basics.(//)","Basics.(^)","Basics.negate","Basics.divFloor","Basics.remainderBy","Basics.modBy","Basics.isNaN","Basics.isInfinite","Basics.(==)","Basics.(/=)","Basics.compare","Basics.(<)","Basics.(>)","Basics.(<=)","Basics.(>=)","Basics.(&&)","Basics.(||)","Basics.(++)","Basics.(<|)","Basics.(|>)","Basics.(<<)","Basics.(>>)"],

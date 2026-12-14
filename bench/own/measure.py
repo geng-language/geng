@@ -16,7 +16,7 @@ built (D977). The suites are run as well, since suites.py builds and runs in one
 The Core changes only when the fork's lowering does, so `build` is run once and
 `run` as often as the checker changes.
 
-`run NAME` runs `packages/own/report`'s app (`node app DIR`, built first with
+`run NAME` runs `internal/own/report`'s app (`node app DIR`, built first with
 the checker as it is) over every dumped build and writes each program's lines,
 every build's once, to `measure/NAME/<program>.tsv`. `--app` names another
 build of it, a copy of the app from before a change.
@@ -49,8 +49,8 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 OUT = HERE / "measure"
 DUMP = OUT / "dump"
-FORK = REPO / "vendor" / "gren-lang" / "compiler"
-APP = REPO / "packages" / "own" / "report" / "app"
+FORK = REPO / "compiler"
+APP = REPO / "internal" / "own" / "report" / "app"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 PURITTY = Path("/home/gram/prj/puritty/probes/geng/core")
 
@@ -101,7 +101,7 @@ def build(only: set[str]) -> None:
             **os.environ,
             "PATH": f"{DEVBOX_BIN}:{os.environ['PATH']}",
             "GENG_BIN": dumping("puritty"),
-            "GENG_CORE": str(REPO / "vendor/gren-lang/core"),
+            "GENG_CORE": str(REPO / "std/core"),
             "GENG_CC": str(DEVBOX_BIN / "clang"),
             "NIX_HARDENING_ENABLE": "",
         }

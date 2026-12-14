@@ -114,11 +114,11 @@ function linkedHints() {
   return linked;
 }
 
-// The standard packages are the geng-lang tree's std/, a link per package
+// The standard packages are the geng-lang tree's std/, beside compiler/ since the fold (releasing.md §RL21), a directory per package
 // (geng-lang releasing.md §RL15): core first, then the rest by name. GENG_STD
 // names another.
 function standardPackages() {
-  const std = process.env.GENG_STD || path.join(root, "..", "..", "..", "std");
+  const std = process.env.GENG_STD || path.join(root, "..", "std");
   if (!fs.existsSync(std)) return [];
   const names = fs
     .readdirSync(std)

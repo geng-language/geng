@@ -109,7 +109,7 @@ CASES = [
     ),
     Case(
         "cursor-sum",
-        "packages/protobuf/src/Protobuf/Wire.geng:264",
+        "std/protobuf/src/Protobuf/Wire.geng:264",
         ["at", "len"], ["len"], [le(k(0), v("at")), le(v("at"), v("len"))],
         [NOT(lt(v("len"), add(v("at"), k(8))))],
         reads=[(v("at"), v("len")), (add(v("at"), k(7)), v("len"))],
@@ -126,7 +126,7 @@ CASES = [
     ),
     Case(
         "index-plus-one",
-        "vendor/gren-lang/core/src/Bytes.geng:423",
+        "std/core/src/Bytes.geng:423",
         ["index", "count"], ["count"], [le(k(0), v("index")), lt(v("index"), v("count"))],
         [lt(add(v("index"), k(1)), v("count"))],
         reads=[(add(v("index"), k(1)), v("count"))],
@@ -159,7 +159,7 @@ CASES = [
     ),
     Case(
         "decode-bytes",
-        "vendor/gren-lang/core/src/Bytes/Decode.geng:396 (the crash)",
+        "std/core/src/Bytes/Decode.geng:396 (the crash)",
         ["offset", "n", "len"], ["len"], [le(k(0), v("offset")), le(v("offset"), v("len"))],
         [NOT(lt(v("n"), k(0))), NOT(lt(v("len"), add(v("offset"), v("n"))))],
         ensures=[le(v("offset"), add(v("offset"), v("n"))), le(add(v("offset"), v("n")), v("len"))],
@@ -174,7 +174,7 @@ CASES = [
     ),
     Case(
         "protobuf-length",
-        "packages/protobuf/src/Protobuf/Decode.geng:955",
+        "std/protobuf/src/Protobuf/Decode.geng:955",
         ["lengthEnd", "length", "len"], ["len"],
         [le(k(0), v("lengthEnd")), le(v("lengthEnd"), v("len"))],
         [le(k(0), v("length")), NOT(lt(v("len"), add(v("lengthEnd"), v("length"))))],
@@ -183,7 +183,7 @@ CASES = [
     ),
     Case(
         "fuzz-weights",
-        "vendor/gren-lang/test/src/Fuzz.geng:1212",
+        "std/test/src/Fuzz.geng:1212",
         ["w1", "w2", "w3"], [], [le(k(1), v("w1")), le(k(1), v("w2")), le(k(1), v("w3"))],
         [],
         ensures=[le(v("w1"), add(add(v("w1"), v("w2")), v("w3")))],
@@ -191,7 +191,7 @@ CASES = [
     ),
     Case(
         "hex-escape",
-        "vendor/gren-lang/compiler/src/Proto/Lexer.geng:455",
+        "compiler/src/Proto/Lexer.geng:455",
         ["d0", "d1"], [], [le(k(0), v("d0")), le(v("d0"), k(15)), le(k(0), v("d1")), le(v("d1"), k(2**28 - 1))],
         [NOT(lt(k(0x10FFFF), add(("*k", 2**28, v("d0")), v("d1"))))],
         ensures=[le(k(0), add(("*k", 2**28, v("d0")), v("d1")))],
@@ -199,7 +199,7 @@ CASES = [
     ),
     Case(
         "count-plus-piece",
-        "packages/os/src/Os/Process.geng (the captured-output limit)",
+        "std/os/src/Os/Process.geng (the captured-output limit)",
         ["count", "piece", "limit"], ["piece"], [le(k(0), v("count")), le(v("count"), v("limit"))],
         [NOT(lt(v("limit"), add(v("count"), v("piece"))))],
         ensures=[le(v("count"), add(v("count"), v("piece"))), le(add(v("count"), v("piece")), v("limit"))],

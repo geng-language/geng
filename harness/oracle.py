@@ -6,7 +6,7 @@
     ./harness/oracle.py --keep         # leave each program's queries and Z3 script in the work directory
 
 The checker decides its goals with a procedure written in Geng (D802,
-`packages/refine`), and this gate holds that procedure to Z3 over the
+`internal/refine`), and this gate holds that procedure to Z3 over the
 questions real Core raises, as `wire.py` holds the Core codec to a second one.
 Each program is built with the fork's `geng make` on node with
 `GENG_REFINE_QUERIES`, which has the CLI write every question the checker
@@ -70,7 +70,7 @@ import oracle_bits  # noqa: E402
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 CORPUS = REPO / "corpus"
-FORK = REPO / "vendor" / "gren-lang" / "compiler"
+FORK = REPO / "compiler"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 WORK = REPO / ".harness-work" / "oracle"
 

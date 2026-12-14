@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """docs/m3-native.md §NA14's macro half: the C backend compiling itself.
 
-`src/Compile.geng` is what `geng make` hands `packages/c-backend` for a
+`src/Compile.geng` is what `geng make` hands `internal/c-backend` for a
 `native` build: a stage directory's files, linked, lowered and printed as C.
 `native/Main.geng` runs it as a native executable over `os`, and
 `node/Main.geng` runs it on node.

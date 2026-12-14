@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Assemble Geng's source tarball, geng-VERSION-src.tar.gz (docs/releasing.md §RL12).
 
-The tarball keeps this tree's layout (`packages/`, `vendor/gren-lang/...`,
-`vendor/gilramir/...`), so every `[sources]` path in a manifest resolves as it
-does in a checkout. Each checkout contributes what git tracks at its HEAD
+The tarball keeps this tree's layout (`compiler/`, `std/`, `internal/`,
+`packages/`, `vendor/gilramir/...`), so every `[sources]` path in a manifest
+resolves as it does in a checkout. Each checkout contributes what git tracks at its HEAD
 (`git archive`), so build products and caches never get in. Beside them:
 
-- `vendor/gren-lang/compiler/app`, the front end's seed. The front end is Geng
+- `compiler/app`, the front end's seed. The front end is Geng
   compiled to JavaScript and only a front end can build it (the comment at the
   top of `build_front_end.sh`); the build builds a new one with the seed and
   then the new one with itself, and says whether the result is the seed.
@@ -32,19 +32,13 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-COMPILER = ROOT / "vendor/gren-lang/compiler"
+COMPILER = ROOT / "compiler"
 
 # (checkout, paths within it to take; None for all of it)
 CHECKOUTS: list[tuple[str, list[str] | None]] = [
-    (".", ["packages", "std", "LICENSE"]),
-    ("vendor/gren-lang/compiler", None),
-    ("vendor/gren-lang/core", None),
-    ("vendor/gren-lang/node", None),
-    ("vendor/gren-lang/compiler-common", None),
-    ("vendor/gren-lang/compiler-node", None),
-    ("vendor/gren-lang/test", None),
-    ("vendor/gren-lang/test-runner-node", None),
-    ("vendor/gilramir/gren-format-lib", None),
+    # This tree: the compiler, the standard library and the internal packages
+    # it builds against, folded in since releasing.md §RL21 (Dnene96).
+    (".", ["compiler", "std", "internal", "packages", "LICENSE"]),
     ("vendor/gilramir/gren-argparse", None),
     ("vendor/gilramir/gren-diff", None),
     ("vendor/gilramir/gren-i18next", None),
@@ -153,7 +147,7 @@ def main() -> None:
         seed = COMPILER / "app"
         if not args.skip_seed_check:
             check_seed(seed)
-        shutil.copy2(seed, top / "vendor/gren-lang/compiler/app")
+        shutil.copy2(seed, top / "compiler/app")
 
         hackage = top / "hackage"
         hackage.mkdir()

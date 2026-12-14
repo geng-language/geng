@@ -13,13 +13,13 @@ mapfile -t files < <(cd "$root/vendor/gren-lang" && find core/src compiler/src \
 declare -A best worst
 ref=
 for app in "$@"; do
-  out=$(GENG_BIN="$root/vendor/gren-lang/compiler/geng" node "$app" fmt --check "${files[@]}" 2>&1)
+  out=$(GENG_BIN="$root/compiler/geng" node "$app" fmt --check "${files[@]}" 2>&1)
   if [ -z "$ref" ]; then ref=$out; elif [ "$out" != "$ref" ]; then echo "!! $app reports differently"; exit 1; fi
 done
 for _ in $(seq "$runs"); do
   for app in "$@"; do
     s=$(date +%s%N)
-    systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 env GENG_BIN="$root/vendor/gren-lang/compiler/geng" node "$app" fmt --check "${files[@]}" >/dev/null 2>&1
+    systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 env GENG_BIN="$root/compiler/geng" node "$app" fmt --check "${files[@]}" >/dev/null 2>&1
     e=$(date +%s%N); d=$(( (e - s) / 1000000 ))
     if [ -z "${best[$app]:-}" ] || [ "$d" -lt "${best[$app]}" ]; then best[$app]=$d; fi
     if [ -z "${worst[$app]:-}" ] || [ "$d" -gt "${worst[$app]}" ]; then worst[$app]=$d; fi

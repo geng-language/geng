@@ -1,0 +1,614 @@
+module Geng.Own.Check exposing
+    ( check
+    , checkAll
+    , checkModule
+    , primitivesUndecided
+    )
+
+{-| The ownership checker (geng-lang `m4-own.md` §OW16.6, D938): §OW4.1's rule
+as D920–D937 and D959–D968 amend it, over Core as lowered, a module at a time,
+writing a line for each fact and finding. Every build is refused for its `V`
+lines (§OW27, D963), which `Geng.Own.Error` makes errors of; among
+them, a definition written with a signature that disagrees with its `taken`
+marks (§OW28, D965).
+
+**Affine** (D921): a value whose type is declared `@affine`, or holds one in a
+record field, a constructor's field with its parameters given, or a built-in
+container's argument. Such a value may be used once: consumed (written
+through, stored, answered, handed to a parameter that consumes it) at most
+once on each path, and read (borrowed) only before that. A record's affine
+fields are places of their own, so one field may be consumed and another read.
+
+**Facts**: every parameter of every top-level function is borrowed, used once,
+or used more than once; whether each function parameter escapes (D929) and whether a function answers a borrow of a
+parameter (D930); and which type parameters a polymorphic function may keep a
+value of twice (D935). A module's facts are taken to their fixed point with its
+imports' facts given, so a program's modules are checked in an order where each
+comes after every module it names.
+
+**The rules**, each a decision amending §OW4.1's:
+
+  - The borrow rule (D928): escape summaries for function parameters,
+    closures that only read what they capture, elements read out of a
+    container that still holds them, and borrowed results. A plain field is
+    readable after its record was moved (D933).
+  - A callback is lent a value the function uses again, and given one it does
+    not, and a lambda lent its argument may only look at it (D936).
+  - A borrow stored, answered or handed on at a type that is not affine and
+    holds a type variable keeps a value of the variable twice (D935), which is
+    a `G` fact and not a violation: `Array.Builder.copy` copying elements out
+    of a builder is refused at an affine element type (D931), and at its
+    callers, and not in its own body (D959).
+  - F4 (D952, D960): the task primitives run their callback at most once, so a
+    callback handed to `Task.andThen`, `onError` or `map` may take what it
+    captures; and a value that may hold a function, built from something it
+    took, is tracked as a closure is, so that a task, a record of functions or
+    a closure a function answered, holding a builder, is used once too.
+  - A function a `let` binds has its parameters' facts, as a top-level one has
+    (D961), so that a call of it that only looks at an argument does not take
+    it; one that answers a borrow of an argument keeps taking what it is
+    handed, since a local has no borrowed result.
+  - A record's row variable is a leaf of its own, `$row` (D961), so that a
+    read of a plain field a row-polymorphic record names is not a use of the
+    fields it does not.
+  - A pattern's binders are paths into what it matched (D967, §OW29, §OW30): a
+    `when` on a place only looks at it, and each binder that may hold an
+    affine value is a path into it, a record field's name or a constructor's
+    field a step, so that a use of the binder is a use of the scrutinee there;
+    a custom type's constructors' fields are its leaves; and a field that
+    holds only type variables, used more than once, is the `G` fact's while
+    the parameter is taken once (D968).
+  - A definition written with a signature is held to its `taken` marks (D920,
+    D965).
+  - A parameter a function takes only to hand, once, to a callback (`Maybe.map`'s
+    `Maybe`) has a `Hand` (D1034, `m4-owned-pages.md` §OP12): a call that gives
+    it a borrow lends the callback that argument instead, when the callback is
+    one the lend rules hold, takes exactly the arguments it is handed, and
+    answers nothing that can hold the borrow.
+
+**The lines**, one a fact or a finding, tab-separated, in the columns
+`bench/own/census.patch`'s census wrote them in, which the checker was ported
+from and held to until §OW31 retired it:
+
+  - `V`: a violation, by module, definition, binder, field path, kind, where,
+    a note, every place's span in full and what the value is (D962), which the
+    errors are drawn from;
+  - `W`: a write to a transient, through a builder function or a transient
+    primitive, `proved` or `shared` by whether the handle's binder had a
+    violation;
+  - `S`: a function's parameters, when one is not only borrowed;
+  - `R`: a function's borrowed result, by parameter and field path;
+  - `G`: a polymorphic definition's type parameters it may keep twice, and all
+    of them;
+  - `E`: whether each function parameter escapes;
+  - `L`: the arguments a function lends its callbacks, each
+    `k.j`, the `j`th argument of the callback that is the function's `k`th
+    parameter;
+  - `P`: the parameters a function takes only to hand to a callback (D1034),
+    each `i.k.j.n`: parameter `i`, handed to the callback that is parameter
+    `k` as its `j`th argument of `n`;
+  - `M`: each top-level function's parameter whose type is affine, or that is
+    marked `taken`: its index and name, whether its signature
+    marks it `taken`, whether the function takes it (`takes`, used once or more)
+    or only looks at it (`looks`), and whether the two `agree` (D920: a marked
+    parameter is taken, one unmarked is only looked at, and only an affine one
+    is marked). This is the report D945 waits on.
+  - `I`: an exposed function's facts a caller's check reads, when any holds:
+    its interface, which `geng docs` and `geng package diff` carry (§OW33,
+    D970–D974), its tokens as `interfaceFacts` writes them.
+
+@docs check, checkModule, checkAll, primitivesUndecided
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Node(..), Pattern(..), Type(..))
+import Geng.Core.Prim as Prim
+import Geng.Own.Check.Module exposing (declarationsOf, dedupe, escapeSummaries, heldToMarks, inOrder, interfaceFacts, isFunType, markKinds, markLines, moduleHomes, showParam, spanIn, toFixedPoint, whereIn, withFragment)
+import Geng.Own.Check.Types exposing (Defined, Entry(..), Env, Facts, State, andOut, emptyFacts, noOut, qkey, withDeclarations)
+import Geng.Own.Check.Uses exposing (ftv, nub, params, primRowsAgainst)
+import Geng.Own.Check.Walk exposing (definition)
+import Geng.Own.Record exposing (Fragment, Param(..), Record, globalsInto, moduleKey)
+import Set exposing (Set)
+
+
+{-| A definition, with `core`'s writes that move an element out of a builder
+while it holds it taken, under the borrow rule, as written below it, as a
+primitive is (D928, D939): each takes its arguments at most once, answers no
+borrow, lends its callback nothing (`update`'s is handed the element it takes
+out, D936), and is refused nothing. Their tests hold them. `moveWithin` keeps
+what it keeps twice, as any function does: it copies elements over others
+(`tr_copy_within`) and stores its filler in every slot it vacates
+(`tr_fill`), and is refused at an affine element as `copyWithin` and `fill`
+are (m4-puritty.md §VA43). `update`'s and `swap`'s reads of the element
+they take out stay trusted, which is their exchange (D913).
+-}
+defn : Env -> Core.Bind -> Defined
+defn env b =
+    let
+        found =
+            definition env b.value
+
+        home =
+            env.home.name
+
+        trusted =
+            home.package == "core"
+                && home.module_ == "Array.Builder"
+                && Array.member b.binder.name [ "update", "swap", "moveWithin" ]
+    in
+    if trusted then
+        { summary =
+            Array.map
+                (\p ->
+                    when p is
+                        PMany _ ->
+                            POnce
+
+                        _ ->
+                            p
+                )
+                found.summary
+        , takenAt = found.takenAt
+        , rsum = []
+        , hands = []
+        , out =
+            { noOut
+                | writes = found.out.writes
+                , dups =
+                    if b.binder.name == "moveWithin" then
+                        found.out.dups
+
+                    else
+                        []
+            }
+        }
+
+    else
+        { found | out = andOut found.out { noOut | violations = heldToMarks env b.binder b.value found } }
+
+
+{-| One module: its facts to their fixed point with `facts` (its imports')
+given, the facts with the module's added, and its lines. `facts` must hold the
+declarations of every module the module's types reach ([`withDeclarations`](#withDeclarations)).
+-}
+checkModule : Facts -> Core.Module -> { facts : Facts, own : Fragment, lines : Array String }
+checkModule facts0 m =
+    let
+        facts =
+            withDeclarations [ m ] facts0
+
+        defs =
+            m.defs
+
+        keyOf b =
+            qkey { home = m.name, name = b.binder.name }
+
+        escapes =
+            escapeSummaries facts.escapes m
+
+        withFacts st =
+            { summaries = Dict.union st.summaries facts.summaries
+            , generic = Dict.union st.generic facts.generic
+            , rsums = Dict.union st.rsums facts.rsums
+            , lends = Dict.union st.lends facts.lends
+            , hands = Dict.union st.hands facts.hands
+            }
+
+        envFor st =
+            envOf (withFacts st)
+
+        envOf view =
+            { walkLocals = True
+            , summaries = view.summaries
+            , known = { data = facts.data, reach = facts.reach }
+            , scope = Dict.empty
+            , gleaves = Dict.empty
+            , generic = view.generic
+            , types = facts.types
+            , home = m
+            , escapes = escapes
+            , borrows = Dict.empty
+            , rsums = view.rsums
+            , lends = view.lends
+            , hands = view.hands
+            , callbacks = Dict.empty
+            , lent = Set.empty
+            , borrowAt = Set.empty
+            , piped = Set.empty
+            , locals = Dict.empty
+            , aliases = Dict.empty
+            , madeOnce = Nothing
+            , onTheSpot = False
+            }
+
+        -- Callees first, each definition walked with what this step already
+        -- found of those before it, so a chain of calls settles in one step
+        -- and only a cycle takes more (review-2026-11-21 O4); a fact moved one
+        -- call a step when every definition read the step before's.
+        byKey =
+            Array.foldl (\b acc -> Dict.set (keyOf b) b acc) Dict.empty defs
+
+        ordered =
+            inOrder
+                (Array.map
+                    (\b ->
+                        { key = keyOf b
+                        , homes = Set.toArray (globalsInto qkey b.value Set.empty) |> Array.keepIf (\k -> Dict.member k byKey)
+                        }
+                    )
+                    defs
+                )
+                |> Array.mapAndKeepJust (\k -> Dict.get k byKey)
+
+        -- `view` is what a definition reads: the step before's facts with
+        -- the imports', each definition this step has walked replaced as it
+        -- is walked, one key at a time, so a step stays one pass over the
+        -- module (a union per definition made it quadratic in its size)
+        replaced key value imported view =
+            if Array.isEmpty value then
+                Dict.update key (\_ -> Dict.get key imported) view
+
+            else
+                Dict.set key value view
+
+        step st =
+            Array.foldl
+                (\b { fresh, view } ->
+                    let
+                        d =
+                            defn (envOf view) b
+
+                        key =
+                            keyOf b
+
+                        generic =
+                            nub (Array.keepIf (\n -> Array.member n d.out.dups) (ftv b.binder.type_))
+
+                        lends =
+                            nub d.out.lends |> Array.sortBy (\l -> l.param * 1000 + l.arg)
+
+                        kept value dict =
+                            if Array.isEmpty value then
+                                dict
+
+                            else
+                                Dict.set key value dict
+                    in
+                    { fresh =
+                        { summaries = Dict.set key d.summary fresh.summaries
+                        , generic = Dict.set key generic fresh.generic
+                        , rsums = kept d.rsum fresh.rsums
+                        , lends = kept lends fresh.lends
+                        , hands = kept d.hands fresh.hands
+                        }
+                    , view =
+                        { summaries = Dict.set key d.summary view.summaries
+                        , generic = Dict.set key generic view.generic
+                        , rsums = replaced key d.rsum facts.rsums view.rsums
+                        , lends = replaced key lends facts.lends view.lends
+                        , hands = replaced key d.hands facts.hands view.hands
+                        }
+                    }
+                )
+                { fresh = { summaries = Dict.empty, generic = Dict.empty, rsums = Dict.empty, lends = Dict.empty, hands = Dict.empty }
+                , view = withFacts st
+                }
+                ordered
+                |> .fresh
+
+        bottom =
+            { summaries =
+                Array.foldl
+                    (\b acc ->
+                        when params b.value is
+                            Just lam ->
+                                Dict.set (keyOf b) (Array.map (\_ -> PBorrow) lam.binders) acc
+
+                            Nothing ->
+                                acc
+                    )
+                    Dict.empty
+                    defs
+            , generic = Array.foldl (\b acc -> Dict.set (keyOf b) [] acc) Dict.empty defs
+            , rsums = Dict.empty
+            , lends = Dict.empty
+            , hands = Dict.empty
+            }
+
+        -- A fact only grows, and each step that does not settle grows one;
+        -- a cycle of n definitions needs about n steps a level, so this is
+        -- far past any module's, and reaching it refuses the module rather
+        -- than keep a fact that is not one (`unsettled`).
+        settling =
+            toFixedPoint (64 + 16 * Array.length defs) step bottom
+
+        fixed =
+            settling.value
+
+        env =
+            envFor fixed
+
+        unsettled =
+            if settling.settled then
+                []
+
+            else
+                when Array.first defs is
+                    Just first ->
+                        [ String.join "\t"
+                            [ "V"
+                            , m.name.package ++ ":" ++ m.name.module_
+                            , first.binder.name
+                            , ""
+                            , ""
+                            , "unsettled"
+                            , whereIn m first.binder.span
+                            , ""
+                            , spanIn m first.binder.span
+                            , ""
+                            ]
+                        ]
+
+                    Nothing ->
+                        []
+
+        lines =
+            unsettled ++ Array.mapAndFlatten (definitionLines m env fixed escapes) defs
+    in
+    { facts =
+        { facts
+            | summaries = Dict.union fixed.summaries facts.summaries
+            , generic = Dict.union fixed.generic facts.generic
+            , rsums = Dict.union fixed.rsums facts.rsums
+            , lends = Dict.union fixed.lends facts.lends
+            , hands = Dict.union fixed.hands facts.hands
+            , escapes = escapes
+        }
+    , own =
+        { summaries = fixed.summaries
+        , generic = fixed.generic
+        , escapes = Dict.keepIf (\k _ -> String.startsWith (moduleKey m.name ++ "\t") k) escapes
+        , rsums = fixed.rsums
+        , lends = fixed.lends
+        , hands = fixed.hands
+        }
+    , lines = lines
+    }
+
+
+definitionLines : Core.Module -> Env -> State -> Dict String (Array Bool) -> Core.Bind -> Array String
+definitionLines m env fixed escapes b =
+    let
+        d =
+            defn env b
+
+        key =
+            qkey { home = m.name, name = b.binder.name }
+
+        modName =
+            m.name.package ++ ":" ++ m.name.module_
+
+        head kind =
+            kind ++ "\t" ++ modName ++ "\t" ++ b.binder.name ++ "\t"
+
+        violated =
+            d.out.violations
+                |> Array.keepIf (\v -> not (Array.member v.bad.kind markKinds))
+                |> Array.map .root
+
+        vLines =
+            dedupe d.out.violations
+                |> Array.map
+                    (\v ->
+                        head "V"
+                            ++ v.root.a
+                            ++ "\t"
+                            ++ String.join "." v.path
+                            ++ "\t"
+                            ++ v.bad.kind
+                            ++ "\t"
+                            ++ String.join " " (Array.map (whereIn m) v.bad.at)
+                            ++ "\t"
+                            ++ v.bad.note
+                            ++ "\t"
+                            ++ String.join " " (Array.map (spanIn m) v.bad.at)
+                            ++ "\t"
+                            ++ v.what
+                    )
+
+        wLines =
+            d.out.writes
+                |> Array.map
+                    (\w ->
+                        head "W"
+                            ++ w.root.a
+                            ++ "\t"
+                            ++ w.what
+                            ++ "\t"
+                            ++ whereIn m w.span
+                            ++ "\t"
+                            ++ (if Array.member w.root violated then
+                                    "shared"
+
+                                else
+                                    "proved"
+                               )
+                    )
+
+        sLines =
+            when Dict.get key fixed.summaries is
+                Just s ->
+                    if Array.any (\p -> p /= PBorrow) s then
+                        [ head "S" ++ String.join " " (Array.map showParam s) ]
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+
+        rLines =
+            when Dict.get key fixed.rsums is
+                Just r ->
+                    [ head "R" ++ String.join " " (Array.map (\x -> String.fromInt x.index ++ String.join "" (Array.map (\f -> "." ++ f) x.path)) r) ]
+
+                Nothing ->
+                    []
+
+        gLines =
+            let
+                vs =
+                    nub (ftv b.binder.type_)
+            in
+            if not (Array.isEmpty vs) then
+                [ head "G" ++ String.join " " (Dict.get key fixed.generic |> Maybe.withDefault []) ++ "\t" ++ String.join " " vs ]
+
+            else
+                []
+
+        eLines =
+            when params b.value is
+                Just lam ->
+                    when Dict.get key escapes is
+                        Just es ->
+                            Array.indexedFoldl
+                                (\i p acc ->
+                                    when Array.get i es is
+                                        Just e ->
+                                            if isFunType p.type_ then
+                                                Array.pushLast
+                                                    (head "E"
+                                                        ++ String.fromInt i
+                                                        ++ "\t"
+                                                        ++ (if e then
+                                                                "escapes"
+
+                                                            else
+                                                                "stays"
+                                                           )
+                                                    )
+                                                    acc
+
+                                            else
+                                                acc
+
+                                        Nothing ->
+                                            acc
+                                )
+                                []
+                                lam.binders
+
+                        Nothing ->
+                            []
+
+                Nothing ->
+                    []
+
+        lLines =
+            when Dict.get key fixed.lends is
+                Just ls ->
+                    [ head "L" ++ String.join " " (Array.map (\l -> String.fromInt l.param ++ "." ++ String.fromInt l.arg) ls) ]
+
+                Nothing ->
+                    []
+
+        pLines =
+            when Dict.get key fixed.hands is
+                Just hs ->
+                    [ head "P" ++ String.join " " (Array.map (\h -> String.fromInt h.param ++ "." ++ String.fromInt h.callback ++ "." ++ String.fromInt h.arg ++ "." ++ String.fromInt h.count) hs) ]
+
+                Nothing ->
+                    []
+
+        mLines =
+            markLines m env (Dict.get key fixed.summaries |> Maybe.withDefault []) b |> Array.map (\rest -> head "M" ++ rest)
+
+        iLines =
+            if Array.any (\q -> q.name == b.binder.name) m.exports then
+                when interfaceFacts m env fixed escapes key b is
+                    [] ->
+                        []
+
+                    facts ->
+                        [ head "I" ++ String.join "\t" facts ]
+
+            else
+                []
+    in
+    vLines ++ wLines ++ sLines ++ rLines ++ gLines ++ eLines ++ lLines ++ pLines ++ mLines ++ iLines
+
+
+-- A PROGRAM
+
+
+{-| Every module of a program, each after the modules it names, and the lines
+of all of them in that order.
+-}
+check : Array Core.Module -> Array String
+check modules =
+    (checkAll [] modules).lines
+
+
+{-| The modules of a program, some of them as records of an earlier check:
+each module is checked after every module it names, with the records' facts
+given, and each comes back as a record of its own. The lines are every
+module's, a record's as it kept them, in the order the modules are taken,
+which is the same whichever are records.
+-}
+checkAll : Array Record -> Array Core.Module -> { lines : Array String, records : Array Record }
+checkAll records modules =
+    let
+        declared =
+            withDeclarations (Array.map .declarations records ++ modules) emptyFacts
+
+        given =
+            Array.foldl (\r f -> withFragment r.facts f) declared records
+
+        nodes =
+            Array.map (\r -> { key = moduleKey r.name, homes = r.homes }) records
+                ++ Array.map (\m -> { key = moduleKey m.name, homes = moduleHomes m }) modules
+
+        byKey =
+            Array.foldl (\m acc -> Dict.set (moduleKey m.name) (Fresh m) acc)
+                (Array.foldl (\r acc -> Dict.set (moduleKey r.name) (Kept r) acc) Dict.empty records)
+                modules
+    in
+    inOrder nodes
+        |> Array.foldl
+            (\key acc ->
+                when Dict.get key byKey is
+                    Just (Kept r) ->
+                        { acc | lines = acc.lines ++ r.lines, records = Array.pushLast r acc.records }
+
+                    Just (Fresh m) ->
+                        let
+                            done =
+                                checkModule acc.facts m
+                        in
+                        { facts = done.facts
+                        , lines = acc.lines ++ done.lines
+                        , records =
+                            Array.pushLast
+                                { name = m.name
+                                , homes = moduleHomes m
+                                , declarations = declarationsOf m
+                                , facts = done.own
+                                , lines = done.lines
+                                }
+                                acc.records
+                        }
+
+                    Nothing ->
+                        acc
+            )
+            { facts = given, lines = [], records = [] }
+        |> (\done -> { lines = done.lines, records = done.records })
+
+
+{-| The primitives of `Geng.Core.Prim` the checker has no row for, and the
+rows it has for no primitive: both empty, which `internal/own/tests` holds
+(review-2026-11-21 O3). -}
+primitivesUndecided : { noRow : Array String, notPrimitive : Array String }
+primitivesUndecided =
+    primRowsAgainst Prim.names

@@ -11,7 +11,7 @@ directory and prints the reach by group.
     systemd-run --user --scope -p MemoryMax=8G -q \\
         ./bench/native-survey/census/prims.py [-j 4] [-f name]
 
-Needs the fork built (`devbox run build` in vendor/gren-lang/compiler).
+Needs the fork built (`devbox run build` in compiler).
 Cases are compiled, never run.
 """
 import argparse

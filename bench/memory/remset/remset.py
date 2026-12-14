@@ -212,7 +212,7 @@ def main() -> None:
                     out.flush()
                     print(gen, series, n, v, r["instructions"], r["seconds"], r.get("rss"), r.get("report", "")[:60], flush=True)
     elif a.command == "real":
-        dirs = [str(REPO / "vendor" / "gren-lang" / "core" / "src"), str(REPO / "vendor" / "gren-lang" / "compiler" / "src")]
+        dirs = [str(REPO / "std" / "core" / "src"), str(REPO / "compiler" / "src")]
         for k in range(a.runs):
             for v in variants:
                 r = measure(v, dirs, env, a.cap)

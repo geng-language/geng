@@ -130,10 +130,10 @@ PROGRAMS = [
         native=FMT / "native" / "Main.geng",
         node=FMT / "node" / "Main.geng",
         packages={
-            "github.com/geng-language/compiler-common": REPO / "vendor" / "gren-lang" / "compiler-common",
-            "github.com/gilramir/gren-format-lib": REPO / "vendor" / "gilramir" / "gren-format-lib",
+            "github.com/geng-language/compiler-common": REPO / "std" / "compiler-common",
+            "github.com/gilramir/gren-format-lib": REPO / "std" / "format",
         },
-        args=["vendor/gren-lang/core/src", "vendor/gren-lang/compiler/src"],
+        args=["std/core/src", "compiler/src"],
     ),
 ]
 BY_NAME = {p.name: p for p in PROGRAMS}

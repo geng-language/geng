@@ -36,11 +36,10 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-VENDOR = REPO / "vendor" / "gren-lang"
-GRAMMAR = VENDOR / "compiler" / "compiler" / "src" / "AST" / "Predicate.hs"
-CANONICALIZE = VENDOR / "compiler" / "compiler" / "src" / "Canonicalize" / "Type.hs"
-GENG_PARSER = VENDOR / "compiler-common" / "src" / "Compiler" / "Parse" / "Type.geng"
-CORE = VENDOR / "core" / "src"
+GRAMMAR = REPO / "compiler" / "compiler" / "src" / "AST" / "Predicate.hs"
+CANONICALIZE = REPO / "compiler" / "compiler" / "src" / "Canonicalize" / "Type.hs"
+GENG_PARSER = REPO / "std" / "compiler-common" / "src" / "Compiler" / "Parse" / "Type.geng"
+CORE = REPO / "std" / "core" / "src"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bits_table  # noqa: E402

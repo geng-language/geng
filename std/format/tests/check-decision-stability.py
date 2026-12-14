@@ -54,7 +54,7 @@ down by adding a decision to `Formatter.Audit.DecisionTrace` -- see that
 module's doc for the rule about what may honestly be traced, which is narrower
 than "whatever would make the number smaller".
 
-Rebuild the app first (`cd ../../gren-format && ./build.sh`) -- this shells out
+Rebuild the app first (`cd ../../../vendor/gilramir/gren-format && ./build.sh`) -- this shells out
 to it, and neither this script nor the fuzzers check freshness.
 """
 
@@ -73,7 +73,7 @@ from corpus import add_corpus_argument, corpus_files_for
 from appcmd import NODE
 
 HERE = pathlib.Path(__file__).resolve().parent
-APP = HERE.parent.parent / "gren-format" / "app"
+APP = HERE.parents[2] / "vendor" / "gilramir" / "gren-format" / "app"
 
 
 def _load_fuzz_idempotency():
@@ -439,7 +439,7 @@ def main(argv):
     args = ap.parse_args(argv[1:])
 
     if not APP.exists():
-        sys.exit(f"{APP} not found -- run (cd ../../gren-format && ./build.sh) first")
+        sys.exit(f"{APP} not found -- run (cd ../../../vendor/gilramir/gren-format && ./build.sh) first")
 
     files = args.files or corpus_files_for(args.corpus)
     kinds = resolve_kinds(ap, args)

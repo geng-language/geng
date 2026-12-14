@@ -39,8 +39,8 @@ mem = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mem)
 
 PACKAGES = {
-    "core-wire": ("github.com/geng-language/core-wire", REPO / "packages" / "core-wire"),
-    "gren-format-lib": ("github.com/gilramir/gren-format-lib", REPO / "vendor" / "gilramir" / "gren-format-lib"),
+    "core-wire": ("github.com/geng-language/core-wire", REPO / "internal" / "core-wire"),
+    "gren-format-lib": ("github.com/gilramir/gren-format-lib", REPO / "std" / "format"),
 }
 PATCHES = {"builder": ["builder.patch"], "library": ["library.patch"], "both": ["builder.patch", "library.patch"]}
 

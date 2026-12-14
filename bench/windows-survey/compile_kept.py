@@ -9,7 +9,7 @@ import collections, concurrent.futures as cf, pathlib, re, subprocess, sys
 
 keep = pathlib.Path(sys.argv[1])
 opt = sys.argv[2] if len(sys.argv) > 2 else "-O0"
-rt = pathlib.Path(__file__).resolve().parents[2] / "packages/c-backend"
+rt = pathlib.Path(__file__).resolve().parents[2] / "internal/c-backend"
 cc = {"gcc": "x86_64-w64-mingw32-gcc", "clang": "x86_64-w64-mingw32-clang"}
 dirs = sorted(d for d in keep.iterdir() if (d / "program.c").exists())
 

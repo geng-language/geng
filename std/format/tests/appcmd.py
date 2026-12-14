@@ -5,7 +5,7 @@ Node 22 or later (it calls `String.prototype.isWellFormed`), and the `node`
 first on a plain PATH may be older. So the gates do not take `node` from the
 PATH by default: `GREN_FORMAT_NODE` names one outright, and failing that the
 devbox profile of the geng-lang checkout this repository is vendored into is
-used when it is there (`../../../../.devbox/...` from `tests/`), and plain
+used when it is there (`../../../.devbox/...` from `tests/`), and plain
 `node` only when neither is.
 """
 
@@ -13,7 +13,7 @@ import os
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _GENG_LANG_NODE = os.path.join(
-    _HERE, "..", "..", "..", "..", ".devbox", "nix", "profile", "default", "bin", "node"
+    _HERE, "..", "..", "..", ".devbox", "nix", "profile", "default", "bin", "node"
 )
 
 NODE = (

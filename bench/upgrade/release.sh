@@ -20,8 +20,8 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../.."
 export PATH="$root/.devbox/nix/profile/default/bin:$PATH"
-export GENG_BIN="$root/vendor/gren-lang/compiler/geng" GENG_STD="$root/std"
-geng() { node "$root/vendor/gren-lang/compiler/app" "$@"; }
+export GENG_BIN="$root/compiler/geng" GENG_STD="$root/std"
+geng() { node "$root/compiler/app" "$@"; }
 cd "$here"
 node="keep$$"
 for d in rel deploy; do [ -e "$d" ] && chmod -R u+w "$d" && rm -rf "$d"; done
@@ -29,7 +29,7 @@ for d in rel deploy; do [ -e "$d" ] && chmod -R u+w "$d" && rm -rf "$d"; done
 release() { # release <vsn>
   local d="r-$1"
   rm -rf "$d" && mkdir -p "$d/src" "rel/releases/$1"
-  sed -e 's|path = "../../packages/beam"|path = "../../../packages/beam"|' \
+  sed -e 's|path = "../../std/beam"|path = "../../../std/beam"|' \
       -e "s/^version = .*/version = \"$1\"/" geng.toml > "$d/geng.toml"
   cp src/*.geng "$d/src/"
   case "$1" in
