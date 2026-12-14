@@ -1,0 +1,34 @@
+module Test.Compiler.Platform exposing (suites)
+
+import Compiler.Platform as P
+import Expect exposing (Expectation)
+import Fuzz exposing (Fuzzer)
+import Test exposing (Test, group, pure)
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Platform"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "isCompatible"
+                [ pure "equals" <| \{} ->
+                    Expect.all
+                        [ \_ -> Expect.equal True (P.isCompatible P.Node P.Node), \_ -> Expect.equal True (P.isCompatible P.Browser P.Browser), \_ -> Expect.equal True (P.isCompatible P.Common P.Common) ]
+                        {}
+                , pure "common is always compatible" <| \{} ->
+                    Expect.all
+                        [ \_ -> Expect.equal True (P.isCompatible P.Node P.Common), \_ -> Expect.equal True (P.isCompatible P.Browser P.Common), \_ -> Expect.equal True (P.isCompatible P.Host P.Common) ]
+                        {}
+                , pure "host is not node" <| \{} ->
+                    Expect.all
+                        [ \_ -> Expect.equal False (P.isCompatible P.Host P.Node), \_ -> Expect.equal False (P.isCompatible P.Node P.Host) ]
+                        {}
+                ]
+            ]
+        }
+    ]

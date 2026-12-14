@@ -1,0 +1,177 @@
+module Test.Compiler.Parse.Number exposing (suites)
+
+import Compiler.Parse.Context as Context exposing (Context)
+import Compiler.Parse.Number as PN
+import Expect exposing (Expectation)
+import Fuzz exposing (Fuzzer)
+import String.Parser.Advanced as Parser
+import Test exposing (Test, fuzz, group, pure)
+import Test.Compiler.Parse.Run as Run
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Parse.Number"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "Integers"
+                [ fuzz Fuzz.int "Can parse regular integers" <| \int ->
+                    run (String.fromInt int)
+                        |> Expect.equal (Ok (PN.Integer { text = String.fromInt int }))
+                , pure "empty string fails" <| \{} ->
+                    run ""
+                        |> expectErr PN.NotANumber
+                , pure "leading 0 fails" <| \{} ->
+                    run "012"
+                        |> expectErr PN.LeadingZero
+                , pure "leading negative 0 fails" <| \{} ->
+                    run "-012"
+                        |> expectErr PN.LeadingZero
+                , pure "when followed by letter, it fails" <| \{} ->
+                    run "123a"
+                        |> expectErr PN.NotANumber
+                ]
+            , group "Floats"
+                [ fuzz (Fuzz.floatRange 0 32000) "Can parse regular floats" <| \float ->
+                    run (String.fromFloat float)
+                        |> Result.map
+                            (\outcome ->
+                                when outcome is
+                                    PN.Integer { text } ->
+                                        PN.FloatingPoint { val = String.toFloat text |> Maybe.withDefault -1, text = text }
+
+                                    _ ->
+                                        outcome
+                            )
+                        |> Expect.equal (Ok (PN.FloatingPoint { val = float, text = String.fromFloat float }))
+                , pure "Requires a number after ." <| \{} ->
+                    run "0."
+                        |> expectErr PN.ExpectedInt
+                , pure "when followed by letter, it fails" <| \{} ->
+                    run "0.15a"
+                        |> expectErr PN.NotANumber
+                ]
+            , group "Scientific notation"
+                [ pure "integer with exponent" <| \{} ->
+                    run "1e5"
+                        |> Expect.equal (Ok (PN.FloatingPoint { val = 1.0e5, text = "1e5" }))
+                , pure "zero with exponent" <| \{} ->
+                    run "0e3"
+                        |> Expect.equal (Ok (PN.FloatingPoint { val = 0.0e3, text = "0e3" }))
+                , pure "decimal with exponent" <| \{} ->
+                    run "1.5e3"
+                        |> Expect.equal (Ok (PN.FloatingPoint { val = 1.5e3, text = "1.5e3" }))
+                , pure "uppercase E" <| \{} ->
+                    run "1.5E3"
+                        |> Expect.equal (Ok (PN.FloatingPoint { val = 1.5e3, text = "1.5E3" }))
+                , pure "explicit positive exponent" <| \{} ->
+                    run "1.5e+3"
+                        |> Expect.equal (Ok (PN.FloatingPoint { val = 1.5e3, text = "1.5e+3" }))
+                , pure "negative exponent" <| \{} ->
+                    run "1.5e-3"
+                        |> Expect.equal (Ok (PN.FloatingPoint { val = 1.5e-3, text = "1.5e-3" }))
+                , pure "negative number with exponent" <| \{} ->
+                    run "-1.5e3"
+                        |> Expect.equal (Ok (PN.FloatingPoint { val = -1.5e3, text = "-1.5e3" }))
+                , pure "requires digits after e" <| \{} ->
+                    run "1e"
+                        |> expectErr PN.ExpectedInt
+                , pure "requires digits after e sign" <| \{} ->
+                    run "1e+"
+                        |> expectErr PN.ExpectedInt
+                ]
+            , group "Hex"
+                [ pure "Can parse hex" <| \{} ->
+                    run "0xAFFE"
+                        |> Expect.equal (Ok (PN.Hex { text = "0xAFFE" }))
+                , pure "Requires a hex digit after 0x" <| \{} ->
+                    run "0x"
+                        |> expectErr PN.ExpectedHex
+                , pure "When followed by illegal character, it fails" <| \{} ->
+                    run "0xABZ"
+                        |> expectErr PN.NotANumber
+                , pure "a hex literal is its text, sign included" <| \{} ->
+                    run "-0x1FFFFFFFFFFFCA"
+                        |> Expect.equal (Ok (PN.Hex { text = "-0x1FFFFFFFFFFFCA" }))
+                , group "hexParser"
+                    -- A hex *literal* comes back as text (D149's reason), and the
+                    -- number is the frontend's to make. `hexParser` still folds the
+                    -- digits into an Int, for a `\u{...}` escape.
+                    [ hex "0" 0
+                    , hex "ff" 255
+                    , hex "FF" 255
+                    , hex "7FFFFFFF" 2147483647
+                    , hex "10FFFF" 1114111
+                    ]
+                ]
+            , group "Retired suffixes"
+                -- D359 (docs/expr-annotation.md §EA12): a suffix is refused, and
+                -- the error carries the annotation to write instead.
+                [ retired "42i64" "(42 : Int64)"
+                , retired "42u32" "(42 : UInt32)"
+                , retired "42u64" "(42 : UInt64)"
+                , retired "42i8" "(42 : Int8)"
+                , retired "42u8" "(42 : UInt8)"
+                , retired "42i16" "(42 : Int16)"
+                , retired "42u16" "(42 : UInt16)"
+                , retired "1.5f32" "(1.5 : Float32)"
+                , retired "1.5e10f32" "(1.5e10 : Float32)"
+                , retired "0xFFu8" "(0xFF : UInt8)"
+
+                -- The sign is added after the digits are read, so the hint names
+                -- the magnitude; -(7 : Int8) is (-7 : Int8) (D358).
+                , retired "-7i8" "(7 : Int8)"
+                , pure "f32 on hex is three more hex digits" <| \{} ->
+                    run "0xFFf32"
+                        |> Expect.equal (Ok (PN.Hex { text = "0xFFf32" }))
+                , pure "a digit after a suffix is the plain refusal, since that was never a suffix (m1b-narrow-int.md NI2.5)" <| \{} ->
+                    run "42i640"
+                        |> expectErr PN.NotANumber
+                , pure "a suffix that was never one of the eight is the plain refusal" <| \{} ->
+                    run "42i32"
+                        |> expectErr PN.NotANumber
+                , pure "an underscore after a number is refused" <| \{} ->
+                    run "42_"
+                        |> expectErr PN.NotANumber
+                ]
+            ]
+        }
+    ]
+
+
+retired : String -> String -> Test {}
+retired source annotation =
+    pure ("refuses " ++ source ++ ", naming " ++ annotation) <| \{} ->
+        run source
+            |> expectErr (PN.RetiredSuffix { annotation = annotation })
+
+
+hex : String -> Int -> Test {}
+hex digits value =
+    pure ("0x" ++ digits) <| \{} ->
+        Run.run (PN.hexParser PN.ExpectedHex) Context.empty digits
+            |> Expect.equal (Ok value)
+
+
+run : String -> Result (Array (Run.DeadEnd PN.Error)) PN.Outcome
+run str =
+    Run.run PN.parser Context.empty str
+
+
+expectErr : PN.Error -> Result (Array (Run.DeadEnd PN.Error)) PN.Outcome -> Expectation
+expectErr expected result =
+    when result is
+        Ok _ ->
+            Expect.fail "Expected error"
+
+        Err problems ->
+            when Array.first problems is
+                Just firstProblem ->
+                    Expect.equal expected firstProblem.problem
+
+                Nothing ->
+                    Expect.fail "Failed, but with no problems..."

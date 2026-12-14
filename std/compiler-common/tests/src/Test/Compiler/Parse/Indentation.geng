@@ -1,0 +1,443 @@
+module Test.Compiler.Parse.Indentation exposing (suites)
+
+{-| Where a `when`'s branches and a call's arguments may be, held to what the
+Haskell parser in `compiler/src/Parse` accepts, since the two parsers must read
+the same language (D86; geng-lang `m1b-test.md` §TS8.4).
+
+The Haskell parser takes a `when`'s indentation from its first branch
+(`withIndent`) and requires every other branch at that column
+(`checkAligned`), and it holds an argument to the enclosing indentation
+(`checkIndent`). This parser used to hold both to the column of the line they
+began on, and so refused two layouts in this package's own sources that
+`geng make` compiles, and read a third as a different program: upstream's
+`compiler-common#11` and `#14`. The Haskell parser also never applies an `if`,
+`when`, `let` or lambda to an argument, since none of them is a term; this one
+did, to a token the block had refused, and took a lambda as an argument, both of
+which `geng make` refuses (geng-lang `m1a-fmt.md` §F19). Each test renders what was parsed compactly, so what it
+checks is the shape: which branches belong to which `when`, and which terms
+are arguments.
+-}
+
+import Compiler.Ast.Source as AST
+import Compiler.Parse.Context as Context
+import Compiler.Parse.Declaration as PD
+import Compiler.Parse.Expression as PE
+import Compiler.Parse.Number as Number
+import Compiler.Parse.Space as Space
+import Expect exposing (Expectation)
+import String.Parser.Advanced as Parser
+import Test exposing (Test, group, pure)
+import Test.Compiler.Parse.Run as Run
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Indentation, as the Haskell parser has it"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "when"
+                [ pure "branches at the column of a `when` that begins a line (SemanticVersionRange.fromString)" <| \{} ->
+                    """
+                    when a is
+                        X ->
+                            when
+                                b
+                            is
+                            P ->
+                                1
+
+                            _ ->
+                                2
+
+                        Y ->
+                            3
+                    """
+                        |> expression
+                        |> Expect.equal (Ok "when a [X -> when b [P -> 1, _ -> 2], Y -> 3]")
+                , pure "branches to the right of the `when`" <| \{} ->
+                    """
+                    when a is
+                        X -> 1
+                        Y -> 2
+                    """
+                        |> expression
+                        |> Expect.equal (Ok "when a [X -> 1, Y -> 2]")
+                , pure "the first branch on the `is` line sets the column" <| \{} ->
+                    """
+                    when a is X -> 1
+                              Y -> 2
+                    """
+                        |> expression
+                        |> Expect.equal (Ok "when a [X -> 1, Y -> 2]")
+                , pure "a nested `when` ends at a branch of the outer one" <| \{} ->
+                    """
+                    when a is
+                        X ->
+                            when b is
+                                P -> 1
+                        Y -> 2
+                    """
+                        |> expression
+                        |> Expect.equal (Ok "when a [X -> when b [P -> 1], Y -> 2]")
+                , pure "a branch to the right of the first is not a branch" <| \{} ->
+                    """
+                    when a is
+                        X -> 1
+                          Y -> 2
+                    """
+                        |> expression
+                        |> Expect.err
+                , pure "a first branch not to the right of the enclosing indentation is refused" <| \{} ->
+                    """
+                    f =
+                        when a is
+                    X -> 1
+                    """
+                        |> declaration
+                        |> Expect.err
+                ]
+            , group "arguments"
+                [ pure "an argument on the next line at its function's column (Parse.Pattern.topLevelParser)" <| \{} ->
+                    """
+                    f =
+                        g
+                        (x)
+                    """
+                        |> declaration
+                        |> Expect.equal (Ok "f = g((x))")
+                , pure "an argument to the right of its function" <| \{} ->
+                    """
+                    f =
+                        g
+                            x
+                            y
+                    """
+                        |> declaration
+                        |> Expect.equal (Ok "f = g(x, y)")
+                , pure "a qualified function takes one the same way" <| \{} ->
+                    """
+                    f =
+                        M.g
+                        x
+                    """
+                        |> declaration
+                        |> Expect.equal (Ok "f = M.g(x)")
+                , pure "a term at the definition's column is not an argument" <| \{} ->
+                    """
+                    f =
+                        g
+                    x
+                    """
+                        |> declaration
+                        |> Expect.equal (Ok "f = g")
+                , pure "a lambda's body keeps a same-column argument (compiler-common#14's mis-parse)" <| \{} ->
+                    """
+                    v = \\q ->
+                              fn one
+                              two
+                    """
+                        |> declaration
+                        |> Expect.equal (Ok "v = \\q -> fn(one, two)")
+                , pure "a branch's body ends at the next branch" <| \{} ->
+                    """
+                    when a is
+                        X ->
+                            g
+                        Y ->
+                            h
+                    """
+                        |> expression
+                        |> Expect.equal (Ok "when a [X -> g, Y -> h]")
+                , pure "an argument left of its function but right of the definition" <| \{} ->
+                    -- The Haskell parser holds an argument to the definition's
+                    -- column, not to its function's: upstream 37df278 scopes a body
+                    -- to its own column and refuses these three, which `gren make`
+                    -- compiles.
+                    """
+                    f =
+                        g 1
+                      2
+                    """
+                        |> declaration
+                        |> Expect.equal (Ok "f = g(1, 2)")
+                , pure "the same in a let" <| \{} ->
+                    """
+                    f =
+                        let
+                            b =
+                                g 1
+                              2
+                        in
+                        b
+                    """
+                        |> declaration
+                        |> Expect.equal (Ok "f = let [b = g(1, 2)] b")
+                , pure "the same in a branch" <| \{} ->
+                    """
+                    when s is
+                        Just q ->
+                            g q
+                          2
+
+                        Nothing ->
+                            0
+                    """
+                        |> expression
+                        |> Expect.equal (Ok "when s [Just -> g(q, 2), Nothing -> 0]")
+                , pure "a branch's body at the branches' column is refused (upstream 37df278)" <| \{} ->
+                    """
+                    when myVar is
+                        A ->
+                        'a'
+                        B ->
+                       'b'
+                    """
+                        |> expression
+                        |> Expect.equal (Err "refused")
+                , pure "a definition's body at its name's column is refused, on the let's row too" <| \{} ->
+                    """
+                    f =
+                        let a =
+                            1
+                        in
+                        a
+                    """
+                        |> declaration
+                        |> Expect.equal (Err "refused")
+                ]
+            , group "a block: `if`, `when`, `let` or a lambda"
+                [ pure "a token left of a `when`'s branches is not an argument of the `when`" <| \{} ->
+                    """
+                    when a is
+                        X ->
+                            g
+                      y
+                    """
+                        |> expression
+                        |> Expect.equal (Err "refused")
+                , pure "the declaration ends at the `when` and the token is left unread" <| \{} ->
+                    """
+                    f =
+                        when a is
+                            X ->
+                                g
+                       y
+                    """
+                        |> declaration
+                        |> Expect.equal (Ok "f = when a [X -> g]")
+                , pure "nor of a `when` that is an operator's last operand" <| \{} ->
+                    """
+                    x + when a is
+                            X -> g
+                      y
+                    """
+                        |> expression
+                        |> Expect.equal (Err "refused")
+                , pure "an `if` is an operator's last operand" <| \{} ->
+                    "1 + if a then b else c"
+                        |> expression
+                        |> Expect.equal (Ok "(1 + if a then b else c)")
+                , pure "an operator after it belongs to the `else` branch" <| \{} ->
+                    "1 + if a then b else c + d"
+                        |> expression
+                        |> Expect.equal (Ok "(1 + if a then b else (c + d))")
+                , pure "a parenthesized block takes an argument" <| \{} ->
+                    "(if a then f else g) x"
+                        |> expression
+                        |> Expect.equal (Ok "(if a then f else g)(x)")
+                , pure "a lambda is not an argument" <| \{} ->
+                    "f a \\b -> b"
+                        |> expression
+                        |> Expect.equal (Err "refused")
+                , pure "a parenthesized lambda is" <| \{} ->
+                    "f a (\\b -> b)"
+                        |> expression
+                        |> Expect.equal (Ok "f(a, (\\b -> b))")
+                , pure "a lambda is an operator's last operand" <| \{} ->
+                    "f <| \\b -> b + 1"
+                        |> expression
+                        |> Expect.equal (Ok "(f <| \\b -> (b + 1))")
+                ]
+            , group "a declaration's head"
+                [ pure "a type variable on a row of its own, indented" <| \{} ->
+                    """
+                    type Foo -- c
+                        a
+                        = Foo a
+                    """
+                        |> head
+                        |> Expect.equal "accepted"
+                , pure "a type variable in column 1 is refused" <| \{} ->
+                    """
+                    type Foo -- c
+                    a
+                        = Foo a
+                    """
+                        |> head
+                        |> Expect.equal "refused"
+                , pure "an alias's variable in column 1 is refused" <| \{} ->
+                    """
+                    type alias Bar
+                    a =
+                        Maybe a
+                    """
+                        |> head
+                        |> Expect.equal "refused"
+                , pure "a custom type's `=` in column 1 is refused" <| \{} ->
+                    """
+                    type Foo a
+                    = Foo a
+                    """
+                        |> head
+                        |> Expect.equal "refused"
+                , pure "a class variable in column 1 is refused" <| \{} ->
+                    """
+                    class Show -- c
+                    a where
+                        show : a -> String
+                    """
+                        |> head
+                        |> Expect.equal "refused"
+                , pure "a class's `where` in column 1 is refused" <| \{} ->
+                    """
+                    class Show a
+                    where
+                        show : a -> String
+                    """
+                        |> head
+                        |> Expect.equal "refused"
+                , pure "a class head continued on an indented row" <| \{} ->
+                    """
+                    class Show -- c
+                        a where
+                        show : a -> String
+                    """
+                        |> head
+                        |> Expect.equal "accepted"
+                ]
+            ]
+        }
+    ]
+
+
+{-| Whether a declaration parses, which is the whole question for a head: the
+Haskell parser refuses a head continued in column 1, where only a new
+declaration may start (`gren make` 0.6.6 says `UNFINISHED CUSTOM TYPE`,
+`UNFINISHED TYPE ALIAS`, `UNFINISHED CLASS DECLARATION`, `RESERVED WORD`).
+-}
+head : String -> String
+head source =
+    let
+        whole =
+            PD.parser
+                |> Parser.skip (Parser.mapError PD.SpaceError Space.parser)
+                |> Parser.skip (Parser.end (PD.ExpectedKeyword "end"))
+    in
+    when Run.run whole Context.empty source is
+        Ok _ ->
+            "accepted"
+
+        Err _ ->
+            "refused"
+
+
+{-| An expression, which must be the whole of the source. -}
+expression : String -> Result String String
+expression source =
+    Run.run (Parser.succeed identity |> Parser.keep PE.parser |> Parser.skip (Parser.end PE.InternalError)) Context.empty source
+        |> Result.mapError (\_ -> "refused")
+        |> Result.map show
+
+
+{-| A value declaration, rendered `name = body`; the rest of the source is
+left unread, so what is not part of it can be seen not to be. -}
+declaration : String -> Result String String
+declaration source =
+    Run.run PD.parser Context.empty source
+        |> Result.mapError (\_ -> "refused")
+        |> Result.andThen
+            (\decl ->
+                when decl.value is
+                    PD.Value value ->
+                        Ok (value.name.value ++ " = " ++ show value.body)
+
+                    _ ->
+                        Err "not a value"
+            )
+
+
+show : AST.Expression -> String
+show expr =
+    when expr.value is
+        AST.Var { name } ->
+            name
+
+        AST.VarQual { qualifier, name } ->
+            qualifier ++ "." ++ name
+
+        AST.NumberLiteral (Number.Integer { text }) ->
+            text
+
+        AST.Parens inner ->
+            "(" ++ show inner ++ ")"
+
+        AST.Call { fn, args } ->
+            show fn ++ "(" ++ String.join ", " (Array.map show args) ++ ")"
+
+        AST.Binops { left, operator, right } ->
+            "(" ++ show left ++ " " ++ operator.value ++ " " ++ show right ++ ")"
+
+        AST.If if_ ->
+            String.join ""
+                (Array.map (\b -> "if " ++ show b.test ++ " then " ++ show b.body ++ " else ") if_.branches)
+                ++ show if_.elseBranch
+
+        AST.Lambda { patterns, body } ->
+            "\\" ++ String.join " " (Array.map pattern patterns) ++ " -> " ++ show body
+
+        AST.Let { defs, body } ->
+            "let ["
+                ++ String.join ", "
+                    (Array.map
+                        (\d ->
+                            when d.value is
+                                AST.Define r ->
+                                    r.name.value ++ " = " ++ show r.body
+
+                                _ ->
+                                    "?"
+                        )
+                        defs
+                    )
+                ++ "] "
+                ++ show body
+
+        AST.When when_ ->
+            "when "
+                ++ show when_.expression
+                ++ " ["
+                ++ String.join ", " (Array.map (\b -> pattern b.pattern ++ " -> " ++ show b.body) when_.branches)
+                ++ "]"
+
+        _ ->
+            "?"
+
+
+pattern : AST.Pattern -> String
+pattern p =
+    when p.value is
+        AST.PCtor { name } ->
+            name.value
+
+        AST.PAnything _ ->
+            "_"
+
+        AST.PVar name ->
+            name
+
+        _ ->
+            "?"

@@ -1,0 +1,160 @@
+module Test.Compiler.Parse.String exposing (suites)
+
+import Compiler.Parse.Context as Context
+import Compiler.Parse.String as PS
+import Expect exposing (Expectation)
+import Fuzz exposing (Fuzzer)
+import String.Parser.Advanced as Parser
+import Test exposing (Test, fuzz, group, pure)
+import Test.Compiler.Parse.Run as Run
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Parse.String"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "Characters"
+                [ fuzz Fuzz.char "Can parse unicode chars" <| \char ->
+                    let
+                        -- A line break written as itself is refused, as `gren make`
+                        -- refuses it (geng-lang D602), so it is written escaped.
+                        charString =
+                            if char == '\\' then
+                                "\\\\"
+
+                            else if char == '\n' then
+                                "\\n"
+
+                            else
+                                String.fromChar char
+                    in
+                    Run.run PS.char Context.empty ("\'" ++ charString ++ "\'")
+                        |> Expect.equal (Ok char)
+                , pure "There is no such thing as an empty char" <| \_ ->
+                    Run.run PS.char Context.empty "\'\'"
+                        |> expectErr PS.ExpectedQuote
+                , pure "Unicode character requiring surrogate pairs" <| \_ ->
+                    let
+                        char =
+                            '𐐷'
+                    in
+                    Run.run PS.char Context.empty ("\'" ++ String.fromChar char ++ "\'")
+                        |> Expect.equal (Ok char)
+                , pure "Unicode character requiring surrogate pairs, using escape sequence" <| \_ ->
+                    Run.run PS.char Context.empty "\'\\u{10437}\'"
+                        |> Expect.equal (Ok '𐐷')
+                , pure "Replacement character is valid unicode" <| \_ ->
+                    Run.run PS.char Context.empty "\'\\u{FFFD}\'"
+                        |> Expect.equal (Ok '\u{FFFD}')
+                , pure "Escape newline" <| \_ ->
+                    Run.run PS.char Context.empty "\'\\n\'"
+                        |> Expect.equal (Ok '\n')
+                , pure "Escape return" <| \_ ->
+                    Run.run PS.char Context.empty "\'\\r\'"
+                        |> Expect.equal (Ok '\r')
+                , pure "Escape tab" <| \_ ->
+                    Run.run PS.char Context.empty "\'\\t\'"
+                        |> Expect.equal (Ok '\t')
+                , pure "Escape slash" <| \_ ->
+                    Run.run PS.char Context.empty "\'\\\\'"
+                        |> Expect.equal (Ok '\\')
+                , pure "Escape single quote" <| \_ ->
+                    Run.run PS.char Context.empty "\'\\\'\'"
+                        |> Expect.equal (Ok '\'')
+                , pure "Escape double quote" <| \_ ->
+                    Run.run PS.char Context.empty "\'\\\"\'"
+                        |> Expect.equal (Ok '\"')
+                , pure "Bad escape" <| \_ ->
+                    Run.run PS.char Context.empty "\'\\a\'"
+                        |> expectErr (PS.ExpectedEscapeChar "a")
+                ]
+            , group "Strings"
+                [ pure "Example" <| \_ ->
+                    Run.run PS.string Context.empty "\"this is a \\\" Test -String_\""
+                        |> Expect.equal (Ok "this is a \" Test -String_")
+                , pure "Example with surrogate pair" <| \_ ->
+                    Run.run PS.string Context.empty "\"this is a \\\" Test 𤭢 -String_\""
+                        |> Expect.equal (Ok "this is a \" Test 𤭢 -String_")
+                , pure "a line break written as itself ends a single-line string too early" <| \_ ->
+                    Run.run PS.string Context.empty "\"\r\n\""
+                        |> expectErr PS.ExpectedQuote
+                , pure "a line break written as itself is not a char" <| \_ ->
+                    Run.run PS.char Context.empty "\'\n\'"
+                        |> expectErr PS.ExpectedQuote
+                , pure "a direction control written as itself is refused in a string" <| \_ ->
+                    Run.run PS.string Context.empty "\"user\u{202E} x\""
+                        |> expectErr (PS.BidiControl 0x202E)
+                , pure "a direction control written as itself is refused in a multi-line string" <| \_ ->
+                    Run.run PS.string Context.empty "\"\"\"\na\u{2066}b\n\"\"\""
+                        |> expectErr (PS.BidiControl 0x2066)
+                , pure "a direction control written as itself is refused in a char" <| \_ ->
+                    Run.run PS.char Context.empty "\'\u{202A}\'"
+                        |> expectErr (PS.BidiControl 0x202A)
+                , pure "a direction control's escape is accepted" <| \_ ->
+                    Run.run PS.string Context.empty "\"a\\u{202E}b\""
+                        |> Expect.equal (Ok "a\u{202E}b")
+                , pure "a right-to-left mark, which reorders nothing, is accepted" <| \_ ->
+                    Run.run PS.string Context.empty "\"a\u{200F}b\""
+                        |> Expect.equal (Ok "a\u{200F}b")
+                ]
+            , group "Multi-line Strings"
+                [ pure "Simple case" <| \_ ->
+                    Run.run PS.string Context.empty "\"\"\"\nnormal string\n\"\"\""
+                        |> Expect.equal (Ok "normal string")
+                , pure "Simple case with crlf" <| \_ ->
+                    Run.run PS.string Context.empty "\"\"\"\r\nnormal string\r\n\"\"\""
+                        |> Expect.equal (Ok "normal string")
+                , pure "crlf works in general" <| \_ ->
+                    Run.run PS.string Context.empty "\"\"\"\r\nstring \r\n with crlf\r\n\"\"\""
+                        |> Expect.equal (Ok "string \n with crlf")
+                , pure "quotes must be aligned" <| \_ ->
+                    Run.run (skipLeadingWhitespace PS.string) Context.empty "   \"\"\"\nnormal string\n\"\"\""
+                        |> expectErr PS.MisalignedMultiQuotes
+                , pure "must end in newline (due to alignment)" <| \_ ->
+                    Run.run (skipLeadingWhitespace PS.string) Context.empty "\"\"\"\nnormal string\"\"\""
+                        |> expectErr PS.MisalignedMultiQuotes
+                , pure "content must be aligned with opening quote" <| \_ ->
+                    Run.run (skipLeadingWhitespace PS.string) Context.empty "  \"\"\"\nnormal string\n  \"\"\""
+                        |> expectErr PS.MisalignedMultiQuotes
+                , pure "leading whitespace is dropped" <| \_ ->
+                    Run.run (skipLeadingWhitespace PS.string) Context.empty "  \"\"\"\n  normal string\n   second line\n  \"\"\""
+                        |> Expect.equal (Ok "normal string\n second line")
+                , pure "leading whitespace is determined by quote placement" <| \_ ->
+                    Run.run (skipLeadingWhitespace PS.string) Context.empty "\"\"\"\n  normal string\n   second line\n\"\"\""
+                        |> Expect.equal (Ok "  normal string\n   second line")
+                , pure "tolerate empty lines" <| \_ ->
+                    Run.run (skipLeadingWhitespace PS.string) Context.empty "  \"\"\"\n  normal string\n\n  third line\n  \"\"\""
+                        |> Expect.equal (Ok "normal string\n\nthird line")
+                , pure "tolerate blank lines" <| \_ ->
+                    Run.run (skipLeadingWhitespace PS.string) Context.empty "  \"\"\"\n  normal string\n \n  third line\n  \"\"\""
+                        |> Expect.equal (Ok "normal string\n\nthird line")
+                ]
+            ]
+        }
+    ]
+
+
+skipLeadingWhitespace : Parser.Parser c PS.Error a -> Parser.Parser c PS.Error a
+skipLeadingWhitespace p =
+    Parser.chompWhile (\c -> c == ' ')
+        |> Parser.andThen (\_ -> p)
+
+
+expectErr : PS.Error -> Result (Array (Run.DeadEnd PS.Error)) a -> Expectation
+expectErr expected result =
+    when result is
+        Ok _ ->
+            Expect.fail "Expected error"
+
+        Err problems ->
+            when Array.first problems is
+                Just firstProblem ->
+                    Expect.equal expected firstProblem.problem
+
+                Nothing ->
+                    Expect.fail "Failed, but with no problems..."

@@ -1,0 +1,68 @@
+module Test.Compiler.ModuleName exposing (suites)
+
+import Compiler.ModuleName as ModuleName
+import Expect exposing (Expectation)
+import Fuzz exposing (Fuzzer)
+import Test exposing (Test, group, pure)
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "ModuleName"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "fromString"
+                [ pure "valid name" <| \{} ->
+                    ModuleName.fromString "MyModule"
+                        |> Maybe.map ModuleName.toString
+                        |> Maybe.withDefault ""
+                        |> Expect.equal "MyModule"
+                , pure "valid nested name" <| \{} ->
+                    ModuleName.fromString "My.Nested.Module"
+                        |> Maybe.map ModuleName.toString
+                        |> Maybe.withDefault ""
+                        |> Expect.equal "My.Nested.Module"
+
+                -- A module name is ASCII, since it is also a file name (geng-lang
+                -- D171). Upstream's 7e7211b takes these five; Geng refuses each.
+                , pure "no non-ASCII capital" <| \_ ->
+                    ModuleName.fromString "Åberg"
+                        |> Expect.equal Nothing
+                , pure "no underscore" <| \_ ->
+                    ModuleName.fromString "Slug_"
+                        |> Expect.equal Nothing
+                , pure "no non-ASCII letter after the first" <| \_ ->
+                    ModuleName.fromString "MiN_1_Øse"
+                        |> Expect.equal Nothing
+                , pure "no emoji" <| \_ ->
+                    ModuleName.fromString "Hey🫵"
+                        |> Expect.equal Nothing
+                , pure "no titlecase letter" <| \_ ->
+                    ModuleName.fromString "ǅa"
+                        |> Expect.equal Nothing
+                , pure "name must be capitalized" <| \{} ->
+                    ModuleName.fromString "myModule"
+                        |> Expect.equal Nothing
+                , pure "name cannot contain whitespace" <| \{} ->
+                    ModuleName.fromString "My Module"
+                        |> Expect.equal Nothing
+                , pure "name cannot start with digit" <| \{} ->
+                    ModuleName.fromString "9Modules"
+                        |> Expect.equal Nothing
+                , pure "nested name must be capitalized" <| \{} ->
+                    ModuleName.fromString "My.module"
+                        |> Expect.equal Nothing
+                , pure "nested name cannot contain whitespace" <| \{} ->
+                    ModuleName.fromString "My. Module"
+                        |> Expect.equal Nothing
+                , pure "nested name cannot start with digit" <| \{} ->
+                    ModuleName.fromString "My.9odule"
+                        |> Expect.equal Nothing
+                ]
+            ]
+        }
+    ]

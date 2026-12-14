@@ -1,0 +1,1207 @@
+module Test.Compiler.Parse.Module exposing (suites)
+
+import Compiler.Ast.Source as AST
+import Compiler.Parse.Context as Context
+import Compiler.Parse.Module as PM
+import Compiler.Parse.Number as Number
+import Compiler.SourcePosition as SourcePosition
+import Expect exposing (Expectation)
+import String.Parser.Advanced as Parser
+import Test exposing (Test, fuzz, group, pure)
+import Test.Compiler.Parse.Run as Run
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Parse.Module"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ pure "Empty module" <| \_ ->
+                Run.run PM.parser
+                    Context.empty
+                    """
+                    module MyModule exposing (..)
+                    """
+                    |> expect
+                        { name =
+                            SourcePosition.at
+                                { row = 1, col = 8 }
+                                { row = 1, col = 16 }
+                                "MyModule"
+                        , exports = AST.Open
+                        , docs = Nothing
+                        , imports = []
+                        , values = []
+                        , classes = []
+                        , instances = []
+                        , unions = []
+                        , aliases = []
+                        , prims = []
+                        , externs = []
+                        , binops = []
+                        }
+            , pure "Empty module with exposings (valid when parsing)" <| \_ ->
+                Run.run PM.parser
+                    Context.empty
+                    """
+                    module MyModule exposing ( Model, Msg (..), (==), view )
+                    """
+                    |> expect
+                        { name =
+                            SourcePosition.at
+                                { row = 1, col = 8 }
+                                { row = 1, col = 16 }
+                                "MyModule"
+                        , exports =
+                            AST.Explicit
+                                [ AST.ExposedUpper
+                                    { name =
+                                        SourcePosition.at
+                                            { row = 1, col = 28 }
+                                            { row = 1, col = 33 }
+                                            "Model"
+                                    , privacy = AST.Private
+                                    }
+                                , AST.ExposedUpper
+                                    { name =
+                                        SourcePosition.at
+                                            { row = 1, col = 35 }
+                                            { row = 1, col = 38 }
+                                            "Msg"
+                                    , privacy = AST.Public
+                                    }
+                                , AST.ExposedOperator <|
+                                    SourcePosition.at
+                                        { row = 1, col = 46 }
+                                        { row = 1, col = 48 }
+                                        "=="
+                                , AST.ExposedLower <|
+                                    SourcePosition.at
+                                        { row = 1, col = 51 }
+                                        { row = 1, col = 55 }
+                                        "view"
+                                ]
+                        , docs = Nothing
+                        , imports = []
+                        , values = []
+                        , classes = []
+                        , instances = []
+                        , unions = []
+                        , aliases = []
+                        , prims = []
+                        , externs = []
+                        , binops = []
+                        }
+            , pure "a `port module` is refused, naming what replaces it (D280)" <| \_ ->
+                Run.run PM.parser
+                    Context.empty
+                    """
+                    port module PortModule exposing (..)
+                    """
+                    |> expectRefused "port module"
+            , pure "an `effect module` is refused before its `where` is read (D280)" <| \_ ->
+                Run.run PM.parser
+                    Context.empty
+                    """
+                    effect module CmdModule where { command = MyCmd } exposing (..)
+                    """
+                    |> expectRefused "effect module"
+            , pure "an import starts at column 1, as `gren make` has it (D685)" <| \_ ->
+                Run.run PM.parser Context.empty "module M exposing (..)\n\n  import Dict\n"
+                    |> expectProblem PM.ImportNotAtColumnOne
+            , pure "a second import starts at column 1 (D685)" <| \_ ->
+                Run.run PM.parser Context.empty "module M exposing (..)\n\nimport Dict\n   import Set\n"
+                    |> expectProblem PM.ImportNotAtColumnOne
+            , pure "an import glued behind a block comment is not at column 1 (D685)" <| \_ ->
+                Run.run PM.parser Context.empty "module M exposing (..)\n\n{- c -} import Dict\n"
+                    |> expectProblem PM.ImportNotAtColumnOne
+            , pure "a definition glued behind a block comment under its annotation is refused (D685)" <| \_ ->
+                Run.run PM.parser Context.empty "module M exposing (..)\n\n\nfoo : a\n{- c -} foo =\n    1\n"
+                    |> expectRefusedModule
+            , pure "a let definition glued behind a block comment under its annotation is refused (D685)" <| \_ ->
+                Run.run PM.parser Context.empty "module M exposing (..)\n\n\nfoo =\n    let\n        x : a\n        {- c -} x =\n            1\n    in\n    x\n"
+                    |> expectRefusedModule
+            , pure "a block comment on its own row above an import is fine" <| \_ ->
+                Run.run PM.parser Context.empty "module M exposing (..)\n\n{- c -}\nimport Dict\n"
+                    |> expectOk
+            , pure "Docs" <| \_ ->
+                Run.run PM.parser
+                    Context.empty
+                    """
+                    module MyModule exposing (..)
+
+                    {-| The documentation for MyModule
+                    -}
+                    """
+                    |> expect
+                        { name =
+                            SourcePosition.at
+                                { row = 1, col = 8 }
+                                { row = 1, col = 16 }
+                                "MyModule"
+                        , exports = AST.Open
+                        , docs =
+                            Just <|
+                                SourcePosition.at
+                                    { row = 3, col = 1 }
+                                    { row = 4, col = 3 }
+                                    " The documentation for MyModule\n"
+                        , imports = []
+                        , values = []
+                        , classes = []
+                        , instances = []
+                        , unions = []
+                        , aliases = []
+                        , prims = []
+                        , externs = []
+                        , binops = []
+                        }
+            , pure "imports" <| \_ ->
+                Run.run PM.parser
+                    Context.empty
+                    """
+                    module MyModule exposing (..)
+
+                    import Array
+                    """
+                    |> expect
+                        { name =
+                            SourcePosition.at
+                                { row = 1, col = 8 }
+                                { row = 1, col = 16 }
+                                "MyModule"
+                        , exports = AST.Open
+                        , docs = Nothing
+                        , imports =
+                            [ SourcePosition.at
+                                { row = 3, col = 1 }
+                                { row = 3, col = 13 }
+                                { module_ =
+                                    SourcePosition.at
+                                        { row = 3, col = 8 }
+                                        { row = 3, col = 13 }
+                                        "Array"
+                                , alias = Nothing
+                                , expose = AST.Explicit []
+                                }
+                            ]
+                        , values = []
+                        , classes = []
+                        , instances = []
+                        , unions = []
+                        , aliases = []
+                        , prims = []
+                        , externs = []
+                        , binops = []
+                        }
+            , pure "imports with alias" <| \_ ->
+                Run.run PM.parser
+                    Context.empty
+                    """
+                    module MyModule exposing (..)
+
+                    import Array as A
+                    """
+                    |> expect
+                        { name =
+                            SourcePosition.at
+                                { row = 1, col = 8 }
+                                { row = 1, col = 16 }
+                                "MyModule"
+                        , exports = AST.Open
+                        , docs = Nothing
+                        , imports =
+                            [ SourcePosition.at
+                                { row = 3, col = 1 }
+                                { row = 3, col = 18 }
+                                { module_ =
+                                    SourcePosition.at
+                                        { row = 3, col = 8 }
+                                        { row = 3, col = 13 }
+                                        "Array"
+                                , alias = Just "A"
+                                , expose = AST.Explicit []
+                                }
+                            ]
+                        , values = []
+                        , classes = []
+                        , instances = []
+                        , unions = []
+                        , aliases = []
+                        , prims = []
+                        , externs = []
+                        , binops = []
+                        }
+            , pure "imports with alias and exposing" <| \_ ->
+                Run.run PM.parser
+                    Context.empty
+                    """
+                    module MyModule exposing (..)
+
+                    import Array exposing (..)
+                    import Nested.Module as N.M exposing (T)
+                    """
+                    |> expect
+                        { name =
+                            SourcePosition.at
+                                { row = 1, col = 8 }
+                                { row = 1, col = 16 }
+                                "MyModule"
+                        , exports = AST.Open
+                        , docs = Nothing
+                        , imports =
+                            [ SourcePosition.at
+                                { row = 3, col = 1 }
+                                { row = 3, col = 27 }
+                                { module_ =
+                                    SourcePosition.at
+                                        { row = 3, col = 8 }
+                                        { row = 3, col = 13 }
+                                        "Array"
+                                , alias = Nothing
+                                , expose = AST.Open
+                                }
+                            , SourcePosition.at
+                                { row = 4, col = 1 }
+                                { row = 4, col = 41 }
+                                { module_ =
+                                    SourcePosition.at
+                                        { row = 4, col = 8 }
+                                        { row = 4, col = 21 }
+                                        "Nested.Module"
+                                , alias = Just "N.M"
+                                , expose =
+                                    AST.Explicit
+                                        [ AST.ExposedUpper
+                                            { name =
+                                                SourcePosition.at
+                                                    { row = 4, col = 39 }
+                                                    { row = 4, col = 40 }
+                                                    "T"
+                                            , privacy = AST.Private
+                                            }
+                                        ]
+                                }
+                            ]
+                        , values = []
+                        , classes = []
+                        , instances = []
+                        , unions = []
+                        , aliases = []
+                        , prims = []
+                        , externs = []
+                        , binops = []
+                        }
+            , pure "imports end positions" <| \_ ->
+                Run.run PM.parser
+                    Context.empty
+                    """
+                    module MyModule exposing (..)
+
+                    import Array
+
+                    import Basics exposing
+                        (max)
+                    """
+                    |> expect
+                        { name =
+                            SourcePosition.at
+                                { row = 1, col = 8 }
+                                { row = 1, col = 16 }
+                                "MyModule"
+                        , exports = AST.Open
+                        , docs = Nothing
+                        , imports =
+                            [ SourcePosition.at
+                                { row = 3, col = 1 }
+                                { row = 3, col = 13 }
+                                { module_ =
+                                    SourcePosition.at
+                                        { row = 3, col = 8 }
+                                        { row = 3, col = 13 }
+                                        "Array"
+                                , alias = Nothing
+                                , expose = AST.Explicit []
+                                }
+                            , SourcePosition.at
+                                { row = 5, col = 1 }
+                                { row = 6, col = 10 }
+                                { module_ =
+                                    SourcePosition.at
+                                        { row = 5, col = 8 }
+                                        { row = 5, col = 14 }
+                                        "Basics"
+                                , alias = Nothing
+                                , expose =
+                                    AST.Explicit
+                                        [ AST.ExposedLower <|
+                                            SourcePosition.at
+                                                { row = 6, col = 6 }
+                                                { row = 6, col = 9 }
+                                                "max"
+                                        ]
+                                }
+                            ]
+                        , values = []
+                        , classes = []
+                        , instances = []
+                        , unions = []
+                        , aliases = []
+                        , prims = []
+                        , externs = []
+                        , binops = []
+                        }
+            , pure "operators" <| \_ ->
+                Run.run PM.parser
+                    Context.empty
+                    """
+                    module MyModule exposing (..)
+
+                    infix left  0 (|>) = apR
+                    infix right 3 (&&) = and
+                    infix non   4 (==) = eq
+                    """
+                    |> expect
+                        { name =
+                            SourcePosition.at
+                                { row = 1, col = 8 }
+                                { row = 1, col = 16 }
+                                "MyModule"
+                        , exports = AST.Open
+                        , docs = Nothing
+                        , imports = []
+                        , values = []
+                        , classes = []
+                        , instances = []
+                        , unions = []
+                        , aliases = []
+                        , prims = []
+                        , externs = []
+                        , binops =
+                            [ SourcePosition.at
+                                { row = 3, col = 1 }
+                                { row = 3, col = 25 }
+                                { fn = "apR"
+                                , symbol = "|>"
+                                , associativity = AST.OpALeft
+                                , precedence = 0
+                                }
+                            , SourcePosition.at
+                                { row = 4, col = 1 }
+                                { row = 4, col = 25 }
+                                { fn = "and"
+                                , symbol = "&&"
+                                , associativity = AST.OpARight
+                                , precedence = 3
+                                }
+                            , SourcePosition.at
+                                { row = 5, col = 1 }
+                                { row = 5, col = 24 }
+                                { fn = "eq"
+                                , symbol = "=="
+                                , associativity = AST.OpANone
+                                , precedence = 4
+                                }
+                            ]
+                        }
+            , pure "Module with values, type aliases and unions" <| \_ ->
+                Run.run PM.parser
+                    Context.empty
+                    """
+                    module MyValues exposing (..)
+
+                    num : Int
+                    num = 25
+
+                    type alias Person =
+                      { name : String
+                      , age : Int
+                      }
+
+                    type Choice
+                      = Left
+                      | Right
+                    """
+                    |> expect
+                        { name =
+                            SourcePosition.at
+                                { row = 1, col = 8 }
+                                { row = 1, col = 16 }
+                                "MyValues"
+                        , exports = AST.Open
+                        , docs = Nothing
+                        , imports = []
+                        , values =
+                            [ SourcePosition.at
+                                { row = 3, col = 1 }
+                                { row = 4, col = 9 }
+                                { docs = Nothing
+                                , value =
+                                    { name =
+                                        SourcePosition.at
+                                            { row = 4, col = 1 }
+                                            { row = 4, col = 4 }
+                                            "num"
+                                    , capability = False
+                                    , inline = False
+                                    , measure = False
+                                    , candidate = False
+                                    , signature =
+                                        Just
+                                            { constraints = []
+                                            , contextClose = Nothing
+                                            , start = { row = 3, col = 1 }
+                                            , type_ =
+                                                SourcePosition.at
+                                                    { row = 3, col = 7 }
+                                                    { row = 3, col = 10 }
+                                                    (AST.TType
+                                                        { name =
+                                                            SourcePosition.at
+                                                                { row = 3, col = 7 }
+                                                                { row = 3, col = 10 }
+                                                                "Int"
+                                                        , args = []
+                                                        }
+                                                    )
+                                            }
+                                    , args = []
+                                    , body =
+                                        SourcePosition.at
+                                            { row = 4, col = 7 }
+                                            { row = 4, col = 9 }
+                                            (AST.NumberLiteral (Number.Integer { text = "25" }))
+                                    }
+                                }
+                            ]
+                        , classes = []
+                        , instances = []
+                        , unions =
+                            [ SourcePosition.at
+                                { row = 11, col = 1 }
+                                { row = 13, col = 10 }
+                                { docs = Nothing
+                                , value =
+                                    { name =
+                                        SourcePosition.at
+                                            { row = 11, col = 6 }
+                                            { row = 11, col = 12 }
+                                            "Choice"
+                                    , vars = []
+                                    , derives = []
+                                    , affine = False
+                                    , keyword = { row = 11, col = 1 }
+                                    , variants =
+                                        [ SourcePosition.at
+                                            { row = 12, col = 5 }
+                                            { row = 12, col = 9 }
+                                            { name =
+                                                SourcePosition.at
+                                                    { row = 12, col = 5 }
+                                                    { row = 12, col = 9 }
+                                                    "Left"
+                                            , doc = Nothing
+                                            , payload = Nothing
+                                            }
+                                        , SourcePosition.at
+                                            { row = 13, col = 5 }
+                                            { row = 13, col = 10 }
+                                            { name =
+                                                SourcePosition.at
+                                                    { row = 13, col = 5 }
+                                                    { row = 13, col = 10 }
+                                                    "Right"
+                                            , doc = Nothing
+                                            , payload = Nothing
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        , aliases =
+                            [ SourcePosition.at
+                                { row = 6, col = 1 }
+                                { row = 9, col = 4 }
+                                { docs = Nothing
+                                , value =
+                                    { name =
+                                        SourcePosition.at
+                                            { row = 6, col = 12 }
+                                            { row = 6, col = 18 }
+                                            "Person"
+                                    , vars = []
+                                    , type_ =
+                                        SourcePosition.at
+                                            { row = 7, col = 3 }
+                                            { row = 9, col = 4 }
+                                            (AST.TRecord
+                                                { fields =
+                                                    [ { field =
+                                                            SourcePosition.at
+                                                                { row = 7, col = 5 }
+                                                                { row = 7, col = 9 }
+                                                                "name"
+                                                      , signature =
+                                                            SourcePosition.at
+                                                                { row = 7, col = 12 }
+                                                                { row = 7, col = 18 }
+                                                                (AST.TType
+                                                                    { name =
+                                                                        SourcePosition.at
+                                                                            { row = 7, col = 12 }
+                                                                            { row = 7, col = 18 }
+                                                                            "String"
+                                                                    , args = []
+                                                                    }
+                                                                )
+                                                      , refinement = Nothing
+                                                      }
+                                                    , { field =
+                                                            SourcePosition.at
+                                                                { row = 8, col = 5 }
+                                                                { row = 8, col = 8 }
+                                                                "age"
+                                                      , signature =
+                                                            SourcePosition.at
+                                                                { row = 8, col = 11 }
+                                                                { row = 8, col = 14 }
+                                                                (AST.TType
+                                                                    { name =
+                                                                        SourcePosition.at
+                                                                            { row = 8, col = 11 }
+                                                                            { row = 8, col = 14 }
+                                                                            "Int"
+                                                                    , args = []
+                                                                    }
+                                                                )
+                                                      , refinement = Nothing
+                                                      }
+                                                    ]
+                                                , extending = Nothing
+                                                }
+                                            )
+                                    }
+                                }
+                            ]
+                        , prims = []
+                        , externs = []
+                        , binops = []
+                        }
+            , pure "Declaration after when expression" <| \_ ->
+                Run.run PM.parser
+                    Context.empty
+                    """
+                    module Test exposing (..)
+
+                    foo : Int -> String
+                    foo n =
+                        when n is
+                            0 -> "Zero"
+                            1 -> "One"
+                            _ -> "Other"
+
+                    bar : Int -> String
+                    bar n =
+                        String.fromInt n
+                    """
+                    |> expect
+                        { name =
+                            SourcePosition.at
+                                { row = 1, col = 8 }
+                                { row = 1, col = 12 }
+                                "Test"
+                        , exports = AST.Open
+                        , docs = Nothing
+                        , imports = []
+                        , aliases = []
+                        , prims = []
+                        , externs = []
+                        , binops = []
+                        , classes = []
+                        , instances = []
+                        , unions = []
+                        , values =
+                            [ SourcePosition.at
+                                { row = 3, col = 1 }
+                                { row = 8, col = 21 }
+                                { docs = Nothing
+                                , value =
+                                    { name =
+                                        SourcePosition.at
+                                            { row = 4, col = 1 }
+                                            { row = 4, col = 4 }
+                                            "foo"
+                                    , capability = False
+                                    , inline = False
+                                    , measure = False
+                                    , candidate = False
+                                    , signature =
+                                        Just
+                                            { constraints = []
+                                            , contextClose = Nothing
+                                            , start = { row = 3, col = 1 }
+                                            , type_ =
+                                                SourcePosition.at
+                                                    { row = 3, col = 7 }
+                                                    { row = 3, col = 20 }
+                                                    (AST.TLambda
+                                                        { from =
+                                                            SourcePosition.at
+                                                                { row = 3, col = 7 }
+                                                                { row = 3, col = 10 }
+                                                                (AST.TType
+                                                                    { name =
+                                                                        SourcePosition.at
+                                                                            { row = 3, col = 7 }
+                                                                            { row = 3, col = 10 }
+                                                                            "Int"
+                                                                    , args = []
+                                                                    }
+                                                                )
+                                                        , to =
+                                                            SourcePosition.at
+                                                                { row = 3, col = 14 }
+                                                                { row = 3, col = 20 }
+                                                                (AST.TType
+                                                                    { name =
+                                                                        SourcePosition.at
+                                                                            { row = 3, col = 14 }
+                                                                            { row = 3, col = 20 }
+                                                                            "String"
+                                                                    , args = []
+                                                                    }
+                                                                )
+                                                        }
+                                                    )
+                                            }
+                                    , args =
+                                        [ SourcePosition.at
+                                            { row = 4, col = 5 }
+                                            { row = 4, col = 6 }
+                                            (AST.PVar "n")
+                                        ]
+                                    , body =
+                                        SourcePosition.at
+                                            { row = 5, col = 5 }
+                                            { row = 8, col = 21 }
+                                            (AST.When
+                                                { expression =
+                                                    SourcePosition.at
+                                                        { row = 5, col = 10 }
+                                                        { row = 5, col = 11 }
+                                                        (AST.Var { name = "n", varType = AST.LowVar })
+                                                , branches =
+                                                    [ { pattern =
+                                                            SourcePosition.at
+                                                                { row = 6, col = 9 }
+                                                                { row = 6, col = 10 }
+                                                                (AST.PInt { isHex = False, text = "0" })
+                                                      , body =
+                                                            SourcePosition.at
+                                                                { row = 6, col = 14 }
+                                                                { row = 6, col = 20 }
+                                                                (AST.StringLiteral { value = "Zero", text = "\"Zero\"" })
+                                                      }
+                                                    , { pattern =
+                                                            SourcePosition.at
+                                                                { row = 7, col = 9 }
+                                                                { row = 7, col = 10 }
+                                                                (AST.PInt { isHex = False, text = "1" })
+                                                      , body =
+                                                            SourcePosition.at
+                                                                { row = 7, col = 14 }
+                                                                { row = 7, col = 19 }
+                                                                (AST.StringLiteral { value = "One", text = "\"One\"" })
+                                                      }
+                                                    , { pattern =
+                                                            SourcePosition.at
+                                                                { row = 8, col = 9 }
+                                                                { row = 8, col = 10 }
+                                                                (AST.PAnything "")
+                                                      , body =
+                                                            SourcePosition.at
+                                                                { row = 8, col = 14 }
+                                                                { row = 8, col = 21 }
+                                                                (AST.StringLiteral { value = "Other", text = "\"Other\"" })
+                                                      }
+                                                    ]
+                                                }
+                                            )
+                                    }
+                                }
+                            , SourcePosition.at
+                                { row = 10, col = 1 }
+                                { row = 12, col = 21 }
+                                { docs = Nothing
+                                , value =
+                                    { name =
+                                        SourcePosition.at
+                                            { row = 11, col = 1 }
+                                            { row = 11, col = 4 }
+                                            "bar"
+                                    , capability = False
+                                    , inline = False
+                                    , measure = False
+                                    , candidate = False
+                                    , signature =
+                                        Just
+                                            { constraints = []
+                                            , contextClose = Nothing
+                                            , start = { row = 10, col = 1 }
+                                            , type_ =
+                                                SourcePosition.at
+                                                    { row = 10, col = 7 }
+                                                    { row = 10, col = 20 }
+                                                    (AST.TLambda
+                                                        { from =
+                                                            SourcePosition.at
+                                                                { row = 10, col = 7 }
+                                                                { row = 10, col = 10 }
+                                                                (AST.TType
+                                                                    { name =
+                                                                        SourcePosition.at
+                                                                            { row = 10, col = 7 }
+                                                                            { row = 10, col = 10 }
+                                                                            "Int"
+                                                                    , args = []
+                                                                    }
+                                                                )
+                                                        , to =
+                                                            SourcePosition.at
+                                                                { row = 10, col = 14 }
+                                                                { row = 10, col = 20 }
+                                                                (AST.TType
+                                                                    { name =
+                                                                        SourcePosition.at
+                                                                            { row = 10, col = 14 }
+                                                                            { row = 10, col = 20 }
+                                                                            "String"
+                                                                    , args = []
+                                                                    }
+                                                                )
+                                                        }
+                                                    )
+                                            }
+                                    , args =
+                                        [ SourcePosition.at
+                                            { row = 11, col = 5 }
+                                            { row = 11, col = 6 }
+                                            (AST.PVar "n")
+                                        ]
+                                    , body =
+                                        SourcePosition.at
+                                            { row = 12, col = 5 }
+                                            { row = 12, col = 21 }
+                                            (AST.Call
+                                                { fn =
+                                                    SourcePosition.at
+                                                        { row = 12, col = 5 }
+                                                        { row = 12, col = 19 }
+                                                        (AST.VarQual
+                                                            { name = "fromInt"
+                                                            , qualifier = "String"
+                                                            , varType = AST.LowVar
+                                                            }
+                                                        )
+                                                , args =
+                                                    [ SourcePosition.at
+                                                        { row = 12, col = 20 }
+                                                        { row = 12, col = 21 }
+                                                        (AST.Var { name = "n", varType = AST.LowVar })
+                                                    ]
+                                                }
+                                            )
+                                    }
+                                }
+                            ]
+                        }
+            , pure "Function with documentation comment" <| \_ ->
+                Run.run PM.parser
+                    Context.empty
+                    """
+                    module MyModule exposing (..)
+
+                    {-| Module docs
+                    -}
+
+                    {-| This function adds two numbers together
+                    -}
+                    add : Int -> Int -> Int
+                    add x y =
+                        x + y
+                    """
+                    |> expect
+                        { name =
+                            SourcePosition.at
+                                { row = 1, col = 8 }
+                                { row = 1, col = 16 }
+                                "MyModule"
+                        , exports = AST.Open
+                        , docs =
+                            Just <|
+                                SourcePosition.at
+                                    { row = 3, col = 1 }
+                                    { row = 4, col = 3 }
+                                    " Module docs\n"
+                        , imports = []
+                        , values =
+                            [ SourcePosition.at
+                                { row = 8, col = 1 }
+                                { row = 10, col = 10 }
+                                { docs =
+                                    Just <|
+                                        SourcePosition.at
+                                            { row = 6, col = 1 }
+                                            { row = 7, col = 3 }
+                                            " This function adds two numbers together\n"
+                                , value =
+                                    { name =
+                                        SourcePosition.at
+                                            { row = 9, col = 1 }
+                                            { row = 9, col = 4 }
+                                            "add"
+                                    , capability = False
+                                    , inline = False
+                                    , measure = False
+                                    , candidate = False
+                                    , signature =
+                                        Just
+                                            { constraints = []
+                                            , contextClose = Nothing
+                                            , start = { row = 8, col = 1 }
+                                            , type_ =
+                                                SourcePosition.at
+                                                    { row = 8, col = 7 }
+                                                    { row = 8, col = 24 }
+                                                    (AST.TLambda
+                                                        { from =
+                                                            SourcePosition.at
+                                                                { row = 8, col = 7 }
+                                                                { row = 8, col = 10 }
+                                                                (AST.TType
+                                                                    { name =
+                                                                        SourcePosition.at
+                                                                            { row = 8, col = 7 }
+                                                                            { row = 8, col = 10 }
+                                                                            "Int"
+                                                                    , args = []
+                                                                    }
+                                                                )
+                                                        , to =
+                                                            SourcePosition.at
+                                                                { row = 8, col = 14 }
+                                                                { row = 8, col = 24 }
+                                                                (AST.TLambda
+                                                                    { from =
+                                                                        SourcePosition.at
+                                                                            { row = 8, col = 14 }
+                                                                            { row = 8, col = 17 }
+                                                                            (AST.TType
+                                                                                { name =
+                                                                                    SourcePosition.at
+                                                                                        { row = 8, col = 14 }
+                                                                                        { row = 8, col = 17 }
+                                                                                        "Int"
+                                                                                , args = []
+                                                                                }
+                                                                            )
+                                                                    , to =
+                                                                        SourcePosition.at
+                                                                            { row = 8, col = 21 }
+                                                                            { row = 8, col = 24 }
+                                                                            (AST.TType
+                                                                                { name =
+                                                                                    SourcePosition.at
+                                                                                        { row = 8, col = 21 }
+                                                                                        { row = 8, col = 24 }
+                                                                                        "Int"
+                                                                                , args = []
+                                                                                }
+                                                                            )
+                                                                    }
+                                                                )
+                                                        }
+                                                    )
+                                            }
+                                    , args =
+                                        [ SourcePosition.at
+                                            { row = 9, col = 5 }
+                                            { row = 9, col = 6 }
+                                            (AST.PVar "x")
+                                        , SourcePosition.at
+                                            { row = 9, col = 7 }
+                                            { row = 9, col = 8 }
+                                            (AST.PVar "y")
+                                        ]
+                                    , body =
+                                        SourcePosition.at
+                                            { row = 10, col = 5 }
+                                            { row = 10, col = 10 }
+                                            (AST.Binops
+                                                { left =
+                                                    SourcePosition.at
+                                                        { row = 10, col = 5 }
+                                                        { row = 10, col = 6 }
+                                                        (AST.Var { name = "x", varType = AST.LowVar })
+                                                , operator =
+                                                    SourcePosition.at
+                                                        { row = 10, col = 7 }
+                                                        { row = 10, col = 8 }
+                                                        "+"
+                                                , right =
+                                                    SourcePosition.at
+                                                        { row = 10, col = 9 }
+                                                        { row = 10, col = 10 }
+                                                        (AST.Var { name = "y", varType = AST.LowVar })
+                                                }
+                                            )
+                                    }
+                                }
+                            ]
+                        , classes = []
+                        , instances = []
+                        , unions = []
+                        , aliases = []
+                        , prims = []
+                        , externs = []
+                        , binops = []
+                        }
+            , group "keyword boundaries"
+                -- The module parser reached for `token` where every other parser
+                -- in the compiler uses `keyword`, so a keyword matched the prefix
+                -- of an ordinary name and then failed on the rest of it.
+                [ pure "a declaration whose name starts with `import`" <| \_ ->
+                    Run.run PM.parser
+                        Context.empty
+                        """
+                        module MyModule exposing (importantThing)
+
+
+                        importantThing =
+                            1
+                        """
+                        |> expectOk
+                , pure "a declaration named `port`, which is not a reserved word (D279)" <| \_ ->
+                    Run.run PM.parser
+                        Context.empty
+                        """
+                        module MyModule exposing (port)
+
+                        port =
+                            8080
+                        """
+                        |> expectOk
+                , pure "a declaration whose name starts with `port`" <| \_ ->
+                    Run.run PM.parser
+                        Context.empty
+                        """
+                        module MyModule exposing (portOfCall)
+
+
+                        portOfCall =
+                            1
+                        """
+                        |> expectOk
+                , pure "a declaration whose name starts with `infix`" <| \_ ->
+                    Run.run PM.parser
+                        Context.empty
+                        """
+                        module MyModule exposing (infixOf)
+
+
+                        infixOf =
+                            1
+                        """
+                        |> expectOk
+
+                -- The other half of a keyword boundary. `String.Parser`'s
+                -- `keyword` decides where a word ends with `Char.isAlphaNum`,
+                -- which is ASCII by contract, so every non-ASCII letter looked
+                -- like the end of the keyword and split the name in two. The
+                -- Haskell parser accepts all three of these, which makes it a
+                -- two-parser divergence rather than a shared limit.
+                , pure "a name starting with `type`, continued by a Latin-1 letter" <| \_ ->
+                    Run.run PM.parser
+                        Context.empty
+                        """
+                        module MyModule exposing (typeé)
+
+
+                        typeé =
+                            1
+                        """
+                        |> expectOk
+                , pure "a name starting with `type`, continued by a BMP letter" <| \_ ->
+                    Run.run PM.parser
+                        Context.empty
+                        """
+                        module MyModule exposing (typeｚ)
+
+
+                        typeｚ =
+                            1
+                        """
+                        |> expectOk
+                , pure "a name starting with `type`, continued by an astral letter" <| \_ ->
+                    Run.run PM.parser
+                        Context.empty
+                        """
+                        module MyModule exposing (type𝐚)
+
+
+                        type𝐚 =
+                            1
+                        """
+                        |> expectOk
+                , pure "a name starting with `type`, continued by ASCII" <| \_ ->
+                    Run.run PM.parser
+                        Context.empty
+                        """
+                        module MyModule exposing (typez)
+
+
+                        typez =
+                            1
+                        """
+                        |> expectOk
+                ]
+            , group "declaration positions"
+                -- A declaration's start used to be taken from the row of its
+                -- *name*, forced to column 1. `import`, `type`, `type alias` and
+                -- `port` all put a keyword before the name, and a newline between
+                -- the two is legal — so the recorded position pointed at the wrong
+                -- row, and at a column where nothing begins.
+                [ pure "import on its own row" <| \_ ->
+                    Run.run PM.parser
+                        Context.empty
+                        """
+                        module PosBug exposing (Foo)
+
+
+                        import
+                            Array
+                        """
+                        |> expectImportStart { row = 4, col = 1 }
+                , pure "type alias split across rows" <| \_ ->
+                    Run.run PM.parser
+                        Context.empty
+                        """
+                        module PosBug exposing (Foo)
+
+
+                        type
+                            alias Foo =
+                            { x : Int }
+                        """
+                        |> expectAliasStart { row = 4, col = 1 }
+                , pure "type split across rows" <| \_ ->
+                    Run.run PM.parser
+                        Context.empty
+                        """
+                        module PosBug exposing (Foo)
+
+
+                        type
+                            Foo
+                            = Bar
+                        """
+                        |> expectUnionStart { row = 4, col = 1 }
+                , pure "a single-row import still starts at its own row" <| \_ ->
+                    Run.run PM.parser
+                        Context.empty
+                        """
+                        module PosBug exposing (Foo)
+
+                        import Array
+                        """
+                        |> expectImportStart { row = 3, col = 1 }
+                ]
+            ]
+        }
+    ]
+
+
+expectImportStart : Inspect e => SourcePosition.Position -> Result (Array (Run.DeadEnd e)) AST.Module -> Expectation
+expectImportStart expected result =
+    expectFirstStart expected (Result.map .imports result)
+
+
+expectAliasStart : Inspect e => SourcePosition.Position -> Result (Array (Run.DeadEnd e)) AST.Module -> Expectation
+expectAliasStart expected result =
+    expectFirstStart expected (Result.map .aliases result)
+
+
+expectUnionStart : Inspect e => SourcePosition.Position -> Result (Array (Run.DeadEnd e)) AST.Module -> Expectation
+expectUnionStart expected result =
+    expectFirstStart expected (Result.map .unions result)
+
+
+expectFirstStart : Inspect e => SourcePosition.Position -> Result (Array (Run.DeadEnd e)) (Array (SourcePosition.Located a)) -> Expectation
+expectFirstStart expected result =
+    when result is
+        Err err ->
+            Expect.fail (inspect err)
+
+        Ok items ->
+            when Array.first items is
+                Just first ->
+                    Expect.equal expected first.start
+
+                Nothing ->
+                    Expect.fail "Expected at least one declaration"
+
+
+expectRefused : String -> Result (Array (Run.DeadEnd PM.Error)) a -> Expectation
+expectRefused header result =
+    when result is
+        Err deadEnds ->
+            Expect.equal
+                True
+                (Array.any (\deadEnd -> deadEnd.problem == PM.RemovedModuleHeader header) deadEnds)
+
+        Ok _ ->
+            Expect.fail ("a `" ++ header ++ "` was accepted")
+
+
+expectProblem : PM.Error -> Result (Array (Run.DeadEnd PM.Error)) a -> Expectation
+expectProblem problem result =
+    when result is
+        Err deadEnds ->
+            Expect.equal True (Array.any (\deadEnd -> deadEnd.problem == problem) deadEnds)
+
+        Ok _ ->
+            Expect.fail "the module was accepted"
+
+
+expectRefusedModule : Result (Array (Run.DeadEnd PM.Error)) a -> Expectation
+expectRefusedModule result =
+    when result is
+        Err _ ->
+            Expect.pass
+
+        Ok _ ->
+            Expect.fail "the module was accepted"
+
+
+expectOk : Inspect e => Result (Array (Run.DeadEnd e)) a -> Expectation
+expectOk result =
+    when result is
+        Err err ->
+            Expect.fail (inspect err)
+
+        Ok _ ->
+            Expect.pass
+
+
+expect : Inspect e => AST.Module -> Result (Array (Run.DeadEnd e)) AST.Module -> Expectation
+expect expected result =
+    when result is
+        Err err ->
+            Expect.fail (inspect err)
+
+        Ok res ->
+            Expect.equal expected res

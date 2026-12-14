@@ -1,0 +1,236 @@
+module Compiler.Runtime exposing
+    ( Runtime (..)
+    , parent
+    , isAtOrBelow
+    --
+    , toString
+    , fromString
+    , fromPlatform
+    , toPlatform
+    , isBuilt
+    , built
+    , builtNames
+    , impliedTargets
+    )
+
+
+{-| The runtimes a package can declare, from the most general to the most particular.
+
+    any ─┬─ browser
+         ├─ node
+         ├─ beam
+         ├─ os ───┬─ linux
+         │        ├─ darwin
+         │        └─ windows
+         └─ host
+
+A package declares the most general runtime it works on, and a build is
+compatible with it when the build's runtime is at or below that one. The
+compiler builds for `any`, `browser` and `node`, which are the three
+[Platform](Compiler.Platform#Platform)s it had before the hierarchy, for `beam`
+since D405 (geng-lang `m2-interop.md` §EI10), which the backend is told as
+`node`, and for `host` since D619 (`m3-embed.md`), which is a platform of its
+own. A package may declare any of the nine.
+
+@docs Runtime, parent, isAtOrBelow
+
+## Value conversion
+
+@docs toString, fromString, fromPlatform, toPlatform, isBuilt, built, builtNames
+
+## Targets
+
+@docs impliedTargets
+-}
+
+import Compiler.Platform as Platform exposing (Platform)
+
+
+{-| A runtime, as `geng.toml` names it.
+-}
+type Runtime
+    = Any
+    | Browser
+    | Node
+    | Beam
+    | Os
+    | Linux
+    | Darwin
+    | Windows
+    | Host
+
+
+{-| The runtime directly above this one, and nothing above `any`.
+-}
+parent : Runtime -> Maybe Runtime
+parent runtime =
+    when runtime is
+        Any ->
+            Nothing
+
+        Linux ->
+            Just Os
+
+        Darwin ->
+            Just Os
+
+        Windows ->
+            Just Os
+
+        _ ->
+            Just Any
+
+
+{-| Whether a build for the first runtime can use a package declaring the
+second: the second is the first or above it.
+-}
+isAtOrBelow : Runtime -> Runtime -> Bool
+isAtOrBelow build declared =
+    if build == declared then
+        True
+
+    else
+        when parent build is
+            Just above ->
+                isAtOrBelow above declared
+
+            Nothing ->
+                False
+
+
+{-| The name `geng.toml` writes.
+-}
+toString : Runtime -> String
+toString runtime =
+    when runtime is
+        Any -> "any"
+        Browser -> "browser"
+        Node -> "node"
+        Beam -> "beam"
+        Os -> "os"
+        Linux -> "linux"
+        Darwin -> "darwin"
+        Windows -> "windows"
+        Host -> "host"
+
+
+{-| The runtime a name names, the inverse of [toString](#toString).
+-}
+fromString : String -> Maybe Runtime
+fromString value =
+    when value is
+        "any" -> Just Any
+        "browser" -> Just Browser
+        "node" -> Just Node
+        "beam" -> Just Beam
+        "os" -> Just Os
+        "linux" -> Just Linux
+        "darwin" -> Just Darwin
+        "windows" -> Just Windows
+        "host" -> Just Host
+        _ -> Nothing
+
+
+{-| The runtime a platform is: `common` was `any`.
+-}
+fromPlatform : Platform -> Runtime
+fromPlatform platform =
+    when platform is
+        Platform.Common -> Any
+        Platform.Browser -> Browser
+        Platform.Node -> Node
+        Platform.Host -> Host
+
+
+{-| The platform the compiler builds a runtime as, if it builds for it.
+
+`beam` is built as `node` (D405), and so is `os`. In the backend a platform
+decides one thing outside JavaScript's output, which `main` it accepts, and
+`node`'s is D72's `Task Never {}`, which is a BEAM program's `main` too, and a
+native one's; `common` accepts none. Nothing of Node's reaches a `beam` or an
+`os` build through it: the target gate (D320) and `compiler-node`'s
+`Compiler.Outline.runtimesFor` keep the `node` package out. The one place the
+substitution shows is the wire's `Program.runtime`, which says `node` for both,
+and nothing reads it.
+
+`host` is its own platform (D619, geng-lang `m3-embed.md`): a library has no
+`main`, as `common` has none, but its roots are the values its module exposes,
+each held to what crosses to C, and the backend has to be told that.
+
+`linux`, `darwin` and `windows` are not built: they are for packages below
+`os`, and there is none until the `os` package is (geng-lang `m3-native.md`
+§NA12).
+-}
+toPlatform : Runtime -> Maybe Platform
+toPlatform runtime =
+    when runtime is
+        Any -> Just Platform.Common
+        Browser -> Just Platform.Browser
+        Node -> Just Platform.Node
+        Beam -> Just Platform.Node
+        Os -> Just Platform.Node
+        -- the platforms under `os` (geng-lang D1074) are `os`'s to the
+        -- backend; which one a build is for is the build's own input
+        Linux -> Just Platform.Node
+        Windows -> Just Platform.Node
+        Host -> Just Platform.Host
+        _ -> Nothing
+
+
+{-| The targets a package of this runtime is taken to serve when its
+`geng.toml` declares no `target` (geng-lang `geng-doc.md` §DC13, Dgmk48): `any`
+every one, `browser` and `node` `js` and `wasm`, `beam` `beam`, and `os`, the
+operating systems under it and `host` `native`. A package whose externs serve
+less must say so with `target`, so that a reader of its manifest is not told
+`any` of a package only JavaScript can build.
+-}
+impliedTargets : Runtime -> Array String
+impliedTargets runtime =
+    when runtime is
+        Any -> [ "beam", "js", "native", "wasm" ]
+        Browser -> [ "js", "wasm" ]
+        Node -> [ "js", "wasm" ]
+        Beam -> [ "beam" ]
+        Os -> [ "native" ]
+        Linux -> [ "native" ]
+        Darwin -> [ "native" ]
+        Windows -> [ "native" ]
+        Host -> [ "native" ]
+
+
+{-| Whether the compiler builds for a runtime.
+-}
+isBuilt : Runtime -> Bool
+isBuilt runtime =
+    when toPlatform runtime is
+        Just _ -> True
+        Nothing -> False
+
+
+{-| The runtimes the compiler builds for, in the order they are named to a
+person: the ones [isBuilt](#isBuilt) says yes to.
+-}
+built : Array Runtime
+built =
+    [ Any, Browser, Node, Beam, Os, Host ]
+
+
+{-| [built](#built) as a sentence names it, for the messages that refuse a
+runtime: `any, browser, node, beam, os and host`.
+-}
+builtNames : String
+builtNames =
+    let
+        names =
+            Array.map toString built
+    in
+    when Array.popLast names is
+        Just { last, initial } ->
+            if Array.isEmpty initial then
+                last
+
+            else
+                String.join ", " initial ++ " and " ++ last
+
+        Nothing ->
+            ""

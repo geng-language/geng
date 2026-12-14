@@ -1,0 +1,764 @@
+module Compiler.Parse.Type exposing
+    ( Error (..)
+    , expression
+    , term
+    , annotation
+    , errorToString
+    )
+
+
+{-| This module provides parsers for Geng type expressions.
+
+@docs expression, term, annotation, Error, errorToString
+-}
+
+
+import Compiler.Parse.Context exposing (Context)
+import String.Parser.Advanced as Parser exposing (Parser)
+import Compiler.SourcePosition as SourcePosition
+import Compiler.Ast.Source as AST
+import Compiler.Parse.Variable as Variable
+import Compiler.Parse.Number as Number
+import Compiler.Parse.Operator as Operator
+import Compiler.Parse.Space as Space
+
+
+{-| The kind of errors that can happen while parsing types.
+-}
+type Error
+    = ExpectedChar Char
+    | ExpectedString String
+    | VariableError Variable.Error
+    | ExpectedIndent
+    | SpaceError Space.Error
+    | BadRefinement
+    | RetiredMoved
+
+
+{-| Returns a human-readable description of an `Error`.
+-}
+errorToString : Error -> String
+errorToString error =
+    when error is
+        ExpectedChar char ->
+            "Expected '" ++ String.fromChar char ++ "'"
+        
+        ExpectedString str ->
+            "Expected string '" ++ str ++ "'"
+        
+        VariableError varError ->
+            Variable.errorToString varError
+        
+        ExpectedIndent ->
+            "Expected indentation"
+        
+        SpaceError spaceError ->
+            Space.errorToString spaceError
+
+        RetiredMoved ->
+            "A signature marks an argument the function takes with `taken`, not `moved`: (taken b : Builder a)"
+
+        BadRefinement ->
+            "Expected a refinement's predicate: integer literals, argument names and their fields, a measure applied to a name or a field, True, False, not, a unary -, parentheses, and + - * < <= > >= == /= && ||"
+
+
+spaceParser : Parser Context Error {}
+spaceParser =
+    Parser.mapError SpaceError Space.parser
+
+
+{-| Use this to parse an annotation: a type, optionally qualified by a
+constraint context.
+
+    String.Parser.run annotation Compiler.Parse.Context.empty source
+
+A context has to be recognized before it can be parsed, because both of its
+shapes are already something else. `Eq a` is a perfectly good type, and `(`
+opens a parenthesized type as readily as a constraint list; the only thing that
+separates them is the `=>` several tokens later. So the whole context is
+`backtrackable`, and an annotation with no context costs one failed attempt
+over a handful of tokens.
+-}
+annotation : Parser Context Error AST.Annotation
+annotation =
+    Parser.succeed
+        (\ctx tipe ->
+            { constraints = ctx.constraints
+            , contextClose = ctx.close
+            , type_ = tipe
+            }
+        )
+        |> Parser.keep
+            (Parser.oneOf
+                [ Parser.backtrackable context
+                , Parser.succeed { constraints = [], close = Nothing }
+                ]
+            )
+        |> Parser.keep expression
+
+
+{-| The constraints, and where a parenthesized list's `)` ends: one column past
+it, as a `Located`'s end is. The formatter needs the `)` to tell a comment
+written before it from one written after it, which nothing else in the
+annotation records.
+-}
+context : Parser Context Error { constraints : Array AST.Constraint, close : Maybe SourcePosition.Position }
+context =
+    Parser.succeed identity
+        |> Parser.keep
+            (Parser.oneOf
+                [ Parser.succeed (\constraints close -> { constraints = constraints, close = Just close })
+                    |> Parser.skip (Parser.chompChar '(' (ExpectedChar '('))
+                    |> Parser.skip spaceParser
+                    |> Parser.keep (Parser.loop [] constraintLoopParser)
+                    |> Parser.keep Parser.getPosition
+                , constraint
+                    |> Parser.map (\one -> { constraints = [ one ], close = Nothing })
+                ]
+            )
+        |> Parser.skip spaceParser
+        |> Parser.skip (Parser.token "=>" (ExpectedString "=>"))
+        |> Parser.skip spaceParser
+
+
+constraintLoopParser : Array AST.Constraint -> Parser Context Error (Parser.Step (Array AST.Constraint) (Array AST.Constraint))
+constraintLoopParser constraints =
+    Parser.succeed (\one step -> step (Array.pushLast one constraints))
+        |> Parser.keep constraint
+        |> Parser.keep
+            (Parser.oneOf
+                [ Parser.succeed Parser.Loop
+                    |> Parser.skip (Parser.chompChar ',' (ExpectedChar ','))
+                    |> Parser.skip spaceParser
+                , Parser.succeed (\done -> Parser.Done done)
+                    |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
+                ]
+            )
+
+
+constraint : Parser Context Error AST.Constraint
+constraint =
+    Parser.succeed
+        (\start var classEnd varStart name varEnd ->
+            when var is
+                Variable.Unqualified className ->
+                    { qualifier = Nothing
+                    , class = SourcePosition.at start classEnd className
+                    , var = SourcePosition.at varStart varEnd name
+                    }
+
+                Variable.Qualified { module_, name = className } ->
+                    { qualifier = Just module_
+                    , class = SourcePosition.at start classEnd className
+                    , var = SourcePosition.at varStart varEnd name
+                    }
+        )
+        |> Parser.keep Parser.getPosition
+        |> Parser.keep (Parser.mapError VariableError Variable.foreignUpper)
+        |> Parser.keep Parser.getPosition
+        |> Parser.skip spaceParser
+        |> Parser.keep Parser.getPosition
+        |> Parser.keep (Parser.mapError VariableError Variable.lowerCase)
+        |> Parser.keep Parser.getPosition
+        |> Parser.skip spaceParser
+
+
+{-| Use this to parse type expressions.
+
+    String.Parser.run expression Compiler.Parse.Context.empty source
+-}
+expression : Parser Context Error AST.Type
+expression =
+    Parser.oneOf
+        [ app
+        , term
+        ]
+        |> Parser.andThen
+            (\tipe ->
+                Parser.oneOf
+                    [ Parser.succeed
+                        (\next ->
+                            SourcePosition.at
+                                tipe.start
+                                next.end
+                                (AST.TLambda { from = tipe, to = next })
+                        )
+                        |> Parser.skip checkIndent
+                        |> Parser.skip (Parser.token "->" (ExpectedString "->"))
+                        |> Parser.skip spaceParser
+                        |> Parser.skip checkIndent
+                        |> Parser.keep (Parser.lazy (\_ -> expression))
+                    , Parser.succeed tipe
+                    ]
+            )
+
+
+checkIndent : Parser Context Error {}
+checkIndent =
+    Parser.mapError (\_ -> ExpectedIndent) Space.checkIndent
+
+
+app : Parser Context Error AST.Type
+app =
+    Parser.succeed
+        (\start var end args ->
+            let
+                argsEnd =
+                    Array.last args
+                        |> Maybe.map .end
+                        |> Maybe.withDefault end
+            in
+            when var is
+                Variable.Unqualified name ->
+                    SourcePosition.at start argsEnd <|
+                        AST.TType
+                            { name = SourcePosition.at start end name
+                            , args = args
+                            }
+
+                Variable.Qualified { module_, name } ->
+                    SourcePosition.at start argsEnd <|
+                        AST.TTypeQual
+                            { varRegion = { start = start, end = end }
+                            , qualifier = module_
+                            , name = name
+                            , args = args
+                            }
+        )
+        |> Parser.keep Parser.getPosition
+        |> Parser.keep (Parser.mapError VariableError Variable.foreignUpper)
+        |> Parser.keep Parser.getPosition
+        |> Parser.skip spaceParser
+        |> Parser.keep (Parser.loop [] typeArgsParser)
+
+
+typeArgsParser : Array AST.Type -> Parser Context Error (Parser.Step (Array AST.Type) (Array AST.Type))
+typeArgsParser array =
+    Parser.oneOf
+        -- Each argument is a term, as the Haskell parser has it: read as a whole
+        -- type, `Dict String Int -> Int` was `Dict (String (Int -> Int))` and
+        -- `Maybe Maybe Int` was `Maybe (Maybe Int)`, which `gren make` reads as
+        -- `Maybe` given two arguments (compiler-common#32's cause).
+        [ Parser.succeed (\expr -> Parser.Loop (Array.pushLast expr array))
+            |> Parser.skip (Parser.mapError (\_ -> ExpectedIndent) Space.checkIndent)
+            |> Parser.keep term
+            |> Parser.skip spaceParser
+        , Parser.succeed {}
+            |> Parser.map (\_ -> Parser.Done array)
+        ]
+
+
+{-| A type that needs no parentheses to be an argument: a name with no
+arguments, a variable, a record or a parenthesized type.
+-}
+term : Parser Context Error AST.Type
+term =
+    Parser.getPosition
+        |> Parser.andThen
+            (\start ->
+                Parser.oneOf
+                    [ Parser.succeed
+                        (\var end ->
+                            SourcePosition.at
+                                start
+                                end
+                                (when var is
+                                    Variable.Unqualified name ->
+                                        AST.TType
+                                            { name = SourcePosition.at start end name
+                                            , args = []
+                                            }
+
+                                    Variable.Qualified { module_, name } ->
+                                        AST.TTypeQual
+                                            { varRegion = { start = start, end = end }
+                                            , qualifier = module_
+                                            , name = name
+                                            , args = []
+                                            }
+                                )
+                        )
+                        |> Parser.keep (Parser.mapError VariableError Variable.foreignUpper)
+                        |> Parser.keep Parser.getPosition
+                    , Parser.succeed (\var end -> SourcePosition.at start end (AST.TVar var))
+                        |> Parser.keep (Parser.mapError VariableError Variable.lowerCase)
+                        |> Parser.keep Parser.getPosition
+                    , Parser.succeed (\inner end -> SourcePosition.at start end inner)
+                        |> Parser.skip (Parser.chompChar '(' (ExpectedChar '('))
+                        |> Parser.skip spaceParser
+                        |> Parser.keep parenthesized
+                        |> Parser.keep Parser.getPosition
+                    , Parser.succeed (\record end -> SourcePosition.at start end record)
+                        |> Parser.keep recordParser
+                        |> Parser.keep Parser.getPosition
+                    ]
+                    |> Parser.skip spaceParser
+            )
+
+
+{-| What follows a `(` in a type: a named type, `(b : Bytes)` or
+`(i : Int where 0 <= i)` (geng-lang `m4-refine.md` D814), or a parenthesized
+one. A name followed by a colon is what tells them apart, since a type
+variable is never followed by one, so that much is backtrackable and
+`(a -> b)` costs one failed attempt.
+-}
+parenthesized : Parser Context Error AST.Type_
+parenthesized =
+    Parser.oneOf
+        [ named
+        , Parser.succeed AST.TParens
+            |> Parser.keep (Parser.lazy (\_ -> expression))
+            |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
+        ]
+
+
+named : Parser Context Error AST.Type_
+named =
+    Parser.succeed
+        (\head tipe maybeRefinement ->
+            AST.TNamed { takenAt = head.takenAt, name = head.name, type_ = tipe, refinement = maybeRefinement }
+        )
+        |> Parser.keep namedHead
+        |> Parser.skip spaceParser
+        |> Parser.keep (Parser.lazy (\_ -> expression))
+        |> Parser.keep whereClause
+        |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
+
+
+{-| A `where` and its predicate, when one follows a type: in a named type,
+`(i : Int where 0 <= i)`, and after a record field's type, `index : Int where
+index < Array.length items` (geng-lang `m4-refine-t1.md` TO8, Dnene15).
+-}
+whereClause : Parser Context Error (Maybe AST.Refinement)
+whereClause =
+    Parser.oneOf
+        [ Parser.succeed (\whereAt p -> Just { whereAt = whereAt, predicate = p })
+            |> Parser.keep Parser.getPosition
+            |> Parser.skip (Variable.keyword "where" (ExpectedString "where"))
+            |> Parser.skip spaceParser
+            |> Parser.keep predicate
+        , Parser.succeed Nothing
+        ]
+
+
+{-| A name and its colon, with `taken` before the name when it is written
+(geng-lang `m4-own.md` D920). `taken` is a keyword only there: `(taken : Int)`
+names a value `taken`. `moved`, the mark's word until geng-lang Dnene18, is
+refused there with `RetiredMoved`, and is still a name in `(moved : Int)`.
+-}
+namedHead : Parser Context Error { takenAt : Maybe SourcePosition.Position, name : SourcePosition.Located String }
+namedHead =
+    Parser.oneOf
+        [ Parser.succeed (\at name -> { takenAt = Just at, name = name })
+            |> Parser.keep Parser.getPosition
+            |> Parser.skip (Variable.keyword "taken" (ExpectedString "taken"))
+            |> Parser.skip spaceParser
+            |> Parser.keep (SourcePosition.parser (Parser.mapError VariableError Variable.lowerCase))
+            |> Parser.skip spaceParser
+            |> Parser.skip (Parser.chompChar ':' (ExpectedChar ':'))
+            |> Parser.backtrackable
+        , Parser.succeed {}
+            |> Parser.skip (Variable.keyword "moved" (ExpectedString "moved"))
+            |> Parser.skip spaceParser
+            |> Parser.skip (Parser.mapError VariableError Variable.lowerCase)
+            |> Parser.skip spaceParser
+            |> Parser.skip (Parser.chompChar ':' (ExpectedChar ':'))
+            |> Parser.backtrackable
+            |> Parser.andThen (\_ -> Parser.commit {})
+            |> Parser.andThen (\_ -> Parser.problem RetiredMoved)
+        , Parser.succeed (\name -> { takenAt = Nothing, name = name })
+            |> Parser.keep (SourcePosition.parser (Parser.mapError VariableError Variable.lowerCase))
+            |> Parser.skip spaceParser
+            |> Parser.skip (Parser.chompChar ':' (ExpectedChar ':'))
+            |> Parser.backtrackable
+        ]
+
+
+
+-- PREDICATES
+
+
+{-| A refinement's predicate, read by its own grammar rather than by the
+expression parser, which imports this module (D815). It holds what D808
+allows: integer literals, names, a qualified function applied to one name (a
+measure, `Bytes.length b`), `True`, `False`, `not`, unary `-`, the operators
+`+ - * // < <= > >= == /= && ||` and parentheses; and since Dgmk6 the
+remainders `modBy`, `divFloor` and `remainderBy` of two operands (geng-lang
+`m4-refine-wrap.md` §WR5); and since Dgmk12 `Bitwise`'s methods, qualified
+as code writes them, `Bitwise.and 255 x`, each operand as a remainder's is
+(§WR12); and since Dgmk31 `^`, which the compiler folds when both sides are
+literals (§WR37) and keeps with a literal base and an exponent a value
+names (§WR38).
+
+The operators are read as a chain nested to the left, as the expression parser
+reads them, and are given their precedence where every chain is, so a
+predicate is the expression it would be anywhere else. That `a < b < c` does
+not type, or that a `*` needs a literal side, is for the checker to say.
+-}
+predicate : Parser Context Error AST.Expression
+predicate =
+    operand
+        |> Parser.andThen (\first -> Parser.loop first predicateChain)
+
+
+predicateChain : AST.Expression -> Parser Context Error (Parser.Step AST.Expression AST.Expression)
+predicateChain left =
+    Parser.oneOf
+        [ Parser.succeed
+            (\operator right ->
+                Parser.Loop
+                    (SourcePosition.at left.start
+                        right.end
+                        (AST.Binops { left = left, operator = operator, right = right })
+                    )
+            )
+            |> Parser.keep (SourcePosition.parser predicateOperator)
+            |> Parser.skip spaceParser
+            |> Parser.keep operand
+        , Parser.succeed (Parser.Done left)
+        ]
+
+
+predicateOperator : Parser Context Error String
+predicateOperator =
+    Operator.parser
+        |> Parser.mapError (\_ -> BadRefinement)
+        |> Parser.andThen
+            (\op ->
+                if Array.member op [ "+", "-", "*", "//", "^", "<", "<=", ">", ">=", "==", "/=", "&&", "||" ] then
+                    Parser.succeed op
+
+                else
+                    Parser.problem BadRefinement
+            )
+
+
+{-| One operand of a predicate, and the space after it. -}
+operand : Parser Context Error AST.Expression
+operand =
+    Parser.getPosition
+        |> Parser.andThen
+            (\start ->
+                Parser.oneOf
+                    [ Parser.succeed (\inner end -> SourcePosition.at start end (AST.Parens inner))
+                        |> Parser.skip (Parser.chompChar '(' (ExpectedChar '('))
+                        |> Parser.skip spaceParser
+                        |> Parser.keep (Parser.lazy (\_ -> predicate))
+                        |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
+                        |> Parser.keep Parser.getPosition
+                        |> Parser.skip spaceParser
+                    , Parser.succeed (\inner -> SourcePosition.at start inner.end (AST.Negate inner))
+                        |> Parser.skip (Parser.chompChar '-' BadRefinement)
+                        |> Parser.keep (Parser.lazy (\_ -> operand))
+                    , Parser.succeed (\number end -> SourcePosition.at start end (AST.NumberLiteral number))
+                        |> Parser.keep integer
+                        |> Parser.keep Parser.getPosition
+                        |> Parser.skip spaceParser
+                    , Parser.succeed identity
+                        |> Parser.keep (Parser.mapError VariableError Variable.lowerCase)
+                        |> Parser.andThen (\name -> lowerOperand start name)
+                    , Parser.succeed identity
+                        |> Parser.keep (Parser.mapError VariableError Variable.foreignVar)
+                        |> Parser.andThen (\var -> upperOperand start var)
+                    ]
+            )
+
+
+integer : Parser Context Error Number.Outcome
+integer =
+    Number.parser
+        |> Parser.mapError (\_ -> BadRefinement)
+        |> Parser.andThen
+            (\number ->
+                when number is
+                    Number.FloatingPoint _ ->
+                        Parser.problem BadRefinement
+
+                    _ ->
+                        Parser.succeed number
+            )
+
+
+{-| A name and its fields, `not` and what it negates, or a name applied to a
+name or its field: a program's own measure, written bare in its module or
+exposed by an import, `size t` (geng-lang `m4-refine-t1.md` TO14). -}
+lowerOperand : SourcePosition.Position -> String -> Parser Context Error AST.Expression
+lowerOperand start name =
+    Parser.succeed (\end -> SourcePosition.at start end (AST.Var { name = name, varType = AST.LowVar }))
+        |> Parser.keep Parser.getPosition
+        |> Parser.andThen
+            (\var ->
+                if name == "not" || Array.member name remainders then
+                    Parser.succeed var
+
+                else
+                    predicateFields var
+            )
+        |> Parser.skip spaceParser
+        |> Parser.andThen
+            (\var ->
+                if name == "not" then
+                    Parser.succeed
+                        (\arg -> SourcePosition.at start arg.end (AST.Call { fn = var, args = [ arg ] }))
+                        |> Parser.keep (Parser.lazy (\_ -> operand))
+
+                else if Array.member name remainders then
+                    Parser.succeed
+                        (\divisor dividend -> SourcePosition.at start dividend.end (AST.Call { fn = var, args = [ divisor, dividend ] }))
+                        |> Parser.keep (Parser.lazy (\_ -> remainderOperand))
+                        |> Parser.keep (Parser.lazy (\_ -> remainderOperand))
+
+                else
+                    Parser.oneOf
+                        [ Parser.getPosition
+                            |> Parser.andThen
+                                (\argStart ->
+                                    Parser.succeed (\argName argEnd -> SourcePosition.at argStart argEnd (AST.Var { name = argName, varType = AST.LowVar }))
+                                        |> Parser.keep (Parser.mapError VariableError Variable.lowerCase)
+                                        |> Parser.keep Parser.getPosition
+                                )
+                            |> Parser.andThen predicateFields
+                            |> Parser.map (\arg -> SourcePosition.at start arg.end (AST.Call { fn = var, args = [ arg ] }))
+                            |> Parser.skip spaceParser
+                        , Parser.succeed var
+                        ]
+            )
+
+
+{-| A remainder's divisor or dividend, and the space after it: a literal, a
+name and its fields, a negation of one of these, or a chain in parentheses;
+never a call, so that `modBy d n` reads as it does in code. A name followed
+by a name would otherwise be a call, `d n` (found by the formatter's random
+modules), and a measure, `modBy Array.length a n`, would mean what no
+expression means: in code that is `modBy` given three arguments. A measure
+is written in parentheses here, as it is in code (geng-lang
+`m4-refine-wrap.md` §WR9).
+-}
+remainderOperand : Parser Context Error AST.Expression
+remainderOperand =
+    Parser.getPosition
+        |> Parser.andThen
+            (\start ->
+                Parser.oneOf
+                    [ Parser.succeed (\name end -> SourcePosition.at start end (AST.Var { name = name, varType = AST.LowVar }))
+                        |> Parser.keep (Parser.mapError VariableError Variable.lowerCase)
+                        |> Parser.keep Parser.getPosition
+                        |> Parser.andThen predicateFields
+                        |> Parser.skip spaceParser
+                    , Parser.succeed (\inner -> SourcePosition.at start inner.end (AST.Negate inner))
+                        |> Parser.skip (Parser.chompChar '-' BadRefinement)
+                        |> Parser.keep (Parser.lazy (\_ -> remainderOperand))
+                    , Parser.succeed (\number end -> SourcePosition.at start end (AST.NumberLiteral number))
+                        |> Parser.keep integer
+                        |> Parser.keep Parser.getPosition
+                        |> Parser.skip spaceParser
+                    , Parser.succeed (\inner end -> SourcePosition.at start end (AST.Parens inner))
+                        |> Parser.skip (Parser.chompChar '(' (ExpectedChar '('))
+                        |> Parser.skip spaceParser
+                        |> Parser.keep (Parser.lazy (\_ -> predicate))
+                        |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
+                        |> Parser.keep Parser.getPosition
+                        |> Parser.skip spaceParser
+                    ]
+            )
+
+
+{-| The remainders a predicate may call with two operands, divisor first
+(geng-lang `m4-refine-wrap.md` §WR5).
+-}
+remainders : Array String
+remainders =
+    [ "modBy", "divFloor", "remainderBy" ]
+
+
+{-| The qualified functions a predicate may call with operands that are not
+paths: `Bitwise`'s methods (geng-lang `m4-refine-wrap.md` §WR12, §WR27), and
+the `BigInt` module's exact functions (§WR43), and a container's `member`
+(§WR47), each by its name. Those of one operand are `oneOperand`; the rest
+take two.
+
+The compiler's parser reads these, the operators and `remainders` from its
+`AST.Predicate`, the one copy; geng-lang's `harness/predicate_grammar.py`
+(the refine gate) holds these lists to it (§WR85).
+-}
+bitOperations : Array String
+bitOperations =
+    oneOperand
+        ++ [ "and"
+           , "or"
+           , "xor"
+           , "shiftLeftBy"
+           , "shiftRightBy"
+           , "shiftRightZfBy"
+           , "add"
+           , "mul"
+           , "subBy"
+           , "maskTo"
+           , "toSigned"
+           , "fitsSigned"
+           , "fitsUnsigned"
+           , "member"
+           , "min"
+           , "max"
+           ]
+
+
+oneOperand : Array String
+oneOperand =
+    [ "complement", "popCount", "negate", "abs", "fromInt", "fromInt64", "isZero", "isNegative", "isEven", "isOdd" ]
+
+
+{-| A name's fields, each `.field` glued to what it reads, as an expression's
+are (geng-lang `m4-refine-t1.md` TO5, Dnene13): `m.index`,
+`Array.length m.items`.
+-}
+predicateFields : AST.Expression -> Parser Context Error AST.Expression
+predicateFields current =
+    Parser.oneOf
+        [ Parser.succeed
+            (\name end -> SourcePosition.at current.start end (AST.Access { accessor = name, expression = current }))
+            |> Parser.skip (Parser.chompChar '.' BadRefinement)
+            |> Parser.keep (Parser.mapError VariableError Variable.lowerCase)
+            |> Parser.keep Parser.getPosition
+            |> Parser.andThen predicateFields
+        , Parser.succeed current
+        ]
+
+
+{-| `True`, `False`, or a measure applied to a name or its field:
+`Bytes.length b`. -}
+upperOperand : SourcePosition.Position -> Variable.ForeignVar -> Parser Context Error AST.Expression
+upperOperand start var =
+    Parser.getPosition
+        |> Parser.andThen
+            (\end ->
+                when var is
+                    Variable.Unqualified name ->
+                        if name == "True" || name == "False" then
+                            Parser.succeed (SourcePosition.at start end (AST.Var { name = name, varType = AST.CapVar }))
+                                |> Parser.skip spaceParser
+
+                        else
+                            Parser.problem BadRefinement
+
+                    Variable.Qualified { module_, name } ->
+                        if Array.member name bitOperations then
+                            -- `Bitwise.and c x` and the rest of two operands,
+                            -- `Bitwise.complement x` and `Bitwise.popCount x`
+                            -- of one, each operand as a remainder's (geng-lang
+                            -- `m4-refine-wrap.md` §WR12, §WR27); `BigInt`'s
+                            -- the same (§WR43)
+                            let
+                                fn =
+                                    SourcePosition.at start end (AST.VarQual { varType = AST.LowVar, qualifier = module_, name = name })
+                            in
+                            if Array.member name oneOperand then
+                                Parser.succeed (\arg -> SourcePosition.at start arg.end (AST.Call { fn = fn, args = [ arg ] }))
+                                    |> Parser.skip spaceParser
+                                    |> Parser.keep (Parser.lazy (\_ -> remainderOperand))
+
+                            else
+                                Parser.succeed (\a b -> SourcePosition.at start b.end (AST.Call { fn = fn, args = [ a, b ] }))
+                                    |> Parser.skip spaceParser
+                                    |> Parser.keep (Parser.lazy (\_ -> remainderOperand))
+                                    |> Parser.keep (Parser.lazy (\_ -> remainderOperand))
+
+                        else if String.popFirst name |> Maybe.map (\{ first } -> Char.isLower first) |> Maybe.withDefault False then
+                            let
+                                fn =
+                                    SourcePosition.at start end (AST.VarQual { varType = AST.LowVar, qualifier = module_, name = name })
+                            in
+                            Parser.succeed
+                                (\argStart argName argEnd ->
+                                    SourcePosition.at argStart argEnd (AST.Var { name = argName, varType = AST.LowVar })
+                                )
+                                |> Parser.skip spaceParser
+                                |> Parser.keep Parser.getPosition
+                                |> Parser.keep (Parser.mapError VariableError Variable.lowerCase)
+                                |> Parser.keep Parser.getPosition
+                                |> Parser.andThen predicateFields
+                                |> Parser.map (\arg -> SourcePosition.at start arg.end (AST.Call { fn = fn, args = [ arg ] }))
+                                |> Parser.skip spaceParser
+
+                        else
+                            Parser.problem BadRefinement
+            )
+
+
+recordParser : Parser Context Error AST.Type_
+recordParser =
+    Parser.succeed identity
+        |> Parser.skip (Parser.chompChar '{' (ExpectedChar '{'))
+        |> Parser.skip spaceParser
+        |> Parser.keep
+            (Parser.oneOf
+                [ Parser.succeed (AST.TRecord { fields = [], extending = Nothing })
+                    |> Parser.skip (Parser.chompChar '}' (ExpectedChar '}'))
+                , Parser.succeed (\start var end -> SourcePosition.at start end var)
+                    |> Parser.keep Parser.getPosition
+                    |> Parser.keep (Parser.mapError VariableError Variable.lowerCase)
+                    |> Parser.keep Parser.getPosition
+                    |> Parser.skip spaceParser
+                    |> Parser.andThen
+                        (\var ->
+                            Parser.oneOf
+                                [ Parser.succeed identity
+                                    |> Parser.skip (Parser.chompChar '|' (ExpectedChar '|'))
+                                    |> Parser.skip spaceParser
+                                    |> Parser.keep recordFieldParser
+                                    |> Parser.skip spaceParser
+                                    |> Parser.andThen
+                                        (\firstPair ->
+                                            Parser.loop [ firstPair ] innerRecordParser
+                                        )
+                                    |> Parser.map (\fields -> AST.TRecord { fields = fields, extending = Just var })
+                                , Parser.succeed identity
+                                    |> Parser.skip (Parser.chompChar ':' (ExpectedChar ':'))
+                                    |> Parser.skip spaceParser
+                                    |> Parser.keep
+                                        (Parser.succeed (\expr refinement -> { expr = expr, refinement = refinement })
+                                            |> Parser.keep expression
+                                            |> Parser.keep whereClause
+                                        )
+                                    |> Parser.skip spaceParser
+                                    |> Parser.andThen
+                                        (\{ expr, refinement } ->
+                                            Parser.loop [ { field = var, signature = expr, refinement = refinement } ] innerRecordParser
+                                        )
+                                    |> Parser.map (\fields -> AST.TRecord { fields = fields, extending = Nothing })
+                                ]
+                        )
+                ]
+            )
+
+
+recordFieldParser : Parser Context Error AST.TRecordField
+recordFieldParser =
+    Parser.succeed
+        (\fieldStart field fieldEnd signature refinement ->
+            { field = SourcePosition.at fieldStart fieldEnd field
+            , signature = signature
+            , refinement = refinement
+            }
+        )
+        |> Parser.keep Parser.getPosition
+        |> Parser.keep (Parser.mapError VariableError Variable.lowerCase)
+        |> Parser.keep Parser.getPosition
+        |> Parser.skip spaceParser
+        |> Parser.skip (Parser.chompChar ':' (ExpectedChar ':'))
+        |> Parser.skip spaceParser
+        |> Parser.keep expression
+        |> Parser.keep whereClause
+
+
+innerRecordParser : Array AST.TRecordField -> Parser Context Error (Parser.Step (Array AST.TRecordField) (Array AST.TRecordField))
+innerRecordParser array =
+    Parser.oneOf
+        [ Parser.chompChar '}' (ExpectedChar '}')
+            |> Parser.map (\_ -> Parser.Done array)
+        , Parser.succeed (\expr -> Parser.Loop (Array.pushLast expr array))
+            |> Parser.skip (Parser.chompChar ',' (ExpectedChar ','))
+            |> Parser.skip spaceParser
+            |> Parser.keep recordFieldParser
+            |> Parser.skip spaceParser
+        ]

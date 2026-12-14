@@ -1,0 +1,137 @@
+module Test.Compiler.PackageName exposing (suites)
+
+import Compiler.PackageName as Pkg
+import Expect exposing (Expectation)
+import Test exposing (Test, group, pure)
+
+
+{-| An identifier was an `author/name` pair until Geng's packaging.md K7 made it
+a URL path, so these are the rules `fromString` states for that shape.
+-}
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "PackageName"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "fromString"
+                [ accepts "github.com/geng-language/node"
+                , accepts "gitlab.com/acme/tooling/argparse"
+                , accepts "git.corp.example/team/pkg.git/sub"
+                , accepts "core"
+                , accepts "os"
+                , accepts "civil-time"
+                , accepts "a-b.example/X_y.z/Upper"
+                , pure "toString gives back what was read" <| \{} ->
+                    Pkg.fromString "gitlab.com/acme/tooling/argparse"
+                        |> Maybe.map Pkg.toString
+                        |> Expect.equal (Just "gitlab.com/acme/tooling/argparse")
+                , group "Refused"
+                    [ refuses "" "empty"
+                    , refuses "github.com" "a host alone"
+                    , refuses "gren-lang/core" "an author/name pair, whose first part has no dot"
+                    , refuses "https://github.com/x/y" "a scheme"
+                    , refuses "github.com/x/y/" "a trailing slash"
+                    , refuses "github.com//y" "an empty element"
+                    , refuses "GitHub.com/x/y" "an upper-case host"
+                    , refuses ".github.com/x/y" "a host beginning with a dot"
+                    , refuses "github.com./x/y" "a host ending with a dot"
+                    , refuses "-github.com/x/y" "a host beginning with a hyphen"
+                    , refuses "github.com-/x/y" "a host ending with a hyphen"
+                    , refuses "github..com/x/y" "a host with two dots together"
+                    , refuses "git_hub.com/x/y" "an underscore in a host"
+                    , refuses "github.com/x/.." "a .. element"
+                    , refuses "github.com/./y" "a . element"
+                    , refuses "github.com/.x/y" "an element beginning with a dot"
+                    , refuses "github.com/x./y" "an element ending with a dot"
+                    , refuses "github.com/x y/z" "whitespace"
+                    , refuses "github.com/x]/y" "a bracket"
+                    , refuses "Core" "Core, which is not core"
+                    , refuses "Os" "a standard name with an upper-case letter"
+                    , refuses "-os" "a standard name beginning with a hyphen"
+                    , refuses "os-" "a standard name ending with a hyphen"
+                    , refuses "civil_time" "an underscore in a standard name"
+                    , refuses "app" "app, which the backend keeps for an application's modules"
+                    , refuses "kernel" "kernel, which the backend keeps for the kernel"
+                    ]
+                ]
+            , group "isPrefix"
+                [ pure "a host is a prefix" <| \{} ->
+                    Expect.equal True (Pkg.isPrefix "git.corp.example")
+                , pure "a host and a path is a prefix" <| \{} ->
+                    Expect.equal True (Pkg.isPrefix "github.com/geng-language")
+                , pure "core is not a prefix" <| \{} ->
+                    Expect.equal False (Pkg.isPrefix "core")
+                , pure "a trailing slash is the caller's to remove" <| \{} ->
+                    Expect.equal False (Pkg.isPrefix "github.com/geng-language/")
+                ]
+            , group "hasPrefix and dropPrefix"
+                [ pure "an identifier has its own whole name" <| \{} ->
+                    Expect.equal True (Pkg.hasPrefix "github.com/x/y" (name "github.com/x/y"))
+                , pure "a whole element at a time" <| \{} ->
+                    Expect.equal True (Pkg.hasPrefix "github.com/x" (name "github.com/x/y"))
+                , pure "not the neighbour that shares its letters" <| \{} ->
+                    Expect.equal False (Pkg.hasPrefix "github.com/x" (name "github.com/xy/z"))
+                , pure "dropPrefix gives what is past the prefix" <| \{} ->
+                    Expect.equal (Just "tooling/argparse") (Pkg.dropPrefix "gitlab.com/acme" (name "gitlab.com/acme/tooling/argparse"))
+                , pure "dropPrefix of the whole identifier is empty" <| \{} ->
+                    Expect.equal (Just "") (Pkg.dropPrefix "github.com/x/y" (name "github.com/x/y"))
+                , pure "dropPrefix of a neighbour is Nothing" <| \{} ->
+                    Expect.equal Nothing (Pkg.dropPrefix "github.com/x" (name "github.com/xy/z"))
+                ]
+            , group "toFileName"
+                [ pure "the documented example" <| \{} ->
+                    Expect.equal "github_dcom-geng_hlanguage-argparse" (Pkg.toFileName (name "github.com/geng-language/argparse"))
+                , pure "_ . and - each have an escape, and / is -" <| \{} ->
+                    Expect.equal "a_ub_dc_hd-e" (Pkg.escapePath "a_b.c-d/e")
+                , pure "two identifiers that differ only in their separators differ" <| \{} ->
+                    Expect.notEqual
+                        (Pkg.toFileName (name "host.example/a-b/c"))
+                        (Pkg.toFileName (name "host.example/a/b-c"))
+                , pure "an escaped name has no __ in it" <| \{} ->
+                    Expect.equal False (String.contains "__" (Pkg.toFileName (name "a__b.example/c__d/_e_")))
+                ]
+            , group "isStandard"
+                [ pure "core is standard" <| \{} ->
+                    Expect.equal True (Pkg.isStandard Pkg.core)
+                , pure "a bare name is standard" <| \{} ->
+                    Expect.equal (Just True) (Maybe.map Pkg.isStandard (Pkg.fromString "test-runner-node"))
+                , pure "a hosted identifier is not" <| \{} ->
+                    Expect.equal (Just False) (Maybe.map Pkg.isStandard (Pkg.fromString "github.com/geng-language/argparse"))
+                ]
+            , group "isCore"
+                [ pure "core is core" <| \{} ->
+                    Expect.equal True (Pkg.isCore Pkg.core)
+                , pure "core read from a string is core" <| \{} ->
+                    Expect.equal (Just True) (Maybe.map Pkg.isCore (Pkg.fromString "core"))
+                , pure "node is not core" <| \{} ->
+                    Expect.equal False (Pkg.isCore Pkg.node)
+                ]
+            ]
+        }
+    ]
+
+
+name : String -> Pkg.PackageName
+name str =
+    Pkg.fromString str
+        |> Maybe.withDefault Pkg.example
+
+
+accepts : String -> Test {}
+accepts str =
+    pure ("accepts " ++ str) <| \{} ->
+        Pkg.fromString str
+            |> Maybe.map Pkg.toString
+            |> Expect.equal (Just str)
+
+
+refuses : String -> String -> Test {}
+refuses str why =
+    pure ("refuses " ++ why) <| \{} ->
+        Pkg.fromString str
+            |> Maybe.map Pkg.toString
+            |> Expect.equal Nothing

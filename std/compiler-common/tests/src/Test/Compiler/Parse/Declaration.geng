@@ -1,0 +1,993 @@
+module Test.Compiler.Parse.Declaration exposing (suites)
+
+import Compiler.Ast.Source as AST
+import Compiler.Parse.Context as Context
+import Compiler.Parse.Declaration as PD
+import Compiler.Parse.Expression as Expr
+import Compiler.Parse.Variable as Var
+import Compiler.SourcePosition as SourcePosition
+import Expect exposing (Expectation)
+import String.Parser.Advanced as Parser
+import Test exposing (Test, fuzz, group, pure)
+import Test.Compiler.Parse.Run as Run
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Parse.Declaration"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "type alias"
+                [ pure "Simple case" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        type alias Name = String
+                        """
+                        |> expect
+                            (PD.Alias
+                                { name =
+                                    SourcePosition.at
+                                        { row = 1, col = 12 }
+                                        { row = 1, col = 16 }
+                                        "Name"
+                                , vars = []
+                                , type_ =
+                                    SourcePosition.at
+                                        { row = 1, col = 19 }
+                                        { row = 1, col = 25 }
+                                        (AST.TType
+                                            { name =
+                                                SourcePosition.at
+                                                    { row = 1, col = 19 }
+                                                    { row = 1, col = 25 }
+                                                    "String"
+                                            , args = []
+                                            }
+                                        )
+                                }
+                            )
+                , pure "With doc comment" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        {-| Docs for Name
+                        -}
+                        type alias Name = String
+                        """
+                        |> expectDoc
+                            (SourcePosition.at
+                                { row = 1, col = 1 }
+                                { row = 2, col = 3 }
+                                " Docs for Name\n"
+                            )
+                            (PD.Alias
+                                { name =
+                                    SourcePosition.at
+                                        { row = 3, col = 12 }
+                                        { row = 3, col = 16 }
+                                        "Name"
+                                , vars = []
+                                , type_ =
+                                    SourcePosition.at
+                                        { row = 3, col = 19 }
+                                        { row = 3, col = 25 }
+                                        (AST.TType
+                                            { name =
+                                                SourcePosition.at
+                                                    { row = 3, col = 19 }
+                                                    { row = 3, col = 25 }
+                                                    "String"
+                                            , args = []
+                                            }
+                                        )
+                                }
+                            )
+                , pure "With nested doc comment" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        {-| Docs for {- Name -}
+                        -}
+                        type alias Name = String
+                        """
+                        |> expectDoc
+                            (SourcePosition.at
+                                { row = 1, col = 1 }
+                                { row = 2, col = 3 }
+                                " Docs for {- Name -}\n"
+                            )
+                            (PD.Alias
+                                { name =
+                                    SourcePosition.at
+                                        { row = 3, col = 12 }
+                                        { row = 3, col = 16 }
+                                        "Name"
+                                , vars = []
+                                , type_ =
+                                    SourcePosition.at
+                                        { row = 3, col = 19 }
+                                        { row = 3, col = 25 }
+                                        (AST.TType
+                                            { name =
+                                                SourcePosition.at
+                                                    { row = 3, col = 19 }
+                                                    { row = 3, col = 25 }
+                                                    "String"
+                                            , args = []
+                                            }
+                                        )
+                                }
+                            )
+                , pure "Args" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        type alias MyDict k v = Dict k v
+                        """
+                        |> expect
+                            (PD.Alias
+                                { name =
+                                    SourcePosition.at
+                                        { row = 1, col = 12 }
+                                        { row = 1, col = 18 }
+                                        "MyDict"
+                                , vars =
+                                    [ SourcePosition.at
+                                        { row = 1, col = 19 }
+                                        { row = 1, col = 20 }
+                                        "k"
+                                    , SourcePosition.at
+                                        { row = 1, col = 21 }
+                                        { row = 1, col = 22 }
+                                        "v"
+                                    ]
+                                , type_ =
+                                    SourcePosition.at
+                                        { row = 1, col = 25 }
+                                        { row = 1, col = 33 }
+                                        (AST.TType
+                                            { name =
+                                                SourcePosition.at
+                                                    { row = 1, col = 25 }
+                                                    { row = 1, col = 29 }
+                                                    "Dict"
+                                            , args =
+                                                [ SourcePosition.at
+                                                    { row = 1, col = 30 }
+                                                    { row = 1, col = 31 }
+                                                    (AST.TVar "k")
+                                                , SourcePosition.at
+                                                    { row = 1, col = 32 }
+                                                    { row = 1, col = 33 }
+                                                    (AST.TVar "v")
+                                                ]
+                                            }
+                                        )
+                                }
+                            )
+                , pure "Should stop parsing after type alias, not consume following value" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        type alias Person = Worker
+
+                        num = 1
+                        """
+                        |> expect
+                            (PD.Alias
+                                { name =
+                                    SourcePosition.at
+                                        { row = 1, col = 12 }
+                                        { row = 1, col = 18 }
+                                        "Person"
+                                , vars = []
+                                , type_ =
+                                    SourcePosition.at
+                                        { row = 1, col = 21 }
+                                        { row = 1, col = 27 }
+                                        (AST.TType
+                                            { name =
+                                                SourcePosition.at
+                                                    { row = 1, col = 21 }
+                                                    { row = 1, col = 27 }
+                                                    "Worker"
+                                            , args = []
+                                            }
+                                        )
+                                }
+                            )
+                , pure "Should fail if it doesn't start at col 1" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        {-| docs -}
+                          type alias Person = Worker
+                        """
+                        |> expectErr PD.ExpectedColumnOne
+                ]
+            , group "type union"
+                [ pure "Simple case" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        type Direction
+                            = Left
+                            | Right
+                        """
+                        |> expect
+                            (PD.Union
+                                { name =
+                                    SourcePosition.at
+                                        { row = 1, col = 6 }
+                                        { row = 1, col = 15 }
+                                        "Direction"
+                                , vars = []
+                                , derives = []
+                                , affine = False
+                                , keyword = { row = 1, col = 1 }
+                                , variants =
+                                    [ SourcePosition.at
+                                        { row = 2, col = 7 }
+                                        { row = 2, col = 11 }
+                                        { name =
+                                            SourcePosition.at
+                                                { row = 2, col = 7 }
+                                                { row = 2, col = 11 }
+                                                "Left"
+                                        , doc = Nothing
+                                        , payload = Nothing
+                                        }
+                                    , SourcePosition.at
+                                        { row = 3, col = 7 }
+                                        { row = 3, col = 12 }
+                                        { name =
+                                            SourcePosition.at
+                                                { row = 3, col = 7 }
+                                                { row = 3, col = 12 }
+                                                "Right"
+                                        , doc = Nothing
+                                        , payload = Nothing
+                                        }
+                                    ]
+                                }
+                            )
+                , group "a variant's doc comment (geng-lang m4-refine-t1.md TO24)"
+                    [ pure "on the line above each variant's name" <| \_ ->
+                        Run.run PD.parser
+                            Context.empty
+                            """
+                            type Reason
+                                = {-| what was missing -}
+                                  Input
+                                | {-| a setting not set -}
+                                  Unset
+                            """
+                            |> expectVariantDocs
+                                [ { name = "Input", doc = Just { text = " what was missing ", start = { row = 2, col = 7 } } }
+                                , { name = "Unset", doc = Just { text = " a setting not set ", start = { row = 4, col = 7 } } }
+                                ]
+                    , pure "on the same line as the name" <| \_ ->
+                        Run.run PD.parser
+                            Context.empty
+                            """
+                            type Reason
+                                = {-| what was missing -} Input
+                                | {-| a setting not set -} Unset
+                            """
+                            |> expectVariantDocs
+                                [ { name = "Input", doc = Just { text = " what was missing ", start = { row = 2, col = 7 } } }
+                                , { name = "Unset", doc = Just { text = " a setting not set ", start = { row = 3, col = 7 } } }
+                                ]
+                    , pure "on a later variant only, beside one without" <| \_ ->
+                        Run.run PD.parser
+                            Context.empty
+                            """
+                            type Reason
+                                = Input
+                                | {-| a setting not set -}
+                                  Unset
+                            """
+                            |> expectVariantDocs
+                                [ { name = "Input", doc = Nothing }
+                                , { name = "Unset", doc = Just { text = " a setting not set ", start = { row = 3, col = 7 } } }
+                                ]
+                    , pure "on a variant with an argument, the type's own docs kept" <| \_ ->
+                        Run.run PD.parser
+                            Context.empty
+                            """
+                            {-| Why a fallback runs. -}
+                            type Reason
+                                = {-| a word -}
+                                  Said String
+                            """
+                            |> (\result ->
+                                    Expect.equal
+                                        { docs = Just " Why a fallback runs. ", variants = [ { name = "Said", doc = Just { text = " a word ", start = { row = 3, col = 7 } } } ] }
+                                        { docs = result |> Result.toMaybe |> Maybe.andThen .docs |> Maybe.map .value
+                                        , variants = variantDocs result
+                                        }
+                               )
+                    ]
+                , pure "Simple case with docs" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        {-| Docs for union
+                        -}
+                        type Direction
+                            = Left
+                            | Right
+                        """
+                        |> expectDoc
+                            (SourcePosition.at
+                                { row = 1, col = 1 }
+                                { row = 2, col = 3 }
+                                " Docs for union\n"
+                            )
+                            (PD.Union
+                                { name =
+                                    SourcePosition.at
+                                        { row = 3, col = 6 }
+                                        { row = 3, col = 15 }
+                                        "Direction"
+                                , vars = []
+                                , derives = []
+                                , affine = False
+                                , keyword = { row = 3, col = 1 }
+                                , variants =
+                                    [ SourcePosition.at
+                                        { row = 4, col = 7 }
+                                        { row = 4, col = 11 }
+                                        { name =
+                                            SourcePosition.at
+                                                { row = 4, col = 7 }
+                                                { row = 4, col = 11 }
+                                                "Left"
+                                        , doc = Nothing
+                                        , payload = Nothing
+                                        }
+                                    , SourcePosition.at
+                                        { row = 5, col = 7 }
+                                        { row = 5, col = 12 }
+                                        { name =
+                                            SourcePosition.at
+                                                { row = 5, col = 7 }
+                                                { row = 5, col = 12 }
+                                                "Right"
+                                        , doc = Nothing
+                                        , payload = Nothing
+                                        }
+                                    ]
+                                }
+                            )
+                , pure "With var and payload" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        type Maybe a
+                            = Just a
+                            | Nothing
+                        """
+                        |> expect
+                            (PD.Union
+                                { name =
+                                    SourcePosition.at
+                                        { row = 1, col = 6 }
+                                        { row = 1, col = 11 }
+                                        "Maybe"
+                                , vars =
+                                    [ SourcePosition.at
+                                        { row = 1, col = 12 }
+                                        { row = 1, col = 13 }
+                                        "a"
+                                    ]
+                                , derives = []
+                                , affine = False
+                                , keyword = { row = 1, col = 1 }
+                                , variants =
+                                    [ SourcePosition.at
+                                        { row = 2, col = 7 }
+                                        { row = 2, col = 13 }
+                                        { name =
+                                            SourcePosition.at
+                                                { row = 2, col = 7 }
+                                                { row = 2, col = 11 }
+                                                "Just"
+                                        , doc = Nothing
+                                        , payload =
+                                            Just <|
+                                                SourcePosition.at
+                                                    { row = 2, col = 12 }
+                                                    { row = 2, col = 13 }
+                                                    (AST.TVar "a")
+                                        }
+                                    , SourcePosition.at
+                                        { row = 3, col = 7 }
+                                        { row = 3, col = 14 }
+                                        { name =
+                                            SourcePosition.at
+                                                { row = 3, col = 7 }
+                                                { row = 3, col = 14 }
+                                                "Nothing"
+                                        , doc = Nothing
+                                        , payload = Nothing
+                                        }
+                                    ]
+                                }
+                            )
+                , pure "Stops parsing after first variant arg (upstream e149122)" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        type Person
+                            = Worker Int Float
+                        """
+                        |> expect
+                            (PD.Union
+                                { name =
+                                    SourcePosition.at
+                                        { row = 1, col = 6 }
+                                        { row = 1, col = 12 }
+                                        "Person"
+                                , vars = []
+                                , derives = []
+                                , affine = False
+                                , keyword = { row = 1, col = 1 }
+                                , variants =
+                                    [ SourcePosition.at
+                                        { row = 2, col = 7 }
+                                        { row = 2, col = 17 }
+                                        { name =
+                                            SourcePosition.at
+                                                { row = 2, col = 7 }
+                                                { row = 2, col = 13 }
+                                                "Worker"
+                                        , doc = Nothing
+                                        , payload =
+                                            Just <|
+                                                SourcePosition.at
+                                                    { row = 2, col = 14 }
+                                                    { row = 2, col = 17 }
+                                                    (AST.TType
+                                                        { name =
+                                                            SourcePosition.at
+                                                                { row = 2, col = 14 }
+                                                                { row = 2, col = 17 }
+                                                                "Int"
+                                                        , args = []
+                                                        }
+                                                    )
+                                        }
+                                    ]
+                                }
+                            )
+                , pure "A variant's argument with arguments of its own is parenthesized (upstream e149122)" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        type Person
+                            = Worker (Bar Float)
+                        """
+                        |> expect
+                            (PD.Union
+                                { name =
+                                    SourcePosition.at
+                                        { row = 1, col = 6 }
+                                        { row = 1, col = 12 }
+                                        "Person"
+                                , vars = []
+                                , derives = []
+                                , affine = False
+                                , keyword = { row = 1, col = 1 }
+                                , variants =
+                                    [ SourcePosition.at
+                                        { row = 2, col = 7 }
+                                        { row = 2, col = 25 }
+                                        { name =
+                                            SourcePosition.at
+                                                { row = 2, col = 7 }
+                                                { row = 2, col = 13 }
+                                                "Worker"
+                                        , doc = Nothing
+                                        , payload =
+                                            Just <|
+                                                SourcePosition.at
+                                                    { row = 2, col = 14 }
+                                                    { row = 2, col = 25 }
+                                                    (AST.TParens <|
+                                                        SourcePosition.at
+                                                            { row = 2, col = 15 }
+                                                            { row = 2, col = 24 }
+                                                            (AST.TType
+                                                                { name =
+                                                                    SourcePosition.at
+                                                                        { row = 2, col = 15 }
+                                                                        { row = 2, col = 18 }
+                                                                        "Bar"
+                                                                , args =
+                                                                    [ SourcePosition.at
+                                                                        { row = 2, col = 19 }
+                                                                        { row = 2, col = 24 }
+                                                                        (AST.TType
+                                                                            { name =
+                                                                                SourcePosition.at
+                                                                                    { row = 2, col = 19 }
+                                                                                    { row = 2, col = 24 }
+                                                                                    "Float"
+                                                                            , args = []
+                                                                            }
+                                                                        )
+                                                                    ]
+                                                                }
+                                                            )
+                                                    )
+                                        }
+                                    ]
+                                }
+                            )
+                , pure "Should fail if it doesn't start at col 1" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        {-| docs -}
+                          type Person
+                            = Worker
+                        """
+                        |> expectErr PD.ExpectedColumnOne
+                , pure "Should fail if its attribute doesn't start at col 1" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        {-| docs -}
+                         @derive(Eq)
+                        type Person
+                            = Worker
+                        """
+                        |> expectErr PD.ExpectedColumnOne
+                , pure "Should fail if it doesn't start at col 1 under an attribute" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        {-| docs -}
+                        @derive(Eq)
+                         type Person
+                            = Worker
+                        """
+                        |> expectErr PD.AttributeNeedsFreshLine
+                ]
+            , group "Values"
+                [ pure "Simple case" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        foo = "bar"
+                        """
+                        |> expect
+                            (PD.Value
+                                { name =
+                                    SourcePosition.at
+                                        { row = 1, col = 1 }
+                                        { row = 1, col = 4 }
+                                        "foo"
+                                , capability = False
+                                , inline = False
+                                , measure = False
+                                , candidate = False
+                                , signature = Nothing
+                                , args = []
+                                , body =
+                                    SourcePosition.at
+                                        { row = 1, col = 7 }
+                                        { row = 1, col = 12 }
+                                        (AST.StringLiteral { value = "bar", text = "\"bar\"" })
+                                }
+                            )
+                , pure "can start with \"type\"" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        typeCheck = True
+                        """
+                        |> expect
+                            (PD.Value
+                                { name =
+                                    SourcePosition.at
+                                        { row = 1, col = 1 }
+                                        { row = 1, col = 10 }
+                                        "typeCheck"
+                                , capability = False
+                                , inline = False
+                                , measure = False
+                                , candidate = False
+                                , signature = Nothing
+                                , args = []
+                                , body =
+                                    SourcePosition.at
+                                        { row = 1, col = 13 }
+                                        { row = 1, col = 17 }
+                                        (AST.Var { varType = AST.CapVar, name = "True" })
+                                }
+                            )
+                , pure "can start with \"port\"" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        portCheck = True
+                        """
+                        |> expect
+                            (PD.Value
+                                { name =
+                                    SourcePosition.at
+                                        { row = 1, col = 1 }
+                                        { row = 1, col = 10 }
+                                        "portCheck"
+                                , capability = False
+                                , inline = False
+                                , measure = False
+                                , candidate = False
+                                , signature = Nothing
+                                , args = []
+                                , body =
+                                    SourcePosition.at
+                                        { row = 1, col = 13 }
+                                        { row = 1, col = 17 }
+                                        (AST.Var { varType = AST.CapVar, name = "True" })
+                                }
+                            )
+                , pure "Simple case with docs" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        {-| value test
+                        -}
+                        foo = "bar"
+                        """
+                        |> expectDoc
+                            (SourcePosition.at
+                                { row = 1, col = 1 }
+                                { row = 2, col = 3 }
+                                " value test\n"
+                            )
+                            (PD.Value
+                                { name =
+                                    SourcePosition.at
+                                        { row = 3, col = 1 }
+                                        { row = 3, col = 4 }
+                                        "foo"
+                                , capability = False
+                                , inline = False
+                                , measure = False
+                                , candidate = False
+                                , signature = Nothing
+                                , args = []
+                                , body =
+                                    SourcePosition.at
+                                        { row = 3, col = 7 }
+                                        { row = 3, col = 12 }
+                                        (AST.StringLiteral { value = "bar", text = "\"bar\"" })
+                                }
+                            )
+                , pure "Simple case with type" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        foo : String
+                        foo = "bar"
+                        """
+                        |> expect
+                            (PD.Value
+                                { name =
+                                    SourcePosition.at
+                                        { row = 2, col = 1 }
+                                        { row = 2, col = 4 }
+                                        "foo"
+                                , capability = False
+                                , inline = False
+                                , measure = False
+                                , candidate = False
+                                , signature =
+                                    Just
+                                        { constraints = []
+                                        , contextClose = Nothing
+                                        , start = { row = 1, col = 1 }
+                                        , type_ =
+                                            SourcePosition.at
+                                                { row = 1, col = 7 }
+                                                { row = 1, col = 13 }
+                                                (AST.TType
+                                                    { name =
+                                                        SourcePosition.at
+                                                            { row = 1, col = 7 }
+                                                            { row = 1, col = 13 }
+                                                            "String"
+                                                    , args = []
+                                                    }
+                                                )
+                                        }
+                                , args = []
+                                , body =
+                                    SourcePosition.at
+                                        { row = 2, col = 7 }
+                                        { row = 2, col = 12 }
+                                        (AST.StringLiteral { value = "bar", text = "\"bar\"" })
+                                }
+                            )
+                , pure "Complex case" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        {-| Function docs
+                        -}
+                        foo : Int -> String
+                        foo n =
+                            String.repeat n "bar"
+                        """
+                        |> expectDoc
+                            (SourcePosition.at
+                                { row = 1, col = 1 }
+                                { row = 2, col = 3 }
+                                " Function docs\n"
+                            )
+                            (PD.Value
+                                { name =
+                                    SourcePosition.at
+                                        { row = 4, col = 1 }
+                                        { row = 4, col = 4 }
+                                        "foo"
+                                , capability = False
+                                , inline = False
+                                , measure = False
+                                , candidate = False
+                                , signature =
+                                    Just
+                                        { constraints = []
+                                        , contextClose = Nothing
+                                        , start = { row = 3, col = 1 }
+                                        , type_ =
+                                            SourcePosition.at
+                                                { row = 3, col = 7 }
+                                                { row = 3, col = 20 }
+                                                (AST.TLambda
+                                                    { from =
+                                                        SourcePosition.at
+                                                            { row = 3, col = 7 }
+                                                            { row = 3, col = 10 }
+                                                            (AST.TType
+                                                                { name =
+                                                                    SourcePosition.at
+                                                                        { row = 3, col = 7 }
+                                                                        { row = 3, col = 10 }
+                                                                        "Int"
+                                                                , args = []
+                                                                }
+                                                            )
+                                                    , to =
+                                                        SourcePosition.at
+                                                            { row = 3, col = 14 }
+                                                            { row = 3, col = 20 }
+                                                            (AST.TType
+                                                                { name =
+                                                                    SourcePosition.at
+                                                                        { row = 3, col = 14 }
+                                                                        { row = 3, col = 20 }
+                                                                        "String"
+                                                                , args = []
+                                                                }
+                                                            )
+                                                    }
+                                                )
+                                        }
+                                , args =
+                                    [ SourcePosition.at
+                                        { row = 4, col = 5 }
+                                        { row = 4, col = 6 }
+                                        (AST.PVar "n")
+                                    ]
+                                , body =
+                                    SourcePosition.at
+                                        { row = 5, col = 5 }
+                                        { row = 5, col = 26 }
+                                        (AST.Call
+                                            { args =
+                                                [ SourcePosition.at
+                                                    { row = 5, col = 19 }
+                                                    { row = 5, col = 20 }
+                                                    (AST.Var
+                                                        { name = "n"
+                                                        , varType = AST.LowVar
+                                                        }
+                                                    )
+                                                , SourcePosition.at
+                                                    { row = 5, col = 21 }
+                                                    { row = 5, col = 26 }
+                                                    (AST.StringLiteral { value = "bar", text = "\"bar\"" })
+                                                ]
+                                            , fn =
+                                                SourcePosition.at
+                                                    { row = 5, col = 5 }
+                                                    { row = 5, col = 18 }
+                                                    (AST.VarQual
+                                                        { name = "repeat"
+                                                        , qualifier = "String"
+                                                        , varType = AST.LowVar
+                                                        }
+                                                    )
+                                            }
+                                        )
+                                }
+                            )
+                , pure "Should fail if it doesn't start at col 1" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        {-| docs -}
+                         person = 1
+                        """
+                        |> expectErr PD.ExpectedColumnOne
+                , pure "Should fail if type doesn't start at col 1" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        {-| docs -}
+                         person : Int
+                        person = 1
+                        """
+                        |> expectErr PD.ExpectedColumnOne
+                , pure "Should fail if impl doesn't start at col 1 (upstream 4d2d37f)" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        {-| docs -}
+                        person : Int
+                         person = 1
+                        """
+                        |> expectErr (PD.ExprError (Expr.VariableError Var.InvalidCharacter))
+                , pure "Should fail if impl is glued behind a block comment (D685)" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        person : Int
+                        {- c -} person = 1
+                        """
+                        |> expectErr (PD.ExprError (Expr.VariableError Var.InvalidCharacter))
+                , pure "a block comment on its own row between type and impl is fine" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        person : Int
+                        {- c -}
+                        person = 1
+                        """
+                        |> Expect.ok
+                ]
+            , group "Ports"
+                [ pure "a `port` declaration is not a declaration any more (D279)" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        port myOutput : String
+                        """
+                        |> Expect.err
+                , pure "Should stop parsing after type union, not consume following value" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        type Foo
+                          = Bar
+                          | Baz
+
+                        num = 1
+                        """
+                        |> expect
+                            (PD.Union
+                                { name =
+                                    SourcePosition.at
+                                        { row = 1, col = 6 }
+                                        { row = 1, col = 9 }
+                                        "Foo"
+                                , vars = []
+                                , derives = []
+                                , affine = False
+                                , keyword = { row = 1, col = 1 }
+                                , variants =
+                                    [ SourcePosition.at
+                                        { row = 2, col = 5 }
+                                        { row = 2, col = 8 }
+                                        { name =
+                                            SourcePosition.at
+                                                { row = 2, col = 5 }
+                                                { row = 2, col = 8 }
+                                                "Bar"
+                                        , doc = Nothing
+                                        , payload = Nothing
+                                        }
+                                    , SourcePosition.at
+                                        { row = 3, col = 5 }
+                                        { row = 3, col = 8 }
+                                        { name =
+                                            SourcePosition.at
+                                                { row = 3, col = 5 }
+                                                { row = 3, col = 8 }
+                                                "Baz"
+                                        , doc = Nothing
+                                        , payload = Nothing
+                                        }
+                                    ]
+                                }
+                            )
+                ]
+            ]
+        }
+    ]
+
+
+expect : Inspect e => PD.DeclarationValue -> Result (Array (Run.DeadEnd e)) PD.Declaration -> Expectation
+expect expected result =
+    when result is
+        Err err ->
+            Expect.fail (inspect err)
+
+        Ok decl ->
+            Expect.equal expected decl.value
+
+
+expectDoc : Inspect e => SourcePosition.Located String -> PD.DeclarationValue -> Result (Array (Run.DeadEnd e)) PD.Declaration -> Expectation
+expectDoc expectedDocs expectedValue result =
+    when result is
+        Err err ->
+            Expect.fail (inspect err)
+
+        Ok decl ->
+            Expect.equal
+                { docs = Just expectedDocs
+                , value = expectedValue
+                }
+                { docs = decl.docs
+                , value = decl.value
+                }
+
+
+{-| Each variant's name and doc comment, its text and where it starts. -}
+variantDocs : Result x PD.Declaration -> Array { name : String, doc : Maybe { text : String, start : SourcePosition.Position } }
+variantDocs result =
+    when result is
+        Ok decl ->
+            when decl.value is
+                PD.Union u ->
+                    Array.map (\v -> { name = v.value.name.value, doc = Maybe.map (\d -> { text = d.value, start = d.start }) v.value.doc }) u.variants
+
+                _ ->
+                    []
+
+        Err _ ->
+            []
+
+
+expectVariantDocs : Array { name : String, doc : Maybe { text : String, start : SourcePosition.Position } } -> Result (Array (Run.DeadEnd e)) PD.Declaration -> Expectation
+expectVariantDocs expected result =
+    when result is
+        Err _ ->
+            Expect.fail "did not parse"
+
+        Ok _ ->
+            Expect.equal expected (variantDocs result)
+
+
+expectErr : PD.Error -> Result (Array (Run.DeadEnd PD.Error)) PD.Declaration -> Expectation
+expectErr expected result =
+    when result is
+        Ok _ ->
+            Expect.fail "Expected error"
+
+        Err problems ->
+            when Array.first problems is
+                Just firstProblem ->
+                    Expect.equal expected firstProblem.problem
+
+                Nothing ->
+                    Expect.fail "Failed, but with no problems..."

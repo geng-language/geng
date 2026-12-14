@@ -1,0 +1,286 @@
+module Compiler.PackageName exposing
+    ( PackageName
+    , example
+    --
+    , fromString
+    , jsonDecoder
+    , isPrefix
+    , hasPrefix
+    , dropPrefix
+    --
+    , toString
+    , toJson
+    , toFileName
+    , escapePath
+    , isCore
+    , isStandard
+    --
+    , core
+    , browser
+    , node
+    )
+
+
+{-| Functions for working with package identifiers.
+
+@docs PackageName, example
+
+## Constructors
+
+@docs fromString, jsonDecoder
+
+## Prefixes
+
+@docs isPrefix, hasPrefix, dropPrefix
+
+## Conversions
+
+@docs toString, toJson, toFileName, escapePath
+
+## Queries
+
+@docs isCore, isStandard
+
+## Common package names
+
+@docs core, browser, node
+
+-}
+
+
+import Json.Encode as Json
+import Json.Decode as Decode exposing (Decoder)
+
+
+{-| An example package identifier. Useful for tests.
+-}
+example : PackageName
+example =
+    PackageName "example.com/example/package"
+
+
+{-| A package is identified by where it lives: a URL path, which is the host and
+then the path to the package within its repository.
+
+    github.com/geng-language/argparse
+    gitlab.com/acme/tooling/argparse
+    git.corp.example/team/pkg.git/sub
+
+The exception is the standard library, whose packages have no host because the
+toolchain distributes them: `core`, `os`, `test` and the rest are a single path
+element. (Geng's `packaging.md` K7, `releasing.md` §RL15.)
+
+An identifier was an `author/name` pair, which is Gren's shape and says the
+package is on GitHub. A package below its repository's root has as many parts as
+its path does, so the identifier is one string.
+-}
+@derive(Eq)
+type PackageName
+    = PackageName String
+
+
+{-| Attempt to convert a `String` into [PackageName](#PackageName).
+
+It is a standard package's name, which is one element of lower-case ASCII
+letters, digits and `-`, neither beginning nor ending with `-`; or a host and
+one or more path elements. The host is lower case,
+has a dot in it and neither begins nor ends with a dot or a hyphen. A path
+element is ASCII letters, digits, `.`, `_` and `-`, is not empty and neither
+begins nor ends with a dot, so `.` and `..` are not elements. There is no scheme
+and no trailing slash.
+-}
+fromString : String -> Maybe PackageName
+fromString str =
+    if isStandardName str then
+        Just (PackageName str)
+
+    else
+        when String.split "/" str is
+            [] ->
+                Nothing
+
+            [ _ ] ->
+                Nothing
+
+            segments ->
+                when Array.popFirst segments is
+                    Just { first = host, rest = path } ->
+                        if isHost host && Array.all isElement path then
+                            Just (PackageName str)
+
+                        else
+                            Nothing
+
+                    Nothing ->
+                        Nothing
+
+
+isHost : String -> Bool
+isHost host =
+    String.contains "." host
+        && String.all (\c -> Char.isLower c || Char.isDigit c || c == '.' || c == '-') host
+        && not (String.contains ".." host)
+        && notAtEitherEnd "." host
+        && notAtEitherEnd "-" host
+
+
+isElement : String -> Bool
+isElement element =
+    not (String.isEmpty element)
+        && String.all (\c -> Char.isAlpha c || Char.isDigit c || c == '.' || c == '_' || c == '-') element
+        && notAtEitherEnd "." element
+
+
+notAtEitherEnd : String -> String -> Bool
+notAtEitherEnd affix str =
+    not (String.startsWith affix str) && not (String.endsWith affix str)
+
+
+{-| Whether a string can name a set of identifiers by their beginning: a host,
+then none or more path elements, as a `[sources]` key does. `git.corp.example`
+and `github.com/geng-language` are prefixes, and so is every identifier but
+`core`. A trailing slash is the caller's to remove.
+-}
+isPrefix : String -> Bool
+isPrefix str =
+    when Array.popFirst (String.split "/" str) is
+        Just { first = host, rest = path } ->
+            isHost host && Array.all isElement path
+
+        Nothing ->
+            False
+
+
+{-| Whether an identifier begins with a prefix, a whole path element at a time:
+`github.com/x/y` has `github.com/x` and itself, and not `github.com/x/`'s
+neighbour `github.com/xy`.
+-}
+hasPrefix : String -> PackageName -> Bool
+hasPrefix prefix (PackageName str) =
+    str == prefix || String.startsWith (prefix ++ "/") str
+
+
+{-| The path elements an identifier has past a prefix, joined by `/`, and empty
+when the prefix is the whole identifier. `Nothing` when it does not have the
+prefix.
+-}
+dropPrefix : String -> PackageName -> Maybe String
+dropPrefix prefix ((PackageName str) as name) =
+    if str == prefix then
+        Just ""
+
+    else if hasPrefix prefix name then
+        Just (String.dropFirst (String.count prefix + 1) str)
+
+    else
+        Nothing
+
+
+{-| A JSON decoder for [PackageName](#PackageName)
+-}
+jsonDecoder : Decoder PackageName
+jsonDecoder =
+    Decode.string
+        |> Decode.andThen
+            (\strValue ->
+                when fromString strValue is
+                    Just packageName ->
+                        Decode.succeed packageName
+
+                    Nothing ->
+                        Decode.fail ("Not a valid package identifier: " ++ strValue)
+            )
+
+
+{-| Turn [PackageName](#PackageName) into a `String`.
+-}
+toString : PackageName -> String
+toString (PackageName str) =
+    str
+
+
+{-| Turn [PackageName](#PackageName) into `Json`.
+-}
+toJson: PackageName -> Json.Value
+toJson package =
+    Json.string <| toString package
+
+
+{-| The identifier as one file name, for a directory or a bundle named after the
+package.
+
+Each path element is escaped as Geng's generated names escape it (D296): `_` is
+`_u`, `.` is `_d` and `-` is `_h`. The escaped elements are joined by `-`, which
+none of them contains, so two identifiers never share a file name.
+`github.com/geng-language/argparse` is `github_dcom-geng_hlanguage-argparse`, and an
+escaped name has no `__` in it, which leaves that free to separate a version.
+-}
+toFileName : PackageName -> String
+toFileName (PackageName str) =
+    escapePath str
+
+
+{-| [toFileName](#toFileName) for a string that is a prefix of identifiers
+rather than one, such as a repository root.
+-}
+escapePath : String -> String
+escapePath str =
+    String.split "/" str
+        |> Array.map
+            (\segment ->
+                segment
+                    |> String.replace "_" "_u"
+                    |> String.replace "." "_d"
+                    |> String.replace "-" "_h"
+            )
+        |> String.join "-"
+
+
+{-| Whether a string is a standard package's name: one element of lower-case
+ASCII letters, digits and `-`, neither beginning nor ending with `-`. `app` and
+`kernel` are not, since the backend keeps them for an application's own modules
+and the kernel's.
+-}
+isStandardName : String -> Bool
+isStandardName str =
+    not (String.isEmpty str)
+        && String.all (\c -> Char.isLower c || Char.isDigit c || c == '-') str
+        && notAtEitherEnd "-" str
+        && str /= "app"
+        && str /= "kernel"
+
+
+{-| Whether this names a standard package, which comes with the toolchain and
+which no manifest lists (`releasing.md` §RL15).
+-}
+isStandard : PackageName -> Bool
+isStandard (PackageName str) =
+    not (String.contains "/" str)
+
+
+{-| Whether this is `core`, which every project has and no manifest lists.
+-}
+isCore : PackageName -> Bool
+isCore package =
+    package == core
+
+
+{-| `core`
+-}
+core : PackageName
+core =
+    PackageName "core"
+
+
+{-| `browser`
+-}
+browser : PackageName
+browser =
+    PackageName "browser"
+
+
+{-| `node`
+-}
+node : PackageName
+node =
+    PackageName "node"

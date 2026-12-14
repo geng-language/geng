@@ -1,0 +1,155 @@
+module Test.SemanticVersionRange exposing (suites)
+
+import Expect exposing (Expectation)
+import Fuzz exposing (Fuzzer)
+import SemanticVersion as SV
+import SemanticVersionRange as Range
+import Test exposing (Test, group, pure)
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "SemanticVersionRange"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "of"
+                [ pure "Simple example" <| \{} ->
+                    Range.of version110 version200
+                        |> Maybe.withDefault Range.example
+                        |> Expect.all
+                            [ Range.lowerBound >> SV.toString >> Expect.equal "1.1.0"
+                            , Range.upperBound >> Maybe.map SV.toString >> Expect.equal (Just "2.0.0")
+                            ]
+                , pure "Left side must be lower than right side" <| \{} ->
+                    Range.of version200 version110
+                        |> Expect.equal Nothing
+                ]
+            , group "fromString"
+                [ pure "Simple example" <| \{} ->
+                    when Range.fromString "1.2.0 <= v < 2.0.0" is
+                        Just range ->
+                            Expect.all
+                                [ Range.lowerBound >> SV.toString >> Expect.equal "1.2.0"
+                                , Range.upperBound >> Maybe.map SV.toString >> Expect.equal (Just "2.0.0")
+                                ]
+                                range
+
+                        Nothing ->
+                            Expect.fail "Expected fromString to succeed"
+                , pure "Simple example, but with wierd whitespace" <| \{} ->
+                    when Range.fromString "1.2.0  <= v< 2.0.0" is
+                        Just range ->
+                            Expect.all
+                                [ Range.lowerBound >> SV.toString >> Expect.equal "1.2.0"
+                                , Range.upperBound >> Maybe.map SV.toString >> Expect.equal (Just "2.0.0")
+                                ]
+                                range
+
+                        Nothing ->
+                            Expect.fail "Expected fromString to succeed"
+                , pure "No upper bound" <| \{} ->
+                    when Range.fromString "0.1.0 <= v" is
+                        Just range ->
+                            Expect.all
+                                [ Range.lowerBound >> SV.toString >> Expect.equal "0.1.0"
+                                , Range.upperBound >> Expect.equal Nothing
+                                , Range.toString >> Expect.equal "0.1.0 <= v"
+                                , Range.contains { major = 0, minor = 1, patch = 0 } >> Expect.equal True
+                                , Range.contains { major = 7, minor = 0, patch = 0 } >> Expect.equal True
+                                , Range.contains { major = 0, minor = 0, patch = 9 } >> Expect.equal False
+                                ]
+                                range
+
+                        Nothing ->
+                            Expect.fail "Expected fromString to succeed"
+                , pure "No upper bound, without whitespace" <| \{} ->
+                    Range.fromString "0.1.0<=v"
+                        |> Expect.equal (Just (Range.atLeast { major = 0, minor = 1, patch = 0 }))
+                , pure "An unfinished upper bound is refused" <| \{} ->
+                    Range.fromString "0.1.0 <= v <"
+                        |> Expect.equal Nothing
+                , pure "The bounds must be in order" <| \{} ->
+                    Range.fromString "2.0.0 <= v < 1.0.0"
+                        |> Expect.equal Nothing
+                , pure "toString of a bounded range" <| \{} ->
+                    Range.toString (rangeFrom 1 2 0)
+                        |> Expect.equal "1.2.0 <= v < 2.0.0"
+                , pure "<= v < is required" <| \{} ->
+                    when Range.fromString "1.2.0 2.0.0" is
+                        Just range ->
+                            Expect.fail "Expected fromString to fail"
+
+                        Nothing ->
+                            Expect.pass
+                ]
+            , group "intersect"
+                [ pure "table" <| \{} ->
+                    Expect.all
+                        [ Range.intersect (rangeFrom 1 7 0) >> Expect.equal (Just (rangeFrom 1 7 0))
+                        , Range.intersect (rangeFrom 1 5 0) >> Expect.equal (Just (rangeFrom 1 5 0))
+                        , Range.intersect (rangeFrom 1 2 0) >> Expect.equal (Just (rangeFrom 1 5 0))
+                        , Range.intersect (exact 1 5 0) >> Expect.equal (Just (exact 1 5 0))
+                        , Range.intersect (exact 1 5 2) >> Expect.equal (Just (exact 1 5 2))
+                        , Range.intersect (exact 1 9 9) >> Expect.equal (Just (exact 1 9 9))
+                        , Range.intersect (exact 2 0 0) >> Expect.equal (Nothing)
+                        , Range.intersect (exact 1 4 5) >> Expect.equal (Nothing)
+                        ]
+                        (rangeFrom 1 5 0)
+                , pure "the higher lower bound, whichever side ends later" <| \{} ->
+                    Range.intersect (rangeFrom 1 2 0) (exact 1 5 0)
+                        |> Expect.equal (Just (exact 1 5 0))
+                , pure "with no upper bound" <| \{} ->
+                    Expect.all
+                        [ Range.intersect (rangeFrom 1 5 0) >> Expect.equal (Just (rangeFrom 1 5 0))
+                        , Range.intersect (Range.atLeast { major = 3, minor = 0, patch = 0 })
+                            >> Expect.equal (Just (Range.atLeast { major = 3, minor = 0, patch = 0 }))
+                        , Range.intersect (exact 0 9 0) >> Expect.equal Nothing
+                        ]
+                        (Range.atLeast { major = 1, minor = 0, patch = 0 })
+                ]
+            , group "compatibleWith"
+                [ pure "1.2.4" <| \{} ->
+                    Range.compatibleWith { major = 1, minor = 2, patch = 4 }
+                        |> Expect.equal (rangeFrom 1 2 0)
+                , pure "0.4.2" <| \{} ->
+                    Range.compatibleWith { major = 0, minor = 4, patch = 2 }
+                        |> Expect.equal
+                            (Range.of
+                                { major = 0, minor = 4, patch = 0 }
+                                { major = 0, minor = 5, patch = 0 }
+                                |> Maybe.withDefault Range.example
+                            )
+                ]
+            ]
+        }
+    ]
+
+
+version110 : SV.SemanticVersion
+version110 =
+    { major = 1, minor = 1, patch = 0 }
+
+
+version200 : SV.SemanticVersion
+version200 =
+    { major = 2, minor = 0, patch = 0 }
+
+
+exact : Int -> Int -> Int -> Range.SemanticVersionRange
+exact major minor patch =
+    Range.of
+        { major = major, minor = minor, patch = patch }
+        { major = major, minor = minor, patch = patch + 1 }
+        |> Maybe.withDefault Range.example
+
+
+rangeFrom : Int -> Int -> Int -> Range.SemanticVersionRange
+rangeFrom major minor patch =
+    Range.of
+        { major = major, minor = minor, patch = patch }
+        { major = major + 1, minor = 0, patch = 0 }
+        |> Maybe.withDefault Range.example

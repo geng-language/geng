@@ -1,0 +1,2397 @@
+module Test.Compiler.Parse.Expression exposing (suites)
+
+import Compiler.Ast.Source as AST
+import Compiler.Parse.Context as Context
+import Compiler.Parse.Expression as PE
+import Compiler.Parse.Number as Number
+import Compiler.SourcePosition as SourcePosition
+import Expect exposing (Expectation)
+import Fuzz exposing (Fuzzer)
+import String.Parser.Advanced as Parser
+import Test exposing (Test, fuzz, group, pure)
+import Test.Compiler.Parse.Run as Run
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Parse.Expression"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "Primitives"
+                [ pure "Int" <| \_ ->
+                    Run.run PE.parser Context.empty "5"
+                        |> expectExpression (AST.NumberLiteral (Number.Integer { text = "5" }))
+                , pure "Negative Int" <| \_ ->
+                    Run.run PE.parser Context.empty "-15"
+                        |> expectExpression
+                            (AST.Negate
+                                { start = { row = 1, col = 2 }
+                                , end = { row = 1, col = 4 }
+                                , value = AST.NumberLiteral (Number.Integer { text = "15" })
+                                }
+                            )
+                , pure "Float" <| \_ ->
+                    Run.run PE.parser Context.empty "3.14"
+                        |> expectExpression (AST.NumberLiteral (Number.FloatingPoint { val = 3.14, text = "3.14" }))
+                , pure "Hex" <| \_ ->
+                    Run.run PE.parser Context.empty "0xDE"
+                        |> expectExpression (AST.NumberLiteral (Number.Hex { text = "0xDE" }))
+                , pure "Char" <| \_ ->
+                    Run.run PE.parser Context.empty "'z'"
+                        |> expectExpression (AST.CharLiteral { value = 'z', text = "'z'" })
+                , pure "String" <| \_ ->
+                    Run.run PE.parser Context.empty "\"test\""
+                        |> expectExpression (AST.StringLiteral { value = "test", text = "\"test\"" })
+                , pure "Char keeps an escape as written" <| \_ ->
+                    Run.run PE.parser Context.empty "'\\u{0301}'"
+                        |> expectExpression (AST.CharLiteral { value = '\u{0301}', text = "'\\u{0301}'" })
+                , pure "String keeps its escapes as written" <| \_ ->
+                    Run.run PE.parser Context.empty "\"\\u{00e9}\\r\""
+                        |> expectExpression (AST.StringLiteral { value = "\u{00E9}\r", text = "\"\\u{00e9}\\r\"" })
+                , pure "Multi-line string keeps its lines as written" <| \_ ->
+                    Run.run PE.parser Context.empty "\"\"\"\none\\u{0020}\n\"\"\""
+                        |> expectExpression (AST.StringLiteral { value = "one ", text = "\"\"\"\none\\u{0020}\n\"\"\"" })
+                , pure "Ctor" <| \_ ->
+                    Run.run PE.parser Context.empty "True"
+                        |> expectExpression (AST.Var { name = "True", varType = AST.CapVar })
+                , pure "var name" <| \_ ->
+                    Run.run PE.parser Context.empty "myvar"
+                        |> expectExpression (AST.Var { name = "myvar", varType = AST.LowVar })
+                , pure "qualified var" <| \_ ->
+                    Run.run PE.parser Context.empty "My.var"
+                        |> expectExpression (AST.VarQual { name = "var", qualifier = "My", varType = AST.LowVar })
+                , pure "more qualified var" <| \_ ->
+                    Run.run PE.parser Context.empty "My.Nested.var"
+                        |> expectExpression (AST.VarQual { name = "var", qualifier = "My.Nested", varType = AST.LowVar })
+                , pure "qualified type" <| \_ ->
+                    Run.run PE.parser Context.empty "My.Custom.Type"
+                        |> expectExpression (AST.VarQual { name = "Type", qualifier = "My.Custom", varType = AST.CapVar })
+                , pure "accessor" <| \_ ->
+                    Run.run PE.parser Context.empty ".field"
+                        |> expectExpression (AST.Accessor "field")
+                , pure "wildcard error" <| \_ ->
+                    Run.run PE.parser Context.empty "_unused"
+                        |> expectErr PE.WildcardAttempt
+                , pure "nested accessors" <| \_ ->
+                    Run.run PE.parser Context.empty "nested.accessor.expression"
+                        |> expectLocatedExpression
+                            (SourcePosition.at
+                                { row = 1, col = 1 }
+                                { row = 1, col = 27 }
+                                (AST.Access
+                                    { expression =
+                                        { start = { row = 1, col = 1 }
+                                        , end = { row = 1, col = 16 }
+                                        , value =
+                                            AST.Access
+                                                { expression =
+                                                    { start = { row = 1, col = 1 }
+                                                    , end = { row = 1, col = 7 }
+                                                    , value = AST.Var { name = "nested", varType = AST.LowVar }
+                                                    }
+                                                , accessor = "accessor"
+                                                }
+                                        }
+                                    , accessor = "expression"
+                                    }
+                                )
+                            )
+                , pure "Accessor after qualified var" <| \_ ->
+                    Run.run PE.parser Context.empty "Nested.accessor.expression"
+                        |> expectLocatedExpression
+                            (SourcePosition.at
+                                { row = 1, col = 1 }
+                                { row = 1, col = 27 }
+                                (AST.Access
+                                    { expression =
+                                        { start = { row = 1, col = 1 }
+                                        , end = { row = 1, col = 16 }
+                                        , value =
+                                            AST.VarQual
+                                                { name = "accessor"
+                                                , qualifier = "Nested"
+                                                , varType = AST.LowVar
+                                                }
+                                        }
+                                    , accessor = "expression"
+                                    }
+                                )
+                            )
+                , pure "accessor after record literal" <| \_ ->
+                    Run.run PE.parser Context.empty "{ a = 1 }.a"
+                        |> expectLocatedExpression
+                            (SourcePosition.at
+                                { row = 1, col = 1 }
+                                { row = 1, col = 12 }
+                                (AST.Access
+                                    { expression =
+                                        SourcePosition.at
+                                            { row = 1, col = 1 }
+                                            { row = 1, col = 10 }
+                                            (AST.Record
+                                                [ { field =
+                                                        SourcePosition.at
+                                                            { row = 1, col = 3 }
+                                                            { row = 1, col = 4 }
+                                                            "a"
+                                                  , value =
+                                                        SourcePosition.at
+                                                            { row = 1, col = 7 }
+                                                            { row = 1, col = 8 }
+                                                            (AST.NumberLiteral (Number.Integer { text = "1" }))
+                                                  }
+                                                ]
+                                            )
+                                    , accessor = "a"
+                                    }
+                                )
+                            )
+                , pure "function calls" <| \_ ->
+                    Run.run PE.parser Context.empty "func a b"
+                        |> expectExpression
+                            (AST.Call
+                                { fn =
+                                    SourcePosition.at
+                                        { row = 1, col = 1 }
+                                        { row = 1, col = 5 }
+                                        (AST.Var { name = "func", varType = AST.LowVar })
+                                , args =
+                                    [ SourcePosition.at
+                                        { row = 1, col = 6 }
+                                        { row = 1, col = 7 }
+                                        (AST.Var { name = "a", varType = AST.LowVar })
+                                    , SourcePosition.at
+                                        { row = 1, col = 8 }
+                                        { row = 1, col = 9 }
+                                        (AST.Var { name = "b", varType = AST.LowVar })
+                                    ]
+                                }
+                            )
+                , pure "function call over multiple lines" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        func
+                            a
+                            b
+                        """
+                        |> expectExpression
+                            (AST.Call
+                                { fn =
+                                    SourcePosition.at
+                                        { row = 1, col = 1 }
+                                        { row = 1, col = 5 }
+                                        (AST.Var { name = "func", varType = AST.LowVar })
+                                , args =
+                                    [ SourcePosition.at
+                                        { row = 2, col = 5 }
+                                        { row = 2, col = 6 }
+                                        (AST.Var { name = "a", varType = AST.LowVar })
+                                    , SourcePosition.at
+                                        { row = 3, col = 5 }
+                                        { row = 3, col = 6 }
+                                        (AST.Var { name = "b", varType = AST.LowVar })
+                                    ]
+                                }
+                            )
+                , pure "function calls (with parens)" <| \_ ->
+                    Run.run PE.parser Context.empty "foo a (bar b)"
+                        |> expectExpression
+                            (AST.Call
+                                { fn =
+                                    SourcePosition.at
+                                        { row = 1, col = 1 }
+                                        { row = 1, col = 4 }
+                                        (AST.Var { name = "foo", varType = AST.LowVar })
+                                , args =
+                                    [ SourcePosition.at
+                                        { row = 1, col = 5 }
+                                        { row = 1, col = 6 }
+                                        (AST.Var { name = "a", varType = AST.LowVar })
+                                    , SourcePosition.at
+                                        { row = 1, col = 7 }
+                                        { row = 1, col = 14 }
+                                        (AST.Parens <|
+                                            SourcePosition.at
+                                                { row = 1, col = 8 }
+                                                { row = 1, col = 13 }
+                                                (AST.Call
+                                                    { fn =
+                                                        SourcePosition.at
+                                                            { row = 1, col = 8 }
+                                                            { row = 1, col = 11 }
+                                                            (AST.Var { name = "bar", varType = AST.LowVar })
+                                                    , args =
+                                                        [ SourcePosition.at
+                                                            { row = 1, col = 12 }
+                                                            { row = 1, col = 13 }
+                                                            (AST.Var { name = "b", varType = AST.LowVar })
+                                                        ]
+                                                    }
+                                                )
+                                        )
+                                    ]
+                                }
+                            )
+                , pure "function with operator as argument" <| \_ ->
+                    Run.run PE.parser Context.empty "func (+)"
+                        |> expectExpression
+                            (AST.Call
+                                { fn =
+                                    SourcePosition.at
+                                        { row = 1, col = 1 }
+                                        { row = 1, col = 5 }
+                                        (AST.Var { name = "func", varType = AST.LowVar })
+                                , args =
+                                    [ SourcePosition.at
+                                        { row = 1, col = 6 }
+                                        { row = 1, col = 9 }
+                                        (AST.Parens
+                                            (SourcePosition.at
+                                                { row = 1, col = 7 }
+                                                { row = 1, col = 8 }
+                                                (AST.Operator "+")
+                                            )
+                                        )
+                                    ]
+                                }
+                            )
+                , pure "accessor after function call" <| \_ ->
+                    Run.run PE.parser Context.empty "(func a b).c"
+                        |> expectLocatedExpression
+                            (SourcePosition.at
+                                { row = 1, col = 1 }
+                                { row = 1, col = 13 }
+                                (AST.Access
+                                    { expression =
+                                        SourcePosition.at
+                                            { row = 1, col = 1 }
+                                            { row = 1, col = 11 }
+                                            (AST.Parens
+                                                (SourcePosition.at
+                                                    { row = 1, col = 2 }
+                                                    { row = 1, col = 10 }
+                                                    (AST.Call
+                                                        { fn =
+                                                            SourcePosition.at
+                                                                { row = 1, col = 2 }
+                                                                { row = 1, col = 6 }
+                                                                (AST.Var { name = "func", varType = AST.LowVar })
+                                                        , args =
+                                                            [ SourcePosition.at
+                                                                { row = 1, col = 7 }
+                                                                { row = 1, col = 8 }
+                                                                (AST.Var { name = "a", varType = AST.LowVar })
+                                                            , SourcePosition.at
+                                                                { row = 1, col = 9 }
+                                                                { row = 1, col = 10 }
+                                                                (AST.Var { name = "b", varType = AST.LowVar })
+                                                            ]
+                                                        }
+                                                    )
+                                                )
+                                            )
+                                    , accessor = "c"
+                                    }
+                                )
+                            )
+                , pure "function calls with when-is as argument" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        myFunc 1 2 <|
+                          when x is
+                            1 -> "One"
+                            _ -> "None"
+                        """
+                        |> expectExpression
+                            (AST.Binops
+                                { left =
+                                    SourcePosition.at
+                                        { row = 1, col = 1 }
+                                        { row = 1, col = 11 }
+                                        (AST.Call
+                                            { fn =
+                                                SourcePosition.at
+                                                    { row = 1, col = 1 }
+                                                    { row = 1, col = 7 }
+                                                    (AST.Var { name = "myFunc", varType = AST.LowVar })
+                                            , args =
+                                                [ SourcePosition.at
+                                                    { row = 1, col = 8 }
+                                                    { row = 1, col = 9 }
+                                                    (AST.NumberLiteral (Number.Integer { text = "1" }))
+                                                , SourcePosition.at
+                                                    { row = 1, col = 10 }
+                                                    { row = 1, col = 11 }
+                                                    (AST.NumberLiteral (Number.Integer { text = "2" }))
+                                                ]
+                                            }
+                                        )
+                                , operator =
+                                    SourcePosition.at
+                                        { row = 1, col = 12 }
+                                        { row = 1, col = 14 }
+                                        "<|"
+                                , right =
+                                    SourcePosition.at
+                                        { row = 2, col = 3 }
+                                        { row = 4, col = 16 }
+                                        (AST.When
+                                            { expression =
+                                                SourcePosition.at
+                                                    { row = 2, col = 8 }
+                                                    { row = 2, col = 9 }
+                                                    (AST.Var { name = "x", varType = AST.LowVar })
+                                            , branches =
+                                                [ { pattern =
+                                                        SourcePosition.at
+                                                            { row = 3, col = 5 }
+                                                            { row = 3, col = 6 }
+                                                            (AST.PInt { isHex = False, text = "1" })
+                                                  , body =
+                                                        SourcePosition.at
+                                                            { row = 3, col = 10 }
+                                                            { row = 3, col = 15 }
+                                                            (AST.StringLiteral { value = "One", text = "\"One\"" })
+                                                  }
+                                                , { pattern =
+                                                        SourcePosition.at
+                                                            { row = 4, col = 5 }
+                                                            { row = 4, col = 6 }
+                                                            (AST.PAnything "")
+                                                  , body =
+                                                        SourcePosition.at
+                                                            { row = 4, col = 10 }
+                                                            { row = 4, col = 16 }
+                                                            (AST.StringLiteral { value = "None", text = "\"None\"" })
+                                                  }
+                                                ]
+                                            }
+                                        )
+                                }
+                            )
+                , pure "backward pipe operator with record" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        "{ onInit = initWithCommand <| Compiler.Backend.Make { optimize = flags.optimize } }"
+                        |> expectExpression
+                            (AST.Record
+                                [ { field =
+                                        SourcePosition.at
+                                            { row = 1, col = 3 }
+                                            { row = 1, col = 9 }
+                                            "onInit"
+                                  , value =
+                                        SourcePosition.at
+                                            { row = 1, col = 12 }
+                                            { row = 1, col = 82 }
+                                            (AST.Binops
+                                                { left =
+                                                    SourcePosition.at
+                                                        { row = 1, col = 12 }
+                                                        { row = 1, col = 27 }
+                                                        (AST.Var { name = "initWithCommand", varType = AST.LowVar })
+                                                , operator =
+                                                    SourcePosition.at
+                                                        { row = 1, col = 28 }
+                                                        { row = 1, col = 30 }
+                                                        "<|"
+                                                , right =
+                                                    SourcePosition.at
+                                                        { row = 1, col = 31 }
+                                                        { row = 1, col = 82 }
+                                                        (AST.Call
+                                                            { fn =
+                                                                SourcePosition.at
+                                                                    { row = 1, col = 31 }
+                                                                    { row = 1, col = 52 }
+                                                                    (AST.VarQual { name = "Make", qualifier = "Compiler.Backend", varType = AST.CapVar })
+                                                            , args =
+                                                                [ SourcePosition.at
+                                                                    { row = 1, col = 53 }
+                                                                    { row = 1, col = 82 }
+                                                                    (AST.Record
+                                                                        [ { field =
+                                                                                SourcePosition.at
+                                                                                    { row = 1, col = 55 }
+                                                                                    { row = 1, col = 63 }
+                                                                                    "optimize"
+                                                                          , value =
+                                                                                SourcePosition.at
+                                                                                    { row = 1, col = 66 }
+                                                                                    { row = 1, col = 80 }
+                                                                                    (AST.Access
+                                                                                        { accessor = "optimize"
+                                                                                        , expression =
+                                                                                            SourcePosition.at
+                                                                                                { row = 1, col = 66 }
+                                                                                                { row = 1, col = 71 }
+                                                                                                (AST.Var { name = "flags", varType = AST.LowVar })
+                                                                                        }
+                                                                                    )
+                                                                          }
+                                                                        ]
+                                                                    )
+                                                                ]
+                                                            }
+                                                        )
+                                                }
+                                            )
+                                  }
+                                ]
+                            )
+                , pure "complex function call with record argument" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        { onInit = initWithCommand <|
+                            Compiler.Backend.Make
+                                { optimize = flags.optimize
+                                }
+                        }
+                        """
+                        |> expectExpression
+                            (AST.Record
+                                [ { field =
+                                        SourcePosition.at
+                                            { row = 1, col = 3 }
+                                            { row = 1, col = 9 }
+                                            "onInit"
+                                  , value =
+                                        SourcePosition.at
+                                            { row = 1, col = 12 }
+                                            { row = 4, col = 10 }
+                                            (AST.Binops
+                                                { left =
+                                                    SourcePosition.at
+                                                        { row = 1, col = 12 }
+                                                        { row = 1, col = 27 }
+                                                        (AST.Var { name = "initWithCommand", varType = AST.LowVar })
+                                                , operator =
+                                                    SourcePosition.at
+                                                        { row = 1, col = 28 }
+                                                        { row = 1, col = 30 }
+                                                        "<|"
+                                                , right =
+                                                    SourcePosition.at
+                                                        { row = 2, col = 5 }
+                                                        { row = 4, col = 10 }
+                                                        (AST.Call
+                                                            { fn =
+                                                                SourcePosition.at
+                                                                    { row = 2, col = 5 }
+                                                                    { row = 2, col = 26 }
+                                                                    (AST.VarQual { name = "Make", qualifier = "Compiler.Backend", varType = AST.CapVar })
+                                                            , args =
+                                                                [ SourcePosition.at
+                                                                    { row = 3, col = 9 }
+                                                                    { row = 4, col = 10 }
+                                                                    (AST.Record
+                                                                        [ { field =
+                                                                                SourcePosition.at
+                                                                                    { row = 3, col = 11 }
+                                                                                    { row = 3, col = 19 }
+                                                                                    "optimize"
+                                                                          , value =
+                                                                                SourcePosition.at
+                                                                                    { row = 3, col = 22 }
+                                                                                    { row = 3, col = 36 }
+                                                                                    (AST.Access
+                                                                                        { accessor = "optimize"
+                                                                                        , expression =
+                                                                                            SourcePosition.at
+                                                                                                { row = 3, col = 22 }
+                                                                                                { row = 3, col = 27 }
+                                                                                                (AST.Var { name = "flags", varType = AST.LowVar })
+                                                                                        }
+                                                                                    )
+                                                                          }
+                                                                        ]
+                                                                    )
+                                                                ]
+                                                            }
+                                                        )
+                                                }
+                                            )
+                                  }
+                                ]
+                            )
+                , pure "operators" <| \_ ->
+                    Run.run PE.parser Context.empty "func a + b - c"
+                        |> expectExpression
+                            (AST.Binops
+                                { left =
+                                    SourcePosition.at
+                                        { row = 1, col = 1 }
+                                        { row = 1, col = 11 }
+                                        (AST.Binops
+                                            { left =
+                                                SourcePosition.at
+                                                    { row = 1, col = 1 }
+                                                    { row = 1, col = 7 }
+                                                    (AST.Call
+                                                        { fn =
+                                                            SourcePosition.at
+                                                                { row = 1, col = 1 }
+                                                                { row = 1, col = 5 }
+                                                                (AST.Var { name = "func", varType = AST.LowVar })
+                                                        , args =
+                                                            [ SourcePosition.at
+                                                                { row = 1, col = 6 }
+                                                                { row = 1, col = 7 }
+                                                                (AST.Var { name = "a", varType = AST.LowVar })
+                                                            ]
+                                                        }
+                                                    )
+                                            , operator =
+                                                SourcePosition.at
+                                                    { row = 1, col = 8 }
+                                                    { row = 1, col = 9 }
+                                                    "+"
+                                            , right =
+                                                SourcePosition.at
+                                                    { row = 1, col = 10 }
+                                                    { row = 1, col = 11 }
+                                                    (AST.Var { name = "b", varType = AST.LowVar })
+                                            }
+                                        )
+                                , operator =
+                                    SourcePosition.at
+                                        { row = 1, col = 12 }
+                                        { row = 1, col = 13 }
+                                        "-"
+                                , right =
+                                    SourcePosition.at
+                                        { row = 1, col = 14 }
+                                        { row = 1, col = 15 }
+                                        (AST.Var { name = "c", varType = AST.LowVar })
+                                }
+                            )
+                , pure "a minus tight on both sides is subtraction, as gren make has it (geng-lang review-2026-11-21 T4)" <| \_ ->
+                    Run.run PE.parser Context.empty "a-b"
+                        |> expectExpression
+                            (AST.Binops
+                                { left =
+                                    SourcePosition.at
+                                        { row = 1, col = 1 }
+                                        { row = 1, col = 2 }
+                                        (AST.Var { name = "a", varType = AST.LowVar })
+                                , operator =
+                                    SourcePosition.at
+                                        { row = 1, col = 2 }
+                                        { row = 1, col = 3 }
+                                        "-"
+                                , right =
+                                    SourcePosition.at
+                                        { row = 1, col = 3 }
+                                        { row = 1, col = 4 }
+                                        (AST.Var { name = "b", varType = AST.LowVar })
+                                }
+                            )
+                , pure "a minus spaced before and tight after is a negated argument" <| \_ ->
+                    Run.run PE.parser Context.empty "a -b"
+                        |> expectExpression
+                            (AST.Call
+                                { fn =
+                                    SourcePosition.at
+                                        { row = 1, col = 1 }
+                                        { row = 1, col = 2 }
+                                        (AST.Var { name = "a", varType = AST.LowVar })
+                                , args =
+                                    [ SourcePosition.at
+                                        { row = 1, col = 3 }
+                                        { row = 1, col = 5 }
+                                        (AST.Negate <|
+                                            SourcePosition.at
+                                                { row = 1, col = 4 }
+                                                { row = 1, col = 5 }
+                                                (AST.Var { name = "b", varType = AST.LowVar })
+                                        )
+                                    ]
+                                }
+                            )
+                , pure "operators (with negated var)" <| \_ ->
+                    Run.run PE.parser Context.empty "func a + -b - c"
+                        |> expectExpression
+                            (AST.Binops
+                                { left =
+                                    SourcePosition.at
+                                        { row = 1, col = 1 }
+                                        { row = 1, col = 12 }
+                                        (AST.Binops
+                                            { left =
+                                                SourcePosition.at
+                                                    { row = 1, col = 1 }
+                                                    { row = 1, col = 7 }
+                                                    (AST.Call
+                                                        { fn =
+                                                            SourcePosition.at
+                                                                { row = 1, col = 1 }
+                                                                { row = 1, col = 5 }
+                                                                (AST.Var { name = "func", varType = AST.LowVar })
+                                                        , args =
+                                                            [ SourcePosition.at
+                                                                { row = 1, col = 6 }
+                                                                { row = 1, col = 7 }
+                                                                (AST.Var { name = "a", varType = AST.LowVar })
+                                                            ]
+                                                        }
+                                                    )
+                                            , operator =
+                                                SourcePosition.at
+                                                    { row = 1, col = 8 }
+                                                    { row = 1, col = 9 }
+                                                    "+"
+                                            , right =
+                                                SourcePosition.at
+                                                    { row = 1, col = 10 }
+                                                    { row = 1, col = 12 }
+                                                    (AST.Negate <|
+                                                        SourcePosition.at
+                                                            { row = 1, col = 11 }
+                                                            { row = 1, col = 12 }
+                                                            (AST.Var { name = "b", varType = AST.LowVar })
+                                                    )
+                                            }
+                                        )
+                                , operator =
+                                    SourcePosition.at
+                                        { row = 1, col = 13 }
+                                        { row = 1, col = 14 }
+                                        "-"
+                                , right =
+                                    SourcePosition.at
+                                        { row = 1, col = 15 }
+                                        { row = 1, col = 16 }
+                                        (AST.Var { name = "c", varType = AST.LowVar })
+                                }
+                            )
+                , pure "operators with negated left var" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        (-a + b)
+                        """
+                        |> expectExpression
+                            (AST.Parens <|
+                                SourcePosition.at
+                                    { row = 1, col = 2 }
+                                    { row = 1, col = 8 }
+                                    (AST.Binops
+                                        { left =
+                                            SourcePosition.at
+                                                { row = 1, col = 2 }
+                                                { row = 1, col = 4 }
+                                                (AST.Negate
+                                                    (SourcePosition.at
+                                                        { row = 1, col = 3 }
+                                                        { row = 1, col = 4 }
+                                                        (AST.Var { name = "a", varType = AST.LowVar })
+                                                    )
+                                                )
+                                        , operator =
+                                            SourcePosition.at
+                                                { row = 1, col = 5 }
+                                                { row = 1, col = 6 }
+                                                "+"
+                                        , right =
+                                            SourcePosition.at
+                                                { row = 1, col = 7 }
+                                                { row = 1, col = 8 }
+                                                (AST.Var { name = "b", varType = AST.LowVar })
+                                        }
+                                    )
+                            )
+                , pure "an operator at the start of a row ends the expression, as at a new declaration (D86, Dnene139)" <| \_ ->
+                    -- What the Haskell parser's `chompExprEnd` does: the `+`
+                    -- is not to the right of the indentation, so the
+                    -- expression is `func a`, and what follows is not part of it.
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        func a
+                        + b
+                        """
+                        |> expectExpression
+                            (AST.Call
+                                { fn =
+                                    SourcePosition.at
+                                        { row = 1, col = 1 }
+                                        { row = 1, col = 5 }
+                                        (AST.Var { name = "func", varType = AST.LowVar })
+                                , args =
+                                    [ SourcePosition.at
+                                        { row = 1, col = 6 }
+                                        { row = 1, col = 7 }
+                                        (AST.Var { name = "a", varType = AST.LowVar })
+                                    ]
+                                }
+                            )
+                , pure "subtraction where right operand happens to have operator column + 1 (upstream c0dc2ea)" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        a -
+                           b
+                        """
+                        |> expectExpression
+                            (AST.Binops
+                                { left =
+                                    SourcePosition.at
+                                        { row = 1, col = 1 }
+                                        { row = 1, col = 2 }
+                                        (AST.Var { name = "a", varType = AST.LowVar })
+                                , operator =
+                                    SourcePosition.at
+                                        { row = 1, col = 3 }
+                                        { row = 1, col = 4 }
+                                        "-"
+                                , right =
+                                    SourcePosition.at
+                                        { row = 2, col = 4 }
+                                        { row = 2, col = 5 }
+                                        (AST.Var { name = "b", varType = AST.LowVar })
+                                }
+                            )
+                , pure "pipe operator over multiple lines with indent" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        a + b
+                            |> func
+                        """
+                        |> expectExpression
+                            (AST.Binops
+                                { left =
+                                    SourcePosition.at
+                                        { row = 1, col = 1 }
+                                        { row = 1, col = 6 }
+                                        (AST.Binops
+                                            { left =
+                                                SourcePosition.at
+                                                    { row = 1, col = 1 }
+                                                    { row = 1, col = 2 }
+                                                    (AST.Var { name = "a", varType = AST.LowVar })
+                                            , operator =
+                                                SourcePosition.at
+                                                    { row = 1, col = 3 }
+                                                    { row = 1, col = 4 }
+                                                    "+"
+                                            , right =
+                                                SourcePosition.at
+                                                    { row = 1, col = 5 }
+                                                    { row = 1, col = 6 }
+                                                    (AST.Var { name = "b", varType = AST.LowVar })
+                                            }
+                                        )
+                                , operator =
+                                    SourcePosition.at
+                                        { row = 2, col = 5 }
+                                        { row = 2, col = 7 }
+                                        "|>"
+                                , right =
+                                    SourcePosition.at
+                                        { row = 2, col = 8 }
+                                        { row = 2, col = 12 }
+                                        (AST.Var { name = "func", varType = AST.LowVar })
+                                }
+                            )
+                , pure "array literal with pipe operator over multiple lines" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        [ 1, 2, 3 ]
+                            |> func
+                        """
+                        |> expectExpression
+                            (AST.Binops
+                                { left =
+                                    SourcePosition.at
+                                        { row = 1, col = 1 }
+                                        { row = 1, col = 12 }
+                                        (AST.ArrayLiteral
+                                            [ { start = { row = 1, col = 3 }
+                                              , end = { row = 1, col = 4 }
+                                              , value = AST.NumberLiteral (Number.Integer { text = "1" })
+                                              }
+                                            , { start = { row = 1, col = 6 }
+                                              , end = { row = 1, col = 7 }
+                                              , value = AST.NumberLiteral (Number.Integer { text = "2" })
+                                              }
+                                            , { start = { row = 1, col = 9 }
+                                              , end = { row = 1, col = 10 }
+                                              , value = AST.NumberLiteral (Number.Integer { text = "3" })
+                                              }
+                                            ]
+                                        )
+                                , operator =
+                                    SourcePosition.at
+                                        { row = 2, col = 5 }
+                                        { row = 2, col = 7 }
+                                        "|>"
+                                , right =
+                                    SourcePosition.at
+                                        { row = 2, col = 8 }
+                                        { row = 2, col = 12 }
+                                        (AST.Var { name = "func", varType = AST.LowVar })
+                                }
+                            )
+                , pure "pipe operator with function having multiple arguments" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        foo a b
+                            |> bar x y
+                        """
+                        |> expectExpression
+                            (AST.Binops
+                                { left =
+                                    SourcePosition.at
+                                        { row = 1, col = 1 }
+                                        { row = 1, col = 8 }
+                                        (AST.Call
+                                            { fn =
+                                                SourcePosition.at
+                                                    { row = 1, col = 1 }
+                                                    { row = 1, col = 4 }
+                                                    (AST.Var { name = "foo", varType = AST.LowVar })
+                                            , args =
+                                                [ SourcePosition.at
+                                                    { row = 1, col = 5 }
+                                                    { row = 1, col = 6 }
+                                                    (AST.Var { name = "a", varType = AST.LowVar })
+                                                , SourcePosition.at
+                                                    { row = 1, col = 7 }
+                                                    { row = 1, col = 8 }
+                                                    (AST.Var { name = "b", varType = AST.LowVar })
+                                                ]
+                                            }
+                                        )
+                                , operator =
+                                    SourcePosition.at
+                                        { row = 2, col = 5 }
+                                        { row = 2, col = 7 }
+                                        "|>"
+                                , right =
+                                    SourcePosition.at
+                                        { row = 2, col = 8 }
+                                        { row = 2, col = 15 }
+                                        (AST.Call
+                                            { fn =
+                                                SourcePosition.at
+                                                    { row = 2, col = 8 }
+                                                    { row = 2, col = 11 }
+                                                    (AST.Var { name = "bar", varType = AST.LowVar })
+                                            , args =
+                                                [ SourcePosition.at
+                                                    { row = 2, col = 12 }
+                                                    { row = 2, col = 13 }
+                                                    (AST.Var { name = "x", varType = AST.LowVar })
+                                                , SourcePosition.at
+                                                    { row = 2, col = 14 }
+                                                    { row = 2, col = 15 }
+                                                    (AST.Var { name = "y", varType = AST.LowVar })
+                                                ]
+                                            }
+                                        )
+                                }
+                            )
+                ]
+            , group "Array"
+                [ pure "Empty array" <| \_ ->
+                    Run.run PE.parser Context.empty "[]"
+                        |> expectExpression (AST.ArrayLiteral [])
+                , pure "Empty array (with whitespace)" <| \_ ->
+                    Run.run PE.parser Context.empty "[ \n ]"
+                        |> expectExpression (AST.ArrayLiteral [])
+                , pure "Singleton" <| \_ ->
+                    Run.run PE.parser Context.empty "[ 1 ]"
+                        |> expectExpression
+                            (AST.ArrayLiteral
+                                [ { start = { row = 1, col = 3 }
+                                  , end = { row = 1, col = 4 }
+                                  , value = AST.NumberLiteral (Number.Integer { text = "1" })
+                                  }
+                                ]
+                            )
+                , pure "Multiples" <| \_ ->
+                    Run.run PE.parser Context.empty "[ \"one\", \"two\", \n \"three\" ]"
+                        |> expectExpression
+                            (AST.ArrayLiteral
+                                [ { start = { row = 1, col = 3 }
+                                  , end = { row = 1, col = 8 }
+                                  , value = AST.StringLiteral { value = "one", text = "\"one\"" }
+                                  }
+                                , { start = { row = 1, col = 10 }
+                                  , end = { row = 1, col = 15 }
+                                  , value = AST.StringLiteral { value = "two", text = "\"two\"" }
+                                  }
+                                , { start = { row = 2, col = 2 }
+                                  , end = { row = 2, col = 9 }
+                                  , value = AST.StringLiteral { value = "three", text = "\"three\"" }
+                                  }
+                                ]
+                            )
+                , pure "Array with if-expression" <| \_ ->
+                    Run.run PE.parser Context.empty "[ 0, if True then 1 else 2 ]"
+                        |> expectExpression
+                            (AST.ArrayLiteral
+                                [ { start = { row = 1, col = 3 }
+                                  , end = { row = 1, col = 4 }
+                                  , value = AST.NumberLiteral (Number.Integer { text = "0" })
+                                  }
+                                , { start = { row = 1, col = 6 }
+                                  , end = { row = 1, col = 27 }
+                                  , value =
+                                        (AST.If
+                                            { branches =
+                                                [ { test =
+                                                        SourcePosition.at
+                                                            { row = 1, col = 9 }
+                                                            { row = 1, col = 13 }
+                                                            (AST.Var { name = "True", varType = AST.CapVar })
+                                                  , body =
+                                                        SourcePosition.at
+                                                            { row = 1, col = 19 }
+                                                            { row = 1, col = 20 }
+                                                            (AST.NumberLiteral (Number.Integer { text = "1" }))
+                                                  }
+                                                ]
+                                            , elseBranch =
+                                                SourcePosition.at
+                                                    { row = 1, col = 26 }
+                                                    { row = 1, col = 27 }
+                                                    (AST.NumberLiteral (Number.Integer { text = "2" }))
+                                            }
+                                        )
+                                  }
+                                ]
+                            )
+                , pure "Array with operator expression" <| \_ ->
+                    Run.run PE.parser Context.empty "[ 1 + 2, 3 |> inc ]"
+                        |> expectExpression
+                            (AST.ArrayLiteral
+                                [ { start = { row = 1, col = 3 }
+                                  , end = { row = 1, col = 8 }
+                                  , value =
+                                        (AST.Binops
+                                            { left =
+                                                SourcePosition.at
+                                                    { row = 1, col = 3 }
+                                                    { row = 1, col = 4 }
+                                                    (AST.NumberLiteral (Number.Integer { text = "1" }))
+                                            , operator =
+                                                SourcePosition.at
+                                                    { row = 1, col = 5 }
+                                                    { row = 1, col = 6 }
+                                                    "+"
+                                            , right =
+                                                SourcePosition.at
+                                                    { row = 1, col = 7 }
+                                                    { row = 1, col = 8 }
+                                                    (AST.NumberLiteral (Number.Integer { text = "2" }))
+                                            }
+                                        )
+                                  }
+                                , { start = { row = 1, col = 10 }
+                                  , end = { row = 1, col = 18 }
+                                  , value =
+                                        (AST.Binops
+                                            { left =
+                                                SourcePosition.at
+                                                    { row = 1, col = 10 }
+                                                    { row = 1, col = 11 }
+                                                    (AST.NumberLiteral (Number.Integer { text = "3" }))
+                                            , operator =
+                                                SourcePosition.at
+                                                    { row = 1, col = 12 }
+                                                    { row = 1, col = 14 }
+                                                    "|>"
+                                            , right =
+                                                SourcePosition.at
+                                                    { row = 1, col = 15 }
+                                                    { row = 1, col = 18 }
+                                                    (AST.Var { name = "inc", varType = AST.LowVar })
+                                            }
+                                        )
+                                  }
+                                ]
+                            )
+                ]
+            , group "Record"
+                [ pure "Empty record" <| \_ ->
+                    Run.run PE.parser Context.empty "{}"
+                        |> expectExpression (AST.Record [])
+                , pure "Empty array (with whitespace)" <| \_ ->
+                    Run.run PE.parser Context.empty "{ \n }"
+                        |> expectExpression (AST.Record [])
+                , pure "Singleton" <| \_ ->
+                    Run.run PE.parser Context.empty "{ field1 = 1 }"
+                        |> expectExpression
+                            (AST.Record
+                                [ { field =
+                                        SourcePosition.at
+                                            { row = 1, col = 3 }
+                                            { row = 1, col = 9 }
+                                            "field1"
+                                  , value =
+                                        SourcePosition.at
+                                            { row = 1, col = 12 }
+                                            { row = 1, col = 13 }
+                                            (AST.NumberLiteral (Number.Integer { text = "1" }))
+                                  }
+                                ]
+                            )
+                , pure "Multiples" <| \_ ->
+                    Run.run PE.parser Context.empty "{ field1 = 1, field2 = 10 }"
+                        |> expectExpression
+                            (AST.Record
+                                [ { field =
+                                        SourcePosition.at
+                                            { row = 1, col = 3 }
+                                            { row = 1, col = 9 }
+                                            "field1"
+                                  , value =
+                                        SourcePosition.at
+                                            { row = 1, col = 12 }
+                                            { row = 1, col = 13 }
+                                            (AST.NumberLiteral (Number.Integer { text = "1" }))
+                                  }
+                                , { field =
+                                        SourcePosition.at
+                                            { row = 1, col = 15 }
+                                            { row = 1, col = 21 }
+                                            "field2"
+                                  , value =
+                                        SourcePosition.at
+                                            { row = 1, col = 24 }
+                                            { row = 1, col = 26 }
+                                            (AST.NumberLiteral (Number.Integer { text = "10" }))
+                                  }
+                                ]
+                            )
+                , pure "Record with if-expression" <| \_ ->
+                    Run.run PE.parser Context.empty "{ field1 = if True then 1 else 2 }"
+                        |> expectExpression
+                            (AST.Record
+                                [ { field =
+                                        SourcePosition.at
+                                            { row = 1, col = 3 }
+                                            { row = 1, col = 9 }
+                                            "field1"
+                                  , value =
+                                        SourcePosition.at
+                                            { row = 1, col = 12 }
+                                            { row = 1, col = 33 }
+                                            (AST.If
+                                                { branches =
+                                                    [ { test =
+                                                            SourcePosition.at
+                                                                { row = 1, col = 15 }
+                                                                { row = 1, col = 19 }
+                                                                (AST.Var { name = "True", varType = AST.CapVar })
+                                                      , body =
+                                                            SourcePosition.at
+                                                                { row = 1, col = 25 }
+                                                                { row = 1, col = 26 }
+                                                                (AST.NumberLiteral (Number.Integer { text = "1" }))
+                                                      }
+                                                    ]
+                                                , elseBranch =
+                                                    SourcePosition.at
+                                                        { row = 1, col = 32 }
+                                                        { row = 1, col = 33 }
+                                                        (AST.NumberLiteral (Number.Integer { text = "2" }))
+                                                }
+                                            )
+                                  }
+                                ]
+                            )
+                , pure "Record with operator expression" <| \_ ->
+                    Run.run PE.parser Context.empty "{ field1 = 1 + 2, field2 = 3 |> inc }"
+                        |> expectExpression
+                            (AST.Record
+                                [ { field =
+                                        SourcePosition.at
+                                            { row = 1, col = 3 }
+                                            { row = 1, col = 9 }
+                                            "field1"
+                                  , value =
+                                        SourcePosition.at
+                                            { row = 1, col = 12 }
+                                            { row = 1, col = 17 }
+                                            (AST.Binops
+                                                { left =
+                                                    SourcePosition.at
+                                                        { row = 1, col = 12 }
+                                                        { row = 1, col = 13 }
+                                                        (AST.NumberLiteral (Number.Integer { text = "1" }))
+                                                , operator =
+                                                    SourcePosition.at
+                                                        { row = 1, col = 14 }
+                                                        { row = 1, col = 15 }
+                                                        "+"
+                                                , right =
+                                                    SourcePosition.at
+                                                        { row = 1, col = 16 }
+                                                        { row = 1, col = 17 }
+                                                        (AST.NumberLiteral (Number.Integer { text = "2" }))
+                                                }
+                                            )
+                                  }
+                                , { field =
+                                        SourcePosition.at
+                                            { row = 1, col = 19 }
+                                            { row = 1, col = 25 }
+                                            "field2"
+                                  , value =
+                                        SourcePosition.at
+                                            { row = 1, col = 28 }
+                                            { row = 1, col = 36 }
+                                            (AST.Binops
+                                                { left =
+                                                    SourcePosition.at
+                                                        { row = 1, col = 28 }
+                                                        { row = 1, col = 29 }
+                                                        (AST.NumberLiteral (Number.Integer { text = "3" }))
+                                                , operator =
+                                                    SourcePosition.at
+                                                        { row = 1, col = 30 }
+                                                        { row = 1, col = 32 }
+                                                        "|>"
+                                                , right =
+                                                    SourcePosition.at
+                                                        { row = 1, col = 33 }
+                                                        { row = 1, col = 36 }
+                                                        (AST.Var { name = "inc", varType = AST.LowVar })
+                                                }
+                                            )
+                                  }
+                                ]
+                            )
+                , pure "Update" <| \_ ->
+                    Run.run PE.parser Context.empty "{ old | field1 = 1, field2 = 10 }"
+                        |> expectExpression
+                            (AST.Update
+                                { record =
+                                    SourcePosition.at
+                                        { row = 1, col = 3 }
+                                        { row = 1, col = 6 }
+                                        (AST.Var { name = "old", varType = AST.LowVar })
+                                , newValues =
+                                    [ { field =
+                                            SourcePosition.at
+                                                { row = 1, col = 9 }
+                                                { row = 1, col = 15 }
+                                                "field1"
+                                      , value =
+                                            SourcePosition.at
+                                                { row = 1, col = 18 }
+                                                { row = 1, col = 19 }
+                                                (AST.NumberLiteral (Number.Integer { text = "1" }))
+                                      }
+                                    , { field =
+                                            SourcePosition.at
+                                                { row = 1, col = 21 }
+                                                { row = 1, col = 27 }
+                                                "field2"
+                                      , value =
+                                            SourcePosition.at
+                                                { row = 1, col = 30 }
+                                                { row = 1, col = 32 }
+                                                (AST.NumberLiteral (Number.Integer { text = "10" }))
+                                      }
+                                    ]
+                                }
+                            )
+                ]
+            , group "if-expressions"
+                [ pure "simple test" <| \_ ->
+                    Run.run PE.parser Context.empty "if True then 1 else 2"
+                        |> expectExpression
+                            (AST.If
+                                { branches =
+                                    [ { test =
+                                            SourcePosition.at
+                                                { row = 1, col = 4 }
+                                                { row = 1, col = 8 }
+                                                (AST.Var { name = "True", varType = AST.CapVar })
+                                      , body =
+                                            SourcePosition.at
+                                                { row = 1, col = 14 }
+                                                { row = 1, col = 15 }
+                                                (AST.NumberLiteral (Number.Integer { text = "1" }))
+                                      }
+                                    ]
+                                , elseBranch =
+                                    SourcePosition.at
+                                        { row = 1, col = 21 }
+                                        { row = 1, col = 22 }
+                                        (AST.NumberLiteral (Number.Integer { text = "2" }))
+                                }
+                            )
+                ]
+            , group "lambdas"
+                [ pure "simple test" <| \_ ->
+                    Run.run PE.parser Context.empty "\\a b -> a"
+                        |> expectExpression
+                            (AST.Lambda
+                                { patterns =
+                                    [ SourcePosition.at
+                                        { row = 1, col = 2 }
+                                        { row = 1, col = 3 }
+                                        (AST.PVar "a")
+                                    , SourcePosition.at
+                                        { row = 1, col = 4 }
+                                        { row = 1, col = 5 }
+                                        (AST.PVar "b")
+                                    ]
+                                , body =
+                                    SourcePosition.at
+                                        { row = 1, col = 9 }
+                                        { row = 1, col = 10 }
+                                        (AST.Var { name = "a", varType = AST.LowVar })
+                                }
+                            )
+                , pure "a lambda ends where its body does, not on the next row" <| \_ ->
+                    -- Ended past the spaces after `y`, on the `,`'s row, the
+                    -- formatter read the list as written on one row.
+                    when Run.run PE.parser Context.empty "[ \\a -> y\n, 1\n]" is
+                        Ok { value = AST.ArrayLiteral items } ->
+                            Expect.equal
+                                [ { start = { row = 1, col = 3 }, end = { row = 1, col = 10 } }
+                                , { start = { row = 2, col = 3 }, end = { row = 2, col = 4 } }
+                                ]
+                                (Array.map (\item -> { start = item.start, end = item.end }) items)
+
+                        other ->
+                            Expect.fail (inspect other)
+                ]
+            , group "when-is"
+                [ pure "simple test" <| \_ ->
+                    Run.run PE.parser Context.empty "when myVar is A -> 'a'"
+                        |> expectExpression
+                            (AST.When
+                                { expression =
+                                    SourcePosition.at
+                                        { row = 1, col = 6 }
+                                        { row = 1, col = 11 }
+                                        (AST.Var { name = "myVar", varType = AST.LowVar })
+                                , branches =
+                                    [ { pattern =
+                                            SourcePosition.at
+                                                { row = 1, col = 15 }
+                                                { row = 1, col = 16 }
+                                                (AST.PCtor
+                                                    { name =
+                                                        SourcePosition.at
+                                                            { row = 1, col = 15 }
+                                                            { row = 1, col = 16 }
+                                                            "A"
+                                                    , arg = Nothing
+                                                    }
+                                                )
+                                      , body =
+                                            SourcePosition.at
+                                                { row = 1, col = 20 }
+                                                { row = 1, col = 23 }
+                                                (AST.CharLiteral { value = 'a', text = "'a'" })
+                                      }
+                                    ]
+                                }
+                            )
+                , pure "multiple branches" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        when myVar is
+                            A -> 'a'
+                            B -> 'b'
+                        """
+                        |> expectExpression
+                            (AST.When
+                                { expression =
+                                    SourcePosition.at
+                                        { row = 1, col = 6 }
+                                        { row = 1, col = 11 }
+                                        (AST.Var { name = "myVar", varType = AST.LowVar })
+                                , branches =
+                                    [ { pattern =
+                                            SourcePosition.at
+                                                { row = 2, col = 5 }
+                                                { row = 2, col = 6 }
+                                                (AST.PCtor
+                                                    { name =
+                                                        SourcePosition.at
+                                                            { row = 2, col = 5 }
+                                                            { row = 2, col = 6 }
+                                                            "A"
+                                                    , arg = Nothing
+                                                    }
+                                                )
+                                      , body =
+                                            SourcePosition.at
+                                                { row = 2, col = 10 }
+                                                { row = 2, col = 13 }
+                                                (AST.CharLiteral { value = 'a', text = "'a'" })
+                                      }
+                                    , { pattern =
+                                            SourcePosition.at
+                                                { row = 3, col = 5 }
+                                                { row = 3, col = 6 }
+                                                (AST.PCtor
+                                                    { name =
+                                                        SourcePosition.at
+                                                            { row = 3, col = 5 }
+                                                            { row = 3, col = 6 }
+                                                            "B"
+                                                    , arg = Nothing
+                                                    }
+                                                )
+                                      , body =
+                                            SourcePosition.at
+                                                { row = 3, col = 10 }
+                                                { row = 3, col = 13 }
+                                                (AST.CharLiteral { value = 'b', text = "'b'" })
+                                      }
+                                    ]
+                                }
+                            )
+                , pure "with destructuring" <| \_ ->
+                    Run.run PE.parser Context.empty "when myVar is { x = y } -> x"
+                        |> expectExpression
+                            (AST.When
+                                { expression =
+                                    SourcePosition.at
+                                        { row = 1, col = 6 }
+                                        { row = 1, col = 11 }
+                                        (AST.Var { name = "myVar", varType = AST.LowVar })
+                                , branches =
+                                    [ { pattern =
+                                            SourcePosition.at
+                                                { row = 1, col = 15 }
+                                                { row = 1, col = 24 }
+                                                (AST.PRecord
+                                                    [ { field =
+                                                            SourcePosition.at
+                                                                { row = 1, col = 17 }
+                                                                { row = 1, col = 18 }
+                                                                "x"
+                                                      , pattern =
+                                                            Just
+                                                                (SourcePosition.at
+                                                                    { row = 1, col = 21 }
+                                                                    { row = 1, col = 22 }
+                                                                    (AST.PVar "y")
+                                                                )
+                                                      }
+                                                    ]
+                                                )
+                                      , body =
+                                            SourcePosition.at
+                                                { row = 1, col = 28 }
+                                                { row = 1, col = 29 }
+                                                (AST.Var { name = "x", varType = AST.LowVar })
+                                      }
+                                    ]
+                                }
+                            )
+                , pure "with qualified type patterns" <| \_ ->
+                    Run.run PE.parser Context.empty "when x is MyType { first } -> first"
+                        |> expectExpression
+                            (AST.When
+                                { expression =
+                                    SourcePosition.at
+                                        { row = 1, col = 6 }
+                                        { row = 1, col = 7 }
+                                        (AST.Var { name = "x", varType = AST.LowVar })
+                                , branches =
+                                    [ { pattern =
+                                            SourcePosition.at
+                                                { row = 1, col = 11 }
+                                                { row = 1, col = 27 }
+                                                (AST.PCtor
+                                                    { name =
+                                                        SourcePosition.at
+                                                            { row = 1, col = 11 }
+                                                            { row = 1, col = 17 }
+                                                            "MyType"
+                                                    , arg =
+                                                        Just
+                                                            (SourcePosition.at
+                                                                { row = 1, col = 18 }
+                                                                { row = 1, col = 27 }
+                                                                (AST.PRecord
+                                                                    [ { field =
+                                                                            SourcePosition.at
+                                                                                { row = 1, col = 20 }
+                                                                                { row = 1, col = 25 }
+                                                                                "first"
+                                                                      , pattern = Nothing
+                                                                      }
+                                                                    ]
+                                                                )
+                                                            )
+                                                    }
+                                                )
+                                      , body =
+                                            SourcePosition.at
+                                                { row = 1, col = 31 }
+                                                { row = 1, col = 36 }
+                                                (AST.Var { name = "first", varType = AST.LowVar })
+                                      }
+                                    ]
+                                }
+                            )
+                , pure "complex with multiple branches and function calls" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        when result is
+                            Ok { value } ->
+                                process value
+
+                            Err { message } ->
+                                log message
+
+                            Loading { progress } ->
+                                showProgress progress
+                        """
+                        |> expectExpression
+                            (AST.When
+                                { expression =
+                                    SourcePosition.at
+                                        { row = 1, col = 6 }
+                                        { row = 1, col = 12 }
+                                        (AST.Var { name = "result", varType = AST.LowVar })
+                                , branches =
+                                    [ { pattern =
+                                            SourcePosition.at
+                                                { row = 2, col = 5 }
+                                                { row = 2, col = 17 }
+                                                (AST.PCtor
+                                                    { name =
+                                                        SourcePosition.at
+                                                            { row = 2, col = 5 }
+                                                            { row = 2, col = 7 }
+                                                            "Ok"
+                                                    , arg =
+                                                        Just
+                                                            (SourcePosition.at
+                                                                { row = 2, col = 8 }
+                                                                { row = 2, col = 17 }
+                                                                (AST.PRecord
+                                                                    [ { field =
+                                                                            SourcePosition.at
+                                                                                { row = 2, col = 10 }
+                                                                                { row = 2, col = 15 }
+                                                                                "value"
+                                                                      , pattern = Nothing
+                                                                      }
+                                                                    ]
+                                                                )
+                                                            )
+                                                    }
+                                                )
+                                      , body =
+                                            SourcePosition.at
+                                                { row = 3, col = 9 }
+                                                { row = 3, col = 22 }
+                                                (AST.Call
+                                                    { fn =
+                                                        SourcePosition.at
+                                                            { row = 3, col = 9 }
+                                                            { row = 3, col = 16 }
+                                                            (AST.Var { name = "process", varType = AST.LowVar })
+                                                    , args =
+                                                        [ SourcePosition.at
+                                                            { row = 3, col = 17 }
+                                                            { row = 3, col = 22 }
+                                                            (AST.Var { name = "value", varType = AST.LowVar })
+                                                        ]
+                                                    }
+                                                )
+                                      }
+                                    , { pattern =
+                                            SourcePosition.at
+                                                { row = 5, col = 5 }
+                                                { row = 5, col = 20 }
+                                                (AST.PCtor
+                                                    { name =
+                                                        SourcePosition.at
+                                                            { row = 5, col = 5 }
+                                                            { row = 5, col = 8 }
+                                                            "Err"
+                                                    , arg =
+                                                        Just
+                                                            (SourcePosition.at
+                                                                { row = 5, col = 9 }
+                                                                { row = 5, col = 20 }
+                                                                (AST.PRecord
+                                                                    [ { field =
+                                                                            SourcePosition.at
+                                                                                { row = 5, col = 11 }
+                                                                                { row = 5, col = 18 }
+                                                                                "message"
+                                                                      , pattern = Nothing
+                                                                      }
+                                                                    ]
+                                                                )
+                                                            )
+                                                    }
+                                                )
+                                      , body =
+                                            SourcePosition.at
+                                                { row = 6, col = 9 }
+                                                { row = 6, col = 20 }
+                                                (AST.Call
+                                                    { fn =
+                                                        SourcePosition.at
+                                                            { row = 6, col = 9 }
+                                                            { row = 6, col = 12 }
+                                                            (AST.Var { name = "log", varType = AST.LowVar })
+                                                    , args =
+                                                        [ SourcePosition.at
+                                                            { row = 6, col = 13 }
+                                                            { row = 6, col = 20 }
+                                                            (AST.Var { name = "message", varType = AST.LowVar })
+                                                        ]
+                                                    }
+                                                )
+                                      }
+                                    , { pattern =
+                                            SourcePosition.at
+                                                { row = 8, col = 5 }
+                                                { row = 8, col = 25 }
+                                                (AST.PCtor
+                                                    { name =
+                                                        SourcePosition.at
+                                                            { row = 8, col = 5 }
+                                                            { row = 8, col = 12 }
+                                                            "Loading"
+                                                    , arg =
+                                                        Just
+                                                            (SourcePosition.at
+                                                                { row = 8, col = 13 }
+                                                                { row = 8, col = 25 }
+                                                                (AST.PRecord
+                                                                    [ { field =
+                                                                            SourcePosition.at
+                                                                                { row = 8, col = 15 }
+                                                                                { row = 8, col = 23 }
+                                                                                "progress"
+                                                                      , pattern = Nothing
+                                                                      }
+                                                                    ]
+                                                                )
+                                                            )
+                                                    }
+                                                )
+                                      , body =
+                                            SourcePosition.at
+                                                { row = 9, col = 9 }
+                                                { row = 9, col = 30 }
+                                                (AST.Call
+                                                    { fn =
+                                                        SourcePosition.at
+                                                            { row = 9, col = 9 }
+                                                            { row = 9, col = 21 }
+                                                            (AST.Var { name = "showProgress", varType = AST.LowVar })
+                                                    , args =
+                                                        [ SourcePosition.at
+                                                            { row = 9, col = 22 }
+                                                            { row = 9, col = 30 }
+                                                            (AST.Var { name = "progress", varType = AST.LowVar })
+                                                        ]
+                                                    }
+                                                )
+                                      }
+                                    ]
+                                }
+                            )
+                , pure "nested when-is expressions" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        when outer is
+                            A inner ->
+                                when inner is
+                                    X -> 1
+                                    Y -> 2
+                            B -> 3
+                        """
+                        |> expectExpression
+                            (AST.When
+                                { expression =
+                                    SourcePosition.at
+                                        { row = 1, col = 6 }
+                                        { row = 1, col = 11 }
+                                        (AST.Var { name = "outer", varType = AST.LowVar })
+                                , branches =
+                                    [ { pattern =
+                                            SourcePosition.at
+                                                { row = 2, col = 5 }
+                                                { row = 2, col = 12 }
+                                                (AST.PCtor
+                                                    { name =
+                                                        SourcePosition.at
+                                                            { row = 2, col = 5 }
+                                                            { row = 2, col = 6 }
+                                                            "A"
+                                                    , arg =
+                                                        Just
+                                                            (SourcePosition.at
+                                                                { row = 2, col = 7 }
+                                                                { row = 2, col = 12 }
+                                                                (AST.PVar "inner")
+                                                            )
+                                                    }
+                                                )
+                                      , body =
+                                            SourcePosition.at
+                                                { row = 3, col = 9 }
+                                                { row = 5, col = 19 }
+                                                (AST.When
+                                                    { expression =
+                                                        SourcePosition.at
+                                                            { row = 3, col = 14 }
+                                                            { row = 3, col = 19 }
+                                                            (AST.Var { name = "inner", varType = AST.LowVar })
+                                                    , branches =
+                                                        [ { pattern =
+                                                                SourcePosition.at
+                                                                    { row = 4, col = 13 }
+                                                                    { row = 4, col = 14 }
+                                                                    (AST.PCtor
+                                                                        { name =
+                                                                            SourcePosition.at
+                                                                                { row = 4, col = 13 }
+                                                                                { row = 4, col = 14 }
+                                                                                "X"
+                                                                        , arg = Nothing
+                                                                        }
+                                                                    )
+                                                          , body =
+                                                                SourcePosition.at
+                                                                    { row = 4, col = 18 }
+                                                                    { row = 4, col = 19 }
+                                                                    (AST.NumberLiteral (Number.Integer { text = "1" }))
+                                                          }
+                                                        , { pattern =
+                                                                SourcePosition.at
+                                                                    { row = 5, col = 13 }
+                                                                    { row = 5, col = 14 }
+                                                                    (AST.PCtor
+                                                                        { name =
+                                                                            SourcePosition.at
+                                                                                { row = 5, col = 13 }
+                                                                                { row = 5, col = 14 }
+                                                                                "Y"
+                                                                        , arg = Nothing
+                                                                        }
+                                                                    )
+                                                          , body =
+                                                                SourcePosition.at
+                                                                    { row = 5, col = 18 }
+                                                                    { row = 5, col = 19 }
+                                                                    (AST.NumberLiteral (Number.Integer { text = "2" }))
+                                                          }
+                                                        ]
+                                                    }
+                                                )
+                                      }
+                                    , { pattern =
+                                            SourcePosition.at
+                                                { row = 6, col = 5 }
+                                                { row = 6, col = 6 }
+                                                (AST.PCtor
+                                                    { name =
+                                                        SourcePosition.at
+                                                            { row = 6, col = 5 }
+                                                            { row = 6, col = 6 }
+                                                            "B"
+                                                    , arg = Nothing
+                                                    }
+                                                )
+                                      , body =
+                                            SourcePosition.at
+                                                { row = 6, col = 10 }
+                                                { row = 6, col = 11 }
+                                                (AST.NumberLiteral (Number.Integer { text = "3" }))
+                                      }
+                                    ]
+                                }
+                            )
+                ]
+            , group "let-in"
+                [ pure "Simple case" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        let
+                            num =
+                                1
+                        in
+                        num
+                        """
+                        |> expectExpression
+                            (AST.Let
+                                { defs =
+                                    [ SourcePosition.at
+                                        { row = 2, col = 5 }
+                                        { row = 3, col = 10 }
+                                        (AST.Define
+                                            { name =
+                                                SourcePosition.at
+                                                    { row = 2, col = 5 }
+                                                    { row = 2, col = 8 }
+                                                    "num"
+                                            , args = []
+                                            , typeSignature = Nothing
+                                            , body =
+                                                SourcePosition.at
+                                                    { row = 3, col = 9 }
+                                                    { row = 3, col = 10 }
+                                                    (AST.NumberLiteral (Number.Integer { text = "1" }))
+                                            }
+                                        )
+                                    ]
+                                , body =
+                                    SourcePosition.at
+                                        { row = 5, col = 1 }
+                                        { row = 5, col = 4 }
+                                        (AST.Var { name = "num", varType = AST.LowVar })
+                                }
+                            )
+                , pure "Nested case: a let ends where its body ends (upstream 0b478c7)" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        let
+                            inner =
+                                let n = 1 in
+                                n
+
+                            num =
+                                1
+                        in
+                        num
+                        """
+                        |> expectExpression
+                            (AST.Let
+                                { defs =
+                                    [ SourcePosition.at
+                                        { row = 2, col = 5 }
+                                        { row = 4, col = 10 }
+                                        (AST.Define
+                                            { name =
+                                                SourcePosition.at
+                                                    { row = 2, col = 5 }
+                                                    { row = 2, col = 10 }
+                                                    "inner"
+                                            , args = []
+                                            , typeSignature = Nothing
+                                            , body =
+                                                SourcePosition.at
+                                                    { row = 3, col = 9 }
+                                                    { row = 4, col = 10 }
+                                                    (AST.Let
+                                                        { defs =
+                                                            [ SourcePosition.at
+                                                                { row = 3, col = 13 }
+                                                                { row = 3, col = 18 }
+                                                                (AST.Define
+                                                                    { name =
+                                                                        SourcePosition.at
+                                                                            { row = 3, col = 13 }
+                                                                            { row = 3, col = 14 }
+                                                                            "n"
+                                                                    , args = []
+                                                                    , typeSignature = Nothing
+                                                                    , body =
+                                                                        SourcePosition.at
+                                                                            { row = 3, col = 17 }
+                                                                            { row = 3, col = 18 }
+                                                                            (AST.NumberLiteral (Number.Integer { text = "1" }))
+                                                                    }
+                                                                )
+                                                            ]
+                                                        , body =
+                                                            SourcePosition.at
+                                                                { row = 4, col = 9 }
+                                                                { row = 4, col = 10 }
+                                                                (AST.Var { name = "n", varType = AST.LowVar })
+                                                        }
+                                                    )
+                                            }
+                                        )
+                                    , SourcePosition.at
+                                        { row = 6, col = 5 }
+                                        { row = 7, col = 10 }
+                                        (AST.Define
+                                            { name =
+                                                SourcePosition.at
+                                                    { row = 6, col = 5 }
+                                                    { row = 6, col = 8 }
+                                                    "num"
+                                            , args = []
+                                            , typeSignature = Nothing
+                                            , body =
+                                                SourcePosition.at
+                                                    { row = 7, col = 9 }
+                                                    { row = 7, col = 10 }
+                                                    (AST.NumberLiteral (Number.Integer { text = "1" }))
+                                            }
+                                        )
+                                    ]
+                                , body =
+                                    SourcePosition.at
+                                        { row = 9, col = 1 }
+                                        { row = 9, col = 4 }
+                                        (AST.Var { name = "num", varType = AST.LowVar })
+                                }
+                            )
+                , pure "Values must be indented in line with name (upstream 37df278)" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        let
+                            number =
+                        1
+                        in
+                        number
+                        """
+                        |> expectRefused
+                , pure "Values must be indented in line with function name (upstream 37df278)" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        let
+                            number a =
+                        foo
+                        in
+                        number
+                        """
+                        |> expectRefused
+                , pure "A destructuring's value must be to the right of its pattern" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        let
+                            { a } =
+                          r
+                        in
+                        a
+                        """
+                        |> expectRefused
+                , pure "With function" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        let
+                            unused =
+                                5
+
+                            id a =
+                                a
+                        in
+                        id
+                        """
+                        |> expectExpression
+                            (AST.Let
+                                { defs =
+                                    [ SourcePosition.at
+                                        { row = 2, col = 5 }
+                                        { row = 3, col = 10 }
+                                        (AST.Define
+                                            { name =
+                                                SourcePosition.at
+                                                    { row = 2, col = 5 }
+                                                    { row = 2, col = 11 }
+                                                    "unused"
+                                            , args = []
+                                            , typeSignature = Nothing
+                                            , body =
+                                                SourcePosition.at
+                                                    { row = 3, col = 9 }
+                                                    { row = 3, col = 10 }
+                                                    (AST.NumberLiteral (Number.Integer { text = "5" }))
+                                            }
+                                        )
+                                    , SourcePosition.at
+                                        { row = 5, col = 5 }
+                                        { row = 6, col = 10 }
+                                        (AST.Define
+                                            { name =
+                                                SourcePosition.at
+                                                    { row = 5, col = 5 }
+                                                    { row = 5, col = 7 }
+                                                    "id"
+                                            , args =
+                                                [ SourcePosition.at
+                                                    { row = 5, col = 8 }
+                                                    { row = 5, col = 9 }
+                                                    (AST.PVar "a")
+                                                ]
+                                            , typeSignature = Nothing
+                                            , body =
+                                                SourcePosition.at
+                                                    { row = 6, col = 9 }
+                                                    { row = 6, col = 10 }
+                                                    (AST.Var { name = "a", varType = AST.LowVar })
+                                            }
+                                        )
+                                    ]
+                                , body =
+                                    SourcePosition.at
+                                        { row = 8, col = 1 }
+                                        { row = 8, col = 3 }
+                                        (AST.Var { name = "id", varType = AST.LowVar })
+                                }
+                            )
+                , pure "With signature" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        let
+                            number : Int
+                            number =
+                                1
+                        in
+                        number
+                        """
+                        |> expectExpression
+                            (AST.Let
+                                { defs =
+                                    [ SourcePosition.at
+                                        { row = 2, col = 5 }
+                                        { row = 4, col = 10 }
+                                        (AST.Define
+                                            { name =
+                                                SourcePosition.at
+                                                    { row = 3, col = 5 }
+                                                    { row = 3, col = 11 }
+                                                    "number"
+                                            , args = []
+                                            , typeSignature =
+                                                Just
+                                                    { constraints = []
+                                                    , contextClose = Nothing
+                                                    , type_ =
+                                                        SourcePosition.at
+                                                            { row = 2, col = 14 }
+                                                            { row = 2, col = 17 }
+                                                            (AST.TType
+                                                                { args = []
+                                                                , name =
+                                                                    SourcePosition.at
+                                                                        { row = 2, col = 14 }
+                                                                        { row = 2, col = 17 }
+                                                                        "Int"
+                                                                }
+                                                            )
+                                                    }
+                                            , body =
+                                                SourcePosition.at
+                                                    { row = 4, col = 9 }
+                                                    { row = 4, col = 10 }
+                                                    (AST.NumberLiteral (Number.Integer { text = "1" }))
+                                            }
+                                        )
+                                    ]
+                                , body =
+                                    SourcePosition.at
+                                        { row = 6, col = 1 }
+                                        { row = 6, col = 7 }
+                                        (AST.Var { name = "number", varType = AST.LowVar })
+                                }
+                            )
+                , pure "Destructuring" <| \_ ->
+                    Run.run PE.parser
+                        Context.empty
+                        """
+                        let
+                            { a } =
+                                { a = 5 }
+                        in
+                        a
+                        """
+                        |> expectExpression
+                            (AST.Let
+                                { defs =
+                                    [ SourcePosition.at
+                                        { row = 2, col = 5 }
+                                        { row = 3, col = 18 }
+                                        (AST.Destruct
+                                            { pattern =
+                                                SourcePosition.at
+                                                    { row = 2, col = 5 }
+                                                    { row = 2, col = 10 }
+                                                    (AST.PRecord
+                                                        [ { field =
+                                                                SourcePosition.at
+                                                                    { row = 2, col = 7 }
+                                                                    { row = 2, col = 8 }
+                                                                    "a"
+                                                          , pattern = Nothing
+                                                          }
+                                                        ]
+                                                    )
+                                            , body =
+                                                SourcePosition.at
+                                                    { row = 3, col = 9 }
+                                                    { row = 3, col = 18 }
+                                                    (AST.Record
+                                                        [ { field =
+                                                                SourcePosition.at
+                                                                    { row = 3, col = 11 }
+                                                                    { row = 3, col = 12 }
+                                                                    "a"
+                                                          , value =
+                                                                SourcePosition.at
+                                                                    { row = 3, col = 15 }
+                                                                    { row = 3, col = 16 }
+                                                                    (AST.NumberLiteral (Number.Integer { text = "5" }))
+                                                          }
+                                                        ]
+                                                    )
+                                            }
+                                        )
+                                    ]
+                                , body =
+                                    SourcePosition.at
+                                        { row = 5, col = 1 }
+                                        { row = 5, col = 2 }
+                                        (AST.Var { name = "a", varType = AST.LowVar })
+                                }
+                            )
+                ]
+            , group "keyword boundaries"
+                [ pure "a when branch arrow followed immediately by the body" <| \_ ->
+                    -- `->` is punctuation, not a word, so it must not demand a
+                    -- non-identifier character after it. Parsed with `keyword`, an
+                    -- arrow written tight against its body was rejected — while
+                    -- the reference compiler accepts it.
+                    Run.run PE.parser Context.empty "when x is\n    _ ->y"
+                        |> expectOk
+                , pure "a lambda argument whose name merely starts with `as`" <| \_ ->
+                    Run.run PE.parser Context.empty "\\x as_ -> as_"
+                        |> expectOk
+                , pure "a lambda argument takes no unparenthesized alias (upstream 8548e21)" <| \_ ->
+                    Run.run PE.parser Context.empty "\\x as y -> y"
+                        |> expectRefused
+                , pure "a definition's argument takes no unparenthesized alias (upstream 8548e21)" <| \_ ->
+                    Run.run PE.parser Context.empty "let\n    f x as y =\n        y\nin\nf"
+                        |> expectRefused
+                , pure "a parenthesized argument can be aliased" <| \_ ->
+                    Run.run PE.parser Context.empty "\\(x as y) -> y"
+                        |> expectOk
+                , pure "a when branch pattern aliased without parens" <| \_ ->
+                    Run.run PE.parser Context.empty "when x is\n    Just y as whole ->\n        whole"
+                        |> expectOk
+                ]
+            , group "postfix field access"
+                -- A `.field` written tight against the term before it is a field
+                -- access. Written with a space it is an application of the
+                -- accessor function, which is a different program. Anything that
+                -- takes the accessor-function branch for the tight spelling has
+                -- lost the distinction at parse time.
+                [ pure "after a parenthesized call" <| \_ ->
+                    Run.run PE.parser Context.empty "(f x).field"
+                        |> expectAccessOf "field"
+                , pure "after a record literal" <| \_ ->
+                    Run.run PE.parser Context.empty "{ x = 1 }.x"
+                        |> expectAccessOf "x"
+                , pure "after a record update" <| \_ ->
+                    Run.run PE.parser Context.empty "{ r | x = 1 }.x"
+                        |> expectAccessOf "x"
+                , pure "after a qualified variable" <| \_ ->
+                    Run.run PE.parser Context.empty "Config.default.timeout"
+                        |> expectAccessOf "timeout"
+                , pure "after a plain variable" <| \_ ->
+                    Run.run PE.parser Context.empty "record.field"
+                        |> expectAccessOf "field"
+                , pure "chained after a record update" <| \_ ->
+                    Run.run PE.parser Context.empty "{ r | x = 1 }.x.y"
+                        |> expectAccessOf "y"
+                , pure "with a space it stays an application of the accessor" <| \_ ->
+                    Run.run PE.parser Context.empty "{ x = 1 } .x"
+                        |> expectCallWithAccessorArg
+                ]
+            , group "annotations (D358)"
+                -- `(e : T)` is an `Annotated` inside the `Parens`, which is where
+                -- the Haskell parser puts it too. The expression ends in front of
+                -- the colon because the operator parser refuses a lone `:`.
+                [ pure "a literal" <| \_ ->
+                    Run.run PE.parser Context.empty "(5 : Int64)"
+                        |> expectExpression
+                            (AST.Parens
+                                (SourcePosition.at
+                                    { row = 1, col = 2 }
+                                    { row = 1, col = 11 }
+                                    (AST.Annotated
+                                        { expression =
+                                            SourcePosition.at
+                                                { row = 1, col = 2 }
+                                                { row = 1, col = 3 }
+                                                (AST.NumberLiteral (Number.Integer { text = "5" }))
+                                        , annotation =
+                                            SourcePosition.at
+                                                { row = 1, col = 6 }
+                                                { row = 1, col = 11 }
+                                                (AST.TType
+                                                    { name = SourcePosition.at { row = 1, col = 6 } { row = 1, col = 11 } "Int64"
+                                                    , args = []
+                                                    }
+                                                )
+                                        }
+                                    )
+                                )
+                            )
+                , pure "a negative literal" <| \_ ->
+                    Run.run PE.parser Context.empty "(-1 : Int8)"
+                        |> expectAnnotatedWith
+                            (\e ->
+                                when e is
+                                    AST.Negate _ ->
+                                        True
+
+                                    _ ->
+                                        False
+                            )
+                , pure "a lambda: the colon ends its body" <| \_ ->
+                    Run.run PE.parser Context.empty "(\\x -> x + 1 : Int -> Int)"
+                        |> expectAnnotatedWith
+                            (\e ->
+                                when e is
+                                    AST.Lambda _ ->
+                                        True
+
+                                    _ ->
+                                        False
+                            )
+                , pure "a call, across rows" <| \_ ->
+                    Run.run PE.parser Context.empty "(f x\n    : Array Int\n)"
+                        |> expectAnnotatedWith
+                            (\e ->
+                                when e is
+                                    AST.Call _ ->
+                                        True
+
+                                    _ ->
+                                        False
+                            )
+                , pure "a field access follows it" <| \_ ->
+                    Run.run PE.parser Context.empty "({ a = 1 } : { a : UInt8 }).a"
+                        |> expectAccessOf "a"
+                , pure "a class context is refused" <| \_ ->
+                    Run.run PE.parser Context.empty "(1 : Num a => a)"
+                        |> expectRefused
+                ]
+            , group "meant (geng-lang TO23)"
+                [ pure "a reason and a value" <| \_ ->
+                    Run.run PE.parser Context.empty "meant Input 80"
+                        |> expectLocatedExpression
+                            (SourcePosition.at
+                                { row = 1, col = 1 }
+                                { row = 1, col = 15 }
+                                (AST.Meant
+                                    { reason = SourcePosition.at { row = 1, col = 7 } { row = 1, col = 12 } "Input"
+                                    , expression =
+                                        SourcePosition.at
+                                            { row = 1, col = 13 }
+                                            { row = 1, col = 15 }
+                                            (AST.NumberLiteral (Number.Integer { text = "80" }))
+                                    }
+                                )
+                            )
+                , pure "a qualified reason" <| \_ ->
+                    Run.run PE.parser Context.empty "meant Reason.Input x"
+                        |> expectMeant "Reason.Input" (\e -> e == AST.Var { varType = AST.LowVar, name = "x" })
+                , pure "its value reaches as far as an if's last branch does" <| \_ ->
+                    Run.run PE.parser Context.empty "meant Input f x + 1"
+                        |> expectMeant
+                            "Input"
+                            (\e ->
+                                when e is
+                                    AST.Binops _ ->
+                                        True
+
+                                    _ ->
+                                        False
+                            )
+                , pure "a when's fallback branch" <| \_ ->
+                    Run.run PE.parser Context.empty "when x is\n    Just y ->\n        y\n\n    Nothing ->\n        meant Input 0"
+                        |> expectWhenLastBranch
+                            (\e ->
+                                when e is
+                                    AST.Meant { reason } ->
+                                        reason.value == "Input"
+
+                                    _ ->
+                                        False
+                            )
+                , pure "a parenthesized default, as an argument" <| \_ ->
+                    Run.run PE.parser Context.empty "Maybe.withDefault (meant Input 80) x"
+                        |> expectOk
+                , pure "a reason is a capitalized name" <| \_ ->
+                    Run.run PE.parser Context.empty "meant input 80"
+                        |> expectRefused
+                , pure "meant is no longer a name" <| \_ ->
+                    Run.run PE.parser Context.empty "meant"
+                        |> expectRefused
+                ]
+            ]
+        }
+    ]
+
+
+expectRefused : Result e a -> Expectation
+expectRefused result =
+    when result is
+        Ok _ ->
+            Expect.fail "parsed"
+
+        Err _ ->
+            Expect.pass
+
+
+expectAnnotatedWith : Inspect e => (AST.Expression_ -> Bool) -> Result (Array (Run.DeadEnd e)) AST.Expression -> Expectation
+expectAnnotatedWith isExpected result =
+    when result is
+        Ok { value = AST.Parens { value = AST.Annotated { expression } } } ->
+            if isExpected expression.value then
+                Expect.pass
+
+            else
+                Expect.fail ("annotated the wrong expression: " ++ inspect expression.value)
+
+        Ok { value } ->
+            Expect.fail ("not an annotation: " ++ inspect value)
+
+        Err err ->
+            Expect.fail (inspect err)
+
+
+expectAccessOf : Inspect e => String -> Result (Array (Run.DeadEnd e)) AST.Expression -> Expectation
+expectAccessOf field result =
+    when result is
+        Err err ->
+            Expect.fail (inspect err)
+
+        Ok { value } ->
+            when value is
+                AST.Access { accessor } ->
+                    Expect.equal field accessor
+
+                other ->
+                    Expect.fail ("Expected a field access, got " ++ inspect other)
+
+
+expectCallWithAccessorArg : Inspect e => Result (Array (Run.DeadEnd e)) AST.Expression -> Expectation
+expectCallWithAccessorArg result =
+    when result is
+        Err err ->
+            Expect.fail (inspect err)
+
+        Ok { value } ->
+            when value is
+                AST.Call { args } ->
+                    when Array.map .value args is
+                        [ AST.Accessor _ ] ->
+                            Expect.pass
+
+                        other ->
+                            Expect.fail ("Expected one accessor argument, got " ++ inspect other)
+
+                other ->
+                    Expect.fail ("Expected a call, got " ++ inspect other)
+
+
+expectOk : Inspect e => Result (Array (Run.DeadEnd e)) a -> Expectation
+expectOk result =
+    when result is
+        Err err ->
+            Expect.fail (inspect err)
+
+        Ok _ ->
+            Expect.pass
+
+
+expectExpression : (Eq a, Inspect a, Inspect e) => a -> Result (Array (Run.DeadEnd e)) (SourcePosition.Located a) -> Expectation
+expectExpression expected result =
+    when result is
+        Err err ->
+            Expect.fail (inspect err)
+
+        Ok { value } ->
+            Expect.equal expected value
+
+
+expectLocatedExpression : (Eq a, Inspect a, Inspect e) => SourcePosition.Located a -> Result (Array (Run.DeadEnd e)) (SourcePosition.Located a) -> Expectation
+expectLocatedExpression expected result =
+    when result is
+        Err err ->
+            Expect.fail (inspect err)
+
+        Ok value ->
+            Expect.equal expected value
+
+
+expectErr : PE.Error -> Result (Array (Run.DeadEnd PE.Error)) a -> Expectation
+expectErr expected result =
+    when result is
+        Ok _ ->
+            Expect.fail "Expected error"
+
+        Err problems ->
+            when Array.first problems is
+                Just firstProblem ->
+                    Expect.equal expected firstProblem.problem
+
+                Nothing ->
+                    Expect.fail "Failed, but with no problems..."
+
+
+expectMeant : Inspect e => String -> (AST.Expression_ -> Bool) -> Result (Array (Run.DeadEnd e)) AST.Expression -> Expectation
+expectMeant reason isExpected result =
+    when result is
+        Ok { value = AST.Meant m } ->
+            if m.reason.value == reason && isExpected m.expression.value then
+                Expect.pass
+
+            else
+                Expect.fail ("the wrong reason or value: " ++ inspect m)
+
+        Ok { value } ->
+            Expect.fail ("not a meant: " ++ inspect value)
+
+        Err err ->
+            Expect.fail (inspect err)
+
+
+expectWhenLastBranch : Inspect e => (AST.Expression_ -> Bool) -> Result (Array (Run.DeadEnd e)) AST.Expression -> Expectation
+expectWhenLastBranch isExpected result =
+    when result is
+        Ok { value = AST.When { branches } } ->
+            when Array.last branches is
+                Just branch ->
+                    if isExpected branch.body.value then
+                        Expect.pass
+
+                    else
+                        Expect.fail ("the last branch is " ++ inspect branch.body.value)
+
+                Nothing ->
+                    Expect.fail "no branches"
+
+        Ok { value } ->
+            Expect.fail ("not a when: " ++ inspect value)
+
+        Err err ->
+            Expect.fail (inspect err)

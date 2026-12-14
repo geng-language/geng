@@ -1,0 +1,507 @@
+module Test.Compiler.Parse.Type exposing (suites)
+
+import Compiler.Ast.Source as AST
+import Compiler.Parse.Context as Context
+import Compiler.Parse.Type as PT
+import Compiler.SourcePosition as SourcePosition
+import Expect exposing (Expectation)
+import String.Parser.Advanced as Parser
+import Test exposing (Test, group, pure)
+import Test.Compiler.Parse.Run as Run
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Parse.Type"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ pure "Type" <| \_ ->
+                Run.run PT.expression Context.empty "MyType"
+                    |> expectExpression
+                        (AST.TType
+                            { name =
+                                SourcePosition.at
+                                    { row = 1, col = 1 }
+                                    { row = 1, col = 7 }
+                                    "MyType"
+                            , args = []
+                            }
+                        )
+            , pure "Type (with args)" <| \_ ->
+                Run.run PT.expression Context.empty "MyType a String"
+                    |> expectExpression
+                        (AST.TType
+                            { name =
+                                SourcePosition.at
+                                    { row = 1, col = 1 }
+                                    { row = 1, col = 7 }
+                                    "MyType"
+                            , args =
+                                [ SourcePosition.at
+                                    { row = 1, col = 8 }
+                                    { row = 1, col = 9 }
+                                    (AST.TVar "a")
+                                , SourcePosition.at
+                                    { row = 1, col = 10 }
+                                    { row = 1, col = 16 }
+                                    (AST.TType
+                                        { name =
+                                            SourcePosition.at
+                                                { row = 1, col = 10 }
+                                                { row = 1, col = 16 }
+                                                "String"
+                                        , args = []
+                                        }
+                                    )
+                                ]
+                            }
+                        )
+            , pure "`taken` before a name is recorded where it starts (geng-lang D920)" <| \_ ->
+                Run.run PT.expression Context.empty "(taken b : Builder)"
+                    |> Result.map named
+                    |> Expect.equal (Ok (Just { takenAt = Just { row = 1, col = 2 }, name = "b" }))
+            , pure "`(taken : Int)` names a value `taken` (geng-lang D942)" <| \_ ->
+                Run.run PT.expression Context.empty "(taken : Int)"
+                    |> Result.map named
+                    |> Expect.equal (Ok (Just { takenAt = Nothing, name = "taken" }))
+            , pure "`moved` before a name is refused with what to write (geng-lang Dnene18)" <| \_ ->
+                when Run.run PT.expression Context.empty "(moved b : Builder)" is
+                    Ok _ ->
+                        Expect.fail "Expected an error"
+
+                    Err problems ->
+                        Expect.equal [ PT.RetiredMoved ] (Array.map .problem problems)
+            , pure "`(moved : Int)` still names a value `moved` (geng-lang Dnene18)" <| \_ ->
+                Run.run PT.expression Context.empty "(moved : Int)"
+                    |> Result.map named
+                    |> Expect.equal (Ok (Just { takenAt = Nothing, name = "moved" }))
+            , pure "`taken` with a predicate (geng-lang D942)" <| \_ ->
+                Run.run PT.expression Context.empty "(taken b : Builder where True)"
+                    |> Result.map named
+                    |> Expect.equal (Ok (Just { takenAt = Just { row = 1, col = 2 }, name = "b" }))
+            , pure "A record field's predicate follows its type, its `where` recorded where it starts (geng-lang Dnene15)" <| \_ ->
+                Run.run PT.expression Context.empty "{ items : Array Int, index : Int where index < Array.length items }"
+                    |> Result.map fieldWheres
+                    |> Expect.equal (Ok [ { field = "items", whereAt = Nothing }, { field = "index", whereAt = Just { row = 1, col = 34 } } ])
+            , pure "Each field may carry a predicate, in an extensible record too, which canonicalization refuses (geng-lang Dnene15)" <| \_ ->
+                Run.run PT.expression Context.empty "{ r | start : Int where 0 <= start, end : Int where start <= end }"
+                    |> Result.map fieldWheres
+                    |> Expect.equal (Ok [ { field = "start", whereAt = Just { row = 1, col = 19 } }, { field = "end", whereAt = Just { row = 1, col = 47 } } ])
+            , pure "A bare name applied to a name is a call, a measure of the program's own (geng-lang m4-refine-t1.md TO14)" <| \_ ->
+                Run.run PT.expression Context.empty "(s : Shape where not (isEmpty s) && corners s.inner == 4)"
+                    |> Result.map named
+                    |> Expect.equal (Ok (Just { takenAt = Nothing, name = "s" }))
+            , pure "A remainder of two operands in a predicate (geng-lang m4-refine-wrap.md §WR5)" <| \_ ->
+                Run.run PT.expression Context.empty "(x : Int where modBy 8 x == 0 && divFloor 2 (x + 1) < 4)"
+                    |> Result.map named
+                    |> Expect.equal (Ok (Just { takenAt = Nothing, name = "x" }))
+            , pure "`Bitwise`'s methods in a predicate, qualified, two operands or one (geng-lang m4-refine-wrap.md §WR12)" <| \_ ->
+                Run.run PT.expression Context.empty "(x : Int where Bitwise.and 255 x == x && Bitwise.complement x < 0)"
+                    |> Result.map named
+                    |> Expect.equal (Ok (Just { takenAt = Nothing, name = "x" }))
+            , pure "`Bitwise.popCount` of one operand as a remainder's, and an operation between two values (geng-lang m4-refine-wrap.md §WR27)" <| \_ ->
+                Run.run PT.expression Context.empty "(x : Int where Bitwise.popCount (x - 1) < Bitwise.popCount -x && Bitwise.and x y == 0)"
+                    |> Result.map named
+                    |> Expect.equal (Ok (Just { takenAt = Nothing, name = "x" }))
+            , pure "`Bitwise.popCount` of a measure unparenthesized is refused, as code reads it as two arguments (geng-lang m4-refine-wrap.md §WR27)" <| \_ ->
+                when Run.run PT.expression Context.empty "(n : Int where n == Bitwise.popCount Array.length items)" is
+                    Ok _ ->
+                        Expect.fail "Expected an error"
+
+                    Err problems ->
+                        Expect.equal True (Array.member PT.BadRefinement (Array.map .problem problems))
+            , pure "`BigInt`'s functions in a predicate, a width and a value, or one operand (geng-lang m4-refine-wrap.md §WR43)" <| \_ ->
+                Run.run PT.expression Context.empty "(r : BigInt where BigInt.fitsUnsigned 64 r && BigInt.isEven (r - 1) && r == BigInt.add (BigInt.shiftLeftBy 32 hi) lo)"
+                    |> Result.map named
+                    |> Expect.equal (Ok (Just { takenAt = Nothing, name = "r" }))
+            , pure "`BigInt.abs` of one operand and `min` and `max` of two, any terms (geng-lang m4-refine-wrap.md §WR52)" <| \_ ->
+                Run.run PT.expression Context.empty "(r : BigInt where BigInt.abs (r - 1) < 10 && BigInt.min r lo <= BigInt.max (BigInt.abs lo) hi)"
+                    |> Result.map named
+                    |> Expect.equal (Ok (Just { takenAt = Nothing, name = "r" }))
+            , pure "`BigInt.fromInt` of one operand, a name, beside a comparison (geng-lang m4-refine-wrap.md §WR43)" <| \_ ->
+                Run.run PT.expression Context.empty "(r : BigInt where r == BigInt.fromInt n && BigInt.maskTo w r == r)"
+                    |> Result.map named
+                    |> Expect.equal (Ok (Just { takenAt = Nothing, name = "r" }))
+            , pure "`BigInt.fitsUnsigned` of a measure unparenthesized is refused, as code reads it as three arguments (geng-lang m4-refine-wrap.md §WR43)" <| \_ ->
+                when Run.run PT.expression Context.empty "(r : BigInt where BigInt.fitsUnsigned Array.length items r)" is
+                    Ok _ ->
+                        Expect.fail "Expected an error"
+
+                    Err problems ->
+                        Expect.equal True (Array.member PT.BadRefinement (Array.map .problem problems))
+            , pure "A container's `member` in a callback's predicate, naming an argument after it (geng-lang m4-refine-wrap.md §WR47)" <| \_ ->
+                Run.run PT.expression Context.empty "(x : a where Array.member x items && Dict.member x d)"
+                    |> Result.map named
+                    |> Expect.equal (Ok (Just { takenAt = Nothing, name = "x" }))
+            , pure "`^` in a predicate, beside `*` and of a negative base in parentheses (geng-lang m4-refine-wrap.md §WR37)" <| \_ ->
+                Run.run PT.expression Context.empty "(a : BigInt where 0 <= a && a < 2 ^ 128 && a /= 2 * 2 ^ 3 + (-2) ^ 3)"
+                    |> Result.map named
+                    |> Expect.equal (Ok (Just { takenAt = Nothing, name = "a" }))
+            , pure "A field's predicate ends at the comma after a shift or a remainder (geng-lang m4-refine-wrap.md §WR12)" <| \_ ->
+                Run.run PT.expression Context.empty "{ a : Int where Bitwise.shiftRightBy 3 a == 1, b : Int where modBy 4 b == 0 }"
+                    |> Result.map fieldWheres
+                    |> Expect.equal (Ok [ { field = "a", whereAt = Just { row = 1, col = 11 } }, { field = "b", whereAt = Just { row = 1, col = 56 } } ])
+            , pure "A name before an operator is still a name, not a call" <| \_ ->
+                Run.run PT.expression Context.empty "(n : Int where n < limit)"
+                    |> Result.map named
+                    |> Expect.equal (Ok (Just { takenAt = Nothing, name = "n" }))
+            , pure "A type's arguments are terms, so an arrow after them is not in the last one" <| \_ ->
+                Run.run PT.expression Context.empty "Dict String Int -> Int"
+                    |> expectExpression
+                        (AST.TLambda
+                            { from =
+                                SourcePosition.at
+                                    { row = 1, col = 1 }
+                                    { row = 1, col = 16 }
+                                    (AST.TType
+                                        { name =
+                                            SourcePosition.at
+                                                { row = 1, col = 1 }
+                                                { row = 1, col = 5 }
+                                                "Dict"
+                                        , args =
+                                            [ SourcePosition.at
+                                                { row = 1, col = 6 }
+                                                { row = 1, col = 12 }
+                                                (AST.TType
+                                                    { name =
+                                                        SourcePosition.at
+                                                            { row = 1, col = 6 }
+                                                            { row = 1, col = 12 }
+                                                            "String"
+                                                    , args = []
+                                                    }
+                                                )
+                                            , SourcePosition.at
+                                                { row = 1, col = 13 }
+                                                { row = 1, col = 16 }
+                                                (AST.TType
+                                                    { name =
+                                                        SourcePosition.at
+                                                            { row = 1, col = 13 }
+                                                            { row = 1, col = 16 }
+                                                            "Int"
+                                                    , args = []
+                                                    }
+                                                )
+                                            ]
+                                        }
+                                    )
+                            , to =
+                                SourcePosition.at
+                                    { row = 1, col = 20 }
+                                    { row = 1, col = 23 }
+                                    (AST.TType
+                                        { name =
+                                            SourcePosition.at
+                                                { row = 1, col = 20 }
+                                                { row = 1, col = 23 }
+                                                "Int"
+                                        , args = []
+                                        }
+                                    )
+                            }
+                        )
+            , pure "A name given two arguments is not a name given one applied to the other" <| \_ ->
+                Run.run PT.expression Context.empty "Maybe Maybe Int"
+                    |> Result.map argCount
+                    |> Result.mapError (\_ -> {})
+                    |> Expect.equal (Ok 2)
+            , pure "Qualified Type" <| \_ ->
+                Run.run PT.expression Context.empty "Main.Module.MyType"
+                    |> expectExpression
+                        (AST.TTypeQual
+                            { varRegion = { start = { row = 1, col = 1 }, end = { row = 1, col = 19 } }
+                            , name = "MyType"
+                            , qualifier = "Main.Module"
+                            , args = []
+                            }
+                        )
+            , pure "Qualified Type (wtih args)" <| \_ ->
+                Run.run PT.expression Context.empty "Main.Module.MyType msg"
+                    |> expectExpression
+                        (AST.TTypeQual
+                            { varRegion = { start = { row = 1, col = 1 }, end = { row = 1, col = 19 } }
+                            , name = "MyType"
+                            , qualifier = "Main.Module"
+                            , args =
+                                [ SourcePosition.at
+                                    { row = 1, col = 20 }
+                                    { row = 1, col = 23 }
+                                    (AST.TVar "msg")
+                                ]
+                            }
+                        )
+            , pure "Type variable" <| \_ ->
+                Run.run PT.expression Context.empty "msg"
+                    |> expectExpression
+                        (AST.TVar "msg")
+            , pure "Parenthesized" <| \_ ->
+                Run.run PT.expression Context.empty "(a)"
+                    |> expectExpression
+                        (AST.TParens <|
+                            SourcePosition.at
+                                { row = 1, col = 2 }
+                                { row = 1, col = 3 }
+                                (AST.TVar "a")
+                        )
+            , pure "Parenthesized end position includes closing paren" <| \_ ->
+                Run.run PT.expression Context.empty "(a)"
+                    |> expectLocatedExpression
+                        (SourcePosition.at
+                            { row = 1, col = 1 }
+                            { row = 1, col = 4 }
+                            (AST.TParens <|
+                                SourcePosition.at
+                                    { row = 1, col = 2 }
+                                    { row = 1, col = 3 }
+                                    (AST.TVar "a")
+                            )
+                        )
+            , pure "Empty Record" <| \_ ->
+                Run.run PT.expression Context.empty "{ }"
+                    |> expectExpression
+                        (AST.TRecord
+                            { fields = []
+                            , extending = Nothing
+                            }
+                        )
+            , pure "Record with one field" <| \_ ->
+                Run.run PT.expression Context.empty "{ hello : String }"
+                    |> expectExpression
+                        (AST.TRecord
+                            { fields =
+                                [ { field =
+                                        SourcePosition.at
+                                            { row = 1, col = 3 }
+                                            { row = 1, col = 8 }
+                                            "hello"
+                                  , signature =
+                                        SourcePosition.at
+                                            { row = 1, col = 11 }
+                                            { row = 1, col = 17 }
+                                            (AST.TType
+                                                { args = []
+                                                , name =
+                                                    SourcePosition.at
+                                                        { row = 1, col = 11 }
+                                                        { row = 1, col = 17 }
+                                                        "String"
+                                                }
+                                            )
+                                  , refinement = Nothing
+                                  }
+                                ]
+                            , extending = Nothing
+                            }
+                        )
+            , pure "Record with two fields" <| \_ ->
+                Run.run PT.expression Context.empty "{ hello : String, person : String }"
+                    |> expectExpression
+                        (AST.TRecord
+                            { fields =
+                                [ { field =
+                                        SourcePosition.at
+                                            { row = 1, col = 3 }
+                                            { row = 1, col = 8 }
+                                            "hello"
+                                  , signature =
+                                        SourcePosition.at
+                                            { row = 1, col = 11 }
+                                            { row = 1, col = 17 }
+                                            (AST.TType
+                                                { args = []
+                                                , name =
+                                                    SourcePosition.at
+                                                        { row = 1, col = 11 }
+                                                        { row = 1, col = 17 }
+                                                        "String"
+                                                }
+                                            )
+                                  , refinement = Nothing
+                                  }
+                                , { field =
+                                        SourcePosition.at
+                                            { row = 1, col = 19 }
+                                            { row = 1, col = 25 }
+                                            "person"
+                                  , signature =
+                                        SourcePosition.at
+                                            { row = 1, col = 28 }
+                                            { row = 1, col = 34 }
+                                            (AST.TType
+                                                { args = []
+                                                , name =
+                                                    SourcePosition.at
+                                                        { row = 1, col = 28 }
+                                                        { row = 1, col = 34 }
+                                                        "String"
+                                                }
+                                            )
+                                  , refinement = Nothing
+                                  }
+                                ]
+                            , extending = Nothing
+                            }
+                        )
+            , pure "Record update with two fields" <| \_ ->
+                Run.run PT.expression Context.empty "{ rec | hello : String, person : String }"
+                    |> expectExpression
+                        (AST.TRecord
+                            { fields =
+                                [ { field =
+                                        SourcePosition.at
+                                            { row = 1, col = 9 }
+                                            { row = 1, col = 14 }
+                                            "hello"
+                                  , signature =
+                                        SourcePosition.at
+                                            { row = 1, col = 17 }
+                                            { row = 1, col = 23 }
+                                            (AST.TType
+                                                { args = []
+                                                , name =
+                                                    SourcePosition.at
+                                                        { row = 1, col = 17 }
+                                                        { row = 1, col = 23 }
+                                                        "String"
+                                                }
+                                            )
+                                  , refinement = Nothing
+                                  }
+                                , { field =
+                                        SourcePosition.at
+                                            { row = 1, col = 25 }
+                                            { row = 1, col = 31 }
+                                            "person"
+                                  , signature =
+                                        SourcePosition.at
+                                            { row = 1, col = 34 }
+                                            { row = 1, col = 40 }
+                                            (AST.TType
+                                                { args = []
+                                                , name =
+                                                    SourcePosition.at
+                                                        { row = 1, col = 34 }
+                                                        { row = 1, col = 40 }
+                                                        "String"
+                                                }
+                                            )
+                                  , refinement = Nothing
+                                  }
+                                ]
+                            , extending =
+                                Just <|
+                                    SourcePosition.at
+                                        { row = 1, col = 3 }
+                                        { row = 1, col = 6 }
+                                        "rec"
+                            }
+                        )
+            , pure "Lambda" <| \_ ->
+                Run.run PT.expression Context.empty "a -> b -> c"
+                    |> expectExpression
+                        (AST.TLambda
+                            { from =
+                                SourcePosition.at
+                                    { row = 1, col = 1 }
+                                    { row = 1, col = 2 }
+                                    (AST.TVar "a")
+                            , to =
+                                SourcePosition.at
+                                    { row = 1, col = 6 }
+                                    { row = 1, col = 12 }
+                                    (AST.TLambda
+                                        { from =
+                                            SourcePosition.at
+                                                { row = 1, col = 6 }
+                                                { row = 1, col = 7 }
+                                                (AST.TVar "b")
+                                        , to =
+                                            SourcePosition.at
+                                                { row = 1, col = 11 }
+                                                { row = 1, col = 12 }
+                                                (AST.TVar "c")
+                                        }
+                                    )
+                            }
+                        )
+            , pure "Stop when variable appears on a fresh line" <| \_ ->
+                Run.run PT.expression
+                    Context.empty
+                    """
+                    Test a
+                    b
+                    """
+                    |> expectExpression
+                        (AST.TType
+                            { name =
+                                SourcePosition.at
+                                    { row = 1, col = 1 }
+                                    { row = 1, col = 5 }
+                                    "Test"
+                            , args =
+                                [ SourcePosition.at
+                                    { row = 1, col = 6 }
+                                    { row = 1, col = 7 }
+                                    (AST.TVar "a")
+                                ]
+                            }
+                        )
+            ]
+        }
+    ]
+
+
+named : SourcePosition.Located AST.Type_ -> Maybe { takenAt : Maybe SourcePosition.Position, name : String }
+named t =
+    when t.value is
+        AST.TNamed n ->
+            Just { takenAt = n.takenAt, name = n.name.value }
+
+        _ ->
+            Nothing
+
+
+fieldWheres : SourcePosition.Located AST.Type_ -> Array { field : String, whereAt : Maybe SourcePosition.Position }
+fieldWheres t =
+    when t.value is
+        AST.TRecord r ->
+            Array.map (\f -> { field = f.field.value, whereAt = Maybe.map .whereAt f.refinement }) r.fields
+
+        _ ->
+            []
+
+
+expectExpression : (Eq a, Inspect a, Inspect e) => a -> Result (Array (Run.DeadEnd e)) (SourcePosition.Located a) -> Expectation
+expectExpression expected result =
+    when result is
+        Err err ->
+            Expect.fail (inspect err)
+
+        Ok { value } ->
+            Expect.equal expected value
+
+
+expectLocatedExpression : (Eq a, Inspect a, Inspect e) => SourcePosition.Located a -> Result (Array (Run.DeadEnd e)) (SourcePosition.Located a) -> Expectation
+expectLocatedExpression expected result =
+    when result is
+        Err err ->
+            Expect.fail (inspect err)
+
+        Ok value ->
+            Expect.equal expected value
+
+
+argCount : AST.Type -> Int
+argCount t =
+    when t.value is
+        AST.TType { args } ->
+            Array.length args
+
+        _ ->
+            -1

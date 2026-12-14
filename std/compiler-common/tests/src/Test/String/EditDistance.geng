@@ -1,0 +1,81 @@
+module Test.String.EditDistance exposing (suites)
+
+import Expect exposing (Expectation)
+import Fuzz exposing (Fuzzer)
+import String.EditDistance as EditDistance
+import Test exposing (Test, group, pure)
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "String.EditDistance"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "calculate"
+                [ pure "No difference" <| \{} ->
+                    EditDistance.calculate "kitten" "kitten"
+                        |> Expect.equal 0
+                , pure "One wrong character" <| \{} ->
+                    EditDistance.calculate "kitten" "kitsen"
+                        |> Expect.equal 1
+                , pure "Deleted character" <| \{} ->
+                    EditDistance.calculate "kitten" "kiten"
+                        |> Expect.equal 1
+                , pure "Inserted character" <| \{} ->
+                    EditDistance.calculate "kitten" "kittten"
+                        |> Expect.equal 1
+                , pure "Switched characters" <| \{} ->
+                    EditDistance.calculate "kitten" "kitetn"
+                        |> Expect.equal 2
+                , pure "Several differences" <| \{} ->
+                    EditDistance.calculate "kitten" "sitting"
+                        |> Expect.equal 3
+                , pure "Order doesn't matter" <| \{} ->
+                    EditDistance.calculate "sitting" "kitten"
+                        |> Expect.equal 3
+                ]
+            , group "findMostSimilar" <|
+                let
+                    opts =
+                        { maxAmount = 3
+                        , maxDistance = 30
+                        , from =
+                            [ "one"
+                            , "two"
+                            , "three"
+                            , "four"
+                            , "five"
+                            ]
+                        }
+                in
+                [ pure "Finds samples with lowest distance" <| \{} ->
+                    EditDistance.findMostSimilar
+                        opts
+                        "tre"
+                        -- In all cases, you need to make two modifications to arrive at "tre"
+                        -- Even though maxDistance is set really high, it only finds those
+                        -- that tie for the lowest distance
+                        |> Expect.equal [ "one", "two", "three" ]
+                , pure "Low maxDistance might return nothing" <| \{} ->
+                    EditDistance.findMostSimilar
+                        { opts | maxDistance = 1 }
+                        "tre"
+                        |> Expect.equal []
+                , pure "Exact match is always returned" <| \{} ->
+                    EditDistance.findMostSimilar
+                        { opts | maxDistance = 0 }
+                        "three"
+                        |> Expect.equal [ "three" ]
+                , pure "Low maxAmount limits size of response" <| \{} ->
+                    EditDistance.findMostSimilar
+                        { opts | maxAmount = 2 }
+                        "tre"
+                        |> Expect.equal [ "one", "two" ]
+                ]
+            ]
+        }
+    ]
