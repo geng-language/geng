@@ -1,0 +1,1270 @@
+module Formatter.Logical.MakeLogical exposing (lptFromAst)
+
+{-| Walk a parsed module's Abstract Syntax Tree into a raw Logical Printing
+Tree — one `OriginalRows` child per top-level declaration. The finishing passes
+(comments, symbol sorting, blank lines) run in `Formatter.Logical`, which is the
+stage's entry point.
+
+@docs lptFromAst
+-}
+
+import Array.Builder as Builder
+import Compiler.Ast.Source as Src
+import Compiler.SourcePosition exposing (Located, Position)
+import Formatter.Results exposing (resultConcatMap, resultFoldl, traverseResult)
+
+import Formatter.Logical.InsertExpressions exposing (insertExpression)
+import Formatter.Logical.InsertPatterns exposing (insertArgPattern)
+import Formatter.Logical.InsertTypes exposing (makeAnnotationBranch, makeSignatureBranch)
+import Formatter.Logical.LPTHelpers exposing
+    ( endOfToken
+    , mkText
+    , mkTextFromLocString
+    , mkZeroWidthText
+    , plainAcross
+    )
+import Formatter.Logical.LogicalPrintingTree exposing
+    ( LPNode
+    , LPShape(..)
+    , ListBrackets(..)
+    , ParenKind(..)
+    , PrefixKind(..)
+    , RecordKind(..)
+    , SyntaxType(..)
+    , beyondEveryRow
+    , lastRowInSubtree
+    , lpnBracketNode
+    , lpnChildren
+    , lpnElasticBracketNode
+    , lpnLeaf
+    , lpnNode
+    , lpnShape
+    )
+
+
+{-| Walk the AST and produce a root `LPNode` whose children are one
+`OriginalRows` per top-level declaration.
+
+Each `process*` step appends to a running `Array.Builder` (amortized O(1)
+per append) rather than an `LPNode` rebuilt from scratch on every call —
+threading the root itself as the accumulator meant every single-child
+append re-copied the full children array *and* re-folded the whole array
+to refresh the cached subtree bounds, making an N-declaration module
+O(N^2). The builder is only converted to a real `LPNode` (one `lpnNode`
+call, O(N)) once, after every declaration has been appended. Declarations
+are added in declaration-kind order (values, aliases, unions, ports,
+infix) rather than source order; the final `sortOriginalRows` pass
+restores source order using the row ranges recorded on each
+`OriginalRows` shape.
+-}
+lptFromAst : Src.Module -> Result String LPNode
+lptFromAst modAst =
+    let
+        builder =
+            Builder.empty 0
+    in
+    processModuleLine modAst builder
+        |> Result.map (processFunctionDoc modAst.docs)
+        |> Result.andThen (processImports modAst)
+        |> Result.andThen (\b -> resultFoldl processModDecl b modAst.values)
+        |> Result.andThen (\b -> resultFoldl processAliasDecl b modAst.aliases)
+        |> Result.andThen (\b -> resultFoldl processUnionDecl b modAst.unions)
+        |> Result.andThen (\b -> resultFoldl processClassDecl b modAst.classes)
+        |> Result.andThen (\b -> resultFoldl processInstanceDecl b modAst.instances)
+        |> Result.andThen (\b -> resultFoldl processPrimDecl b modAst.prims)
+        |> Result.andThen (\b -> resultFoldl processExternDecl b modAst.externs)
+        |> Result.andThen (processInfixDecls modAst)
+        |> Result.map (\b -> lpnNode RootBox (Builder.toArray b))
+        |> Result.map sortOriginalRows
+
+
+{-| Sort the root's children by their source-row range so declarations
+appear in source order regardless of the order in which `lptFromAst`
+appended them.
+-}
+sortOriginalRows : LPNode -> LPNode
+sortOriginalRows root =
+    let
+        sorted =
+            Array.sortWith
+                (\a b ->
+                    when { a = lpnShape a, b = lpnShape b } is
+                        { a = OriginalRows { last = alast }, b = OriginalRows { first = bfirst } } ->
+                            compare alast bfirst
+
+                        _ ->
+                            compare 0 1
+                )
+                (lpnChildren root)
+    in
+    lpnNode (lpnShape root) sorted
+
+
+{-| Build an `OriginalRows` node spanning `firstRow` through the largest
+positioned row found anywhere in `children`.
+-}
+makeOrigRows : Int -> SyntaxType -> Array LPNode -> LPNode
+makeOrigRows firstRow stype children =
+    let
+        last =
+            Array.foldl (\child acc -> max acc (lastRowInSubtree child)) -1 children
+    in
+    lpnNode (OriginalRows { first = firstRow, last = last, stype = stype }) children
+
+
+{-| Append `child` to the running root-children builder, returning the
+updated builder. Amortized O(1) — see `lptFromAst`.
+-}
+addRootChild : LPNode -> (taken builder : Builder.Builder LPNode) -> Builder.Builder LPNode
+addRootChild child builder =
+    Builder.pushLast child builder
+
+
+{-| Emit the `module ... exposing (...)` line as a single `StModule`
+`OriginalRows` child of the root.
+
+    module Foo exposing (a, b)
+
+`port module` and `effect module` were the other two kinds, and the parser
+refuses both now (geng-lang `m1b-source.md` §SO20).
+-}
+processModuleLine : Src.Module -> (taken root : Builder.Builder LPNode) -> Result String (Builder.Builder LPNode)
+processModuleLine modAst root =
+    let
+        -- Zero-width, anchored at row 1 column 1, NOT at the module name's row:
+        -- the keyword always renders on the module's first output row, but a
+        -- header comment that itself forces a break (multi-line, or a `--`
+        -- line comment) pushes the name onto a continuation row. Anchoring at
+        -- the name's row would then place the keyword *below* a comment on row
+        -- 1, so the comment would sort before the keyword and escape ahead of it
+        -- on reparse (non-idempotent, and unparseable). The width is zero for the
+        -- same reason: a real one would let a comment inside the keyword's span
+        -- sort before it.
+        keywordNode =
+            lpnLeaf (mkZeroWidthText { row = 1, col = 1 } "module")
+
+        nameNode =
+            lpnLeaf (mkTextFromLocString modAst.name)
+
+        exposingPos =
+            endOfToken modAst.name.start modAst.name.value
+
+        -- `exposing` has no position in the AST, so it is anchored at the end of
+        -- the module name per the standard rule (see `mkZeroWidthText`).
+        exposingNode =
+            lpnLeaf (mkZeroWidthText exposingPos "exposing")
+
+        exportsNode =
+            when modAst.exports is
+                Src.Open ->
+                    -- Anchor `(..)` at the module name's end (`exposingPos`, the
+                    -- same real position the synthesized `exposing` keyword uses),
+                    -- so a trailing `-- c` on the header's row glues onto that row
+                    -- (`TrailsPrevious`) instead of dropping to its own line, which
+                    -- oscillated indented↔col-0 on reparse — a bare position-less
+                    -- `SynthesizedText` gave the trailing `--` no glue row.
+                    lpnLeaf (mkZeroWidthText exposingPos "(..)")
+
+                Src.Explicit exposed ->
+                    let
+                        itemNodes =
+                            Array.map processExposed exposed
+
+                        -- Either shape of author-written vertical list: names on
+                        -- separate rows, or a single name dropped below the
+                        -- header. Both decide the shape AND the derived `)` row,
+                        -- which have to agree or a pinned comment escapes.
+                        --
+                        -- "Below the header" is measured against the header's
+                        -- last row, which is the module name's now that no
+                        -- `where { … }` block can follow it.
+                        headerLastRow =
+                            lastRowInSubtree nameNode
+
+                        vertical =
+                            exposedSpansRows exposed
+                                || exposedStartsBelowHeader headerLastRow exposed
+
+                        listShape =
+                            exposingListShape vertical
+                    in
+                    when moduleExposingClose vertical exposed is
+                        Just closePos ->
+                            -- Elastic, not exact: the `)` is derived from the
+                            -- items, so it has to move down as comments are
+                            -- pinned above it. See `lpnElasticBracketNode`.
+                            lpnElasticBracketNode listShape closePos itemNodes
+
+                        Nothing ->
+                            lpnNode listShape itemNodes
+
+        -- The module line's range starts at row 1, the keyword's row (see
+        -- keywordNode), NOT the module name's row. A long header comment can push the name
+        -- onto row 2; if `first` were the name's row, a comment on row 1
+        -- (between the keyword and the name) would fall before the module
+        -- line's range and be re-attached as a top-level comment *ahead* of the
+        -- module keyword on reparse — which does not parse (non-idempotent).
+        base =
+            makeOrigRows 1 StModule [ keywordNode, nameNode, exposingNode, exportsNode ]
+    in
+    Ok (addRootChild base root)
+
+
+{-| The synthesized closing-bracket position of a module header's
+`exposing ( … )` list; `Nothing` only when there are no exposed names at all.
+
+An import hands `lpnBracketNode` its real closing position (`locImport.end` is
+one column past the `)`), but the module header's `)` has no position anywhere
+in the AST, so this synthesizes one. The column is always `beyondEveryRow` —
+"past anything that can appear on this row" — which makes the inside/outside
+call depend only on the row. The row is where the `)` would sit given the items:
+one below the last for a **vertical** list, the item row itself for a **flat**
+one.
+
+Both rows are a *starting* guess, and the caller wires them up with
+`lpnElasticBracketNode` rather than `lpnBracketNode` precisely because a guess
+from the items alone cannot survive a comment being placed inside — the comment
+pushes the real `)` down by however many rows it occupies. The elastic close
+grows to follow (see `lpnElasticBracketNode`), which is what lets a whole chain
+of trailing comments stay pinned above the `)` instead of the second link
+falling past the list and detaching to column 1.
+
+The flat list gets a close too, and that is a deliberate reversal of an earlier
+decision. On a single row "inside the brackets" and "past the `)`" are
+indistinguishable — `(a, b {- c -})` and `(a, b) {- c -}` put the comment in the
+same place — so this used to return `Nothing` and let
+`Formatter.Logical.Comments.commentInsideTrailingBracket`'s two-column slack
+guess from the gap width. That made the output depend on whitespace the author
+never thought about *and* on the order the names were typed in (the comment rode
+whichever name was written last, then travelled with it through the sort). Both
+readings are now the same one: the comment belongs to the list and is pinned
+above the `)`. What that costs is the ability to attach a comment to the last
+name of a *flat* list; a vertical list, whose `)` has a row of its own, still
+tells the two apart. See `SortSymbols.unfoldLastTrailing` and the README's
+"A comment past a flat list".
+
+-}
+moduleExposingClose : Bool -> Array Src.Exposed -> Maybe Position
+moduleExposingClose vertical exposed =
+    let
+        lastItemRow =
+            Array.foldl (\item acc -> max acc (exposedRow item)) 1 exposed
+    in
+    if Array.isEmpty exposed then
+        Nothing
+
+    else if vertical then
+        Just { row = lastItemRow + 1, col = beyondEveryRow }
+
+    else
+        -- A flat list closes on the row it opened on. `col = beyondEveryRow`
+        -- puts every comment on that row inside the list rather than past it:
+        -- the `)` has no position, so `(a, b {- c -})` and `(a, b) {- c -}`
+        -- are indistinguishable, and treating both as inside is the choice
+        -- that does not depend on the order the names were written in.
+        Just { row = lastItemRow, col = beyondEveryRow }
+
+
+{-| Render a single item in an `exposing (...)` list.
+
+    foo               -- ExposedLower
+    Maybe(..)         -- ExposedUpper Public
+    Maybe             -- ExposedUpper Private
+    (+)               -- ExposedOperator
+-}
+processExposed : Src.Exposed -> LPNode
+processExposed exposed =
+    when exposed is
+        Src.ExposedLower sp ->
+            lpnLeaf (UnbreakableText sp)
+
+        Src.ExposedUpper { name = sp, privacy = privacy } ->
+            when privacy is
+                Src.Public ->
+                    lpnLeaf (UnbreakableText { sp | value = sp.value ++ "(..)" })
+
+                Src.Private ->
+                    lpnLeaf (UnbreakableText sp)
+
+        Src.ExposedOperator sp ->
+            lpnLeaf (UnbreakableText { sp | value = "(" ++ sp.value ++ ")" })
+
+
+{-| The source row of an exposed item — used to detect whether the module
+`exposing` list wrapped onto multiple rows (so its closing `)` occupies an
+extra row not otherwise represented in the AST). -}
+exposedRow : Src.Exposed -> Int
+exposedRow exposed =
+    when exposed is
+        Src.ExposedLower sp ->
+            sp.start.row
+
+        Src.ExposedUpper { name = sp } ->
+            sp.start.row
+
+        Src.ExposedOperator sp ->
+            sp.start.row
+
+
+{-| True when the module header's `exposing ( … )` list opened on a row below
+the header keyword — the author wrote it in the dropped form:
+
+    module Foo exposing
+        ( a
+        )
+
+`exposedSpansRows` cannot see this on a **one-item** list: with a single name
+there is no later item to compare against, so it always answers "flat", the
+derived `)` lands on the item's own row, and a comment pinned above the `)`
+falls past the list and detaches on reparse. Comparing against the header row
+answers for any item count. -}
+exposedStartsBelowHeader : Int -> Array Src.Exposed -> Bool
+exposedStartsBelowHeader headerRow exposed =
+    when Array.first exposed is
+        Just firstExposed ->
+            exposedRow firstExposed > headerRow
+
+        Nothing ->
+            False
+
+
+{-| True when the author wrote an `exposing ( … )` list across multiple rows
+(its last item sits on a later row than its first). This is the author-layout
+decision for an exposing list — the same role `itemsSpanRows` plays for array
+and record literals. It is computed once here and carried downstream by the
+shape choice (`exposingListShape`), so `Formatter.Render` reads the shape rather than
+re-deriving the row span from the items. -}
+exposedSpansRows : Array Src.Exposed -> Bool
+exposedSpansRows exposed =
+    when Array.popFirst exposed is
+        Just { first = firstExposed, rest } ->
+            when Array.last rest is
+                Just lastExposed ->
+                    exposedRow lastExposed > exposedRow firstExposed
+
+                Nothing ->
+                    False
+
+        Nothing ->
+            False
+
+
+{-| The bracket shape for an `exposing ( … )` list: `AlwaysVertical` when the
+author wrote it across rows (so it stays one-item-per-line), otherwise
+`AllAcrossOrAllVertical` (inline unless it carries a comment). Mirrors the
+literal-vs-multiline shape choice array/record literals make from
+`itemsSpanRows`. -}
+exposingListShape : Bool -> LPShape
+exposingListShape spansRows =
+    if spansRows then
+        AlwaysVertical (ListParen ParenExposing)
+
+    else
+        AllAcrossOrAllVertical (ListParen ParenExposing)
+
+
+processImports : Src.Module -> (taken root : Builder.Builder LPNode) -> Result String (Builder.Builder LPNode)
+processImports modAst root =
+    Ok <| Array.foldl processImport root modAst.imports
+
+
+{-| Emit one `import ...` line as an `StImport` `OriginalRows`.
+
+    import Foo
+    import Foo as F
+    import Foo exposing (a, b)
+    import Foo as F exposing (..)
+-}
+processImport : Located Src.Import -> (taken root : Builder.Builder LPNode) -> Builder.Builder LPNode
+processImport locImport root =
+    let
+        keywordNode =
+            lpnLeaf (mkText { row = locImport.start.row, col = 1 } "import")
+
+        moduleNode =
+            lpnLeaf (mkTextFromLocString locImport.value.module_)
+
+        -- `as`, the alias name, and `exposing` have no AST positions; only the
+        -- module name and the import's overall end are recorded. Anchor the
+        -- elided tokens zero-width at *real* positions (never at synthesized
+        -- intermediate columns — those collided with comments sitting in the
+        -- gaps and flipped sides across reformats):
+        --
+        --   - `as` + the alias sit at `locImport.end` (the import's true end).
+        --     Every comment authored inside the import head — either side of
+        --     `as`, or on its own row in a wrapped head — then sorts *before*
+        --     them, giving the one canonical rendering
+        --     `import Foo {- c -} as Bar`; a comment past the import still
+        --     sorts after. Anchoring at the end also makes the alias leaves
+        --     carry the import's true last row, so the OriginalRows range
+        --     covers a multi-row `import Foo as ⏎ Bar` head with no special
+        --     case.
+        --   - `exposing` sits at the module name's end, so a comment in the
+        --     exposing area sorts after it (canonical:
+        --     `exposing {- c -} ( … )`).
+        modEnd =
+            locImport.value.module_.end
+
+        aliasNodes =
+            when locImport.value.alias is
+                Nothing ->
+                    []
+
+                Just name ->
+                    [ lpnLeaf (mkZeroWidthText locImport.end "as")
+                    , lpnLeaf (mkZeroWidthText locImport.end name)
+                    ]
+
+        exposingStart =
+            modEnd
+
+        -- Emit `exposing (...)` after the module name. `Open` is the
+        -- wildcard `(..)` form; `Explicit` is a list of items (an empty
+        -- list means no `exposing` clause at all and is skipped).
+        exposeNodes =
+            when locImport.value.expose is
+                Src.Open ->
+                    -- Anchor `(..)` at `locImport.end` (past the `)`), exactly the
+                    -- position the `Explicit` branch below uses. A bare
+                    -- position-less `SynthesizedText` gave a trailing `-- c` no
+                    -- glue row, so it classified `LeadsLine`, dropped below the
+                    -- import, then escaped the import's row range on reparse and
+                    -- oscillated indented↔col-0. With a real end position the `--`
+                    -- glues onto the import line (`TrailsPrevious`), matching how
+                    -- `import Foo exposing (a, b) -- c` already round-trips.
+                    [ lpnLeaf (mkZeroWidthText exposingStart "exposing")
+                    , lpnLeaf (mkZeroWidthText locImport.end "(..)")
+                    ]
+
+                Src.Explicit xlist ->
+                    when Array.popFirst xlist is
+                        Just _ ->
+                            [ lpnLeaf (mkZeroWidthText exposingStart "exposing")
+
+                            -- `locImport.end` is past the closing `)`, so the
+                            -- import's row range covers it. Without this, a
+                            -- comment that forces the exposing list multi-line
+                            -- leaves the import's last row at the last exposed
+                            -- name, and the `)` line reads as a one-row gap
+                            -- before the next declaration — inserting a blank
+                            -- line non-idempotently.
+                            , lpnBracketNode (exposingListShape (exposedSpansRows xlist)) locImport.end (Array.map processExposed xlist)
+                            ]
+
+                        Nothing ->
+                            []
+
+        allChildren =
+            [ keywordNode, moduleNode ] ++ aliasNodes ++ exposeNodes
+
+        origRow =
+            makeOrigRows locImport.start.row StImport allChildren
+    in
+    addRootChild origRow root
+
+
+{-| Emit one `@prim("i32_add")` declaration as an `StPrim` `OriginalRows`,
+preceded by its doc comment if any.
+
+    @prim("i32_add")
+    addInt : Int -> Int -> Int
+
+An annotation with an attribute row above it, which is the two halves this
+borrows: the signature shape a `port` declaration had until ports left
+(geng-lang `m1b-source.md` §SO20), and `processUnionDecl` for the attribute. The attribute is one unbreakable token --
+a primitive's name is a single string literal and there is no second shape for
+it in the grammar -- and it lives inside the declaration's own `OriginalRows`,
+so `VerticalSpace` puts no blank line between the two rows.
+-}
+processPrimDecl : Src.ModuleDeclaration Src.Prim -> (taken root : Builder.Builder LPNode) -> Result String (Builder.Builder LPNode)
+processPrimDecl modDecl root =
+    let
+        prim =
+            modDecl.value.value
+
+        attributeNode =
+            lpnLeaf (mkText modDecl.start (primText prim.primName))
+
+        -- `modDecl.start` is the attribute's own `@`; the annotation is on the
+        -- row below it, always, because the parser demands a fresh line there.
+        nameNode =
+            lpnLeaf (mkTextFromLocString prim.name)
+
+        colonNode =
+            lpnLeaf (mkZeroWidthText prim.name.end ":")
+
+        rootWithDoc =
+            processFunctionDoc modDecl.value.docs root
+    in
+    makeSignatureBranch prim.signature
+        |> Result.map
+            (\typeNodes ->
+                let
+                    allChildren =
+                        [ attributeNode, nameNode, colonNode ] ++ typeNodes
+
+                    origRow =
+                        makeOrigRows modDecl.start.row StPrim allChildren
+                in
+                addRootChild origRow rootWithDoc
+            )
+
+
+{-| Emit one extern declaration: its `@extern` rows and the annotation under
+them (`ffi.md` F1), and its Geng body when it has one (D222).
+
+    @extern(js, "geng_time", "now")
+    @extern(c, "geng_time_now")
+    now : {} -> Task x Posix
+
+A primitive declaration with one attribute row per implementation language, so
+it is laid out as one and shares `StPrim`: every row is an unbreakable token on
+the row it was written on, and there is no blank line between them.
+
+Each row's leaf is at its `@`. It was at the language's row, so a multi-line
+comment written inside `@extern(` ended on the leaf's row and glued in front of
+it, `{- … -} @extern(js, …)`, which does not parse (geng-lang `m3-sweep.md`
+§SW43).
+-}
+processExternDecl : Src.ModuleDeclaration Src.Extern -> (taken root : Builder.Builder LPNode) -> Result String (Builder.Builder LPNode)
+processExternDecl modDecl root =
+    let
+        extern =
+            modDecl.value.value
+
+        attributeNodes =
+            Array.map
+                (\impl -> lpnLeaf (mkText impl.at (externText impl)))
+                extern.impls
+
+        nameNode =
+            lpnLeaf (mkTextFromLocString extern.name)
+
+        colonNode =
+            lpnLeaf (mkZeroWidthText extern.name.end ":")
+
+        rootWithDoc =
+            processFunctionDoc modDecl.value.docs root
+    in
+    makeSignatureBranch extern.signature
+        |> Result.map
+            (\typeNodes ->
+                let
+                    allChildren =
+                        attributeNodes ++ [ nameNode, colonNode ] ++ typeNodes
+
+                    stype =
+                        when extern.definition is
+                            Just _ ->
+                                StExternSignature
+
+                            Nothing ->
+                                StPrim
+
+                    origRow =
+                        makeOrigRows modDecl.start.row stype allChildren
+                in
+                addRootChild origRow rootWithDoc
+            )
+        |> Result.andThen
+            (\withSignature ->
+                -- A Geng body (D222) is an equation laid out as any other,
+                -- directly under the annotation.
+                when extern.definition is
+                    Just def ->
+                        processFunctionBody { name = def.name, capability = False, inline = False, measure = False, candidate = False, signature = Nothing, args = def.args, body = def.body } withSignature
+
+                    Nothing ->
+                        Ok withSignature
+            )
+
+
+externText : Src.ExternImpl -> String
+externText impl =
+    (if impl.pure then
+        "@externPure("
+
+     else
+        "@extern("
+    )
+        ++ impl.language.value
+        ++ String.join "" (Array.map (\name -> ", \"" ++ name.value ++ "\"") impl.names)
+        ++ ")"
+
+
+primText : Located String -> String
+primText primName =
+    "@prim(\"" ++ primName.value ++ "\")"
+
+
+{-| Emit one `type ... = Variants` declaration as an `StTypeUnion`
+`OriginalRows`, preceded by its doc comment if any.
+
+    type Maybe a
+        = Nothing
+        | Just a
+-}
+processUnionDecl : Src.ModuleDeclaration Src.Union -> (taken root : Builder.Builder LPNode) -> Result String (Builder.Builder LPNode)
+processUnionDecl modDecl root =
+    let
+        union_ =
+            modDecl.value.value
+
+        -- Where the `type` keyword is, which the parser records: below an
+        -- `@derive(...)` it can be any number of rows down, past comments,
+        -- and guessing the row after the attribute's put a comment written on
+        -- a multi-line comment's closing row after the keyword instead of
+        -- before it. `modDecl.start` is the `@` when there is an attribute,
+        -- so the declaration's row range covers both.
+        typeNode =
+            lpnLeaf (mkText union_.keyword "type")
+
+        nameNode =
+            lpnLeaf (mkTextFromLocString union_.name)
+
+        varNodes =
+            Array.map (\v -> lpnLeaf (mkTextFromLocString v)) union_.vars
+
+        rootWithDoc =
+            processFunctionDoc modDecl.value.docs root
+    in
+    traverseResult identity (Array.indexedMap (\index variant -> processVariantNode (index == 0) variant) union_.variants)
+        |> Result.map
+            (\variantNodes ->
+                let
+                    variantsBlock =
+                        lpnNode IndentedBlock variantNodes
+
+                    declChildren =
+                        [ typeNode, nameNode ] ++ varNodes ++ [ variantsBlock ]
+
+                    -- The attribute is one unbreakable token. It has no
+                    -- flat-or-vertical choice to preserve — the class names are
+                    -- a set, never long, and there is no second shape for them
+                    -- in the grammar — so it renders as written, and
+                    -- `BodyBlock` puts the declaration on the row below it at
+                    -- the same column.
+                    allChildren =
+                        when Array.popFirst union_.derives is
+                            Nothing ->
+                                if union_.affine then
+                                    Array.pushFirst (lpnLeaf (mkText modDecl.start "@affine")) declChildren
+
+                                else
+                                    declChildren
+
+                            Just _ ->
+                                Array.pushFirst
+                                    (lpnLeaf (mkText modDecl.start (deriveText union_.derives)))
+                                    declChildren
+
+                    origRow =
+                        makeOrigRows modDecl.start.row StTypeUnion allChildren
+                in
+                addRootChild origRow rootWithDoc
+            )
+
+
+deriveText : Array (Located String) -> String
+deriveText derives =
+    "@derive("
+        ++ String.join ", " (Array.map .value derives)
+        ++ ")"
+
+
+{-| Emit one `class` declaration as an `StClass` `OriginalRows`, preceded by
+its doc comment if any.
+
+Structurally a `type` declaration: a keyword, a name, one type variable, and an
+indented block under it. `where` is a keyword the parser discards and a comment
+can legitimately sit beside it, so it is a zero-width leaf anchored at the end
+of the variable rather than a `SynthesizedText`.
+
+    class Eq a where
+        eq : a -> a -> Bool
+
+A class with no methods has no `where` either (D133) — the keyword only
+introduces the block, so with no block there is nothing for it to introduce and
+`class Num a` is the whole declaration.
+
+    class Num a
+-}
+processClassDecl : Src.ModuleDeclaration Src.Class -> (taken root : Builder.Builder LPNode) -> Result String (Builder.Builder LPNode)
+processClassDecl modDecl root =
+    let
+        class_ =
+            modDecl.value.value
+
+        classNode =
+            lpnLeaf (mkText { row = modDecl.start.row, col = 1 } "class")
+
+        nameNode =
+            lpnLeaf (mkTextFromLocString class_.name)
+
+        varNode =
+            lpnLeaf (mkTextFromLocString class_.var)
+
+        whereNode =
+            lpnLeaf (mkZeroWidthText class_.var.end "where")
+
+        rootWithDoc =
+            processFunctionDoc modDecl.value.docs root
+    in
+    traverseResult processClassMethodNode class_.methods
+        |> Result.map Array.flatten
+        |> Result.map
+            (\methodNodes ->
+                let
+                    methodsBlock =
+                        lpnNode IndentedBlock methodNodes
+
+                    allChildren =
+                        if Array.length methodNodes == 0 then
+                            [ classNode, nameNode, varNode ]
+
+                        else
+                            [ classNode, nameNode, varNode, whereNode, methodsBlock ]
+
+                    origRow =
+                        makeOrigRows modDecl.start.row StClass allChildren
+                in
+                addRootChild origRow rootWithDoc
+            )
+
+
+{-| A method, and its doc comment on the row above it if it has one
+(geng-lang `geng-doc.md` Dnene128): the doc is a row of the methods' block of
+its own, so it sits at the methods' column whatever column it was written at,
+and its later rows keep their shape with the least-indented one under the
+opening delimiter, as a top-level doc's are.
+-}
+processClassMethodNode : Located Src.ClassMethod -> Result String (Array LPNode)
+processClassMethodNode locMethod =
+    makeAnnotationBranch locMethod.value.signature
+        |> Result.map
+            (\typeNodes ->
+                let
+                    nameNode =
+                        lpnLeaf (mkTextFromLocString locMethod.value.name)
+
+                    colonNode =
+                        lpnLeaf (mkZeroWidthText locMethod.value.name.end ":")
+
+                    methodNode =
+                        plainAcross ([ nameNode, colonNode ] ++ typeNodes)
+                in
+                when locMethod.value.doc is
+                    Nothing ->
+                        [ methodNode ]
+
+                    Just doc ->
+                        [ lpnNode (PrefixGlue { start = doc.start, end = doc.end, value = PrefixMethodDoc })
+                            [ lpnLeaf (DocComment { doc | value = docTextAt 0 doc })
+                            , methodNode
+                            ]
+                        ]
+            )
+
+
+{-| Emit one `instance` declaration as an `StInstance` `OriginalRows`.
+
+    instance Eq a => Eq (Array a) where
+        eq p q =
+            ...
+
+The head is an annotation — an optional context and then a type — so it goes
+through the same `makeAnnotationBranch` a signature does. Each method is a
+definition with no annotation of its own.
+-}
+processInstanceDecl : Src.ModuleDeclaration Src.Instance -> (taken root : Builder.Builder LPNode) -> Result String (Builder.Builder LPNode)
+processInstanceDecl modDecl root =
+    let
+        instance_ =
+            modDecl.value.value
+
+        instanceNode =
+            lpnLeaf (mkText { row = modDecl.start.row, col = 1 } "instance")
+
+        whereNode =
+            lpnLeaf (mkZeroWidthText instance_.head.end "where")
+
+        rootWithDoc =
+            processFunctionDoc modDecl.value.docs root
+    in
+    makeAnnotationBranch { constraints = instance_.constraints, contextClose = instance_.contextClose, type_ = instance_.head }
+        |> Result.andThen
+            (\headNodes ->
+                traverseResult processInstanceMethodNode instance_.methods
+                    |> Result.map
+                        (\methodNodes ->
+                            let
+                                methodsBlock =
+                                    lpnNode IndentedBlock methodNodes
+
+                                allChildren =
+                                    [ instanceNode ] ++ headNodes ++ [ whereNode, methodsBlock ]
+
+                                origRow =
+                                    makeOrigRows modDecl.start.row StInstance allChildren
+                            in
+                            addRootChild origRow rootWithDoc
+                        )
+            )
+
+
+processInstanceMethodNode : Located Src.DefineRecord -> Result String LPNode
+processInstanceMethodNode locMethod =
+    let
+        nameNode =
+            lpnLeaf (mkTextFromLocString locMethod.value.name)
+
+        eqNode =
+            lpnLeaf (SynthesizedText "=")
+    in
+    resultConcatMap insertArgPattern locMethod.value.args
+        |> Result.andThen
+            (\argsNodes ->
+                insertExpression locMethod.value.body
+                    |> Result.map
+                        (\bodyNodes ->
+                            let
+                                header =
+                                    plainAcross ([ nameNode ] ++ argsNodes ++ [ eqNode ])
+
+                                bodyWrapper =
+                                    lpnNode BodyBlock bodyNodes
+                            in
+                            plainAcross [ header, bodyWrapper ]
+                        )
+            )
+
+
+{-| The node of one union variant.
+
+The first variant gets `=`, subsequent ones get `|`. Any payload is
+wrapped in `SoftIndentedBlock` so it can drop to its own line when the
+variant overflows.
+
+    = Nothing
+    | Just a
+-}
+processVariantNode : Bool -> Located Src.UnionVariant -> Result String LPNode
+processVariantNode isFirst locVariant =
+    let
+        separator =
+            if isFirst then
+                "="
+
+            else
+                "|"
+
+        nameNode =
+            lpnLeaf (mkTextFromLocString locVariant.value.name)
+
+        -- A variant with a doc comment (geng-lang `m4-refine-t1.md` TO24) is
+        -- its separator glued before a column holding the doc and, on the
+        -- row below, the variant: the name lines up under `{-|` however the
+        -- author placed it.
+        withSeparator nodes =
+            when locVariant.value.doc is
+                Nothing ->
+                    plainAcross ([ lpnLeaf (SynthesizedText separator) ] ++ nodes)
+
+                Just doc ->
+                    lpnNode (PrefixGlue { start = doc.start, end = doc.end, value = PrefixVariantDoc separator })
+                        [ lpnLeaf (DocComment { doc | value = variantDocText doc })
+                        , plainAcross nodes
+                        ]
+    in
+    when locVariant.value.payload is
+        Nothing ->
+            Ok (withSeparator [ nameNode ])
+
+        Just payloadType ->
+            makeSignatureBranch payloadType
+                |> Result.map
+                    (\payloadNodes ->
+                        withSeparator [ nameNode, lpnNode SoftIndentedBlock payloadNodes ]
+                    )
+
+
+{-| A variant's doc comment, its rows after the first re-indented the way a
+multi-line block comment's are (`CommentBox.multiLineBlockCommentBox`): the
+least-indented row goes four columns in, under the text after the opening
+delimiter, and the rest keep their indent relative to it. The printer pads
+every row to wherever it puts the doc's opening, so a doc written over rows
+keeps its shape. A row of nothing but spaces, the one before a closing
+delimiter on a row of its own, is emptied, so that delimiter sits under the
+opening one.
+
+It is read from the rows alone, never from the column the doc was written
+at: subtracting that column made the result depend on the spaces before the
+opening (`fuzz-whitespace.py --mode stretch` moved the opening and not the
+rows, and the doc's body moved with it), where a block comment's does not.
+-}
+variantDocText : Located String -> String
+variantDocText doc =
+    docTextAt variantDocBodyOffset doc
+
+
+{-| A doc comment's text with its rows after the first re-indented so the
+least-indented one sits `offset` columns right of the opening delimiter, and
+the rest keep their indent relative to it (`variantDocText`).
+-}
+docTextAt : Int -> Located String -> String
+docTextAt offset doc =
+    let
+        indentOf row =
+            String.count row - String.count (String.trimLeft row)
+
+        isContent row =
+            String.trim row /= ""
+    in
+    when String.split "\n" (String.replace "\r\n" "\n" doc.value) |> Array.popFirst is
+        Nothing ->
+            doc.value
+
+        Just { first, rest } ->
+            let
+                base =
+                    rest
+                        |> Array.keepIf isContent
+                        |> Array.map indentOf
+                        |> Array.minimum
+                        |> Maybe.withDefault 0
+
+                reindent row =
+                    if isContent row then
+                        String.repeat (offset + indentOf row - base) " "
+                            ++ String.trimLeft row
+
+                    else
+                        ""
+            in
+            String.join "\n" (Array.pushFirst first (Array.map reindent rest))
+
+
+variantDocBodyOffset : Int
+variantDocBodyOffset =
+    4
+
+
+{-| Emit one `type alias` declaration as an `StTypeAlias`
+`OriginalRows`, preceded by its doc comment if any.
+
+    type alias Point =
+        { x : Int, y : Int }
+-}
+processAliasDecl : Src.ModuleDeclaration Src.Alias -> (taken root : Builder.Builder LPNode) -> Result String (Builder.Builder LPNode)
+processAliasDecl modDecl root =
+    let
+        alias_ =
+            modDecl.value.value
+
+        -- `alias` has no position, so a comment between `type` and the name
+        -- cannot be placed on either side of it and leads the declaration
+        -- instead: the one token claims every column up to the name. On one
+        -- row that is what its own width already does for `type {- c -} alias
+        -- U`. Across rows it has to be said, since `modDecl.start` is the
+        -- `type` keyword's row: until the parser recorded that (compiler-common#25)
+        -- it was the name's row and such a comment preceded the declaration.
+        typeAliasStart =
+            { row = modDecl.start.row, col = 1 }
+
+        typeAliasNode =
+            if alias_.name.start.row > typeAliasStart.row then
+                lpnLeaf
+                    (UnbreakableText
+                        { start = typeAliasStart
+                        , end = alias_.name.start
+                        , value = "type alias"
+                        }
+                    )
+
+            else
+                lpnLeaf (mkText typeAliasStart "type alias")
+
+        nameNode =
+            lpnLeaf (mkTextFromLocString alias_.name)
+
+        varNodes =
+            Array.map (\v -> lpnLeaf (mkTextFromLocString v)) alias_.vars
+
+        eqNode =
+            lpnLeaf (SynthesizedText "=")
+
+        rootWithDoc =
+            processFunctionDoc modDecl.value.docs root
+    in
+    makeSignatureBranch alias_.type_
+        |> Result.map
+            (\typeNodes ->
+                let
+                    typeBlock =
+                        lpnNode IndentedBlock typeNodes
+
+                    allChildren =
+                        [ typeAliasNode, nameNode ] ++ varNodes ++ [ eqNode, typeBlock ]
+
+                    origRow =
+                        makeOrigRows modDecl.start.row StTypeAlias allChildren
+                in
+                addRootChild origRow rootWithDoc
+            )
+
+
+{-| Emit one top-level value declaration as up to three sibling
+`OriginalRows` — a `StDocComment` for the doc (if any), a
+`StFunctionSignature` for the type signature (if any), and a
+`StFunctionDeclaration` for the body.
+
+    {-| optional doc -}
+    foo : Int -> Int
+    foo x =
+        x + 1
+-}
+processModDecl : Src.ModuleDeclaration Src.Value -> (taken root : Builder.Builder LPNode) -> Result String (Builder.Builder LPNode)
+processModDecl modDecl root =
+    let
+        rootWithDoc =
+            processFunctionDoc modDecl.value.docs root
+    in
+    processFunctionSignature (attributeOf modDecl) modDecl.value.value.name modDecl.value.value.signature rootWithDoc
+        |> Result.andThen (processFunctionBody modDecl.value.value)
+
+
+{-| Emit the value declaration's body row.
+
+The body always drops to the next line (`BodyBlock` = forced hard
+newline) — one rule for every binding body, with no inline form, however
+simple the body is.
+
+    foo x =
+        x + 1
+
+    answer =
+        42
+-}
+processFunctionBody : Src.Value -> (taken root : Builder.Builder LPNode) -> Result String (Builder.Builder LPNode)
+processFunctionBody modVal root =
+    let
+        nameNode =
+            lpnLeaf (mkTextFromLocString modVal.name)
+
+        eqNode =
+            lpnLeaf (SynthesizedText "=")
+    in
+    resultConcatMap insertArgPattern modVal.args
+        |> Result.andThen
+            (\argsNodes ->
+                insertExpression modVal.body
+                    |> Result.map
+                        (\bodyNodes ->
+                            let
+                                header =
+                                    plainAcross ([ nameNode ] ++ argsNodes ++ [ eqNode ])
+
+                                bodyWrapper =
+                                    lpnNode BodyBlock bodyNodes
+
+                                allChildren =
+                                    [ header, bodyWrapper ]
+                            in
+                            addRootChild (makeOrigRows modVal.name.start.row StFunctionDeclaration allChildren) root
+                        )
+            )
+
+
+{-| Maybe or maybe not insert a DocComment for this function
+-}
+processFunctionDoc : Maybe (Located String) -> (taken root : Builder.Builder LPNode) -> Builder.Builder LPNode
+processFunctionDoc maybeLocString root =
+    when maybeLocString is
+        Just locString ->
+            let
+                docNode =
+                    lpnLeaf (DocComment locString)
+
+                origRow =
+                    makeOrigRows locString.start.row StDocComment [ docNode ]
+            in
+            addRootChild origRow root
+
+        Nothing ->
+            root
+
+
+{-| Where a value's `@capability` (D258), `@inline` (D545), `@measure`
+(geng-lang `m4-refine-t1.md` TO14) or `@candidate` (`m4-refine-wrap.md`
+§WR11) attribute is, and
+which it is, if it has one. The declaration's `start` is after its doc comment
+and before the attribute, so it is the `@`.
+-}
+attributeOf : Src.ModuleDeclaration Src.Value -> Maybe { at : Position, text : String }
+attributeOf modDecl =
+    if modDecl.value.value.capability then
+        Just { at = modDecl.start, text = "@capability" }
+
+    else if modDecl.value.value.inline then
+        Just { at = modDecl.start, text = "@inline" }
+
+    else if modDecl.value.value.measure then
+        Just { at = modDecl.start, text = "@measure" }
+
+    else if modDecl.value.value.candidate then
+        Just { at = modDecl.start, text = "@candidate" }
+
+    else
+        Nothing
+
+
+{-| Maybe or maybe not insert a FunctionSignature for this function.
+
+A value under `@capability` (D258) or `@inline` (D545) always has one, since
+both parsers demand it, and the attribute is a line of its own above it — laid out as an extern
+with a Geng body is, an attribute row, the annotation and then the equation, so
+it shares `StExternSignature`.
+-}
+processFunctionSignature : Maybe { at : Position, text : String } -> Located String -> Maybe { start : Position, constraints : Array Src.Constraint, contextClose : Maybe Position, type_ : Located Src.Type_ } -> (taken root : Builder.Builder LPNode) -> Result String (Builder.Builder LPNode)
+processFunctionSignature attribute locName maybeType root =
+    when maybeType is
+        Nothing ->
+            Ok root
+
+        Just { start = sigStart, constraints = constraints, contextClose = contextClose, type_ = locType } ->
+            makeAnnotationBranch { constraints = constraints, contextClose = contextClose, type_ = locType }
+                |> Result.map
+                    (\typeNodes ->
+                        let
+                            -- `locName` is the AST's `name` location, which always
+                            -- points at the *definition's* name (the second
+                            -- occurrence in a `foo : T\nfoo = …` shape). Use the
+                            -- signature's own `start` position for the name node
+                            -- so the StFunctionSignature OriginalRows' row range
+                            -- doesn't stretch all the way down to the definition
+                            -- — that would suck a line comment sitting between
+                            -- signature and definition into the signature row.
+                            sigNameEnd =
+                                endOfToken sigStart locName.value
+
+                            nameNode =
+                                lpnLeaf (UnbreakableText { start = sigStart, end = sigNameEnd, value = locName.value })
+
+                            colonNode =
+                                lpnLeaf (mkZeroWidthText sigNameEnd ":")
+
+                            attributeNodes =
+                                when attribute is
+                                    Just a ->
+                                        [ lpnLeaf (mkText a.at a.text) ]
+
+                                    Nothing ->
+                                        []
+
+                            allChildren =
+                                attributeNodes ++ [ nameNode, colonNode ] ++ typeNodes
+
+                            -- The signature's row range starts at the name
+                            -- (`sigStart`), not the type. For a multi-line
+                            -- signature (`foo :` on one row, the type below)
+                            -- using the type's row would leave a phantom one-row
+                            -- gap above the signature, which makes a preceding
+                            -- adjacent comment look non-adjacent and the blank-line
+                            -- pass non-idempotent.
+                            --
+                            -- The range must also extend to the type's end
+                            -- (`locType.end`), which lands on the type's closing
+                            -- bracket when the type ends in a record/paren. The
+                            -- positioned leaves stop at the last field, so without
+                            -- this a comment after that closing bracket but before
+                            -- the definition falls outside the signature and lands
+                            -- inconsistently across reformats.
+                            childrenLast =
+                                Array.foldl (\c acc -> max acc (lastRowInSubtree c)) -1 allChildren
+
+                            origRow =
+                                lpnNode
+                                    (OriginalRows
+                                        { first =
+                                            when attribute is
+                                                Just a ->
+                                                    a.at.row
+
+                                                Nothing ->
+                                                    sigStart.row
+                                        , last = max childrenLast locType.end.row
+                                        , stype =
+                                            when attribute is
+                                                Just _ ->
+                                                    StExternSignature
+
+                                                Nothing ->
+                                                    StFunctionSignature
+                                        }
+                                    )
+                                    allChildren
+                        in
+                        addRootChild origRow root
+                    )
+
+
+processInfixDecls : Src.Module -> (taken root : Builder.Builder LPNode) -> Result String (Builder.Builder LPNode)
+processInfixDecls modAst root =
+    Ok <| Array.foldl processInfixDecl root modAst.binops
+
+
+{-| Emit one `infix` declaration as an `StInfixDecl` `OriginalRows`.
+
+    infix left 6 (+) = add
+-}
+processInfixDecl : Located Src.Infix -> (taken root : Builder.Builder LPNode) -> Builder.Builder LPNode
+processInfixDecl locInfix root =
+    let
+        infix_ =
+            locInfix.value
+
+        assocStr =
+            when infix_.associativity is
+                Src.OpALeft ->
+                    "left"
+
+                Src.OpARight ->
+                    "right"
+
+                Src.OpANone ->
+                    "non"
+
+        keywordNode =
+            lpnLeaf (mkText { row = locInfix.start.row, col = 1 } "infix")
+
+        -- elm-format pads the associativity keyword to the width of the widest
+        -- one (`right` = 5) so the precedence column lines up across all infix
+        -- declarations; the flow's own single separator space then sits on top
+        -- (`infix left  6`, `infix non   4`, `infix right 5`).
+        assocNode =
+            lpnLeaf (SynthesizedText (String.padRight 5 ' ' assocStr))
+
+        precNode =
+            lpnLeaf (SynthesizedText (String.fromInt infix_.precedence))
+
+        opNode =
+            lpnLeaf (SynthesizedText ("(" ++ infix_.symbol ++ ")"))
+
+        eqNode =
+            lpnLeaf (SynthesizedText "=")
+
+        -- Anchor the trailing fn name zero-width at the declaration's end so
+        -- the OriginalRows row range covers an input decl that wraps across
+        -- rows. With every inner token synthesized, the range would otherwise
+        -- collapse to the keyword's row, and the blank-line pass would see a
+        -- phantom gap below a wrapped decl (a spurious blank on reformat).
+        fnNode =
+            lpnLeaf (mkZeroWidthText locInfix.end infix_.fn)
+
+        allChildren =
+            [ keywordNode, assocNode, precNode, opNode, eqNode, fnNode ]
+
+        origRow =
+            makeOrigRows locInfix.start.row StInfixDecl allChildren
+    in
+    addRootChild origRow root

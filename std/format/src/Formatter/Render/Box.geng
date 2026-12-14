@@ -1,0 +1,848 @@
+module Formatter.Render.Box exposing
+    ( Box(..)
+    , Line(..)
+    , addSuffix
+    , addSuffixBox
+    , allJoinable
+    , allSingles
+    , andThen
+    , asJoinable
+    , blankLine
+    , destructure
+    , endsOpen
+    , freezeTabs
+    , height
+    , indent
+    , isLine
+    , keyword
+    , line
+    , lineComment
+    , lineLength
+    , literal
+    , mapFirstLine
+    , noTrim
+    , prefix
+    , punc
+    , render
+    , row
+    , space
+    , stack1
+    , toJson
+    )
+
+{-| Faithful port of elm-format's `Box.hs` for the Change-1 first slice.
+
+Two indent primitives, exactly as elm-format:
+  - `Tab` advances to the next multiple of 4 (a real tab stop, NOT fixed +4).
+  - `prefix` prepends a string to line 1 and pads the other lines by the
+    prefix's exact character width.
+
+Nothing here is gren-format-specific; it mirrors the Haskell 1:1 so the
+first-slice comparison is against elm's actual arithmetic, not an approximation.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Json.Encode as Json
+
+
+{-| A `Line` is always exactly one line. `Tab` aligns to the nearest multiple
+of 4 spaces; `Row` joins elements onto one line.
+
+Two of the five constructors are `Text` carrying one extra fact about its own
+right edge, and both facts are read the same way — by walking a line's rightmost
+leaf (`endsNoTrim`, `lineEndsOpen`):
+
+  - `NoTrim` is literal text whose trailing whitespace is *significant* (the
+    content of a `"""…"""` string): when it is the rightmost leaf of a rendered
+    line, `render` skips its usual per-line right-trim so the trailing spaces
+    survive.
+  - `LineComment` is a `--` comment's text, which runs to the end of its row:
+    when it is the rightmost leaf, nothing may be appended to that line. See
+    `endsOpen`.
+
+Both render and measure exactly like `Text`; they differ from it only in the one
+question each answers about the right edge. -}
+type Line
+    = Text String
+    | Row (Array Line)
+    | Space
+    | Tab
+    | NoTrim String
+    | LineComment String
+
+
+{-| A `Box` holds at least one line. `SingleLine` can appear mid-line; a
+`Stack` (2+ lines) must appear on its own.
+
+A `Stack` keeps its first and last lines, which the combinators read and
+replace, and the lines between as a tree, `Lines`, which only `render`,
+`toJson` and `destructure` flatten. `stack1` puts its children's trees under
+a new node instead of copying their lines into one array, so a `let` nested k
+deep is not restacked k times (geng-lang m3-closeout.md §CL27.2, D789).
+
+elm-format's `Box.hs` has a third constructor, `MustBreak`, as its mechanism for
+`--` comments. This port does not: it carries that fact on the comment's own
+`Line` leaf instead (`LineComment`, read by `endsOpen`), for the reason
+`asJoinable` gives below. -}
+type Box
+    = SingleLine Line
+    | Stack { first : Line, middle : Lines, last : Line, height : Int }
+
+
+{-| A stack's lines between its first and its last, in order: a run of lines,
+or the concatenation of several trees. -}
+type Lines
+    = Run (Array Line)
+    | Join (Array Lines)
+
+
+noLines : Lines
+noLines =
+    Run []
+
+
+{-| The lines of `trees` one after another, any empty ones left out. -}
+joinLines : Array Lines -> Lines
+joinLines trees =
+    let
+        kept =
+            Array.keepIf (\t -> not (linesEmpty t)) trees
+    in
+    when Array.get 0 kept is
+        Nothing ->
+            noLines
+
+        Just only ->
+            if Array.length kept == 1 then
+                only
+
+            else
+                Join kept
+
+
+linesEmpty : Lines -> Bool
+linesEmpty lines =
+    when lines is
+        Run ls ->
+            Array.isEmpty ls
+
+        Join _ ->
+            False
+
+
+flattenLines : Lines -> Array Line
+flattenLines lines =
+    Builder.toArray (flattenInto lines (Builder.empty 0))
+
+
+flattenInto : Lines -> (taken acc : Builder Line) -> Builder Line
+flattenInto lines acc =
+    when lines is
+        Run ls ->
+            Array.foldl Builder.pushLast acc ls
+
+        Join trees ->
+            Array.foldl flattenInto acc trees
+
+
+mapLinesTree : (Line -> Line) -> Lines -> Lines
+mapLinesTree fn lines =
+    when lines is
+        Run ls ->
+            Run (Array.map fn ls)
+
+        Join trees ->
+            Join (Array.map (mapLinesTree fn) trees)
+
+
+{-| Every line of the box, in order. -}
+allLines : Box -> Array Line
+allLines b =
+    when b is
+        SingleLine l ->
+            [ l ]
+
+        Stack s ->
+            Builder.empty 0
+                |> Builder.pushLast s.first
+                |> flattenInto s.middle
+                |> Builder.pushLast s.last
+                |> Builder.toArray
+
+
+keyword : String -> Line
+keyword =
+    Text
+
+
+punc : String -> Line
+punc =
+    Text
+
+
+literal : String -> Line
+literal =
+    Text
+
+
+{-| Literal text whose trailing whitespace must be preserved verbatim — the
+content line of a `"""…"""` string. See the `NoTrim` `Line` constructor. -}
+noTrim : String -> Line
+noTrim =
+    NoTrim
+
+
+{-| The text of a `--` line comment, delimiter included. Renders and measures as
+`literal` does; the constructor is what makes the resulting box answer True to
+`endsOpen` for as long as the comment stays its rightmost leaf. Every `--` a box
+can contain must be built with this, or `endsOpen` under-reports. -}
+lineComment : String -> Line
+lineComment =
+    LineComment
+
+
+row : Array Line -> Line
+row =
+    Row
+
+
+space : Line
+space =
+    Space
+
+
+line : Line -> Box
+line l =
+    SingleLine l
+
+
+blankLine : Box
+blankLine =
+    line (literal "")
+
+
+destructure : Box -> { first : Line, rest : Array Line }
+destructure b =
+    when b is
+        SingleLine l1 ->
+            { first = l1, rest = [] }
+
+        Stack s ->
+            { first = s.first, rest = Array.dropFirst 1 (allLines b) }
+
+
+andThen : Array Box -> Box -> Box
+andThen rest first =
+    stack1 (Array.pushFirst first rest)
+
+
+{-| `stack1` = `foldr1 stackPrime`, elm-format's, where `stackPrime` puts one
+box's lines under another's.
+
+The first child's first line is the stack's first line and the last child's
+last is its last; between them go every child's lines in order, a run of the
+lines met one at a time and each `Stack` child's middle tree as it is. Copying
+the lines into one array instead, as this did, cost a stack of n nested stacks
+n * n / 2 line copies, and folding `stackPrime` cost a long stack the same
+before that.
+-}
+stack1 : Array Box -> Box
+stack1 children =
+    let
+        -- `line` is the one line met last: whether it goes between or last is
+        -- known only when the next one comes or the children end.
+        place l st =
+            when st.first is
+                Nothing ->
+                    { st | first = Just l, height = st.height + 1 }
+
+                Just _ ->
+                    { st
+                        | run =
+                            when st.line is
+                                Just prev ->
+                                    Builder.pushLast prev st.run
+
+                                Nothing ->
+                                    st.run
+                        , line = Just l
+                        , height = st.height + 1
+                    }
+
+        step b st =
+            when b is
+                SingleLine l ->
+                    place l st
+
+                Stack s ->
+                    let
+                        placed =
+                            place s.first st
+
+                        run =
+                            when placed.line is
+                                Just prev ->
+                                    Builder.pushLast prev placed.run
+
+                                Nothing ->
+                                    placed.run
+                    in
+                    { first = placed.first
+                    , run = Builder.empty 0
+                    , trees =
+                        placed.trees
+                            |> Builder.pushLast (Run (Builder.toArray run))
+                            |> Builder.pushLast s.middle
+                    , line = Just s.last
+                    , height = placed.height - 1 + s.height
+                    }
+
+        done =
+            Array.foldl step
+                { first = Nothing, run = Builder.empty 0, trees = Builder.empty 0, line = Nothing, height = 0 }
+                children
+
+        trees =
+            Builder.pushLast (Run (Builder.toArray done.run)) done.trees
+    in
+    when { first = done.first, last = done.line } is
+        { first = Nothing } ->
+            -- elm errors on empty; a blank line is a harmless stand-in here
+            blankLine
+
+        { first = Just l1, last = Nothing } ->
+            SingleLine l1
+
+        { first = Just l1, last = Just ln } ->
+            Stack
+                { first = l1
+                , middle = joinLines (Builder.toArray trees)
+                , last = ln
+                , height = done.height
+                }
+
+
+mapFirstLine : (Line -> Line) -> (Line -> Line) -> Box -> Box
+mapFirstLine firstFn restFn b =
+    when b is
+        SingleLine l1 ->
+            SingleLine (firstFn l1)
+
+        Stack s ->
+            Stack { first = firstFn s.first, middle = mapLinesTree restFn s.middle, last = restFn s.last, height = s.height }
+
+
+mapLines : (Line -> Line) -> Box -> Box
+mapLines fn =
+    mapFirstLine fn fn
+
+
+indent : Box -> Box
+indent =
+    mapLines (\l -> row [ Tab, l ])
+
+
+isLine : Box -> Result Box Line
+isLine b =
+    when b is
+        SingleLine l ->
+            Ok l
+
+        _ ->
+            Err b
+
+
+{-| How many lines the box occupies. `Stack` always holds at least two. -}
+height : Box -> Int
+height b =
+    when b is
+        SingleLine _ ->
+            1
+
+        Stack s ->
+            s.height
+
+
+{-| `isLine`, refused for a box that something else must follow on its line.
+
+`isLine` answers "is this box one line tall", which is what a caller deciding
+whether some content BROKE needs, and what a caller putting a box LAST on a row
+needs. A box left open by a `--` is one line tall and is a perfectly good last
+thing on a line — `people |> Array.sort -- note` is flat and correct. What it
+cannot be is followed: the follower would be inside the comment.
+
+So this is the test for a position with something after it, and `isLine` stays
+the test for a position without. `allJoinable` applies it to a whole array,
+for the two combinators where a delimiter follows *every* child.
+
+This is the fact elm-format gets from rendering a `--` as a `MustBreak` box,
+which its `isLine` rejects. This port has no `MustBreak` constructor at all,
+because the combinators that build a comment onto a line (`stack1`,
+`addSuffixBox`) would destructure it back to a `Stack`/`SingleLine` and the fact
+would be lost the first time a comment was glued anywhere. Carrying it on the
+comment's own leaf instead survives all of them; this function is where the two
+designs meet.
+-}
+asJoinable : Box -> Result Box Line
+asJoinable b =
+    if endsOpen b then
+        Err b
+
+    else
+        isLine b
+
+
+allSingles : Array Box -> Result (Array Box) (Array Line)
+allSingles boxes =
+    allBy isLine boxes
+
+
+{-| `allSingles` for a row every element of which is followed by something —
+a separator, or the closing delimiter the caller emits after the last one. See
+`asJoinable`. -}
+allJoinable : Array Box -> Result (Array Box) (Array Line)
+allJoinable boxes =
+    allBy asJoinable boxes
+
+
+allBy : (Box -> Result Box Line) -> Array Box -> Result (Array Box) (Array Line)
+allBy test boxes =
+    let
+        -- `Array.mapAndKeepJust`, not a fold that `pushLast`s each line:
+        -- that copies the accumulated lines at every step.
+        lines =
+            Array.mapAndKeepJust
+                (\b ->
+                    when test b is
+                        Ok l ->
+                            Just l
+
+                        Err _ ->
+                            Nothing
+                )
+                boxes
+    in
+    if Array.length lines == Array.length boxes then
+        Ok lines
+
+    else
+        Err boxes
+
+
+{-| Add the prefix to the first line, pad the other lines with spaces of the
+same length. -}
+prefix : Line -> Box -> Box
+prefix pref =
+    let
+        -- Built once and shared by every padded line, as the space run it
+        -- replaced was. Inside the lambda it would be rebuilt per line.
+        padding =
+            blankLike pref
+
+        padLineWithSpaces l =
+            row [ padding, l ]
+
+        addPrefixToLine l =
+            row [ pref, l ]
+    in
+    mapFirstLine addPrefixToLine padLineWithSpaces
+
+
+{-| A line of the same shape and the same rendered width as `pref`, with every
+glyph replaced by a space.
+
+This is what `prefix` pads its continuation lines with, and the reason it is a
+*copy of the line* rather than a count of spaces is `Tab`. A tab stop advances to
+the next multiple of 4 **from wherever it stands**, so the width of a line
+holding one is not a property of the line — it depends on the column the line
+ends up at, which a bottom-up assembler does not know. Padding with
+`lineLength 0 pref` spaces therefore measured the prefix as if it began at column
+0; embedded anywhere else (after a bracket literal's two-column opener, say) the
+real prefix was narrower or wider and the padded lines drifted out of alignment
+by the difference.
+
+Copying keeps each element at the same offset within the padding as within the
+prefix, so by induction every `Tab` in the copy stands at the same column as its
+twin and advances by the same amount, at *any* starting column. A prefix with no
+`Tab`s renders exactly as the old space run did.
+-}
+blankLike : Line -> Line
+blankLike l =
+    when l is
+        Text t ->
+            Text (String.repeat (String.count t) " ")
+
+        NoTrim t ->
+            Text (String.repeat (String.count t) " ")
+
+        LineComment t ->
+            Text (String.repeat (String.count t) " ")
+
+        Space ->
+            Space
+
+        Tab ->
+            Tab
+
+        Row parts ->
+            Row (Array.map blankLike parts)
+
+
+{-| Replace every `Tab` with the literal spaces it renders to at its
+standalone (col-0-anchored) column — the same width `render` would emit. The
+box looks byte-identical on its own, but its indentation is now literal spaces
+rather than tab stops, so a subsequent `prefix` shifts every line by the
+prefix's exact width instead of the `Tab`s re-snapping to absolute multiples of
+4. This is what lets a `Tab`-indented box (record update, aligned flow) be
+soft-glued to an arbitrary column and keep its internal alignment. -}
+freezeTabs : Box -> Box
+freezeTabs =
+    mapLines (\l -> (freezeLine 0 l).line)
+
+
+freezeLine : Int -> Line -> { line : Line, endColumn : Int }
+freezeLine startColumn line_ =
+    when line_ is
+        Text t ->
+            { line = line_, endColumn = startColumn + String.count t }
+
+        NoTrim t ->
+            { line = line_, endColumn = startColumn + String.count t }
+
+        LineComment t ->
+            { line = line_, endColumn = startColumn + String.count t }
+
+        Space ->
+            { line = line_, endColumn = startColumn + 1 }
+
+        Tab ->
+            let
+                n =
+                    tabLength startColumn
+            in
+            { line = Text (String.repeat n " "), endColumn = startColumn + n }
+
+        Row lines_ ->
+            let
+                folded =
+                    Array.foldl
+                        (\el acc ->
+                            let
+                                f =
+                                    freezeLine acc.endColumn el
+                            in
+                            { lines = Array.pushLast f.line acc.lines, endColumn = f.endColumn }
+                        )
+                        { lines = [], endColumn = startColumn }
+                        lines_
+            in
+            { line = Row folded.lines, endColumn = folded.endColumn }
+
+
+addSuffix : Line -> Box -> Box
+addSuffix suffix b =
+    addSuffixBox (line suffix) b
+
+
+{-| Glue a possibly-multi-line `suffixBox` onto the last line of `base`:
+`suffixBox`'s first line joins `base`'s last line, and `suffixBox`'s remaining
+lines are padded so they hang aligned under where the suffix begins on that
+glued line. It is exactly `prefix` applied to the base's last line — the base's
+earlier lines stack above unchanged, and the last line becomes the prefix of the
+suffix box (so the suffix's continuation is indented by that line's rendered
+width). This is the Box-valued generalization of `addSuffix`:
+`addSuffix l = addSuffixBox (line l)`, and when `suffixBox` is single-line it
+reduces to appending that line — no continuation to pad.
+
+Because it reuses `prefix`, it subsumes the two shapes the renderer needs when
+gluing a trailing comment: (1) a multi-line comment after a *single-line* base —
+the base is the whole prefix, continuation padded under the comment (what the
+old `prefix (row [ line, space ]) comment` sites did); and (2) a comment after a
+*multi-line* base — the comment joins the base's last line, which a bare
+`prefix` cannot express because the base isn't a single `Line`. -}
+addSuffixBox : Box -> Box -> Box
+addSuffixBox suffixBox base =
+    when base is
+        SingleLine l ->
+            -- base is single-line: its line is the whole prefix of the suffix
+            prefix l suffixBox
+
+        Stack s ->
+            -- the base's lines above its last, then the glued last line
+            when prefix s.last suffixBox is
+                SingleLine glued ->
+                    Stack { s | last = glued }
+
+                Stack g ->
+                    Stack
+                        { first = s.first
+                        , middle = joinLines [ s.middle, Run [ g.first ], g.middle ]
+                        , last = g.last
+                        , height = s.height - 1 + g.height
+                        }
+
+
+-- RENDER
+
+
+spacesInTab : Int
+spacesInTab =
+    4
+
+
+tabLength : Int -> Int
+tabLength startColumn =
+    let
+        remainder =
+            startColumn - ((startColumn // spacesInTab) * spacesInTab)
+    in
+    spacesInTab - remainder
+
+
+renderLine : Int -> Line -> String
+renderLine startColumn line_ =
+    when line_ is
+        Text text ->
+            text
+
+        NoTrim text ->
+            text
+
+        LineComment text ->
+            text
+
+        Space ->
+            " "
+
+        Tab ->
+            String.repeat (tabLength startColumn) " "
+
+        Row lines_ ->
+            renderRow startColumn lines_
+
+
+lineLength : Int -> Line -> Int
+lineLength startColumn line_ =
+    startColumn
+        + (when line_ is
+            Text s ->
+                String.count s
+
+            NoTrim s ->
+                String.count s
+
+            LineComment s ->
+                String.count s
+
+            Space ->
+                1
+
+            Tab ->
+                tabLength startColumn
+
+            Row lines_ ->
+                rowLength startColumn lines_
+          )
+
+
+{-| Render one `Line`, returning both its string and the resulting column in
+a single pass. `renderRowState` uses this (rather than calling `renderLine`
+and `lineLength` separately) so a nested `Row` is traversed once per fold
+step, not twice — the two calls used to recurse into the same nested content
+independently, doubling the work at every nesting level. -}
+renderLineState : Int -> Line -> { string : String, endColumn : Int }
+renderLineState startColumn line_ =
+    when line_ is
+        Text text ->
+            { string = text, endColumn = startColumn + String.count text }
+
+        NoTrim text ->
+            { string = text, endColumn = startColumn + String.count text }
+
+        LineComment text ->
+            { string = text, endColumn = startColumn + String.count text }
+
+        Space ->
+            { string = " ", endColumn = startColumn + 1 }
+
+        Tab ->
+            let
+                tabLen =
+                    tabLength startColumn
+            in
+            { string = String.repeat tabLen " ", endColumn = startColumn + tabLen }
+
+        Row lines_ ->
+            renderRowState startColumn lines_
+
+
+{-| Fold a row's lines, tracking the running column so `Tab`s expand
+correctly. Returns { string, endColumn }. -}
+renderRowState : Int -> Array Line -> { string : String, endColumn : Int }
+renderRowState startColumn lines_ =
+    Array.foldl
+        (\l acc ->
+            let
+                r =
+                    renderLineState acc.endColumn l
+            in
+            { string = acc.string ++ r.string, endColumn = r.endColumn }
+        )
+        { string = "", endColumn = startColumn }
+        lines_
+
+
+renderRow : Int -> Array Line -> String
+renderRow startColumn lines_ =
+    (renderRowState startColumn lines_).string
+
+
+rowLength : Int -> Array Line -> Int
+rowLength startColumn lines_ =
+    (renderRowState startColumn lines_).endColumn - startColumn
+
+
+{-| Does this line's rightmost leaf carry significant trailing whitespace
+(`NoTrim`)? If so, `render` must not right-trim it. `indent`/`prefix` only ever
+prepend to the left, so a `NoTrim` content leaf stays rightmost through any
+amount of indentation. -}
+endsNoTrim : Line -> Bool
+endsNoTrim line_ =
+    when line_ is
+        NoTrim _ ->
+            True
+
+        Row lines_ ->
+            when Array.last lines_ is
+                Just l ->
+                    endsNoTrim l
+
+                Nothing ->
+                    False
+
+        _ ->
+            False
+
+
+{-| Does this box's LAST line end in an open `--`, so that nothing may be glued
+onto it? A `--` runs to the end of its row: append a `)`, a `, `, an operator or
+any other token after one and the token is inside the comment, and the output no
+longer parses to the AST it was rendered from.
+
+The renderer's glue operations (`addSuffix` / `addSuffixBox` and the flow
+assemblers that build on them) all land on the last line, so this is the question
+each of them has to ask before gluing. It replaced a hand-written walk down the
+LPT's right spine that had to enumerate which container constructors render a
+closing delimiter after their last child — a mirror of the renderer that nothing
+forced to stay in step with it. A box knows: `[ x -- c` ⏎ `]` ends in `]`, and
+`x -- c` ends in the comment, and neither answer has to be predicted.
+
+`Line`-level, not `Box`-level, and that is what makes it survive composition. The
+fact rides the comment's own leaf, so `prefix`, `indent`, `addSuffixBox`,
+`stack1` and `row` all preserve it for free: they only ever prepend to the left
+or stack above, so a `LineComment` that is a line's rightmost leaf stays its
+rightmost leaf. Exactly the argument `endsNoTrim` already relies on.
+-}
+endsOpen : Box -> Bool
+endsOpen box_ =
+    when box_ is
+        SingleLine l ->
+            lineEndsOpen l
+
+        Stack s ->
+            lineEndsOpen s.last
+
+
+lineEndsOpen : Line -> Bool
+lineEndsOpen line_ =
+    when line_ is
+        LineComment _ ->
+            True
+
+        Row lines_ ->
+            when Array.last lines_ is
+                Just l ->
+                    lineEndsOpen l
+
+                Nothing ->
+                    False
+
+        _ ->
+            False
+
+
+renderOneLine : Line -> String
+renderOneLine l =
+    if endsNoTrim l then
+        renderLine 0 l
+
+    else
+        String.trimRight (renderLine 0 l)
+
+
+render : Box -> String
+render box_ =
+    when box_ is
+        SingleLine l ->
+            renderOneLine l ++ "\n"
+
+        Stack _ ->
+            String.join "\n" (Array.map renderOneLine (allLines box_)) ++ "\n"
+
+
+-- JSON (debug)
+
+
+{-| Serialise a `Box` to JSON — one node per constructor, a `Stack` flattened to
+its ordered `lines`. Used by the `--box` debug flag to inspect the Box tree a
+top-level declaration renders to. -}
+toJson : Box -> Json.Value
+toJson box_ =
+    let
+        wrap t fields =
+            Json.object ([ { key = "type", value = Json.string t } ] ++ fields)
+    in
+    when box_ is
+        SingleLine l ->
+            wrap "SingleLine" [ { key = "line", value = lineToJson l } ]
+
+        Stack _ ->
+            wrap "Stack"
+                [ { key = "lines"
+                  , value = Json.array lineToJson (allLines box_)
+                  }
+                ]
+
+
+lineToJson : Line -> Json.Value
+lineToJson line_ =
+    when line_ is
+        Text s ->
+            Json.object
+                [ { key = "type", value = Json.string "Text" }
+                , { key = "text", value = Json.string s }
+                ]
+
+        NoTrim s ->
+            Json.object
+                [ { key = "type", value = Json.string "NoTrim" }
+                , { key = "text", value = Json.string s }
+                ]
+
+        LineComment s ->
+            Json.object
+                [ { key = "type", value = Json.string "LineComment" }
+                , { key = "text", value = Json.string s }
+                ]
+
+        Row lines_ ->
+            Json.object
+                [ { key = "type", value = Json.string "Row" }
+                , { key = "items", value = Json.array lineToJson lines_ }
+                ]
+
+        Space ->
+            Json.object [ { key = "type", value = Json.string "Space" } ]
+
+        Tab ->
+            Json.object [ { key = "type", value = Json.string "Tab" } ]

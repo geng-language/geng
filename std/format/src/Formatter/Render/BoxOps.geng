@@ -1,0 +1,228 @@
+module Formatter.Render.BoxOps exposing
+    ( applyIndent
+    , blockIndentSpaces
+    , boxLine
+    , commentRunLine
+    , glueCommentSuffix
+    , glueLeadingCommentPrefix
+    , grenIndent
+    , isBlockNode
+    , isSingleLine
+    , joinInline
+    , prefixOperator
+    , spaceJoinLines
+    , stackWithBlanks
+    , wrapParenVerticalPadded
+    )
+
+{-| Low-level `Box`/`Line` manipulation helpers shared by the renderer.
+-}
+
+import Array.Builder as Builder
+import Formatter.Render.Box as B exposing (Box(..))
+import Formatter.RenderTree exposing
+    ( RenderNode
+    , RenderShape(..)
+    , rnShape
+    )
+
+
+grenIndent : Int
+grenIndent =
+    4
+
+
+-- Prepend `op ` to a group box. A single-line box becomes one line; a
+-- multi-line box uses `B.prefix`, which pads its continuation lines by the
+-- operator width so they align under the operand's first char.
+prefixOperator : String -> Box -> Box
+prefixOperator op box =
+    when B.isLine box is
+        Ok l ->
+            B.line (B.row [ B.literal op, B.space, l ])
+
+        Err _ ->
+            B.prefix (B.row [ B.literal op, B.space ]) box
+
+
+{-| A comment RUN as one rendered row: the members space-separated, in source
+order.
+
+A run the author wrote in one gap shares one row wherever that row ends up --
+riding the term it leads (`{- a -} {- b -} term`) or standing above a term that
+came back multi-line. Both spellings go through this, so the two cannot drift
+into "joined when it rides, stacked when it does not", which is what split a
+one-row run into one row per member until 2026-08-08. Splitting IS right when the
+run holds a member that can ride nothing (a `--`, a multi-line `{- .. -}`), and
+that is decided by the caller -- such a member never reaches this function's
+input, since it is not `pairableCommentLine`. -}
+commentRunLine : Array B.Line -> B.Line
+commentRunLine members =
+    B.row (spaceJoinLines members)
+
+
+{-| Join `Line`s with a single space between each (`[a, b, c]` → `a b c`). -}
+spaceJoinLines : Array B.Line -> Array B.Line
+spaceJoinLines lines =
+    Array.foldl
+        (\ln acc ->
+            if Array.isEmpty acc then
+                [ ln ]
+
+            else
+                Array.pushLast ln (Array.pushLast B.space acc)
+        )
+        []
+        lines
+
+
+-- Get a box's sole line, or Err if it is multi-line.
+boxLine : Box -> Result String B.Line
+boxLine box =
+    when B.isLine box is
+        Ok l ->
+            Ok l
+
+        Err _ ->
+            Err "box: expected single-line box"
+
+
+-- Stack boxes with a blank line between each (consecutive `when` branches).
+stackWithBlanks : Array Box -> Box
+stackWithBlanks boxes =
+    when Array.popFirst boxes is
+        Nothing ->
+            B.blankLine
+
+        Just { first = b0, rest } ->
+            B.stack1
+                (Array.foldl
+                    (\b acc -> Builder.pushLast b (Builder.pushLast B.blankLine acc))
+                    (Builder.pushLast b0 (Builder.empty (2 * Array.length boxes - 1)))
+                    rest
+                    |> Builder.toArray
+                )
+
+
+{-| Paren-wrap a box: `(` glued onto the first line, every continuation padded
+by the `(`'s width (`B.prefix`) so the content's own `Tab`s advance from the
+`(`'s column rather than column 0, and `)` lands on its own line at the `(`
+column. Content whose continuation lines are positioned RELATIVE to its first
+line (an align-carrying inner — a lambda whose parameter is a multi-line
+bracket pattern, `(\{ … } …)`, or a bracket literal) needs this padding so its
+`,`/`}` stay under the opening bracket; content that's Tab-anchored instead
+(an ordinary binop/`when`/`if`) also needs it whenever the paren itself is
+glued onto something else on the same line (an operator, `|>`) — the padding
+is what lets that outer prefix's width correctly carry through to the next
+`Tab` stop instead of being silently absorbed one stop short. -}
+wrapParenVerticalPadded : Box -> Box
+wrapParenVerticalPadded box =
+    B.andThen [ B.line (B.punc ")") ] (B.prefix (B.punc "(") box)
+
+
+{-| Indent every line of a box by exactly `n` spaces (elm's `prefix` with a
+run of spaces). Unlike `applyIndent`/`B.indent` (a column-sensitive `Tab`),
+this is a fixed-width shift — needed for the paren-block offsets (`(`+1, `(`+2)
+that don't fall on tab stops. -}
+blockIndentSpaces : Int -> Box -> Box
+blockIndentSpaces n box =
+    if n <= 0 then
+        box
+
+    else
+        B.prefix (B.row (Array.repeat n B.space)) box
+
+
+{-| Glue a (possibly multi-line) comment box onto `base`'s last line with a
+single space, via `B.addSuffixBox`. The space is folded into the base's last
+line so the comment's continuation lines pad under the comment's start. `base`
+itself may be multi-line — the comment joins its last line. This is the one
+operation every same-row trailing-comment site shares; a multi-line comment (or
+a multi-line base) no longer needs to fall back. -}
+glueCommentSuffix : Box -> Box -> Box
+glueCommentSuffix commentBox base =
+    B.addSuffixBox commentBox (B.addSuffix B.space base)
+
+
+{-| Glue a leading comment box onto the *front* of `declBox`: the declaration's
+first line continues the comment's last line (one space between), the comment's
+earlier lines sit above, and the declaration's continuation lines stay at their
+own column — untouched. The mirror of `glueCommentSuffix`, and unlike
+`B.addSuffixBox` it does NOT pad the declaration's continuation lines by the
+comment width (the declaration's own layout must not shift). Used to render a
+`LeadsInline` comment (`{- c -} import Qux`). -}
+glueLeadingCommentPrefix : Box -> Box -> Box
+glueLeadingCommentPrefix commentBox declBox =
+    let
+        c =
+            B.destructure commentBox
+
+        commentLines =
+            [ c.first ] ++ c.rest
+    in
+    when Array.popLast commentLines is
+        Nothing ->
+            declBox
+
+        Just { last = commentLast, initial = commentInitial } ->
+            let
+                d =
+                    B.destructure declBox
+
+                seam =
+                    B.row [ commentLast, B.space, d.first ]
+
+                allLines =
+                    commentInitial ++ [ seam ] ++ d.rest
+            in
+            when Array.popFirst allLines is
+                Just { first = f, rest = r } ->
+                    B.andThen (Array.map B.line r) (B.line f)
+
+                Nothing ->
+                    declBox
+
+
+-- Join boxes horizontally on one line with single spaces, iff all single-line.
+joinInline : Array Box -> Maybe Box
+joinInline boxes =
+    when B.allSingles boxes is
+        Ok lines ->
+            Just (B.line (B.row (Array.intersperse B.space lines)))
+
+        Err _ ->
+            Nothing
+
+
+isBlockNode : RenderNode -> Box -> Bool
+isBlockNode node box =
+    when rnShape node is
+        BodyBlock ->
+            True
+
+        IndentedBlock ->
+            True
+
+        _ ->
+            not (isSingleLine box)
+
+
+isSingleLine : Box -> Bool
+isSingleLine box =
+    when B.isLine box is
+        Ok _ ->
+            True
+
+        Err _ ->
+            False
+
+
+{-| Apply `B.indent` (a Tab, advancing to the next multiple of 4) enough times
+to reach `indent` columns from a multiple-of-4 origin. -}
+applyIndent : Int -> Box -> Box
+applyIndent indent box =
+    if indent <= 0 then
+        box
+
+    else
+        applyIndent (indent - 4) (B.indent box)

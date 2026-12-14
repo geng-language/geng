@@ -1,0 +1,463 @@
+module Formatter.Logical.InsertTypes exposing (makeAnnotationBranch, makeSignatureBranch)
+
+{-|
+Type → LPT conversion. Used by function signatures, type aliases, type
+union variant payloads, and port signatures.
+
+-}
+
+import Compiler.Ast.Source as Src
+import Compiler.Parse.Number as PN
+
+import Formatter.Logical.LPTHelpers exposing
+    ( fixupParensChildrenNodesAt
+    , itemsSpanRows
+    , mkText
+    , mkTextFromLocString
+    , mkZeroWidthText
+    , plainAcross
+    )
+import Formatter.Logical.LogicalPrintingTree exposing
+    ( LPNode
+    , LPShape(..)
+    , ListBrackets(..)
+    , ParenKind(..)
+    , PrefixKind(..)
+    , RecordKind(..)
+    , lpnBracketNode
+    , lpnLeaf
+    , lpnNode
+    , lpnWithBracketStart
+    )
+import Formatter.Results exposing (resultConcatMap, traverseResult)
+
+
+{-| An annotation: a type, and the constraint context qualifying it.
+
+The context comes out as nodes in front of the type's, joined by a `=>` the
+same way `TLambda` joins its two halves with `->` — a zero-width leaf anchored
+at a real position, so a comment written in the gap always sorts after it.
+
+The layout is the author's, and it is read off the constraint list's own rows
+the way every other bracketed list here is read. One constraint is never
+parenthesized; two or more always are, because the grammar needs to know where
+the list ends.
+-}
+makeAnnotationBranch : Src.Annotation -> Result String (Array LPNode)
+makeAnnotationBranch ann =
+    makeSignatureBranch ann.type_
+        |> Result.map (\typeNodes -> makeContextNodes ann.contextClose ann.constraints ++ typeNodes)
+
+
+makeContextNodes : Maybe { row : Int, col : Int } -> Array Src.Constraint -> Array LPNode
+makeContextNodes recordedClose constraints =
+    when Array.popFirst constraints is
+        Nothing ->
+            []
+
+        Just { first = firstConstraint, rest = others } ->
+            let
+                arrowAt at =
+                    lpnLeaf (mkZeroWidthText at "=>")
+            in
+            if Array.isEmpty others then
+                constraintNodes firstConstraint ++ [ arrowAt (lastConstraintEnd firstConstraint others) ]
+
+            else
+                let
+                    -- The same author-layout signal every list here uses: a
+                    -- context the author wrote across rows stays one
+                    -- constraint per line, one written on a single line stays
+                    -- inline.
+                    multiLine =
+                        itemsSpanRows
+                            (Array.map
+                                (\c -> { start = c.class.start, end = c.var.end })
+                                constraints
+                            )
+
+                    shape =
+                        if multiLine then
+                            AlwaysVertical (ListParen ParenContext)
+
+                        else
+                            AllAcrossOrAllVertical (ListParen ParenContext)
+
+                    items =
+                        Array.map (\c -> plainAcross (constraintNodes c)) constraints
+
+                    -- The `)` is where the parser read it (`contextClose`), so
+                    -- a comment written before it is the list's and one written
+                    -- after it is not, as with any bracket whose position the
+                    -- AST holds. It used to be guessed: the row below the last
+                    -- constraint, at column 1. A comment glued after a
+                    -- multi-line `-}` on that row then fell past the guess,
+                    -- tearing its run across the `)` (rule R1), and the torn
+                    -- half moved again on the reparse. Two or more constraints
+                    -- always have the parentheses, so the fallback is only
+                    -- for an AST built without them.
+                    close =
+                        Maybe.withDefault
+                            (lastConstraintEnd firstConstraint others)
+                            recordedClose
+                in
+                [ lpnBracketNode shape close items
+                    |> lpnWithBracketStart firstConstraint.class.start
+                , arrowAt close
+                ]
+
+
+constraintNodes : Src.Constraint -> Array LPNode
+constraintNodes c =
+    let
+        classText =
+            when c.qualifier is
+                Just qualifier ->
+                    qualifier ++ "." ++ c.class.value
+
+                Nothing ->
+                    c.class.value
+    in
+    [ lpnLeaf (mkText c.class.start classText)
+    , lpnLeaf (mkTextFromLocString c.var)
+    ]
+
+
+lastConstraintEnd : Src.Constraint -> Array Src.Constraint -> { row : Int, col : Int }
+lastConstraintEnd firstConstraint others =
+    Array.last others
+        |> Maybe.map (\c -> c.var.end)
+        |> Maybe.withDefault firstConstraint.var.end
+
+
+{-| Emit a type constructor's `firstNode` (its name leaf) followed by its
+argument types. Shared by `TType` (bare `Array String`) and `TTypeQual`
+(`Dict.Dict k v`), which differ only in how the name leaf is built.
+
+A single argument emits inline; multiple arguments emit each arg's nodes
+consecutively. Any parens around an individual complex arg are already in the
+AST as `TParens` nodes, handled by the `TParens` case. -}
+typeWithArgs : LPNode -> Array Src.Type -> Result String (Array LPNode)
+typeWithArgs firstNode args =
+    when Array.popFirst args is
+        Nothing ->
+            Ok [ firstNode ]
+
+        Just { first = firstArg, rest = afterArg0 } ->
+            when Array.popFirst afterArg0 is
+                Nothing ->
+                    makeSignatureBranch firstArg
+                        |> Result.map (\firstArgNodes -> [ firstNode ] ++ firstArgNodes)
+
+                Just _ ->
+                    resultConcatMap makeSignatureBranch args
+                        |> Result.map (\childrenNodes -> [ firstNode ] ++ childrenNodes)
+
+
+makeSignatureBranch : Src.Type -> Result String (Array LPNode)
+makeSignatureBranch locType =
+    when locType.value is
+        -- e.g.:
+        -- (Array String)
+        Src.TParens inParenType ->
+            let
+                -- Keep the author's break inside the parens -- but NOT for a
+                -- function type. `(Array⏎Int)` is an application, and a plain
+                -- vertical flow renders it the way elm-format does
+                -- (`Array` ⏎ `····Int`). `(Int⏎-> Int)` is not: an arrow-joined
+                -- type must break BEFORE each `->` -- the per-segment shape
+                -- `makeSignatureBox` builds at the top level -- and a generic
+                -- flow emits `Int ->` ⏎ `····Int` instead, which is neither
+                -- elm-format's layout nor the canonical form in
+                -- `docs/formatterRules.md`. Rendering `->` segments inside a
+                -- `ParenBlock` is the piece that does not exist yet; until it
+                -- does, a parenthesized function type keeps flattening, and
+                -- that stays a registered divergence
+                -- (`docs/elmFormatComparison.md`, #27).
+                keepsBreak =
+                    inParenType.start.row < inParenType.end.row
+                        && (when inParenType.value is
+                                Src.TLambda _ ->
+                                    False
+
+                                _ ->
+                                    True
+                           )
+            in
+            makeSignatureBranch inParenType
+                |> Result.andThen (fixupParensChildrenNodesAt keepsBreak locType.end)
+                -- Record where the `(` sits (locType.start): the paren has no
+                -- leaf of its own, so without this a type that starts with a
+                -- `(` looks like it begins at its first inner token's row.
+                -- `segContentFirstRow` reads it; see `lpnBracketStart`.
+                |> Result.map (Array.map (lpnWithBracketStart locType.start))
+
+        -- e.g.:
+        -- String => name = String
+        -- Array String => name = Array (args = [String])
+        Src.TType { name = locName, args = args } ->
+            typeWithArgs (lpnLeaf (mkTextFromLocString locName)) args
+
+        Src.TLambda { from = from, to = to } ->
+            makeSignatureBranch from
+                |> Result.andThen
+                    (\fromNodes ->
+                        makeSignatureBranch to
+                            |> Result.map
+                                (\toNodes ->
+                                    let
+                                        -- The `->` has no AST position. Anchor it
+                                        -- zero-width at the end of the `from` type (a
+                                        -- real position) so a comment in the gap
+                                        -- always sorts after it, stably across
+                                        -- reformats. See LPTHelpers.mkZeroWidthText.
+                                        arrowNode =
+                                            lpnLeaf (mkZeroWidthText from.end "->")
+                                    in
+                                    fromNodes ++ [ arrowNode ] ++ toNodes
+                                )
+                    )
+
+        -- e.g. Svg.Svg msg, Dict.Dict k v
+        Src.TTypeQual { args = args, name = name, qualifier = qual, varRegion = varRegion } ->
+            typeWithArgs (lpnLeaf (mkText varRegion.start (qual ++ "." ++ name))) args
+
+        Src.TVar name ->
+            Ok [ lpnLeaf (mkText locType.start name) ]
+
+        -- e.g.:
+        -- (b : Bytes)
+        -- (i : Int where 0 <= i && i < Bytes.length b)
+        -- (taken b : Builder a)
+        Src.TNamed { takenAt = takenAt, name = name, type_ = inner, refinement = maybeRefinement } ->
+            makeSignatureBranch inner
+                |> Result.andThen
+                    (\typeNodes ->
+                        let
+                            -- `:` has no AST position, and is anchored at the
+                            -- end of the name, as every elided token is
+                            -- (`mkZeroWidthText`). `where` has one: anchored
+                            -- at the type's end instead, a comment written
+                            -- before it sorted after it, and moved again on
+                            -- the next pass.
+                            -- `taken` has a position of its own, as `where`
+                            -- does, so a comment before it stays before it.
+                            taken =
+                                when takenAt is
+                                    Just at ->
+                                        [ lpnLeaf (mkText at "taken") ]
+
+                                    Nothing ->
+                                        []
+
+                            head =
+                                taken
+                                    ++ [ lpnLeaf (mkTextFromLocString name)
+                                       , lpnLeaf (mkZeroWidthText name.end ":")
+                                       ]
+                                    ++ typeNodes
+
+                            refinement =
+                                when maybeRefinement is
+                                    Just { whereAt, predicate } ->
+                                        predicateNodes predicate
+                                            |> Result.map (\nodes -> [ lpnLeaf (mkText whereAt "where") ] ++ nodes)
+
+                                    Nothing ->
+                                        Ok []
+                        in
+                        -- On one line, as every signature is: how a long
+                        -- refinement breaks is the formatter's to settle later
+                        -- (geng-lang `m4-refine.md` D820).
+                        refinement
+                            |> Result.andThen (\nodes -> fixupParensChildrenNodesAt False locType.end (head ++ nodes))
+                            |> Result.map (Array.map (lpnWithBracketStart locType.start))
+                    )
+
+        Src.TRecord { fields = fields, extending = extending } ->
+            let
+                -- A field's predicate follows its type on the field's line,
+                -- `index : Int where index < Array.length items`, laid out as
+                -- a named type's is (geng-lang `m4-refine-t1.md` TO8, Dnene15).
+                fieldRefinement field =
+                    when field.refinement is
+                        Just { whereAt, predicate } ->
+                            predicateNodes predicate
+                                |> Result.map (\nodes -> [ lpnLeaf (mkText whereAt "where") ] ++ nodes)
+
+                        Nothing ->
+                            Ok []
+
+                insertField field =
+                    Result.map2
+                        (\typeNodes refinementNodes ->
+                            let
+                                nameNode =
+                                    lpnLeaf (mkTextFromLocString field.field)
+
+                                colonNode =
+                                    lpnLeaf (SynthesizedText ":")
+
+                                allChildren =
+                                    [ nameNode, colonNode ] ++ typeNodes ++ refinementNodes
+
+                                itemContainer =
+                                    plainAcross allChildren
+                            in
+                            itemContainer
+                        )
+                        (makeSignatureBranch field.signature)
+                        (fieldRefinement field)
+            in
+            let
+                -- Signal B over the type's fields (name start → signature end):
+                -- a record type the author wrote across rows stays one-field-
+                -- per-line; one written on a single line stays inline. Mirrors
+                -- the record-literal rule in `Src.Record`.
+                fieldsMultiLine =
+                    itemsSpanRows
+                        (Array.map (\f -> { start = f.field.start, end = fieldEnd f }) fields)
+
+                fieldEnd f =
+                    when f.refinement is
+                        Just { predicate } ->
+                            predicate.end
+
+                        Nothing ->
+                            f.signature.end
+            in
+            traverseResult insertField fields
+                |> Result.map
+                    (\fieldNodes ->
+                        when Array.popFirst fieldNodes is
+                            Nothing ->
+                                [ lpnLeaf (mkText locType.start "{}") ]
+
+                            Just _ ->
+                                -- `locType.end` is the closing `}`. Anchoring the
+                                -- container's range there keeps a comment written on
+                                -- its own line before the `}` inside the record.
+                                when extending is
+                                    Nothing ->
+                                        let
+                                            recordShape =
+                                                if fieldsMultiLine then
+                                                    AlwaysVertical (ListCurly RecordType)
+
+                                                else
+                                                    AllAcrossOrAllVertical (ListCurly RecordType)
+                                        in
+                                        -- `locType.start` is the opening `{`, which
+                                        -- has no leaf of its own — record it so a
+                                        -- signature segment beginning with this
+                                        -- record reads its true start row. See
+                                        -- `lpnBracketStart`.
+                                        [ lpnBracketNode recordShape locType.end fieldNodes
+                                            |> lpnWithBracketStart locType.start
+                                        ]
+
+                                    Just locVar ->
+                                        -- Extensible record type: render with the
+                                        -- same layout as a record update, so `|` and
+                                        -- `,` align under the base name. Build it
+                                        -- through `lpnBracketNode` with the closing
+                                        -- `}` (`locType.end`), exactly like a record-
+                                        -- update expression (`insertUpdate`) and a
+                                        -- plain record type above — that records the
+                                        -- `}` as the node's `lastBracketEnd`, which the
+                                        -- comment-placement descent guards read to keep
+                                        -- a line-leading comment before `}` inside the
+                                        -- record and a trailing comment after `}` at the
+                                        -- declaration's own column. Plain `lpnNode` set
+                                        -- no close position (`name.end` is not it), so
+                                        -- both comment shapes oscillated. `name.end` is
+                                        -- also extended to the `}` to match `insertUpdate`.
+                                        [ lpnBracketNode
+                                            (RecordUpdate
+                                                { name = { locVar | end = locType.end }
+                                                , forceVertical = fieldsMultiLine
+                                                }
+                                            )
+                                            locType.end
+                                            fieldNodes
+                                            |> lpnWithBracketStart locType.start
+                                        ]
+                    )
+
+
+{-| A refinement's predicate as a flow of leaves. It cannot go through
+`InsertExpressions`, which imports this module, and it does not need to: the
+type parser reads only names and their fields, integers, a measure applied to
+either, `not`, unary `-`, operators and parentheses (geng-lang `m4-refine.md`
+D815), and on the one line a signature takes (D820) each is a leaf in order;
+a name's fields are one leaf. -}
+predicateNodes : Src.Expression -> Result String (Array LPNode)
+predicateNodes locExpr =
+    when locExpr.value is
+        Src.Var { name } ->
+            Ok [ lpnLeaf (mkText locExpr.start name) ]
+
+        Src.VarQual { qualifier, name } ->
+            Ok [ lpnLeaf (mkText locExpr.start (qualifier ++ "." ++ name)) ]
+
+        Src.NumberLiteral outcome ->
+            let
+                text =
+                    when outcome is
+                        PN.Integer n ->
+                            n.text
+
+                        PN.FloatingPoint n ->
+                            n.text
+
+                        PN.Hex n ->
+                            n.text
+            in
+            Ok [ lpnLeaf (mkText locExpr.start text) ]
+
+        Src.Binops { left, operator, right } ->
+            Result.map2
+                (\leftNodes rightNodes -> leftNodes ++ [ lpnLeaf (mkTextFromLocString operator) ] ++ rightNodes)
+                (predicateNodes left)
+                (predicateNodes right)
+
+        Src.Call { fn, args } ->
+            Result.map2 (++) (predicateNodes fn) (resultConcatMap predicateNodes args)
+
+        Src.Negate inner ->
+            let
+                negLoc =
+                    { start = locExpr.start
+                    , end = { row = locExpr.start.row, col = locExpr.start.col + 1 }
+                    , value = PrefixMinus
+                    }
+            in
+            predicateNodes inner
+                |> Result.map (\innerNodes -> [ lpnNode (PrefixGlue negLoc) innerNodes ])
+
+        Src.Parens inner ->
+            predicateNodes inner
+                |> Result.andThen (fixupParensChildrenNodesAt False locExpr.end)
+                |> Result.map (Array.map (lpnWithBracketStart locExpr.start))
+
+        Src.Access _ ->
+            -- a name's fields, glued: one leaf (geng-lang m4-refine-t1.md TO5)
+            fieldPath locExpr
+                |> Result.map (\text -> [ lpnLeaf (mkText locExpr.start text) ])
+
+        _ ->
+            Err "a refinement holds an expression its grammar does not read"
+
+
+{-| `m.cursor.x`, as it is written. -}
+fieldPath : Src.Expression -> Result String String
+fieldPath locExpr =
+    when locExpr.value is
+        Src.Var { name } ->
+            Ok name
+
+        Src.Access { accessor, expression } ->
+            fieldPath expression |> Result.map (\base -> base ++ "." ++ accessor)
+
+        _ ->
+            Err "a refinement reads a field of something that is not a name"

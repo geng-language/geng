@@ -1,0 +1,1071 @@
+module Formatter.Render.CommentBox exposing
+    ( commentForcesBracketOpen
+    , commentNodeBox
+    , emptyBracketedCommentLine
+    , glueLeadBoxes
+    , glueLeadingCommentRun
+    , glueTrailingComments
+    , leadCommentRunBoxes
+    , makeCommentLineBox
+    , multiLineBlockCommentBox
+    , operatorPrefixedOperandBox
+    , pairInlineComments
+    , peelLeadingInlineComments
+    , peelTrailingCommentNodes
+    , runStartsOnOperatorRow
+    , spanLeadingComments
+    , spanOperandLeadingComments
+    , spanOperatorRowComments
+    , spanTrailingComments
+    , spanTrailingOwnLineComments
+    , splitOpenerComments
+    , stepLeadBoxes
+    , stepLeadPrefixBoxes
+    , updateBaseBox
+    )
+
+{-| Rendering of comment nodes (line, block, doc) to `Box`.
+-}
+
+import Formatter.Logical.LogicalPrintingTree exposing
+    ( CommentRole(..)
+    , spanTrailingOwnLine
+    )
+import Formatter.Render.Box as B exposing (Box(..))
+import Formatter.Render.BoxOps exposing
+    ( glueCommentSuffix
+    , glueLeadingCommentPrefix
+    , isSingleLine
+    , prefixOperator
+    )
+import Formatter.Render.NodeClassify exposing
+    ( commentTextCanRide
+    , literalCommentsRideFlatLine
+    , nodeIsComment
+    )
+import Formatter.RenderTree exposing
+    ( RenderNode
+    , RenderShape(..)
+    , commentFacts
+    , commentGluesToPrevious
+    , commentLeadsLine
+    , commentLeadsNext
+    , commentTrailsHead
+    , rnChildren
+    , rnReplaceChildren
+    , rnShape
+    , roleIs
+    )
+import Formatter.Results exposing (traverseResult)
+
+
+{-| Render a standalone top-level comment-line item. Same-row block comments
+join with a space; a `--` line comment (or a row change) starts a new line.
+A multi-line block comment renders via `multiLineBlockCommentBox` (the reindent
+stack). -}
+makeCommentLineBox : Array RenderNode -> Result String Box
+makeCommentLineBox children =
+    when Array.popFirst children is
+        Nothing ->
+            Err "box: empty comment line"
+
+        Just { first = first0, rest } ->
+            commentNodeBox first0
+                |> Result.andThen
+                    (\firstBox ->
+                        Array.foldl
+                            (\node accResult ->
+                                accResult
+                                    |> Result.andThen
+                                        (\acc ->
+                                            commentNodeBox node
+                                                |> Result.andThen
+                                                    (\box ->
+                                                        if commentGluesToPrevious node then
+                                                            -- Same-row comment: join with a
+                                                            -- space onto the last line, via
+                                                            -- the shared glue so a
+                                                            -- MULTI-LINE one joins too --
+                                                            -- its continuation rows pad
+                                                            -- under its own `{-`.
+                                                            --
+                                                            -- This arm used to assume "a
+                                                            -- multi-line comment never
+                                                            -- trails another comment
+                                                            -- inline" and `Err` when it
+                                                            -- did. True of every input any
+                                                            -- gate could reach until
+                                                            -- `matrix-syntax.py
+                                                            -- --comment-runs` put two
+                                                            -- comments in one gap: `{- a
+                                                            -- .. -} {- b .. -}` is valid
+                                                            -- Gren the formatter refused
+                                                            -- outright (284 cells). The
+                                                            -- layout was never in doubt --
+                                                            -- the single-line twin
+                                                            -- (`MultilineCommentTrailedByComment`)
+                                                            -- has always kept the author's
+                                                            -- row -- only the Line-valued
+                                                            -- `addSuffix` was reached where
+                                                            -- its Box-valued sibling was
+                                                            -- wanted.
+                                                            Ok { box = glueCommentSuffix box acc.box }
+
+                                                        else
+                                                            -- New line: stack below.
+                                                            Ok { box = B.stack1 [ acc.box, box ] }
+                                                    )
+                                        )
+                            )
+                            (Ok { box = firstBox })
+                            rest
+                            |> Result.map .box
+                    )
+
+
+{-| Render one comment child of an otherwise-empty bracket (`{ {- c -} }`) as a
+single inline `Line`. Only a single-line block comment fits inline; anything
+else (multi-line block, `--` line comment) can't be glued onto the one-line
+bracket, so it Errs rather than silently drop the comment. -}
+emptyBracketedCommentLine : RenderNode -> Result String B.Line
+emptyBracketedCommentLine node =
+    when rnShape node is
+        BlockComment { text } ->
+            if String.contains "\n" text then
+                -- Not a crash: an `Err` here is the "can't fit the one-line form"
+                -- signal that the `EmptyBracketed` arm catches and renders
+                -- vertically instead (a multi-line block comment has no inline
+                -- form).
+                Err "box: empty-bracket comment is multi-line (caller renders vertically)"
+
+            else
+                Ok (B.literal ("{-" ++ text ++ "-}"))
+
+        _ ->
+            -- Not a crash: same caught "no inline form" signal — a `--` line
+            -- comment can't sit inside a one-line `[ … ]`, so the caller drops to
+            -- the vertical layout.
+            Err "box: empty-bracket comment is a line comment (caller renders vertically)"
+
+
+-- Render a doc comment's body into its `{-| … -}` string: an empty body
+-- collapses to `{-| -}`; a body that both starts and ends with a single `\n`
+-- (a multi-line doc comment whose content begins on the next line) gains a
+-- trailing blank line before `-}` (elm-format's convention).
+--
+-- Unlike `multiLineBlockCommentBox`, this emits the body as one opaque
+-- literal rather than reconstructing it line by line, so it never goes
+-- through the render pipeline's per-line right-trim. On a CRLF-encoded
+-- source file the parser hands back a `value` with a bare `\r` still glued
+-- to every embedded `\n`, and nothing here would otherwise strip it — every
+-- other construct is emitted fresh with plain `\n` (never copied verbatim
+-- from source), so this is the one path a source-level `\r` can leak through
+-- to the formatted output. Normalizing CRLF pairs first closes that gap.
+docCommentString : String -> String
+docCommentString rawValue =
+    let
+        value =
+            String.replace "\r\n" "\n" rawValue
+    in
+    if String.isEmpty (String.trim value) then
+        "{-| -}"
+
+    else
+        let
+            normalizedValue =
+                if
+                    String.startsWith "\n" value
+                        && String.endsWith "\n" value
+                        && not (String.endsWith "\n\n" value)
+                then
+                    value ++ "\n"
+
+                else
+                    value
+        in
+        "{-|" ++ normalizedValue ++ "-}"
+
+
+blockCommentBodyOffset : Int
+blockCommentBodyOffset =
+    3
+
+
+leadingSpaceCount : String -> Int
+leadingSpaceCount s =
+    (String.foldl
+        (\c acc ->
+            if acc.done then
+                acc
+
+            else if c == ' ' then
+                { acc | count = acc.count + 1 }
+
+            else
+                { acc | done = True }
+        )
+        { count = 0, done = False }
+        s
+    ).count
+
+
+{-| Render a multi-line block comment as a stack of lines: the first line
+verbatim, each continuation line reindented so the smallest content indent maps
+to `blockCommentBodyOffset` (deeper indentation kept relative), a bare closing
+delimiter or blank line trimmed. Box stacking anchors the block under wherever
+the opener prints. This reindent applies to every multi-line block
+comment, including the opener-alone form (the opener sitting on its own first
+line) — matching elm-format, which likewise reindents rather than preserving
+the author's absolute columns.
+-}
+multiLineBlockCommentBox : String -> Result String Box
+multiLineBlockCommentBox value =
+    let
+        fullText =
+            "{-" ++ value ++ "-}"
+    in
+    when Array.popFirst (String.split "\n" fullText) is
+        Nothing ->
+            Ok (B.line (B.literal fullText))
+
+        Just { first = firstLine, rest = contLines } ->
+            let
+                isContentLine line =
+                    let
+                        t =
+                            String.trimLeft line
+                    in
+                    t /= "" && t /= "-}"
+
+                base =
+                    contLines
+                        |> Array.keepIf isContentLine
+                        |> Array.map leadingSpaceCount
+                        |> Array.minimum
+                        |> Maybe.withDefault blockCommentBodyOffset
+
+                reindent line =
+                    let
+                        t =
+                            String.trimLeft line
+                    in
+                    if t == "" || t == "-}" then
+                        t
+
+                    else
+                        let
+                            l =
+                                leadingSpaceCount line
+                        in
+                        String.repeat (max 0 (blockCommentBodyOffset + l - base)) " "
+                            ++ String.dropFirst l line
+
+                allLines =
+                    [ firstLine ] ++ Array.map reindent contLines
+            in
+            Ok (B.stack1 (Array.map (\ln -> B.line (B.literal ln)) allLines))
+
+
+-- ═══ COMMENT-RUN SPAN / PEEL HELPERS ═══
+
+
+-- Split a run of leading comment nodes off the front of a step's children.
+spanLeadingComments : Array RenderNode -> { leading : Array RenderNode, rest : Array RenderNode }
+spanLeadingComments nodes =
+    let
+        go remaining acc =
+            when Array.popFirst remaining is
+                Just { first, rest } ->
+                    if nodeIsComment first then
+                        go rest (Array.pushLast first acc)
+
+                    else
+                        { leading = acc, rest = remaining }
+
+                Nothing ->
+                    { leading = acc, rest = [] }
+    in
+    go nodes []
+
+
+{-| Split off the comment run the author wrote on the OPERATOR's own row — a `--`
+written after a `<|` (`fn <| -- c`). Those glue onto the operator's line and let
+the body drop below them, which is what keeps `<|` on the seed's last line
+([divergence #14](../../../docs/elmFormatComparison.md)) when a comment breaks
+the row. Without the peel the whole chain switched to the operator-LEADING
+layout (`fn` ⏎ `<| -- c` ⏎ body), a shape gren-format renders for no
+comment-free input — rule C4.
+
+Peeled: any comment the author put ON the operator's row that cannot ride the
+body's line — a `--`, or a multi-line `{- … -}`. Not peeled:
+
+  - a single-line `{- -}` needs no peel — it already rides the body's line;
+  - a `LeadsLine` comment belongs above the body, not on the operator's line.
+
+**The multi-line case was excluded until 2026-08-08**, on the stated grounds
+that "it brings its own newlines, so it keeps the operator-leading layout". Its
+own rows are not a reason to move the OPERATOR: gren-format renders `fn <|` ⏎
+`····1` for the same code with the comment deleted, and `fn <| -- c` ⏎ `····1`
+with the other non-riding kind, so the multi-line one was the only spelling in
+which a comment decided where the `<|` sits — the C4 violation `f330757` /
+`67e1b0a` removed for the `--` and could not reach here, because no oracle
+covered the multi-line kind until the comment axis gained it on 2026-08-05.
+Found as 104 cells of that axis's UNREVIEWED parity debt.
+
+-}
+spanOperatorRowComments : Array RenderNode -> { glued : Array RenderNode, rest : Array RenderNode }
+spanOperatorRowComments nodes =
+    let
+        gluesToOperatorRow node =
+            when rnShape node is
+                SingleLineComment { role } ->
+                    role /= LeadsLine
+
+                BlockComment { text, role } ->
+                    String.contains "\n" text && role /= LeadsLine
+
+                _ ->
+                    False
+
+        go remaining acc =
+            when Array.popFirst remaining is
+                Just { first, rest } ->
+                    if gluesToOperatorRow first then
+                        go rest (Array.pushLast first acc)
+
+                    else
+                        { glued = acc, rest = remaining }
+
+                Nothing ->
+                    { glued = acc, rest = [] }
+    in
+    go nodes []
+
+
+-- Split a run of trailing comment nodes off the end of a step's children.
+spanTrailingComments : Array RenderNode -> { body : Array RenderNode, trailing : Array RenderNode }
+spanTrailingComments nodes =
+    let
+        go remaining acc =
+            when Array.popLast remaining is
+                Just { last, initial } ->
+                    if nodeIsComment last then
+                        go initial ([ last ] ++ acc)
+
+                    else
+                        { body = remaining, trailing = acc }
+
+                Nothing ->
+                    { body = [], trailing = acc }
+    in
+    go nodes []
+
+
+{-| `spanTrailingOwnLine` at `RenderNode`, the shape most callers here want.
+
+The peel itself lives in `Formatter.Logical.LogicalPrintingTree`, beside
+`CommentRole` and `roleGlues`: which comments form a trailing own-line run is a
+property of the role and of nothing else, and `Formatter.Logical.Comments` needs
+the same answer while being unable to import this module. -}
+spanTrailingOwnLineComments : Array RenderNode -> { body : Array RenderNode, trailing : Array RenderNode }
+spanTrailingOwnLineComments nodes =
+    spanTrailingOwnLine (rnShape >> commentFacts) nodes
+
+
+-- Peel trailing comments off a block body / forward pipeline step: single-line
+-- block comments freely and at most ONE `--` line comment — the rightmost,
+-- since a `--` consumes the rest of its line and a second one to its left would
+-- swallow it. A multi-line block comment stops the peel (it legitimately breaks
+-- the line and stays in the flow). Unlike `spanTrailingComments` (the backward-
+-- pipeline helper, which takes every trailing comment), this keeps the discipline
+-- that the peeled run is always inline-gluable (elm-format).
+peelTrailingCommentNodes : Array RenderNode -> { bodyNodes : Array RenderNode, trailing : Array RenderNode }
+peelTrailingCommentNodes nodes =
+    let
+        go remaining acc sawLineComment =
+            when Array.popLast remaining is
+                Just { last, initial } ->
+                    when rnShape last is
+                        SingleLineComment _ ->
+                            if sawLineComment then
+                                { bodyNodes = remaining, trailing = acc }
+
+                            else
+                                go initial ([ last ] ++ acc) True
+
+                        BlockComment { text } ->
+                            if String.contains "\n" text then
+                                { bodyNodes = remaining, trailing = acc }
+
+                            else
+                                go initial ([ last ] ++ acc) sawLineComment
+
+                        _ ->
+                            { bodyNodes = remaining, trailing = acc }
+
+                Nothing ->
+                    { bodyNodes = remaining, trailing = acc }
+    in
+    go nodes [] False
+
+
+-- Glue single-line trailing comments onto a box's last line, each with a space.
+glueTrailingComments : Box -> Array RenderNode -> Result String Box
+glueTrailingComments box trailing =
+    Array.foldl
+        (\c accResult ->
+            accResult
+                |> Result.andThen
+                    (\b ->
+                        commentNodeBox c
+                            |> Result.map (\cbox -> glueCommentSuffix cbox b)
+                    )
+        )
+        (Ok box)
+        trailing
+
+
+{-| Render any comment node — a `--` line comment, a single-line or multi-line
+`{- -}`, or a `{-| -}` doc comment — to a Box. The one renderer for all three
+kinds, used both for a comment that is its own top-level `OriginalRows` child
+and for one sitting in a flow.
+
+A multi-line block comment reindents via `multiLineBlockCommentBox`; a doc
+comment's body is emitted verbatim as a single literal (safe — it is a
+standalone root child, already carrying its own closing delimiter). -}
+commentNodeBox : RenderNode -> Result String Box
+commentNodeBox node =
+    when rnShape node is
+        SingleLineComment { text } ->
+            Ok (B.line (B.lineComment ("--" ++ text)))
+
+        BlockComment { text } ->
+            if String.contains "\n" text then
+                multiLineBlockCommentBox text
+
+            else
+                Ok (B.line (B.literal ("{-" ++ text ++ "-}")))
+
+        DocComment text ->
+            Ok (B.line (B.literal (docCommentString text)))
+
+        _ ->
+            Err "box: not a comment node"
+
+
+{-| Peel any leading `LeadsInline` block-comment children off the front of a
+declaration's child list, returning them (in source order) and the remainder. -}
+peelLeadingInlineComments : Array RenderNode -> { leading : Array RenderNode, rest : Array RenderNode }
+peelLeadingInlineComments children =
+    Array.foldl
+        (\child acc ->
+            if acc.stopped then
+                { acc | rest = Array.pushLast child acc.rest }
+
+            else if roleIs LeadsInline child then
+                { acc | leading = Array.pushLast child acc.leading }
+
+            else
+                { acc | rest = Array.pushLast child acc.rest, stopped = True }
+        )
+        { leading = [], rest = [], stopped = False }
+        children
+        |> (\acc -> { leading = acc.leading, rest = acc.rest })
+
+
+{-| `spanLeadingComments`, but able to look inside the single-node `BodyBlock`
+wrapper a multi-node operand arrives in. A lambda is that operand — `insertBinops`
+wraps every multi-node step body in a `BodyBlock` — so a comment leading a lambda
+was invisible to the peel in `operatorPrefixedOperandBox` while the same comment
+leading `one` / `{ a = 1 }` / `gn arg` was not, and the two authorings got
+different layouts:
+
+    seed              seed                seed
+        |>                |>                  |>
+        {- c -} one       {- c -}             {- c -} gn arg
+                          \q -> q + one
+
+The middle one is also where the `<|` chain oscillated: with the comment left
+inside the wrapper, `prefixOperator` glued `<| ` onto the comment's own row, and
+the reparse — now seeing the comment on the operator's row — read it as
+`RidesInline` and pulled the lambda up beside it.
+
+Rebuilding the wrapper around what is left (`rnReplaceChildren`) keeps the
+operand's own rendering exactly what it was; only the comment is taken out. -}
+spanOperandLeadingComments : Array RenderNode -> { leading : Array RenderNode, rest : Array RenderNode }
+spanOperandLeadingComments operandNodes =
+    let
+        top =
+            spanLeadingComments operandNodes
+    in
+    if not (Array.isEmpty top.leading) then
+        top
+
+    else
+        when operandNodes is
+            [ only ] ->
+                when rnShape only is
+                    BodyBlock ->
+                        let
+                            inner =
+                                spanLeadingComments (rnChildren only)
+                        in
+                        -- A wrapper holding nothing but comments has no operand
+                        -- for them to lead; leave it whole.
+                        if Array.isEmpty inner.leading || Array.isEmpty inner.rest then
+                            top
+
+                        else
+                            { leading = inner.leading
+                            , rest = [ rnReplaceChildren only inner.rest ]
+                            }
+
+                    _ ->
+                        top
+
+            _ ->
+                top
+
+
+{-| `op ` glued in front of the operand that follows it, with any comment run
+written between the two glued onto the operand's front — the same treatment
+`makeOpAndRhsBox` gives a binop's right-hand side, and the same run rule
+`glueLeadingCommentRun` applies inside a bracket. Shared by the forward
+(`stepBodyBox`) and backward (`renderCommentedBackwardStep`) pipeline renderers
+so the two cannot drift.
+
+The comment run is peeled here rather than left to the flow because a flow's
+`flowIndent` is a single nest over every continuation row: it has to be +4 so a
+broken call's ARGUMENTS land under the operand, which would also push an operand
+that merely dropped below a `--` out to +4. The operand belongs at the operator's
+own width, and only the argument wrap belongs at +4:
+
+    seed
+        |> -- c
+           fn arg1
+               arg2
+-}
+operatorPrefixedOperandBox : (Array RenderNode -> Result String Box) -> String -> Array RenderNode -> Result String Box
+operatorPrefixedOperandBox renderOperand op operandNodes =
+    let
+        { leading, rest } =
+            spanOperandLeadingComments operandNodes
+    in
+    if Array.isEmpty leading || Array.isEmpty rest then
+        renderOperand operandNodes
+            |> Result.map (prefixOperator op)
+
+    else
+        leadCommentRunBoxes leading
+            |> Result.andThen
+                (\lead ->
+                    renderOperand rest
+                        |> Result.map
+                            (\body ->
+                                let
+                                    -- The operand can only share the run's last
+                                    -- row when it fits on one line; a multi-line
+                                    -- operand starts a row of its own and leaves
+                                    -- the comments above it.
+                                    withComments =
+                                        glueLeadingCommentRun (isSingleLine body) lead body
+                                in
+                                if runStartsOnOperatorRow leading then
+                                    prefixOperator op withComments
+
+                                else
+                                    -- The author put the run on a row of its own
+                                    -- BELOW the operator. Hoisting its first row
+                                    -- up onto the operator is not a fixed point:
+                                    -- reparsed, the comment now shares the
+                                    -- operator's row, is classified `RidesInline`
+                                    -- there, and pulls the operand up with it —
+                                    -- so the next format joins what this one
+                                    -- split. Leave the operator alone on its row,
+                                    -- with the run below it at the operator's own
+                                    -- column — indenting it instead would push the
+                                    -- operand level with the NEXT step of a `<|`
+                                    -- chain and flatten the staircase
+                                    -- (`BackwardPipeCommentNesting`).
+                                    B.stack1 [ B.line (B.literal op), withComments ]
+                            )
+                )
+
+
+-- True when the comment run between an operator and its operand was written on
+-- the OPERATOR's row (`|> -- c`) rather than on a row below it. Only the first
+-- comment of the run decides: the ones after it follow wherever it went.
+runStartsOnOperatorRow : Array RenderNode -> Bool
+runStartsOnOperatorRow leading =
+    when Array.first leading is
+        Just node ->
+            not (commentLeadsLine node)
+
+        Nothing ->
+            True
+
+
+{-| Glue a run of comments written in front of a `<|` onto the end of the line
+the operator will trail — `fn` + `{- c -}` becomes `fn {- c -}`, and the caller
+then appends ` <|`. Only a run that can ride gets this far
+(`stepLeadsWithComment`), so the result is still one line whenever `base` was. -}
+stepLeadBoxes : Array RenderNode -> Box -> Result String Box
+stepLeadBoxes leadGlued base =
+    traverseResult commentNodeBox leadGlued
+        |> Result.map (Array.foldl glueCommentSuffix base)
+
+
+{-| The same run glued onto the FRONT of `base` — used when `base` is the `<|`
+itself, sitting alone on a row, so that `{- c -} <|` keeps the comment on the
+side of the operator the author wrote it on. Gluing it as a suffix there gives
+`<| {- c -}`, which the reparse reads as a comment leading the OPERAND and
+renders somewhere else again. -}
+stepLeadPrefixBoxes : Array RenderNode -> Box -> Result String Box
+stepLeadPrefixBoxes leadGlued base =
+    traverseResult commentNodeBox leadGlued
+        |> Result.map (\boxes -> Array.foldr glueLeadingCommentPrefix base boxes)
+
+
+{-| Split a record update's children into the comments that belong to its base
+name and everything else.
+
+Two slots sit around the base, and the stored role tells them apart with no
+row-reading here:
+
+  - **`opener`** — written between the `{` and the base name
+    (`{ {- c -} rec | a = 1 }`). Everything in the leading comment run whose role
+    is none of the three below; glued in FRONT of the base.
+  - **`baseTrail`** — `TrailsHead`, written after the base on its row
+    (`{ rec -- c` ⏎ `| a = 1 }`). Glued onto the END of the base's line.
+
+The rest of the leading run is not the base's: `LeadsNext` is a comment rule C2
+hands to the field after the unrecorded `|`, and `LeadsLine` one the author
+put on a row of its own. Both render among the fields. -}
+splitOpenerComments : Array RenderNode -> { opener : Array RenderNode, baseTrail : Array RenderNode, rest : Array RenderNode }
+splitOpenerComments children =
+    let
+        n =
+            (Array.foldl
+                (\node acc ->
+                    if acc.stopped then
+                        acc
+
+                    else if nodeIsComment node && not (commentLeadsLine node) && not (commentLeadsNext node) then
+                        { acc | i = acc.i + 1 }
+
+                    else
+                        { acc | stopped = True }
+                )
+                { i = 0, stopped = False }
+                children
+            ).i
+
+        run =
+            Array.slice 0 n children
+    in
+    { opener = Array.keepIf (\node -> not (commentTrailsHead node)) run
+    , baseTrail = Array.keepIf commentTrailsHead run
+    , rest = Array.dropFirst n children
+    }
+
+
+-- `{ base`, with any opener comments glued in front of the base name the way
+-- `[ {- c -} 1` glues them in front of a list's first item — same helper, same
+-- all-or-nothing run rule — and any `TrailsHead` comment glued onto the end of
+-- its line, the way one glues onto the item it trails. The `{ ` itself is
+-- supplied by the caller.
+updateBaseBox : String -> Array RenderNode -> Array RenderNode -> Result String Box
+updateBaseBox baseName opener baseTrail =
+    let
+        headBox =
+            if Array.isEmpty opener then
+                Ok (B.line (B.literal baseName))
+
+            else
+                leadCommentRunBoxes opener
+                    |> Result.map (\lead -> glueLeadingCommentRun True lead (B.line (B.literal baseName)))
+    in
+    Array.foldl
+        (\node acc ->
+            acc
+                |> Result.andThen
+                    (\box ->
+                        commentNodeBox node
+                            |> Result.map (\cbox -> glueCommentSuffix cbox box)
+                    )
+        )
+        headBox
+        baseTrail
+
+
+{-| Render a run of comments that leads the box after it, as the
+`{ box, inline }` pairs `glueLeadingCommentRun` consumes. `inline` is the
+comment's own shape (`commentTextCanRide`) — whether it belongs in front of what
+follows is already settled by its `CommentRole`, so all that is left to ask here
+is whether it fits on a row. -}
+leadCommentRunBoxes : Array RenderNode -> Result String (Array { box : Box, inline : Bool })
+leadCommentRunBoxes nodes =
+    traverseResult
+        (\node ->
+            commentNodeBox node
+                |> Result.map (\box -> { box = box, inline = commentTextCanRide node })
+        )
+        nodes
+
+
+{-| True when a comment among a bracketed construct's children forces it open.
+
+Two ways that happens. Some *direct* comment child cannot ride a flat line
+(see `literalCommentsRideFlatLine`); or the author already broke the construct
+across rows, in which case the comment-aware vertical path owns comment
+placement and the flat path never runs.
+
+There used to be a third way, and knowing why it is gone is worth a paragraph.
+Both clauses here look only at DIRECT children, so a `--` buried inside an item
+(`[ lower + margin -- inclusive` / `]`: the comment is a `TrailsPrevious` child
+of the item's `OpAndRhs`, not of the list) left the list on the flat path, which
+renders `[ item ]` on one line — putting the synthesized `]` after a `--` that
+runs to end of line, so it was swallowed and the output failed to reparse. The
+guard for that was a walk down each child's right spine
+(`subtreeEndsWithLineComment`) predicting where the renderer would put the
+comment. `ElmStructure.groupBox` now refuses to lay out a flat row whose
+children are not all closed (`B.allJoinable`) and expands instead, so the
+construct that cannot be flat says so itself, at the point where the `]` is
+actually about to be emitted, for every caller and every future one.
+`BracketLineCommentClose` is the fixture, and it still passes with this clause
+deleted.
+-}
+commentForcesBracketOpen : Bool -> Array RenderNode -> Bool
+commentForcesBracketOpen forceVertical children =
+    Array.any nodeIsComment children
+        && (forceVertical || not (literalCommentsRideFlatLine children))
+
+
+{-| Render a bracketed construct's children with `renderItem`, gluing each
+comment child onto the box of the item it trails.
+
+This is what lets the flat path carry a comment at all: the LPT makes a comment
+a sibling of the real items, so a group would put a `, ` in front of it and
+render it as an element. Callers must have cleared `commentForcesBracketOpen`
+first. With no comments among the children this is exactly
+`traverseResult renderItem` — the same one function serves the comment-free and
+comment-bearing cases, so the two cannot drift apart.
+-}
+pairInlineComments : (Box -> Bool) -> (RenderNode -> Result String Box) -> Array RenderNode -> Result String (Array Box)
+pairInlineComments leadMayRide renderItem children =
+    -- Two passes, so that nothing is grown one element at a time (a fold that
+    -- `pushLast`s each box copies the boxes so far at every step, and a long
+    -- list literal has a child per item): render every child, then hand each
+    -- item the comment slices on either side of it.
+    children
+        |> traverseResult
+            (\node ->
+                if nodeIsComment node then
+                    commentNodeBox node
+                        |> Result.map
+                            (\cbox ->
+                                if commentLeadsNext node then
+                                    LeadsNextComment cbox
+
+                                else
+                                    TrailsPrevComment cbox
+                            )
+
+                else
+                    renderItem node |> Result.map ItemBox
+            )
+        |> Result.map (assemblePaired leadMayRide)
+
+
+type PairedPiece
+    = ItemBox Box
+    -- Rule C2: written across the unrecorded `,` between two items, so it
+    -- belongs to the item AFTER it (`[ 1, {- c -} 2 ]`).
+    | LeadsNextComment Box
+    | TrailsPrevComment Box
+
+
+assemblePaired : (Box -> Bool) -> Array PairedPiece -> Array Box
+assemblePaired leadMayRide pieces =
+    let
+        itemIndices =
+            pieces
+                |> Array.indexedMap
+                    (\i piece ->
+                        when piece is
+                            ItemBox _ ->
+                                Just i
+
+                            _ ->
+                                Nothing
+                    )
+                |> Array.mapAndKeepJust identity
+
+        itemCount =
+            Array.length itemIndices
+
+        between lo hi =
+            Array.slice (lo + 1) hi pieces
+
+        leadsNext piece =
+            when piece is
+                LeadsNextComment cbox ->
+                    Just cbox
+
+                _ ->
+                    Nothing
+
+        trailsPrev piece =
+            when piece is
+                TrailsPrevComment cbox ->
+                    Just cbox
+
+                _ ->
+                    Nothing
+
+        anyComment piece =
+            when piece is
+                LeadsNextComment cbox ->
+                    Just cbox
+
+                TrailsPrevComment cbox ->
+                    Just cbox
+
+                ItemBox _ ->
+                    Nothing
+
+        itemBoxes =
+            itemIndices
+                |> Array.indexedMap
+                    (\k at ->
+                        let
+                            -- Not `Array.get (k - 1)` alone: a negative index
+                            -- counts from the END, so for k = 0 it would answer
+                            -- the last item.
+                            prevAt =
+                                if k == 0 then
+                                    -1
+
+                                else
+                                    Array.get (k - 1) itemIndices |> Maybe.withDefault -1
+
+                            nextAt =
+                                Array.get (k + 1) itemIndices |> Maybe.withDefault (Array.length pieces)
+
+                            before =
+                                between prevAt at
+
+                            -- Before the first item there is no box to trail,
+                            -- so a comment of either role leads the first item
+                            -- (`[ {- c -} 1, 2 ]`). After that, only the
+                            -- leads-next ones do; the rest glued onto the
+                            -- previous item.
+                            lead =
+                                if k == 0 then
+                                    Array.mapAndKeepJust anyComment before
+
+                                else
+                                    Array.mapAndKeepJust leadsNext before
+
+                            -- `atOpener = False` once a leads-next comment is
+                            -- held: that run must GLUE whatever the item looks
+                            -- like. Stacking it would put the comment inside
+                            -- the caller's `, ` prefix, and the reparse then
+                            -- reads it as written BEFORE the separator, which
+                            -- is a different comment with a different role.
+                            atOpener =
+                                not (Array.any (\piece -> leadsNext piece /= Nothing) before)
+
+                            box =
+                                when Array.get at pieces is
+                                    Just (ItemBox b) ->
+                                        b
+
+                                    _ ->
+                                        -- unreachable: `at` indexes an ItemBox
+                                        B.blankLine
+                        in
+                        Array.foldl glueCommentSuffix
+                            (glueLeadBoxes
+                                (if atOpener then
+                                    leadMayRide
+
+                                 else
+                                    \_ -> True
+                                )
+                                lead
+                                box
+                            )
+                            (Array.mapAndKeepJust trailsPrev (between at nextAt))
+                    )
+
+        -- A `lead` run with no item left to lead cannot arise from the
+        -- classifier (an opener always has a first item, and `LeadsNext` is only
+        -- assigned when an item follows), but dropping it would silently delete a
+        -- comment, so it falls back to a box of its own.
+        unled =
+            when Array.last itemIndices is
+                Just lastAt ->
+                    Array.mapAndKeepJust leadsNext (between lastAt (Array.length pieces))
+
+                Nothing ->
+                    Array.mapAndKeepJust anyComment pieces
+    in
+    itemBoxes ++ unled
+
+
+{-| Glue held leading comment boxes onto the front of the item's box, in source
+order (`{- a -} {- b -} 1`). Each is a single-line `{- … -}` — the only kind that
+reaches here, since anything else fails `literalCommentsRideFlatLine` and routes
+to `commentBracketListBox` instead.
+
+`mayRide` is the caller's answer to "can THIS box take a prefix on its first row
+alone?". A bracketed literal's items answer `isSingleLine`: the prefix does not
+shift the box's continuation rows (`glueLeadingCommentPrefix`), which is right
+when there are none and wrong when there are — it slides the first row out from
+under the rest of its own construct, so `[ {- c -} if cond then` leaves `else`
+back at the item column, no longer under its `if`. A multi-line item takes the
+comments stacked above it instead, which is also the shape the reparse
+re-derives, since the comment then reads `LeadsLine` and routes to
+`commentBracketListBox`.
+
+The other callers answer yes always, and are unchanged: a record field, a record
+update's field and a union variant all render as `head` ⏎ indented tail, so the
+prefix shifts the head row and nothing that has to stay under it. Stacking there
+puts the comment inside the `| ` / `, ` prefix, where the reparse reads it as
+BEFORE the separator — an oscillation the record-update fixtures catch.
+
+The caller also overrides `mayRide` to yes for a run held across a `,` (rule C2's
+`LeadsNext`), for that same reason: that run renders inside a `, ` prefix even in
+a bracketed literal. Only the OPENER run, which has no separator between it and
+its item, is free to stack.
+
+The question only arose once a comment could reach a multi-node ITEM at all: such
+an item is wrapped in a `BodyBlock`, and `Comments.gren` used to redirect every
+comment before one INSIDE it.
+
+**When the body cannot take them, the run still stays on ONE row.** Every
+comment here can share a line (see above), so the only thing the body's shape
+decides is whether they may share the body's line — not whether they may share
+each other's. Stacking them one-per-row instead is what
+`commentBracketListBox`'s counterpart does not do, and the two paths render
+format 1 and format 2 of the same file:
+
+    [ {- lambda -} {- a -} {- b       flat path, format 1   comment path, format 2
+         second row -} \q -> …
+                                      [ {- lambda -}        [ {- lambda -} {- a -}
+                                        {- a -}               {- b
+                                        {- b                     second row -}
+                                           second row -}         \q -> q + one
+                                        \q -> q + one
+
+The fork is invisible in the roles, which is why nothing else could see it: the
+multi-line `{- b -}` is a child of the ITEM, not of the list, so the list's own
+comment children are two `RidesInline` ones and `literalCommentsRideFlatLine`
+answers True — the author's inline spelling takes this path and its own output,
+now `AlwaysVertical`, takes the other. `commentBracketListBox`'s docstring named
+that oscillation ("one riding while the other stacks is an oscillation with no
+role to blame") and this is the half that was wrong. Found 2026-08-06 by
+`fuzz-idempotency.py --gaps --mix`. -}
+glueLeadBoxes : (Box -> Bool) -> Array Box -> Box -> Box
+glueLeadBoxes mayRide lead box =
+    if Array.isEmpty lead || mayRide box then
+        Array.foldr glueLeadingCommentPrefix box lead
+
+    else
+        -- The same shape `glueLeadingCommentRun` builds when its body cannot
+        -- ride: the run glued onto its own last box, that row stacked above the
+        -- body. Keep the two literally parallel.
+        when Array.popLast lead is
+            Just { last, initial } ->
+                B.stack1 [ Array.foldr glueLeadingCommentPrefix last initial, box ]
+
+            Nothing ->
+                box
+
+
+{-| Glue a run of comments onto the front of the box that follows them, in
+source order — the mirror of `glueCommentSuffix`, which glues a trailing comment
+onto the box before it. Two callers, one rule: the comments written just after an
+opening bracket (`[ {- a -} {- b -} 1`, with the caller's `[ ` prefix supplying
+the bracket) and those written between a pipeline step's operator and its
+operand (`|> {- c -} step`, with `prefixOperator` supplying the `|> `).
+
+**Once the run breaks, it stays broken.** If any comment in it cannot share a
+line — a `--`, a multi-line `{- … -}`, or one the author put on its own row —
+then every comment of the run stands on its own row, and so does the body:
+
+    [ {- 1 a          NOT   [ {- 1 a
+         1 b                     1 b
+         1 c -}                  1 c -} {- x -}
+      {- x -}                  1
+      1
+
+Letting the later ones jump ahead onto the item's line is not a fixed point: on
+reparse `{- x -}` sits on the item's row rather than the run's, so the next
+format drops it back to its own row and the file never settles. This is the same
+all-or-nothing rule `assembleBrokenWithComments` and `renderWhenBranchesBox`
+apply to a comment run, and the one elm-format applies here.
+
+**It is NOT rule C7, and cannot be made C7 from here.** Which rows the author
+used inside a container's comment run is not in the LPT: the bracket slot assigns
+a run ONE role from each member's SHAPE (`Comments.gren`, `bracketKindRole`), so
+`[ {- p -} -- q` and `[ {- p -}` ⏎ `-- q` arrive with identical roles
+(`RidesInline`, `TrailsPrevious`) — and likewise for two single-line blocks. Any
+rule written here therefore lays both authorings out the same way and violates C7
+on one of them; grouping by `commentGluesToPrevious`, the way `leadingRunRowBoxes`
+does for a binop chain, was measured to move the violation rather than remove it.
+Honouring C7 here needs the authored row recorded upstream, in the role.
+
+`bodyMayRide` is the caller's separate question of whether the *body* can share
+the run's last row at all. A bracket item can (it is the row's whole content); a
+pipeline operand can only when it renders on one line, since a multi-line operand
+starts a row of its own and leaves the comments above it. -}
+glueLeadingCommentRun : Bool -> Array { box : Box, inline : Bool } -> Box -> Box
+glueLeadingCommentRun bodyMayRide lead box =
+    let
+        -- Index of the first comment that cannot share a line; the length of the
+        -- run when every comment can.
+        firstBreak =
+            (Array.foldl
+                (\c acc ->
+                    if acc.found >= 0 || c.inline then
+                        { acc | i = acc.i + 1 }
+
+                    else
+                        { i = acc.i + 1, found = acc.i }
+                )
+                { i = 0, found = -1 }
+                lead
+            )
+                |> (\acc ->
+                        if acc.found < 0 then
+                            acc.i
+
+                        else
+                            acc.found
+                   )
+
+        riding =
+            Array.map .box (Array.slice 0 firstBreak lead)
+
+        broken =
+            Array.map .box (Array.dropFirst firstBreak lead)
+
+        -- The riding comments joined onto the front of one row.
+        joinOnto base =
+            Array.foldr glueLeadingCommentPrefix base riding
+    in
+    if not (Array.isEmpty broken) then
+        B.stack1 (riding ++ broken ++ [ box ])
+
+    else if bodyMayRide then
+        joinOnto box
+
+    else
+        when Array.popLast riding is
+            Just { last = lastRiding, initial } ->
+                B.stack1 [ Array.foldr glueLeadingCommentPrefix lastRiding initial, box ]
+
+            Nothing ->
+                box

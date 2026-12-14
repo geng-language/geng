@@ -1,0 +1,1305 @@
+module Formatter.Render.BackwardPipeline exposing
+    ( Renderers
+    , makeBackwardPipelineBox
+    )
+
+{-| Layout for a backward (`<|`) pipeline — the whole cluster of it.
+
+This is the one part of the renderer that is big enough to want its own module
+and still reaches back into the recursion. It does so through exactly three
+entry points, so rather than stay in `MakeRenderBox` for want of a legal import,
+it takes them as a `Renderers` record. Gren forbids circular imports; passing
+the recursion in as data is how the knot gets cut, and `MakeRenderBox` already
+did it in the small (`renderHeaderIndentedBody`, `literalItemRenderer`).
+
+`makeBackwardPipelineBox` is the only way in. Everything else here is reachable
+from it and from nothing else — `makePipelineBox` was the cluster's sole caller.
+-}
+
+import Formatter.Logical.LogicalPrintingTree exposing (CommentRole(..))
+import Formatter.Render.Box as B exposing (Box(..))
+import Formatter.Render.BoxOps exposing
+    ( applyIndent
+    , boxLine
+    , glueCommentSuffix
+    , glueLeadingCommentPrefix
+    , grenIndent
+    , isSingleLine
+    , joinInline
+    )
+import Formatter.Render.CommentBox exposing
+    ( commentNodeBox
+    , glueTrailingComments
+    , operatorPrefixedOperandBox
+    , spanLeadingComments
+    , spanOperatorRowComments
+    , spanTrailingComments
+    , stepLeadBoxes
+    , stepLeadPrefixBoxes
+    )
+import Formatter.Render.FlowAssembly exposing
+    ( FlowItem
+    , assembleBrokenCall
+    , isCommentItem
+    )
+import Formatter.Render.FlowPolicy as FP
+import Formatter.Render.NodeClassify exposing
+    ( commentBreaksFlowRow
+    , commentTextCanRide
+    , isBackwardContinuation
+    , isPipelineStepNode
+    , lambdaOperandSplit
+    , leafValue
+    , literalCommentsRideFlatLine
+    , nodeIsComment
+    , stepBrokeItsRows
+    , stepOperatorText
+    , subtreeHasComment
+    )
+import Formatter.RenderTree exposing
+    ( RenderNode
+    , RenderShape(..)
+    , commentLeadsLine
+    , rnChildren
+    , rnReplaceChildren
+    , rnShape
+    , rnWithShape
+    )
+import Formatter.Results exposing (traverseResult)
+
+
+{-| The four ways this module re-enters the renderer's recursion.
+
+`renderStepInline` is the all-`|>` branch's own step box (`makePipelineBox` ->
+`renderPipelineStepInline`). The mixed-chain branch below joins those boxes
+rather than raw flow items, which is not a detail: a comment's `FlowItem.box` is
+a BLANK line -- the assembler places the comment's text, not the item -- so
+joining item boxes silently dropped every comment the chain carried. Taking the
+box from the same function the other branch uses is also what keeps the two
+branches' answers identical, which is the whole point of the flat join here. -}
+type alias Renderers =
+    { assembleFlow : FP.FlowStart -> Int -> Array FlowItem -> Result String Box
+    , buildFlowBox : Int -> Array RenderNode -> Result String Box
+    , renderFlowItems : Array RenderNode -> Result String (Array FlowItem)
+    , renderStepInline : RenderNode -> Result String Box
+    }
+
+
+{-| Render a backward (`<|`) pipeline: the `<|` trails the seed (or previous step
+body), and the next body drops to the line below at +4 (inline when the author
+kept the whole chain on one row and every part is single-line). A multi-line
+seed glues its `<|` onto its own last line; a multi-line body forces the +4 drop
+even when the author kept `<|` on the seed row. A lambda step body (`\x -> …`
+authored across rows) breaks with the head at +4 and its body at +8. A boundary
+comment or a mixed `|>`/`<|` chain routes to the operator-leading fallbacks. -}
+makeBackwardPipelineBox : Renderers -> Bool -> Array RenderNode -> Result String Box
+makeBackwardPipelineBox renderers forceVertical children =
+    let
+        stepNodes =
+            Array.keepIf isPipelineStepNode children
+
+        seedNodes =
+            Array.keepIf (\n -> not (isPipelineStepNode n)) children
+
+        -- A step needs the operator-LEADING commented layout when a comment sits
+        -- at its FRONT, on a row of its own. Two places that happens:
+        --
+        --   1. Before the `<|` itself (`foo`⏎`{- c -}`⏎`<| bar`) — the step's
+        --      first child is the comment. The flat assembler pops the first
+        --      child as the operator, so this must route here.
+        --   2. Between the `<|` and the body (`foo <|`⏎`-- c`⏎`bar`) — the first
+        --      thing left once the operator and the comments that glue onto its
+        --      row are taken off the front. The trailing path lays the body out
+        --      with `renderers.assembleFlow`, which puts a row-breaking leading comment at
+        --      the body's column and the body itself +4 past it — right for a
+        --      function and its arguments, wrong for a comment and the operand
+        --      it annotates.
+        --
+        -- Both are the shape divergences #23 / #25 describe. Only a comment that
+        -- cannot RIDE the body's first row counts: a single-line `{- … -}` there
+        -- stays inline (`buildBackwardBodyBox` renders with `InlineStart`)
+        -- and is a fixed point under the trailing layout.
+        --
+        -- A comment the author wrote ON the operator's row (`fn <| -- c`) is
+        -- peeled by `spanOperatorRowComments` and glued after the `<|`, so it is
+        -- not a trigger. It used to be: any `--` anywhere in the step sent the
+        -- chain operator-leading, which moved `<|` off the seed's row and
+        -- produced `fn` ⏎ `<| -- c` ⏎ body — a shape gren-format renders for no
+        -- comment-free input (both author spellings canonicalize to `fn <|` ⏎ +4
+        -- body), and the exact layout divergence #14 records as elm-format's and
+        -- gren-format's rejected alternative. Rule C4: a comment changes where the
+        -- rows fall, not how the operator sits against its seed.
+        --
+        -- A comment ENDING a non-last step's body is not a trigger either, and
+        -- that is this rule's second retreat. The hazard is real but local: the
+        -- next step's ` <|` is glued onto THIS step's body box by
+        -- `backwardMultiStep`, and a `--` there would swallow it. Flipping the
+        -- whole chain to operator-leading to avoid that was the same C4 violation
+        -- one step further in — a `--` between the first body and the second `<|`
+        -- moved the SEED's `<|` off its row, which no comment near it asked for:
+        --
+        --     fn <| fn -- c        was:  fn                is:  fn <|
+        --         <| one                     <| fn -- c             fn -- c
+        --                                        <| one             <|
+        --                                                               one
+        --
+        -- `backwardMultiStep` now drops just that one `<|` onto a row of its own
+        -- at the body's own indent, which is the move it already makes for a
+        -- relocated broken call (`isBrokenCall`) for the same reason, and which
+        -- leaves every operand at the column it has with the comment deleted.
+        -- Only a `--` is a hazard: `{- … -}` and `{-| … -}` self-terminate, so a
+        -- ` <|` glued after `-}` is safe.
+        --
+        -- A SINGLE-LINE block comment in the body (leading it right after `<|`,
+        -- trailing it, or inline) is NOT a trigger: `buildBackwardBodyBox` renders
+        -- the body with `InlineStart`, so such a comment rides the body's
+        -- line, and on a multi-line body it lands own-line above the body — both
+        -- fixed points under the flat layout. (The former test keyed off whether
+        -- every comment shared an inline content row, which flipped to the
+        -- commented path on reparse once a multi-line body pushed its leading
+        -- comment own-line — reintroducing the +4 ↔ operator-leading oscillation.)
+        stepLeadsWithComment isFirst stepNode =
+            let
+                kids =
+                    rnChildren stepNode
+
+                -- A run of comments before the `<|` that can all RIDE its row is
+                -- not a trigger: `stepLeadBoxes` glues it in front of the
+                -- operator (`fn {- c -} <|` ⏎ `one`), which is the comment-free
+                -- layout with the comment on the row the author wrote it —
+                -- rules C3 and C5, and the same answer `++` and `|>` give for
+                -- the identical authoring.
+                --
+                -- One that cannot ride is a trigger only on the FIRST step, whose
+                -- operator sits on the SEED's row: with a `--` above it the seed
+                -- cannot keep it, and the whole chain is operator-leading from the
+                -- top (`fn` ⏎ `-- c` ⏎ `<| one`, which is what the author wrote
+                -- and what divergence #23 records). A later step's operator sits
+                -- on the previous BODY's row, and dropping just that one operator
+                -- to a row of its own is enough — `backwardMultiStep` does it via
+                -- `leadOwnRow`, the same move `isBrokenCall` and a body-ending
+                -- `--` already take. Treating it as a whole-chain trigger moved
+                -- the seed's `<|` over a comment two steps away, the last of the
+                -- C4 violations this family had.
+                firstIsComment =
+                    isFirst
+                        && (when Array.first kids is
+                                Just firstChild ->
+                                    nodeIsComment firstChild
+                                        && not (Array.all commentTextCanRide (spanLeadingComments kids).leading)
+
+                                Nothing ->
+                                    False
+                           )
+
+                -- What is left of the step once the operator and the comments
+                -- that glue onto its row are taken off the front.
+                bodyAfterGlue =
+                    when Array.popFirst (spanLeadingComments kids).rest is
+                        Just { rest } ->
+                            (spanOperatorRowComments rest).rest
+
+                        Nothing ->
+                            []
+
+                bodyLeadsWithOwnRowComment =
+                    when Array.first bodyAfterGlue is
+                        Just firstBodyNode ->
+                            when rnShape firstBodyNode is
+                                SingleLineComment _ ->
+                                    True
+
+                                BlockComment { text } ->
+                                    String.contains "\n" text
+
+                                DocComment _ ->
+                                    True
+
+                                _ ->
+                                    False
+
+                        Nothing ->
+                            False
+            in
+            firstIsComment || bodyLeadsWithOwnRowComment
+
+        hasBoundaryComment =
+            (Array.any nodeIsComment seedNodes
+                && not (literalCommentsRideFlatLine seedNodes)
+            )
+                || Array.any (\b -> b) (Array.indexedMap (\i n -> stepLeadsWithComment (i == 0) n) stepNodes)
+
+        -- The operator is the first NON-comment child (a step may lead with an
+        -- line-leading comment before `<|`).
+        stepOpIsBackward stepNode =
+            when Array.first (Array.keepIf (\n -> not (nodeIsComment n)) (rnChildren stepNode)) is
+                Just opNode ->
+                    leafValue opNode == Just "<|"
+
+                Nothing ->
+                    False
+
+        allBackward =
+            Array.all stepOpIsBackward stepNodes
+    in
+    if not allBackward then
+        -- A mixed `|>`/`<|` chain (flattenPipeline merges them into one flat
+        -- array tagged by the outermost op) renders operator-LEADING via the
+        -- generic flow fold (`renderers.buildFlowBox 0 children`), which gives
+        -- every step a row of its own.
+        --
+        -- Unless the author kept the whole chain on one row and every part
+        -- renders single-line, in which case it stays there. Layout is
+        -- author-driven, and the all-`|>` chain one branch over
+        -- (`makePipelineBox`) has always honoured exactly that; the mixed chain
+        -- was the one spelling that broke a flat authoring anyway. Which of the
+        -- two branches a chain lands in is pure parser associativity —
+        -- `seed |> fn <| one` parses as `(seed |> fn) <| one` and so is tagged
+        -- `<|`, while `seed <| fn |> one` is tagged `|>` — so the same tokens
+        -- with the same two operators came back flat one way round and across
+        -- three rows the other.
+        --
+        -- `joinInline` is the whole test: it returns `Nothing` the moment any
+        -- part is multi-line, which is exactly when the chain has to break.
+        --
+        -- A COMMENT is not a second reason to break. It used to route straight
+        -- to the fold, so `seed |> {- c -} fn <| one` came back across three
+        -- rows while its comment-free twin — and `seed |> {- c -} fn |> gn`,
+        -- the all-`|>` chain, which tries the join first and only then asks
+        -- about comments — stayed on one. That is rule C3: a comment the author
+        -- wrote on a flat row does not open the construct around it. What the
+        -- fold owns is comment placement once a chain BREAKS, which is still
+        -- where a chain goes the moment the join fails.
+        --
+        -- The one thing a join cannot carry is a `--`: its box is a single
+        -- `Line`, so `joinInline` accepts it and then everything after it is
+        -- swallowed into the comment. `B.endsOpen` is that test, asked of every
+        -- box but the last — a chain ENDING in a `--` joins perfectly well.
+        --
+        -- The boxes joined are the SEED's and each STEP's, exactly as
+        -- `makePipelineBox` joins them, and never raw flow items: a comment
+        -- item's box is blank (see `Renderers`), so joining items dropped the
+        -- comment from the output altogether.
+        if forceVertical then
+            renderers.buildFlowBox 0 children
+
+        else
+            Result.map2 (\seedBox stepBoxes -> [ seedBox ] ++ stepBoxes)
+                (renderers.buildFlowBox 0 seedNodes)
+                (traverseResult renderers.renderStepInline stepNodes)
+                |> Result.andThen
+                    (\boxes ->
+                        let
+                            swallowsWhatFollows =
+                                Array.any B.endsOpen
+                                    (Array.takeFirst (Array.length boxes - 1) boxes)
+
+                            joined =
+                                if swallowsWhatFollows then
+                                    Nothing
+
+                                else
+                                    joinInline boxes
+                        in
+                        when joined is
+                            Just flat ->
+                                Ok flat
+
+                            Nothing ->
+                                renderers.buildFlowBox 0 children
+                    )
+
+    else
+        -- The seed is rendered ONCE, before the two layouts are chosen between,
+        -- because the choice is partly a question about the rendered seed and
+        -- both layouts want the same box. (`makeBackwardCommentedPipeline` used
+        -- to render it again with this very call.)
+        renderers.buildFlowBox 0 seedNodes
+            |> Result.andThen
+                (\seedBox ->
+                    if
+                        hasBoundaryComment
+                            -- The seed's last line ends in an open `--` (a `--`
+                            -- buried at the end of its subtree, e.g. a nested
+                            -- binop's `"""…""" -- c` operand — invisible to the
+                            -- shallow `nodeIsComment seedNodes` scan above). The
+                            -- trailing-operator path would `B.addSuffix " <|"`
+                            -- onto that line and swallow the `<|`.
+                            || B.endsOpen seedBox
+                    then
+                        -- A comment at a step boundary (own-line leading comment
+                        -- before `<|`, or a trailing comment after a step body)
+                        -- switches to operator-LEADING layout: seed on its own
+                        -- line, then each step at +4 as `<| body` with leading
+                        -- comments own-line above it and trailing comments glued
+                        -- to the body's last line.
+                        makeBackwardCommentedPipeline renderers seedBox stepNodes
+
+                    else
+                        -- The seed is kept as a Box (not collapsed to a Line): a
+                        -- multi-line seed (a broken record/array/parenthesized binop)
+                        -- glues ` <|` onto its LAST line via `B.addSuffix`, so the
+                        -- trailing-operator style extends to a multi-line seed the
+                        -- same way it works for a single-line one.
+                        traverseResult
+                            (\stepNode ->
+                                let
+                                    -- Comments before the `<|`, split by whether they
+                                    -- can share its row. A ridable run glues onto the
+                                    -- operator's row IN FRONT of it (`fn {- c -} <|`);
+                                    -- one that cannot takes rows of its own above the
+                                    -- operator, which then drops to a row of its own
+                                    -- too. Only a LATER step can carry the second kind
+                                    -- — on the first step it is a whole-chain trigger,
+                                    -- since that operator sits on the seed's row.
+                                    { leading, rest = afterLead } =
+                                        spanLeadingComments (rnChildren stepNode)
+
+                                    canRide =
+                                        Array.all commentTextCanRide leading
+                                in
+                                when Array.popFirst afterLead is
+                                    Just { rest = bodyNodes } ->
+                                        -- The comments the author wrote on the `<|`'s
+                                        -- own row travel with the operator, not with
+                                        -- the body below it.
+                                        spanOperatorRowComments bodyNodes
+                                            |> (\split ->
+                                                    Ok
+                                                        { leadGlued =
+                                                            if canRide then
+                                                                leading
+
+                                                            else
+                                                                []
+                                                        , leadOwnRow =
+                                                            if canRide then
+                                                                []
+
+                                                            else
+                                                                leading
+                                                        , glued = split.glued
+                                                        , rest = split.rest
+                                                        -- The author's break INSIDE this step,
+                                                        -- which the step carries because the
+                                                        -- call node that recorded it is
+                                                        -- unwrapped at build time.
+                                                        , broke = stepBrokeItsRows stepNode
+                                                        }
+                                               )
+
+                                    Nothing ->
+                                        Err "box: backward pipeline step has no children"
+                            )
+                            stepNodes
+                            |> Result.andThen (assembleBackwardPipeline renderers forceVertical seedBox)
+                )
+
+
+{-| Render a comment-bearing backward (`<|`) pipeline in operator-LEADING layout:
+the seed on its own line, then each step nested one tab stop deeper than the one
+before it. A step renders as its leading comments (own line) stacked above
+`<| body`, with trailing comments glued onto the body's last line.
+
+The operator-leading style is forced by the comment — a `--` cannot have the next
+step's `<|` glued after it — but the NESTING must be the same cumulative
+staircase `backwardMultiStep` produces, or adding a comment anywhere in a chain
+silently reflows every step below it. (It did: this path applied a uniform
+`grenIndent` to every step and was not updated when `6f06b66` made the plain path
+cumulative, so `a <| b <| c <| d` was a staircase until you wrote a comment in
+it, then went flat.) -}
+makeBackwardCommentedPipeline : Renderers -> Box -> Array RenderNode -> Result String Box
+makeBackwardCommentedPipeline renderers seedBox stepNodes =
+    traverseResult (renderCommentedBackwardStep renderers) stepNodes
+        |> Result.map
+            (\stepBoxLists ->
+                B.stack1
+                    ([ seedBox ]
+                        ++ Array.flatten
+                            (Array.indexedMap
+                                (\i boxes ->
+                                    Array.map (applyIndent ((i + 1) * grenIndent)) boxes
+                                )
+                                stepBoxLists
+                            )
+                    )
+            )
+
+
+renderCommentedBackwardStep : Renderers -> RenderNode -> Result String (Array Box)
+renderCommentedBackwardStep renderers stepNode =
+    let
+        { leading, rest } =
+            spanLeadingComments (rnChildren stepNode)
+
+        { body, trailing } =
+            spanTrailingComments rest
+    in
+    traverseResult commentNodeBox leading
+        |> Result.andThen
+            (\leadingBoxes ->
+                backwardStepBodyBox renderers body
+                    |> Result.andThen
+                        (\bodyBox ->
+                            glueTrailingComments bodyBox trailing
+                                |> Result.map (\bodyWithTrailing -> leadingBoxes ++ [ bodyWithTrailing ])
+                        )
+            )
+
+
+-- One `<| operand` line of the commented backward layout. The `<|` is a PREFIX
+-- over the operand, exactly as it is for a `|>` step (`stepBodyBox`) and for a
+-- binop's operator (`makeOpAndRhsBox`), so anything that drops below it lands at
+-- the operand's own column rather than back at the `<|`.
+backwardStepBodyBox : Renderers -> Array RenderNode -> Result String Box
+backwardStepBodyBox renderers body =
+    when Array.popFirst body is
+        Just { first = opNode, rest = operandNodes } ->
+            when stepOperatorText opNode is
+                Just op ->
+                    operatorPrefixedOperandBox (renderers.buildFlowBox grenIndent) op operandNodes
+
+                Nothing ->
+                    renderers.buildFlowBox 0 body
+
+        Nothing ->
+            renderers.buildFlowBox 0 body
+
+
+assembleBackwardPipeline : Renderers -> Bool -> Box -> Array { leadGlued : Array RenderNode, leadOwnRow : Array RenderNode, glued : Array RenderNode, rest : Array RenderNode, broke : Bool } -> Result String Box
+assembleBackwardPipeline renderers forceVertical seedBox stepBodies =
+    when stepBodies is
+        [ step ] ->
+            backwardSingleStep renderers forceVertical seedBox step
+
+        _ ->
+            backwardMultiStep renderers forceVertical seedBox stepBodies
+
+
+-- A single `seed <| body` step. A plain body drops to +4 (or stays inline when
+-- the chain isn't forced vertical) via `buildBackwardBodyBox`, which reaches
+-- `assembleBrokenCall` for the layout.
+--
+-- The `IndentedBlock` arm below reads as the across-rows-lambda case (`\head` at
+-- +4, its body at +8), but it is believed UNREACHABLE: `insertBinops` wraps every
+-- multi-node step body in a `BodyBlock`, not an `IndentedBlock` (verified via
+-- `--lpt` for lambdas), so the `_` arm is what actually renders a broken lambda
+-- body. Kept rather than deleted because "believed unreachable" is not proven
+-- unreachable; if you make it fire, the layout it produces is untested.
+backwardSingleStep : Renderers -> Bool -> Box -> { leadGlued : Array RenderNode, leadOwnRow : Array RenderNode, glued : Array RenderNode, rest : Array RenderNode, broke : Bool } -> Result String Box
+backwardSingleStep renderers forceVertical seedBox { leadGlued, glued, rest = bodyNodes, broke } =
+    let
+        -- `seed <|`, with any comment the author wrote on that row glued after
+        -- the operator. A glued comment is always a `--`, so it also forces the
+        -- body below it — there is no line left to put the body on.
+        opLineBox =
+            stepLeadBoxes leadGlued seedBox
+                |> Result.map (B.addSuffix (B.literal " <|"))
+                |> Result.andThen (\opBox -> glueTrailingComments opBox glued)
+
+        glueForcesBreak =
+            not (Array.isEmpty glued)
+
+        -- **D2** is the one withholding of R1 that only a one-step run has: a
+        -- left-hand side rendering across rows would put the head on a row
+        -- starting well right of the base column while R2 pulls its body back to
+        -- the base, leaving the body with nothing above it to line up with. In a
+        -- longer run the operator has already been placed at a sane column by
+        -- the `isBrokenCall` branch of `backwardMultiStep`, so it does not
+        -- arise there.
+        --
+        -- `leadOwnRow` needs no test either: a comment that cannot ride the
+        -- operator's row sends the whole chain operator-leading from
+        -- `stepLeadsWithComment` when it sits on the first step, and the only
+        -- step of a one-step run is the first.
+        gluedLambda =
+            if isSingleLine seedBox then
+                backwardLambdaStep glued bodyNodes
+
+            else
+                Nothing
+    in
+    when Array.popLast bodyNodes is
+        Nothing ->
+            Err "box: backward pipeline empty body"
+
+        Just { last = lastNode, initial = headNodes } ->
+            when rnShape lastNode is
+                IndentedBlock ->
+                    -- Lambda authored across rows: seed <| \n head+4 \n body+8.
+                    Result.map3
+                        (\opBox headBox bodyBox ->
+                            B.stack1
+                                [ opBox
+                                , B.indent headBox
+                                , applyIndent (2 * grenIndent) bodyBox
+                                ]
+                        )
+                        opLineBox
+                        (renderers.buildFlowBox 0 headNodes)
+                        (renderers.buildFlowBox 0 (rnChildren lastNode))
+
+                _ ->
+                    when gluedLambda is
+                        Just { lead, split } ->
+                            opLineBox
+                                |> Result.andThen (\opBox -> renderGluedLambdaStep renderers opBox lead split)
+
+                        Nothing ->
+                            backwardPlainBody renderers forceVertical seedBox leadGlued glueForcesBreak opLineBox broke bodyNodes
+
+
+{-| **R1**'s eligibility test for one `<|` step: is its operand a lambda whose
+head the operator's row can hold? Both `backwardSingleStep` and the last step of
+`backwardMultiStep` ask it, and they have to agree — otherwise a chain would
+render differently depending on how many steps its innermost run has.
+
+Two things withhold the row the head would go on, and either falls back to the
+pre-R1 layout for that step:
+
+  - a comment glued after the operator. That is always a `--`, which ends its
+    row, so there is nothing left to put the head on;
+  - a comment between the `<|` and the `\` that cannot ride. A single-line
+    `{- … -}` the author put on the operator's row can, and comes back in
+    `lead` to be glued in front of the head — staying on one row is the whole
+    point of R1, and it is what the same comment already does when the lambda's
+    body is on the `->` row (`KitchenSink/LambdaLeadingBlockCommentRides`).
+    A `--` ends the row, a multi-row `{- … -}` occupies rows, and one the author
+    gave a row of its own keeps it (divergence #30) — none of the three has a
+    row to spare.
+-}
+backwardLambdaStep : Array RenderNode -> Array RenderNode -> Maybe { lead : Array RenderNode, split : { head : RenderNode, body : Array RenderNode, bodyOnHeadRow : Bool } }
+backwardLambdaStep glued bodyNodes =
+    if not (Array.isEmpty glued) then
+        Nothing
+
+    else
+        when spanLeadingComments bodyNodes is
+            { leading, rest } ->
+                if Array.all (\c -> commentTextCanRide c && not (commentLeadsLine c)) leading then
+                    lambdaOperandSplit rest
+                        |> Maybe.map (\split -> { lead = leading, split = split })
+
+                else
+                    Nothing
+
+
+{-| **R1 + R2**: a `<|` step whose operand is a lambda.
+
+R1 puts the lambda's head — the `\`, its parameters and the `->` — on the
+operator's row, so the step reads `seed <| \p ->` and only the body moves.
+
+Where the body then goes is R2, and there are three answers, one per row of the
+`when` below:
+
+  - **on the head's row**, when the author put it there and it renders on one
+    row. That is the one-row lambda `docs/settledDecisions.md` exempts under
+    "One-row lambdas", and the author's choice is the only thing that decides
+    it — R1 never pulls a body up onto the `->` row, and never pushes one off
+    it.
+  - **at the base column**, when the body is itself the next step of the chain
+    (`isBackwardContinuation`). This is the flattening: *n* continuations become
+    *n* rows at one column.
+  - **at base + 4** otherwise. A chain has no closing keyword, so this step
+    right is the only thing telling a reader the chain ended.
+
+**R3** rides on the middle answer: a body given +0 is a chain step, so it is
+handed over with its own lambda body already broken onto a row of its own
+(`closeContinuationBelowHead`), and it cannot take the first answer either — a
+chain written entirely on one row still comes back as *n* rows plus the closing
+one. The exemption in the first answer is therefore the *single* `<|`, which is
+1785 of the corpus's 1790 flat sites; a chain of them normalizes.
+
+The base column is never computed here. Both the +0 and the +4 are relative to
+the box this function returns, which the caller places — so a chain in a
+`let` binding, a `when` branch, a record field or after a `[ ` all pick their
+base up from wherever they are put, including the two that are not multiples of
+four.
+
+`B.addSuffixBox` rather than `B.addSuffix` for the head: a head the author broke
+with a comment inside its parameter pattern (**D3**, the only thing that can
+break one — divergence #32) then hangs its continuation rows under the `\`
+instead of being refused.
+-}
+renderGluedLambdaStep : Renderers -> Box -> Array RenderNode -> { head : RenderNode, body : Array RenderNode, bodyOnHeadRow : Bool } -> Result String Box
+renderGluedLambdaStep renderers opBox leadComments { head, body, bodyOnHeadRow } =
+    let
+        isContinuation =
+            isBackwardContinuation body
+
+        -- **R3**, half one: the body is the next step of the chain, so its own
+        -- lambda body takes a row of its own.
+        bodyNodes =
+            if isContinuation then
+                closeContinuationBelowHead body
+
+            else
+                body
+    in
+    Result.map3
+        (\leadBoxes headBox bodyBox ->
+            let
+                headRow =
+                    B.addSuffixBox
+                        (B.prefix B.space (Array.foldr glueLeadingCommentPrefix headBox leadBoxes))
+                        opBox
+            in
+            -- **R3**, half two: `not isContinuation` is what keeps a chain the
+            -- author wrote on one row from staying there. Without it R2's +0
+            -- would be contradicted by the row above it — the "next step of the
+            -- chain" would sit on the operator's row, not at the base column.
+            if bodyOnHeadRow && not isContinuation && isSingleLine headRow && isSingleLine bodyBox then
+                B.addSuffixBox (B.prefix B.space bodyBox) headRow
+
+            else if isContinuation then
+                B.stack1 [ headRow, bodyBox ]
+
+            else
+                B.stack1 [ headRow, B.indent bodyBox ]
+        )
+        (traverseResult commentNodeBox leadComments)
+        (renderers.buildFlowBox 0 [ head ])
+        (renderers.buildFlowBox 0 bodyNodes)
+
+
+{-| **R3**: hand an R2-aligned continuation over with its own lambda body
+already marked "takes a row of its own".
+
+A body R2 put at the base column always closes with its own body on the row
+below at +4, even where the author wrote it on the `->` row. So the +4 is not a
+record of a body that happened to break; it is the chain's **closing mark**,
+always present, and a row at the chain's column holds a whole step and nothing
+else. Only the last step of a chain can be affected — every other step's body is
+itself a continuation and occupies rows already.
+
+Said as a rewrite of the one node that carries the answer, rather than as an
+argument threaded down, because there is nothing to thread it through: a
+continuation renders through the generic dispatch (`buildFlowBox`), which has no
+channel for "you are a chain step". What that step reads to place its own body
+is exactly the block wrapping it — `SoftIndentedBlock` for the `->` row,
+`IndentedBlock` for a row of its own, which is all `lambdaOperandSplit`'s
+`bodyOnHeadRow` is — so saying it in the tree says it once, in the vocabulary
+the reader already has.
+
+The step rewritten here may still decline R1 (a comment in its `<|`-to-`\` gap)
+and lay its body out the pre-R1 way; it will lay it out *broken*, because that
+is what the block now says. Deliberate: a comment may cost a step its head glue,
+it may not decide whether the chain has a closing row (rule C4).
+
+Scoped to a chain by its only caller — `renderGluedLambdaStep` calls it exactly
+where R2 gives a body +0, so a `<|` lambda standing on its own keeps the row the
+author gave it (**D5**).
+-}
+closeContinuationBelowHead : Array RenderNode -> Array RenderNode
+closeContinuationBelowHead bodyNodes =
+    Array.map closeChainPipeline bodyNodes
+
+
+-- The walk down to that block: the `<|` pipeline, its one step, the lambda
+-- operand, and the block wrapping the lambda's body. `isBackwardContinuation`
+-- has already established that shape, so each arm here is a no-op rather than a
+-- refusal — and the comments it ignores are simply not on the path.
+closeChainPipeline : RenderNode -> RenderNode
+closeChainPipeline node =
+    when rnShape node is
+        Pipeline _ ->
+            rnReplaceChildren node (Array.map closeChainStep (rnChildren node))
+
+        _ ->
+            node
+
+
+closeChainStep : RenderNode -> RenderNode
+closeChainStep node =
+    if isPipelineStepNode node then
+        rnReplaceChildren node (Array.map closeChainOperand (rnChildren node))
+
+    else
+        node
+
+
+closeChainOperand : RenderNode -> RenderNode
+closeChainOperand node =
+    when rnShape node is
+        BodyBlock ->
+            when Array.popLast (rnChildren node) is
+                Just { last, initial } ->
+                    when rnShape last is
+                        SoftIndentedBlock ->
+                            rnReplaceChildren node
+                                (Array.pushLast (rnWithShape IndentedBlock last) initial)
+
+                        _ ->
+                            node
+
+                Nothing ->
+                    node
+
+        _ ->
+            node
+
+
+{-| A `<|` step body that is not a lambda R1 can glue — every operand but one,
+plus the lambdas R1 declines (see `gluedLambda`). Unchanged from before R1: the
+body is rendered as one flow and glued after `<| `, or dropped +4 under
+`seed <|` when the author broke the step, when the body renders across rows, or
+when a comment glued to the operator ends its row.
+-}
+backwardPlainBody : Renderers -> Bool -> Box -> Array RenderNode -> Bool -> Result String Box -> Bool -> Array RenderNode -> Result String Box
+backwardPlainBody renderers forceVertical seedBox leadGlued glueForcesBreak opLineBox broke bodyNodes =
+    buildBackwardBodyBox renderers broke bodyNodes
+        |> Result.andThen
+            (\{ box = bodyBox, ridingLeading, singleLineSansTrailingComment } ->
+                -- A multi-line body drops to +4 under `seed <|`
+                -- exactly as the author-broken (`forceVertical`)
+                -- case does — elm-format breaks the pipeline the
+                -- moment the body spans rows, even when the author
+                -- kept `<|` glued to the seed row.
+                --
+                -- A body that is multi-line ONLY because of the
+                -- comment run it ends with does not count as
+                -- spanning rows: the code in it is one row, and a
+                -- comment moves rows, not code (rule C4). Without
+                -- the exception `fn <| one {- c` ⏎ `… -}` dropped
+                -- `one` below the operator while `fn <| one`,
+                -- `fn <| one -- c` and `fn <| one {- c -}` all
+                -- kept it — the multi-line kind alone deciding
+                -- where the code sits, which is
+                -- `spanOperatorRowComments`' bug one level out.
+                -- **This costs elm-format parity and was taken
+                -- anyway** (2026-08-08): elm drops the body in all
+                -- four spellings, so gren's old odd-one-out was the
+                -- single case that happened to agree with it.
+                if forceVertical || (not (isSingleLine bodyBox) && not singleLineSansTrailingComment) || glueForcesBreak then
+                    -- The body leaves the `<|`'s row, so a comment
+                    -- written on that row has no row left to ride
+                    -- and stacks above the body — the shape the
+                    -- reparse re-derives, since it then reads
+                    -- `LeadsLine`.
+                    opLineBox
+                        |> Result.map
+                            (\opBox ->
+                                B.stack1
+                                    [ opBox
+                                    , B.indent (B.stack1 (ridingLeading ++ [ bodyBox ]))
+                                    ]
+                            )
+
+                else
+                    -- The body stays on the `<|`'s row, so the
+                    -- comment does too: `seed <| {- c -} body`.
+                    --
+                    -- `leadGlued` goes on via `stepLeadBoxes`
+                    -- rather than `opLineBox`, which already has
+                    -- the ` <|` appended. Building the line from
+                    -- the bare `seedBox` here is what silently
+                    -- DROPPED a comment written in front of the
+                    -- `<|` of a one-line chain.
+                    -- `glueCommentSuffix`, not `addSuffix`, because
+                    -- the body reaching here may be multi-line
+                    -- after all: one row of code plus the rows of
+                    -- the comment it ends with. Both reduce to
+                    -- appending a line when the body really is
+                    -- single-line — the whole difference is that
+                    -- the comment's continuation rows are padded
+                    -- under where the body starts instead of
+                    -- `boxLine` refusing the box outright.
+                    Result.map
+                        (\seedWithLead ->
+                            glueCommentSuffix
+                                (Array.foldr glueLeadingCommentPrefix bodyBox ridingLeading)
+                                (B.addSuffix (B.literal " <|") seedWithLead)
+                        )
+                        (stepLeadBoxes leadGlued seedBox)
+            )
+
+
+{-| Render a `<|` step body: a body that is a call with a child that renders
+multi-line (e.g. a record argument) is a broken call whose arguments land at +4
+under the function name — not a plain flow (which would drop them at +0).
+
+`isBrokenCall` tells `backwardMultiStep` whether this body took that path: a
+relocated call's trailing `<|` (leading into the NEXT step) belongs on its own
+line at the call's own indent, not glued onto the last argument's line —
+matching elm-format's break for a multi-line application. A body that stayed
+on the plain-flow path (a lambda/`if`/`when` body, or anything else
+`renderers.assembleFlow` already handles) keeps the trailing `<|` glued to its last
+line, unaffected.
+
+`ridingLeading` is the leading comments the CALLER must place, and it is only
+ever non-empty for a comment the author wrote on the `<|`'s own row (a
+single-line `{- c -}`, role `RidesInline`). Where such a comment goes depends on
+something this function cannot see: the step renders `seed <| {- c -} body` when
+it stays inline, and `seed <|` ⏎ `{- c -} body` when it does not — and the second
+puts the comment on a row without the `<|`, which reparses as `LeadsLine` and
+stacks. So the caller, which makes the inline/vertical call, glues them onto the
+body's first line in the first case and stacks them above it in the second, and
+both are fixed points. Comments that already lead their own line are stacked in
+here as before and do not appear in `ridingLeading` — there is no decision to
+defer for them. -}
+buildBackwardBodyBox : Renderers -> Bool -> Array RenderNode -> Result String { box : Box, isBrokenCall : Bool, ridingLeading : Array Box, singleLineSansTrailingComment : Bool }
+buildBackwardBodyBox renderers stepBroke bodyNodes =
+    renderers.renderFlowItems bodyNodes
+        |> Result.andThen
+            (\allItems ->
+                let
+                    -- A comment LEADING the body is not the head of a call, and
+                    -- `assembleBrokenCall` would treat it as one: item 0 on the
+                    -- opening row, everything after it at +4. That is right for
+                    -- `fn` + its arguments and wrong here — the comment's own
+                    -- operand is not its argument — so the body landed one level
+                    -- deeper than the identical body with no comment:
+                    --
+                    --     gn <|              gn <|
+                    --         { a = 1            {- c -}
+                    --         }                      { a = 1
+                    --                                }
+                    --
+                    -- Peel those comments off, lay the real body out on its own,
+                    -- and stack them above it at the body's own column. Note this
+                    -- changes only the INDENT: the comment already occupied a row
+                    -- of its own here, and still does, so the reparse sees the
+                    -- same row structure and the flow-start / operator-leading
+                    -- oscillations guarded against below are untouched.
+                    --
+                    -- Only a single-line block comment can reach this point with a
+                    -- leading position — `stepLeadsWithComment` routes a `--`,
+                    -- a multi-line `{- … -}`, and a comment before the `<|` itself
+                    -- to the operator-leading path instead.
+                    nLeading =
+                        Array.foldl
+                            (\item acc ->
+                                if acc.done then
+                                    acc
+
+                                else if isCommentItem item then
+                                    { acc | n = acc.n + 1 }
+
+                                else
+                                    { acc | done = True }
+                            )
+                            { n = 0, done = False }
+                            allItems
+                            |> .n
+
+                    leading =
+                        Array.takeFirst nLeading allItems
+
+                    items =
+                        Array.dropFirst nLeading allItems
+
+                    leadingBoxes =
+                        Array.mapAndKeepJust (\c -> Maybe.map .box c.comment) leading
+
+                    -- A comment that leads its own row is stacked above the body
+                    -- here, at the body's column — the indent this whole peel
+                    -- exists for. One that RIDES, a single-line `{- c -}` the
+                    -- author wrote on the `<|`'s row, is handed back to the caller
+                    -- untouched instead: where it belongs depends on whether the
+                    -- step ends up inline, which only the caller knows.
+                    --
+                    -- Stacking one unconditionally broke the construct open over a
+                    -- comment that fits (rule C3), and only for a lambda — a
+                    -- lambda is the multi-node body that arrives wrapped in a
+                    -- `BodyBlock`, which is `isBlockNode` and so lands on this
+                    -- arm, while `one` / `{ a = 1 }` / `fn x` take the inline arm
+                    -- below and rode the row correctly.
+                    ridesLeading =
+                        not (Array.isEmpty leading)
+                            && not (Array.all (\c -> commentLeadsLine c.node) leading)
+
+                    stackLeading box =
+                        if Array.isEmpty leading || ridesLeading then
+                            box
+
+                        else
+                            B.stack1 (leadingBoxes ++ [ box ])
+
+                    deferred =
+                        if ridesLeading then
+                            leadingBoxes
+
+                        else
+                            []
+
+                    -- The body's items with the comment run it ENDS with taken
+                    -- off. A trailing comment's own rows are not a reason to move
+                    -- the BODY off the `<|`'s row -- the caller drops a multi-line
+                    -- body below `seed <|`, and without this it counted a body
+                    -- that is one row of code plus a multi-line `{- … -}` as
+                    -- multi-line. `fn <| one` and `fn <| one -- c` and
+                    -- `fn <| one {- c -}` all keep `one` on the operator's row, so
+                    -- a body ending in a MULTI-LINE comment was the only spelling
+                    -- in which the comment decided where the code sits (rule C4,
+                    -- and the same shape as `spanOperatorRowComments`' own).
+                    --
+                    -- It is measured by assembling again, not by predicting: the
+                    -- expensive half is `renderers.renderFlowItems`, which has already run,
+                    -- so this re-runs only the pure box assembly over items that
+                    -- are already boxes.
+                    nTrailingComments =
+                        Array.foldr
+                            (\item acc ->
+                                if acc.done then
+                                    acc
+
+                                else if isCommentItem item then
+                                    { acc | n = acc.n + 1 }
+
+                                else
+                                    { acc | done = True }
+                            )
+                            { n = 0, done = False }
+                            items
+                            |> .n
+
+                    itemsSansTrailingComments =
+                        Array.takeFirst (Array.length items - nTrailingComments) items
+
+                    singleLineSans assemble =
+                        if nTrailingComments == 0 || Array.isEmpty itemsSansTrailingComments then
+                            False
+
+                        else
+                            assemble itemsSansTrailingComments
+                                |> Result.map isSingleLine
+                                |> Result.withDefault False
+                in
+                if Array.isEmpty items then
+                    -- Comments and nothing else: there is no body to align to.
+                    renderers.assembleFlow FP.InlineStart 0 allItems
+                        |> Result.map
+                            (\box ->
+                                { box = box
+                                , isBrokenCall = False
+                                , ridingLeading = []
+                                , singleLineSansTrailingComment = False
+                                }
+                            )
+
+                else if Array.any .isBlock items || stepBroke then
+                    assembleBrokenCall grenIndent items
+                        |> Result.map
+                            (\box ->
+                                { box = stackLeading box
+                                , isBrokenCall = True
+                                , ridingLeading = deferred
+                                , singleLineSansTrailingComment = singleLineSans (assembleBrokenCall grenIndent)
+                                }
+                            )
+
+                else
+                    -- `InlineStart`: the body is glued right after `<| `,
+                    -- so a leading single-line block comment (`<| {- c -} body`)
+                    -- stays inline instead of dropping to its own line. Rendering
+                    -- it own-line (`OwnStart`) made an otherwise
+                    -- single-line body multi-line, forcing the `<|` to break onto
+                    -- the seed's continuation — which reparses (comment now on its
+                    -- own row) into the operator-leading commented layout and
+                    -- oscillates. This is the same "continues a line the caller
+                    -- emitted" case `buildFlowBoxInline` names.
+                    --
+                    -- The leading comments are put back here rather than peeled:
+                    -- a single-line body is exactly the case they are meant to
+                    -- ride, and `renderers.assembleFlow FP.InlineStart` is what keeps them on its row.
+                    --
+                    -- The flow indent is 0 for a body that stays on one row (there
+                    -- are no continuation rows to place) and `grenIndent` for one a
+                    -- comment breaks: `gn -- c` ⏎ `arg` is a call whose argument
+                    -- must land +4 under the function, exactly as the same call
+                    -- broken by the same comment does anywhere else. It read 0
+                    -- unconditionally, so an argument sat flush under its own
+                    -- function — a shape gren-format renders nowhere else (rule
+                    -- C4), reachable only once a comment on the `<|` row stopped
+                    -- diverting the whole chain to the operator-leading layout.
+                    renderers.assembleFlow FP.InlineStart
+                        (if commentBreaksFlowRow bodyNodes then
+                            grenIndent
+
+                         else
+                            0
+                        )
+                        allItems
+                        |> Result.map
+                            (\box ->
+                                { box = box
+                                , isBrokenCall = False
+                                , ridingLeading = []
+                                , singleLineSansTrailingComment =
+                                    singleLineSans
+                                        (renderers.assembleFlow FP.InlineStart
+                                            (if commentBreaksFlowRow bodyNodes then
+                                                grenIndent
+
+                                             else
+                                                0
+                                            )
+                                        )
+                                }
+                            )
+            )
+
+
+-- Two or more `<|` steps. Inline `seed <| b0 <| b1 …` when the author kept it on
+-- one row AND every body is single-line; otherwise `seed <|` then each body at
+-- +4, the `<|` trailing the previous body. A multi-line body forces the vertical
+-- form (elm-format breaks the chain the moment any body spans rows), and each
+-- body is kept as a Box so a multi-line one glues its trailing `<|` onto its own
+-- last line via `B.addSuffix` — UNLESS that body cannot carry a suffix, in which
+-- case the trailing `<|` goes on its own line at the body's own indent instead of
+-- gluing to the last thing on it. Two bodies cannot:
+--
+--   * a relocated (broken-call) shape — gluing would hang the `<|` off the last
+--     ARGUMENT, where elm-format breaks for a multi-line application
+--     (`isBrokenCall`);
+--   * one ending in a `--`, which would swallow the operator outright
+--     (`B.endsOpen`). This is the C4-preserving alternative to
+--     sending the whole chain operator-leading, which used to move the seed's own
+--     `<|` off its row over a comment two steps away — see
+--     `makeBackwardPipelineBox`.
+backwardMultiStep : Renderers -> Bool -> Box -> Array { leadGlued : Array RenderNode, leadOwnRow : Array RenderNode, glued : Array RenderNode, rest : Array RenderNode, broke : Bool } -> Result String Box
+backwardMultiStep renderers forceVertical seedBox stepBodies =
+    traverseResult (\step -> buildBackwardBodyBox renderers step.broke step.rest) stepBodies
+        |> Result.andThen
+            (\bodyBoxes ->
+                let
+                    -- The comments the author wrote on step i's `<|` row. They
+                    -- glue onto the line that introduces that step: step 0's onto
+                    -- the seed's `<|`, step i's onto step i-1's body.
+                    gluedAt i =
+                        when Array.get i stepBodies is
+                            Just step ->
+                                step.glued
+
+                            Nothing ->
+                                []
+
+                    -- The comments the author wrote in FRONT of step i's `<|`.
+                    -- Same line as `gluedAt i`, the other side of the operator.
+                    leadGluedOnto i base =
+                        when Array.get i stepBodies is
+                            Just step ->
+                                stepLeadBoxes step.leadGlued base
+
+                            Nothing ->
+                                Ok base
+
+                    -- The same run, when the `<|` has dropped to a row of its
+                    -- own. `leadGluedOnto` glues onto the END of the line it is
+                    -- given, which is right when that line is the PREVIOUS BODY
+                    -- (the operator is appended after it) and wrong when it is
+                    -- the operator itself — it would put the comment on the far
+                    -- side of the `<|` from where the author wrote it, and the
+                    -- reparse then reads it as leading the operand and moves it
+                    -- again.
+                    leadGluedBefore i base =
+                        when Array.get i stepBodies is
+                            Just step ->
+                                stepLeadPrefixBoxes step.leadGlued base
+
+                            Nothing ->
+                                Ok base
+
+                    -- Comments in front of step i's `<|` that cannot share its
+                    -- row. They take rows of their own between the previous body
+                    -- and the operator, which drops to a row of its own below
+                    -- them — at the previous body's indent, so every operand stays
+                    -- where the comment-free chain puts it.
+                    leadOwnRowAt i =
+                        when Array.get i stepBodies is
+                            Just step ->
+                                step.leadOwnRow
+
+                            Nothing ->
+                                []
+
+                    -- R1 inside a multi-step run. Only the LAST step can have
+                    -- a lambda operand -- a lambda swallows everything to its
+                    -- right, so it always ends its run -- and its head glues
+                    -- onto the row the step before it ends on, exactly as
+                    -- `backwardSingleStep` glues one onto the seed's row. The
+                    -- two have to agree: without this a chain would render
+                    -- differently depending on how many steps its innermost run
+                    -- has. Same two withholdings as there, asked of this step:
+                    -- a `--` glued after the operator, or a leading comment that
+                    -- cannot ride.
+                    lastLambda =
+                        when Array.popLast stepBodies is
+                            Just { last = lastStep } ->
+                                backwardLambdaStep lastStep.glued lastStep.rest
+
+                            Nothing ->
+                                Nothing
+
+                    -- A `--` ending a body: it is still a single-line box, but
+                    -- the ` <| ` of the step after it cannot share that row.
+                    --
+                    -- Asked of every body EXCEPT THE LAST, which is the whole
+                    -- point of the test: nothing is appended after the final
+                    -- body, so its `--` swallows nothing and the chain has a flat
+                    -- row to stay on. `Array.any` over all of them read the
+                    -- clause's own reason ("the step AFTER it") off by one and
+                    -- broke `a <| b <| c -- k` — while `a <| b -- k` (one step,
+                    -- `backwardSingleStep`, which has the exemption as
+                    -- `singleLineSansTrailingComment`) and the whole `|>`, `+`
+                    -- and `++` side stayed flat. One operator's chain
+                    -- disagreeing with its own mirror, over a comment that is
+                    -- last in the expression.
+                    bodyEndsOpenBeforeAStep =
+                        when Array.popLast bodyBoxes is
+                            Just { initial = beforeLast } ->
+                                Array.any (\b -> B.endsOpen b.box) beforeLast
+
+                            Nothing ->
+                                False
+
+                    effectiveVertical =
+                        forceVertical
+                            || Array.any (\b -> not (isSingleLine b.box)) bodyBoxes
+                            -- A glued comment is a `--`: nothing can follow it on
+                            -- its row, so the chain cannot stay inline. Every
+                            -- step's, the last included -- this one sits BEFORE
+                            -- its own body (`<| -- c`), so there is always
+                            -- something after it to swallow.
+                            || Array.any (\step -> not (Array.isEmpty step.glued)) stepBodies
+                            || bodyEndsOpenBeforeAStep
+                            -- A line-leading comment before an operator needs rows,
+                            -- so the chain cannot stay on one.
+                            || Array.any (\step -> not (Array.isEmpty step.leadOwnRow)) stepBodies
+                in
+                if not effectiveVertical then
+                    -- Every body is single-line here, so `boxLine` cannot fail.
+                    -- A comment the author wrote on this step's `<|` row rides
+                    -- that row, since the whole chain stays on it — the ones
+                    -- before the operator glued in front of it, the ones after it
+                    -- carried on the body by `ridingLeading`.
+                    traverseResult
+                        (\{ i, b } ->
+                            Result.map2
+                                (\leadLines bodyLine ->
+                                    Array.flatten (Array.map (\l -> [ B.space, l ]) leadLines)
+                                        ++ [ B.literal " <| ", bodyLine ]
+                                )
+                                (traverseResult
+                                    (\c -> commentNodeBox c |> Result.andThen boxLine)
+                                    (Array.get i stepBodies
+                                        |> Maybe.map .leadGlued
+                                        |> Maybe.withDefault []
+                                    )
+                                )
+                                (boxLine (Array.foldr glueLeadingCommentPrefix b.box b.ridingLeading))
+                        )
+                        (Array.indexedMap (\i b -> { i = i, b = b }) bodyBoxes)
+                        |> Result.map (\rows -> B.addSuffix (B.row (Array.flatten rows)) seedBox)
+
+                else
+                    let
+                        n =
+                            Array.length bodyBoxes
+
+                        -- The last step gets no body row of its own when R1
+                        -- glues its head onto the row above; `n` stays the true
+                        -- step count, so the step before it still ends in the
+                        -- ` <|` that introduces it.
+                        renderedCount =
+                            when lastLambda is
+                                Just _ ->
+                                    n - 1
+
+                                Nothing ->
+                                    n
+                    in
+                    Result.map2
+                        (\headBox stepBoxes -> B.stack1 ([ headBox ] ++ stepBoxes))
+                        (leadGluedOnto 0 seedBox
+                            |> Result.map (B.addSuffix (B.literal " <|"))
+                            |> Result.andThen (\hb -> glueTrailingComments hb (gluedAt 0))
+                        )
+                        (traverseResult (\r -> r)
+                            (Array.indexedMap
+                                (\i { box = plainBodyBox, isBrokenCall, ridingLeading } ->
+                                    let
+                                        -- The chain is vertical, so this body
+                                        -- starts a row of its own and a comment
+                                        -- from the `<|`'s row stacks above it —
+                                        -- which is what the reparse re-derives.
+                                        bodyBox =
+                                            B.stack1 (ridingLeading ++ [ plainBodyBox ])
+
+                                        -- Each step nests one MORE tab stop than
+                                        -- the previous, cumulatively — elm-format
+                                        -- treats a vertical `<|` chain as nested
+                                        -- applications, not a flat list of
+                                        -- same-depth steps, so step i sits at
+                                        -- (i+1) tab stops regardless of whether
+                                        -- THAT particular step is what forced the
+                                        -- chain vertical.
+                                        nextLeadOwnRow =
+                                            leadOwnRowAt (i + 1)
+
+                                        withOperator =
+                                            if
+                                                i < n - 1
+                                                    && (isBrokenCall
+                                                            -- This body ends in an
+                                                            -- open `--`, so the next
+                                                            -- step's ` <|` cannot be
+                                                            -- glued onto its last
+                                                            -- line.
+                                                            || B.endsOpen bodyBox
+                                                            || not (Array.isEmpty nextLeadOwnRow)
+                                                       )
+                                            then
+                                                -- The `<|` is on a row of its own,
+                                                -- so a comment written in front of
+                                                -- it goes on that row, not this
+                                                -- body's last one — IN FRONT of the
+                                                -- operator, which is the side the
+                                                -- author wrote it on — and one that
+                                                -- cannot ride at all goes on rows
+                                                -- above it.
+                                                Result.map2
+                                                    (\ownRows opRow -> B.stack1 ([ bodyBox ] ++ ownRows ++ [ opRow ]))
+                                                    (traverseResult commentNodeBox nextLeadOwnRow)
+                                                    (leadGluedBefore (i + 1) (B.line (B.literal "<|")))
+
+                                            else if i < n - 1 then
+                                                leadGluedOnto (i + 1) bodyBox
+                                                    |> Result.map (B.addSuffix (B.literal " <|"))
+
+                                            else
+                                                Ok bodyBox
+                                    in
+                                    withOperator
+                                        |> Result.andThen
+                                            (\wo ->
+                                                if i < n - 1 then
+                                                    glueTrailingComments wo (gluedAt (i + 1))
+
+                                                else
+                                                    Ok wo
+                                            )
+                                        |> Result.andThen
+                                            (\wo ->
+                                                -- The glue happens BEFORE the
+                                                -- step's own indent, so R2's +0
+                                                -- and +4 are measured from this
+                                                -- step's column and the whole
+                                                -- thing is lifted to it after.
+                                                when lastLambda is
+                                                    Just { lead, split } ->
+                                                        if i == renderedCount - 1 then
+                                                            renderGluedLambdaStep renderers wo lead split
+
+                                                        else
+                                                            Ok wo
+
+                                                    Nothing ->
+                                                        Ok wo
+                                            )
+                                        |> Result.map (applyIndent ((i + 1) * grenIndent))
+                                )
+                                (Array.takeFirst renderedCount bodyBoxes)
+                            )
+                        )
+            )

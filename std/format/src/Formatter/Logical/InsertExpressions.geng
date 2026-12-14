@@ -1,0 +1,1950 @@
+module Formatter.Logical.InsertExpressions exposing (insertExpression)
+
+{-|
+Expression → LPT conversion. Recurses through Src.Expression producing the
+top-level LPNodes for each constructor. Patterns, types, primitive literal
+formatting, and shared LPT helpers live in sibling modules.
+
+@docs insertExpression
+
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Compiler.Ast.Source as Src
+import Compiler.Parse.Number as PN
+import Compiler.SourcePosition exposing (Located)
+
+import Formatter.Logical.BinopPrecedence exposing (binopMinPrecedence, binopPrecedence)
+import Formatter.Logical.InsertPatterns exposing (argNeedsParens, insertArgPattern, insertPattern)
+import Formatter.Logical.InsertTypes exposing (makeAnnotationBranch, makeSignatureBranch)
+import Formatter.Logical.LPTHelpers exposing
+    ( authoredBracketList
+    , itemsSpanRows
+    , mkText
+    , mkTextFromLocString
+    , mkZeroWidthText
+    , plainAcross
+    , syntheticParens
+    , tryMapLastLeaf
+    )
+import Formatter.Logical.LiteralFormat exposing (multilineContentLines)
+import Formatter.Logical.LogicalPrintingTree exposing
+    ( LPNode
+    , LPShape(..)
+    , ListBrackets(..)
+    , ParenKind(..)
+    , PrefixKind(..)
+    , RecordKind(..)
+    , lpnBracketNode
+    , lpnChildren
+    , lpnLastBracketEnd
+    , lpnLastPos
+    , lpnLeaf
+    , lpnNode
+    , lpnShape
+    , lpnWithBracketStart
+    )
+import Formatter.Results exposing (resultConcatMap, resultFoldl, traverseResult)
+
+
+{-| Returns True for the pipeline operators `|>` and `<|`.
+-}
+isPipelineOp : String -> Bool
+isPipelineOp s =
+    s == "|>" || s == "<|"
+
+
+{-| Flatten a pipeline chain into `{ seed, steps }`.
+
+The parser builds left-nested trees, so `a |> b |> c` is stored as
+`(a |> b) |> c`. We walk the left spine to collect all steps in order.
+If the top-level expression is not a pipeline, returns it as the seed with
+an empty step list.
+
+A loop, as `flattenBinop` is: recursing down the spine overflowed node's stack
+at 16,000 steps, and pushing each step onto those below it was quadratic
+(geng-lang m3-sweep.md §SW36).
+-}
+flattenPipeline : Src.Expression -> { seed : Src.Expression, steps : Array { op : Located String, body : Src.Expression } }
+flattenPipeline locExpr =
+    flattenPipelineHelp locExpr (Builder.empty 0)
+
+
+flattenPipelineHelp : Src.Expression -> (taken rightSteps : Builder { op : Located String, body : Src.Expression }) -> { seed : Src.Expression, steps : Array { op : Located String, body : Src.Expression } }
+flattenPipelineHelp locExpr rightSteps =
+    let
+        -- What is left of the spine is the seed. The steps are handed in,
+        -- since a builder is used once and is handed on down the spine
+        -- (geng-lang m4-own.md §OW27).
+        finish steps =
+            { seed = locExpr, steps = Array.reverse (Builder.toArray steps) }
+    in
+    when locExpr.value is
+        Src.Binops { left = lhsExpr, operator = op, right = rhsExpr } ->
+            if isPipelineOp op.value then
+                flattenPipelineHelp lhsExpr (Builder.pushLast { op = op, body = rhsExpr } rightSteps)
+
+            else
+                finish rightSteps
+
+        _ ->
+            finish rightSteps
+
+
+{-| Render the body of a pipeline step.
+
+The intent: if the body itself is a pipeline `Binops` whose operator differs
+from the enclosing pipeline's (e.g. `<|` as the body of a `|>` step), render it
+as a flat left/op/right rather than letting `insertExpression` flatten it into
+its own sub-pipeline — keeping `x |> identity <| 0` on one line.
+
+UNREACHABLE: the differing-operator case never fires. It would need a pipeline
+node whose RIGHT child is itself a *differing* pipeline `Binops`, but Gren's
+parser resolves every mixed/same-operator `<|`/`|>` chain LEFT-nested into a flat
+tree (verified: `0 <| identity |> x`, `f <| g <| h`, etc. all flatten to flat
+two-child `PipelineStep`s — no nested pipeline ever reaches here).
+`flattenPipeline` recurses on the left child and passes the right child through
+untouched, so a step body is never a pipeline `Binops`; `<|`'s
+right-associativity does not change this.
+
+It is therefore an explicit `Err` rather than ~15 lines of never-exercised
+layout: if the parser's associativity handling ever changes, the format fails
+loudly instead of emitting a shape no test has ever seen.
+-}
+insertStepBody : String -> Src.Expression -> Result String Inserted
+insertStepBody outerOpStr body =
+    when body.value is
+        Src.Binops { operator = innerOp } ->
+            -- See the note above — the parser never hands a step body that is
+            -- itself a *differing* pipeline `Binops`.
+            if isPipelineOp innerOp.value && innerOp.value /= outerOpStr then
+                Err "unreachable: pipeline step body is a differing pipeline binop"
+
+            else
+                insertExpressionWith body
+
+        _ ->
+            insertExpressionWith body
+
+
+{-| Flatten a non-pipeline binop chain into its operands and operators in source
+order. The parser builds left-nested trees (`a + b + c` is `(a + b) + c`),
+so we walk the left spine to collect operands and operators in written order.
+Stops at a pipeline operator or any non-binop, treating it as a single operand.
+
+A loop, collecting the spine from its right end into builders: recursing down
+the spine overflowed node's stack at about 2,000 operators, and appending each
+operand to the ones collected below it was quadratic (geng-lang m3-sweep.md
+§SW36).
+-}
+flattenBinop : Src.Expression -> { operands : Array Src.Expression, ops : Array (Located String) }
+flattenBinop locExpr =
+    flattenBinopHelp locExpr (Builder.empty 0) (Builder.empty 0)
+
+
+flattenBinopHelp : Src.Expression -> (taken rightOperands : Builder Src.Expression) -> (taken rightOps : Builder (Located String)) -> { operands : Array Src.Expression, ops : Array (Located String) }
+flattenBinopHelp locExpr rightOperands rightOps =
+    let
+        -- What is left of the spine is one operand: the chain's first. The
+        -- builders are handed in, as `flattenPipelineHelp`'s are.
+        finish operands ops =
+            { operands = Array.pushFirst locExpr (Array.reverse (Builder.toArray operands))
+            , ops = Array.reverse (Builder.toArray ops)
+            }
+    in
+    when locExpr.value is
+        Src.Binops { left = lhs, operator = op, right = rhs } ->
+            if isPipelineOp op.value then
+                finish rightOperands rightOps
+
+            else
+                flattenBinopHelp lhs (Builder.pushLast rhs rightOperands) (Builder.pushLast op rightOps)
+
+        _ ->
+            finish rightOperands rightOps
+
+
+{-| True for an operand that's a parenthesized `when`/`if`/`let` — content
+that's always going to render as its own multi-row block regardless of how
+compactly the author wrote it. When such an operand appears in a binop chain,
+the chain breaks (operator onto its own line) even if the author wrote the
+whole thing on one source row — matching elm-format, which breaks a binop
+chain the moment any operand's parse touches a newline. -}
+operandForcesBinopBreak : Src.Expression -> Bool
+operandForcesBinopBreak expr =
+    when expr.value is
+        Src.Parens inner ->
+            when inner.value is
+                Src.When _ ->
+                    True
+
+                Src.If _ ->
+                    True
+
+                Src.Let _ ->
+                    True
+
+                _ ->
+                    False
+
+        _ ->
+            False
+
+
+{-| Signal B for a binop chain: do the lowest-precedence split groups span rows?
+The chain breaks only at its lowest-precedence operators (keeping tighter
+sub-terms inline), so the author "wrote it across rows" exactly when a newline
+sits at one of those split points. A group is a maximal run of operands joined by
+higher-than-minimum-precedence operators.
+
+This grouping matches the Box binop renderer (`MakeRenderBox.makeBinopBox`), which
+renders the same groups; both break at `binopMinPrecedence ops`, so they stay in lockstep.
+-}
+binopForceVertical : Array Src.Expression -> Array (Located String) -> Bool
+binopForceVertical operands ops =
+    when Array.popFirst operands is
+        Nothing ->
+            False
+
+        Just { first = operand0, rest = restOperands } ->
+            if Array.isEmpty ops then
+                False
+
+            else
+                let
+                    minPrec =
+                        binopMinPrecedence (Array.map .value ops)
+
+                    paired =
+                        Array.map2 (\op next -> { op = op, next = next }) ops restOperands
+
+                    final =
+                        Array.foldl
+                            (\pair acc ->
+                                if binopPrecedence pair.op.value == minPrec then
+                                    { groups = Builder.pushLast { start = acc.curStart, end = acc.curEnd } acc.groups
+                                    , curStart = pair.next.start
+                                    , curEnd = pair.next.end
+                                    }
+
+                                else
+                                    { acc | curEnd = pair.next.end }
+                            )
+                            -- A Builder, as in `FlowAssembly.groupBinopByPrecedence`:
+                            -- pushing each group onto an Array was quadratic in a
+                            -- long chain (geng-lang m3-sweep.md §SW36).
+                            { groups = Builder.empty 0, curStart = operand0.start, curEnd = operand0.end }
+                            paired
+
+                    groups =
+                        Builder.toArray (Builder.pushLast { start = final.curStart, end = final.curEnd } final.groups)
+                in
+                itemsSpanRows groups
+
+
+{-| The chain's children: the first operand's nodes, then one `OpAndRhs` per
+operator, holding the operator and its right operand's nodes. For operands
+`[a, b, c]` and ops `[+, *]` this yields `[a, OpAndRhs(+, b), OpAndRhs(*, c)]`.
+
+Each `OpAndRhs` held the next until geng-lang m3-sweep.md §SW36, so a chain of
+n operators was a tree n deep: every walk over it was as deep, which overflowed
+node's stack at about 2,000 operators, and the kth comment of a chain descended
+k levels and rebuilt each. The comment walk and the one renderer that read the
+nesting reproduce it from the flat chain (`Comments.insertCommentIntoSubtree`'s
+`Binop` arm, `RenderTree.rnNestBinopChain`), so the output is the nested
+chain's.
+-}
+buildOpAndRhsChain : Array (Array LPNode) -> Array (Located String) -> Array LPNode
+buildOpAndRhsChain operandNodesList ops =
+    when Array.popFirst operandNodesList is
+        Nothing ->
+            []
+
+        Just { first = firstOperandNodes, rest = restOperandNodes } ->
+            firstOperandNodes
+                ++ Array.map2
+                    (\op operandNodes -> lpnNode OpAndRhs (Array.pushFirst (lpnLeaf (mkTextFromLocString op)) operandNodes))
+                    ops
+                    restOperandNodes
+
+
+{-| True when a postfix accessor on this expression must be glued after a
+closing bracket rather than mapped onto the last text leaf: a parenthesized
+expression, a record literal, a record update — or an access chain ending in
+one (`(f x).a.b`). These are exactly the non-variable shapes the parser's
+`accessible` accepts a `.field` suffix on.
+-}
+accessBaseIsBracketed : Src.Expression -> Bool
+accessBaseIsBracketed locExpr =
+    when locExpr.value is
+        Src.Parens _ ->
+            True
+
+        Src.Record _ ->
+            True
+
+        Src.Update _ ->
+            True
+
+        Src.Access { expression = inner } ->
+            accessBaseIsBracketed inner
+
+        _ ->
+            False
+
+
+{-| Recursively convert a Gren expression into LPT nodes.
+
+Returns the top-level nodes for this expression. The caller is responsible
+for wrapping the result in a container shape (e.g. `AcrossOrVertical`,
+`IndentedBlock`) appropriate to its surrounding context.
+-}
+insertExpression : Src.Expression -> Result String (Array LPNode)
+insertExpression locExpr =
+    insertExpressionWith locExpr
+        |> Result.map .nodes
+
+
+{-| An expression's nodes, and whether it breaks whatever rows its author
+wrote: `exprAlwaysBreaks` of it.
+
+The insertion answers `breaks` as it recurses, each construct from its
+children's, rather than asking `exprAlwaysBreaks`, which walks the whole
+subtree. A bracket, a parenthesis, an annotation, a lambda and a record field
+each ask it of their content, so asked at every level of a nesting it was
+quadratic in the depth: an array 4,096 deep took 1.88 billion instructions
+natively with no collection at all (geng-lang `m3-scaling.md` §SG11.1,
+`m3-sweep.md` §SW43). -}
+type alias Inserted =
+    { nodes : Array LPNode
+    , breaks : Bool
+    }
+
+
+{-| Nodes that do not break by themselves. -}
+flat : Array LPNode -> Inserted
+flat nodes =
+    { nodes = nodes, breaks = False }
+
+
+{-| Rebuild an expression's nodes, keeping whether it breaks: what wraps an
+expression does not change that. -}
+andThenKeepingBreaks : (Array LPNode -> Result String (Array LPNode)) -> Result String Inserted -> Result String Inserted
+andThenKeepingBreaks rebuild =
+    Result.andThen (\inner -> rebuild inner.nodes |> Result.map (\nodes -> { inner | nodes = nodes }))
+
+
+{-| `insertExpression`, with whether the expression always breaks. -}
+insertExpressionWith : Src.Expression -> Result String Inserted
+insertExpressionWith locExpr =
+    when locExpr.value is
+        Src.StringLiteral literal ->
+            -- Written as the author wrote it (geng-lang D602). A multi-line
+            -- string's lines move with it, so its leaf holds them with the
+            -- indentation of the column it was written in taken off.
+            if String.startsWith "\"\"\"" literal.text then
+                Ok
+                    (flat
+                        [ lpnLeaf
+                            (MultilineString
+                                { start = locExpr.start
+                                , end = locExpr.end
+                                , value = multilineContentLines locExpr.start.col literal.text
+                                }
+                            )
+                        ]
+                    )
+
+            else
+                Ok (flat [ lpnLeaf (mkText locExpr.start literal.text) ])
+
+        Src.NumberLiteral outcome ->
+            when outcome is
+                PN.Integer n ->
+                    Ok (flat [ lpnLeaf (mkText locExpr.start (n.text)) ])
+
+                PN.FloatingPoint n ->
+                    Ok (flat [ lpnLeaf (mkText locExpr.start (n.text)) ])
+
+                PN.Hex n ->
+                    Ok (flat [ lpnLeaf (mkText locExpr.start n.text) ])
+
+        Src.CharLiteral literal ->
+            Ok (flat [ lpnLeaf (mkText locExpr.start literal.text) ])
+
+        Src.Var { varType = _, name = name } ->
+            Ok (flat [ lpnLeaf (mkText locExpr.start name) ])
+
+        Src.VarQual { varType = _, qualifier = qualString, name = nameString } ->
+            Ok (flat [ lpnLeaf (mkText locExpr.start (qualString ++ "." ++ nameString)) ])
+
+        Src.Operator opString ->
+            Ok (flat [ lpnLeaf (mkText locExpr.start opString) ])
+
+        Src.Negate expr ->
+            -- Wrap the rendered inner in PrefixGlue "-" so the `-` lands
+            -- immediately adjacent to whatever the inner renders to.
+            -- The old approach of descending to the inner's first text leaf
+            -- put the `-` *inside* a wrapping ParenBlock — e.g. `-(n - 1)`
+            -- emitted as `(-n - 1)`, which has a different AST shape.
+            let
+                negLoc =
+                    { start = locExpr.start
+                    , end = { row = locExpr.start.row, col = locExpr.start.col + 1 }
+                    , value = PrefixMinus
+                    }
+            in
+            insertExpressionWith expr
+                |> Result.map (\inner -> { inner | nodes = [ lpnNode (PrefixGlue negLoc) inner.nodes ] })
+
+        Src.Accessor string ->
+            Ok (flat [ lpnLeaf (mkText locExpr.start ("." ++ string)) ])
+
+        Src.Access payload ->
+            insertAccess payload
+
+        Src.Parens expression ->
+            insertParens locExpr expression
+
+        Src.Annotated payload ->
+            insertAnnotated payload
+
+        Src.ArrayLiteral exprArray ->
+            -- The author's layout decides the list shape (see `authoredBracketList`):
+            -- items across rows stay one-per-line, items on one row stay inline —
+            -- unless an ITEM breaks on its own however it was written
+            -- (`Inserted`'s `breaks`), which renders the list vertical regardless, so
+            -- the vertical shape is picked up front. Committing on the first
+            -- format is the point: emitting the inline shape and letting the
+            -- content break it open gives the same bytes, but the shape is what
+            -- `Comments.bracketRendersMultiline` reads to decide whether a
+            -- trailing `{- -}` has a closing-bracket row to glue onto, so with
+            -- the inline shape stored the comment took a row below the
+            -- declaration's last token, which the reparse re-homes to column 1.
+            -- `locExpr.end` is the `]`; the empty form is an `EmptyBracketed` `[]`.
+            -- Built via `lpnBracketNode` (not plain `lpnLeaf`) so its close is
+            -- marked EXACT: `loc.end` genuinely IS the `]`'s position (unlike a
+            -- populated bracket-list's inexact last-item fallback), so a comment
+            -- one or two columns past it (`[] {- c -}`) must not fall inside the
+            -- trailing-bracket slack window meant for that other case — doing so
+            -- absorbed the comment into the surrounding field on reparse
+            -- (non-idempotent: `{ z | next0 = [] } -- c` re-broken as
+            -- `{ z | next0 = [] -- c }` collapsed back to one line).
+            traverseResult insertExpressionAsItemWith exprArray
+                |> Result.map
+                    (\items ->
+                        let
+                            breaks =
+                                Array.any .breaks items
+                        in
+                        { nodes = [ authoredBracketList ListSquare (itemsSpanRows exprArray || breaks) locExpr.start locExpr.end (lpnBracketNode (EmptyBracketed { start = locExpr.start, end = locExpr.end, value = ListSquare }) locExpr.end []) (Array.map .node items) ]
+                        , breaks = breaks
+                        }
+                    )
+
+        Src.Record fieldArray ->
+            -- Like array literals; `locExpr.end` is the `}`, empty form `{}`. A
+            -- field VALUE that always breaks opens the record the same way an
+            -- always-breaking item opens an array.
+            traverseResult insertRecordFieldWith fieldArray
+                |> Result.map
+                    (\fields ->
+                        let
+                            breaks =
+                                Array.any .breaks fields
+                        in
+                        { nodes = [ authoredBracketList (ListCurly RecordValue) (recordFieldsSpanRows fieldArray || breaks) locExpr.start locExpr.end (lpnBracketNode (EmptyBracketed { start = locExpr.start, end = locExpr.end, value = ListCurly RecordValue }) locExpr.end []) (Array.map .node fields) ]
+                        , breaks = breaks
+                        }
+                    )
+
+        Src.Update payload ->
+            insertUpdate locExpr payload
+
+        Src.Binops payload ->
+            insertBinops locExpr payload
+
+        Src.Call payload ->
+            insertCall payload
+
+        Src.Lambda payload ->
+            insertLambda locExpr payload
+
+        Src.Let payload ->
+            insertLet locExpr payload
+                |> Result.map (\nodes -> { nodes = nodes, breaks = True })
+
+        Src.If payload ->
+            insertIf locExpr payload
+                |> Result.map (\nodes -> { nodes = nodes, breaks = True })
+
+        Src.When payload ->
+            insertWhen locExpr payload
+                |> Result.map (\nodes -> { nodes = nodes, breaks = True })
+
+        Src.Meant payload ->
+            insertMeant locExpr payload
+
+
+{-| `Src.Access` — a `.field` accessor applied to a base expression. -}
+insertAccess : { expression : Src.Expression, accessor : String } -> Result String Inserted
+insertAccess { expression = expression, accessor = accessor } =
+    insertExpressionWith expression
+        |> andThenKeepingBreaks
+            (\nodes ->
+                if accessBaseIsBracketed expression then
+                    -- The accessor must be glued AFTER the base's closing
+                    -- bracket with no separator: mapping it onto the last
+                    -- text leaf would land it inside the bracket, and a
+                    -- flow sibling would get a space — which re-parses as
+                    -- applying the accessor *function* to the base.
+                    let
+                        dotNode =
+                            lpnLeaf (mkText expression.end ("." ++ accessor))
+                    in
+                    Ok [ lpnNode Glue (Array.pushLast dotNode nodes) ]
+
+                else
+                    when Array.popLast nodes is
+                        Nothing ->
+                            Err "Access: empty inner expression"
+
+                        Just { last = lastNode, initial = initialNodes } ->
+                            when tryMapLastLeaf (\loc -> mkText loc.start (loc.value ++ "." ++ accessor)) lastNode is
+                                Just updated ->
+                                    Ok (Array.pushLast updated initialNodes)
+
+                                Nothing ->
+                                    Ok (Array.pushLast (lpnLeaf (SynthesizedText ("." ++ accessor))) nodes)
+            )
+
+
+{-| `Src.Parens` — a parenthesized expression. `locExpr` spans `(` to `)`, so
+the parens' own start/end rows say whether the author wrote them across rows. -}
+insertParens : Src.Expression -> Src.Expression -> Result String Inserted
+insertParens locExpr expression =
+    insertExpressionWith expression
+        |> Result.andThen
+            (\{ nodes, breaks = contentBreaks } ->
+                when Array.popFirst nodes is
+                    Nothing ->
+                        -- Unreachable defensive guard: `()` (empty parens) is not
+                        -- valid Gren — the parser rejects it before this — so a
+                        -- `Src.Parens` always wraps a real expression that yields
+                        -- at least one node.
+                        Ok (flat [ lpnLeaf (SynthesizedText "()") ])
+
+                    Just _ ->
+                        let
+                            -- `locExpr` spans from `(` to `)` (the
+                            -- parser captures position before/after the
+                            -- delimiters), so this is exactly "did the
+                            -- author put the parens on different rows."
+                            forceVertical =
+                                locExpr.start.row /= locExpr.end.row
+                        in
+                        Ok
+                            { breaks = contentBreaks
+                            , nodes =
+                                [ lpnBracketNode
+                                    (ParenBlock
+                                        { forceVertical = forceVertical
+                                        , checkContentVertical = True
+                                        -- Recorded here because only the AST can
+                                        -- answer it: the logical stage has no
+                                        -- rendered box, and the author's rows are
+                                        -- exactly the fact this must not depend on.
+                                        , contentAlwaysBreaks = contentBreaks
+                                        }
+                                    )
+                                    locExpr.end
+                                    nodes
+                                ]
+                            }
+            )
+
+
+{-| `Src.Annotated` — `e : T`, the inside of an annotated parenthesized
+expression (D358). The parser only ever puts one inside a `Src.Parens`, which
+lays out the brackets; this is the expression, a colon and the type, flowing
+across like a signature's `name : Type`. The colon is anchored where the
+expression ends, so a comment written after the colon sorts after it.
+
+The author's rows decide the layout, as they do for a lambda's body: a type
+written on a later row than the expression ends on drops to its own indented
+line, colon first, the way a broken binop chain puts its operator first.
+
+So the colon stays on the expression's row only when all of `e : T` was
+written on one row and renders on one. Anything else drops, and the dropped
+layout is the fixed point, since its type is always on a row after the
+expression's. Keeping the colon inline was tried for the other shapes and does
+not survive its own output: a type written across rows renders below the colon,
+which the reparse reads as a type on a later row; an `if`, `when` or `let`
+breaks open, and the colon after its last branch landed on a row of its own;
+and after a call or a `|>` chain written across rows, `bar : Int` reads as
+annotating the last argument rather than the whole expression. -}
+insertAnnotated : { expression : Src.Expression, annotation : Src.Type } -> Result String Inserted
+insertAnnotated { expression, annotation } =
+    insertExpressionWith expression
+        |> Result.andThen
+            (\{ nodes = exprNodes, breaks = exprBreaks } ->
+                makeSignatureBranch annotation
+                    |> Result.map
+                        (\typeNodes ->
+                            let
+                                -- Anchored where the colon renders. Inline, that
+                                -- is where the expression ends, so a comment
+                                -- written after the colon sorts after it.
+                                -- Dropped, it leads the type's row: anchored at
+                                -- the expression's end, a `--` after the
+                                -- expression sorted after the colon, rendered on
+                                -- the type's row, and read back there moved again.
+                                colonNode =
+                                    if drops then
+                                        lpnLeaf (mkZeroWidthText annotation.start ":")
+
+                                    else
+                                        lpnLeaf (mkZeroWidthText expression.end ":")
+
+                                drops =
+                                    (expression.start.row /= annotation.end.row)
+                                        || exprBreaks
+                            in
+                            if drops then
+                                let
+                                    -- D364: a type that starts with a record
+                                    -- glues it to the colon, `: { x : Int` with
+                                    -- the record's rows under its `{`, rather
+                                    -- than dropping it below a colon left alone
+                                    -- on its row.
+                                    content =
+                                        if startsWithRecordType typeNodes then
+                                            lpnNode
+                                                (PrefixGlue
+                                                    { start = annotation.start
+                                                    , end = annotation.start
+                                                    , value = PrefixAnnotationColon
+                                                    }
+                                                )
+                                                typeNodes
+
+                                        else
+                                            plainAcross ([ colonNode ] ++ typeNodes)
+
+                                    -- D365: after an `if`, `when` or `let` the
+                                    -- colon goes in the keyword's column, where
+                                    -- `else` and `in` sit, since +4 is a branch
+                                    -- body's column after an `if` and a
+                                    -- pattern's after a `when`. A `BodyBlock` is
+                                    -- a new row with no step in.
+                                    block =
+                                        if isBlockExpression expression then
+                                            BodyBlock
+
+                                        else
+                                            IndentedBlock
+                                in
+                                { nodes = exprNodes ++ [ lpnNode block [ content ] ], breaks = exprBreaks }
+
+                            else
+                                { nodes = [ plainAcross (exprNodes ++ [ colonNode ] ++ typeNodes) ], breaks = exprBreaks }
+                        )
+            )
+
+
+{-| An `if`, `when` or `let` written directly as the annotated expression. -}
+isBlockExpression : Src.Expression -> Bool
+isBlockExpression expr =
+    when expr.value is
+        Src.If _ ->
+            True
+
+        Src.When _ ->
+            True
+
+        Src.Let _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| Whether a type's first node is a record type, `{ x : Int }` or
+`{ r | x : Int }`: the one kind of type that, after a colon, drops below it
+when it renders across rows. -}
+startsWithRecordType : Array LPNode -> Bool
+startsWithRecordType typeNodes =
+    when Array.first typeNodes is
+        Just first ->
+            when lpnShape first is
+                AlwaysVertical (ListCurly RecordType) ->
+                    True
+
+                AllAcrossOrAllVertical (ListCurly RecordType) ->
+                    True
+
+                RecordUpdate _ ->
+                    True
+
+                _ ->
+                    False
+
+        Nothing ->
+            False
+
+
+{-| `Src.Update` — a record update `{ base | field = ... }`. `locExpr.end` is
+the closing `}`. -}
+insertUpdate : Src.Expression -> { record : Src.Expression, newValues : Array Src.RecordField } -> Result String Inserted
+insertUpdate locExpr { record = record, newValues = newValues } =
+    let
+        recText =
+            simpleExprText record
+
+        -- The base record expression's source range. Used both as
+        -- the inline-update text and as the source-position anchor
+        -- for the RecordUpdate LPT node, so a comment between the
+        -- base and `|` (or between `|` and the first field) can
+        -- still locate the RecordUpdate subtree during placement.
+        recLoc =
+            -- `start` anchors the base; `end` is the *whole* update's
+            -- closing `}` (locExpr.end), not just the base name, so the
+            -- RecordUpdate subtree's row range covers the closing brace.
+            -- Otherwise a comment after the last field but before `}`
+            -- falls outside the range and escapes to the next sibling
+            -- on reparse (non-idempotent). `value` stays the base text
+            -- used for rendering.
+            { start = record.start
+            , end = locExpr.end
+            , value = recText
+            }
+    in
+    if String.isEmpty recText then
+        -- `simpleExprText` couldn't flatten the base to a single inline
+        -- token (a lambda/let/if/when, or a multi-binding let / multi-branch
+        -- when reached indirectly through one of the recursive cases it DOES
+        -- handle). Fail loudly rather than silently dropping the base —
+        -- `RecordUpdate`'s LPT representation has no way to carry it
+        -- otherwise, and an empty base is not valid Gren.
+        Err "record update base is an expression shape gren-format can't yet express as a single inline token (e.g. a lambda/let/if/when)"
+
+    else
+        traverseResult insertRecordFieldWith newValues
+            |> Result.map
+                (\fields ->
+                    let
+                        fieldNodes =
+                            Array.map .node fields
+
+                        -- The base is a name or an access, which
+                        -- `simpleExprText` could write as one token.
+                        breaks =
+                            exprAlwaysBreaks record || Array.any .breaks fields
+                    in
+                    { breaks = breaks
+                    , nodes =
+                        if Array.isEmpty fieldNodes then
+                            -- Unreachable defensive guard: a record update with zero
+                            -- fields (`{ r | }`) is not valid Gren — the parser
+                            -- requires at least one field — so `newValues` is never
+                            -- empty here.
+                            [ lpnLeaf (mkText locExpr.start "{}") ]
+
+                        else
+                            -- One uniform combinator for every record update, single-
+                            -- or multi-field (mirrors elm-format's `extensionGroup`):
+                            -- the author's layout chooses inline `{ b | a = 1, c = 2 }`
+                            -- vs the expanded `{ b` / `| a = 1` / `, c = 2` / `}` form.
+                            -- Single-field updates are no longer special-cased into a
+                            -- compact shape — a single field whose value spans rows now
+                            -- expands the same way a multi-field update does, matching
+                            -- elm-format (previously it stayed `{ b | f = <block> }`).
+                            -- Close position (`locExpr.end`) so the descent guards
+                            -- classify a comment before/after the `}` correctly (inside
+                            -- stays; past it escapes); OPEN position (`locExpr.start`)
+                            -- so one written just past the `{` is known to be inside
+                            -- and stays there (`{ {- c -} rec | a = 1 }`) instead of
+                            -- being hoisted above the whole update. Which side of the
+                            -- base name it landed on is decided in `Comments.gren`
+                            -- against `recLoc.start` -- before the base is the opener
+                            -- slot, after it is the ambiguous `|` slot.
+                            [ lpnBracketNode
+                                (RecordUpdate
+                                    { name = recLoc
+                                    -- Author rows, OR a field value that breaks on
+                                    -- its own — see the array literal's, the same
+                                    -- commit-up-front reason and the same
+                                    -- trailing-comment consequence.
+                                    , forceVertical =
+                                        recordFieldsSpanRows newValues
+                                            || Array.any .breaks fields
+                                    }
+                                )
+                                locExpr.end
+                                fieldNodes
+                                |> lpnWithBracketStart locExpr.start
+                            ]
+                    }
+                )
+
+
+{-| `Src.Binops` — either a `|>`/`<|` pipeline or an ordinary operator chain.
+Both re-flatten the left-nested tree from `locExpr`; only `operator` is needed
+from the payload (to pick the branch and label the pipeline). -}
+insertBinops : Src.Expression -> { left : Src.Expression, operator : Located String, right : Src.Expression } -> Result String Inserted
+insertBinops locExpr { operator = locStringOp } =
+    if isPipelineOp locStringOp.value then
+        let
+            flattened =
+                flattenPipeline locExpr
+
+            -- Signal B for pipelines: a newline between the seed and the
+            -- first step, or between consecutive steps, means the author
+            -- wrote the pipeline across rows, so it stays one-step-per-line.
+            -- (The `|>` sits between an item's end and the next body's
+            -- start, so spanning shows up as the next body starting on a
+            -- later row than the previous item ended.)
+            forceVertical =
+                itemsSpanRows
+                    ([ { start = flattened.seed.start, end = flattened.seed.end } ]
+                        ++ Array.map (\s -> { start = s.body.start, end = s.body.end }) flattened.steps
+                    )
+        in
+        insertExpressionWith flattened.seed
+            |> Result.andThen
+                (\{ nodes = seedNodes, breaks = seedBreaks } ->
+                    -- Each step's node, then the seed's nodes before them: a
+                    -- fold pushing each onto the ones before it was quadratic
+                    -- in a long pipeline (geng-lang m3-sweep.md §SW36).
+                    traverseResult
+                        (\step ->
+                            let
+                                opNode =
+                                    lpnLeaf (mkTextFromLocString step.op)
+                            in
+                            insertStepBody locStringOp.value step.body
+                                |> Result.map
+                                    (\{ nodes = bodyNodes, breaks } ->
+                                        -- PipelineStep already indents its body +4, so unwrap a
+                                        -- lone AcrossOrVertical (from a function call) to keep the
+                                        -- token flow directly under the step, avoiding a second +4
+                                        -- of indentation.
+                                        --
+                                        -- The unwrap drops the node, so the step keeps its
+                                        -- `forceVertical` -- see `PipelineStep`. Without that,
+                                        -- `seed |> fn one` / `two` came back on ONE row, while the
+                                        -- same call kept the author's break in a plain body, after
+                                        -- `++`, and in the parenthesized spelling `|> (fn one` /
+                                        -- `two)`.
+                                        let
+                                            unwrapped =
+                                                when Array.popFirst bodyNodes is
+                                                    Just { first = onlyNode, rest = [] } ->
+                                                        when lpnShape onlyNode is
+                                                            AcrossOrVertical flow ->
+                                                                { nodes = lpnChildren onlyNode
+                                                                , forceVertical = flow.forceVertical
+                                                                }
+
+                                                            _ ->
+                                                                { nodes = bodyNodes, forceVertical = False }
+
+                                                    Just _ ->
+                                                        -- A multi-node body is a block: a `let`
+                                                        -- (`[let, bindings, in, body]`), or a lambda
+                                                        -- (`[\pats ->, body]`). Spreading those into
+                                                        -- the step's own +4 flow shifts a `let`'s `in`
+                                                        -- and result off `let` — they align with the
+                                                        -- bindings instead. Wrap them in a self-
+                                                        -- contained `BodyBlock` so the block renders
+                                                        -- with its own internal alignment (exactly as a
+                                                        -- top-level decl body holds the same nodes) and
+                                                        -- the step just drops it below the operator.
+                                                        { nodes = [ lpnNode BodyBlock bodyNodes ]
+                                                        , forceVertical = False
+                                                        }
+
+                                                    Nothing ->
+                                                        { nodes = bodyNodes, forceVertical = False }
+                                        in
+                                        { node =
+                                            lpnNode
+                                                (PipelineStep { forceVertical = unwrapped.forceVertical })
+                                                ([ opNode ] ++ unwrapped.nodes)
+                                        , breaks = breaks
+                                        }
+                                    )
+                        )
+                        flattened.steps
+                        -- Wrap the seed + steps in a single Pipeline container so the
+                        -- renderer can choose inline (fits) vs one-step-per-line.
+                        |> Result.map
+                            (\steps ->
+                                { nodes = [ lpnNode (Pipeline { forceVertical = forceVertical, op = locStringOp.value }) (seedNodes ++ Array.map .node steps) ]
+                                , breaks = seedBreaks || Array.any .breaks steps
+                                }
+                            )
+                )
+
+    else
+        -- Flatten the whole chain (not recurse into it) so the Binop
+        -- container wraps the entire chain exactly once, as one `OpAndRhs`
+        -- per operator (`buildOpAndRhsChain`).
+        let
+            chain =
+                flattenBinop locExpr
+        in
+        traverseResult insertExpressionWith chain.operands
+            |> Result.map
+                (\operands ->
+                    let
+                        nested =
+                            buildOpAndRhsChain (Array.map .nodes operands) chain.ops
+
+                        forceVertical =
+                            binopForceVertical chain.operands chain.ops
+                                || Array.any operandForcesBinopBreak chain.operands
+                    in
+                    { nodes = [ lpnNode (Binop { forceVertical = forceVertical }) nested ]
+                    , breaks = Array.any .breaks operands
+                    }
+                )
+
+
+{-| `Src.Call` — a function applied to arguments. Arguments the author wrote
+across rows indent +4 from the function name (`AcrossOrVertical`), keeping
+them visually distinct from the surrounding context. -}
+insertCall : { fn : Src.Expression, args : Array Src.Expression } -> Result String Inserted
+insertCall { fn = fnExpr, args = argsExprs } =
+    insertExpressionWith fnExpr
+        |> Result.andThen
+            (\fn ->
+                traverseResult insertExpressionAsItemWith argsExprs
+                    |> Result.map
+                        (\args ->
+                            let
+                                allNodes =
+                                    fn.nodes ++ Array.map .node args
+
+                                forceVertical =
+                                    itemsSpanRows
+                                        ([ { start = fnExpr.start, end = fnExpr.end } ]
+                                            ++ Array.map (\a -> { start = a.start, end = a.end }) argsExprs
+                                        )
+                            in
+                            { nodes = [ lpnNode (AcrossOrVertical { forceVertical = forceVertical, checkContentVertical = True }) allNodes ]
+                            , breaks = fn.breaks || Array.any .breaks args
+                            }
+                        )
+            )
+
+
+{-| `Src.Lambda` — `\patterns -> body`. `locExpr.start` anchors the `\`. -}
+insertLambda : Src.Expression -> { patterns : Array Src.Pattern, body : Src.Expression } -> Result String Inserted
+insertLambda locExpr { patterns = patterns, body = body } =
+    resultConcatMap insertArgPattern patterns
+        |> Result.andThen
+            (\patNodes ->
+                let
+                    -- Wrap first pattern in PrefixGlue PrefixLambdaHead so
+                    -- Formatter.Render emits \ immediately before the pattern
+                    -- (no space). This works for all pattern shapes including
+                    -- record ({ x, y }) and array ([ x, y ]) whose opening
+                    -- bracket is synthesised during rendering, so descending to
+                    -- the pattern's first text leaf would skip past it.
+                    backslashLoc =
+                        { start = locExpr.start
+                        , end = { row = locExpr.start.row, col = locExpr.start.col + 1 }
+                        , value = PrefixLambdaHead
+                        }
+
+                    updatedPatNodes =
+                        when Array.popFirst patNodes is
+                            Nothing ->
+                                patNodes
+
+                            Just { first = firstPat, rest = restPats } ->
+                                Array.pushFirst (lpnNode (PrefixGlue backslashLoc) [ firstPat ]) restPats
+
+                    arrowNode =
+                        lpnLeaf (SynthesizedText "->")
+
+                    -- A block-like body (`let`/`if`/`when`) is already a
+                    -- vertical structure whose inner rows carry their own
+                    -- `IndentedBlock` indentation. Wrapping it through
+                    -- `insertExpressionAsItem` would bundle those rows under
+                    -- an extra `AcrossOrVertical`, whose +4 continuation
+                    -- indent stacks on top of the inner blocks and
+                    -- double-indents the `let` bindings / branch bodies. So
+                    -- for those, drop the raw rows straight in. Other bodies
+                    -- keep `insertExpressionAsItem` so a call body still gets
+                    -- the +4 arg-flow continuation.
+                    --
+                    -- A block body also always drops to its own line under
+                    -- `->` (see `bodyShape`), matching elm-format — `let`/`if`/
+                    -- `when` never stay glued to the `->`.
+                    isBlockBody =
+                        when body.value is
+                            Src.Let _ ->
+                                True
+
+                            Src.If _ ->
+                                True
+
+                            Src.When _ ->
+                                True
+
+                            _ ->
+                                False
+
+                    lastPatternEndRow =
+                        Array.last patterns
+                            |> Maybe.map (\p -> p.end.row)
+                            |> Maybe.withDefault locExpr.start.row
+
+                    lambdaBodyForceVertical =
+                        body.start.row > lastPatternEndRow
+
+                    -- A body that breaks WHATEVER the author wrote — an
+                    -- `if`/`when`/`let`, at any depth — cannot be left in
+                    -- `SoftIndentedBlock` on a same-row source (`\x -> {- c -}
+                    -- if …`): the render would break the body onto its own line
+                    -- while a leading comment stayed glued to `->`, a shape that
+                    -- only reparses back into an `IndentedBlock` (whose
+                    -- leading-comment redirect forces the comment onto its own
+                    -- line unconditionally), so the file would oscillate.
+                    -- Treating such a body as force-vertical up front picks
+                    -- `IndentedBlock` from the very first format, matching what
+                    -- every later reparse settles on.
+                    --
+                    -- `exprAlwaysBreaks` holds of a body with one at any depth,
+                    -- both operands of every binop included, so one buried
+                    -- under a tighter operator counts (`node |> 0 <| (if …) / y`
+                    -- parses as `((node |> 0) <| (if …)) / y`). The body's
+                    -- insertion answers it (`Inserted`).
+                    --
+                    -- A mixed `|>`/`<|` pipeline used to count as always-breaking
+                    -- here. It no longer breaks unless the author broke it, so
+                    -- `lambdaBodyForceVertical` above is what decides it, like
+                    -- every other row-dependent construct.
+                    --
+                    -- A `let`/`if`/`when` body always drops to its own line
+                    -- under `->` (elm-format never glues the keyword to the
+                    -- arrow); other bodies follow the author's row placement.
+                    bodyShape bodyAlwaysBreaksVertical =
+                        if lambdaBodyForceVertical || isBlockBody || bodyAlwaysBreaksVertical then
+                            IndentedBlock
+
+                        else
+                            SoftIndentedBlock
+
+                    bodyBlockResult =
+                        if isBlockBody then
+                            insertExpressionWith body
+                                |> Result.map (\inner -> { block = lpnNode (bodyShape inner.breaks) inner.nodes, breaks = inner.breaks })
+
+                        else
+                            insertExpressionAsItemWith body
+                                |> Result.map (\item -> { block = lpnNode (bodyShape item.breaks) [ item.node ], breaks = item.breaks })
+                in
+                bodyBlockResult
+                    |> Result.map
+                        (\{ block = bodyBlock, breaks } ->
+                            -- Bundle the `->` with the patterns so the body is
+                            -- the only thing that can break to a new line.
+                            let
+                                patsWithArrow =
+                                    plainAcross (updatedPatNodes ++ [ arrowNode ])
+                            in
+                            { nodes = [ patsWithArrow, bodyBlock ], breaks = breaks }
+                        )
+            )
+
+
+{-| `Src.Meant` — `meant REASON EXPRESSION` (geng-lang m4-refine-t1.md TO23).
+`locExpr.start` anchors the keyword. Laid out as a lambda is: `meant Reason`
+never breaks, and the expression follows on the line when the author wrote it
+there, or drops below it, indented, when it was written below or is a block
+(`let`/`if`/`when`, which never stays glued to the head) or breaks whatever
+the author wrote. -}
+insertMeant : Src.Expression -> { reason : Located String, expression : Src.Expression } -> Result String Inserted
+insertMeant locExpr { reason = reason, expression = body } =
+    let
+        headNode =
+            plainAcross
+                [ lpnLeaf (mkText locExpr.start "meant")
+                , lpnLeaf (mkText reason.start reason.value)
+                ]
+
+        isBlockBody =
+            when body.value is
+                Src.Let _ ->
+                    True
+
+                Src.If _ ->
+                    True
+
+                Src.When _ ->
+                    True
+
+                _ ->
+                    False
+
+        bodyShape bodyAlwaysBreaks =
+            if body.start.row > reason.end.row || isBlockBody || bodyAlwaysBreaks then
+                IndentedBlock
+
+            else
+                SoftIndentedBlock
+
+        bodyBlockResult =
+            if isBlockBody then
+                insertExpressionWith body
+                    |> Result.map (\inner -> { block = lpnNode (bodyShape inner.breaks) inner.nodes, breaks = inner.breaks })
+
+            else
+                insertExpressionAsItemWith body
+                    |> Result.map (\item -> { block = lpnNode (bodyShape item.breaks) [ item.node ], breaks = item.breaks })
+    in
+    bodyBlockResult
+        |> Result.map (\{ block = bodyBlock, breaks } -> { nodes = [ headNode, bodyBlock ], breaks = breaks })
+
+
+{-| `Src.Let` — `let defs in body`. `locExpr.start` anchors the `let` keyword. -}
+insertLet : Src.Expression -> { defs : Array (Located Src.Def), body : Src.Expression } -> Result String (Array LPNode)
+insertLet locExpr { defs = defs, body = body } =
+    let
+        letNode =
+            lpnLeaf (mkText locExpr.start "let")
+
+        -- `in` is synthesized with NO source position: `Src.Let` records only
+        -- `{ defs, body }`, and the parser skips the keyword without capturing
+        -- where it sat. This is load-bearing for comment placement: a comment in
+        -- the gap between the last binding and the body can't be told apart as
+        -- "trailing the binding" vs "leading the body", so `Comments.gren` routes
+        -- all such comments below `in`. That diverges from elm-format on the
+        -- trailing-binding case and CANNOT be matched here — do not try to keep it
+        -- with the bindings (it oscillates). See README divergence #22 and the
+        -- `LetInTrailingComment` fixture before touching this.
+        inNode =
+            lpnLeaf (SynthesizedText "in")
+    in
+    resultConcatMap insertLetDef defs
+        |> Result.andThen
+            (\defNodes ->
+                insertExpressionAsBlock BodyBlock body
+                    |> Result.map (\bodyNode -> [ letNode ] ++ defNodes ++ [ inNode, bodyNode ])
+            )
+
+
+{-| `Src.If` — `if/then/else` with optional `else if` branches. `locExpr.start`
+anchors the leading `if`. -}
+insertIf : Src.Expression -> { branches : Array Src.IfBranch, elseBranch : Src.Expression } -> Result String (Array LPNode)
+insertIf locExpr { branches = branches, elseBranch = elseBranch } =
+    when Array.popFirst branches is
+        Nothing ->
+            Err "If: no branches"
+
+        Just { first = firstBranch, rest = restBranches } ->
+            let
+                ifNode =
+                    lpnLeaf (mkText locExpr.start "if")
+
+                thenNode =
+                    lpnLeaf (SynthesizedText "then")
+
+                elseNode =
+                    lpnLeaf (SynthesizedText "else")
+            in
+            insertExpression firstBranch.test
+                |> Result.andThen
+                    (\testNodes ->
+                        let
+                            condForceVertical =
+                                firstBranch.test.start.row > locExpr.start.row
+
+                            condNode =
+                                lpnNode (IfCondition { forceVertical = condForceVertical }) ([ ifNode ] ++ testNodes ++ [ thenNode ])
+                        in
+                        insertExpressionAsBlock IndentedBlock firstBranch.body
+                            |> Result.andThen
+                                (\bodyNode ->
+                                    resultFoldl folderInsertElseIfBranch
+                                        { nodes = Builder.empty 0 |> Builder.pushLast condNode |> Builder.pushLast bodyNode
+                                        , lastBody = bodyNode
+                                        }
+                                        restBranches
+                                        |> Result.andThen
+                                            (\elseIfs ->
+                                                insertExpressionAsBlock IndentedBlock elseBranch
+                                                    |> Result.map
+                                                        (\elseBodyNode ->
+                                                            elseIfs.nodes
+                                                                |> Builder.pushLast elseNode
+                                                                |> Builder.pushLast elseBodyNode
+                                                                |> Builder.toArray
+                                                        )
+                                            )
+                                )
+                    )
+
+
+{-| `Src.When` — `when scrutinee is` with branches. `locExpr.start` anchors the
+`when` keyword. -}
+insertWhen : Src.Expression -> { expression : Src.Expression, branches : Array Src.WhenBranch } -> Result String (Array LPNode)
+insertWhen locExpr { expression = expression, branches = branches } =
+    let
+        whenNode =
+            lpnLeaf (mkText locExpr.start "when")
+
+        isNode =
+            lpnLeaf (SynthesizedText "is")
+    in
+    insertExpression expression
+        |> Result.andThen
+            (\exprNodes ->
+                traverseResult insertWhenBranch branches
+                    |> Result.map
+                        (\branchNodes ->
+                            -- WhenFlow: flat "when scrutinee is" when authored
+                            -- on one line;
+                            -- broken puts `is` back at the `when` column so the
+                            -- keyword pair is visually symmetric. Also aligns
+                            -- branches to `when`'s actual column (not the
+                            -- abstract nesting level), so preceding inline
+                            -- comments don't push branches too far right.
+                            let
+                                whenForceVertical =
+                                    expression.start.row > locExpr.start.row
+                            in
+                            [ lpnNode (WhenFlow { forceVertical = whenForceVertical }) ([ whenNode ] ++ exprNodes ++ [ isNode, lpnNode IndentedBlock branchNodes ]) ]
+                        )
+            )
+
+
+{-| Extract text from expression shapes that can round-trip as a single inline
+token — used for the base of a record update (`{ base | field = ... }`),
+whose LPT representation (`RecordUpdate`) carries the base as a flat
+`Located String`, not a full subtree.
+
+Gren's parser accepts ANY expression as an update base (`recordParser` in
+compiler-common's `Compiler/Parse/Expression.gren` parses the pre-`|` term
+via the full expression parser, unlike the plain-record-literal branch,
+which is restricted to a bare `Var`) — so every `Src.Expression_`
+constructor can legally reach here, and silently emitting `""` for an
+unhandled one drops the base entirely, corrupting the output (verified: it
+produces text that fails to re-parse). `insertUpdate` treats an empty result
+as failure and `Err`s instead of using it.
+
+Returns `""` for the two shapes that genuinely cannot be written on a single
+line, since Gren's layout/offside rule requires each one to start its own
+source row (verified empirically, not merely assumed): a `let` with 2+
+bindings, and a `when` with 2+ branches. `Lambda`/`Let`/`If`/`When` are left
+unhandled entirely (not just those two shapes) — precisely reproducing them
+inline would also need a pattern-to-text conversion this function doesn't
+have, and a base that's itself a lambda/let/if/when is exotic enough that
+failing loudly is preferable to a growing pile of special cases.
+-}
+simpleExprText : Src.Expression -> String
+simpleExprText locExpr =
+    when locExpr.value is
+        Src.Var { name = name } ->
+            name
+
+        Src.VarQual { qualifier = q, name = n } ->
+            q ++ "." ++ n
+
+        Src.Access { expression = expr, accessor = acc } ->
+            simpleExprText expr ++ "." ++ acc
+
+        Src.Accessor field ->
+            "." ++ field
+
+        Src.CharLiteral literal ->
+            literal.text
+
+        Src.StringLiteral literal ->
+            -- A multi-line string cannot be written on one line without
+            -- respelling it, which the formatter does not do (geng-lang D602).
+            if String.contains "\n" literal.text then
+                ""
+
+            else
+                literal.text
+
+        Src.NumberLiteral outcome ->
+            when outcome is
+                PN.Integer n ->
+                    n.text
+
+                PN.FloatingPoint n ->
+                    n.text
+
+                PN.Hex n ->
+                    n.text
+
+        Src.Operator opString ->
+            -- The parser wraps an operator-as-value (`(+)`) in a `Parens`
+            -- node around a bare `Operator` payload (no parens in the
+            -- string itself) — the `Parens` case below supplies them.
+            opString
+
+        Src.Parens inner ->
+            let
+                t =
+                    simpleExprText inner
+            in
+            if String.isEmpty t then
+                ""
+
+            else
+                "(" ++ t ++ ")"
+
+        Src.Negate expr ->
+            let
+                t =
+                    simpleExprText expr
+            in
+            if String.isEmpty t then
+                ""
+
+            else
+                "-" ++ t
+
+        Src.Binops { left = lhs, operator = op, right = rhs } ->
+            let
+                lText =
+                    simpleExprText lhs
+
+                rText =
+                    simpleExprText rhs
+            in
+            if String.isEmpty lText || String.isEmpty rText then
+                ""
+
+            else
+                lText ++ " " ++ op.value ++ " " ++ rText
+
+        Src.ArrayLiteral exprArray ->
+            let
+                itemTexts =
+                    Array.map simpleExprText exprArray
+            in
+            if Array.any String.isEmpty itemTexts then
+                ""
+
+            else if Array.isEmpty itemTexts then
+                "[]"
+
+            else
+                "[ " ++ String.join ", " itemTexts ++ " ]"
+
+        Src.Record fieldArray ->
+            let
+                fieldTexts =
+                    Array.mapAndKeepJust simpleFieldText fieldArray
+            in
+            if Array.length fieldTexts /= Array.length fieldArray then
+                ""
+
+            else if Array.isEmpty fieldTexts then
+                "{}"
+
+            else
+                "{ " ++ String.join ", " fieldTexts ++ " }"
+
+        Src.Update { record = baseExpr, newValues = fieldArray } ->
+            let
+                baseText =
+                    simpleExprText baseExpr
+
+                fieldTexts =
+                    Array.mapAndKeepJust simpleFieldText fieldArray
+            in
+            if String.isEmpty baseText || Array.length fieldTexts /= Array.length fieldArray then
+                ""
+
+            else
+                "{ " ++ baseText ++ " | " ++ String.join ", " fieldTexts ++ " }"
+
+        Src.Call { fn = fnExpr, args = argsExprs } ->
+            let
+                fnText =
+                    simpleExprText fnExpr
+
+                argTexts =
+                    Array.map simpleExprText argsExprs
+
+                anyEmpty =
+                    String.isEmpty fnText || Array.any String.isEmpty argTexts
+            in
+            if anyEmpty then
+                ""
+
+            else
+                String.join " " ([ fnText ] ++ argTexts)
+
+        _ ->
+            ""
+
+
+-- `field = value` text for a record field, used by `simpleExprText`'s
+-- `Record`/`Update` arms. `Nothing` if the value itself can't be flattened
+-- (propagated by the caller via an array-length check, since the field NAME
+-- is always non-empty and so can't be used as its own empty-failure signal).
+simpleFieldText : Src.RecordField -> Maybe String
+simpleFieldText field =
+    let
+        t =
+            simpleExprText field.value
+    in
+    if String.isEmpty t then
+        Nothing
+
+    else
+        Just (field.field.value ++ " = " ++ t)
+
+
+{-| Wrap an expression as a single node.
+
+A single-node expression is returned unchanged. A *multi-node* expression is a
+block — a lambda (`\pats ->` + body), or a `let`/`if` (keyword + parts) — whose
+inner parts already carry their own `IndentedBlock` indentation. (A `when` is a
+single `WhenFlow` node, so it never reaches here.) Grouping the parts with
+`plainAcross` (an `AcrossOrVertical`) would add its +4 continuation ON TOP of that
+indentation, so the block's body over-indents to +8 when the block is used as an
+array item, or nested directly under another block. `BodyBlock` joins the parts at
+the current indent with no extra continuation — exactly how a top-level decl body
+holds the same nodes — so a lambda body / `if` branch / `let` `in`+result lands at
++4 in every position (matching elm-format; see README "never 8"). An inline lambda
+body still glues to `->` (its own `SoftIndentedBlock` decides that, unchanged).
+-}
+insertExpressionAsItem : Src.Expression -> Result String LPNode
+insertExpressionAsItem locExpr =
+    insertExpressionAsItemWith locExpr
+        |> Result.map .node
+
+
+{-| `insertExpressionAsItem`, with whether the item always breaks. -}
+insertExpressionAsItemWith : Src.Expression -> Result String { node : LPNode, breaks : Bool }
+insertExpressionAsItemWith locExpr =
+    insertExpressionWith locExpr
+        |> Result.andThen
+            (\{ nodes, breaks } ->
+                when Array.popFirst nodes is
+                    Nothing ->
+                        Err "insertExpressionAsItem: empty expression"
+
+                    Just { first = onlyNode, rest = rest } ->
+                        if Array.isEmpty rest then
+                            Ok { node = onlyNode, breaks = breaks }
+
+                        else
+                            Ok { node = lpnNode BodyBlock nodes, breaks = breaks }
+            )
+
+
+{-| Wrap an expression as a single block node of the given kind.
+
+The two kinds in use differ only in how the renderer joins the body:
+
+  - `IndentedBlock` — hard newline and `+4`, for branch bodies and other
+    constructs whose body must drop onto its own indented line.
+  - `BodyBlock` — hard newline at the *current* indent (no extra `+4`), for
+    the `in` body of a `let`, which aligns with the `let` keyword.
+
+Errors when the expression produces no nodes.
+-}
+insertExpressionAsBlock : LPShape -> Src.Expression -> Result String LPNode
+insertExpressionAsBlock shape locExpr =
+    insertExpression locExpr
+        |> Result.andThen
+            (\nodes ->
+                if Array.isEmpty nodes then
+                    Err "insertExpressionAsBlock: empty expression"
+
+                else
+                    Ok (lpnNode shape nodes)
+            )
+
+
+{-| The "multi-line authored" signal for a record's (or record update's)
+fields: whether the author wrote them across more than one source row. A field
+spans from its name to the end of its value, so this reuses `itemsSpanRows`
+over those spans. Mirrors the array-literal rule in `Src.ArrayLiteral`.
+-}
+recordFieldsSpanRows : Array Src.RecordField -> Bool
+recordFieldsSpanRows fields =
+    itemsSpanRows
+        (Array.map (\f -> { start = f.field.start, end = f.value.end }) fields)
+
+
+{-| Folder for fields of a record literal or record update.
+
+Produces one container node per field, holding the field name, an `=`
+separator, and the converted value nodes. The container shape depends on the
+value's shape, because a field value that is itself a block-bodied construct
+would otherwise double-indent: the field's own flow adds +4, and the value's
+body block adds a second +4.
+
+  - A **lambda** drops as a unit when the author broke its body across rows: the
+    whole lambda — header and all — drops one level under the field via `BodyBlock`
+    (`\pats ->` at the field's indent, body +4 under that), matching elm-format and
+    this formatter's own lambda in a decl body / `let` binding / `when` branch. A
+    lambda with a single-line body instead stays glued on the `=` line, header and
+    body together (`IndentedBlock` around the whole field, no extra nest). The body
+    being an `IndentedBlock` (vs `SoftIndentedBlock`) is the multi-line signal.
+  - An **always-breaking** value — `if`, `when`, `let`, or parens around one
+    (`valueAlwaysBreaks`) — drops its header onto the next line, so the
+    construct's aligned keywords (`else`, `in`) sit one level under the field.
+    `BodyBlock` forces that drop with no extra nest, leaving the value's
+    internal blocks to supply their own.
+  - Every other value uses the plain `AcrossOrVertical`, which keeps a one-row
+    value inline and indents a continuation the author wrote across rows +4.
+
+This applies to both record literals and record updates: the literal renders a
+field through the list-item rendering path, and the update through
+`makeRecordUpdateBox`; both dispatch on the container shape so the
+`IndentedBlock`/`BodyBlock` intent is honored either way.
+-}
+insertRecordFieldWith : Src.RecordField -> Result String { node : LPNode, breaks : Bool }
+insertRecordFieldWith field =
+    let
+        fieldNameNode =
+            lpnLeaf (mkTextFromLocString field.field)
+
+        eqNode =
+            lpnLeaf (SynthesizedText "=")
+
+        plainContainer valueNodes =
+            plainAcross ([ fieldNameNode, eqNode ] ++ valueNodes)
+    in
+    insertExpressionWith field.value
+        |> Result.map
+            (\{ nodes = valueNodes, breaks } ->
+                let
+                    container =
+                        when field.value.value is
+                            Src.Lambda _ ->
+                                -- Drop the WHOLE lambda below `field =` (`BodyBlock`,
+                                -- +0) whenever the lambda renders multi-line, so
+                                -- `\pats ->` lands at the field's indent — matching
+                                -- elm-format and this formatter's lambda everywhere
+                                -- else (decl body, `let` binding, `when` branch all
+                                -- drop it). A single-line-bodied lambda stays glued
+                                -- on the `= ` line (header inline, body +4).
+                                --
+                                -- Two ways a lambda renders multi-line, and the drop
+                                -- decision must agree on both across reformats or it
+                                -- oscillates:
+                                --   • the author broke the body across rows —
+                                --     `insertLambda` marks that with an `IndentedBlock`
+                                --     body (stable: an author-broken body stays broken);
+                                --   • the body's CONTENT forces a break — it contains
+                                --     an `if`/`when`/`let` (which always break) anywhere,
+                                --     even written flat and even behind parens/binops/a
+                                --     call (`\n -> 0 * (if …)`). `insertLambda` gives
+                                --     THAT a `SoftIndentedBlock` on the first format (the
+                                --     body is still on the `->` row), so keying only off
+                                --     `IndentedBlock` glued the head, then reparse — body
+                                --     now on its own row — flipped it to the drop.
+                                --     `exprAlwaysBreaks` is the row-independent content
+                                --     test that makes both formats agree; of a
+                                --     lambda it is its body's, which `breaks` is.
+                                if lambdaValueNodesAreBroken valueNodes || breaks then
+                                    plainAcross [ fieldNameNode, eqNode, lpnNode BodyBlock valueNodes ]
+
+                                else
+                                    lpnNode IndentedBlock ([ fieldNameNode, eqNode ] ++ valueNodes)
+
+                            _ ->
+                                if valueAlwaysBreaks field.value then
+                                    -- Wrap in `BodyBlock` so the header drops and
+                                    -- `else`/`in` align under the field.
+                                    plainAcross [ fieldNameNode, eqNode, lpnNode BodyBlock valueNodes ]
+
+                                else
+                                    plainContainer valueNodes
+                in
+                { node = container, breaks = breaks }
+            )
+
+
+{-| True for a field value that renders multi-line no matter how the author
+wrote it: `if`, `when` and `let` always break, and parens around one break with
+it.
+
+Such a value must be wrapped in a `BodyBlock` so it drops below `field =`. Left
+on the plain flow path it stays a bare flow item, which `factsFor` classifies as
+a `LeafItem` — "single-line, glue it" — and the soft-glue arm has no way to place
+a multi-line shape, so the format fails outright.
+
+Deliberately NOT keyed on the author's rows. A `when` used to be wrapped only
+when the author had already put it on a later row, on the reasoning that a flat
+one rendered fine as a plain item. It does not. What breaks here is a property of
+the construct, not of the source layout.
+-}
+valueAlwaysBreaks : Src.Expression -> Bool
+valueAlwaysBreaks expr =
+    when expr.value is
+        Src.If _ ->
+            True
+
+        Src.Let _ ->
+            True
+
+        Src.When _ ->
+            True
+
+        Src.Parens inner ->
+            valueAlwaysBreaks inner
+
+        Src.Annotated { expression = inner } ->
+            valueAlwaysBreaks inner
+
+        Src.Meant { expression = inner } ->
+            valueAlwaysBreaks inner
+
+        _ ->
+            False
+
+
+{-| True when a lambda's already-built value nodes carry an author-broken body —
+`insertLambda`'s `IndentedBlock` marker (the last node), set when the body was
+written across rows. Row-stable: an author-broken body stays broken on reparse. -}
+lambdaValueNodesAreBroken : Array LPNode -> Bool
+lambdaValueNodesAreBroken valueNodes =
+    when Maybe.map lpnShape (Array.last valueNodes) is
+        Just IndentedBlock ->
+            True
+
+        _ ->
+            False
+
+
+{-| True when an expression renders multi-line no matter how the author wrote it,
+because it TRANSITIVELY contains an `if`/`when`/`let` — the only constructs that
+always break. Unlike `valueAlwaysBreaks` (which stops at `Parens`), this descends
+through the wrappers a breaking child can hide behind — parens, binops, a call, a
+negation, `.field` access, a nested lambda, and bracket literals — so a lambda
+body like `0 // 0 * (if …)` is recognized as always-breaking. Used only for the
+record-field lambda-drop decision, where the test must be independent of the
+author's row layout to be a reparse fixed point.
+
+A mixed `|>`/`<|` pipeline used to count here too, on the grounds that
+`makeBackwardPipelineBox`'s `not allBackward` path gave every step a row of its
+own whatever the author wrote. It no longer does — a mixed chain the author kept
+on one row stays on it, like every other chain — so the only thing deciding a
+flat one is the author's rows, which is where every other row-dependent
+construct is already decided. -}
+exprAlwaysBreaks : Src.Expression -> Bool
+exprAlwaysBreaks expr =
+    when expr.value is
+        Src.If _ ->
+            True
+
+        Src.When _ ->
+            True
+
+        Src.Let _ ->
+            True
+
+        Src.Parens inner ->
+            exprAlwaysBreaks inner
+
+        Src.Annotated { expression = inner } ->
+            exprAlwaysBreaks inner
+
+        Src.Meant { expression = inner } ->
+            exprAlwaysBreaks inner
+
+        Src.Negate inner ->
+            exprAlwaysBreaks inner
+
+        Src.Binops payload ->
+            exprAlwaysBreaks payload.left || exprAlwaysBreaks payload.right
+
+        Src.Call payload ->
+            exprAlwaysBreaks payload.fn || Array.any exprAlwaysBreaks payload.args
+
+        Src.Access payload ->
+            exprAlwaysBreaks payload.expression
+
+        Src.Lambda payload ->
+            exprAlwaysBreaks payload.body
+
+        Src.ArrayLiteral items ->
+            Array.any exprAlwaysBreaks items
+
+        Src.Record fields ->
+            Array.any (\f -> exprAlwaysBreaks f.value) fields
+
+        Src.Update payload ->
+            exprAlwaysBreaks payload.record
+                || Array.any (\f -> exprAlwaysBreaks f.value) payload.newValues
+
+        _ ->
+            False
+
+
+{-| The nodes of a `let` definition, for `resultConcatMap`.
+
+Handles both `Src.Define` (named bindings, optionally with an inline type
+signature) and `Src.Destruct` (pattern-destructuring bindings). Each
+binding becomes one `IndentedBlock` node containing a header and a body
+block. The body always drops to the next line — one rule for every binding
+body, with no inline form. A let-level type signature is emitted as a
+sibling `IndentedBlock` before its definition.
+-}
+insertLetDef : Located Src.Def -> Result String (Array LPNode)
+insertLetDef locDef =
+    when locDef.value is
+        Src.Define def ->
+            let
+                nameNode =
+                    lpnLeaf (mkTextFromLocString def.name)
+
+                eqNode =
+                    lpnLeaf (SynthesizedText "=")
+
+                -- If the let-binding has a type signature, emit a sibling
+                -- IndentedBlock for `name : Type` before the value definition.
+                -- (Top-level signatures get their own OriginalRows; let-level
+                -- ones share the let's IndentedBlock.)
+                sigNodes =
+                    when def.typeSignature is
+                        Nothing ->
+                            Ok []
+
+                        Just sigType ->
+                            makeAnnotationBranch sigType
+                                |> Result.map
+                                    (\sigTypeNodes ->
+                                        let
+                                            colonNode =
+                                                lpnLeaf (SynthesizedText ":")
+
+                                            -- The annotation's OWN `bnd`, not the
+                                            -- value binding's. `DefineRecord` carries
+                                            -- one `name` position and it is the
+                                            -- definition's, a row (or more) BELOW the
+                                            -- annotation; reusing it here left the
+                                            -- signature flow out of source order —
+                                            -- `bnd` on row 7 followed by its type on
+                                            -- row 6 — so `Comments` could find no gap
+                                            -- inside it and every comment written in
+                                            -- the annotation escaped above or below
+                                            -- the whole binding. `locDef.start` is the
+                                            -- annotation's name when there is one and
+                                            -- the definition's when there is not.
+                                            sigNameNode =
+                                                lpnLeaf (mkText locDef.start def.name.value)
+
+                                            sigChildren =
+                                                [ sigNameNode, colonNode ] ++ sigTypeNodes
+
+                                            sigContainer =
+                                                lpnNode IndentedBlock [ plainAcross sigChildren ]
+                                        in
+                                        [ sigContainer ]
+                                    )
+            in
+            sigNodes
+                |> Result.andThen
+                    (\acc ->
+                        resultConcatMap insertArgPattern def.args
+                            |> Result.andThen
+                                (\argsNodes ->
+                                    insertExpression def.body
+                                        |> Result.map
+                                            (\bodyNodes ->
+                                                let
+                                                    header =
+                                                        plainAcross ([ nameNode ] ++ argsNodes ++ [ eqNode ])
+
+                                                    -- Same rule as the top-level (processFunctionBody):
+                                                    -- the body always drops to the next line
+                                                    -- (IndentedBlock = forced hard newline).
+                                                    bodyWrapper =
+                                                        lpnNode IndentedBlock bodyNodes
+
+                                                    container =
+                                                        lpnNode IndentedBlock [ header, bodyWrapper ]
+                                                in
+                                                Array.pushLast container acc
+                                            )
+                                )
+                    )
+
+        Src.Destruct { pattern = pattern, body = body } ->
+            insertPattern pattern
+                |> Result.andThen
+                    (\patNodes ->
+                        let
+                            eqNode =
+                                lpnLeaf (SynthesizedText "=")
+
+                            -- The destructured pattern keeps its parens when it is
+                            -- a constructor-with-payload or an `as`-alias — the
+                            -- canonical form, same as a function argument
+                            -- (`argNeedsParens`).
+                            lhsNodes =
+                                if argNeedsParens pattern.value then
+                                    [ syntheticParens patNodes ]
+
+                                else
+                                    patNodes
+                        in
+                        insertExpression body
+                            |> Result.map
+                                (\bodyNodes ->
+                                    let
+                                        -- A destructure body drops to the next line too —
+                                        -- same rule as every other binding body.
+                                        bodyWrapper =
+                                            lpnNode IndentedBlock bodyNodes
+
+                                        container =
+                                            lpnNode IndentedBlock (lhsNodes ++ [ eqNode, bodyWrapper ])
+                                    in
+                                    [ container ]
+                                )
+                    )
+
+
+{-| Folder for `else if` branches of an `If` expression.
+
+Emits two sibling nodes per branch: an `IfCondition` containing
+`else if <test> then`, followed by an `IndentedBlock` for the branch body.
+
+Layout detection: the condition is treated as *stacked* (on its own line under
+`else if`) when it starts more than two rows below the previous body AND the
+body starts more than one row below the condition — see `condForceVertical`
+below for why it takes both.  `prevEnd` is taken from the previous body's
+closing-bracket position (`lpnLastBracketEnd`), falling back to its last
+positioned token (`lpnLastPos`).  The bracket-end is used because the closing
+`}` / `]` is not itself a positioned token yet it occupies a row: without this, a
+multi-line record body underreports its last row by one and the row guard fires
+incorrectly, stacking an `else if` that the author wrote flat.
+
+The nodes go into a Builder, used once per step, beside the last body, the one
+node a step reads: with an Array, each branch copied every node before it
+(geng-lang m3-sweep.md §SW37).
+
+-}
+folderInsertElseIfBranch : Src.IfBranch -> (taken acc : { nodes : Builder LPNode, lastBody : LPNode }) -> Result String { nodes : Builder LPNode, lastBody : LPNode }
+folderInsertElseIfBranch branch acc =
+    let
+        -- `else if` has no AST position. Anchor it zero-width at the end of the
+        -- preceding branch body (a real, stable position), so a comment written
+        -- between `else if` and its condition sorts *after* it and lands inside
+        -- this branch's condition consistently across reformats. (Left
+        -- position-less, the comment can't enter the condition and drifts.)
+        prevEnd =
+            Just acc.lastBody
+                |> Maybe.andThen
+                    (\last ->
+                        -- Take whichever of the closing-bracket position and the
+                        -- last positioned token sits on the LATER row. The bracket
+                        -- end matters when the body ENDS in a multi-line record /
+                        -- array whose `}` / `]` is not itself a token (it would
+                        -- underreport the last row by one). But when the container
+                        -- is only PART of the body and a real token follows it
+                        -- (`|> Array.pushLast { … }\n    |> Loop`), the bracket end
+                        -- is an EARLIER row than that trailing token, and preferring
+                        -- it unconditionally underreports the body's true last row —
+                        -- making `test.row > prevEnd.row + 2` fire and stacking an
+                        -- `else if` the author wrote flat (non-idempotent: the stack
+                        -- shifts rows, which flips the decision again on reparse).
+                        when { brk = lpnLastBracketEnd last, tok = lpnLastPos last } is
+                            { brk = Just brkPos, tok = Just tokPos } ->
+                                if brkPos.row >= tokPos.row then
+                                    Just brkPos
+
+                                else
+                                    Just tokPos
+
+                            { brk = Just brkPos, tok = Nothing } ->
+                                Just brkPos
+
+                            { brk = Nothing, tok = tok } ->
+                                tok
+                    )
+                |> Maybe.withDefault branch.test.start
+
+        elseIfNode =
+            lpnLeaf (mkZeroWidthText prevEnd "else if")
+
+        thenNode =
+            lpnLeaf (SynthesizedText "then")
+    in
+    insertExpression branch.test
+        |> Result.andThen
+            (\testNodes ->
+                let
+                    -- Two questions, both of which a stacked condition answers
+                    -- yes and a flat one answers no. Neither is sound alone,
+                    -- because `else if` has no AST position and each proxy for
+                    -- its row is widened by something that is not layout:
+                    -- `condBelowPrev` by anything the author put between the
+                    -- previous body and the `else if` (a second blank line, or a
+                    -- comment), `bodyBelowCond` by a comment written under
+                    -- `then`. Neither of those moves BOTH, and a genuinely
+                    -- stacked condition moves both, so the conjunction is stable
+                    -- under either. On its own, `condBelowPrev` stacked
+                    -- conditions the author wrote flat.
+                    --
+                    -- `+ 2` on the first: the flat spelling puts `else if` one
+                    -- blank line below the previous body, so its condition
+                    -- starts exactly two rows down.
+                    condBelowPrev =
+                        branch.test.start.row > prevEnd.row + 2
+
+                    -- `then` gets a row of its own only in the stacked form, so
+                    -- a flat condition's body starts on the row right after the
+                    -- condition ends.
+                    bodyBelowCond =
+                        branch.body.start.row > branch.test.end.row + 1
+
+                    condForceVertical =
+                        condBelowPrev && bodyBelowCond
+
+                    condNode =
+                        lpnNode (IfCondition { forceVertical = condForceVertical }) ([ elseIfNode ] ++ testNodes ++ [ thenNode ])
+                in
+                insertExpressionAsBlock IndentedBlock branch.body
+                    |> Result.map
+                        (\bodyNode ->
+                            { nodes = acc.nodes |> Builder.pushLast condNode |> Builder.pushLast bodyNode
+                            , lastBody = bodyNode
+                            }
+                        )
+            )
+
+
+{-| The node of a branch of a `when ... is` expression.
+
+Produces one `WhenBranch` node per branch. The pattern nodes go into a
+`WhenBranchPattern` child, which renders them like `AcrossOrVertical` but
+appends " ->" directly after the last token — so the arrow always trails the
+pattern on the same line, whether flat or broken. The body is always in an
+`IndentedBlock` (+4 from the branch indent).
+-}
+insertWhenBranch : Src.WhenBranch -> Result String LPNode
+insertWhenBranch branch =
+    insertPattern branch.pattern
+        |> Result.andThen
+            (\patNodes ->
+                insertExpressionAsBlock IndentedBlock branch.body
+                    |> Result.map
+                        (\bodyNode ->
+                            let
+                                patternWithArrow =
+                                    lpnNode WhenBranchPattern patNodes
+
+                                container =
+                                    lpnNode WhenBranch [ patternWithArrow, bodyNode ]
+                            in
+                            container
+                        )
+            )

@@ -1,0 +1,217 @@
+module Formatter.Logical.LPTJson exposing (lptToJson)
+
+{-| Serialise the Logical Printing Tree to JSON for debugging.
+
+Exposed via the CLI's `gren-format --lpt`, which prints the tree as nested objects:
+each node carries its shape constructor (`type`, plus shape-specific fields like
+`first`/`last`/`stype` for `OriginalRows`, or the literal text for leaves)
+and a `children` array.
+
+@docs lptToJson
+-}
+
+import Json.Encode as Json
+
+import Formatter.Logical.LogicalPrintingTree exposing
+    ( LPNode
+    , LPShape(..)
+    , ListBrackets
+    , bracketsToString
+    , lpnChildren
+    , lpnShape
+    , prefixGlyph
+    , recordKindToString
+    , roleToString
+    , stypeToString
+    )
+
+
+{-| Serialise the Logical Printing Tree to JSON for debugging.
+-}
+lptToJson : LPNode -> String
+lptToJson node =
+    Json.encode 2 (nodeToJson node)
+
+
+nodeToJson : LPNode -> Json.Value
+nodeToJson node =
+    let
+        childrenJson =
+            Json.array nodeToJson (lpnChildren node)
+    in
+    Json.object
+        (lpShapeFields (lpnShape node) ++ [ { key = "children", value = childrenJson } ])
+
+
+lpShapeFields : LPShape -> Array { key : String, value : Json.Value }
+lpShapeFields lpshape =
+    when lpshape is
+        RootBox ->
+            [ { key = "type", value = Json.string "RootBox" } ]
+
+        OriginalRows { first = first, last = last, stype = stype } ->
+            [ { key = "type", value = Json.string "OriginalRows" }
+            , { key = "first", value = Json.int first }
+            , { key = "last", value = Json.int last }
+            , { key = "stype", value = Json.string (stypeToString stype) }
+            ]
+
+        EmptyLine ->
+            [ { key = "type", value = Json.string "EmptyLine" } ]
+
+        UnbreakableText loc ->
+            [ { key = "type", value = Json.string "UnbreakableText" }
+            , { key = "value", value = Json.string loc.value }
+            , { key = "startRow", value = Json.int loc.start.row }
+            , { key = "startCol", value = Json.int loc.start.col }
+            , { key = "endRow", value = Json.int loc.end.row }
+            , { key = "endCol", value = Json.int loc.end.col }
+            ]
+
+        SingleLineComment { loc, role } ->
+            [ { key = "type", value = Json.string "SingleLineComment" }
+            , { key = "value", value = Json.string loc.value }
+            , { key = "role", value = Json.string (roleToString role) }
+            , { key = "startRow", value = Json.int loc.start.row }
+            , { key = "startCol", value = Json.int loc.start.col }
+            ]
+
+        BlockComment { loc, role } ->
+            [ { key = "type", value = Json.string "BlockComment" }
+            , { key = "value", value = Json.string loc.value }
+            , { key = "role", value = Json.string (roleToString role) }
+            , { key = "startRow", value = Json.int loc.start.row }
+            , { key = "startCol", value = Json.int loc.start.col }
+            ]
+
+        DocComment loc ->
+            [ { key = "type", value = Json.string "DocComment" }
+            , { key = "value", value = Json.string loc.value }
+            , { key = "startRow", value = Json.int loc.start.row }
+            , { key = "startCol", value = Json.int loc.start.col }
+            ]
+
+        AcrossOrVertical { forceVertical, checkContentVertical } ->
+            [ { key = "type", value = Json.string "AcrossOrVertical" }
+            , { key = "forceVertical", value = Json.bool forceVertical }
+            , { key = "checkContentVertical", value = Json.bool checkContentVertical }
+            ]
+
+        IfCondition { forceVertical } ->
+            [ { key = "type", value = Json.string "IfCondition" }
+            , { key = "forceVertical", value = Json.bool forceVertical }
+            ]
+
+        AllAcrossOrAllVertical brackets ->
+            [ { key = "type", value = Json.string "AllAcrossOrAllVertical" }
+            , { key = "brackets", value = Json.string (bracketsToString brackets) }
+            ]
+                ++ recordKindField brackets
+
+        AlwaysVertical brackets ->
+            [ { key = "type", value = Json.string "AlwaysVertical" }
+            , { key = "brackets", value = Json.string (bracketsToString brackets) }
+            ]
+                ++ recordKindField brackets
+
+        RecordUpdate { name, forceVertical } ->
+            [ { key = "type", value = Json.string "RecordUpdate" }
+            , { key = "baseName", value = Json.string name.value }
+            , { key = "forceVertical", value = Json.bool forceVertical }
+            , { key = "startRow", value = Json.int name.start.row }
+            , { key = "startCol", value = Json.int name.start.col }
+            , { key = "endRow", value = Json.int name.end.row }
+            , { key = "endCol", value = Json.int name.end.col }
+            ]
+
+        EmptyBracketed loc ->
+            [ { key = "type", value = Json.string "EmptyBracketed" }
+            , { key = "brackets", value = Json.string (bracketsToString loc.value) }
+            ]
+                ++ recordKindField loc.value
+                ++ [ { key = "startRow", value = Json.int loc.start.row }
+                   , { key = "startCol", value = Json.int loc.start.col }
+                   , { key = "endRow", value = Json.int loc.end.row }
+                   , { key = "endCol", value = Json.int loc.end.col }
+                   ]
+
+        IndentedBlock ->
+            [ { key = "type", value = Json.string "IndentedBlock" } ]
+
+        PipelineStep _ ->
+            [ { key = "type", value = Json.string "PipelineStep" } ]
+
+        Pipeline { forceVertical } ->
+            [ { key = "type", value = Json.string "Pipeline" }
+            , { key = "forceVertical", value = Json.bool forceVertical }
+            ]
+
+        BodyBlock ->
+            [ { key = "type", value = Json.string "BodyBlock" } ]
+
+        WhenBranch ->
+            [ { key = "type", value = Json.string "WhenBranch" } ]
+
+        WhenBranchPattern ->
+            [ { key = "type", value = Json.string "WhenBranchPattern" } ]
+
+        ParenBlock { forceVertical, checkContentVertical, contentAlwaysBreaks } ->
+            [ { key = "type", value = Json.string "ParenBlock" }
+            , { key = "forceVertical", value = Json.bool forceVertical }
+            , { key = "checkContentVertical", value = Json.bool checkContentVertical }
+            , { key = "contentAlwaysBreaks", value = Json.bool contentAlwaysBreaks }
+            ]
+
+        OpAndRhs ->
+            [ { key = "type", value = Json.string "OpAndRhs" } ]
+
+        Binop { forceVertical } ->
+            [ { key = "type", value = Json.string "Binop" }
+            , { key = "forceVertical", value = Json.bool forceVertical }
+            ]
+
+        WhenFlow { forceVertical } ->
+            [ { key = "type", value = Json.string "WhenFlow" }
+            , { key = "forceVertical", value = Json.bool forceVertical }
+            ]
+
+        PrefixGlue prefix ->
+            [ { key = "type", value = Json.string "PrefixGlue" }
+            , { key = "prefix", value = Json.string (prefixGlyph prefix.value) }
+            , { key = "startRow", value = Json.int prefix.start.row }
+            , { key = "startCol", value = Json.int prefix.start.col }
+            , { key = "endRow", value = Json.int prefix.end.row }
+            , { key = "endCol", value = Json.int prefix.end.col }
+            ]
+
+        Glue ->
+            [ { key = "type", value = Json.string "Glue" } ]
+
+        SoftIndentedBlock ->
+            [ { key = "type", value = Json.string "SoftIndentedBlock" } ]
+
+        SynthesizedText s ->
+            [ { key = "type", value = Json.string "SynthesizedText" }
+            , { key = "value", value = Json.string s }
+            ]
+
+        MultilineString located ->
+            [ { key = "type", value = Json.string "MultilineString" }
+            , { key = "lines", value = Json.array Json.string located.value }
+            , { key = "startRow", value = Json.int located.start.row }
+            , { key = "startCol", value = Json.int located.start.col }
+            , { key = "endRow", value = Json.int located.end.row }
+            , { key = "endCol", value = Json.int located.end.col }
+            ]
+
+
+-- A curly bracket list's record kind (`type` / `value`); nothing for a bracket
+-- that has no kind. Reported apart from `brackets`, which names the glyph.
+recordKindField : ListBrackets -> Array { key : String, value : Json.Value }
+recordKindField brackets =
+    when recordKindToString brackets is
+        Just kind ->
+            [ { key = "recordKind", value = Json.string kind } ]
+
+        Nothing ->
+            []

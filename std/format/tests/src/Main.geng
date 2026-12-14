@@ -1,0 +1,23 @@
+module Main exposing (main)
+
+import FileSystem
+import Node
+import Task exposing (Task)
+import Test
+import Test.Formatter.Format
+import Test.Runner.Node
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Test.Runner.Node.runWith env
+                    { init = FileSystem.initialize |> Task.map (\fs -> { fs = fs })
+                    , fileSystem = \perms -> Just perms.fs
+                    , globalSetUp = \_ -> Task.succeed {}
+                    , globalTearDown = \_ -> Task.succeed {}
+                    , suites = \perms -> Test.Formatter.Format.suites perms.fs
+                    }
+            )

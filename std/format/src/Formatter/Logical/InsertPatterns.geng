@@ -1,0 +1,282 @@
+module Formatter.Logical.InsertPatterns exposing
+    ( argNeedsParens
+    , insertArgPattern
+    , insertPattern
+    )
+
+{-|
+Pattern → LPT conversion. Patterns appear in let-destructures, lambda
+arguments, when-branch matches, and function arguments. They have their
+own grammar, distinct from expressions but using the same LPT layout
+shapes.
+
+-}
+
+import Compiler.Ast.Source as Src
+
+import Formatter.Logical.LPTHelpers exposing
+    ( authoredBracketList
+    , itemsSpanRows
+    , mkText
+    , mkTextFromLocString
+    , mkZeroWidthText
+    , plainAcross
+    , syntheticParens
+    )
+import Formatter.Logical.LiteralFormat exposing (multilineContentLines)
+import Formatter.Logical.LogicalPrintingTree exposing
+    ( LPNode
+    , LPShape(..)
+    , ListBrackets(..)
+    , ParenKind(..)
+    , RecordKind(..)
+    , lpnLeaf
+    )
+import Formatter.Results exposing (traverseResult)
+
+
+insertPattern : Src.Pattern -> Result String (Array LPNode)
+insertPattern locPat =
+    when locPat.value is
+        Src.PVar name ->
+            Ok [ lpnLeaf (mkText locPat.start name) ]
+
+        Src.PAnything name ->
+            Ok [ lpnLeaf (mkText locPat.start ("_" ++ name)) ]
+
+        Src.PRecord fields ->
+            let
+                -- Signal B: a field spans from its name to the end of its
+                -- sub-pattern (or the name itself for a bare `{ x }`).
+                spans =
+                    itemsSpanRows
+                        (Array.map
+                            (\f ->
+                                { start = f.field.start
+                                , end = Maybe.map .end f.pattern |> Maybe.withDefault f.field.end
+                                }
+                            )
+                            fields
+                        )
+            in
+            traverseResult insertPRecordField fields
+                -- `locPat.end` registers the closing `}` so a line-leading comment
+                -- between the last field and the close stays *inside* the pattern
+                -- (matching record literals); the empty form is a `{}` text leaf.
+                |> Result.map
+                    (\fieldNodes ->
+                        [ authoredBracketList (ListCurly RecordValue) spans locPat.start locPat.end (lpnLeaf (mkText locPat.start "{}")) fieldNodes ]
+                    )
+
+        Src.PAlias { pattern = pat, name = name } ->
+            insertPattern pat
+                |> Result.map
+                    (\patNodes ->
+                        let
+                            -- `as` isn't a separate AST token, but it sits right
+                            -- before `name` with single-space separation:
+                            --   ( inner-pattern ) as <name>
+                            -- Compute its position from `name.start.col - 3`
+                            -- (one space + "as" = 3 chars) so the
+                            -- comment-placement synth-skip can't push a comment
+                            -- between the inner pattern and `as` past `as`.
+                            asStart =
+                                { row = name.start.row, col = name.start.col - 3 }
+
+                            asNode =
+                                lpnLeaf (mkZeroWidthText asStart "as")
+
+                            nameNode =
+                                lpnLeaf (mkTextFromLocString name)
+
+                            -- The inner pattern needs parens only when it is an
+                            -- alias itself (`aliasBaseNeedsParens`, below).
+                            wrappedPatNodes =
+                                if aliasBaseNeedsParens pat.value then
+                                    [ syntheticParens patNodes ]
+
+                                else
+                                    patNodes
+                        in
+                        wrappedPatNodes ++ [ asNode, nameNode ]
+                    )
+
+        Src.PCtor { name = name, arg = arg } ->
+            let
+                nameNode =
+                    lpnLeaf (mkTextFromLocString name)
+            in
+            when arg is
+                Nothing ->
+                    Ok [ nameNode ]
+
+                Just argPat ->
+                    insertPatternAsItem argPat
+                        |> Result.map (\argNode -> [ nameNode, parenCtorArg argPat argNode ])
+
+        Src.PCtorQual { varRegion = varRegion, module_ = module_, name = name, arg = arg } ->
+            let
+                ctorNode =
+                    lpnLeaf (mkText varRegion.start (module_ ++ "." ++ name))
+            in
+            when arg is
+                Nothing ->
+                    Ok [ ctorNode ]
+
+                Just argPat ->
+                    insertPatternAsItem argPat
+                        |> Result.map (\argNode -> [ ctorNode, parenCtorArg argPat argNode ])
+
+        Src.PArray patterns ->
+            -- `locPat.end` registers the closing `]` so a trailing comment
+            -- classifies by the bracket's real position (not the last item's end
+            -- + slack); the empty form is a `[]` text leaf. Matches PRecord above.
+            traverseResult insertPatternAsItem patterns
+                |> Result.map
+                    (\itemNodes ->
+                        [ authoredBracketList ListSquare (itemsSpanRows patterns) locPat.start locPat.end (lpnLeaf (mkText locPat.start "[]")) itemNodes ]
+                    )
+
+        -- A literal is written as the author wrote it (geng-lang D602).
+        Src.PChr literal ->
+            Ok [ lpnLeaf (mkText locPat.start literal.text) ]
+
+        Src.PStr literal ->
+            if String.startsWith "\"\"\"" literal.text then
+                Ok
+                    [ lpnLeaf
+                        (MultilineString
+                            { start = locPat.start
+                            , end = locPat.end
+                            , value = multilineContentLines locPat.start.col literal.text
+                            }
+                        )
+                    ]
+
+            else
+                Ok [ lpnLeaf (mkText locPat.start literal.text) ]
+
+        Src.PInt { text } ->
+            Ok [ lpnLeaf (mkText locPat.start text) ]
+
+
+insertPatternAsItem : Src.Pattern -> Result String LPNode
+insertPatternAsItem locPat =
+    insertPattern locPat
+        |> Result.andThen
+            (\nodes ->
+                when Array.popFirst nodes is
+                    Nothing ->
+                        Err "insertPatternAsItem: empty pattern"
+
+                    Just { first = onlyNode, rest = rest } ->
+                        if Array.isEmpty rest then
+                            Ok onlyNode
+
+                        else
+                            Ok (plainAcross nodes)
+            )
+
+
+-- A constructor's payload keeps its parens when it is itself a
+-- constructor-with-payload or an `as`-alias (same `argNeedsParens` test as
+-- function arguments):
+--   * a nested constructor-with-payload re-parses the same without parens
+--     (the payload is parsed greedily, so `Just (Just s)` ≡ `Just Just s`),
+--     but the parenthesized form is canonical and keeps the grouping visible;
+--   * a `PAlias` payload MUST be parenthesized — constructor payloads are
+--     parsed with `parserNoAlias`, which does not consume `as`, so
+--     `Ctor pat as name` would re-parse as `(Ctor pat) as name` — a
+--     different AST.
+parenCtorArg : Src.Pattern -> LPNode -> LPNode
+parenCtorArg argPat argNode =
+    if argNeedsParens argPat.value then
+        syntheticParens [ argNode ]
+
+    else
+        argNode
+
+
+{-| The nodes a function argument adds, for `resultConcatMap`.
+-}
+insertArgPattern : Src.Pattern -> Result String (Array LPNode)
+insertArgPattern locPat =
+    insertPattern locPat
+        |> Result.map
+            (\newNodes ->
+                -- Function arguments are space-separated patterns. An `as`-alias
+                -- or a constructor-with-payload argument keeps its parens:
+                --   * a constructor's payload is parsed greedily, so dropping the
+                --     parens around a nested one changes the grouping —
+                --     `f (Just Nothing) x` would re-parse as `f (Just (Nothing x))`;
+                --   * an unparenthesized `as`-alias happens to re-parse the same
+                --     today, but the parens are the canonical form and keep the
+                --     alias visibly bound to its own pattern.
+                if argNeedsParens locPat.value then
+                    [ syntheticParens newNodes ]
+
+                else
+                    newNodes
+            )
+
+
+-- A pattern used as a space-separated function/lambda argument needs
+-- surrounding parens when it is an `as`-alias or a constructor applied to
+-- a payload — both to preserve grouping when nested and to keep the
+-- canonical form.
+argNeedsParens : Src.Pattern_ -> Bool
+argNeedsParens pat =
+    when pat is
+        Src.PAlias _ ->
+            True
+
+        Src.PCtor { arg = Just _ } ->
+            True
+
+        Src.PCtorQual { arg = Just _ } ->
+            True
+
+        _ ->
+            False
+
+
+-- The inner pattern of an `as`-alias needs parens only when it is an alias
+-- itself: `p as a as b` does not parse, so it is written `(p as a) as b`.
+-- Every other pattern takes `as` bare and means the same: `Nothing as whole`,
+-- `Just n as whole`, `0 as n`, `"hi" as s`, at the top of a branch and inside
+-- parentheses, arrays and records, with the same Core as the parenthesized
+-- form (geng-lang `scripts/upstream-seen.tsv` 0441fc4, 2a647b6). The parens
+-- the formatter used to add around a constructor or an Int literal were for
+-- upstream's parser of July 2026, which failed on those; the fork's never did.
+aliasBaseNeedsParens : Src.Pattern_ -> Bool
+aliasBaseNeedsParens pat =
+    when pat is
+        Src.PAlias _ ->
+            True
+
+        _ ->
+            False
+
+
+insertPRecordField : Src.PRecordField -> Result String LPNode
+insertPRecordField field =
+    let
+        fieldNode =
+            lpnLeaf (mkTextFromLocString field.field)
+    in
+    when field.pattern is
+        Nothing ->
+            Ok fieldNode
+
+        Just aliasPat ->
+            insertPatternAsItem aliasPat
+                |> Result.map
+                    (\aliasNode ->
+                        let
+                            eqNode =
+                                lpnLeaf (SynthesizedText "=")
+                        in
+                        -- `{ field = pat as name }` keeps the alias on the
+                        -- field's pattern, so it needs no parens
+                        plainAcross [ fieldNode, eqNode, aliasNode ]
+                    )

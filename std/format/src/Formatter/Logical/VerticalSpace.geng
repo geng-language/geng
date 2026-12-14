@@ -1,0 +1,980 @@
+module Formatter.Logical.VerticalSpace exposing
+    ( insertEmptyLines
+    , insertFlowBlankLines
+    )
+
+{-| Insert blank-line `EmptyLine` siblings into the Logical Printing Tree to
+preserve and normalise vertical spacing — between top-level declarations
+(`insertEmptyLines`), and — in a single combined tree walk, `insertFlowBlankLines`
+— between `let` bindings, before the `else`/`else if` of an if-expression, and
+before a comment sitting between two `when` cases.
+
+@docs insertEmptyLines, insertFlowBlankLines
+-}
+
+import Array.Builder as Builder
+import Formatter.Logical.LogicalPrintingTree exposing
+    ( LPNode
+    , LPShape(..)
+    , SyntaxType(..)
+    , commentFirstCol
+    , lpnChildren
+    , lpnLeaf
+    , lpnNode
+    , lpnReplaceChildren
+    , lpnShape
+    )
+
+
+isCommentStype : SyntaxType -> Bool
+isCommentStype stype =
+    when stype is
+        StSingleLineComment ->
+            True
+
+        StBlockComment ->
+            True
+
+        StDocComment ->
+            True
+
+        _ ->
+            False
+
+
+{-| Row/type info plus classification for one root child, used by the
+blank-line pass. `stype = Nothing` for the (theoretical) non-`OriginalRows`
+root child; such a node is treated as non-core and non-comment.
+-}
+type alias DeclInfo =
+    { node : LPNode
+    , first : Int
+    , last : Int
+    , stype : Maybe SyntaxType
+    , isComment : Bool
+    , core : Bool
+    , commentCol : Int
+    , docLeadsBelow : Bool
+    }
+
+
+{-| Classify each root child. `core` marks a node that *owns* a declaration
+unit: a type signature, type alias, custom type, or port — or a function
+declaration that has **no** type signature directly above it (a signature is
+allowed to be separated from its definition only by comments). A function
+declaration *with* a signature is not a core start; its signature is.
+
+`lastNonComment` carries the nearest non-comment stype above, so a definition
+can see its signature across an intervening comment — and so a doc comment can
+tell whether it is the MODULE's own, which sits above every import with only
+comments between it and the module line (`seenDoc` supplies the other half of
+that test: only the first doc comment in the file can be the module's).
+-}
+classifyChildren : Array LPNode -> Array DeclInfo
+classifyChildren nodes =
+    let
+        { out } =
+            Array.foldl
+                (\node acc ->
+                    when lpnShape node is
+                        OriginalRows r ->
+                            let
+                                comment =
+                                    isCommentStype r.stype
+
+                                core =
+                                    when r.stype is
+                                        StFunctionSignature ->
+                                            True
+
+                                        StTypeAlias ->
+                                            True
+
+                                        StTypeUnion ->
+                                            True
+
+                                        StClass ->
+                                            True
+
+                                        StInstance ->
+                                            True
+
+                                        StPrim ->
+                                            True
+
+                                        StExternSignature ->
+                                            True
+
+                                        StFunctionDeclaration ->
+                                            acc.lastNonComment /= Just StFunctionSignature
+                                                && acc.lastNonComment /= Just StExternSignature
+
+                                        _ ->
+                                            False
+                            in
+                            { out =
+                                Builder.pushLast
+                                    { node = node
+                                    , first = r.first
+                                    , last = r.last
+                                    , stype = Just r.stype
+                                    , isComment = comment
+                                    , core = core
+                                    , commentCol =
+                                        -- Original source column of the leftmost
+                                        -- token on the comment's first row. Tells an
+                                        -- *indented* comment (col > 1: one that
+                                        -- trailed the construct above it — every
+                                        -- trailing-below comment detaches to col 1
+                                        -- now, so an indent means it belonged
+                                        -- upward) from a genuine column-1 leading
+                                        -- comment of what follows. See
+                                        -- computeGroupStarts. NB `lpnFirstPos` is
+                                        -- the first child in *array* order, which is
+                                        -- not the leftmost when a same-row trailing
+                                        -- comment shares the row (`{-| doc -} {- x -}`
+                                        -- would report the trailing block's column);
+                                        -- scan for the true minimum position instead.
+                                        commentFirstCol node
+                                    -- A `{-| … -}` that documents the declaration
+                                    -- below it, as opposed to the MODULE's own doc
+                                    -- comment. Everything this flag reaches is bound
+                                    -- to the declaration below, so an author blank
+                                    -- between the two is removed rather than widened
+                                    -- to a full unit separation (see
+                                    -- `computeGroupStarts` and `docThenDecl`).
+                                    --
+                                    -- The module doc is told apart the way the
+                                    -- PARSER tells it apart (`Compiler.Parse.Module`:
+                                    -- header → exports → docs → imports): it is the
+                                    -- FIRST doc comment in the file, and nothing but
+                                    -- comments stands between it and the module line.
+                                    -- Both halves are needed. Without the "first",
+                                    -- the weaker "nothing but comments since the
+                                    -- module line" sweeps up the first
+                                    -- *declaration's* doc comment too, in any file
+                                    -- whose module doc is followed by one before the
+                                    -- imports. Without `lastNonComment` — asking
+                                    -- instead whether the child DIRECTLY above is the
+                                    -- module line — an ordinary `--` note written
+                                    -- above the module doc hides it, and the module
+                                    -- doc then gets pulled down onto the first
+                                    -- declaration's own doc comment. That is also
+                                    -- exactly what `--remove-unused-imports` emits
+                                    -- when it shields the docs slot below a
+                                    -- placeholder.
+                                    , docLeadsBelow =
+                                        comment
+                                            && r.stype == StDocComment
+                                            && not (acc.lastNonComment == Just StModule && not acc.seenDoc)
+                                    }
+                                    acc.out
+                            , lastNonComment =
+                                if comment then
+                                    acc.lastNonComment
+
+                                else
+                                    Just r.stype
+                            , seenDoc = acc.seenDoc || r.stype == StDocComment
+                            }
+
+                        _ ->
+                            { out =
+                                Builder.pushLast
+                                    { node = node, first = -1, last = -1, stype = Nothing, isComment = False, core = False, commentCol = 1, docLeadsBelow = False }
+                                    acc.out
+                            , lastNonComment = acc.lastNonComment
+                            , seenDoc = acc.seenDoc
+                            }
+                )
+                { out = Builder.empty (Array.length nodes), lastNonComment = Nothing, seenDoc = False }
+                nodes
+    in
+    Builder.toArray out
+
+
+{-| Mark each child as a *group start* — a core declaration node, or a comment
+that is source-adjacent above (a chain leading to) one. Scans bottom-to-top so
+adjacency propagates upward through a run of leading comments.
+-}
+computeGroupStarts : Array DeclInfo -> Array Bool
+computeGroupStarts infos =
+    let
+        { flags } =
+            Array.foldl
+                (\info acc ->
+                    let
+                        -- `Array.pushFirst`/`Array.pushLast` are both O(n)
+                        -- per call (`Array.toSpliced`, a full-array copy)
+                        -- regardless of which end or which direction the
+                        -- fold walks — an earlier version of this comment
+                        -- claimed appending during a right-to-left fold
+                        -- avoided that cost, which was wrong: `pushLast`
+                        -- copies the whole array every call no matter what
+                        -- logical order the elements arrive in. Only
+                        -- `Array.Builder` (mutates in place, amortized O(1))
+                        -- actually fixes it — the fold still runs
+                        -- right-to-left over a reversed `infos`, so `flags`
+                        -- comes out in reverse order, fixed by the single
+                        -- `Array.reverse` below.
+                        isStart =
+                            if info.core then
+                                True
+
+                            else if info.isComment && info.commentCol <= 1 then
+                                -- Only a column-1 comment can lead the declaration
+                                -- below it. An indented comment (col > 1) trailed
+                                -- the construct above it — every such comment now
+                                -- detaches to col 1 (see Comments.findOrCreateOrigRow),
+                                -- so it must not be absorbed as the *next* unit's
+                                -- leading comment; keeping it out of the group start
+                                -- lets that next declaration start its own unit and
+                                -- separate itself with the usual blank lines. On a
+                                -- reparse the comment sits at col 1 but now has a
+                                -- physical blank below it, which breaks the adjacency
+                                -- independently — so the two passes agree.
+                                when acc.nextStartFirst is
+                                    Just nf ->
+                                        if info.docLeadsBelow then
+                                            -- A doc comment reaches its declaration
+                                            -- ACROSS a blank line. `{-| … -}` is bound
+                                            -- to what it documents, and the rule
+                                            -- reference says so without qualification
+                                            -- ("sits directly above the declaration it
+                                            -- documents with no blank line between
+                                            -- them") -- but row-adjacency alone made an
+                                            -- author blank detach it permanently, and
+                                            -- the declaration below then opened its own
+                                            -- unit with TWO blanks between the two. A
+                                            -- `--` or plain `{- -}` still needs
+                                            -- adjacency: for those the blank is the
+                                            -- author saying the comment belongs to
+                                            -- neither side.
+                                            nf > info.last
+
+                                        else
+                                            nf == info.last + 1
+
+                                    Nothing ->
+                                        False
+
+                            else
+                                False
+                    in
+                    { flags = Builder.pushLast isStart acc.flags
+                    , nextStartFirst =
+                        if isStart then
+                            Just info.first
+
+                        else if info.isComment && info.commentCol > 1 then
+                            -- An excluded indented comment is *transparent* to
+                            -- the group-start chain: it must not sever the
+                            -- adjacency between a column-1 leading comment above
+                            -- it and the declaration below. The common case is a
+                            -- same-line trailing comment riding on a doc-comment's
+                            -- line (`{-| doc -} {- x -}`); severing here would drop
+                            -- the doc comment's unit-start status and destabilise
+                            -- its leading blank count. Pass the pending start
+                            -- through -- but only while it is still adjacent.
+                            --
+                            -- Transparent means "occupies no row of its own", and
+                            -- that holds only while the pending start sits on the
+                            -- row right below this comment. A riding comment
+                            -- satisfies it by construction: its `last` IS the row
+                            -- it rides, so the declaration below is `last + 1`.
+                            -- Passing the start through UNCONDITIONALLY instead let
+                            -- it leap a blank line that this comment's own row had
+                            -- already broken -- and only on pass 1, because pass 2
+                            -- re-emits the comment at column 1, where it takes the
+                            -- ordinary path and severs. That is the shape
+                            -- `{-| Doc. -} -- a` / `-- b` / blank / `-- tail` /
+                            -- signature: the leaked start made the doc comment a
+                            -- unit start on pass 1 and not on pass 2, so the module
+                            -- header's blank count moved between them.
+                            when acc.nextStartFirst is
+                                Just nf ->
+                                    if nf == info.last + 1 then
+                                        acc.nextStartFirst
+
+                                    else
+                                        Nothing
+
+                                Nothing ->
+                                    Nothing
+
+                        else
+                            Nothing
+                    }
+                )
+                { flags = Builder.empty (Array.length infos), nextStartFirst = Nothing }
+                (Array.reverse infos)
+    in
+    Array.reverse (Builder.toArray flags)
+
+
+{-| For each root child, whether it is detached from the node that *follows*
+it — a gap after it, or nothing follows at all. Scans bottom-to-top,
+mirroring `computeGroupStarts`, but tracks physical row adjacency
+unconditionally rather than group-start status.
+
+Used to tell a genuinely free-floating comment (a gap on *both* sides) apart
+from a comment that merely leads an import with no gap below it — imports
+never register as a group start (see `classifyChildren`'s `core` field), so
+without this check both would look identical to `insertEmptyLines`.
+
+**Row adjacency is not the whole answer, because this pass is about to change
+it.** A node that starts its own unit always gets two blank lines above it, so
+a comment sitting directly on top of one is detached below in the output no
+matter how the author wrote it. Reading only the input rows there made the two
+passes disagree:
+
+    type alias T =              -- first format:      -- and then:
+        Int                     type alias T =        type alias T =
+                                    Int                   Int
+    type
+        {- b -}                 {- b -}                                 <- one
+        alias S =                                     {- b -}           <- two
+        Int                     type alias S =        type alias S =
+
+`{- b -}` cannot live inside `type … alias`, so it is emitted above the
+declaration. In the source it sits on the row directly above it, so `detached`
+was False and it got one blank — while `computeGroupStarts` had *already*
+excluded it from leading that declaration (`commentCol > 1`), which made the
+declaration a unit start and put two blanks between them. The pass inserted a
+gap and then reasoned as if there were none; the reparse saw the real gap and
+answered two. `computeGroupStarts` states this same hazard for its own case
+("on a reparse the comment … now has a physical blank below it"); the fix is to
+give this function the same knowledge rather than let it read a row adjacency
+the caller is about to destroy.
+
+So a comment that does **not** itself lead the node below (not a group start,
+hence not part of its unit) and is followed by a node that **does** start a
+group is detached below by construction. Requiring the comment not be a group
+start is what keeps a real leading comment — which shares the unit and gets no
+blank between — out of this.
+
+**Detachment is a property of the whole comment run, so it propagates up
+through one.** A comment directly above another comment that is itself detached
+below is detached below too — the run as a unit has a gap under it, and nothing
+in it leads the declaration below. Without this the two passes disagree
+whenever a run arrives as one node and comes back as several:
+
+    {-| doc -} -- c            {-| doc -}         {-| doc -}
+                               -- c               -- c
+    foo = 1                                                    <- two vs one
+                               foo = 1            foo = 1
+
+The `-- c` is written on the doc comment's row, so it is a *child* of that
+node and the node's rows cover both; the run is detached from `foo` and gets
+two blanks above. Reparsed, the `-- c` is its own column-1 node directly below
+the doc comment, so the doc comment's own next sibling is adjacent and it read
+as not detached — one blank. Asking the run rather than the node answers the
+same either way.
+-}
+computeDetachedBelow : Array Bool -> Array DeclInfo -> Array Bool
+computeDetachedBelow groupStarts infos =
+    let
+        { flags } =
+            Array.foldl
+                (\{ info, isGroupStart } acc ->
+                    let
+                        detached =
+                            when acc.next is
+                                Just nx ->
+                                    nx.first > info.last + 1
+                                        || (nx.isGroupStart && not isGroupStart)
+                                        || (info.isComment
+                                                && nx.isComment
+                                                && not nx.isGroupStart
+                                                && nx.detached
+                                           )
+
+                                Nothing ->
+                                    True
+                    in
+                    { flags = Builder.pushLast detached acc.flags
+                    , next =
+                        Just
+                            { first = info.first
+                            , isGroupStart = isGroupStart
+                            , isComment = info.isComment
+                            , detached = detached
+                            }
+                    }
+                )
+                { flags = Builder.empty (Array.length infos), next = Nothing }
+                (Array.reverse
+                    (Array.map2 (\info gs -> { info = info, isGroupStart = gs })
+                        infos
+                        groupStarts
+                    )
+                )
+    in
+    -- See the matching note in `computeGroupStarts`: `Array.Builder` (amortized
+    -- O(1) push) + one final reverse, instead of O(n) `Array.pushLast` per element.
+    Array.reverse (Builder.toArray flags)
+
+
+{-| Insert blank-line `EmptyLine` siblings into the root of the Logical
+Printing Tree.
+
+Runs after `Formatter.Logical.MakeLogical` has built the tree and
+`Formatter.Logical.Comments` has attached comments. The rule:
+
+  - **Two blank lines before the start of every top-level declaration unit,
+    always** — whether the author wrote zero, one, or several. A "unit" is one
+    declaration (function, type alias, custom type, or port) together with its
+    type signature and any doc/leading comment directly above it; the unit's
+    *start* is the topmost of those. The two blanks go before that start.
+  - No blank line *within* a unit (between a doc comment, signature, and
+    definition — even if the author left one).
+  - Imports and the module line keep gap-driven spacing (a single blank only
+    where the author left one; the module line is always followed by one
+    blank).
+  - A genuinely free-floating comment — detached from the node above it (a
+    gap) *and* the node below it (a gap, or nothing follows) — always gets
+    two blank lines above it, same as a declaration unit, once any gap is
+    present at all. A comment glued to whatever follows it (e.g. leading an
+    import) is not free-floating and keeps the single-blank gap-driven rule.
+    Neither is a comment *inside* a unit — between a signature and its
+    definition — however the author spaced it: the gap below it is one this
+    pass closes itself.
+-}
+insertEmptyLines : LPNode -> LPNode
+insertEmptyLines root =
+    let
+        infos =
+            classifyChildren (lpnChildren root)
+
+        groupStarts =
+            computeGroupStarts infos
+
+        detachedBelow =
+            computeDetachedBelow groupStarts infos
+
+        zipped =
+            Array.map3
+                (\info gs db -> { info = info, isGroupStart = gs, detachedBelow = db })
+                infos
+                groupStarts
+                detachedBelow
+
+        { newChildren } =
+            Array.foldl
+                (\{ info, isGroupStart, detachedBelow = infoDetachedBelow } acc ->
+                    let
+                        -- Builds `newChildren` via `Array.Builder` rather than
+                        -- `Array.pushLast` directly: `pushLast` is O(n) per
+                        -- call (`Array.toSpliced`, a full-array copy), so
+                        -- appending once per root child here — up to several
+                        -- per child, once per EmptyLine inserted — would be
+                        -- O(n^2) on a file with many top-level declarations.
+                        -- `Array.Builder` is the stdlib's amortized-O(1)
+                        -- alternative for exactly this accumulate-then-freeze
+                        -- shape.
+                        --
+                        -- A group start is the *unit* start unless the node
+                        -- directly above it is a leading comment of the same
+                        -- unit (itself a comment group start). That keeps a run
+                        -- of leading comments + signature collapsed to a single
+                        -- unit with one set of blanks above the topmost node,
+                        -- while two adjacent declarations (both group starts, the
+                        -- upper one NOT a comment) each start their own unit.
+                        unitStart =
+                            isGroupStart
+                                && (when acc.prev is
+                                        Just p ->
+                                            not (p.isGroupStart && p.isComment)
+
+                                        Nothing ->
+                                            True
+                                   )
+
+                        prevRec =
+                            { isGroupStart = isGroupStart
+                            , isComment = info.isComment
+                            -- The furthest row anything ABOVE this point
+                            -- reaches, not this node's own last row. The two
+                            -- differ only where two root children's spans
+                            -- OVERLAP, which at the top level means one thing: a
+                            -- comment written INSIDE a statement, which
+                            -- `Formatter.Logical.Comments` promotes to a sibling
+                            -- whose span then STRADDLES the node it was written
+                            -- in (`import {- c` ⏎ `  x -} Foo`).
+                            --
+                            -- `gap` asks whether the AUTHOR left a blank line
+                            -- here, and against a straddling sibling the
+                            -- immediate predecessor's `last` answers about a row
+                            -- the comment still occupies -- so the next import
+                            -- looked separated by a blank that is not there.
+                            --
+                            -- This is `SortSymbols.unitLastRow`'s correction one
+                            -- pass later, and the two are not interchangeable:
+                            -- fixing only this one leaves `collectRun` splitting
+                            -- the run, so the first format fails to sort while
+                            -- the second -- reading the hoisted comment back at
+                            -- column 1 -- succeeds. Fixing only that one leaves
+                            -- the run sorted and this blank still emitted. Both
+                            -- ask the same question of the same overlap, one
+                            -- pass apart.
+                            , last =
+                                max info.last
+                                    (when acc.prev is
+                                        Just prior ->
+                                            prior.last
+
+                                        Nothing ->
+                                            info.last
+                                    )
+                            , stype = info.stype
+                            , docLeadsBelow = info.docLeadsBelow
+                            -- Is a signature still open above this point — i.e.
+                            -- is the next declaration this signature's definition?
+                            -- A comment is TRANSPARENT here, which is the whole
+                            -- reason the flag exists: `classifyChildren` already
+                            -- defines a unit as a signature and its definition
+                            -- "separated only by comments" (that is what makes the
+                            -- definition not a `core` unit start), so the blank
+                            -- suppression below has to read the same span. Asking
+                            -- only whether the node DIRECTLY above was the
+                            -- signature let an author blank survive inside the
+                            -- unit as soon as a comment sat between the two.
+                            , sigPending =
+                                if info.stype == Just StFunctionSignature || info.stype == Just StExternSignature then
+                                    True
+
+                                else if info.isComment then
+                                    when acc.prev is
+                                        Just p ->
+                                            p.sigPending
+
+                                        Nothing ->
+                                            False
+
+                                else
+                                    False
+                            }
+                    in
+                    when acc.prev is
+                        Nothing ->
+                            -- First child (the module line): no leading blanks.
+                            { newChildren = Builder.pushLast info.node acc.newChildren
+                            , prev = Just prevRec
+                            }
+
+                        Just p ->
+                            if unitStart then
+                                { newChildren =
+                                    acc.newChildren
+                                        |> Builder.pushLast (lpnLeaf EmptyLine)
+                                        |> Builder.pushLast (lpnLeaf EmptyLine)
+                                        |> Builder.pushLast info.node
+                                , prev = Just prevRec
+                                }
+
+                            else
+                                let
+                                    -- The module line is always followed by one
+                                    -- blank, regardless of how its exposing list
+                                    -- renders (its input-row `last` can over-count
+                                    -- when a perturbed list spans extra rows).
+                                    afterModule =
+                                        p.stype == Just StModule
+
+                                    -- A definition sits directly under its own
+                                    -- signature with no blank, even if the author
+                                    -- left one — and equally when comments sit
+                                    -- between the two (`p.sigPending` carries the
+                                    -- signature across them).
+                                    sigThenDef =
+                                        p.sigPending
+                                            && info.stype == Just StFunctionDeclaration
+
+                                    -- What a doc comment documents sits directly
+                                    -- under it, the same way a definition sits
+                                    -- under its signature. This is the second half
+                                    -- of the rule whose first half is in
+                                    -- `computeGroupStarts`: the gap is closed
+                                    -- exactly where that pass decided the doc
+                                    -- comment leads the declaration below it, which
+                                    -- is what `isGroupStart` records. A doc comment
+                                    -- above something that is not a declaration
+                                    -- start (an import, say) is not a group start
+                                    -- there and keeps its gap here.
+                                    docThenDecl =
+                                        p.docLeadsBelow && p.isGroupStart
+
+                                    gap =
+                                        info.first > p.last + 1
+
+                                    -- A comment detached from both the node above it
+                                    -- (this `gap`) and the node below it
+                                    -- (`infoDetachedBelow`) is genuinely free-floating,
+                                    -- not merely leading whatever follows (e.g. an
+                                    -- import) — it gets two blanks above it, same as a
+                                    -- declaration unit, once any gap is present at all.
+                                    --
+                                    -- Excludes `afterModule`: a plain top-level comment
+                                    -- right after the module line routinely has both
+                                    -- `gap` (the module line's own mandatory one-blank
+                                    -- separator counts as a gap) and `infoDetachedBelow`
+                                    -- (e.g. a file-description comment, then a blank
+                                    -- line, then the first leading comment of a
+                                    -- declaration) — without this exclusion that comment
+                                    -- would wrongly get two blanks above it instead of
+                                    -- the module line's fixed one. `afterModule`'s own
+                                    -- fixed one-blank rule (below) already covers it
+                                    -- stably.
+                                    --
+                                    -- Excludes `p.sigPending` for a different reason,
+                                    -- and one this pass has to own: `infoDetachedBelow`
+                                    -- reads the INPUT rows, and the gap it finds below a
+                                    -- comment inside a signature unit is the very gap
+                                    -- `sigThenDef` is about to close two iterations
+                                    -- later. So the comment looked free-floating and
+                                    -- took two blanks, the definition moved up under it,
+                                    -- and the reparse — now seeing no gap below the
+                                    -- comment — called it not floating and gave one.
+                                    -- `sigPending` is the same span `classifyChildren`
+                                    -- and `sigThenDef` already read (a signature and its
+                                    -- definition, comments transparent), asked here so
+                                    -- all three agree: a comment inside a unit is never
+                                    -- free-floating, whatever the author's rows say.
+                                    -- Same class as `45f7269`: a placement decided from
+                                    -- a source row this pass itself invalidates.
+                                    floating =
+                                        gap
+                                            && info.isComment
+                                            && infoDetachedBelow
+                                            && not afterModule
+                                            && not p.sigPending
+                                in
+                                if floating then
+                                    { newChildren =
+                                        acc.newChildren
+                                            |> Builder.pushLast (lpnLeaf EmptyLine)
+                                            |> Builder.pushLast (lpnLeaf EmptyLine)
+                                            |> Builder.pushLast info.node
+                                    , prev = Just prevRec
+                                    }
+
+                                else if (gap || afterModule) && not sigThenDef && not docThenDecl then
+                                    { newChildren =
+                                        acc.newChildren
+                                            |> Builder.pushLast (lpnLeaf EmptyLine)
+                                            |> Builder.pushLast info.node
+                                    , prev = Just prevRec
+                                    }
+
+                                else
+                                    { newChildren = Builder.pushLast info.node acc.newChildren
+                                    , prev = Just prevRec
+                                    }
+                )
+                { newChildren = Builder.empty (Array.length zipped), prev = Nothing }
+                zipped
+    in
+    lpnNode (lpnShape root) (Builder.toArray newChildren)
+
+
+-- True if a node is the `let` keyword leaf that opens a let-expression
+-- (built by `InsertExpressions` as `mkText … "let"`, an UnbreakableText).
+isLetKeyword : LPNode -> Bool
+isLetKeyword node =
+    when lpnShape node is
+        UnbreakableText loc ->
+            loc.value == "let"
+
+        _ ->
+            False
+
+
+-- True if a node is the synthesized `in` leaf that closes a let-expression's
+-- bindings. (The same marker `Formatter.Logical.Comments` uses to find the boundary.)
+isInKeyword : LPNode -> Bool
+isInKeyword node =
+    when lpnShape node is
+        SynthesizedText value ->
+            value == "in"
+
+        _ ->
+            False
+
+
+-- True if a node is a line-leading comment sibling in a `let` binding span.
+-- A comment sticks to the binding below it: the blank goes above the comment
+-- run, never between the comments and the binding — mirroring how a leading
+-- comment joins its declaration's unit at the top level.
+isLetCommentNode : LPNode -> Bool
+isLetCommentNode node =
+    when lpnShape node is
+        SingleLineComment _ ->
+            True
+
+        BlockComment _ ->
+            True
+
+        _ ->
+            False
+
+
+-- True if a node is a let-level type signature: the `IndentedBlock` built by
+-- `insertLetDef` for `name : Type`, recognised by the synthesized `:`
+-- inside its `AcrossOrVertical`. A binding's header carries a synthesized `=`
+-- instead, so the `:` is unambiguous here.
+isLetSignature : LPNode -> Bool
+isLetSignature node =
+    when lpnShape node is
+        IndentedBlock ->
+            -- Comments preceding a signature are redirected inside the
+            -- IndentedBlock by Comments.insertAmongChildren, so the AcrossOrVertical
+            -- may not be the first child. Check all children.
+            Array.any
+                (\inner ->
+                    when lpnShape inner is
+                        AcrossOrVertical _ ->
+                            Array.any
+                                (\c ->
+                                    when lpnShape c is
+                                        SynthesizedText v ->
+                                            v == ":"
+
+                                        _ ->
+                                            False
+                                )
+                                (lpnChildren inner)
+
+                        _ ->
+                            False
+                )
+                (lpnChildren node)
+
+        _ ->
+            False
+
+
+-- Within one node's children, find the `let … in` binding span (the nodes
+-- strictly between the direct `let` and `in` leaves) and insert a single
+-- `EmptyLine` marker before every binding unit, no matter what the author
+-- wrote — mirroring the top level's forced spacing (but one blank, not two).
+-- A unit is an optional run of line-leading comments, an optional type signature,
+-- and the binding itself; nothing inside a unit is separated. The first unit
+-- (directly under `let`) gets no blank.
+--
+-- Only direct children are inspected, so a nested let's own `let`/`in` markers
+-- (which live deeper in the subtree) are not seen here — those are handled when
+-- the recursion reaches that node.
+insertBlanksInLetFlow : Array LPNode -> Array LPNode
+insertBlanksInLetFlow children =
+    let
+        result =
+            Array.foldl
+                (\child acc ->
+                    if isLetKeyword child then
+                        { out = Builder.pushLast child acc.out
+                        , inLet = True
+                        , prevSticky = True
+                        }
+
+                    else if isInKeyword child then
+                        { out = Builder.pushLast child acc.out
+                        , inLet = False
+                        , prevSticky = True
+                        }
+
+                    else if acc.inLet then
+                        let
+                            out2 =
+                                if acc.prevSticky then
+                                    Builder.pushLast child acc.out
+
+                                else
+                                    acc.out
+                                        |> Builder.pushLast (lpnLeaf EmptyLine)
+                                        |> Builder.pushLast child
+                        in
+                        { out = out2
+                        , inLet = True
+                        -- A comment or signature glues the next child to
+                        -- itself; after a binding, the next unit starts with
+                        -- a blank.
+                        , prevSticky = isLetCommentNode child || isLetSignature child
+                        }
+
+                    else
+                        { acc | out = Builder.pushLast child acc.out }
+                )
+                { out = Builder.empty (Array.length children), inLet = False, prevSticky = True }
+                children
+    in
+    Builder.toArray result.out
+
+
+-- Recurse over the whole tree, applying a blank-line `transform` to every
+-- node's child sequence bottom-up. Rebuilds each node via
+-- `lpnReplaceChildren` so bracket-extent caches survive.
+mapFlows : (Array LPNode -> Array LPNode) -> LPNode -> LPNode
+mapFlows transform node =
+    let
+        recursed =
+            Array.map (mapFlows transform) (lpnChildren node)
+    in
+    lpnReplaceChildren node (transform recursed)
+
+
+-- True if a node is an `else if` condition: an `IfCondition` whose first leaf
+-- is the synthesized `else if` token. The leading `if` condition of the same
+-- expression starts with `if`, so it is excluded.
+isElseIfCondition : LPNode -> Bool
+isElseIfCondition node =
+    when lpnShape node is
+        IfCondition _ ->
+            when Array.popFirst (lpnChildren node) is
+                Just { first = firstChild } ->
+                    when lpnShape firstChild is
+                        UnbreakableText loc ->
+                            loc.value == "else if"
+
+                        _ ->
+                            False
+
+                Nothing ->
+                    False
+
+        _ ->
+            False
+
+
+-- True if a node is the synthesized `else` leaf of an if-expression.
+isElseKeyword : LPNode -> Bool
+isElseKeyword node =
+    when lpnShape node is
+        SynthesizedText value ->
+            value == "else"
+
+        _ ->
+            False
+
+
+-- Within one node's children, insert a single `EmptyLine` marker before every
+-- `else if` condition and every `else` leaf, so a blank line always separates a
+-- branch body from the `else`/`else if` that follows it. Unlike `let` spacing
+-- this is unconditional — the blank appears no matter what the author wrote (or
+-- didn't). The leading `if` condition is never preceded by a blank.
+insertBlanksInIfFlow : Array LPNode -> Array LPNode
+insertBlanksInIfFlow children =
+    Array.foldl
+        (\child acc ->
+            if (isElseIfCondition child || isElseKeyword child) && acc.any then
+                { out =
+                    acc.out
+                        |> Builder.pushLast (lpnLeaf EmptyLine)
+                        |> Builder.pushLast child
+                , any = True
+                }
+
+            else
+                { out = Builder.pushLast child acc.out, any = True }
+        )
+        { out = Builder.empty (Array.length children), any = False }
+        children
+        |> .out
+        |> Builder.toArray
+
+
+-- True if a node is a `when … is` branch.
+isWhenBranchNode : LPNode -> Bool
+isWhenBranchNode node =
+    when lpnShape node is
+        WhenBranch ->
+            True
+
+        _ ->
+            False
+
+
+-- True if a node is a standalone `--` line comment. Restricted to line
+-- comments on purpose: a `--` between two cases is unambiguously its own line
+-- and belongs to the following case, so it earns a blank above. A single-line
+-- `{- -}` block comment may instead be trailing the previous body (it renders
+-- glued to it), so it is left alone.
+isLineComment : LPNode -> Bool
+isLineComment node =
+    when lpnShape node is
+        SingleLineComment _ ->
+            True
+
+        _ ->
+            False
+
+
+-- Within one node's children, insert a single `EmptyLine` marker before a
+-- line comment that directly follows a `when` branch — i.e. a comment sitting
+-- between two cases. This restores the canonical "one blank line between
+-- cases" (which `Formatter.Render` emits between adjacent branches) for the
+-- comment-bearing gap, where the comment otherwise glues straight onto the
+-- previous branch's body. Only the *first* comment of a run is preceded by a
+-- branch, so a block of comment lines gets exactly one blank above it; the
+-- following branch stays glued to the comment (no blank below).
+insertBlanksInWhenFlow : Array LPNode -> Array LPNode
+insertBlanksInWhenFlow children =
+    let
+        result =
+            Array.foldl
+                (\child acc ->
+                    let
+                        out2 =
+                            if acc.prevWasBranch && isLineComment child then
+                                acc.out
+                                    |> Builder.pushLast (lpnLeaf EmptyLine)
+                                    |> Builder.pushLast child
+
+                            else
+                                Builder.pushLast child acc.out
+                    in
+                    { out = out2, prevWasBranch = isWhenBranchNode child }
+                )
+                { out = Builder.empty (Array.length children), prevWasBranch = False }
+                children
+    in
+    Builder.toArray result.out
+
+
+-- Compose the three per-flow blank-line rules into one transform, applied to
+-- every node's children during a single tree walk (via `mapFlows`). Each rule
+-- triggers on its own distinct shape shape (let/in keyword leaves, an
+-- `IfCondition`'s `else`/`else if` leaf, a `WhenBranch` node), so at most one
+-- of the three ever matches a given children array — running them in
+-- sequence here is equivalent to three independent full-tree passes, in one
+-- walk instead of three.
+insertBlanksInFlow : Array LPNode -> Array LPNode
+insertBlanksInFlow children =
+    children
+        |> insertBlanksInLetFlow
+        |> insertBlanksInIfFlow
+        |> insertBlanksInWhenFlow
+
+
+{-| Insert blank-line `EmptyLine` markers at three kinds of boundary, in a
+single recursive walk of the whole tree:
+
+  - between `let` bindings — always exactly one blank, whether or not the
+    author wrote any, mirroring the top level's forced spacing (but one
+    blank, never the top level's two). A type signature stays glued to its
+    definition, and a run of line-leading comments stays glued to the binding
+    below it, exactly like a top-level function group.
+  - before every `else if` and `else` of an if-expression — always one
+    blank, regardless of the author's spacing, so each branch body is
+    visually separated from the `else`/`else if` that follows it.
+  - before a comment that sits between two `when` cases — one blank, so the
+    comment is separated from the previous branch instead of gluing to it,
+    matching the blank `Formatter.Render` already places between adjacent
+    (comment-free) branches.
+
+Runs *after* `Formatter.Logical.Comments`, so comment nodes already sit among
+the relevant children as their own nodes. Rebuilds via `lpnReplaceChildren`
+(inside `mapFlows`) so bracket-extent caches survive.
+-}
+insertFlowBlankLines : LPNode -> LPNode
+insertFlowBlankLines node =
+    mapFlows insertBlanksInFlow node

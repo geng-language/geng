@@ -1,0 +1,137 @@
+module TrickyComments exposing (..)
+
+
+{-| Accumulates one regression case per previously-mishandled comment
+placement, identified by the bug letters from broken.txt.
+
+Bug B, block comments inside an effect module's `where { ... }` block, went
+with effect modules (geng-lang `m1b-source.md` §SO20).
+-}
+
+
+import Task
+
+
+-- Bug C — a comment in an import-with-`as`-alias line used to shift
+-- one slot to the right (past `as`, or past `exposing`). With computed
+-- positions for `as`/alias/`exposing`, a single comment stays in its
+-- original slot. (A multi-comment-per-line variant remains partly off
+-- because computed positions can't reflect the columns the earlier
+-- comments push everything to.)
+import Array {- between module and `as` -} as A
+import Dict as D {- between alias and `exposing` -} exposing (Dict)
+
+
+-- Bug A — block comment between two union variants was previously
+-- dropped entirely; now it renders on its own line in place.
+type Shape
+    = Circle Float
+    | Rectangle (Pair Float Float)
+    {- block comment between two union variants -}
+    | Empty
+
+
+-- Bug F — a block comment between `\` and the first lambda pattern
+-- used to be hoisted out of the lambda head to a position before `\`.
+-- Now PrefixGlue carries a Located String so the prefix character has
+-- a source position, and the comment lands inside the lambda head.
+lambdaPrefix =
+    \ {- between backslash and first pattern -} x -> x
+
+
+-- Bug G — a line comment immediately before a triple-quoted multi-line
+-- string used to be moved AFTER the string (because the MultilineString
+-- LPT node had no source position, so the surrounding OriginalRows'
+-- row range didn't cover the string and the comment fell to the wrong
+-- top-level slot). MultilineString now carries a Located so the comment
+-- stays in place above the string.
+multilineAdjacent =
+    -- single-line comment immediately before a multi-line string
+    """
+    multi-line content
+    """
+
+
+-- Bug H — a backward pipeline whose intermediate step ended with a
+-- trailing `--` comment used to emit a stray blank line (with stale
+-- continuation-arg indent) before the next step. PipelineStep now
+-- peels the trailing comment off the step children and renders it
+-- glued to the last arg, leaving the next step's leading hardNl to
+-- terminate the line at the correct outer indent.
+backwardPipe : String -> String
+backwardPipe x =
+    String.append "!" -- comment between two backward-pipe steps
+        <| String.append x -- another comment between steps
+        <| "?"
+
+
+-- Bug J — a line comment between a function's type signature and its
+-- definition used to be indented +4 (as a continuation of the
+-- signature) and to leave a stray indented blank line. The signature's
+-- OriginalRows row range had been stretching from the signature line
+-- all the way down to the definition because the AST's `name`
+-- location points at the definition's name (not the signature's). The
+-- signature's name node now uses the AST-supplied `signature.start`
+-- instead, so the OriginalRows row range stops at the signature line
+-- and the comment lands at root level between the two declarations.
+sigToDef : Int -> Int
+-- a comment that lands between the signature and the definition
+sigToDef x =
+    x
+
+
+-- Bug K — a block comment inside an extensible record type (between
+-- the extension variable and `|`) used to be hoisted above the whole
+-- signature declaration. `RecordUpdate` now carries the extension
+-- variable as a `Located String`, so its subtree's first position
+-- starts at the variable's column and the comment can descend into
+-- the RecordUpdate and land between the base and the first field.
+extensibleSig : { a {- between extension var and pipe -} | foo : Int, bar : String } -> Int
+extensibleSig _ =
+    0
+
+
+-- Bug I — a comment that was the only content of an empty record or
+-- array literal used to be evicted to a sibling slot after the bare
+-- `{}` / `[]`. An `EmptyBracketed (Located ListBrackets)` LPT node
+-- now carries the full source span of the literal so the comment can
+-- descend into it and render inside the brackets.
+emptyRecord =
+    { {- only content of an empty record literal -} }
+
+
+emptyArray =
+    [ {- only content of an empty array literal -} ]
+
+
+-- Bug D — a trailing block comment after the last item of an array
+-- pattern used to escape the brackets ([ a, b, c ] -> {- c -} body).
+-- The AcrossOrVertical descent guard now consults the cached
+-- `lastBracketEnd` position: when the comment is column-close to a
+-- bracket-list's last item (same row, within ~2 cols), the guard
+-- admits the comment past the AcrossOrVertical so it can descend
+-- into the bracket-list and land as its last child.
+arrayPatTrailing =
+    \[a, b, c {- trailing comment after last array-pattern item -}] -> a
+
+
+-- Bug E — a block comment between a record pattern and `as` in an
+-- as-pattern used to be sucked into the record pattern (between the
+-- last field and the closing `}`). Two changes fix it:
+--   * The descent guard refuses descent into a bracket-list
+--     (AllAcrossOrAllVertical / AlwaysVertical) when the comment is
+--     past the last item AND not column-close to it (same heuristic
+--     as the AcrossOrVertical guard).
+--   * The synthesized `as` in PAlias now carries a computed source
+--     position (name.start.col - 3), so the synth-text skip can't
+--     push the comment past `as`.
+recordPatternAs =
+    \({ a, b } {- between record pattern and `as` -} as wholeR) -> a
+
+
+type TrickyCmd msg
+    = TrickyCmd (Task.Task Never msg)
+
+
+type TrickySub msg
+    = TrickySub Never
