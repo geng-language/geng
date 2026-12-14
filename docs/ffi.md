@@ -1333,6 +1333,18 @@ What holds it:
 - The cli suite, 80: a line of words at the column, and an unbroken line
   past it.
 
+Its gates were the native cases, the geng-c corpus, docs, fmt and the
+suites, and every other recording of a report with a line of 81 columns
+went on expecting it. The whole gate set, run for §RL21's fold, found them,
+and they are re-recorded: fifteen of `corpus/own`, twenty-four of
+`corpus/refine` (twenty-two cases' errors and two checks' reports), nine of
+`corpus/reject` whose wording is checked on geng-hs, and six reports of five
+`corpus/resolve` cases. Six of them, three rejects' and three resolve
+reports, had an indented line cut at the 80th column mid-word (`t` and
+`arget`, `works` and `pace`), which now wraps whole under its indentation.
+Their words are otherwise the same, and the other recordings changed only
+where their lines break.
+
 ### F9.9 · Every row's records, called or not (2026-12-13, on gmktec7)
 
 The same user, building a package with two C++ files of rows, found that a
