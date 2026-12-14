@@ -1,15 +1,15 @@
-# gren-argparse
+# argparse
 
-Declarative command-line argument parsing for Gren. Describe your CLI as a
+Declarative command-line argument parsing for Geng. Describe your CLI as a
 value; get back a typed command to pattern-match on.
 
 The repository holds three packages:
 
 | package | runtime | modules |
 |---|---|---|
-| `github.com/gilramir/gren-argparse` | any | `Argparse.Parser`, `Argparse.PrettyPrinter` |
-| `github.com/gilramir/gren-argparse/node` (`node/`) | node | `Argparse.Program` |
-| `github.com/gilramir/gren-argparse/os` (`os/`) | os, native | `Argparse.Program` |
+| `github.com/geng-language/argparse` | any | `Argparse.Parser`, `Argparse.PrettyPrinter` |
+| `github.com/geng-language/argparse/node` (`node/`) | node | `Argparse.Program` |
+| `github.com/geng-language/argparse/os` (`os/`) | os, native | `Argparse.Program` |
 
 The parser belongs to no platform. A `Program` runner for each platform does
 the common work of a CLI program: parsing the command line, running your code,
@@ -50,7 +50,7 @@ exit with.
 
 This is your type; the parser's job is to produce it.
 
-```gren
+```geng
 type ProgramOptions
     = Add { text : String, done : Bool }
     | List
@@ -60,7 +60,7 @@ type ProgramOptions
 
 An `App` ties the tool name, version, and a list of commands together.
 
-```gren
+```geng
 import Argparse.Parser
 import Argparse.PrettyPrinter as PP
 
@@ -146,7 +146,7 @@ platform's own function: `pathParser Path.fromPosixString` on node
 (`FileSystem.Path`), `pathParser Os.Path.fromString` on `os`. Write your own in
 a few lines:
 
-```gren
+```geng
 myParser : Argparse.Parser.ValueParser MyType
 myParser =
     { label = "mytype", fn = MyType.fromString, examples = [ "example" ] }
@@ -155,10 +155,10 @@ myParser =
 ## 3. Run it
 
 `Argparse.Program.run` wires the parser into a `Node` program
-(`gren-argparse/node`; `gren-argparse/os`'s is the same with `Os.Env` where this
+(`argparse/node`; `argparse/os`'s is the same with `Os.Env` where this
 has `Node`, its `env` an `Os.Env.Environment`, see `examples/os-no-subcommand/`):
 
-```gren
+```geng
 import Argparse.Program
 import Node
 import WebStream.Log
@@ -200,14 +200,14 @@ the only exit-0 path; all non-zero exits go through `Task.fail`:
 
 If your command always succeeds, just end with:
 
-```gren
+```geng
 |> Task.map (\_ -> {})
 ```
 
 Need a full model/update loop? Call `Argparse.Parser.run` directly and handle
 each constructor yourself:
 
-```gren
+```geng
 main : Node.SimpleProgram a
 main =
     Node.defineSimpleProgram <| \env ->
@@ -284,7 +284,7 @@ Widen the terminal and the same paragraphs re-flow to fill it.
 If you render `Document`s yourself, `PP.toString` does *not* wrap — its
 `maxColumns` is `Math.maxSafeInteger`. Ask for a width explicitly:
 
-```gren
+```geng
 PP.words "a description long enough to wrap"
     |> PP.toStringWithOptions { PP.defaultOptions | maxColumns = 20 }
 ```
@@ -298,7 +298,7 @@ Wrapped lines are rows in their own right, so they keep the indent of the line
 they came from, and a `block` part is measured against the columns its
 neighbors already took rather than against the full width:
 
-```gren
+```geng
 PP.block
     [ PP.text "--flag "
     , PP.words "a description long enough to wrap"

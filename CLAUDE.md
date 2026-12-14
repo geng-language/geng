@@ -4,12 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`gren-argparse` is a Gren **package** (`gilramir/gren-argparse`) for declarative command-line
+`argparse` is a Geng **package** (`github.com/geng-language/argparse`, formerly the Gren package `gilramir/gren-argparse`) for declarative command-line
 argument parsing, extracted from the Gren compiler's own CLI. (This is the directory
 formerly named `gren-cli`.) Since 3.0.0 the repository holds three Geng
 packages: the root, `runtime = "any"`, exposing `Argparse.Parser` and
-`Argparse.PrettyPrinter`; `node/` (`gren-argparse/node`), node's
-`Argparse.Program`; and `os/` (`gren-argparse/os`), the same runner for native
+`Argparse.PrettyPrinter`; `node/` (`argparse/node`), node's
+`Argparse.Program`; and `os/` (`argparse/os`), the same runner for native
 programs on Geng's `os`. A change to one runner is made to the other too.
 `pathParser` takes the platform's path function.
 

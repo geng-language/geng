@@ -6,7 +6,7 @@
 
 - **Breaking:** the package belongs to no platform (`runtime = "any"`) and
   exposes `Argparse.Parser` and `Argparse.PrettyPrinter`. `Argparse.Program`
-  moved to `github.com/gilramir/gren-argparse/node` (`node/`), which a node
+  moved to `github.com/geng-language/argparse/node` (`node/`), which a node
   program now depends on beside this package
 - **Breaking:** `pathParser` takes the platform's function from a string to a
   path: `pathParser Path.fromPosixString` where it was `pathParser`
@@ -15,7 +15,7 @@
 
 ### Added
 
-- `github.com/gilramir/gren-argparse/os` (`os/`): `Argparse.Program` for
+- `github.com/geng-language/argparse/os` (`os/`): `Argparse.Program` for
   native programs on Geng's `os`, the same runners and `Failure`s, with
   `examples/os-no-subcommand/`
 
@@ -65,7 +65,7 @@
 
 _First release._
 
-[2.0.1]: https://github.com/gilramir/gren-argparse/releases/tag/2.0.1
-[2.0.0]: https://github.com/gilramir/gren-argparse/releases/tag/2.0.0
-[1.0.1]: https://github.com/gilramir/gren-argparse/releases/tag/1.0.1
-[1.0.0]: https://github.com/gilramir/gren-argparse/releases/tag/1.0.0
+[2.0.1]: https://github.com/geng-language/argparse/releases/tag/2.0.1
+[2.0.0]: https://github.com/geng-language/argparse/releases/tag/2.0.0
+[1.0.1]: https://github.com/geng-language/argparse/releases/tag/1.0.1
+[1.0.0]: https://github.com/geng-language/argparse/releases/tag/1.0.0
