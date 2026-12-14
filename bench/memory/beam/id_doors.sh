@@ -16,7 +16,7 @@ mkdir -p "$work/src"
 cp "$here"/{Spawns,Sets,Bracketed,KilledLater,Kept}.geng "$work/src/"
 cat > "$work/geng.toml" <<TOML
 [application]
-geng = "0.6.0 <= v < 0.7.0"
+geng = "0.1.0 <= v"
 runtime = "beam"
 target = "beam"
 

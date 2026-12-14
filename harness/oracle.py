@@ -79,7 +79,7 @@ WORK = REPO / ".harness-work" / "oracle"
 Z3_TIMEOUT_MS = 20000
 
 MANIFEST = """[application]
-geng = "0.6.0 <= v < 0.7.0"
+geng = "0.1.0 <= v"
 runtime = "node"
 source-directories = ["{src}"]
 

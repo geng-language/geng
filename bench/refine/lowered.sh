@@ -19,7 +19,7 @@ mkdir -p "$work/project" "$work/dump" "$work/home"
 cp -r "$here/lowered/src" "$work/project/src"
 cat > "$work/project/geng.toml" <<EOF
 [application]
-geng = "0.6.0 <= v < 0.7.0"
+geng = "0.1.0 <= v"
 runtime = "node"
 
 [dependencies]

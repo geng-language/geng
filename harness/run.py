@@ -143,7 +143,7 @@ BEAM_PLATFORM = REPO / "std" / "beam"
 OS_PLATFORM = REPO / "std" / "os"
 
 # The compilers a fork shell says it builds with: the series the fork is.
-GENG_RANGE = "0.6.0 <= v < 0.7.0"
+GENG_RANGE = "0.1.0 <= v"
 
 
 def from_version(package: Path) -> str:

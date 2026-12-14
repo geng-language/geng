@@ -32,7 +32,7 @@ import sys
 from pathlib import Path
 
 MANIFEST = """[application]
-geng = "0.6.0 <= v < 0.7.0"
+geng = "0.1.0 <= v"
 runtime = "node"
 source-directories = ["src"]
 

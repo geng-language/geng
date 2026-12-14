@@ -9,7 +9,7 @@ export PATH="$root/.devbox/nix/profile/default/bin:$PATH" GENG_BIN="$root/compil
 work="$root/.harness-work/bench-f3"
 rm -rf "$work"; mkdir -p "$work/src"
 cp -r "$root/corpus/interop/library-roots/src/." "$root/corpus/interop/normalize/src/." "$work/src/"
-printf '[application]\ngeng = "0.6.0 <= v < 0.7.0"\nruntime = "beam"\ntarget = "beam"\n\n[dependencies]\n' > "$work/geng.toml"
+printf '[application]\ngeng = "0.1.0 <= v"\nruntime = "beam"\ntarget = "beam"\n\n[dependencies]\n' > "$work/geng.toml"
 cd "$work"
 node "$root/compiler/app" make Library Boundary --output=lib > /dev/null
 erlc -o "$work" "$here/f3.erl"

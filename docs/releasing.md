@@ -3726,3 +3726,40 @@ version 0.1.0; none is tagged yet.
 - **The gates:** suites (53 of 53), docs, fmt and fmt-fuzz, the ones these
   packages reach. puritty builds and its 998 tests pass; the saloon's 57
   pass and its page builds.
+
+### RL21.9 · Step 1.6, version 0.1.0 (2026-12-14, on gmktec7)
+
+The compiler, every standard and internal package, and every `geng` field
+start at 0.1.0 (Dnene95); nothing is tagged yet, since Gilbert checks
+more before `v0.1.0`.
+
+- **The compiler:** `Meta.geng`, `package.json` and `gren.cabal` say 0.1.0,
+  and `geng --version` prints it. The cache's key follows it:
+  `~/.cache/geng/0.1.0/` and `.geng/0.1.0-geng.<hash>/`.
+- **The packages:** the 26 manifests under `std/`, `internal/` and `tools/`
+  are 0.1.0. Every `geng` field, here and in puritty, the saloon, the site,
+  `gren-format` and the four separate packages, is `0.1.0 <= v`, the open
+  form (Dnene89); the templates `geng init` writes, the help page and the
+  workspace example say the same. `allow-newer`'s fixture, which needs a
+  range the compiler is outside, is `0.0.1 <= v < 0.1.0`, and `cache.py`'s
+  local dependency `0.1.0 <= v < 1.0.0`.
+- **Left as they are:** the stock Gren 0.6.6 the `stock-gren` backend and
+  its notes name, and the history in `docs/`, `CHANGELOG.md` and the
+  bench records.
+- **Re-recorded, each diff a version, a cache path or a fixture's commit
+  id** (a fixture's manifest is in its commit): 18 resolve expectations;
+  3 `geng doc` cases; `compiler/core-proved`, since core's version is in
+  its fingerprint; and the five recorded-backend projects of
+  `harness/simulation/check.sh`, whose stages carry core's modules and
+  their hashes. Those recordings were already behind before this step: the
+  native link line puts `boehm/gc.o` after the row checks now, and
+  `check.sh` is in no gate.
+- **`simulate/embed.py` writes what `geng fmt` keeps:** §RL21.6 formatted
+  `Terminal.SimulateRunner`, which `embed.py --check` then refused; its
+  template now puts the text on the `text =` line, as the formatter does.
+- **The gates:** all 20, with `resolve`, `docs` and `cache` re-run after
+  the recordings; `browser`'s one WebKit miss, `run`'s
+  `accept/string-promoted` timeout on `geng-c-gc` and `scaling`'s
+  `declarations` chain at 64000 pass alone, the load flakes of §RL21.5.
+  `check.sh` passes, 73 checks. puritty builds and its 998 tests pass; the
+  saloon's 57 pass, and its page and server build.

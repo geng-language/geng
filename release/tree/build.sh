@@ -131,7 +131,7 @@ check() {
         cp -R "$here/examples/hello/src" "$dir/"
         {
             echo "[application]"
-            echo 'geng = "0.6.0 <= v < 0.7.0"'
+            echo 'geng = "0.1.0 <= v"'
             echo "runtime = \"$1\""
             [ -n "$4" ] && echo "$4"
             echo

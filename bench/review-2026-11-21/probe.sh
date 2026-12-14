@@ -21,7 +21,7 @@ export GENG_REFINE_REPORT=$case/report.txt GENG_REFINE_ERRORS=$case/errors.txt G
 mkdir -p "$GENG_HOME"
 [ -f "$case/geng.toml" ] || cat > "$case/geng.toml" <<'T'
 [application]
-geng = "0.6.0 <= v < 0.7.0"
+geng = "0.1.0 <= v"
 runtime = "node"
 source-directories = ["src"]
 

@@ -52,7 +52,7 @@ OPTIMIZED_ENGINE = "chromium"
 BROWSER = REPO / "std" / "browser"
 
 MANIFEST = f"""[application]
-geng = "0.6.0 <= v < 0.7.0"
+geng = "0.1.0 <= v"
 runtime = "browser"
 source-directories = ["src"]
 

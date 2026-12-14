@@ -13,7 +13,7 @@ A package that depends on doc-inner
 
 - Outer: A module over doc-inner's.
 
-## civil-time 1.0.0  (standard)
+## civil-time 0.1.0  (standard)
 
 Calendar dates and clock times, with or without an offset from UTC
 
@@ -22,7 +22,7 @@ Calendar dates and clock times, with or without an offset from UTC
 - Civil.Offset: A fixed offset from UTC, as written in a date-time.
 - Civil.Time: A time of day, with no date and no time zone.
 
-## compiler-common 3.0.0  (standard)
+## compiler-common 0.1.0  (standard)
 
 Common functionality of the Geng compiler
 
@@ -49,7 +49,7 @@ Common functionality of the Geng compiler
 - SemanticVersionRange: A module for working with ranges of semantic versions, like `1.0.0 <= v < 2.0.0`, or `1.0.0 <= v` for a range with no...
 - String.EditDistance: Functions for working with Levenshtein distance on `String`s.
 
-## compiler-node 5.0.0  (standard)
+## compiler-node 0.1.0  (standard)
 
 Node specific functionality of the Geng compiler
 
@@ -64,7 +64,7 @@ Keys, encryption, signatures, key derivation and digests over WebCrypto
 
 - Crypto [js, wasm]: This module gives access to various cryptographic functions provided by the Web Crypto API.
 
-## format 1.1.1  (standard)
+## format 0.1.0  (standard)
 
 The Geng formatter library
 
@@ -76,7 +76,7 @@ Logging everywhere: OTP's logger on the BEAM, standard error elsewhere
 
 - Log: Diagnostics about a program, for whoever runs it.
 
-## node 6.1.3  (standard)
+## node 0.1.0  (standard)
 
 Run Geng on Node.js
 
@@ -101,7 +101,7 @@ The protobuf runtime that code from geng generate protobuf is written against
 - Protobuf.Rule: Why a decode failed.
 - Protobuf.Unknown: The fields a message holds that its schema does not name.
 
-## test 5.0.0  (standard)
+## test 0.1.0  (standard)
 
 Write unit and fuzz tests for Geng code.
 
@@ -114,13 +114,13 @@ Write unit and fuzz tests for Geng code.
 - Test.Runner.Failure: The reason a test failed.
 - Test.Scaling: Hold a function to how its work grows: linear, n log n or quadratic.
 
-## test-runner-node 7.0.0  (standard)
+## test-runner-node 0.1.0  (standard)
 
 For running geng-language/test suites on Node
 
 - Test.Runner.Node [js, wasm]: Run test suites on Node and write the results to the terminal.
 
-## toml 1.1.0  (standard)
+## toml 0.1.0  (standard)
 
 A TOML 1.1 parser that preserves comments and formatting
 
@@ -132,7 +132,7 @@ A TOML 1.1 parser that preserves comments and formatting
 - Toml.Literal: Writing a value that was not read from a file.
 - Toml.Table: The other layer: a TOML document as the data it describes.
 
-## url 6.0.0  (standard)
+## url 0.1.0  (standard)
 
 Create and parse URLs.
 

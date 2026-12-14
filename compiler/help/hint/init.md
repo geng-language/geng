@@ -18,7 +18,7 @@ The manifest says what the project is and what it depends on:
 
 ```
 [application]
-geng = "0.6.0 <= v"
+geng = "0.1.0 <= v"
 runtime = "node"
 source-directories = ["src"]
 

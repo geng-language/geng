@@ -90,7 +90,7 @@ DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 WORK = REPO / ".harness-work" / "refine"
 
 MANIFEST = """[application]
-geng = "0.6.0 <= v < 0.7.0"
+geng = "0.1.0 <= v"
 runtime = "node"
 source-directories = ["{src}"]
 
@@ -239,7 +239,7 @@ name = "example.com/refined"
 version = "1.0.0"
 summary = "A semver case"
 license = "BSD-3-Clause"
-geng = "0.6.0 <= v < 0.7.0"
+geng = "0.1.0 <= v"
 
 [platform]
 runtime = "any"
@@ -419,7 +419,7 @@ def leftover_handoffs(case: Path) -> str | None:
 PACKAGES = CORPUS / "package"
 
 APPLICATION = """[application]
-geng = "0.6.0 <= v < 0.7.0"
+geng = "0.1.0 <= v"
 runtime = "node"
 
 [dependencies]

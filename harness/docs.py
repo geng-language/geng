@@ -106,7 +106,7 @@ STANDARD = {
     "test-runner-os": REPO / "std/test-runner-os",
 }
 
-GENG_RANGE = "0.6.0 <= v < 0.7.0"
+GENG_RANGE = "0.1.0 <= v"
 
 
 def env() -> dict[str, str]:

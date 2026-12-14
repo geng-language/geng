@@ -45,8 +45,7 @@ module = f'''module Terminal.SimulateRunner exposing (runner)
 runner : {{ name : String, text : String }}
 runner =
     {{ name = "geng_simulate.js"
-    , text =
-        {literal(source)}
+    , text = {literal(source)}
     }}
 '''
 

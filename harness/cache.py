@@ -595,7 +595,7 @@ name = "example.com/acme/widget"
 version = "1.0.0"
 summary = "a dependency that is a directory, not a download"
 license = "BSD-3-Clause"
-geng = "0.6.0 <= v < 1.0.0"
+geng = "0.1.0 <= v < 1.0.0"
 
 [platform]
 runtime = "any"

@@ -50,7 +50,7 @@ def main() -> None:
         sources[name] = str(Path(path).resolve())
     lines = [
         "[application]",
-        'geng = "0.6.0 <= v < 0.7.0"',
+        'geng = "0.1.0 <= v"',
         'runtime = "node"',
         f"source-directories = {json.dumps(source_dirs)}",
         "",

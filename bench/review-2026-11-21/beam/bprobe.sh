@@ -10,7 +10,7 @@ export GENG_BIN=$FORK/geng GENG_STD=$REPO/std GENG_HOME=$(dirname "$(realpath "$
 mkdir -p "$GENG_HOME"
 cat > "$case/geng.toml" <<'T'
 [application]
-geng = "0.6.0 <= v < 0.7.0"
+geng = "0.1.0 <= v"
 runtime = "beam"
 target = "beam"
 

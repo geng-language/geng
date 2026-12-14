@@ -208,7 +208,7 @@ def probe() -> None:
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     (out / "geng.toml").write_text(f"""[application]
-geng = "0.6.0 <= v < 0.7.0"
+geng = "0.1.0 <= v"
 source-directories = ["{os.path.relpath(HERE / 'probe/src', out)}"]
 runtime = "beam"
 target = "beam"
