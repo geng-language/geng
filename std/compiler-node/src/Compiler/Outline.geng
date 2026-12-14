@@ -1,0 +1,2015 @@
+module Compiler.Outline exposing
+    ( Outline (..)
+    , AppOutline
+    , NativeFlags
+    , noNativeFlags
+    , appPlatform
+    , runtimesFor
+    , PkgOutline
+    , Exposed (..)
+    , PackageTarget (..)
+    , Source (..)
+    , fileName
+    , defaultSummary
+    --
+    , ReadFromPathError (..)
+    , readFromPath
+    , readFromPathIn
+    , WorkspaceOutline
+    , Manifest (..)
+    , readManifest
+    , readFromString
+    , readSources
+    , readErrorToString
+    --
+    , FindSourceFilesError (..)
+    , findSourceFiles
+    --
+    , toToml
+    , setDependency
+    , removeDependency
+    --
+    , pkgJsonDecoder
+    , toJson
+    )
+
+
+{-| Module for working with `geng.toml` files.
+
+A project is a directory with a `geng.toml` in it, which is an application's or
+a package's (Geng's `packaging.md` K3 and K8):
+
+    [application]
+    geng = "0.6.0 <= v < 0.7.0"
+    runtime = "node"
+
+    [dependencies]
+    "github.com/geng-language/node" = "6.1.0 <= v < 7.0.0"
+
+    [sources]
+    "github.com/geng-language/node" = { path = "../node" }
+
+It was `gren.json`. The JSON shape survives as what the front end hands the
+backend and what a package bundle holds, since neither is a file anyone writes,
+and it is what [toJson](#toJson) and [pkgJsonDecoder](#pkgJsonDecoder) speak.
+
+@docs Outline, AppOutline, appPlatform, runtimesFor, PkgOutline, Exposed, PackageTarget, Source, fileName, defaultSummary
+
+## Read from disk
+
+A workspace (geng-lang `workspaces.md` Dnene124) is a `geng.toml` with a
+`[workspace]` table and no other but `[sources]`: the directories of its
+members, the `geng` range a member that names none takes, and `[sources]` that
+apply to every member. [readManifest](#readManifest) says which kind a file
+is, and [readFromPathIn](#readFromPathIn) reads a member with the range it
+inherits.
+
+@docs WorkspaceOutline, Manifest, readManifest, readFromPathIn
+
+@docs readFromPath, readFromString, readSources, ReadFromPathError, readErrorToString, findSourceFiles, FindSourceFilesError
+
+## Write
+
+@docs toToml, setDependency, removeDependency
+
+## JSON
+
+@docs pkgJsonDecoder, toJson
+-}
+
+import Bytes
+import SemanticVersion exposing (SemanticVersion)
+import SemanticVersionRange exposing (SemanticVersionRange)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Json.Decode
+import Json.Encode as Encode
+import Compiler.PackageName as PackageName exposing (PackageName)
+import Compiler.ModuleName as ModuleName exposing (ModuleName)
+import Compiler.License as License exposing (License)
+import Compiler.Platform as Platform exposing (Platform)
+import Compiler.Runtime as Runtime exposing (Runtime)
+import Dict exposing (Dict)
+import Task exposing (Task)
+import Toml
+import Toml.Decode as Decode exposing (Decoder)
+import Toml.Edit
+import Toml.Table
+
+
+{-| A project's manifest, an application's or a package's.
+-}
+type Outline
+    = App AppOutline
+    | Pkg PkgOutline
+
+
+{-| An application chooses what it is built for and with.
+
+`gengVersion` is the range of compilers it builds with. `dependencies` are
+ranges, as a package's are: the versions chosen are the lock file's business,
+not the manifest's. `runtime` is one the compiler builds for and one its
+`target` reaches ([runtimesFor](#runtimesFor)), and `target` is what it is
+built for, `js` unless it says otherwise.
+
+`erlangLibraries` is a `beam` application's `erlang-libraries`: directories
+relative to the manifest, each holding OTP applications as `ERL_LIBS` has them
+(`rebar3`'s `_build/default/lib`), for the Erlang libraries its `src/Ext`
+modules use and that Geng does not fetch (geng-lang `m2-interop.md` D418).
+Only a `beam` application may have any.
+
+`name` and `version` are a `beam` application's OTP identity: the
+application's name, an Erlang atom that is also its directory and its `.app`
+file's, and its version, which is the `.app`'s and a release's (geng-lang
+`m2-otp-app.md` D432). A build without them names the application after its
+output and gives it version 0.0.0; a release asks for both. `supervisor`
+names the module whose `supervisor : Beam.Supervisor.Supervisor` is the
+application's supervision tree, which the application starts (D436).
+
+`pkgConfig` is the `[native]` table's `pkg-config`: the `pkg-config` modules the
+application's own `src/Ext/*.c` needs, as a package's is (geng-lang D890, D891).
+`libraries` is its `libraries`: system libraries its C calls that no
+`pkg-config` module names, such as Windows' `gdi32`, each linked as
+`-l<name>` (geng-lang Dnene36). `subsystem` is `"console"` or `"gui"`: on
+Windows a `gui` program is linked for the GUI subsystem, so that no console
+opens beside it (Dnene37); elsewhere it is not read. `nativeFlags` is the
+rest of the table, how its own C and C++ are compiled and linked (geng-lang
+Dgmk70, [NativeFlags](#NativeFlags)). Only a `native` application may have
+any of them.
+
+`allowNewer` is its `allow-newer`: the packages whose `geng` range's upper
+bound the application overrules, because its author has checked that they
+build with a later compiler than their authors said. A package's lower bound
+still holds. Only an application may say it, since it is the one whose build
+is tested (geng-lang `releasing.md` §RL13.2).
+-}
+type alias AppOutline =
+    { runtime : Runtime
+    , target : String
+    , sourceDirectories : Array Path
+    , erlangLibraries : Array Path
+    , name : Maybe String
+    , version : Maybe SemanticVersion
+    , supervisor : Maybe String
+    , pkgConfig : Array String
+    , libraries : Array String
+    , nativeFlags : NativeFlags
+    , subsystem : String
+    , gengVersion : SemanticVersionRange
+    , allowNewer : Array PackageName
+    , dependencies : Dict String SemanticVersionRange
+    , sources : Dict String Source
+    -- the dependencies written "workspace": other members of its workspace
+    -- (geng-lang `workspaces.md` Dnene145)
+    , fromWorkspace : Array String
+    }
+
+
+{-| A package declares what it is and what it works with.
+
+A package may have `[sources]` too. They apply when the package is the project
+being built, and never when it is someone else's dependency (K9).
+
+Its `runtime` may be any of D24's, including those the compiler does not build
+for, which a build refuses when it needs the package (D319). Its `target` is
+what it declares, if it declares one; what its externs serve is derived by the
+backend and checked against it (D318).
+
+`testDependencies` and `testRuntimes` are its `[test-dependencies]` and its
+`[test]` table's `runtimes` (geng-lang `workspaces.md` Dnene123): what only
+`geng test` reads, building the modules in its `tests/` against the package.
+A package that depends on this one never sees them.
+
+`pkgConfig` is its `[native]` table's `pkg-config`: the `pkg-config` modules its
+`src/Ext/*.c` needs. A native build compiles that C with their `--cflags` and
+links their `--libs` after every object (geng-lang D890). `libraries` is the
+table's system libraries, linked as `-l<name>` after them (Dnene36).
+`nativeFlags` is the rest of the table (Dgmk70). A build for any other target
+does not read any of them.
+-}
+type alias PkgOutline =
+    { runtime : Runtime
+    , target : Maybe PackageTarget
+    , name : PackageName
+    , summary : String
+    , license : License
+    , version : SemanticVersion
+    , exposedModules : Exposed
+    , pkgConfig : Array String
+    , libraries : Array String
+    , nativeFlags : NativeFlags
+    , gengVersion : SemanticVersionRange
+    , dependencies : Dict String SemanticVersionRange
+    , sources : Dict String Source
+    , testDependencies : Dict String SemanticVersionRange
+    , testRuntimes : Array Runtime
+    -- whether the manifest names a version: one that does not is 0.0.0, and
+    -- is not to be published (Dnene145)
+    , versioned : Bool
+    -- the dependencies and test dependencies written "workspace" (Dnene145)
+    , fromWorkspace : Array String
+    }
+
+
+{-| A package's declared `target`: `"any"`, or the targets its externs serve,
+such as `["js", "wasm"]`.
+-}
+type PackageTarget
+    = AnyTarget
+    | Targets (Array String)
+
+
+{-| Exposed modules in [PkgOutline](#PkgOutline). Modules that become available
+when you're importing the package as a dependency.
+-}
+type Exposed
+    = ExposedArray (Array ModuleName)
+    | ExposedDict (Dict String (Array ModuleName))
+
+
+{-| Where the packages under a prefix come from, instead of the git server the
+identifier names (K9). The key the source is filed under is an identifier, or a
+prefix of some, and the longest key that is a prefix of an identifier is the one
+that applies.
+
+  - `Rewrite`: `"git.corp.example/" = "ssh://git@git.corp.example/"`. A key that
+    ends in a slash says how to reach everything below it: the URL is the value
+    followed by the rest of the repository's path. Where a repository ends is
+    still found the usual way.
+  - `Repository`: `"github.com/x/platforms" = "https://mirror.example/p.git"`.
+    The key is where a repository ends, and the value is where to clone it from.
+  - `LocalPath`: `"github.com/x/y" = { path = "../y" }`. A directory holds the
+    package, or with a longer identifier the directory below it that the rest of
+    the identifier names. The version is what its manifest says.
+  - `Commit`: `"codeberg.org/x/toml" = { git = "https://…", rev = "3f2a…" }`. The
+    key is a repository root, and every package in it is taken from that commit
+    rather than from a tag.
+-}
+type Source
+    = Rewrite String
+    | Repository String
+    | LocalPath Path
+    | Commit { url : String, rev : String }
+
+
+{-| `geng.toml`
+-}
+fileName : String
+fileName =
+    "geng.toml"
+
+
+{-| The default summary used when creating `geng.toml` using `geng init`.
+-}
+defaultSummary : String
+defaultSummary =
+    "helpful summary of your project, less than 80 characters"
+
+
+-- READING
+
+
+{-| The types of errors that can occur when reading an `Outline` from the filesystem.
+-}
+type ReadFromPathError
+    = FromPathFileSystemError FileSystem.Error
+    | FromPathInvalidToml Decode.Error
+
+
+{-| Read the `Outline` located at the given `Path`, which names the `geng.toml`.
+-}
+readFromPath : FileSystem.Permission -> Path -> Task ReadFromPathError Outline
+readFromPath fsPerm path =
+    readFromPathIn Nothing fsPerm path
+
+
+{-| [readFromPath](#readFromPath) for a workspace's member, which takes the
+workspace's `geng` range when it names none (Dnene124).
+-}
+readFromPathIn : Maybe SemanticVersionRange -> FileSystem.Permission -> Path -> Task ReadFromPathError Outline
+readFromPathIn inherited fsPerm path =
+    FileSystem.readFile fsPerm path
+        |> Task.mapError FromPathFileSystemError
+        |> Task.andThen
+            (\bytes ->
+                when Decode.fromBytes (decoderIn inherited) bytes is
+                    Ok outline ->
+                        Task.succeed outline
+
+                    Err err ->
+                        Task.fail (FromPathInvalidToml err)
+            )
+
+
+{-| Read an `Outline` from the text of a `geng.toml`.
+-}
+readFromString : String -> Result Decode.Error Outline
+readFromString =
+    Decode.fromString decoder
+
+
+{-| Read the `[sources]` of a file that has nothing else, which is what the
+user's `config.toml` is: the same table applied to every build on the machine
+(K9).
+-}
+readSources : String -> Result Decode.Error (Dict String Source)
+readSources =
+    Decode.fromString
+        (Decode.succeed (\{} sources -> sources)
+            |> Decode.andMap (onlyKeys [ "sources" ])
+            |> Decode.andMap sourcesTableDecoder
+        )
+
+
+{-| What was wrong with a `geng.toml`, as a line of text.
+-}
+readErrorToString : Decode.Error -> String
+readErrorToString =
+    Decode.errorToString
+
+
+decoder : Decoder Outline
+decoder =
+    decoderIn Nothing
+
+
+{-| A manifest's decoder, with the `geng` range a workspace member that names
+none inherits (Dnene124).
+-}
+decoderIn : Maybe SemanticVersionRange -> Decoder Outline
+decoderIn inherited =
+    Decode.table
+        |> Decode.andThen
+            (\top ->
+                when
+                    { app = Toml.Table.member "application" top
+                    , pkg = Toml.Table.member "package" top
+                    }
+                is
+                    { app = True, pkg = True } ->
+                        Decode.fail "a manifest has an [application] table or a [package] table, not both"
+
+                    { app = True } ->
+                        Decode.map App (appDecoder inherited)
+
+                    { pkg = True } ->
+                        Decode.map Pkg (pkgDecoder inherited)
+
+                    _ ->
+                        if Toml.Table.member "workspace" top then
+                            Decode.fail "this is a workspace's manifest, which lists its members and builds none of its own; run the command in a member's directory"
+
+                        else
+                            Decode.fail "a manifest needs an [application] table or a [package] table"
+            )
+
+
+{-| A manifest's `geng` range, or the one a workspace member inherits when it
+names none (Dnene124). A manifest that is not a member must name one.
+-}
+gengField : Maybe SemanticVersionRange -> Decoder SemanticVersionRange
+gengField inherited =
+    when inherited is
+        Just range ->
+            Decode.optionalField "geng" compilerRangeDecoder
+                |> Decode.map (Maybe.withDefault range)
+
+        Nothing ->
+            Decode.optionalField "geng" compilerRangeDecoder
+                |> Decode.andThen
+                    (\range ->
+                        when range is
+                            Just written ->
+                                Decode.succeed written
+
+                            Nothing ->
+                                Decode.fail "geng: missing. A manifest names the Geng versions it builds with, unless it is a member of a workspace, which takes the workspace's; a workspace above this one that does not list it in members does not count"
+                    )
+
+
+{-| A workspace's manifest (geng-lang `workspaces.md` Dnene124): its members'
+directories, each relative to it and inside it; the `geng` range a member
+that names none takes; and `[sources]` that apply to every member.
+-}
+type alias WorkspaceOutline =
+    { members : Array Path
+    , gengVersion : SemanticVersionRange
+    , sources : Dict String Source
+    }
+
+
+{-| What a `geng.toml` is: a project's, an application or a package, or a
+workspace's.
+-}
+type Manifest
+    = Project Outline
+    | Workspace WorkspaceOutline
+
+
+{-| Read a `geng.toml` that may be a workspace's (Dnene124). A member is read
+here as any other project is, so one that names no `geng` is refused: read it
+with [readFromPathIn](#readFromPathIn) once its workspace is known.
+-}
+readManifest : FileSystem.Permission -> Path -> Task ReadFromPathError Manifest
+readManifest fsPerm path =
+    FileSystem.readFile fsPerm path
+        |> Task.mapError FromPathFileSystemError
+        |> Task.andThen
+            (\bytes ->
+                when Decode.fromBytes manifestDecoder bytes is
+                    Ok manifest ->
+                        Task.succeed manifest
+
+                    Err err ->
+                        Task.fail (FromPathInvalidToml err)
+            )
+
+
+manifestDecoder : Decoder Manifest
+manifestDecoder =
+    Decode.table
+        |> Decode.andThen
+            (\top ->
+                if Toml.Table.member "workspace" top then
+                    Decode.map Workspace workspaceDecoder
+
+                else
+                    -- a member's `geng` is checked when it is read as one
+                    Decode.map Project (decoderIn (Just (SemanticVersionRange.atLeast { major = 0, minor = 0, patch = 0 })))
+            )
+
+
+workspaceDecoder : Decoder WorkspaceOutline
+workspaceDecoder =
+    Decode.succeed
+        (\{} workspace sources ->
+            { members = workspace.members
+            , gengVersion = workspace.gengVersion
+            , sources = sources
+            }
+        )
+        |> Decode.andMap (onlyKeys [ "workspace", "sources" ])
+        |> Decode.andMap
+            (Decode.field "workspace"
+                (Decode.succeed (\{} members gengVersion -> { members = members, gengVersion = gengVersion })
+                    |> Decode.andMap (onlyKeys [ "members", "geng" ])
+                    |> Decode.andMap (Decode.field "members" (Decode.array memberDecoder |> Decode.andThen membersOnce))
+                    |> Decode.andMap (Decode.field "geng" compilerRangeDecoder)
+                )
+            )
+        |> Decode.andMap sourcesTableDecoder
+
+
+{-| A member's directory: relative to the workspace's manifest, and inside
+it, since the workspace is the repository it is in.
+-}
+memberDecoder : Decoder Path
+memberDecoder =
+    Decode.string
+        |> Decode.andThen
+            (\written ->
+                let
+                    path =
+                        Path.fromPosixString written
+
+                    parts =
+                        Array.pushLast (Path.filenameWithExtension path) path.directory
+                in
+                if path.root /= "" then
+                    Decode.fail ("a member is a directory inside the workspace, and " ++ written ++ " is absolute")
+
+                else if Array.member ".." parts || written == "" || written == "." then
+                    Decode.fail ("a member is a directory inside the workspace, below its manifest, and " ++ written ++ " is not")
+
+                else
+                    Decode.succeed path
+            )
+
+
+membersOnce : Array Path -> Decoder (Array Path)
+membersOnce members =
+    let
+        written =
+            Array.map Path.toPosixString members
+    in
+    when Array.findFirst (\one -> Array.length (Array.keepIf (\other -> other == one) written) > 1) written is
+        Just { value = twice } ->
+            Decode.fail ("at workspace.members: \"" ++ twice ++ "\" is listed twice")
+
+        Nothing ->
+            Decode.succeed members
+
+
+{-| Refuse a key a table does not have, naming it. A misspelt key is otherwise
+a setting silently left at its default.
+-}
+onlyKeys : Array String -> Decoder {}
+onlyKeys allowed =
+    Decode.table
+        |> Decode.andThen
+            (\table ->
+                when Array.findFirst (\key -> not (Array.member key allowed)) (Toml.Table.keys table) is
+                    Just { value = key } ->
+                        Decode.fail
+                            ("\""
+                                ++ key
+                                ++ "\" is not a key here; the keys are "
+                                ++ String.join ", " allowed
+                            )
+
+                    Nothing ->
+                        Decode.succeed {}
+            )
+
+
+{-| How a native build compiles and links a package's own C and C++, past
+`pkg-config` and `libraries` (geng-lang `ffi.md` F9, Dgmk70): the `[native]`
+table's `include-directories` and `library-directories`, relative to the
+manifest, each passed as `-I` or `-L` with the package's directory in front;
+and its `c-flags`, `cxx-flags` and `link-flags`, passed as they are, the
+first two to its C and its C++ after every flag of the build's own, the last
+to the link after every object. A package with any of them is compiled on its
+own, as one with `pkg-config` modules is, so that its flags reach its C and
+no one else's. Each value may name an environment variable as `${NAME}`,
+which `Terminal.Native` replaces when it builds (Dgmk74); a directory that
+begins with one may be outside the package.
+-}
+type alias NativeFlags =
+    { includeDirectories : Array Path
+    , libraryDirectories : Array Path
+    , cFlags : Array String
+    , cxxFlags : Array String
+    , linkFlags : Array String
+    }
+
+
+{-| A `[native]` table with none of [NativeFlags](#NativeFlags)' keys. -}
+noNativeFlags : NativeFlags
+noNativeFlags =
+    { includeDirectories = [], libraryDirectories = [], cFlags = [], cxxFlags = [], linkFlags = [] }
+
+
+hasNativeFlags : NativeFlags -> Bool
+hasNativeFlags flags =
+    flags /= noNativeFlags
+
+
+appDecoder : Maybe SemanticVersionRange -> Decoder AppOutline
+appDecoder inherited =
+    Decode.succeed
+        (\{} application native dependencies sources ->
+            { runtime = application.runtime
+            , target = application.target
+            , sourceDirectories = application.sourceDirectories
+            , erlangLibraries = application.erlangLibraries
+            , name = application.name
+            , version = application.version
+            , supervisor = application.supervisor
+            , pkgConfig = native.pkgConfig
+            , libraries = native.libraries
+            , nativeFlags = native.flags
+            , subsystem = Maybe.withDefault "console" native.subsystem
+            , gengVersion = application.gengVersion
+            , allowNewer = application.allowNewer
+            , dependencies = dependencies.ranges
+            , sources = sources
+            , fromWorkspace = dependencies.members
+            }
+        )
+        |> Decode.andMap (onlyKeys [ "application", "native", "dependencies", "sources" ])
+        |> Decode.andMap (Decode.field "application" (applicationTableDecoder inherited))
+        |> Decode.andMap nativeTableDecoder
+        |> Decode.andMap (dependenciesTableDecoder inherited)
+        |> Decode.andMap sourcesTableDecoder
+        |> Decode.andThen nativeOnNative
+
+
+{-| D891: an application's `[native]` table is for the C a native build
+compiles, so an application built for another target has no use for one and
+is told so, as `erlang-libraries` is told off the BEAM (D418).
+-}
+nativeOnNative : AppOutline -> Decoder AppOutline
+nativeOnNative app =
+    if app.target == "native" || (Array.isEmpty app.pkgConfig && Array.isEmpty app.libraries && not (hasNativeFlags app.nativeFlags) && app.subsystem == "console") then
+        Decode.succeed app
+
+    else
+        Decode.fail
+            ("[native] is for an application built for native, and this one's target is \""
+                ++ app.target
+                ++ "\""
+            )
+
+
+{-| The `[native]` table, if there is one: its `pkg-config` modules (geng-lang
+D890), its system `libraries` (Dnene36), its `subsystem` (Dnene37) and its
+[NativeFlags](#NativeFlags) (Dgmk70). A
+module or library name is what `pkg-config` and the linker read as one, and
+one that starts with `-` would be read as an option, so letters, digits and
+`._+-`, starting with a letter or digit, are the names allowed. A name given
+twice is refused, being a mistake that says nothing. A subsystem is
+`"console"` or `"gui"`. A directory is relative to the manifest, since a
+package's is wherever it was fetched to, and a flag is any text but none:
+each is one argument, so `-isystem` and its directory are two.
+-}
+nativeTableDecoder : Decoder { pkgConfig : Array String, libraries : Array String, subsystem : Maybe String, flags : NativeFlags }
+nativeTableDecoder =
+    let
+        once what names =
+            when Array.findFirst (\m -> Array.length (Array.keepIf ((==) m) names) > 1) names is
+                Just { value = twice } ->
+                    Decode.fail ("\"" ++ twice ++ "\" is named twice in " ++ what)
+
+                Nothing ->
+                    Decode.succeed names
+
+        subsystemDecoder =
+            Decode.string
+                |> Decode.andThen
+                    (\s ->
+                        if s == "console" || s == "gui" then
+                            Decode.succeed s
+
+                        else
+                            Decode.fail ("\"" ++ s ++ "\" is not a subsystem: it is \"console\" or \"gui\"")
+                    )
+
+        directories key =
+            Decode.optionalField key (Decode.array (nativeDirDecoder key))
+                |> Decode.map (Maybe.withDefault [])
+
+        flags key =
+            Decode.optionalField key (Decode.array (flagDecoder key))
+                |> Decode.map (Maybe.withDefault [])
+    in
+    Decode.optionalField "native"
+        (Decode.succeed
+            (\{} modules libraries subsystem includes libraryDirs cFlags cxxFlags linkFlags ->
+                { pkgConfig = Maybe.withDefault [] modules
+                , libraries = Maybe.withDefault [] libraries
+                , subsystem = subsystem
+                , flags = { includeDirectories = includes, libraryDirectories = libraryDirs, cFlags = cFlags, cxxFlags = cxxFlags, linkFlags = linkFlags }
+                }
+            )
+            |> Decode.andMap (onlyKeys [ "pkg-config", "libraries", "subsystem", "include-directories", "library-directories", "c-flags", "cxx-flags", "link-flags" ])
+            |> Decode.andMap (Decode.optionalField "pkg-config" (Decode.array pkgConfigModuleDecoder |> Decode.andThen (once "pkg-config")))
+            |> Decode.andMap (Decode.optionalField "libraries" (Decode.array (nameDecoder "a library") |> Decode.andThen (once "libraries")))
+            |> Decode.andMap (Decode.optionalField "subsystem" subsystemDecoder)
+            |> Decode.andMap (directories "include-directories")
+            |> Decode.andMap (directories "library-directories")
+            |> Decode.andMap (flags "c-flags")
+            |> Decode.andMap (flags "cxx-flags")
+            |> Decode.andMap (flags "link-flags")
+        )
+        |> Decode.map (Maybe.withDefault { pkgConfig = [], libraries = [], subsystem = Nothing, flags = noNativeFlags })
+
+
+{-| A `[native]` directory: relative to the manifest (Dgmk70). -}
+nativeDirDecoder : String -> Decoder Path
+nativeDirDecoder key =
+    Decode.string
+        |> Decode.andThen
+            (\text ->
+                let
+                    path =
+                        Path.fromPosixString text
+                in
+                if text == "" then
+                    Decode.fail (key ++ " has an empty directory")
+
+                else if path.root /= "" then
+                    Decode.fail (key ++ " is relative to the manifest, and " ++ text ++ " is absolute: a directory outside the package begins with a variable, as ${SDK_DIR}/include does, or goes in c-flags or link-flags, as -I or -L")
+
+                else
+                    Decode.succeed path
+            )
+
+
+flagDecoder : String -> Decoder String
+flagDecoder key =
+    Decode.string
+        |> Decode.andThen
+            (\flag ->
+                if String.trim flag == "" then
+                    Decode.fail (key ++ " has an empty flag")
+
+                else
+                    Decode.succeed flag
+            )
+
+
+pkgConfigModuleDecoder : Decoder String
+pkgConfigModuleDecoder =
+    nameDecoder "a pkg-config module"
+
+
+nameDecoder : String -> Decoder String
+nameDecoder what =
+    let
+        allowed char =
+            Char.isAlphaNum char && Char.toCode char < 128 || char == '.' || char == '_' || char == '+' || char == '-'
+
+        startsWell name =
+            when String.popFirst name is
+                Just { first } ->
+                    Char.isAlphaNum first && Char.toCode first < 128
+
+                Nothing ->
+                    False
+    in
+    Decode.string
+        |> Decode.andThen
+            (\name ->
+                if startsWell name && String.all allowed name then
+                    Decode.succeed name
+
+                else
+                    Decode.fail
+                        ("\""
+                            ++ name
+                            ++ "\" is not "
+                            ++ what
+                            ++ " name: a name is letters, digits and . _ + -, starting with a letter or digit"
+                        )
+            )
+
+
+applicationTableDecoder : Maybe SemanticVersionRange -> Decoder { runtime : Runtime, target : String, sourceDirectories : Array Path, erlangLibraries : Array Path, name : Maybe String, version : Maybe SemanticVersion, supervisor : Maybe String, gengVersion : SemanticVersionRange, allowNewer : Array PackageName }
+applicationTableDecoder inherited =
+    Decode.succeed
+        (\{} gengVersion runtime target sourceDirectories erlangLibraries name version supervisor allowNewer ->
+            { runtime = runtime
+            , target = Maybe.withDefault "js" target
+            , sourceDirectories = Maybe.withDefault [ Path.fromPosixString "src" ] sourceDirectories
+            , erlangLibraries = Maybe.withDefault [] erlangLibraries
+            , name = name
+            , version = version
+            , supervisor = supervisor
+            , gengVersion = gengVersion
+            , allowNewer = Maybe.withDefault [] allowNewer
+            }
+        )
+        |> Decode.andMap (onlyKeys [ "geng", "runtime", "target", "source-directories", "erlang-libraries", "name", "version", "supervisor", "allow-newer" ])
+        |> Decode.andMap (gengField inherited)
+        |> Decode.andMap (Decode.field "runtime" runtimeDecoder)
+        |> Decode.andMap (Decode.optionalField "target" (Decode.string |> Decode.andThen oneTarget))
+        |> Decode.andMap (Decode.optionalField "source-directories" (Decode.array srcDirDecoder))
+        |> Decode.andMap (Decode.optionalField "erlang-libraries" (Decode.array libraryDirDecoder))
+        |> Decode.andMap (Decode.optionalField "name" applicationNameDecoder)
+        |> Decode.andMap (Decode.optionalField "version" versionDecoder)
+        |> Decode.andMap (Decode.optionalField "supervisor" supervisorModuleDecoder)
+        |> Decode.andMap (Decode.optionalField "allow-newer" allowNewerDecoder)
+        |> Decode.andThen reachesRuntime
+        |> Decode.andThen librariesOnBeam
+        |> Decode.andThen identityOnBeam
+
+
+{-| D432: `name` and `version` are an OTP application's, so an application
+built for anything else has no use for them and is told so.
+-}
+identityOnBeam : { a | target : String, name : Maybe String, version : Maybe SemanticVersion, supervisor : Maybe String } -> Decoder { a | target : String, name : Maybe String, version : Maybe SemanticVersion, supervisor : Maybe String }
+identityOnBeam application =
+    if application.target == "beam" || (application.name == Nothing && application.version == Nothing && application.supervisor == Nothing) then
+        Decode.succeed application
+
+    else
+        Decode.fail
+            ("name, version and supervisor are a beam application's OTP identity, and this one's target is \""
+                ++ application.target
+                ++ "\""
+            )
+
+
+{-| D432: an application's name is an Erlang atom that needs no quotes — a
+lower-case ASCII letter, then letters, digits and underscores — since it is
+also a directory's name and a `.app` file's, and at most 255 bytes.
+-}
+applicationNameDecoder : Decoder String
+applicationNameDecoder =
+    Decode.string
+        |> Decode.andThen
+            (\name ->
+                if isApplicationName name then
+                    Decode.succeed name
+
+                else
+                    Decode.fail
+                        ("name \""
+                            ++ name
+                            ++ "\" is not an OTP application's name: it is an Erlang atom that needs no quotes, a lower-case letter and then letters, digits and underscores, such as \"grid\" or \"job_store\""
+                        )
+            )
+
+
+{-| D436: the module the application's tree is in, a module name as an import
+writes it.
+-}
+supervisorModuleDecoder : Decoder String
+supervisorModuleDecoder =
+    Decode.string
+        |> Decode.andThen
+            (\name ->
+                if not (String.isEmpty name) && Array.all isModuleSegment (String.split "." name) then
+                    Decode.succeed name
+
+                else
+                    Decode.fail
+                        ("supervisor \""
+                            ++ name
+                            ++ "\" is not a module's name: it is the module whose `supervisor` value is the application's tree, written as an import writes it, such as \"Grid.Tree\""
+                        )
+            )
+
+
+isModuleSegment : String -> Bool
+isModuleSegment segment =
+    when String.popFirst segment is
+        Just { first, rest } ->
+            (first >= 'A' && first <= 'Z')
+                && String.all (\c -> (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') rest
+
+        Nothing ->
+            False
+
+
+isApplicationName : String -> Bool
+isApplicationName name =
+    let
+        lower c =
+            c >= 'a' && c <= 'z'
+
+        rest c =
+            lower c || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+    in
+    when String.popFirst name is
+        Just { first, rest = tail } ->
+            lower first && String.all rest tail && String.count name <= 255
+
+        Nothing ->
+            False
+
+
+{-| D418: `erlang-libraries` is for `erlc` and the BEAM's code path, so an
+application built for anything else has no use for it and is told so.
+-}
+librariesOnBeam : { a | target : String, erlangLibraries : Array Path } -> Decoder { a | target : String, erlangLibraries : Array Path }
+librariesOnBeam application =
+    if Array.isEmpty application.erlangLibraries || application.target == "beam" then
+        Decode.succeed application
+
+    else
+        Decode.fail
+            ("erlang-libraries is for a beam application, and this one's target is \""
+                ++ application.target
+                ++ "\""
+            )
+
+
+libraryDirDecoder : Decoder Path
+libraryDirDecoder =
+    Decode.string
+        |> Decode.map Path.fromPosixString
+        |> Decode.andThen
+            (\path ->
+                if path.root == "" then
+                    Decode.succeed path
+
+                else
+                    Decode.fail ("an Erlang library directory is relative to the manifest, and " ++ Path.toPosixString path ++ " is absolute")
+            )
+
+
+{-| D405: an application's runtime has to be one its target reaches, so a
+`beam` program cannot say `node` and then depend on a JavaScript package.
+-}
+reachesRuntime : { a | runtime : Runtime, target : String } -> Decoder { a | runtime : Runtime, target : String }
+reachesRuntime application =
+    let
+        reached =
+            runtimesFor application.target
+    in
+    if Array.member application.runtime reached then
+        Decode.succeed application
+
+    else
+        Decode.fail
+            ("the runtime \""
+                ++ Runtime.toString application.runtime
+                ++ "\" is not one the target \""
+                ++ application.target
+                ++ "\" reaches; it reaches "
+                ++ String.join ", " (Array.map Runtime.toString reached)
+            )
+
+
+{-| The runtimes a target reaches, which is `m1b-manifest.md` §MF9.5's table
+(D405). `wasm` reaches what `js` does, since D77 serves it with `js` externs.
+Of `native`'s row, `any`, `os` and `host` are built, `host` being a library
+(D619); no runtime below `os` is yet, so those are refused before the table is
+asked.
+-}
+runtimesFor : String -> Array Runtime
+runtimesFor target =
+    when target is
+        "beam" ->
+            [ Runtime.Any, Runtime.Beam ]
+
+        "native" ->
+            [ Runtime.Any, Runtime.Os, Runtime.Linux, Runtime.Darwin, Runtime.Windows, Runtime.Host ]
+
+        _ ->
+            [ Runtime.Any, Runtime.Browser, Runtime.Node ]
+
+
+{-| The platform the backend is told an application is: its runtime's, which
+for `beam` is `node` (D405, `Compiler.Runtime.toPlatform`).
+-}
+appPlatform : AppOutline -> Platform
+appPlatform app =
+    Runtime.toPlatform app.runtime
+        |> Maybe.withDefault Platform.Common
+
+
+pkgDecoder : Maybe SemanticVersionRange -> Decoder PkgOutline
+pkgDecoder inherited =
+    Decode.succeed
+        (\{} package platform exposed native dependencies sources tests ->
+            { runtime = platform.runtime
+            , target = platform.target
+            , name = package.name
+            , summary = package.summary
+            , license = package.license
+            , version = package.version
+            , exposedModules = exposed
+            , pkgConfig = native.pkgConfig
+            , libraries = native.libraries
+            , nativeFlags = native.flags
+            , gengVersion = package.gengVersion
+            , dependencies = dependencies.ranges
+            , sources = sources
+            , testDependencies = tests.dependencies.ranges
+            , testRuntimes = tests.runtimes
+            , versioned = package.versioned
+            , fromWorkspace = dependencies.members ++ tests.dependencies.members
+            }
+        )
+        |> Decode.andMap (onlyKeys [ "package", "platform", "modules", "native", "dependencies", "sources", "test-dependencies", "test" ])
+        |> Decode.andMap (Decode.field "package" (packageTableDecoder inherited))
+        |> Decode.andMap (Decode.field "platform" platformTableDecoder)
+        |> Decode.andMap (Decode.at [ "modules", "exposed" ] exposedDecoder)
+        |> Decode.andMap
+            (nativeTableDecoder
+                |> Decode.andThen
+                    (\native ->
+                        when native.subsystem is
+                            Just _ ->
+                                Decode.fail "at native.subsystem: a subsystem is an application's; a package is linked into a program, and the program says which subsystem it is"
+
+                            Nothing ->
+                                Decode.succeed native
+                    )
+            )
+        |> Decode.andMap (dependenciesTableDecoder inherited)
+        |> Decode.andMap sourcesTableDecoder
+        |> Decode.andMap (testsDecoder inherited)
+        |> Decode.andThen
+            (\pkg ->
+                when Array.findFirst (\name -> Dict.member name pkg.dependencies) (Dict.keys pkg.testDependencies) is
+                    Just { value = twice } ->
+                        Decode.fail ("at test-dependencies: \"" ++ twice ++ "\" is in [dependencies] too; the tests see a package's dependencies already, so list it once")
+
+                    Nothing ->
+                        Decode.succeed pkg
+            )
+
+
+{-| A package's `[test-dependencies]` and its `[test]` table's `runtimes`
+(geng-lang `workspaces.md` Dnene123): each runtime one the compiler builds
+for, and each once.
+-}
+testsDecoder : Maybe SemanticVersionRange -> Decoder { dependencies : Dependencies, runtimes : Array Runtime }
+testsDecoder inherited =
+    Decode.succeed (\dependencies runtimes -> { dependencies = dependencies, runtimes = runtimes })
+        |> Decode.andMap
+            (Decode.optionalField "test-dependencies" (dependenciesDecoder inherited)
+                |> Decode.map (Maybe.withDefault { ranges = Dict.empty, members = [] })
+            )
+        |> Decode.andMap
+            (Decode.optionalField "test"
+                (Decode.succeed (\{} runtimes -> runtimes)
+                    |> Decode.andMap (onlyKeys [ "runtimes" ])
+                    |> Decode.andMap
+                        (Decode.optionalField "runtimes" (Decode.array runtimeDecoder)
+                            |> Decode.map (Maybe.withDefault [])
+                        )
+                )
+                |> Decode.map (Maybe.withDefault [])
+                |> Decode.andThen
+                    (\runtimes ->
+                        when Array.findFirst (\runtime -> Array.length (Array.keepIf (\other -> other == runtime) runtimes) > 1) runtimes is
+                            Just { value = twice } ->
+                                Decode.fail ("at test.runtimes: \"" ++ Runtime.toString twice ++ "\" is listed twice")
+
+                            Nothing ->
+                                Decode.succeed runtimes
+                    )
+            )
+
+
+packageTableDecoder :
+    Maybe SemanticVersionRange
+    -> Decoder
+        { name : PackageName
+        , summary : String
+        , license : License
+        , version : SemanticVersion
+        , versioned : Bool
+        , gengVersion : SemanticVersionRange
+        }
+packageTableDecoder inherited =
+    Decode.succeed
+        (\{} name version summary license gengVersion ->
+            { name = name
+            , summary = Maybe.withDefault "" summary
+            , license = license
+            -- a package that names no version is 0.0.0, and is not to be
+            -- published (geng-lang `workspaces.md` Dnene145)
+            , version = Maybe.withDefault { major = 0, minor = 0, patch = 0 } version
+            , versioned = version /= Nothing
+            , gengVersion = gengVersion
+            }
+        )
+        |> Decode.andMap (onlyKeys [ "name", "version", "summary", "license", "geng" ])
+        |> Decode.andMap (Decode.field "name" packageNameDecoder)
+        |> Decode.andMap (Decode.optionalField "version" versionDecoder)
+        |> Decode.andMap (Decode.optionalField "summary" summaryDecoder)
+        |> Decode.andMap (Decode.field "license" licenseDecoder)
+        |> Decode.andMap (gengField inherited)
+
+
+{-| A package's summary, which the backend's outline holds to fewer than 80
+bytes as JSON writes it (`Gren.Outline.summaryDecoder`). Refused here with
+the manifest's error, where the backend's refusal is a crash
+(puritty `renderer.md` §R9).
+-}
+summaryDecoder : Decoder String
+summaryDecoder =
+    Decode.string
+        |> Decode.andThen
+            (\summary ->
+                let
+                    size =
+                        Bytes.length (Bytes.fromString (Encode.encode 0 (Encode.string summary))) - 2
+                in
+                if size < 80 then
+                    Decode.succeed summary
+
+                else
+                    Decode.fail ("a summary must be shorter than 80 bytes, and this one is " ++ String.fromInt size)
+            )
+
+
+platformTableDecoder : Decoder { runtime : Runtime, target : Maybe PackageTarget }
+platformTableDecoder =
+    Decode.succeed (\{} runtime target -> { runtime = runtime, target = target })
+        |> Decode.andMap (onlyKeys [ "runtime", "target" ])
+        |> Decode.andMap (Decode.field "runtime" packageRuntimeDecoder)
+        |> Decode.andMap (Decode.optionalField "target" packageTargetDecoder)
+
+
+{-| An application's runtime. The compiler builds for six of D24's: the three
+platforms it had before it had the hierarchy, where `any` is what `common` was,
+`beam` (D405), `os` (geng-lang `m3-native.md` §NA20) and `host` (D619,
+`m3-embed.md`), as `Compiler.Runtime.built` lists them.
+-}
+runtimeDecoder : Decoder Runtime
+runtimeDecoder =
+    Decode.string
+        |> Decode.andThen
+            (\value ->
+                when Runtime.fromString value is
+                    Just runtime ->
+                        if Runtime.isBuilt runtime then
+                            Decode.succeed runtime
+
+                        else
+                            Decode.fail ("the runtime \"" ++ value ++ "\" is not one this compiler builds for; it builds for " ++ Runtime.builtNames)
+
+                    Nothing ->
+                        Decode.fail ("\"" ++ value ++ "\" is not a runtime; the runtimes are any, browser, node, beam, os, linux, darwin, windows and host")
+            )
+
+
+{-| A package's runtime, which may be any of D24's (D319). One the compiler does
+not build for is refused when a build needs the package, not here, so a package
+for `beam` or `os` can say so.
+-}
+packageRuntimeDecoder : Decoder Runtime
+packageRuntimeDecoder =
+    Decode.string
+        |> Decode.andThen
+            (\value ->
+                when Runtime.fromString value is
+                    Just runtime ->
+                        Decode.succeed runtime
+
+                    Nothing ->
+                        Decode.fail ("\"" ++ value ++ "\" is not a runtime; the runtimes are any, browser, node, beam, os, linux, darwin, windows and host")
+            )
+
+
+{-| The targets, D77's table's right-hand column.
+-}
+targets : Array String
+targets =
+    [ "beam", "js", "native", "wasm" ]
+
+
+oneTarget : String -> Decoder String
+oneTarget value =
+    if Array.member value targets then
+        Decode.succeed value
+
+    else
+        Decode.fail ("\"" ++ value ++ "\" is not a target; the targets are " ++ String.join ", " targets)
+
+
+{-| A package's `target`: `"any"`, or an array of targets, which the backend
+holds to what the package's externs serve (D50, D318). A single target is not a
+set, and `js` externs serve `wasm` as well, so it is refused with the form to
+write.
+-}
+packageTargetDecoder : Decoder PackageTarget
+packageTargetDecoder =
+    Decode.oneOf
+        [ Decode.string
+            |> Decode.andThen
+                (\value ->
+                    if value == "any" then
+                        Decode.succeed AnyTarget
+
+                    else
+                        Decode.fail ("a package's target is \"any\" or an array of targets, such as [\"" ++ value ++ "\"]")
+                )
+        , Decode.array (Decode.string |> Decode.andThen oneTarget)
+            |> Decode.andThen
+                (\values ->
+                    let
+                        sorted =
+                            Array.sort values
+                    in
+                    if Array.isEmpty values then
+                        Decode.fail "a package's target names at least one target; a package that builds for every target is \"any\""
+
+                    else if (Array.foldl (\value acc -> { previous = Just value, twice = acc.twice || acc.previous == Just value }) { previous = Nothing, twice = False } sorted).twice then
+                        Decode.fail "a target is named twice"
+
+                    else
+                        Decode.succeed (Targets sorted)
+                )
+        ]
+
+
+{-| A dependency table: each package's range, and the packages written
+`"workspace"`, which are members of the manifest's workspace (geng-lang
+`workspaces.md` Dnene145). A workspace member's dependency on another is
+always the member at its path, so it names no range, and is read as one
+that every version is in.
+-}
+type alias Dependencies =
+    { ranges : Dict String SemanticVersionRange
+    , members : Array String
+    }
+
+
+type DependencyValue
+    = Ranged SemanticVersionRange
+    | Member
+
+
+dependenciesTableDecoder : Maybe SemanticVersionRange -> Decoder Dependencies
+dependenciesTableDecoder inherited =
+    Decode.optionalField "dependencies" (dependenciesDecoder inherited)
+        |> Decode.map (Maybe.withDefault { ranges = Dict.empty, members = [] })
+
+
+{-| A dependency table, whose every key has to be a package identifier and every
+value a range.
+-}
+dependenciesDecoder : Maybe SemanticVersionRange -> Decoder Dependencies
+dependenciesDecoder inherited =
+    Decode.dict
+        (Decode.string
+            |> Decode.andThen
+                (\value ->
+                    if value == "workspace" then
+                        when inherited is
+                            Just _ ->
+                                Decode.succeed Member
+
+                            Nothing ->
+                                Decode.fail "\"workspace\" names another member of this manifest's workspace, and this manifest is not a member of one: write the range of versions it works with, like 1.0.0 <= v < 2.0.0"
+
+                    else
+                        when rangeFromString value is
+                            Just range ->
+                                Decode.succeed (Ranged range)
+
+                            Nothing ->
+                                Decode.fail ("\"" ++ value ++ "\" is not a version range, like 1.0.0 <= v < 2.0.0, or \"workspace\" for a member of the manifest's workspace")
+                )
+        )
+        |> Decode.andThen
+            (\deps ->
+                when Array.findFirst (\key -> PackageName.fromString key == Nothing) (Dict.keys deps) is
+                    Just { value = badKey } ->
+                        Decode.fail ("\"" ++ badKey ++ "\" is not a package identifier")
+
+                    Nothing ->
+                        Decode.succeed
+                            (Dict.foldl
+                                (\name value acc ->
+                                    when value is
+                                        Ranged range ->
+                                            { acc | ranges = Dict.set name range acc.ranges }
+
+                                        Member ->
+                                            { ranges = Dict.set name (SemanticVersionRange.atLeast { major = 0, minor = 0, patch = 0 }) acc.ranges
+                                            , members = Array.pushLast name acc.members
+                                            }
+                                )
+                                { ranges = Dict.empty, members = [] }
+                                deps
+                            )
+            )
+
+
+sourcesTableDecoder : Decoder (Dict String Source)
+sourcesTableDecoder =
+    Decode.optionalField "sources" sourcesDecoder
+        |> Decode.map (Maybe.withDefault Dict.empty)
+
+
+type RawSource
+    = RawUrl String
+    | RawPath String
+    | RawCommit { url : String, rev : String }
+
+
+sourcesDecoder : Decoder (Dict String Source)
+sourcesDecoder =
+    Decode.dict
+        (Decode.oneOf
+            [ Decode.map RawUrl Decode.string
+            , Decode.succeed (\{} path -> RawPath path)
+                |> Decode.andMap (onlyKeys [ "path" ])
+                |> Decode.andMap (Decode.field "path" Decode.string)
+            , Decode.succeed (\{} url rev -> RawCommit { url = url, rev = rev })
+                |> Decode.andMap (onlyKeys [ "git", "rev" ])
+                |> Decode.andMap (Decode.field "git" Decode.string)
+                |> Decode.andMap (Decode.field "rev" Decode.string)
+            ]
+        )
+        |> Decode.andThen
+            (\raw ->
+                Dict.foldl
+                    (\key value acc ->
+                        Decode.andThen
+                            (\done ->
+                                when sourceFromRaw key value is
+                                    Ok source ->
+                                        Decode.succeed (Dict.set key source done)
+
+                                    Err message ->
+                                        Decode.field key (Decode.fail message)
+                            )
+                            acc
+                    )
+                    (Decode.succeed Dict.empty)
+                    raw
+            )
+
+
+sourceFromRaw : String -> RawSource -> Result String Source
+sourceFromRaw key raw =
+    let
+        endsInSlash =
+            String.endsWith "/" key
+
+        prefix =
+            if endsInSlash then
+                String.dropLast 1 key
+
+            else
+                key
+    in
+    if Maybe.map PackageName.isStandard (PackageName.fromString prefix) == Just True then
+        Err (prefix ++ " has no / in it, and a name without one is kept for the standard packages, which come with the toolchain: no source can say where to find one. A package from anywhere else is named by where it lives, as github.com/someone/" ++ prefix ++ " is, here and in the dependencies alike")
+
+    else if not (PackageName.isPrefix prefix) then
+        Err "a source's key is a host, or a host and the path elements that begin some identifiers"
+
+    else
+        when raw is
+            RawUrl url ->
+                if endsInSlash then
+                    if String.endsWith "/" url then
+                        Ok (Rewrite url)
+
+                    else
+                        Err "a key that ends in a slash rewrites a prefix of URLs, so its value has to end in a slash too"
+
+                else
+                    Ok (Repository url)
+
+            RawPath path ->
+                if path == "" then
+                    Err "a path source needs a directory"
+
+                else
+                    Ok (LocalPath (Path.fromPosixString path))
+
+            RawCommit commit ->
+                if endsInSlash then
+                    Err "a git source names one repository, so its key cannot end in a slash"
+
+                else if String.count commit.rev < 7 || not (String.all Char.isHexDigit commit.rev) then
+                    Err "a git source's rev is a commit hash, at least seven hexadecimal digits"
+
+                else
+                    Ok (Commit commit)
+
+
+srcDirDecoder : Decoder Path
+srcDirDecoder =
+    Decode.string
+        |> Decode.map Path.fromPosixString
+        |> Decode.andThen
+            (\path ->
+                if path.root == "" then
+                    Decode.succeed path
+
+                else
+                    Decode.fail ("a source directory is relative to the manifest, and " ++ Path.toPosixString path ++ " is absolute")
+            )
+
+
+exposedDecoder : Decoder Exposed
+exposedDecoder =
+    Decode.oneOf
+        [ Decode.array moduleNameDecoder
+            |> Decode.map ExposedArray
+        , Decode.dict (Decode.array moduleNameDecoder)
+            |> Decode.map ExposedDict
+        ]
+
+
+moduleNameDecoder : Decoder ModuleName
+moduleNameDecoder =
+    fromStringDecoder "a module name" ModuleName.fromString
+
+
+packageNameDecoder : Decoder PackageName
+packageNameDecoder =
+    fromStringDecoder "a package identifier" PackageName.fromString
+
+
+versionDecoder : Decoder SemanticVersion
+versionDecoder =
+    fromStringDecoder "a version, like 1.0.0," SemanticVersion.fromString
+
+
+{-| `allow-newer`: package identifiers, each once.
+-}
+allowNewerDecoder : Decoder (Array PackageName)
+allowNewerDecoder =
+    Decode.array packageNameDecoder
+        |> Decode.andThen
+            (\names ->
+                when Array.findFirst (\name -> Array.length (Array.keepIf (\other -> other == name) names) > 1) names is
+                    Just { value = twice } ->
+                        Decode.fail ("\"" ++ PackageName.toString twice ++ "\" is listed twice")
+
+                    Nothing ->
+                        Decode.succeed names
+            )
+
+
+{-| A dependency's range, which has both bounds.
+-}
+rangeFromString : String -> Maybe SemanticVersionRange
+rangeFromString value =
+    SemanticVersionRange.fromString value
+        |> Maybe.keepIf (\range -> SemanticVersionRange.upperBound range /= Nothing)
+
+
+{-| The `geng` field's range of compilers, which may leave the upper bound off:
+`0.1.0 <= v` is built by every compiler from 0.1.0 on, and an author who knows
+a break is coming writes `0.1.0 <= v < 0.3.0` (geng-lang `releasing.md`
+§RL13.2).
+-}
+compilerRangeDecoder : Decoder SemanticVersionRange
+compilerRangeDecoder =
+    fromStringDecoder "a version range, like 0.1.0 <= v or 0.1.0 <= v < 0.3.0,"
+        SemanticVersionRange.fromString
+
+
+licenseDecoder : Decoder License
+licenseDecoder =
+    fromStringDecoder "an OSI approved SPDX license identifier, or UNLICENSED" License.fromString
+
+
+fromStringDecoder : String -> (String -> Maybe a) -> Decoder a
+fromStringDecoder what parse =
+    Decode.string
+        |> Decode.andThen
+            (\value ->
+                when parse value is
+                    Just parsed ->
+                        Decode.succeed parsed
+
+                    Nothing ->
+                        Decode.fail ("\"" ++ value ++ "\" is not " ++ what)
+            )
+
+
+-- SOURCE FILES
+
+
+{-| The types of errors  that can occur when retrieving the source code of a project.
+-}
+type FindSourceFilesError
+    = FileSystemError FileSystem.Error
+    | FilePathInvalidModuleName { path : Path, inferredModuleName : String }
+    | FileContentNotValidString Path
+    | SourceLinkNotFollowed { link : Path, reason : String }
+
+
+{-| Find the source files of a given project.
+
+When used on `core`, or a package with externs, this function can return JavaScript files.
+-}
+findSourceFiles : FileSystem.Permission -> Outline -> Path -> Task FindSourceFilesError (Array { path : Path, moduleName : ModuleName, source : String })
+findSourceFiles fsPerm outline outlinePath =
+    let
+        sourceDirs =
+            when outline is
+                App appOutline ->
+                    appOutline.sourceDirectories
+
+                Pkg _ ->
+                    [ Path.fromPosixString "src"
+                    ]
+    in
+    Array.map (\srcDir -> Path.append srcDir outlinePath) sourceDirs
+        |> Array.map (findSourceFilesHelp fsPerm Path.empty)
+        |> Task.concurrent
+        |> Task.map Array.flatten
+        |> Task.andThen (\paths -> Task.concurrent <| Array.map (readSourceFile fsPerm) paths)
+
+
+findSourceFilesHelp : FileSystem.Permission -> Path -> Path -> Task FindSourceFilesError (Array { absolute : Path, relative : Path })
+findSourceFilesHelp fsPerm local root =
+    FileSystem.listDirectory fsPerm root
+        |> Task.mapError FileSystemError
+        |> Task.andThen
+            (\paths ->
+                paths
+                    |> Array.mapAndKeepJust (\entry -> sourceEntry fsPerm local root entry.path entry.entityType)
+                    |> Task.concurrent
+                    |> Task.map Array.flatten
+            )
+
+
+{-| One entry of a source directory. A link is followed, to a file or a
+directory, as if its target stood there: a source tree may hold a module
+that lives elsewhere. A link that cannot be followed, to nothing or to a
+directory that holds it, is an error that names it, never skipped.
+-}
+sourceEntry : FileSystem.Permission -> Path -> Path -> Path -> FileSystem.EntityType -> Maybe (Task FindSourceFilesError (Array { absolute : Path, relative : Path }))
+sourceEntry fsPerm local root name entityType =
+    let
+        absolute =
+            Path.append name root
+
+        fullLocalPath =
+            Path.append name local
+    in
+    when entityType is
+        FileSystem.Directory ->
+            Just <| findSourceFilesHelp fsPerm fullLocalPath absolute
+
+        FileSystem.File ->
+            if name.extension == "geng" || isKernelCode fullLocalPath || isExternCode fullLocalPath then
+                Just <|
+                    Task.succeed
+                        [ { absolute = absolute
+                          , relative = fullLocalPath
+                          }
+                        ]
+
+            else
+                Nothing
+
+        FileSystem.Symlink ->
+            Just <|
+                (FileSystem.metadata fsPerm { resolveLink = True } absolute
+                    |> Task.map Just
+                    |> Task.onError
+                        (\err ->
+                            -- A broken link is an error only where a module was
+                            -- meant: an editor's lock file (Emacs's `.#Main.geng`)
+                            -- is a link to nothing beside the file it locks.
+                            if name.extension == "geng" && not (String.startsWith ".#" (Path.toPosixString name)) then
+                                Task.fail <| SourceLinkNotFollowed { link = absolute, reason = FileSystem.errorToString err }
+
+                            else
+                                Task.succeed Nothing
+                        )
+                    |> Task.andThen
+                        (\found ->
+                            when Maybe.map (\m -> m.entityType) found is
+                                Nothing ->
+                                    Task.succeed []
+
+                                Just FileSystem.Directory ->
+                                    linkLoops fsPerm absolute
+                                        |> Task.andThen
+                                            (\loops ->
+                                                if loops then
+                                                    Task.fail <|
+                                                        SourceLinkNotFollowed
+                                                            { link = absolute
+                                                            , reason = "it leads to a directory that holds it, so its files would be found without end"
+                                                            }
+
+                                                else
+                                                    findSourceFilesHelp fsPerm fullLocalPath absolute
+                                            )
+
+                                Just FileSystem.File ->
+                                    sourceEntry fsPerm local root name FileSystem.File
+                                        |> Maybe.withDefault (Task.succeed [])
+
+                                Just _ ->
+                                    Task.succeed []
+                        )
+                )
+
+        _ ->
+            Nothing
+
+
+{-| Whether a link to a directory leads to one of the directories that hold
+it: the link's real target is a prefix of its own real parent.
+-}
+linkLoops : FileSystem.Permission -> Path -> Task FindSourceFilesError Bool
+linkLoops fsPerm link =
+    let
+        real path =
+            FileSystem.realPath fsPerm path
+                |> Task.map (\p -> Path.toPosixString p ++ "/")
+                |> Task.mapError (\err -> SourceLinkNotFollowed { link = link, reason = FileSystem.errorToString err })
+    in
+    when Path.parentPath link is
+        Nothing ->
+            Task.succeed False
+
+        Just parent ->
+            Task.map2 (\target home -> String.startsWith target home) (real link) (real parent)
+
+
+isKernelCode : Path -> Bool
+isKernelCode path =
+    if path.extension == "js" then
+        when Path.parentPath path is
+            Just parent ->
+                parent == kernelCodePrefixPath
+
+            Nothing ->
+                False
+
+    else
+        False
+
+
+{-| A `js` extern's implementation, `Ext/<Module>.js` under a source directory
+(`ffi.md` F1, D198). It is read with the Geng sources, under the module name
+`Ext.<Module>`, the way kernel code is read under `Gren.Kernel.<Module>`.
+
+Its simulation, `Ext/Sim/<Module>.js`, which a `--simulate` build takes
+instead for an extern that returns a `Task`, is read the same way, as
+`Ext.Sim.<Module>` (geng-lang `m4-simulation.md` §SM12, Dgmk63).
+-}
+isExternCode : Path -> Bool
+isExternCode path =
+    if path.extension == "js" then
+        when Path.parentPath path is
+            Just parent ->
+                parent == externCodePrefixPath || parent == simulationCodePrefixPath
+
+            Nothing ->
+                False
+
+    else
+        False
+
+
+externCodePrefixPath : Path
+externCodePrefixPath =
+    Path.fromPosixString "Ext"
+
+
+simulationCodePrefixPath : Path
+simulationCodePrefixPath =
+    Path.fromPosixString "Ext/Sim"
+
+
+kernelCodePrefixPath : Path
+kernelCodePrefixPath =
+    Path.fromPosixString "Gren/Kernel"
+
+
+readSourceFile : FileSystem.Permission -> { absolute : Path, relative : Path } -> Task FindSourceFilesError { path : Path, moduleName : ModuleName, source : String }
+readSourceFile fsPerm { absolute, relative } =
+    FileSystem.readFile fsPerm absolute
+        |> Task.mapError FileSystemError
+        |> Task.andThen
+            (\source ->
+                let
+                    inferredModuleName =
+                        { relative | extension = "" }
+                            |> Path.toPosixString
+                            |> String.replace "/" "."
+
+                    sourceString =
+                        Bytes.toString source
+                in
+                when { moduleName = ModuleName.fromString inferredModuleName, sourceString = sourceString } is
+                    { moduleName = Just modName, sourceString = Just srcStr } ->
+                        Task.succeed <|
+                            { path = absolute
+                            , moduleName = modName
+                            , source = srcStr
+                            }
+
+                    { moduleName = Nothing } ->
+                        Task.fail <|
+                            FilePathInvalidModuleName
+                                { path = relative
+                                , inferredModuleName = inferredModuleName
+                                }
+
+                    { sourceString = Nothing } ->
+                        Task.fail <|
+                            FileContentNotValidString relative
+            )
+
+
+-- WRITING
+
+
+{-| A new `geng.toml` for an outline, as `geng init` writes one. `[sources]` is
+left out: a new project has none.
+-}
+toToml : Outline -> String
+toToml outline =
+    let
+        line key value =
+            key ++ " = " ++ value ++ "\n"
+
+        dependencies deps =
+            "\n[dependencies]\n" ++ entries deps
+
+        -- a member of the workspace is written "workspace" (Dnene145)
+        entries deps =
+            Dict.foldl
+                (\name range acc ->
+                    if Array.member name members then
+                        acc ++ line (quote name) (quote "workspace")
+
+                    else
+                        acc ++ line (quote name) (quote (SemanticVersionRange.toString range))
+                )
+                ""
+                deps
+
+        members =
+            when outline is
+                App app ->
+                    app.fromWorkspace
+
+                Pkg pkg ->
+                    pkg.fromWorkspace
+
+
+        stringArray values =
+            "[" ++ String.join ", " (Array.map quote values) ++ "]"
+
+        native modules libraries subsystem flags =
+            let
+                list key values =
+                    if Array.isEmpty values then "" else line key (stringArray values)
+            in
+            if Array.isEmpty modules && Array.isEmpty libraries && subsystem == "console" && not (hasNativeFlags flags) then
+                ""
+
+            else
+                "\n[native]\n"
+                    ++ list "pkg-config" modules
+                    ++ list "libraries" libraries
+                    ++ (if subsystem == "console" then "" else line "subsystem" (quote subsystem))
+                    ++ list "include-directories" (Array.map Path.toPosixString flags.includeDirectories)
+                    ++ list "library-directories" (Array.map Path.toPosixString flags.libraryDirectories)
+                    ++ list "c-flags" flags.cFlags
+                    ++ list "cxx-flags" flags.cxxFlags
+                    ++ list "link-flags" flags.linkFlags
+    in
+    when outline is
+        App app ->
+            "[application]\n"
+                ++ line "geng" (quote (SemanticVersionRange.toString app.gengVersion))
+                ++ line "runtime" (quote (Runtime.toString app.runtime))
+                ++ (if app.target == "js" then "" else line "target" (quote app.target))
+                ++ line "source-directories" (stringArray (Array.map Path.toPosixString app.sourceDirectories))
+                ++ (if Array.isEmpty app.erlangLibraries then "" else line "erlang-libraries" (stringArray (Array.map Path.toPosixString app.erlangLibraries)))
+                ++ (when app.name is
+                        Just name ->
+                            line "name" (quote name)
+
+                        Nothing ->
+                            ""
+                   )
+                ++ (when app.version is
+                        Just version ->
+                            line "version" (quote (SemanticVersion.toString version))
+
+                        Nothing ->
+                            ""
+                   )
+                ++ (when app.supervisor is
+                        Just supervisor ->
+                            line "supervisor" (quote supervisor)
+
+                        Nothing ->
+                            ""
+                   )
+                ++ (if Array.isEmpty app.allowNewer then "" else line "allow-newer" (stringArray (Array.map PackageName.toString app.allowNewer)))
+                ++ native app.pkgConfig app.libraries app.subsystem app.nativeFlags
+                ++ dependencies app.dependencies
+
+        Pkg pkg ->
+            "[package]\n"
+                ++ line "name" (quote (PackageName.toString pkg.name))
+                ++ (if pkg.versioned then line "version" (quote (SemanticVersion.toString pkg.version)) else "")
+                ++ line "summary" (quote pkg.summary)
+                ++ line "license" (quote (License.toString pkg.license))
+                ++ line "geng" (quote (SemanticVersionRange.toString pkg.gengVersion))
+                ++ "\n[platform]\n"
+                ++ line "runtime" (quote (Runtime.toString pkg.runtime))
+                ++ "\n[modules]\n"
+                ++ (when pkg.exposedModules is
+                        ExposedArray names ->
+                            line "exposed" (stringArray (Array.map ModuleName.toString names))
+
+                        ExposedDict groups ->
+                            Dict.foldl
+                                (\group names acc -> acc ++ line (quote group) (stringArray (Array.map ModuleName.toString names)))
+                                "\n[modules.exposed]\n"
+                                groups
+                   )
+                ++ native pkg.pkgConfig pkg.libraries "console" pkg.nativeFlags
+                ++ dependencies pkg.dependencies
+                ++ (if Dict.isEmpty pkg.testDependencies then
+                        ""
+
+                    else
+                        "\n[test-dependencies]\n" ++ entries pkg.testDependencies
+                   )
+                ++ (if Array.isEmpty pkg.testRuntimes then
+                        ""
+
+                    else
+                        "\n[test]\n" ++ line "runtimes" (stringArray (Array.map Runtime.toString pkg.testRuntimes))
+                   )
+
+
+{-| A TOML basic string.
+-}
+quote : String -> String
+quote value =
+    let
+        escape char =
+            when char is
+                '"' ->
+                    "\\\""
+
+                '\\' ->
+                    "\\\\"
+
+                '\n' ->
+                    "\\n"
+
+                '\t' ->
+                    "\\t"
+
+                '\r' ->
+                    "\\r"
+
+                _ ->
+                    if Char.toCode char < 0x20 || Char.toCode char == 0x7F then
+                        "\\u" ++ String.padLeft 4 '0' (hex (Char.toCode char))
+
+                    else
+                        String.fromChar char
+
+        hex n =
+            String.fromChar (hexDigit (n // 16)) ++ String.fromChar (hexDigit (modBy 16 n))
+
+        hexDigit d =
+            String.toArray "0123456789ABCDEF"
+                |> Array.get d
+                |> Maybe.withDefault '0'
+    in
+    "\"" ++ String.foldl (\char acc -> acc ++ escape char) "" value ++ "\""
+
+
+{-| Set one dependency's range in the text of a `geng.toml`, leaving everything
+else in the file as it was written, comments included.
+-}
+setDependency : String -> SemanticVersionRange -> String -> Result String String
+setDependency name range text =
+    Toml.parse text
+        |> Result.mapError Toml.errorToString
+        |> Result.map
+            (\document ->
+                document
+                    |> Toml.Edit.set [ "dependencies", name ] (Toml.Edit.string (SemanticVersionRange.toString range))
+                    |> Toml.toString
+            )
+
+
+{-| Remove one dependency from the text of a `geng.toml`, leaving everything else
+as it was written.
+-}
+removeDependency : String -> String -> Result String String
+removeDependency name text =
+    Toml.parse text
+        |> Result.mapError Toml.errorToString
+        |> Result.map
+            (\document ->
+                document
+                    |> Toml.Edit.remove [ "dependencies", name ]
+                    |> Toml.toString
+            )
+
+
+-- JSON
+
+
+{-| JSON Decoder for the [PkgOutline](#PkgOutline) in a package bundle.
+
+A bundle keeps neither a package's `target` nor its `[native]` table, and a
+build never reads one: a dependency is read from its `geng.toml`.
+-}
+pkgJsonDecoder : Json.Decode.Decoder PkgOutline
+pkgJsonDecoder =
+    Json.Decode.map8
+        (\platform name summary license version exposedModules gengVersion dependencies ->
+            { runtime = Runtime.fromPlatform platform
+            , target = Nothing
+            , name = name
+            , summary = summary
+            , license = license
+            , version = version
+            , exposedModules = exposedModules
+            , pkgConfig = []
+            , libraries = []
+            , nativeFlags = noNativeFlags
+            , gengVersion = gengVersion
+            , dependencies = dependencies
+            , sources = Dict.empty
+            , testDependencies = Dict.empty
+            , testRuntimes = []
+            , versioned = True
+            , fromWorkspace = []
+            }
+        )
+        (Json.Decode.field "platform" Platform.jsonDecoder)
+        (Json.Decode.field "name" PackageName.jsonDecoder)
+        (Json.Decode.field "summary" Json.Decode.string)
+        (Json.Decode.field "license" License.jsonDecoder)
+        (Json.Decode.field "version" SemanticVersion.jsonDecoder)
+        (Json.Decode.field "exposed-modules" exposedModulesJsonDecoder)
+        (Json.Decode.field "gren-version" SemanticVersionRange.jsonDecoder)
+        (Json.Decode.field "dependencies" (Json.Decode.dict SemanticVersionRange.jsonDecoder))
+
+
+exposedModulesJsonDecoder : Json.Decode.Decoder Exposed
+exposedModulesJsonDecoder =
+    Json.Decode.oneOf
+        [ Json.Decode.array ModuleName.jsonDecoder
+            |> Json.Decode.map ExposedArray
+        , Json.Decode.dict (Json.Decode.array ModuleName.jsonDecoder)
+            |> Json.Decode.map ExposedDict
+        ]
+
+
+exposedModulesEncoder : Exposed -> Encode.Value
+exposedModulesEncoder exposed =
+    when exposed is
+        ExposedArray names ->
+            Encode.array ModuleName.toJson names
+
+        ExposedDict dictOfNames ->
+            Encode.dict identity (Encode.array ModuleName.toJson) dictOfNames
+
+
+{-| The outline as JSON, for the backend and for a package bundle.
+
+The shape is `gren.json`'s, which is what the backend decodes, and nothing in it
+is read by a person. An application's dependencies there are the versions
+chosen for them, so the chosen versions are passed in: the ones the application
+lists become `direct` and the rest `indirect`. A package's are its ranges, but
+for one written `"workspace"`, which is the version chosen for it.
+-}
+toJson : Dict String SemanticVersion -> Outline -> Encode.Value
+toJson chosen outline =
+    when outline is
+        App app ->
+            let
+                encodeChosen deps =
+                    Encode.dict identity SemanticVersion.toJson deps
+            in
+            Encode.object
+                [ { key = "type", value = Encode.string "application" }
+                , { key = "platform", value = Platform.toJson (appPlatform app) }
+                , { key = "target", value = Encode.string app.target }
+                , { key = "source-directories", value = Encode.array (Encode.string << Path.toPosixString) app.sourceDirectories }
+                , { key = "gren-version", value = SemanticVersion.toJson (SemanticVersionRange.lowerBound app.gengVersion) }
+                , { key = "dependencies"
+                  , value =
+                    Encode.object
+                        [ { key = "direct", value = encodeChosen (Dict.keepIf (\name _ -> Dict.member name app.dependencies) chosen) }
+                        , { key = "indirect", value = encodeChosen (Dict.keepIf (\name _ -> not (Dict.member name app.dependencies)) chosen) }
+                        ]
+                  }
+                ]
+
+        Pkg pkg ->
+            Encode.object
+                ([ { key = "type", value = Encode.string "package" }
+                -- A runtime the compiler does not build for goes by its own
+                -- name, which the backend refuses. PackageInstall has refused
+                -- it first, in a project and in each dependency (D319).
+                , { key = "platform"
+                  , value =
+                    when Runtime.toPlatform pkg.runtime is
+                        Just platform ->
+                            Platform.toJson platform
+
+                        Nothing ->
+                            Encode.string (Runtime.toString pkg.runtime)
+                  }
+                , { key = "name", value = PackageName.toJson pkg.name }
+                , { key = "summary", value = Encode.string pkg.summary }
+                , { key = "license", value = License.toJson pkg.license }
+                , { key = "version", value = SemanticVersion.toJson pkg.version }
+                , { key = "exposed-modules", value = exposedModulesEncoder pkg.exposedModules }
+                , { key = "gren-version", value = SemanticVersionRange.toJson pkg.gengVersion }
+                , { key = "dependencies"
+                  , value =
+                    -- a dependency written "workspace" is the version the
+                    -- build chose for it, as a range the backend reads
+                    -- (geng-lang `workspaces.md` Dnene145)
+                    Encode.dict identity SemanticVersionRange.toJson
+                        (Dict.map
+                            (\name range ->
+                                if Array.member name pkg.fromWorkspace then
+                                    SemanticVersionRange.fromExact
+                                        (Dict.get name chosen
+                                            |> Maybe.withDefault (SemanticVersionRange.lowerBound range)
+                                        )
+
+                                else
+                                    range
+                            )
+                            pkg.dependencies
+                        )
+                  }
+                ]
+                    ++ (when pkg.target is
+                            Nothing ->
+                                -- the runtime's targets, which its externs
+                                -- must serve at least (Dgmk48)
+                                [ { key = "runtime", value = Encode.string (Runtime.toString pkg.runtime) }
+                                , { key = "runtime-targets", value = Encode.array Encode.string (Runtime.impliedTargets pkg.runtime) }
+                                ]
+
+                            Just AnyTarget ->
+                                [ { key = "target", value = Encode.string "any" } ]
+
+                            Just (Targets names) ->
+                                [ { key = "target", value = Encode.array Encode.string names } ]
+                       )
+                )

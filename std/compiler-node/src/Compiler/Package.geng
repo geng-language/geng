@@ -1,0 +1,187 @@
+module Compiler.Package exposing
+    ( Package
+    --
+    , LoadFromPathError (..)
+    , loadFromPath
+    , loadFromPathIn
+    --
+    , LoadFromStreamError (..)
+    , loadFromStream
+    , saveToStream
+    )
+
+
+{-| A module for loading and saving the outline and source code of
+packages (projects whose `geng.toml` has a `[package]` table).
+
+@docs Package
+
+## Load from file system
+
+@docs loadFromPath, loadFromPathIn, LoadFromPathError
+
+## Bundles
+
+The compiler will store entire projects in compressed form in a project's
+`gren_packages` directory. These functions will let you read and write such
+files, also known as package bundles.
+
+@docs loadFromStream, LoadFromStreamError, saveToStream
+
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Compiler.ModuleName as ModuleName
+import Compiler.PackageName as PackageName exposing (PackageName)
+import Compiler.Outline as Outline
+import FileSystem
+import SemanticVersionRange exposing (SemanticVersionRange)
+import FileSystem.Path as Path exposing (Path)
+import SemanticVersion exposing (SemanticVersion)
+import WebStream
+import Task exposing (Task)
+import Json.Encode as Json
+import Json.Decode as Decode exposing (Decoder)
+
+
+{-| The [outline](Compiler.Outline) and source files of a package.
+-}
+type alias Package =
+    { outline : Outline.PkgOutline
+    , sources : Dict String String
+    }
+
+
+{-| The types of errors that can happen as you load a package from
+the file system.
+-}
+type LoadFromPathError
+    = FromPathOutlineFileSystemError FileSystem.Error
+    | FromPathOutlineInvalidToml String
+    | FromPathOutlineIsApp
+    | FromPathFindSourcesError Outline.FindSourceFilesError
+
+
+{-| Loads an entire package from disk. The provided `Path` needs to point to the root
+directory of the package (the directory containing `geng.toml`).
+
+For `core`, and a package with externs, the sources might include JavaScript files.
+-}
+loadFromPath : FileSystem.Permission -> Path -> Task LoadFromPathError Package
+loadFromPath fsPermission path =
+    loadFromPathIn Nothing fsPermission path
+
+
+{-| [loadFromPath](#loadFromPath) for a workspace's member, which takes the
+workspace's `geng` range when its manifest names none (geng-lang
+`workspaces.md` Dnene124).
+-}
+loadFromPathIn : Maybe SemanticVersionRange -> FileSystem.Permission -> Path -> Task LoadFromPathError Package
+loadFromPathIn inherited fsPermission path =
+    FileSystem.realPath fsPermission path
+        |> Task.mapError FromPathOutlineFileSystemError
+        |> Task.andThen
+            (\realPath ->
+                let
+                    outlinePath =
+                        Path.append (Path.fromPosixString Outline.fileName) realPath
+                in
+                Outline.readFromPathIn inherited fsPermission outlinePath
+                    |> Task.mapError
+                        (\readError ->
+                            when readError is
+                                Outline.FromPathFileSystemError fsErr ->
+                                    FromPathOutlineFileSystemError fsErr
+
+                                Outline.FromPathInvalidToml tomlErr ->
+                                    FromPathOutlineInvalidToml (Outline.readErrorToString tomlErr)
+                        )
+                    |> Task.andThen
+                        (\outline ->
+                            when outline is
+                                Outline.App _ ->
+                                    Task.fail FromPathOutlineIsApp
+
+                                Outline.Pkg pkgOutline ->
+                                    Outline.findSourceFiles fsPermission outline realPath
+                                        |> Task.mapError FromPathFindSourcesError
+                                        |> Task.map
+                                            (\sourceFiles ->
+                                                { outline = pkgOutline
+                                                , sources =
+                                                    Array.foldl
+                                                        (\{ moduleName, source } acc ->
+                                                            Dict.set (ModuleName.toString moduleName) source acc
+                                                        )
+                                                        Dict.empty
+                                                        sourceFiles
+                                                }
+                                            )
+                        )
+            )
+
+
+{-| The sort of errors that can occur when reading a bundle off a `WebStream.Readable`.
+-}
+type LoadFromStreamError
+    = FromStreamStreamError WebStream.Error
+    | FromStreamInvalidJson Decode.Error
+
+
+{-| This reads a package off a `WebStream.Readable`.
+
+This gives you some flexibility as to how the package bundle is retrieved.
+You can get them from `FileSystem` and `HttpClient`.
+-}
+loadFromStream : WebStream.Readable Bytes -> Task LoadFromStreamError Package
+loadFromStream stream =
+    stream
+        |> WebStream.awaitAndPipeThrough WebStream.gzipDecompression
+        |> Task.andThen (WebStream.awaitAndPipeThrough WebStream.textDecoder)
+        |> Task.andThen consumeString
+        |> Task.mapError FromStreamStreamError
+        |> Task.andThen
+            (\data ->
+                when Decode.decodeString jsonDecoder data is
+                    Ok bundle ->
+                        Task.succeed bundle
+
+                    Err jsonErr ->
+                        Task.fail <| FromStreamInvalidJson jsonErr
+            )
+
+
+consumeString : WebStream.Readable String -> Task WebStream.Error String
+consumeString stream =
+    WebStream.readUntilClosed (\chunk result -> Ok (result ++ chunk)) "" stream
+
+
+{-| Save a package to a `WebStream.Writable`.
+
+You'll have to create the stream yourself using `FileSystem`, `HttpClient` or some
+other module.
+
+The package will be encoded to JSON and compressed with gzip.
+-}
+saveToStream : Package -> WebStream.Writable Bytes -> Task WebStream.Error {}
+saveToStream bundle stream =
+    WebStream.fromArray [ Json.encode 0 (toJson bundle) ]
+        |> Task.andThen (WebStream.awaitAndPipeThrough WebStream.textEncoder)
+        |> Task.andThen (WebStream.awaitAndPipeThrough WebStream.gzipCompression)
+        |> Task.andThen (WebStream.pipeTo stream)
+
+
+toJson : Package -> Json.Value
+toJson { outline, sources } =
+    Json.object
+        [ { key = "outline", value = Outline.toJson Dict.empty (Outline.Pkg outline) }
+        , { key = "sources", value = Json.dict identity Json.string sources }
+        ]
+
+
+jsonDecoder : Decoder Package
+jsonDecoder =
+    Decode.map2 (\outline sources -> { outline = outline, sources = sources })
+        (Decode.field "outline" Outline.pkgJsonDecoder)
+        (Decode.field "sources" (Decode.dict Decode.string))

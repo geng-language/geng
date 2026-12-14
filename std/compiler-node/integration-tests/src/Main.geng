@@ -1,0 +1,80 @@
+module Main exposing (main)
+
+import Bytes exposing (Bytes)
+import Node
+import Task exposing (Task)
+import FileSystem
+import FileSystem.Path as Path
+import Compiler.Paths as Paths
+import Compiler.Outline as Outline
+import Compiler.PackageName as PackageName
+import Dict
+import SemanticVersion
+import SemanticVersionRange
+import WebStream
+import Json.Encode as Encode
+
+
+main : Task Never {}
+main =
+    Task.await Node.getEnvironment <| \env ->
+    Task.await FileSystem.initialize <| \fsPerm ->
+        when Array.get 2 env.args is
+            Just "find geng.toml" ->
+                Paths.projectOutline fsPerm
+                    |> Task.map Path.toPosixString
+                    |> Task.onError (\fsErr -> Task.succeed (FileSystem.errorCode fsErr))
+                    |> Task.andThen (log env.stdout)
+
+            Just "parse geng.toml" ->
+                Paths.projectOutline fsPerm
+                    |> Task.andThen (\manifestPath ->
+                        FileSystem.readFile fsPerm manifestPath
+                            |> Task.map (Maybe.withDefault "" << Bytes.toString)
+                            |> Task.map
+                                (\toml ->
+                                    when Outline.readFromString toml is
+                                        Ok outline ->
+                                            Encode.encode 4 (describe outline)
+
+                                        Err err ->
+                                            Outline.readErrorToString err
+                                )
+                    )
+                    |> Task.onError (\fsErr -> Task.succeed (FileSystem.errorCode fsErr))
+                    |> Task.andThen (log env.stdout)
+
+            _ ->
+                log env.stdout "Invalid start argument"
+
+
+{-| What a manifest was read as: its kind, its name and version if it is a
+package, its dependencies as ranges, and the keys of its `[sources]`.
+-}
+describe : Outline.Outline -> Encode.Value
+describe outline =
+    let
+        common kind dependencies sources =
+            [ { key = "type", value = Encode.string kind }
+            , { key = "dependencies", value = Encode.dict identity (Encode.string << SemanticVersionRange.toString) dependencies }
+            , { key = "sources", value = Encode.array Encode.string (Dict.keys sources) }
+            ]
+    in
+    when outline is
+        Outline.App app ->
+            Encode.object (common "application" app.dependencies app.sources)
+
+        Outline.Pkg pkg ->
+            Encode.object
+                ([ { key = "name", value = Encode.string (PackageName.toString pkg.name) }
+                 , { key = "version", value = Encode.string (SemanticVersion.toString pkg.version) }
+                 ]
+                    ++ common "package" pkg.dependencies pkg.sources
+                )
+
+
+log : WebStream.Writable Bytes -> String -> Task x {}
+log stdout msg =
+    WebStream.writeLineAsBytes msg stdout
+        |> Task.map (\_ -> {})
+        |> Task.onError (\_ -> Task.succeed {})
