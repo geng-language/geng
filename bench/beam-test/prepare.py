@@ -32,7 +32,7 @@ SUITES = {
     "test": "std/test/tests",
     "compiler-common": "std/compiler-common/tests",
     "url": "std/url/tests",
-    "diff": "vendor/gilramir/gren-diff/tests",
+    "diff": "vendor/gilramir/geng-diff/tests",
 }
 
 # What a suite's [sources] entry becomes: the derived copies, and the stand-in.

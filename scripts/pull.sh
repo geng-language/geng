@@ -127,8 +127,10 @@ fetch "$root" origin "geng-lang" && forward "$root" "$branch" "origin/$branch" "
 
 say
 say "Vendored checkouts"
-while IFS=$'\t' read -r slug commit backup; do
+while IFS=$'\t' read -r slug commit backup branch; do
     case "$slug" in ''|'#'*) continue ;; esac
+    branch="${branch:-geng}"
+    [ "$backup" = "-" ] && backup=""
     case "$slug" in
         */*) owner="${slug%%/*}"; repo="${slug##*/}" ;;
         *)   owner="gren-lang";   repo="$slug" ;;
@@ -137,8 +139,8 @@ while IFS=$'\t' read -r slug commit backup; do
     label="$owner/$repo"
 
     [ -d "$dir/.git" ] || { printf '  %-30s !! no checkout — run scripts/vendor.sh\n' "$label"; held=$((held + 1)); continue; }
-    git -C "$dir" show-ref --verify --quiet refs/heads/geng \
-        || { printf '  %-30s !! no geng branch — run scripts/vendor.sh\n' "$label"; held=$((held + 1)); continue; }
+    git -C "$dir" show-ref --verify --quiet refs/heads/$branch \
+        || { printf '  %-30s !! no %s branch — run scripts/vendor.sh\n' "$label" "$branch"; held=$((held + 1)); continue; }
 
     # where push.sh puts geng: the backup for a fork, origin for the user's own
     if [ -n "$backup" ]; then
@@ -158,8 +160,8 @@ while IFS=$'\t' read -r slug commit backup; do
         fi
         # a checkout that cannot be fetched is reported, not compared
         fetch "$dir" "$remote" "$label" || continue
-        if git -C "$dir" show-ref --verify --quiet "refs/remotes/$remote/geng"; then
-            target="$remote/geng"
+        if git -C "$dir" show-ref --verify --quiet "refs/remotes/$remote/$branch"; then
+            target="$remote/$branch"
         fi
     fi
     if [ -z "$target" ]; then
@@ -169,20 +171,20 @@ while IFS=$'\t' read -r slug commit backup; do
     fi
 
     here="$(git -C "$dir" rev-parse --abbrev-ref HEAD)"
-    if [ "$here" != "geng" ]; then
+    if [ "$here" != "$branch" ]; then
         if [ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]; then
-            printf '  %-30s !! on %s with uncommitted changes, not geng; not touched\n' "$label" "$here"
+            printf '  %-30s !! on %s with uncommitted changes, not %s; not touched\n' "$label" "$here" "$branch"
             held=$((held + 1))
             continue
         fi
         if [ "$dry_run" = 1 ]; then
-            printf '  %-30s WOULD CHECK OUT geng (on %s)\n' "$label" "$here"
+            printf '  %-30s WOULD CHECK OUT %s (on %s)\n' "$label" "$branch" "$here"
         else
-            git -C "$dir" checkout --quiet geng
-            printf '  %-30s checked out geng (was on %s)\n' "$label" "$here"
+            git -C "$dir" checkout --quiet "$branch"
+            printf '  %-30s checked out %s (was on %s)\n' "$label" "$branch" "$here"
         fi
     fi
-    forward "$dir" geng "$target" "$label"
+    forward "$dir" "$branch" "$target" "$label"
 done < "$pins"
 
 if [ "$do_siblings" = 1 ]; then

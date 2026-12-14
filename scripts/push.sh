@@ -128,9 +128,11 @@ say "This repository"
 push_branch "$root" origin "$(git -C "$root" rev-parse --abbrev-ref HEAD)" "geng-lang"
 
 say
-say "Vendored forks with work on geng"
-while IFS=$'\t' read -r slug commit backup; do
+say "Vendored checkouts with work on their branch (geng, or main for a separate package)"
+while IFS=$'\t' read -r slug commit backup branch; do
     case "$slug" in ''|'#'*) continue ;; esac
+    branch="${branch:-geng}"
+    [ "$backup" = "-" ] && backup=""
     case "$slug" in
         */*) owner="${slug%%/*}"; repo="${slug##*/}" ;;
         *)   owner="gren-lang";   repo="$slug" ;;
@@ -138,13 +140,13 @@ while IFS=$'\t' read -r slug commit backup; do
     dir="$root/vendor/$owner/$repo"
 
     [ -d "$dir/.git" ] || { printf '  %-30s no checkout — run scripts/vendor.sh\n' "$owner/$repo"; continue; }
-    git -C "$dir" show-ref --verify --quiet refs/heads/geng \
-        || { printf '  %-30s no geng branch\n' "$owner/$repo"; continue; }
+    git -C "$dir" show-ref --verify --quiet refs/heads/$branch \
+        || { printf '  %-30s no %s branch\n' "$owner/$repo" "$branch"; continue; }
 
     # A checkout whose geng is still the pinned fork point has nothing of its
     # own to lose, so it needs no backup remote and is not a gap.
-    if [ "$(git -C "$dir" rev-list --count "$commit..geng")" = "0" ]; then
-        printf '  %-30s nothing on geng\n' "$owner/$repo"
+    if [ "$(git -C "$dir" rev-list --count "$commit..$branch")" = "0" ]; then
+        printf '  %-30s nothing on %s\n' "$owner/$repo" "$branch"
         skipped=$((skipped + 1))
         continue
     fi
@@ -158,15 +160,15 @@ while IFS=$'\t' read -r slug commit backup; do
     # work past its pin until `gren-format-lib` did (2026-09-07).
     if [ -z "$backup" ]; then
         if [ "$owner" = "gren-lang" ]; then
-            printf '  %-30s !! %s commit(s) on geng and NO BACKUP REMOTE in\n' \
-                "$owner/$repo" "$(git -C "$dir" rev-list --count "$commit..geng")"
+            printf '  %-30s !! %s commit(s) on %s and NO BACKUP REMOTE in\n' \
+                "$owner/$repo" "$(git -C "$dir" rev-list --count "$commit..$branch")" "$branch"
             printf '  %-30s !! scripts/vendor-pins.tsv. Add one, or this work\n' ""
             printf '  %-30s !! exists only on this machine.\n' ""
             failed=$((failed + 1))
             continue
         fi
 
-        push_branch "$dir" origin geng "$owner/$repo"
+        push_branch "$dir" origin "$branch" "$owner/$repo"
         continue
     fi
 
@@ -176,7 +178,7 @@ while IFS=$'\t' read -r slug commit backup; do
         continue
     fi
 
-    push_branch "$dir" "$backup_remote" geng "$owner/$repo"
+    push_branch "$dir" "$backup_remote" "$branch" "$owner/$repo"
 done < "$pins"
 
 if [ "$do_siblings" = 1 ]; then

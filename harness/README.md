@@ -665,13 +665,13 @@ goldens hold.
 and runs it (`docs/m1b-test.md` §TS5, §TS7, §TS8): `core`'s, `gren-lang/test`'s,
 `compiler-common`'s and `compiler-node`'s, `compiler-node`'s CLI integration
 tests, `node`'s unit suite and its six integration suites, `core`'s integration
-tests, `gren-argparse`'s (§TS10), `core`'s `BigInt` suite
+tests, `argparse`'s (§TS10), `core`'s `BigInt` suite
 (`docs/m4-refine-wrap.md` §WR35, on node and natively as `bigint-native`),
-`civil-time`'s with its slow probe, `toml`'s, `gren-diff`'s, the `gren-format` CLI's (`docs/m1a-fmt.md`
+`civil-time`'s with its slow probe, `toml`'s, `geng-diff`'s, the `gren-format` CLI's (`docs/m1a-fmt.md`
 §F18, with the CLI built into its checkout first, since the suite spawns it),
 and the official toml-test runner against `toml`.
 Five of them, `core`'s, `gren-lang/test`'s, `compiler-common`'s, `url`'s and
-`gren-diff`'s, are built for the BEAM too and run there as `NAME-beam`, held to
+`geng-diff`'s, are built for the BEAM too and run there as `NAME-beam`, held to
 the same count (`docs/m2-beam-toptier.md` D459): each is a project derived into
 `.harness-work/suites/NAME-beam/` with its manifest's runtime `beam`, run on
 `test-runner-beam` through `harness/beam-runner/`'s `Test.Runner.Node`, in a

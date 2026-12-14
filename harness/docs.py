@@ -119,7 +119,7 @@ def packages_by_name() -> dict[str, Path]:
     manifests = (
         list(REPO.glob("std/*/geng.toml"))
         + list(REPO.glob("internal/*/geng.toml"))
-        + list(REPO.glob("packages/*/geng.toml"))
+        + list(REPO.glob("vendor/geng-language/*/geng.toml"))
         + list(REPO.glob("vendor/gilramir/*/geng.toml"))
     )
     for manifest in manifests:

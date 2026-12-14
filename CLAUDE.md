@@ -12,12 +12,13 @@ history:
 - `std/<name>`: the standard packages, `core` among them;
 - `internal/<name>`: the backends, `core-wire`, `own`, `refine`, `sat` and
   `simulation`;
-- `packages/explore`, until it has a repository of its own (§RL21.2 step 5);
 - `tools/coverage`.
 
-`vendor/` holds only checkouts that are not folded: Gilbert's libraries named
-in `scripts/vendor-pins.tsv` (`gren-argparse`, `gren-diff`, `gren-i18next`,
-`gren-format`) and reference sources. `scripts/vendor.sh` sets them up,
+`vendor/` holds only checkouts that are not folded, named in
+`scripts/vendor-pins.tsv`: the separate packages, each a repository of its
+own read on `main` (`vendor/geng-language/argparse` and `explore`,
+`vendor/gilramir/geng-diff` and `geng-i18next`, releasing.md §RL21.8), the
+`gren-format` CLI on its `geng` branch, and reference sources. `scripts/vendor.sh` sets them up,
 `scripts/push.sh` backs them up, and `scripts/pull.sh` brings another
 machine's checkouts, puritty's, the Story Point Saloon's, the site's
 (`~/prj/geng-language.github.io`) and the standard library documentation's
@@ -34,7 +35,10 @@ Documents and benchmark records written before the fold name the old paths:
 `vendor/gren-lang/compiler` is `compiler/`, `vendor/gren-lang/<name>` and
 `packages/<standard name>` are `std/<name>`, `vendor/gilramir/gren-format-lib`
 is `std/format`, `vendor/gilramir/gren-coverage-node` is `tools/coverage`, and
-`packages/<internal name>` is `internal/<name>`.
+`packages/<internal name>` is `internal/<name>`. Since step 5, `packages/explore` is
+`vendor/geng-language/explore`, and `vendor/gilramir/gren-argparse`,
+`gren-diff` and `gren-i18next` are `vendor/geng-language/argparse`,
+`vendor/gilramir/geng-diff` and `geng-i18next`.
 
 **When a dependency will not build, set `GENG_DEP_ERRORS=1`.** A dependency
 whose modules cannot be found (an import nothing provides, a header naming

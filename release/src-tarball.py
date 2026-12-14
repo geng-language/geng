@@ -2,7 +2,7 @@
 """Assemble Geng's source tarball, geng-VERSION-src.tar.gz (docs/releasing.md §RL12).
 
 The tarball keeps this tree's layout (`compiler/`, `std/`, `internal/`,
-`packages/`, `vendor/gilramir/...`), so every `[sources]` path in a manifest
+`vendor/geng-language/...`, `vendor/gilramir/...`), so every `[sources]` path in a manifest
 resolves as it does in a checkout. Each checkout contributes what git tracks at its HEAD
 (`git archive`), so build products and caches never get in. Beside them:
 
@@ -38,10 +38,12 @@ COMPILER = ROOT / "compiler"
 CHECKOUTS: list[tuple[str, list[str] | None]] = [
     # This tree: the compiler, the standard library and the internal packages
     # it builds against, folded in since releasing.md §RL21 (Dnene96).
-    (".", ["compiler", "std", "internal", "packages", "LICENSE"]),
-    ("vendor/gilramir/gren-argparse", None),
-    ("vendor/gilramir/gren-diff", None),
-    ("vendor/gilramir/gren-i18next", None),
+    (".", ["compiler", "std", "internal", "LICENSE"]),
+    # The separate packages, checkouts of their own repositories (§RL21.8).
+    ("vendor/geng-language/argparse", None),
+    ("vendor/geng-language/explore", None),
+    ("vendor/gilramir/geng-diff", None),
+    ("vendor/gilramir/geng-i18next", None),
 ]
 
 HACKAGE_CACHE = Path.home() / ".cache/cabal/packages/hackage.haskell.org"

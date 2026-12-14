@@ -3695,3 +3695,34 @@ gmktec7 names `git@github.com:geng-language/geng.git`; the `toml` and
 fills: `geng-language/argparse`, `geng-language/explore`,
 `gilramir/geng-i18next` and `gilramir/geng-diff`. 0.1.0 is the version step 6
 sets (Dnene95 stands), and `v0.1.0` is not tagged until he has checked it.
+
+### RL21.8 · Step 5, the separate packages (2026-12-14, on gmktec7)
+
+Each is a repository of its own with its history, its work on `main`, and
+version 0.1.0; none is tagged yet.
+
+| Package | Repository | Checkout | Made from |
+|---|---|---|---|
+| `github.com/geng-language/argparse` (with `/node`, `/os`) | `geng-language/argparse` | `vendor/geng-language/argparse` | `gren-argparse`'s `geng` (3.0.0) |
+| `github.com/geng-language/explore` | `geng-language/explore` | `vendor/geng-language/explore` | this tree's `packages/explore`, by `git subtree split` |
+| `github.com/gilramir/geng-diff` | `gilramir/geng-diff` | `vendor/gilramir/geng-diff` | `gren-diff`'s `geng` (1.0.2) |
+| `github.com/gilramir/geng-i18next` | `gilramir/geng-i18next` | `vendor/gilramir/geng-i18next` | `gren-i18next`'s `geng` (1.0.0) |
+
+- **Their names:** every identifier, path, version and range of them, here
+  and in puritty, the saloon, the site and `gren-format`, rewritten by a
+  script: a range of one is `0.1.0 <= v < 0.2.0`. Their READMEs and notes
+  call them by the new names and the language Geng.
+- **`packages/` is gone** from this tree; the release scripts and `docs.py`
+  read `vendor/geng-language` beside `vendor/gilramir`.
+- **`vendor-pins.tsv` has a fourth column,** the branch a build reads:
+  `geng` when it is empty, `main` for the four. A row with a branch and no
+  backup writes `-` in the backup column, since `read` collapses empty
+  tab-separated fields. `vendor.sh`, `pull.sh` and `push.sh` read it; a `main`
+  row is cloned and its `main` checked out, with no `geng` cut or restored.
+- **The old homes:** `gren-argparse`, `gren-diff` and `gren-i18next` each
+  have a last commit on `geng` whose README says where the package went and
+  that the branch is not updated; their `main` stays the Gren package
+  (Dnene97). Their checkouts stay under `vendor/gilramir/`, out of the pins.
+- **The gates:** suites (53 of 53), docs, fmt and fmt-fuzz, the ones these
+  packages reach. puritty builds and its 998 tests pass; the saloon's 57
+  pass and its page builds.

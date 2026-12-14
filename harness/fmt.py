@@ -144,7 +144,7 @@ PACKAGE_SRCS = {
     "beam-backend": "internal/beam-backend/src",
     "beam": "std/beam/src",
     "os": "std/os/src",
-    "gren-argparse": "vendor/gilramir/gren-argparse/src",
+    "argparse": "vendor/geng-language/argparse/src",
     "civil-time": "std/civil-time/src",
     "toml": "std/toml/src",
     "gren-format-lib": "std/format/src",

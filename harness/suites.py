@@ -341,7 +341,7 @@ SUITES = [
     # lock checked, a node of builders, the limit; §MK16: `eventually` on a
     # spin lock, with and without fairness, a hung holder, a give-up weakly
     # and strongly fair, a wait that blocks, and breadthFirst's count beside
-    Suite("explore", "packages/explore/tests", [Run("Main", {"passed": 11, "failed": 0})], beam=True, native=True),
+    Suite("explore", "vendor/geng-language/explore/tests", [Run("Main", {"passed": 11, "failed": 0})], beam=True, native=True),
     Suite("node", "std/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",
@@ -395,19 +395,19 @@ SUITES = [
     ),
     Suite(
         "argparse",
-        "vendor/gilramir/gren-argparse/tests",
+        "vendor/geng-language/argparse/tests",
         [Run("Main", {"passed": 146, "failed": 0})],
         prebuild=[
-            ("vendor/gilramir/gren-argparse/examples/with-permissions", "Main", "app"),
-            ("vendor/gilramir/gren-argparse/examples/root-with-permissions", "Main", "app"),
-            ("vendor/gilramir/gren-argparse/examples/multiline-error", "Main", "app"),
+            ("vendor/geng-language/argparse/examples/with-permissions", "Main", "app"),
+            ("vendor/geng-language/argparse/examples/root-with-permissions", "Main", "app"),
+            ("vendor/geng-language/argparse/examples/multiline-error", "Main", "app"),
             # Built and not run, so that every example builds (gren-argparse 3.0.0:
             # the runners in node/ and os/).
-            ("vendor/gilramir/gren-argparse/examples/no-subcommand", "Main", "app"),
-            ("vendor/gilramir/gren-argparse/examples/one-level", "Main", "app"),
-            ("vendor/gilramir/gren-argparse/examples/two-level", "Main", "app"),
-            ("vendor/gilramir/gren-argparse/examples/manual", "Main", "app"),
-            ("vendor/gilramir/gren-argparse/examples/os-no-subcommand", "Main", "app"),
+            ("vendor/geng-language/argparse/examples/no-subcommand", "Main", "app"),
+            ("vendor/geng-language/argparse/examples/one-level", "Main", "app"),
+            ("vendor/geng-language/argparse/examples/two-level", "Main", "app"),
+            ("vendor/geng-language/argparse/examples/manual", "Main", "app"),
+            ("vendor/geng-language/argparse/examples/os-no-subcommand", "Main", "app"),
         ],
     ),
     # `gren-bignum`'s suite, moved into `core` with its two modules
@@ -450,7 +450,7 @@ SUITES = [
     ),
     Suite(
         "diff",
-        "vendor/gilramir/gren-diff/tests",
+        "vendor/gilramir/geng-diff/tests",
         # 12 since 2026-10-20: an empty side's hunk is 0,0 (m4-refine.md §RF15).
         [Run("Main", {"passed": 12, "failed": 0})],
         beam=True,
@@ -462,7 +462,7 @@ SUITES = [
     # which the Gren version on main passes too.
     Suite(
         "i18next",
-        "vendor/gilramir/gren-i18next/tests",
+        "vendor/gilramir/geng-i18next/tests",
         [Run("Main", {"passed": 39, "failed": 0})],
         beam=True,
         native=True,

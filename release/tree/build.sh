@@ -64,7 +64,7 @@ build() {
 # manifests are the ones a program's [sources] names.
 library_manifests() {
     cd "$1"
-    find std internal packages vendor -name geng.toml \
+    find std internal vendor -name geng.toml \
         -not -path 'compiler/*' \
         -not -path '*/tests/*' -not -path '*/integration_tests/*' \
         -not -path '*/bigint_tests/*' -not -path '*/examples/*' \
@@ -84,7 +84,7 @@ install() {
     rm -rf "$L/help"
     cp -R "$C/help" "$L/help"
     (cd "$here" && tar -cf - --exclude=.gren --exclude=.geng --exclude=node_modules \
-        std internal packages vendor/gilramir) |
+        std internal vendor/geng-language vendor/gilramir) |
         (cd "$L" && tar -xf -)
     library_manifests "$L" | while read -r m; do
         name=$(sed -n 's/^name = "\(.*\)"/\1/p' "$m" | head -n 1)

@@ -54,8 +54,10 @@ mkdir -p "$dest"
 
 declare -A geng_from
 
-while IFS=$'\t' read -r slug commit backup; do
+while IFS=$'\t' read -r slug commit backup branch; do
     case "$slug" in ''|'#'*) continue ;; esac
+    branch="${branch:-geng}"
+    [ "$backup" = "-" ] && backup=""
     case "$slug" in
         */*) owner="${slug%%/*}"; repo="${slug##*/}" ;;
         *)   owner="gren-lang";   repo="$slug" ;;
@@ -114,6 +116,16 @@ while IFS=$'\t' read -r slug commit backup; do
     # the header above says and what `scripts/push.sh` pushes to. Either way it
     # is a remote to fetch and track; only the name differs, and how loudly a
     # failure to reach it should read.
+    # A separate package (releasing.md §RL21.8) is a Geng package of its own:
+    # its work is its `main`, which a build reads, and it has no `geng`.
+    if [ "$branch" != "geng" ]; then
+        if ! git -C "$dir" show-ref --verify --quiet "refs/heads/$branch"; then
+            git -C "$dir" fetch --quiet origin
+            git -C "$dir" branch --track "$branch" "origin/$branch"
+        fi
+        geng_from[$slug]="its own $branch"
+        continue
+    fi
     if [ -n "$backup" ]; then
         restore_remote="$backup_remote"
     else
@@ -151,27 +163,29 @@ done < "$pins"
 echo
 echo "Fork points:"
 off_branch=0
-while IFS=$'\t' read -r slug commit backup; do
+while IFS=$'\t' read -r slug commit backup branch; do
     case "$slug" in ''|'#'*) continue ;; esac
+    branch="${branch:-geng}"
+    [ "$backup" = "-" ] && backup=""
     case "$slug" in
         */*) owner="${slug%%/*}"; repo="${slug##*/}" ;;
         *)   owner="gren-lang";   repo="$slug" ;;
     esac
     head="$(git -C "$dest/$owner/$repo" rev-parse --abbrev-ref HEAD)"
-    if [ "$head" != "geng" ]; then
-        head="$head  <-- not geng"
+    if [ "$head" != "$branch" ]; then
+        head="$head  <-- not $branch"
         off_branch=1
     fi
     printf '  %-28s %-10s %-24s %s\n' \
         "$owner/$repo" \
-        "$(git -C "$dest/$owner/$repo" rev-parse --short geng)" \
+        "$(git -C "$dest/$owner/$repo" rev-parse --short "$branch")" \
         "${geng_from[$slug]}" \
         "$head"
 done < "$pins"
 
 if [ "$off_branch" = 1 ]; then
     echo
-    echo "!!! A checkout above is not on geng. Builds read the working tree, so"
+    echo "!!! A checkout above is not on its branch. Builds read the working tree, so"
     echo "!!! that checkout's edits and its build output are not Geng's."
 fi
 
