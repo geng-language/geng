@@ -1,7 +1,7 @@
 # gren-toml
 
 **On Geng.** This is the `geng` branch, the port to
-[Geng](https://github.com/gilramir/geng-lang)'s core. The API is unchanged. The
+[Geng](https://github.com/geng-language/geng)'s core. The API is unchanged. The
 unit suite passes 266 of 266 on Geng and the official toml-test runner 214, 214
 and 467, as on stock Gren. What moved underneath: Geng's `Bytes.toString` keeps
 a leading U+FEFF where stock's removed it as a byte order mark

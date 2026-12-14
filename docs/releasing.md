@@ -3685,3 +3685,13 @@ never builds.
 - **The gates:** all twenty pass, but for two timeouts under the whole set's
   load, `accept/string-promoted` on geng-c-gc and scaling's chain of 64,000
   declarations made native, as on the fold's run; both pass alone.
+
+### RL21.7 · Step 4, the transfer (2026-12-14)
+
+Gilbert transferred `gilramir/geng-lang` to `geng-language/geng`, private,
+and re-cloned on nene, the only other machine with a checkout. `origin` on
+gmktec7 names `git@github.com:geng-language/geng.git`; the `toml` and
+`civil-time` READMEs link there. He made the four empty repositories step 5
+fills: `geng-language/argparse`, `geng-language/explore`,
+`gilramir/geng-i18next` and `gilramir/geng-diff`. 0.1.0 is the version step 6
+sets (Dnene95 stands), and `v0.1.0` is not tagged until he has checked it.
