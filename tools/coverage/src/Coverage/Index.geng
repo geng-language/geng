@@ -1,0 +1,678 @@
+module Coverage.Index exposing (indexSources, resolveSources, run)
+
+{-| `gren-coverage-node index [files…]` — the coverage *denominator*.
+
+Parses each Geng source file to a typed `Src.Module` via `compiler-common`,
+walks it for every function region (top-level and `let`-bound) and every
+`when`/`if` branch, and emits `ast-index.json` to stdout — the small schema this
+repo owns (see `PLAN.md`).
+
+With no file arguments it discovers the current project itself: it walks up to
+the nearest `geng.toml` (`Compiler.Paths.projectRoot`), reads it into an
+`Outline`, and indexes every file under the project's `source-directories`
+(`Compiler.Outline.findSourceFiles`) — so the caller need not enumerate sources.
+An explicit file list still overrides discovery for indexing a subset.
+
+Regions are kept as exclusive `(row, col)` positions and never rounded to whole
+lines: `compiler-common#13` lets a `let`-bodied declaration's end bleed into
+column 1 of the next declaration's row, which contributes nothing at position
+granularity but would swallow a whole line if rounded.
+
+Parse or read failures for a single file are reported on stderr and that file is
+skipped; the successfully-parsed modules are still emitted (exit stays 0).
+
+Ported from the former standalone `ast-index/` sub-app (now retired); the AST
+walk and encoders are unchanged. Only the entry point differs: files arrive as
+parsed `Path`s from argparse, and stdout/stderr are threaded in.
+-}
+
+import Argparse.Program as Program
+import Bytes exposing (Bytes)
+import Compiler.Ast.Source as Src
+import Compiler.Outline as Outline exposing (Outline)
+import Compiler.Parse.Context as Context
+import Compiler.Parse.Module as PM
+import Compiler.Parse.Number as Number
+import Compiler.Paths
+import Compiler.SourcePosition as SP
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Json.Encode as Json
+import String.Parser.Advanced as Parser
+import Task exposing (Task)
+import WebStream exposing (Writable)
+import WebStream.Log
+
+
+type alias Config =
+    { fs : FileSystem.Permission
+    , stdout : Writable Bytes
+    , stderr : Writable Bytes
+    }
+
+
+{-| With explicit files, index exactly those. With none, discover the current
+project's sources first. Either way, write the JSON array to stdout and report
+per-file failures on stderr — a failed *file* never aborts the batch. A failed
+*discovery* (no `geng.toml`, unreadable outline) is a hard error with a non-zero
+exit, since there is nothing to index. -}
+run : Config -> Array Path -> Task Program.Failure {}
+run config files =
+    if Array.isEmpty files then
+        resolveSources config.fs Nothing
+            |> Task.andThen
+                (\sources ->
+                    let
+                        indexed =
+                            indexSources sources
+                    in
+                    reportErrors config indexed.errors
+                        |> Task.andThen (\_ -> WebStream.Log.string config.stdout (indexed.json ++ "\n"))
+                )
+
+    else
+        Task.sequence (Array.map (indexFile config.fs) files)
+            |> Task.andThen
+                (\results ->
+                    let
+                        indexed =
+                            encodeResults results
+                    in
+                    reportErrors config indexed.errors
+                        |> Task.andThen (\_ -> WebStream.Log.string config.stdout (indexed.json ++ "\n"))
+                )
+            |> Task.onError (\_ -> Task.succeed {})
+
+
+{-| Parse and encode a batch of already-read sources into the ast-index JSON
+string, keeping any per-file parse errors alongside it. Pure, so the `join`
+command can reuse it to build its denominator in-process. -}
+indexSources : Array { pathStr : String, source : String } -> { json : String, errors : Array String }
+indexSources sources =
+    encodeResults (Array.map (\s -> parseAndIndex s.pathStr s.source) sources)
+
+
+{-| Split index results into the JSON array of successes and the list of per-file
+error messages. -}
+encodeResults : Array (Result String Json.Value) -> { json : String, errors : Array String }
+encodeResults results =
+    let
+        modules =
+            Array.mapAndKeepJust
+                (\r ->
+                    when r is
+                        Ok v ->
+                            Just v
+
+                        Err _ ->
+                            Nothing
+                )
+                results
+
+        errs =
+            Array.mapAndKeepJust
+                (\r ->
+                    when r is
+                        Ok _ ->
+                            Nothing
+
+                        Err e ->
+                            Just e
+                )
+                results
+    in
+    { json = Json.encode 2 (Json.array (\v -> v) modules)
+    , errors = errs
+    }
+
+
+{-| Resolve a project's sources: read every file under its `source-directories`,
+returning each as its path label plus already-read source. The project root is
+`maybeSrc` when given (the `join --src` override), else discovered by walking up
+to the nearest `geng.toml`. Any failure to find or read the outline fails the
+whole command. -}
+resolveSources : FileSystem.Permission -> Maybe Path -> Task Program.Failure (Array { pathStr : String, source : String })
+resolveSources fs maybeSrc =
+    let
+        projectRootTask =
+            when maybeSrc is
+                Just src ->
+                    Task.succeed src
+
+                Nothing ->
+                    Compiler.Paths.projectRoot fs
+                        |> Task.mapError
+                            (\_ -> Program.ExitMessage ("could not find a " ++ Outline.fileName ++ " in this or any parent directory"))
+    in
+    projectRootTask
+        |> Task.andThen
+            (\projectPath ->
+                Outline.readFromPath fs
+                    (Path.append (Path.fromPosixString Outline.fileName) projectPath)
+                    |> Task.mapError (\err -> Program.ExitMessage (readOutlineErrorToString err))
+                    |> Task.andThen
+                        (\outline ->
+                            Outline.findSourceFiles fs outline projectPath
+                                |> Task.mapError
+                                    (\err -> Program.ExitMessage (findSourcesErrorToString err))
+                        )
+            )
+        |> Task.map
+            (\found ->
+                found
+                    -- The build reads an extern's JavaScript with the sources
+                    -- (`Ext/<Module>.js`), and there is nothing in it to index.
+                    |> Array.keepIf (\f -> f.path.extension == "geng")
+                    |> Array.map (\f -> { pathStr = Path.toPosixString f.path, source = f.source })
+            )
+
+
+readOutlineErrorToString : Outline.ReadFromPathError -> String
+readOutlineErrorToString err =
+    when err is
+        Outline.FromPathFileSystemError fsErr ->
+            "could not read " ++ Outline.fileName ++ ": " ++ FileSystem.errorToString fsErr
+
+        Outline.FromPathInvalidToml tomlErr ->
+            Outline.fileName ++ ": " ++ Outline.readErrorToString tomlErr
+
+
+findSourcesErrorToString : Outline.FindSourceFilesError -> String
+findSourcesErrorToString err =
+    when err is
+        Outline.FileSystemError fsErr ->
+            "could not list source files: " ++ FileSystem.errorToString fsErr
+
+        Outline.FilePathInvalidModuleName { path } ->
+            Path.toPosixString path ++ ": path does not map to a valid module name"
+
+        Outline.FileContentNotValidString path ->
+            Path.toPosixString path ++ ": file content is not valid UTF-8"
+
+        Outline.SourceLinkNotFollowed { link, reason } ->
+            Path.toPosixString link ++ ": a link that cannot be followed: " ++ reason
+
+
+{-| Print each per-file failure on its own stderr line. -}
+reportErrors : Config -> Array String -> Task x {}
+reportErrors config errs =
+    Array.foldl
+        (\e acc -> acc |> Task.andThen (\_ -> WebStream.Log.line config.stderr e))
+        (Task.succeed {})
+        errs
+
+
+{-| Read, parse and index one file. Never fails the batch: read/UTF-8/parse
+errors come back as `Err message`. -}
+indexFile : FileSystem.Permission -> Path -> Task Never (Result String Json.Value)
+indexFile fsPerm path =
+    let
+        pathStr =
+            Path.toPosixString path
+    in
+    FileSystem.readFile fsPerm path
+        |> Task.mapError (\e -> pathStr ++ ": " ++ FileSystem.errorToString e)
+        |> Task.map
+            (\bytes ->
+                when Bytes.toString bytes is
+                    Nothing ->
+                        Err (pathStr ++ ": file content is not valid UTF-8")
+
+                    Just source ->
+                        parseAndIndex pathStr source
+            )
+        |> Task.onError (\e -> Task.succeed (Err e))
+
+
+{-| Parse a module and encode its AST index, or return the parser's own error
+string. -}
+parseAndIndex : String -> String -> Result String Json.Value
+parseAndIndex pathStr source =
+    let
+        parser =
+            Parser.succeed (\ast payload -> { ast = ast, payload = payload })
+                |> Parser.keep PM.parser
+                |> Parser.keep Parser.getPayload
+    in
+    when Parser.run parser Context.empty source is
+        Err errs ->
+            Err (pathStr ++ ": " ++ PM.errorsToString source errs)
+
+        Ok { ast } ->
+            Ok (encodeModule pathStr ast)
+
+
+-- INDEX
+
+
+{-| A function region: a top-level definition or a `let`-bound one. -}
+type alias Fn =
+    { name : String
+    , kind : String
+    , start : SP.Position
+    , end : SP.Position
+    }
+
+
+{-| A branch body region, labelled by its pattern/condition and owning function.
+`branchPoint` is the position of the enclosing `when`/`if` keyword — the decision
+site shared by all branches, which groups sibling branches (e.g. so an lcov
+renderer can emit them as one branch block). -}
+type alias Branch =
+    { owner : String
+    , kind : String
+    , pattern : String
+    , branchPoint : SP.Position
+    , start : SP.Position
+    , end : SP.Position
+    }
+
+
+{-| The two lists accumulated while walking a declaration's body. -}
+type alias Acc =
+    { functions : Array Fn
+    , branches : Array Branch
+    }
+
+
+emptyAcc : Acc
+emptyAcc =
+    { functions = [], branches = [] }
+
+
+mergeAcc : Acc -> Acc -> Acc
+mergeAcc a b =
+    { functions = a.functions ++ b.functions
+    , branches = a.branches ++ b.branches
+    }
+
+
+{-| Walk every top-level value's body; only `values` carry executable code
+(aliases, unions and ports emit none). -}
+encodeModule : String -> Src.Module -> Json.Value
+encodeModule pathStr modAst =
+    let
+        acc =
+            Array.foldl (\d a -> mergeAcc a (indexValue d)) emptyAcc modAst.values
+    in
+    Json.object
+        [ { key = "module", value = Json.string modAst.name.value }
+        , { key = "file", value = Json.string pathStr }
+        , { key = "functions", value = Json.array encodeFn acc.functions }
+        , { key = "branches", value = Json.array encodeBranch acc.branches }
+        ]
+
+
+{-| Index one top-level declaration: the function itself, plus everything its
+body contains. Owner of nested branches/lets is the declaration name. -}
+indexValue : Src.ModuleDeclaration Src.Value -> Acc
+indexValue decl =
+    let
+        v =
+            decl.value.value
+
+        name =
+            v.name.value
+
+        topFn =
+            { name = name
+            , kind = "toplevel"
+            , start = v.name.start
+            , end = v.body.end
+            }
+    in
+    mergeAcc
+        { functions = [ topFn ], branches = [] }
+        (walkExpr name v.body)
+
+
+{-| Recurse through an expression, collecting `let`-bound functions and
+`when`/`if` branches. `owner` is the nearest enclosing named function. -}
+walkExpr : String -> Src.Expression -> Acc
+walkExpr owner expr =
+    when expr.value is
+        Src.CharLiteral _ ->
+            emptyAcc
+
+        Src.StringLiteral _ ->
+            emptyAcc
+
+        Src.NumberLiteral _ ->
+            emptyAcc
+
+        Src.Var _ ->
+            emptyAcc
+
+        Src.VarQual _ ->
+            emptyAcc
+
+        Src.Operator _ ->
+            emptyAcc
+
+        Src.Accessor _ ->
+            emptyAcc
+
+        Src.ArrayLiteral items ->
+            walkMany owner items
+
+        Src.Record fields ->
+            walkMany owner (Array.map .value fields)
+
+        Src.Update { record, newValues } ->
+            mergeAcc
+                (walkExpr owner record)
+                (walkMany owner (Array.map .value newValues))
+
+        Src.Negate e ->
+            walkExpr owner e
+
+        Src.Binops { left, right } ->
+            mergeAcc (walkExpr owner left) (walkExpr owner right)
+
+        Src.Lambda { body } ->
+            walkExpr owner body
+
+        Src.Call { fn, args } ->
+            mergeAcc (walkExpr owner fn) (walkMany owner args)
+
+        Src.Let { defs, body } ->
+            mergeAcc (walkDefs owner defs) (walkExpr owner body)
+
+        Src.If { branches, elseBranch } ->
+            let
+                -- The `if` keyword position, shared by every branch of the
+                -- chain (`else if` is flattened into `branches` by the parser).
+                ifPoint =
+                    expr.start
+
+                -- One branch record per `if`/`else if` body, labelled by its
+                -- condition; recurse into both the test and the body.
+                branchAcc =
+                    Array.foldl
+                        (\br acc ->
+                            let
+                                b =
+                                    { owner = owner
+                                    , kind = "if"
+                                    , pattern = renderCondition br.test
+                                    , branchPoint = ifPoint
+                                    , start = br.body.start
+                                    , end = br.body.end
+                                    }
+                            in
+                            mergeAcc
+                                (mergeAcc acc { functions = [], branches = [ b ] })
+                                (mergeAcc (walkExpr owner br.test) (walkExpr owner br.body))
+                        )
+                        emptyAcc
+                        branches
+
+                -- The final `else` body is a branch too.
+                elseRecord =
+                    { owner = owner
+                    , kind = "if"
+                    , pattern = "else"
+                    , branchPoint = ifPoint
+                    , start = elseBranch.start
+                    , end = elseBranch.end
+                    }
+            in
+            mergeAcc
+                (mergeAcc branchAcc { functions = [], branches = [ elseRecord ] })
+                (walkExpr owner elseBranch)
+
+        Src.When { expression, branches } ->
+            let
+                exprAcc =
+                    walkExpr owner expression
+
+                brAcc =
+                    Array.foldl
+                        (\br acc ->
+                            let
+                                b =
+                                    { owner = owner
+                                    , kind = "when"
+                                    , pattern = renderPattern br.pattern
+                                    , branchPoint = expr.start
+                                    , start = br.body.start
+                                    , end = br.body.end
+                                    }
+                            in
+                            mergeAcc
+                                (mergeAcc acc { functions = [], branches = [ b ] })
+                                (walkExpr owner br.body)
+                        )
+                        emptyAcc
+                        branches
+            in
+            mergeAcc exprAcc brAcc
+
+        Src.Access { expression } ->
+            walkExpr owner expression
+
+        Src.Parens e ->
+            walkExpr owner e
+
+        Src.Annotated { expression } ->
+            walkExpr owner expression
+
+        Src.Meant { expression } ->
+            walkExpr owner expression
+
+
+walkMany : String -> Array Src.Expression -> Acc
+walkMany owner exprs =
+    Array.foldl (\e acc -> mergeAcc acc (walkExpr owner e)) emptyAcc exprs
+
+
+{-| Walk `let` definitions: each `Define` is a `let`-bound function region whose
+body is then walked under its own name; a `Destruct` binds no name, so its body
+is walked under the enclosing owner. -}
+walkDefs : String -> Array (SP.Located Src.Def) -> Acc
+walkDefs owner defs =
+    Array.foldl
+        (\locDef acc ->
+            when locDef.value is
+                Src.Define d ->
+                    let
+                        fn =
+                            { name = d.name.value
+                            , kind = "let"
+                            , start = d.name.start
+                            , end = d.body.end
+                            }
+                    in
+                    mergeAcc
+                        (mergeAcc acc { functions = [ fn ], branches = [] })
+                        (walkExpr d.name.value d.body)
+
+                Src.Destruct { body } ->
+                    mergeAcc acc (walkExpr owner body)
+        )
+        emptyAcc
+        defs
+
+
+{-| A compact one-line label for a branch pattern; not source-faithful, just
+enough to name the branch in a report. -}
+renderPattern : Src.Pattern -> String
+renderPattern pat =
+    when pat.value is
+        Src.PAnything _ ->
+            "_"
+
+        Src.PVar name ->
+            name
+
+        Src.PRecord fields ->
+            "{ " ++ String.join ", " (Array.map (\f -> f.field.value) fields) ++ " }"
+
+        Src.PAlias { pattern, name } ->
+            renderPattern pattern ++ " as " ++ name.value
+
+        Src.PCtor { name, arg } ->
+            when arg is
+                Nothing ->
+                    name.value
+
+                Just a ->
+                    name.value ++ " " ++ renderPattern a
+
+        Src.PCtorQual { module_, name, arg } ->
+            let
+                base =
+                    module_ ++ "." ++ name
+            in
+            when arg is
+                Nothing ->
+                    base
+
+                Just a ->
+                    base ++ " " ++ renderPattern a
+
+        Src.PArray items ->
+            "[ " ++ String.join ", " (Array.map renderPattern items) ++ " ]"
+
+        Src.PChr c ->
+            c.text
+
+        Src.PStr s ->
+            s.text
+
+        Src.PInt literal ->
+            written literal
+
+
+{-| A number literal as it was written: Geng's parser answers a literal's text,
+since only the frontend knows its type (D149). -}
+written : { r | text : String } -> String
+written { text } =
+    text
+
+
+{-| A compact, lossy one-line label for an `if` condition — enough to name the
+branch in a report, truncated so a long condition stays on one line. -}
+renderCondition : Src.Expression -> String
+renderCondition expr =
+    let
+        s =
+            renderExpr expr
+    in
+    if String.count s > 48 then
+        String.slice 0 47 s ++ "…"
+
+    else
+        s
+
+
+{-| Render an expression to a short, non-source-faithful label. Compound forms
+collapse to a placeholder (`[…]`, `{…}`, `\…`) — the report shows the source row
+for detail; this is just a name. -}
+renderExpr : Src.Expression -> String
+renderExpr expr =
+    when expr.value is
+        Src.Var { name } ->
+            name
+
+        Src.VarQual { qualifier, name } ->
+            qualifier ++ "." ++ name
+
+        Src.Operator op ->
+            "(" ++ op ++ ")"
+
+        Src.Accessor s ->
+            "." ++ s
+
+        Src.Negate e ->
+            "-" ++ renderExpr e
+
+        Src.Parens e ->
+            "(" ++ renderExpr e ++ ")"
+
+        -- The type is left out, as a lambda's body is: this is a label.
+        Src.Annotated { expression } ->
+            renderExpr expression ++ " : …"
+
+        Src.Meant { reason, expression } ->
+            "meant " ++ reason.value ++ " " ++ renderExpr expression
+
+        Src.Access { expression, accessor } ->
+            renderExpr expression ++ "." ++ accessor
+
+        Src.Call { fn, args } ->
+            String.join " " ([ renderExpr fn ] ++ Array.map renderExpr args)
+
+        Src.Binops { left, operator, right } ->
+            renderExpr left ++ " " ++ operator.value ++ " " ++ renderExpr right
+
+        Src.CharLiteral c ->
+            c.text
+
+        Src.StringLiteral s ->
+            s.text
+
+        Src.NumberLiteral outcome ->
+            when outcome is
+                Number.Integer literal ->
+                    written literal
+
+                Number.FloatingPoint { text } ->
+                    written { text = text }
+
+                Number.Hex literal ->
+                    written literal
+
+        Src.ArrayLiteral _ ->
+            "[…]"
+
+        Src.Record _ ->
+            "{…}"
+
+        Src.Update _ ->
+            "{…}"
+
+        Src.Lambda _ ->
+            "\\…"
+
+        Src.Let _ ->
+            "let …"
+
+        Src.If _ ->
+            "if …"
+
+        Src.When _ ->
+            "when …"
+
+
+-- ENCODE
+
+
+encodeFn : Fn -> Json.Value
+encodeFn fn =
+    Json.object
+        [ { key = "name", value = Json.string fn.name }
+        , { key = "kind", value = Json.string fn.kind }
+        , { key = "start", value = encodePos fn.start }
+        , { key = "end", value = encodePos fn.end }
+        ]
+
+
+encodeBranch : Branch -> Json.Value
+encodeBranch br =
+    Json.object
+        [ { key = "owner", value = Json.string br.owner }
+        , { key = "kind", value = Json.string br.kind }
+        , { key = "pattern", value = Json.string br.pattern }
+        , { key = "branchPoint", value = encodePos br.branchPoint }
+        , { key = "start", value = encodePos br.start }
+        , { key = "end", value = encodePos br.end }
+        ]
+
+
+encodePos : SP.Position -> Json.Value
+encodePos p =
+    Json.object
+        [ { key = "row", value = Json.int p.row }
+        , { key = "col", value = Json.int p.col }
+        ]
