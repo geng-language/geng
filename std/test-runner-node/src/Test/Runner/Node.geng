@@ -1,0 +1,123 @@
+module Test.Runner.Node exposing (run, runWith)
+
+{-| Run test suites on Node and write the results to the terminal.
+
+    main : Task Never {}
+    main =
+        Node.getEnvironment
+            |> Task.andThen (\env -> Test.Runner.Node.run env (Test.Dict.suites ++ Test.Array.suites))
+
+The program takes [`Test.Run`](Test-Run)'s arguments: `-v`, `-l`,
+`--junit-xml PATH`, `--json`, `--seed N`, `--fuzz N` and patterns that select
+tests by name. It ends with status 0 when every selected test passed, 1 when one
+did not, and 2 when the arguments were wrong. Colors are used when standard
+output is a terminal and `NO_COLOR` is not set.
+
+@docs run, runWith
+
+-}
+
+import Bytes
+import Console
+import Dict
+import FileSystem
+import FileSystem.Path as Path
+import Node
+import Task exposing (Task)
+import Terminal
+import Test exposing (Suite)
+import Test.Run
+
+
+{-| Run suites that need no permission, with the program's arguments.
+`--junit-xml` needs one: [`runWith`](#runWith) gives it.
+-}
+run : Node.Environment -> Array Suite -> Task Never {}
+run env suites =
+    runWith env
+        { init = Task.succeed {}
+        , fileSystem = \_ -> Nothing
+        , globalSetUp = \_ -> Task.succeed {}
+        , globalTearDown = \_ -> Task.succeed {}
+        , suites = \_ -> suites
+        }
+
+
+{-| Run suites that need permissions.
+
+`init` answers the permissions the tests need. It is written in the
+application, which is where a permission may be acquired: a package may not
+acquire one (geng-lang `m1b-source.md` D258).
+
+    Test.Runner.Node.runWith env
+        { init = FileSystem.initialize |> Task.map (\fs -> { fs = fs })
+        , fileSystem = \perms -> Just perms.fs
+        , globalSetUp = \_ -> Task.succeed {}
+        , globalTearDown = \_ -> Task.succeed {}
+        , suites = \perms -> [ Files.suite perms.fs ]
+        }
+
+`fileSystem` picks the permission `--junit-xml` writes with, or `Nothing`, when
+`--junit-xml` stops the run, saying so. `globalSetUp` runs before the first
+suite and `globalTearDown` after the last.
+-}
+runWith :
+    Node.Environment
+    ->
+        { init : Task Never perms
+        , fileSystem : perms -> Maybe FileSystem.Permission
+        , globalSetUp : perms -> Task String {}
+        , globalTearDown : perms -> Task String {}
+        , suites : perms -> Array Suite
+        }
+    -> Task Never {}
+runWith env config =
+    -- Node's arguments start with the interpreter and the script.
+    when Test.Run.parse (Array.dropFirst 2 env.args) is
+        Err problem ->
+            Console.writeErr (problem ++ "\n")
+                |> Task.andThen (\_ -> Node.setExitCode 2)
+
+        Ok options ->
+            config.init
+                |> Task.mapError never
+                |> Task.andThen
+                    (\perms ->
+                        Task.map2
+                            (\terminal variables ->
+                                { useColor = terminal /= Nothing && not (Dict.member "NO_COLOR" variables)
+                                , writeFile = Maybe.map writeWith (config.fileSystem perms)
+                                , scope = identity
+                                }
+                            )
+                            Terminal.describe
+                            Node.getEnvironmentVariables
+                            |> Task.andThen
+                                (\platform ->
+                                    Test.Run.execute platform
+                                        { suites = config.suites perms
+                                        , globalSetUp = config.globalSetUp perms
+                                        , globalTearDown = config.globalTearDown perms
+                                        }
+                                        options
+                                )
+                    )
+                |> Task.onError ending
+
+
+ending : Test.Run.Ending -> Task Never {}
+ending e =
+    when e is
+        Test.Run.TestsFailed ->
+            Node.setExitCode 1
+
+        Test.Run.Stopped message ->
+            Console.writeErr (message ++ "\n")
+                |> Task.andThen (\_ -> Node.setExitCode 1)
+
+
+writeWith : FileSystem.Permission -> String -> String -> Task String {}
+writeWith fs path text =
+    FileSystem.writeFile fs (Bytes.fromString text) (Path.fromPosixString path)
+        |> Task.map (\_ -> {})
+        |> Task.mapError FileSystem.errorToString
