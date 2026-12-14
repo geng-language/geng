@@ -1,0 +1,33 @@
+module Test.SizedIntegers exposing (suites)
+
+{-| Conversions no test ran, found by `harness/coverage.py`'s survey (geng-lang
+`m1b-test.md` §TS9.2): the narrow types' `toFloat`, and `UInt64`'s checked
+conversions to and from `Int`, at their ends.
+-}
+
+import Expect
+import Int16
+import Maybe exposing (Maybe(..))
+import Test exposing (Test, group, pure)
+import UInt64
+import UInt8
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Sized integers"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "toFloat"
+                [ pure "Int16 at its least" <| \{} -> Expect.equal -32768.0 (Int16.toFloat (-32768 : Int16)), pure "Int16 at its greatest" <| \{} -> Expect.equal 32767.0 (Int16.toFloat (32767 : Int16)), pure "UInt8 at its greatest" <| \{} -> Expect.equal 255.0 (UInt8.toFloat (255 : UInt8)), pure "UInt8 zero" <| \{} -> Expect.equal 0.0 (UInt8.toFloat (0 : UInt8)) ]
+            , group "UInt64.fromIntChecked"
+                [ pure "zero" <| \{} -> Expect.equal (Just (0 : UInt64)) (UInt64.fromIntChecked 0), pure "Int's greatest" <| \{} -> Expect.equal (Just (2147483647 : UInt64)) (UInt64.fromIntChecked 2147483647), pure "a negative Int is Nothing" <| \{} -> Expect.equal Nothing (UInt64.fromIntChecked -1) ]
+            , group "UInt64.toIntChecked"
+                [ pure "Int's greatest fits" <| \{} -> Expect.equal (Just 2147483647) (UInt64.toIntChecked (2147483647 : UInt64)), pure "one past it does not" <| \{} -> Expect.equal Nothing (UInt64.toIntChecked (2147483648 : UInt64)), pure "UInt64's greatest does not" <| \{} -> Expect.equal Nothing (UInt64.toIntChecked (18446744073709551615 : UInt64)) ]
+            ]
+        }
+    ]

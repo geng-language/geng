@@ -1,0 +1,58 @@
+module Test.Math exposing (suites)
+
+import Expect exposing (FloatingPointTolerance(..))
+import Math exposing (abs, acos, asin, atan, atan2, ceiling, cos, degrees, e, floor, logBase, pi, radians, round, sin, sqrt, tan, truncate, turns)
+import Test exposing (group, pure)
+
+
+suites : Array Test.Suite
+suites =
+    let
+        trigTests =
+            group "Trigonometry Tests"
+                [ pure "radians 0" <| \{} -> Expect.equal 0 (radians 0)
+                , pure "radians positive" <| \{} -> Expect.equal 5 (radians 5)
+                , pure "radians negative" <| \{} -> Expect.equal -5 (radians -5)
+                , pure "degrees 0" <| \{} -> Expect.equal 0 (degrees 0)
+                , pure "degrees 90" <| \{} -> Expect.lessThan 0.01 (abs (1.57 - degrees 90))
+
+                -- This should test to enough precision to know if anything's breaking
+                , pure "degrees -145" <| \{} -> Expect.lessThan 0.01 (abs (-2.53 - degrees -145))
+
+                -- This should test to enough precision to know if anything's breaking
+                , pure "turns 0" <| \{} -> Expect.equal 0 (turns 0)
+                , pure "turns 8" <| \{} -> Expect.lessThan 0.01 (abs (50.26 - turns 8))
+
+                -- This should test to enough precision to know if anything's breaking
+                , pure "turns -133" <| \{} -> Expect.lessThan 0.01 (abs (-835.66 - turns -133))
+                , pure "cos" <| \{} -> Expect.equal 1 (cos 0)
+                , pure "sin" <| \{} -> Expect.equal 0 (sin 0)
+                , pure "tan" <| \{} -> Expect.lessThan 0.01 (abs (12.67 - tan 17.2))
+                , pure "acos" <| \{} -> Expect.lessThan 0.01 (abs (3.14 - acos -1))
+                , pure "asin" <| \{} -> Expect.lessThan 0.01 (abs (0.3 - asin 0.3))
+                , pure "atan" <| \{} -> Expect.lessThan 0.01 (abs (1.57 - atan 4567.8))
+                , pure "atan2" <| \{} -> Expect.lessThan 0.01 (abs (1.55 - atan2 36 0.65))
+                , pure "pi" <| \{} -> Expect.lessThan 0.01 (abs (3.14 - pi))
+                ]
+
+        basicMathTests =
+            group "Basic Math Tests"
+                [ pure "add float" <| \{} -> Expect.equal 159 (155.6 + 3.4), pure "add int" <| \{} -> Expect.equal 17 (round 10 + round 7), pure "subtract float" <| \{} -> Expect.within (Absolute 0.00000001) -6.3 (1 - 7.3), pure "subtract int" <| \{} -> Expect.equal 1130 (round 9432 - round 8302), pure "multiply float" <| \{} -> Expect.within (Relative 0.00000001) 432 (96 * 4.5), pure "multiply int" <| \{} -> Expect.equal 90 (round 10 * round 9), pure "divide float" <| \{} -> Expect.within (Relative 0.00000001) 13.175 (527 / 40), pure "divide int" <| \{} -> Expect.equal 23 (70 // 3), pure "7 |> remainderBy 2" <| \{} -> Expect.equal 1 (7 |> remainderBy 2), pure "-1 |> remainderBy 4" <| \{} -> Expect.equal -1 (-1 |> remainderBy 4), pure "modBy 2 7" <| \{} -> Expect.equal 1 (modBy 2 7), pure "modBy 4 -1" <| \{} -> Expect.equal 3 (modBy 4 -1), pure "3^2" <| \{} -> Expect.equal 9 (3 ^ 2), pure "sqrt" <| \{} -> Expect.equal 9 (sqrt 81), pure "negate 42" <| \{} -> Expect.equal -42 (negate 42), pure "negate -42" <| \{} -> Expect.equal 42 (negate -42), pure "negate 0" <| \{} -> Expect.equal 0 (negate 0), pure "abs -25" <| \{} -> Expect.equal 25 (abs -25), pure "abs 76" <| \{} -> Expect.equal 76 (abs 76), pure "logBase 10 100" <| \{} -> Expect.equal 2 (logBase 10 100), pure "logBase 10 1000" <| \{} -> Expect.equal 3 (logBase 10 1000), pure "logBase 2 256" <| \{} -> Expect.equal 8 (logBase 2 256), pure "e" <| \{} -> Expect.lessThan 0.01 (abs (2.72 - e)) ]
+
+        conversionTests =
+            group "Conversion Tests"
+                [ pure "round 0.6" <| \{} -> Expect.equal 1 (round 0.6), pure "round 0.4" <| \{} -> Expect.equal 0 (round 0.4), pure "round 0.5" <| \{} -> Expect.equal 1 (round 0.5), pure "truncate -2367.9267" <| \{} -> Expect.equal -2367 (truncate -2367.9267), pure "floor -2367.9267" <| \{} -> Expect.equal -2368 (floor -2367.9267), pure "ceiling 37.2" <| \{} -> Expect.equal 38 (ceiling 37.2), pure "toFloat 25" <| \{} -> Expect.equal 25 (toFloat 25) ]
+    in
+    [ Test.suite
+        { name = "Math"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ trigTests
+            , basicMathTests
+            , conversionTests
+            ]
+        }
+    ]

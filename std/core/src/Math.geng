@@ -1,0 +1,622 @@
+module Math exposing
+    ( round, floor, ceiling, truncate
+    , abs, sqrt, logBase
+    , e, pi, maxSafeInteger, minSafeInteger, maxFloat, minFloat
+    , degrees, radians, turns
+    , cos, sin, tan, acos, asin, atan, atan2
+    , toBits, fromBits
+    )
+
+{-| Functions for doing math.
+
+## Costs
+
+Costs are per call, and every function here is O(1). `sqrt` and the four
+roundings are the host's own operations; `cos`, `sin`, `tan`, `acos`, `asin`,
+`atan`, `atan2` and `logBase` are fdlibm's C ported to Geng, the same code on
+every target so that their answers are the same bits everywhere, and that costs
+a constant factor over the host's own: measured on node 22 and OTP 27 in
+2026-09, they were 1.0 to 5.6 times the host's on JavaScript and 16.7 to 78.5
+times on the BEAM, before much of the BEAM backend's later work, so the BEAM's
+ratios may have moved. Natively the same Geng is compiled to C, and it has not
+been measured against libm.
+
+@docs round, floor, ceiling, truncate, abs, sqrt, logBase
+
+The first four are `Float -> Int`, and they **saturate**: a value too large for
+an `Int` becomes `2147483647`, one too small becomes `-2147483648`, and a `NaN`
+becomes `0`. The same four exist at each of the other integer widths, in that
+width's own module --
+[Int64.round](Int64#round), [UInt32.floor](UInt32#floor) and so on -- and
+these are the `Int` ones because `Int` has no module of its own.
+
+`modBy` and `remainderBy` used to be here and are `Basics`'s now: they are
+`Integral`'s methods, so they live where the class does, beside the `//` and
+`divFloor` each of them is the remainder of.
+
+
+## Constants
+
+@docs e, pi, maxSafeInteger, minSafeInteger, maxFloat, minFloat
+
+
+## Angles
+
+@docs degrees, radians, turns
+
+
+## Trigonometry
+
+@docs cos, sin, tan, acos, asin, atan, atan2
+
+
+## Bits
+
+A `Float`'s 64 bits, read as a number and written back. This is the pair the
+shortest-digit algorithm that prints a `Float` starts from. The fdlibm port
+that makes `sin` and its neighbours the same on every backend reads the same
+bits a 32-bit word at a time, through three primitives of its own, since a
+`UInt64` is a `BigInt` on JavaScript and cost it half its time there.
+
+It is here, rather than split between this module and
+[UInt64](UInt64), because neither half is a conversion: **a reinterpretation
+changes no value, so the two directions are one operation and live together**.
+[Float32.toBits](Float32#toBits) is the same pair at single precision.
+
+@docs toBits, fromBits
+
+-}
+
+import Basics exposing (Int, Float, UInt64, Num, Ord, Fractional, (==), (/), (*), (+), (-), (<), (<=), (>=))
+import Math.Fdlibm
+
+
+{-| Round a number to the nearest integer, **saturating** at `Int`'s bounds.
+
+    round 1.0 == 1
+
+    round 1.2 == 1
+
+    round 1.5 == 2
+
+    round 1.8 == 2
+
+    round -1.2 == -1
+
+    round -1.5 == -1
+
+    round -1.8 == -2
+
+A tie goes towards positive infinity, which is why `round -1.5` is `-1` rather
+than `-2`. An answer that does not fit in an `Int` saturates, the same at all
+four of these:
+
+    round 1.0e30 == 2147483647
+
+    round (0 / 0) == 0
+
+It costs O(1): a floor, a comparison and a saturating conversion.
+
+-}
+round : Float -> Int
+round x =
+    fromIntegralFloat (roundFloat x)
+
+
+{-| Floor function, rounding down, **saturating** at `Int`'s bounds.
+
+    floor 1.0 == 1
+
+    floor 1.2 == 1
+
+    floor 1.5 == 1
+
+    floor 1.8 == 1
+
+    floor -1.2 == -2
+
+    floor -1.5 == -2
+
+    floor -1.8 == -2
+
+    floor -1.0e30 == -2147483648
+
+It costs O(1): a floor and a saturating conversion.
+
+-}
+floor : Float -> Int
+floor x =
+    fromIntegralFloat (floorFloat x)
+
+
+{-| Ceiling function, rounding up, **saturating** at `Int`'s bounds.
+
+    ceiling 1.0 == 1
+
+    ceiling 1.2 == 2
+
+    ceiling 1.5 == 2
+
+    ceiling 1.8 == 2
+
+    ceiling -1.2 == -1
+
+    ceiling -1.5 == -1
+
+    ceiling -1.8 == -1
+
+It costs O(1): a ceiling and a saturating conversion.
+
+-}
+ceiling : Float -> Int
+ceiling x =
+    fromIntegralFloat (ceilFloat x)
+
+
+{-| Truncate a number, rounding towards zero, **saturating** at `Int`'s bounds.
+
+    truncate 1.0 == 1
+
+    truncate 1.2 == 1
+
+    truncate 1.5 == 1
+
+    truncate 1.8 == 1
+
+    truncate -1.2 == -1
+
+    truncate -1.5 == -1
+
+    truncate -1.8 == -1
+
+It costs O(1): a truncation and a saturating conversion.
+
+-}
+truncate : Float -> Int
+truncate x =
+    fromIntegralFloat (truncFloat x)
+
+
+-- THE FOUR ABOVE, AND WHY THEY ARE NO LONGER ONE KERNEL CALL EACH
+--
+-- Each of them was `Gren.Kernel.Math`'s function of the same name until D2, and
+-- a kernel call is the one thing they cannot be now: JavaScript's `Math.round`
+-- answers a double, so `round 1.0e30` typed `Int` would hold `1e30` and D2's
+-- deliverable -- an `Int`-typed expression always holds an integer -- would not
+-- be true. So each is the float-to-float rounding primitive its name means,
+-- followed by A10's saturating narrowing.
+--
+-- The same four exist at the other three integer widths, as `Int64.round`,
+-- `UInt32.floor` and so on. **D152 is why `Int`'s are here** and not in a
+-- module called `Int`: D151 puts a conversion in the module of the type it
+-- produces, `Int` has no module for the same reason `Int64.toInt` exists, and
+-- `Math` is where a Gren programmer has always looked for `round`.
+--
+-- They narrow through `f64_to_i32_trunc` rather than through `Int64`, which is
+-- the reason `Core.Prim` carries that entry beside `f64_to_i64_trunc`: on
+-- JavaScript this is a coercion and the path through `Int64` would be a
+-- `BigInt` round trip in the most common conversion in the language.
+
+
+@prim("f64_floor")
+floorFloat : Float -> Float
+
+
+@prim("f64_ceil")
+ceilFloat : Float -> Float
+
+
+@prim("f64_trunc")
+truncFloat : Float -> Float
+
+
+@prim("f64_to_i32_trunc")
+truncToInt : Float -> Int
+
+
+-- Round to nearest as a `Float`, ties towards positive infinity.
+--
+-- **Not `floorFloat (x + 0.5)`**, which is the spelling this asks for and is
+-- wrong at one input: `0.49999999999999994 + 0.5` rounds up to exactly `1.0` in
+-- double precision, so that version answers `1` where every other language
+-- answers `0`. Taking the difference *after* the floor cannot round, because
+-- `x - floorFloat x` is exact for every finite `x` -- the fraction bits it
+-- keeps are a subset of the ones `x` already had.
+--
+-- A `NaN` or an infinity comes back unchanged, by both branches: `floorFloat`
+-- answers the value itself, the difference is a `NaN`, `NaN < 0.5` is `False`
+-- because A2's total order puts a `NaN` at the top, and adding one to a `NaN`
+-- or an infinity is that value again. `fromIntegralFloat` is what turns them
+-- into A10's answers.
+roundFloat : Float -> Float
+roundFloat x =
+    let
+        down =
+            floorFloat x
+    in
+    if x - down < 0.5 then
+        down
+
+    else
+        down + 1
+
+
+-- A10's saturation, at `Int`'s two bounds. The argument is already integral, so
+-- all that is left to decide is whether it fits.
+--
+-- **The `NaN` test comes first and it has to.** A2's `Ord Float` is a total
+-- order that puts a `NaN` above every number, so `x >= 2147483648.0` is `True`
+-- for one; test the bounds first and every `NaN` saturates to `2147483647`
+-- instead of answering the `0` A10 asks for.
+--
+-- The bounds are written as the powers of two that bracket the type rather than
+-- as `minValue` and `maxValue`, because what is being tested is
+-- `f64_to_i32_trunc`'s precondition -- finite, and inside 2^31 -- and not the
+-- value's fit. Both are exactly representable, so neither comparison rounds.
+fromIntegralFloat : Float -> Int
+fromIntegralFloat x =
+    if isNaN x then
+        0
+
+    else if x >= 2147483648.0 then
+        2147483647
+
+    else if x < -2147483648.0 then
+        -2147483648
+
+    else
+        truncToInt x
+
+
+{-| Get the [absolute value][abs] of a number.
+
+    abs 16 == 16
+
+    abs -4 == 4
+
+    abs -8.5 == 8.5
+
+    abs 3.14 == 3.14
+
+    abs -0.0 == 0.0
+
+At an integer type it wraps like everything else, so `abs minInt` is `minInt`.
+At a float it is IEEE's answer in every way a comparison can see, `-0.0`
+included; the one thing it does not do is clear the sign bit of a negative
+`NaN`, which only `Math.toBits` could show.
+
+[abs]: https://en.wikipedia.org/wiki/Absolute_value
+
+It costs O(1): one comparison and at most one subtraction.
+
+-}
+abs : (Num a, Ord a) => a -> a
+abs n =
+    -- `<=` and `0 - n` rather than `<` and `-n`, and each is for `-0.0`: it is
+    -- `<= 0`, and `0 - -0.0` is `0.0` where `negate -0.0` is `-0.0` again. At
+    -- every other input the two spellings agree. The literals are `fromInt`
+    -- through the witness, which is what lets this be written once (D170).
+    if n <= 0 then
+        0 - n
+
+    else
+        n
+
+{-| Take the square root of a number.
+
+    sqrt 4 == 2
+
+    sqrt 9 == 3
+
+    sqrt 16 == 4
+
+    sqrt 25 == 5
+
+It costs O(1): the host's square root.
+
+-}
+@prim("f64_sqrt")
+sqrt : Float -> Float
+
+
+{-| Calculate the logarithm of a number with a given base.
+
+    logBase 10 100 == 2
+
+    logBase 2 256 == 8
+
+It costs one fdlibm `log10` when the base is 10 and two fdlibm `log`s and a
+division otherwise, a constant factor over the host's own.
+
+-}
+logBase : Float -> Float -> Float
+logBase base number =
+    if base == 10 then
+        Math.Fdlibm.log10 number
+
+    else
+        Math.Fdlibm.log number / Math.Fdlibm.log base
+
+
+-- ANGLES
+
+
+{-| Convert radians to standard Geng angles (radians).
+
+    radians pi == 3.141592653589793
+
+It costs O(1): it answers its argument.
+
+-}
+radians : Float -> Float
+radians angleInRadians =
+    angleInRadians
+
+
+{-| Convert degrees to standard Geng angles (radians).
+
+    degrees 180 == 3.141592653589793
+
+It costs O(1): a multiplication and a division.
+
+-}
+degrees : Float -> Float
+degrees angleInDegrees =
+    (angleInDegrees * pi) / 180
+
+
+{-| Convert turns to standard Geng angles (radians). One turn is equal to 360°.
+
+    turns (1 / 2) == 3.141592653589793
+
+It costs O(1): one multiplication.
+
+-}
+turns : Float -> Float
+turns angleInTurns =
+    (2 * pi) * angleInTurns
+
+
+-- CONSTANTS
+
+
+{-| An approximation of e.
+
+It costs O(1): it is a constant.
+
+-}
+e : Float
+e =
+    -- JavaScript's `Math.E`, as the shortest decimal that reads back as the
+    -- same double. The five constants were kernel values until D344.
+    2.718281828459045
+
+
+{-| An approximation of pi.
+
+It costs O(1): it is a constant.
+
+-}
+pi : Float
+pi =
+    3.141592653589793
+
+
+{-| The largest integer a `Float` holds exactly: 2^53 - 1.
+
+A `Float` is an IEEE 754 double on every backend, and above this value the
+integers stop being consecutive -- 2^53 and 2^53 + 1 are the same `Float`. So
+this is the bound on doing integer arithmetic in a `Float` at all, which is what
+a number arriving from JavaScript is.
+
+**It is a `Float` and not an `Int`**, because an `Int` is 32 bits and
+9007199254740991 is not one. If what you want is the largest `Int`, it is
+2147483647; if you want a 64-bit one, [Int64.maxValue](Int64#maxValue) is that.
+
+It costs O(1): it is a constant.
+
+-}
+maxSafeInteger : Float
+maxSafeInteger =
+    9007199254740991.0
+
+
+{-| The smallest integer a `Float` holds exactly: -(2^53 - 1). See
+[maxSafeInteger](#maxSafeInteger), which this is the mirror of.
+
+It costs O(1): it is a constant.
+
+-}
+minSafeInteger : Float
+minSafeInteger =
+    -maxSafeInteger
+
+
+{-| The largest `Float` value.
+
+It costs O(1): it is a constant.
+
+-}
+maxFloat : Float
+maxFloat =
+    1.7976931348623157e308
+
+
+{-| The smallest `Float` value.
+
+It costs O(1): it is a constant.
+
+-}
+minFloat : Float
+minFloat =
+    -maxFloat
+
+
+-- TRIGONOMETRY
+
+
+{-| Figure out the cosine given an angle in radians.
+
+    cos (degrees 60) == 0.5000000000000001
+
+    cos (turns (1 / 6)) == 0.5000000000000001
+
+    cos (radians (pi / 3)) == 0.5000000000000001
+
+    cos (pi / 3) == 0.5000000000000001
+
+It costs O(1): fdlibm's `cos` in Geng, a constant factor over the host's own.
+
+-}
+cos : Float -> Float
+cos =
+    Math.Fdlibm.cos
+
+
+{-| Figure out the sine given an angle in radians.
+
+    sin (degrees 30) == 0.49999999999999994
+
+    sin (turns (1 / 12)) == 0.49999999999999994
+
+    sin (radians (pi / 6)) == 0.49999999999999994
+
+    sin (pi / 6) == 0.49999999999999994
+
+It costs O(1): fdlibm's `sin` in Geng, a constant factor over the host's own.
+
+-}
+sin : Float -> Float
+sin =
+    Math.Fdlibm.sin
+
+
+{-| Figure out the tangent given an angle in radians.
+
+    tan (degrees 45) == 0.9999999999999999
+
+    tan (turns (1 / 8)) == 0.9999999999999999
+
+    tan (radians (pi / 4)) == 0.9999999999999999
+
+    tan (pi / 4) == 0.9999999999999999
+
+It costs O(1): fdlibm's `tan` in Geng, a constant factor over the host's own.
+
+-}
+tan : Float -> Float
+tan =
+    Math.Fdlibm.tan
+
+
+{-| Figure out the arccosine for `adjacent / hypotenuse` in radians:
+
+    acos (1 / 2) == 1.0471975511965979 -- 60° or pi/3 radians
+
+It costs O(1): fdlibm's `acos` in Geng, a constant factor over the host's own.
+
+-}
+acos : Float -> Float
+acos =
+    Math.Fdlibm.acos
+
+
+{-| Figure out the arcsine for `opposite / hypotenuse` in radians:
+
+    asin (1 / 2) == 0.5235987755982989 -- 30° or pi/6 radians
+
+It costs O(1): fdlibm's `asin` in Geng, a constant factor over the host's own.
+
+-}
+asin : Float -> Float
+asin =
+    Math.Fdlibm.asin
+
+
+{-| This helps you find the angle (in radians) to an `(x,y)` coordinate, but
+in a way that is rarely useful in programming. **You probably want
+[`atan2`](#atan2) instead!**
+
+This version takes `y/x` as its argument, so there is no way to know whether
+the negative signs comes from the `y` or `x` value. So as we go counter-clockwise
+around the origin from point `(1,1)` to `(1,-1)` to `(-1,-1)` to `(-1,1)` we do
+not get angles that go in the full circle:
+
+    atan (1 / 1) == 0.7853981633974483 --  45° or   pi/4 radians
+
+    atan (1 / -1) == -0.7853981633974483 -- 315° or 7*pi/4 radians
+
+    atan (-1 / -1) == 0.7853981633974483 --  45° or   pi/4 radians
+
+    atan (-1 / 1) == -0.7853981633974483 -- 315° or 7*pi/4 radians
+
+Notice that everything is between `pi/2` and `-pi/2`. That is pretty useless
+for figuring out angles in any sort of visualization, so again, check out
+[`atan2`](#atan2) instead!
+
+It costs O(1): fdlibm's `atan` in Geng, a constant factor over the host's own.
+
+-}
+atan : Float -> Float
+atan =
+    Math.Fdlibm.atan
+
+
+{-| This helps you find the angle (in radians) to an `(x,y)` coordinate.
+So rather than saying `atan (y/x)` you say `atan2 y x` and you can get a full
+range of angles:
+
+    atan2 1 1 == 0.7853981633974483 --  45° or   pi/4 radians
+
+    atan2 1 -1 == 2.356194490192345 -- 135° or 3*pi/4 radians
+
+    atan2 -1 -1 == -2.356194490192345 -- 225° or 5*pi/4 radians
+
+    atan2 -1 1 == -0.7853981633974483 -- 315° or 7*pi/4 radians
+
+It costs O(1): fdlibm's `atan2` in Geng, a constant factor over the host's own.
+
+-}
+atan2 : Float -> Float -> Float
+atan2 =
+    Math.Fdlibm.atan2
+
+
+-- BITS
+
+
+{-| A `Float`'s IEEE 754 bit pattern, as a `UInt64`: one sign bit, eleven of
+exponent, fifty-two of mantissa.
+
+    Math.toBits 1.0 == 4607182418800017408
+
+    Math.toBits 0.0 == 0
+
+    Math.toBits -0.0 == 9223372036854775808
+
+The last of those is the difference between the two zeros, which is the one
+place `==` cannot see it.
+
+It costs O(1), a reinterpretation of the bits, which on JavaScript builds a
+`BigInt`.
+
+-}
+@prim("f64_bits")
+toBits : Float -> UInt64
+
+
+{-| The `Float` with these 64 bits. The inverse of [toBits](#toBits), and total:
+every bit pattern is a float, including the ones that are `NaN`.
+
+    Math.fromBits 4607182418800017408 == 1.0
+
+**Every `NaN` bit pattern is the same `NaN` to a Geng program**: there is
+one, and which of the payloads survives a round trip through these two functions
+is the host's business rather than the language's.
+
+It costs O(1), a reinterpretation of the bits, read from a `BigInt` on
+JavaScript.
+
+-}
+@prim("f64_from_bits")
+fromBits : UInt64 -> Float

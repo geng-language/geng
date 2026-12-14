@@ -1,0 +1,124 @@
+module Process exposing (Id, spawn, sleep, kill, work)
+
+{-| A process is essentially a function running concurrently to your application.
+
+
+@docs Id, spawn, sleep, kill, work
+
+-}
+
+import Basics exposing (Float, Int64, Never)
+import Task exposing (Task)
+
+
+{-| A light-weight process that runs concurrently. You can use `spawn` to
+get a bunch of different tasks running in different processes. The Geng runtime
+will interleave their progress. So if a task is taking too long, we will pause
+it at an `andThen` and switch over to other stuff.
+
+**Note:** We make a distinction between _concurrency_ which means interleaving
+different sequences and _parallelism_ which means running different
+sequences at the exact same time. For example, a
+[time-sharing system](https://en.wikipedia.org/wiki/Time-sharing) is definitely
+concurrent, but not necessarily parallel. So even though JS runs within a
+single OS-level thread, Geng can still run things concurrently.
+
+The runtime builds a process, so `Id` has no constructor that Geng can reach. It was `Platform.ProcessId` until `Platform` was deleted.
+
+-}
+type Id
+    = Id
+
+
+{-| Run a task in its own light-weight process. In the following example,
+`task1` and `task2` will be interleaved. If `task1` makes a long HTTP request
+or is just taking a long time, we can hop over to `task2` and do some work
+there.
+
+    spawn task1
+        |> Task.andThen (\_ -> spawn task2)
+
+**Note:** This creates a relatively restricted kind of `Process` because it
+cannot receive any messages. More flexibility for user-defined processes will
+come in a later release!
+
+It costs O(1): it makes a light-weight process and queues it.
+
+-}
+@prim("task_spawn")
+spawn : Task x a -> Task y Id
+
+
+{-| Block progress on the current process for the given number of milliseconds.
+The JavaScript equivalent of this is [`setTimeout`][setTimeout] which lets you
+delay work until later.
+
+[setTimeout]: https://developer.mozilla.org/en-US/docs/Web/API/WindowTimers/setTimeout
+
+It costs one timer: a push onto the runtime's heap of timers natively, O(log t)
+in the t pending, `setTimeout` on JavaScript, and on the BEAM a `receive` in a
+tree of one process, or a timer process otherwise.
+
+-}
+@extern(js, "Process", "sleep")
+@extern(erlang, "geng_core_process", "sleep")
+@extern(c, "geng_core_process_sleep")
+sleep : Float -> Task x {}
+
+
+{-| Sometimes you `spawn` a process, but later decide it would be a waste to
+have it keep running and doing stuff. The `kill` function will force a process
+to bail on whatever task it is running. So if there is an HTTP request in
+flight, it will also abort the request.
+
+A process being killed still runs the release handler of every
+[`Task.bracket`](Task#bracket) it was inside, innermost first, and this task
+does not succeed until they are done. So a killed process has given up its
+resources by the time `kill` answers, rather than at some point afterwards.
+
+It costs a walk of the killed process's stack to find its release handlers,
+O(its depth), and then what those handlers do, which it waits for.
+
+-}
+@prim("task_kill")
+kill : Id -> Task x {}
+
+
+{-| A count of the work this program has done so far, for measuring how a
+function's work grows. On the BEAM it is the
+reductions the runtime has counted, which repeat from run to run; natively and
+on JavaScript it is the CPU time the process has used, in microseconds, which
+other programs on the machine do not add to as they add to the wall clock. In
+a browser, which has no CPU time, it is the time since the page started, in
+microseconds.
+
+Only the difference between two reads on one target means anything: a
+reduction is not a microsecond, and neither starts at zero.
+
+    Task.await Process.work <| \before ->
+        Task.await (expensive 1000) <| \_ ->
+            Task.map (\after -> after - before) Process.work
+
+Reading it costs one step.
+
+It costs one step: one system call natively (`clock_gettime`) and on node
+(`process.cpuUsage`), with a `BigInt` built from it on JavaScript, and one
+`erlang:statistics(reductions)` on the BEAM.
+
+-}
+work : Task x Int64
+work =
+    -- Built as a constructor, as `Time.now` builds a `Posix`: natively a
+    -- builder answers a boxed value, and `identity` at `Int64` answers the
+    -- integer itself (m3-cost.md §CO13).
+    Task.map (\(Work n) -> n) (workWith Work)
+
+
+type Work
+    = Work Int64
+
+
+@extern(js, "Process", "work")
+@extern(erlang, "geng_core_process", "work")
+@extern(c, "geng_core_process_work")
+workWith : (Int64 -> work) -> Task x work

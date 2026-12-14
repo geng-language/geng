@@ -1,0 +1,964 @@
+module Random exposing
+  ( Generator, Seed
+  , int, float, uniform, weighted, constant
+  , array, pair
+  , map, map2, map3, andMap
+  , andThen, lazy
+  , minInt, maxInt
+  , generate, seedFromEntropy
+  , step, initialSeed, independentSeed
+  )
+
+{-| This API helps you generate pseudo-random values.
+
+It is an implementation of [Permuted Congruential Generators][pcg]
+by M. E. O'Neil. It is not cryptographically secure.
+
+[pcg]: http://www.pcg-random.org/
+
+
+## Costs
+
+A generator is a function from a `Seed` to a value and the next seed, and a
+seed is PCG's two `UInt32` words, so one step of it is a few 32-bit operations
+on every target, on plain numbers on JavaScript and not BigInts. The costs
+below are per draw, a run of the generator by `step` or `generate`; building a
+generator costs O(1) unless its sentence says otherwise.
+
+@docs Generator, generate, seedFromEntropy
+
+## Primitives
+@docs int, float, uniform, weighted, constant
+
+## Data Structures
+@docs pair, array
+
+## Mapping
+@docs map, map2, map3, andMap
+
+## Fancy Stuff
+@docs andThen, lazy
+
+## Constants
+@docs maxInt, minInt
+
+## Generate Values Manually
+@docs Seed, step, initialSeed, independentSeed
+
+-}
+
+import Array exposing (Array)
+import Basics exposing ((*), (+), (-), (/), (<), (<=), (<|), (==), (>), (|>), Float, Int, Integral, Num, UInt32)
+import Math exposing (abs)
+import Maybe exposing (Maybe(..))
+import Bitwise
+import Task exposing (Task)
+import UInt32
+
+
+
+-- PRIMITIVE GENERATORS
+
+
+{-| Generate 32-bit integers in a given range.
+
+    import Random
+
+    singleDigit : Random.Generator Int
+    singleDigit =
+        Random.int 0 9
+
+    closeToZero : Random.Generator Int
+    closeToZero =
+        Random.int -5 5
+
+    anyInt : Random.Generator Int
+    anyInt =
+        Random.int Random.minInt Random.maxInt
+
+This generator *can* produce values outside of the range [[`minInt`](#minInt),
+[`maxInt`](#maxInt)] but sufficient randomness is not guaranteed.
+
+It costs O(1) per draw, expected: one step, and another for each rare draw that
+falls in the biased remainder of the range.
+
+-}
+int : Int -> Int -> Generator Int
+int a b =
+    Generator
+        (\seed0 ->
+            let
+                { lo, hi } =
+                    if a < b then
+                        { lo = a, hi = b }
+                    else
+                        { lo = b, hi = a }
+
+                -- **The range is a `UInt32`, and it has to be**
+                -- (`int64-migration.md` M5). `Random.int minInt maxInt` asks
+                -- for 2^32 values, which is one more than an `Int` can count:
+                -- `hi - lo + 1` at `Int` wraps to 0 and the generator silently
+                -- answers `lo` forever. Read as unsigned it is 2^32 wrapping to
+                -- 0 as well -- and 0 is exactly what the power-of-two test
+                -- below wants for that case, because 2^32 *is* a power of two.
+                range =
+                    UInt32.fromIntWrap hi - UInt32.fromIntWrap lo + 1
+            in
+                -- fast path for power of 2
+                if (Bitwise.and (range - 1) range) == 0 then
+                    { value = offsetFrom lo (Bitwise.and (range - 1) (peel seed0)), seed = next seed0 }
+                else
+                    let
+                        threshhold =
+                            -- essentially: period % max
+                            remainderBy range (negate range)
+
+                        accountForBias : Seed -> { value : Int, seed : Seed }
+                        accountForBias seed =
+                            let
+                                x =
+                                    peel seed
+
+                                seedN =
+                                    next seed
+                            in
+                                if x < threshhold then
+                                    -- in practice this recurses almost never
+                                    accountForBias seedN
+                                else
+                                    { value = offsetFrom lo (remainderBy range x), seed = seedN }
+                    in
+                        accountForBias seed0
+        )
+
+
+{-| `lo` plus an offset the generator produced, at `Int`.
+
+Both halves need A6's wrapping and neither is a mistake. The offset is a
+`UInt32` and may be above `Int.maxValue` -- `Random.int minInt maxInt` produces
+offsets across the whole 32-bit range -- so it is reinterpreted rather than
+saturated, and the addition itself wraps for the same reason: `minInt + 2^31` is
+`0`, which is the value that offset stands for.
+-}
+offsetFrom : Int -> UInt32 -> Int
+offsetFrom lo offset =
+    UInt32.toIntWrap offset + lo
+
+
+{-| The underlying algorithm works well in a specific range of integers.
+It can generate values outside of that range, but they are “not as random”.
+
+The `maxInt` that works well is `2147483647`.
+
+It costs O(1): it is a constant.
+
+-}
+maxInt : Int
+maxInt =
+  2147483647
+
+
+{-| The underlying algorithm works well in a specific range of integers.
+It can generate values outside of that range, but they are “not as random”.
+
+The `minInt` that works well is `-2147483648`.
+
+It costs O(1): it is a constant.
+
+-}
+minInt : Int
+minInt =
+  -2147483648
+
+
+{-| Generate floats in a given range.
+
+    import Random
+
+    probability : Random.Generator Float
+    probability =
+        Random.float 0 1
+
+The `probability` generator will produce values between zero and one with
+a uniform distribution. Say it produces a value `p`. We can then check if
+`p < 0.4` if we want something to happen 40% of the time.
+
+This becomes very powerful when paired with functions like [`map`](#map) and
+[`andThen`](#andThen). Rather than dealing with twenty random float messages
+in your `update`, you can build up sophisticated logic in the `Generator`
+itself!
+
+It costs O(1) per draw: two steps.
+
+-}
+float : Float -> Float -> Generator Float
+float a b =
+    Generator (\seed0 ->
+        let
+            -- Get 64 bits of randomness
+            seed1 =
+                next seed0
+
+            n0 =
+                peel seed0
+
+            n1 =
+                peel seed1
+
+            { nHi, nLo } =
+                if n0 > n1 then
+                    { nHi = n0, nLo = n1 }
+
+                else
+                    { nHi = n1, nLo = n0 }
+
+            -- Get a uniformly distributed IEEE-754 double between 0.0 and 1.0
+            hi =
+                UInt32.toFloat (Bitwise.and 0x03FFFFFF nHi) * 1.0
+
+            lo =
+                UInt32.toFloat (Bitwise.and 0x07FFFFFF nLo) * 1.0
+
+            val =
+                -- These magic constants are 2^27 and 2^53
+                ((hi * 134217728.0) + lo) / 9007199254740992.0
+
+            -- Scale it into our range
+            range =
+                abs (b - a)
+
+            scaled =
+                val * range + a
+        in
+            { value = scaled, seed = next seed1 }
+        )
+
+
+{-| Generate the same value every time.
+
+    import Random
+
+    alwaysFour : Random.Generator Int
+    alwaysFour =
+        Random.constant 4
+
+It costs O(1) per draw.
+
+-}
+constant : a -> Generator a
+constant value =
+  Generator (\seed -> { value = value, seed = seed })
+
+
+
+-- DATA STRUCTURES
+
+
+{-| Generate a pair of random values. A common use of this might be to generate
+a point in a certain 2D space:
+
+    import Random
+
+    randomPoint : Random.Generator { first : Float, second : Float }
+    randomPoint =
+        Random.pair (Random.float -200 200) (Random.float -100 100)
+
+Maybe you are doing an animation with SVG and want to randomly generate some
+entities?
+
+It costs a draw of each of the two generators.
+
+-}
+pair : Generator a -> Generator b -> Generator { first : a, second : b }
+pair genA genB =
+  map2 (\a b -> { first = a, second = b }) genA genB
+
+
+{-| Generate an array of random values.
+
+    import Random
+
+    tenFractions : Random.Generator (Array Float)
+    tenFractions =
+        Random.array 10 (Random.float 0 1)
+
+    fiveGrades : Random.Generator (Array Int)
+    fiveGrades =
+        Random.array 5 (int 0 100)
+
+If you want to generate an array with a random length, you need to use
+[`andThen`](#andThen) like this:
+
+    fiveToTenDigits : Random.Generator (Array Int)
+    fiveToTenDigits =
+        Random.int 5 10
+          |> Random.andThen (\len -> Random.array len (Random.int 0 9))
+
+This generator gets a random integer between five and ten **and then**
+uses that to generate a random array of digits.
+
+It costs n draws of the generator, collected in O(n) natively and on JavaScript
+and in O(n log₃₂ n) on the BEAM.
+
+-}
+array : Int -> Generator a -> Generator (Array a)
+array n (Generator gen) =
+  Generator (\seed ->
+    arrayHelp [] n gen seed
+  )
+
+
+arrayHelp : Array a -> Int -> (Seed -> { value : a, seed : Seed }) -> Seed -> { value : Array a, seed : Seed }
+arrayHelp revArray n gen seed =
+  if n < 1 then
+    { value = revArray, seed = seed}
+
+  else
+    let
+      { value = value, seed = newSeed }  =
+        gen seed
+    in
+      arrayHelp (Array.pushFirst value revArray) (n-1) gen newSeed
+
+
+
+-- ENUMERATIONS
+
+
+{-| Generate values with equal probability. Say we want a random suit for some
+cards:
+
+    import Random
+
+    type Suit = Diamond | Club | Heart | Spade
+
+    suit : Random.Generator Suit
+    suit =
+      Random.uniform Diamond [ Club, Heart, Spade ]
+
+That generator produces all `Suit` values with equal probability, 25% each.
+
+**Note:** Why not have `uniform : Array a -> Generator a` as the API? It looks
+a little prettier in code, but it leads to an awkward question. What do you do
+with `uniform []`? How can it produce an `Int` or `Float`? The current API
+guarantees that we always have *at least* one value, so we never run into that
+question!
+
+It costs O(k) to build for k options, and per draw a walk of the options to the
+one it picks, O(k) natively and on JavaScript and on the BEAM O(k²) below 64
+options and O(k log₃₂ k) above, since each step of the walk there copies or
+slices the rest.
+
+-}
+uniform : a -> Array a -> Generator a
+uniform value valueArray =
+  weighted (addOne value) (Array.map addOne valueArray)
+
+
+addOne : a -> { weight : Float, value : a }
+addOne value =
+  { weight = 1, value = value }
+
+
+{-| Generate values with a _weighted_ probability. Say we want to simulate a
+[loaded die](https://en.wikipedia.org/wiki/Dice#Loaded_dice) that lands
+on ⚄ and ⚅ more often than the other faces:
+
+    import Random
+
+    type Face = One | Two | Three | Four | Five | Six
+
+    roll : Random.Generator Face
+    roll =
+      Random.weighted
+        { weight : 10, value : One }
+        [ { weight : 10, value : Two }
+        , { weight : 10, value : Three }
+        , { weight : 10, value : Four }
+        , { weight : 20, value : Five }
+        , { weight : 40, value : Six }
+        ]
+
+So there is a 40% chance of getting `Six`, a 20% chance of getting `Five`, and
+then a 10% chance for each of the remaining faces.
+
+**Note:** I made the weights add up to 100, but that is not necessary. I always
+add up your weights into a `total`, and from there, the probablity of each case
+is `weight / total`. Negative weights do not really make sense, so I just flip
+them to be positive.
+
+It costs O(k) to build for k options, and per draw a walk of the options to the
+one it picks, O(k) natively and on JavaScript and on the BEAM O(k²) below 64
+options and O(k log₃₂ k) above, since each step of the walk there copies or
+slices the rest.
+
+-}
+weighted : { weight : Float, value : a } -> Array { weight : Float, value : a } -> Generator a
+weighted first others =
+  let
+    normalize { weight = weight } =
+      abs weight
+
+    total =
+      normalize first + (Array.foldl (\weight sum -> sum + normalize weight) 0 others)
+  in
+  map (getByWeight first others) (float 0 total)
+
+
+getByWeight : { weight : Float, value : a } -> Array { weight : Float, value : a } -> Float -> a
+getByWeight {weight = weight, value = value} others countdown =
+  when Array.popFirst others is
+    Nothing ->
+      value
+
+    Just { first = second, rest = otherOthers } ->
+      if countdown <= abs weight then
+        value
+      else
+        getByWeight second otherOthers (countdown - abs weight)
+
+
+
+-- CUSTOM GENERATORS
+
+
+{-| Transform the values produced by a generator. For example, we can
+generate random boolean values:
+
+    import Random
+
+    bool : Random.Generator Bool
+    bool =
+      Random.map (\n -> n < 20) (Random.int 1 100)
+
+The `bool` generator first picks a number between 1 and 100. From there
+it checks if the number is less than twenty. So the resulting `Bool` will
+be `True` about 20% of the time.
+
+You could also do this for lower case ASCII letters:
+
+    letter : Random.Generator Char
+    letter =
+      Random.map
+        (\n -> Maybe.withDefault 'a' (Char.fromCode (n + 97)))
+        (Random.int 0 25)
+
+The `letter` generator first picks a number between 0 and 25 inclusive.
+It then uses `Char.fromCode` to turn [ASCII codes][ascii] into `Char` values —
+which answers a `Maybe`, because not every number is a character, and every one
+of these is.
+
+[ascii]: https://en.wikipedia.org/wiki/ASCII#Printable_characters
+
+It costs a draw of the generator and one call of the function.
+
+-}
+map : (a -> b) -> Generator a -> Generator b
+map func (Generator genA) =
+  Generator (\seed0 ->
+    let
+      { value = a, seed = seed1 } = genA seed0
+    in
+      { value = func a, seed = seed1 }
+  )
+
+
+{-| Combine two generators. Maybe we have a space invaders game and want to
+generate enemy ships with a random location:
+
+    import Random
+
+    type alias Enemy =
+      { health : Float
+      , rotation : Float
+      , x : Float
+      , y : Float
+      }
+
+    enemy : Random.Generator Enemy
+    enemy =
+      Random.map2
+        (\x y ->
+          { health = 100
+          , rotation = 0
+          , x = x
+          , y = y
+          }
+        )
+        (Random.float 0 100)
+        (Random.float 0 100)
+
+Now whenever we run the `enemy` generator we get an enemy with full health,
+no rotation, and a random position! Now say we want to start with between
+five and ten enemies on screen:
+
+    initialEnemies : Random.Generator (Array Enemy)
+    initialEnemies =
+      Random.int 5 10
+        |> Random.andThen (\num -> Random.array num enemy)
+
+We will generate a number between five and ten, **and then** generate
+that number of enemies!
+
+**Note:** Snapping generators together like this is very important! Always
+start by with generators for each `type` you need, and then snap them
+together.
+
+It costs a draw of each generator and one call of the function.
+
+-}
+map2 : (a -> b -> c) -> Generator a -> Generator b -> Generator c
+map2 func (Generator genA) (Generator genB) =
+  Generator (\seed0 ->
+    let
+      { value = a, seed = seed1 } = genA seed0
+      { value = b, seed = seed2 } = genB seed1
+    in
+      { value = func a b, seed = seed2 }
+  )
+
+
+{-| Combine three generators. Maybe you want to make a simple slot machine?
+
+    import Random
+
+    type alias Spin =
+      { one : Symbol
+      , two : Symbol
+      , three : Symbol
+      }
+
+    type Symbol = Cherry | Seven | Bar | Grapes
+
+    spin : Random.Generator Spin
+    spin =
+      Random.map3 (\one two three -> { one = one, two = two, three = three })
+        symbol
+        symbol
+        symbol
+
+    symbol : Random.Generator Symbol
+    symbol =
+      Random.uniform Cherry [ Seven, Bar, Grapes ]
+
+**Note:** Always start with the types. Make a generator for each thing you need
+and then put them all together with one of these `map` functions.
+
+It costs a draw of each generator and one call of the function.
+
+-}
+map3 : (a -> b -> c -> d) -> Generator a -> Generator b -> Generator c -> Generator d
+map3 func (Generator genA) (Generator genB) (Generator genC) =
+  Generator (\seed0 ->
+    let
+      { value = a, seed = seed1 } = genA seed0
+      { value = b, seed = seed2 } = genB seed1
+      { value = c, seed = seed3 } = genC seed2
+    in
+      { value = func a b c, seed = seed3 }
+  )
+
+
+{-| Combine any number of generators.
+
+Say you are making game and want to place enemies or terrain randomly. You
+_could_ generate a [quadtree](https://en.wikipedia.org/wiki/Quadtree)!
+
+    import Random
+
+    type QuadTree a
+      = Empty
+      | Leaf a
+      | Node { one : QuadTree a, two : QuadTree a, three : QuadTree a, four : QuadTree a }
+
+    quadTree : Random.Generator a -> Random.Generator (QuadTree a)
+    quadTree leafGen =
+      let
+        subQuads =
+          Random.lazy (\_ -> quadTree leafGen)
+      in
+      Random.andThen identity <|
+        Random.uniform
+          (Random.constant Empty)
+          [ Random.map Leaf leafGen
+          , Random.constant (\one two three four -> Node { one = one, two = two, three = three, four = four})
+              |> Random.andMap subQuad
+              |> Random.andMap subQuad
+              |> Random.andMap subQuad
+              |> Random.andMap subQuad
+          ]
+
+We start by creating a `QuadTree` type where each quadrant is either `Empty`, a
+Leaf` containing something interesting, or a `Node` with four sub-quadrants.
+
+Next the `quadTree` definition describes how to generate these values. A third
+of a time you get an `Empty` tree. A third of the time you get a `Leaf` with
+some interesting value. And a third of the time you get a `Node` full of more
+QuadTree` values. How are those subtrees generated though? Well, we use our
+quadTree` generator!
+
+It costs a draw of each generator and one call of the function.
+
+-}
+andMap : Generator a -> Generator (a -> b) -> Generator b
+andMap =
+  map2 (|>)
+
+
+{-| Generate fancy random values.
+
+We have seen examples of how `andThen` can be used to generate variable length
+arrays in the [`array`](#array) and [`map2`](#map2) docs.
+
+Anything you could ever want can be defined using this operator! As one last
+example, here is how you can define `map` using `andThen`:
+
+    import Random
+
+    map : (a -> b) -> Random.Generator a -> Random.Generator b
+    map func generator =
+      generator
+        |> Random.andThen (\value -> Random.constant (func value))
+
+It costs a draw of the first generator, one call of the callback, and a draw of
+the generator it answers.
+
+-}
+andThen : (a -> Generator b) -> Generator a -> Generator b
+andThen callback (Generator genA) =
+  Generator (\seed ->
+    let
+      { value = result, seed = newSeed } = genA seed
+      (Generator genB) = callback result
+    in
+      genB newSeed
+  )
+
+
+{-| Helper for defining self-recursive generators. Say we want to generate a
+random number of probabilities:
+
+    import Random
+
+    probabilities : Random.Generator (Array Float)
+    probabilities =
+      Random.andThen identity <|
+        Random.uniform
+          (Random.constant [])
+          [ Random.map2 (::)
+              (Random.float 0 1)
+              (Random.lazy (\_ -> probabilities))
+          ]
+
+In 50% of cases we end the array. In 50% of cases we generate a probability and
+add it onto a random number of probabilities. The `lazy` call is crucial
+because it means we do not unroll the generator unless we need to.
+
+This is a pretty subtle issue, so I recommend reading more about it
+[here](https://elm-lang.org/0.19.0/bad-recursion)!
+
+**Note:** You can delay evaluation with `andThen` too. The thing that matters
+is that you have a function call that delays the creation of the generator!
+
+It costs one call of the callback at each draw, and a draw of the generator it
+answers.
+
+-}
+lazy : ({} -> Generator a) -> Generator a
+lazy callback =
+  Generator (\seed ->
+    let
+      (Generator gen) = callback {}
+    in
+      gen seed
+  )
+
+
+-- IMPLEMENTATION
+
+{- Explanation of the PCG algorithm
+
+    This is a special variation (dubbed RXS-M-SH) that produces 32
+    bits of output by keeping 32 bits of state. There is one function
+    (next) to derive the following state and another (peel) to obtain 32
+    psuedo-random bits from the current state.
+
+    Getting the next state is easy: multiply by a magic factor, modulus by 2^32,
+    and then add an increment. If two seeds have different increments,
+    their random numbers from the two seeds will never match up; they are
+    completely independent. This is very helpful for isolated components or
+    multithreading, and elm-test relies on this feature.
+
+    Transforming a seed into 32 random bits is more complicated, but
+    essentially you use the "most random" bits to pick some way of scrambling
+    the remaining bits. Beyond that, see section 6.3.4 of the [paper].
+
+    [paper](http://www.pcg-random.org/paper.html)
+
+    Once we have 32 random bits, we have to turn it into a number. For integers,
+    we first check if the range is a power of two. If it is, we can mask part of
+    the value and be done. If not, we need to account for bias.
+
+    Let's say you want a random number between 1 and 7 but I can only generate
+    random numbers between 1 and 32. If I modulus by result by 7, I'm biased,
+    because there are more random numbers that lead to 1 than 7. So instead, I
+    check to see if my random number exceeds 28 (the largest multiple of 7 less
+    than 32). If it does, I reroll, otherwise I mod by seven. This sounds
+    wasteful, except that instead of 32 it's 2^32, so in practice it's hard to
+    notice. So that's how we get random ints. There's another process from
+    floats, but I don't understand it very well.
+-}
+
+
+{-| Maybe you do not want to use [`generate`](#generate) for some reason? Maybe
+you need to be able to exactly reproduce a sequence of random values?
+
+In that case, you can work with a `Seed` of randomness and [`step`](#step) it
+forward by hand.
+-}
+type Seed
+    = Seed { state : UInt32, increment : UInt32 }
+    -- state of the RNG and stepped with each random generation
+    -- increment corresponds to an independent RNG
+
+
+-- `peel` produces a 32-bit unsigned quantity and now says so
+-- (`int64-migration.md` M4). Until D2's flag day the state was an `Int`, which
+-- made every comparison and every remainder in this module the wrong one
+-- whenever the top bit was set, and three private functions --
+-- `unsignedToFloat`, `unsignedGreaterThan` and `unsignedRemainderBy` -- existed
+-- to read a signed 32-bit value as unsigned. They are deleted: `<`,
+-- `remainderBy` and `UInt32.toFloat` are the ordinary `Ord`, `Integral` and
+-- conversion at a type whose values really are unsigned.
+--
+-- The `shiftRightZfBy 0` that stock Gren ran after every step is gone with
+-- them. It existed to bring a JavaScript number back into `[0, 2^32)`; a
+-- `UInt32` never leaves it.
+
+
+-- step the RNG to produce the next seed
+-- this is incredibly simple: multiply the state by a constant factor, modulus it
+-- by 2^32, and add a magic addend. The addend can be varied to produce independent
+-- RNGs, so it is stored as part of the seed. It is given to the new seed unchanged.
+next : Seed -> Seed
+next (Seed { state = state0, increment = incr }) =
+    -- The magic constant is from Numerical Recipes and is inlined for perf.
+    -- A6 makes `*` and `+` wrap at the width, which is the `modulus by 2^32`
+    -- the comment above describes rather than something to emulate.
+    Seed { state = (state0 * 1664525) + incr, increment = incr }
+
+
+-- obtain a psuedorandom 32-bit integer from a seed
+peel : Seed -> UInt32
+peel (Seed { state }) =
+    -- This is the RXS-M-SH version of PCG, see section 6.3.4 of the paper
+    -- and line 184 of pcg_variants.h in the 0.94 (non-minimal) C implementation,
+    -- the latter of which is the source of the magic constant.
+    let
+        -- A shift *amount* is an `Int` at every width (`Bitwise.Bits`), so the
+        -- four high bits that choose the shift are read out as one.
+        rotation =
+            UInt32.toInt (Bitwise.shiftRightZfBy 28 state) + 4
+
+        word =
+            (Bitwise.xor state (Bitwise.shiftRightZfBy rotation state)) * 277803737
+    in
+        Bitwise.xor (Bitwise.shiftRightZfBy 22 word) word
+
+
+{-| A `Generator` is a **recipe** for generating random values. For example,
+here is a generator for numbers between 1 and 10 inclusive:
+
+    import Random
+
+    oneToTen : Random.Generator Int
+    oneToTen =
+      Random.int 1 10
+
+Notice that we are not actually generating any numbers yet! We are describing
+what kind of values we want. To actually get random values, you run a task
+made with the [`generate`](#generate) function:
+
+    newNumber : Task x Int
+    newNumber =
+      Random.generate oneToTen
+
+Each time you run this task, it runs the `oneToTen` generator and produces a
+random integer between one and ten.
+
+**Note 1:** The random `Generator` API is quite similar to the JSON `Decoder` API, which we've inherited from Elm.
+Both are building blocks that snap together with `map`, `map2`, etc. You can read
+more about JSON decoders [here][json] to see the similarity.
+
+[json]: https://guide.elm-lang.org/interop/json.html
+-}
+type Generator a =
+    Generator (Seed -> { value : a, seed : Seed })
+
+
+{-| So you need _reproducible_ randomness for some reason.
+
+This `step` function lets you use a `Generator` without a task. It is a
+normal Geng function. Same input, same output! So to get a 3D point you could
+say:
+
+    import Random
+
+    type alias Point3D = { x : Float, y : Float, z : Float }
+
+    makePoint3D : Float -> Float -> Float -> Point3D
+    makePoint3D x y z =
+      { x = x, y = y, z = z }
+
+    point3D : Random.Seed -> { value : Point3D, seed : Random.Seed }
+    point3D seed0 =
+      let
+        { value = x, seed = seed1 } = Random.step (Random.float 0 100) seed0
+        { value = y, seed = seed2 } = Random.step (Random.float 0 100) seed1
+        { value = z, seed = seed3 } = Random.step (Random.float 0 100) seed2
+      in
+        { value = makePoint3D x y z, seed = seed3 }
+
+Notice that we use different seeds on each line! If we instead used `seed0`
+for everything, the `x`, `y`, and `z` values would always be exactly the same!
+Same input, same output!
+
+Threading seeds around is not super fun, so if you really need this, it is
+best to build your `Generator` like normal and then just `step` it all at
+once at the top of your program.
+
+It costs one draw of the generator.
+
+-}
+step : Generator a -> Seed -> { value : a, seed : Seed }
+step (Generator generator) seed =
+  generator seed
+
+
+{-| Create a `Seed` for _reproducible_ randomness.
+
+    import Random
+
+    seed0 : Random.Seed
+    seed0 =
+      Random.initialSeed (42 : UInt32)
+
+If you hard-code your `Seed` like this, every run will be the same. This can
+be useful if you are testing a game with randomness and want it to be easy to
+reproduce past games.
+
+In practice, when the runs should differ, get the seed from
+[`seedFromEntropy`](#seedFromEntropy) instead.
+
+It costs O(1): two steps.
+
+-}
+initialSeed : UInt32 -> Seed
+initialSeed x =
+    let
+        -- the default increment magic constant is taken from Numerical Recipes
+        (Seed { state = state1, increment = incr }) =
+            next (Seed { state = 0, increment = 1013904223 })
+
+        state2 =
+            state1 + x
+    in
+        next (Seed { state = state2, increment = incr })
+
+
+{-| A generator that produces a seed that is independent of any other seed in
+the program. These seeds will generate their own unique sequences of random
+values. They are useful when you need an unknown amount of randomness *later*
+but can request only a fixed amount of randomness *now*.
+
+The independent seeds are extremely likely to be distinct for all practical
+purposes. However, it is not proven that there are no pathological cases.
+
+It costs O(1) per draw: three steps.
+
+-}
+independentSeed : Generator Seed
+independentSeed =
+    Generator <|
+        \seed0 ->
+            let
+                -- Three whole 32-bit draws. This used to be `int 0 0xFFFFFFFF`
+                -- three times, which needed an `Int` literal one past `Int`'s
+                -- range and went round the power-of-two fast path to arrive at
+                -- `peel` anyway; `peel` is what a whole draw *is*, now that the
+                -- type says so.
+                seed1 =
+                    next seed0
+
+                seed2 =
+                    next seed1
+
+                {--
+                Although it probably doesn't hold water theoretically, xor two
+                random numbers to make an increment less likely to be
+                pathological. Then make sure that it's odd, which is required.
+                Next make sure it is positive. Finally step it once before use.
+                --}
+                increment =
+                    Bitwise.or 1 (Bitwise.xor (peel seed1) (peel seed2))
+            in
+            { value = next (Seed { state = peel seed0, increment = increment })
+            , seed = next seed2
+            }
+
+
+
+-- RUNNING A GENERATOR
+
+
+{-| Run a generator on a fresh seed from the host's entropy. Say you want to
+generate random points:
+
+    import Random
+
+    point : Random.Generator { first : Int, second : Int }
+    point =
+      Random.pair (Random.int -100 100) (Random.int -100 100)
+
+    newPoint : Task x { first : Int, second : Int }
+    newPoint =
+      Random.generate point
+
+Each time you run the `newPoint` task, it produces a new 2D point like
+`{ first = 57, second = 18 }` or `{ first = -82, second = 6 }`.
+
+Every run takes its own seed, so two runs are independent of each other. To draw
+many values from one sequence, take one seed with
+[`seedFromEntropy`](#seedFromEntropy) and [`step`](#step) through it.
+
+It costs one read of the host's entropy, `crypto.getRandomValues` on
+JavaScript, `getrandom(2)` natively and `crypto:strong_rand_bytes` on the BEAM,
+and one draw of the generator.
+
+-}
+generate : Generator a -> Task x a
+generate generator =
+  Task.map (\seed -> (step generator seed).value) seedFromEntropy
+
+
+{-| A `Seed` from the host's source of entropy, which is not a generator of its
+own: `crypto.getRandomValues` on JavaScript. Both halves of the seed come from
+it, the state and the increment that chooses among PCG's independent
+sequences, which [`initialSeed`](#initialSeed) fixes.
+
+It costs one read of the host's entropy, `crypto.getRandomValues` on
+JavaScript, `getrandom(2)` natively and `crypto:strong_rand_bytes` on the BEAM.
+
+-}
+seedFromEntropy : Task x Seed
+seedFromEntropy =
+  entropyWith
+    (\state increment ->
+      next (Seed { state = state, increment = Bitwise.or 1 increment })
+    )
+
+
+@extern(js, "Random", "entropy")
+@extern(erlang, "geng_core_random", "entropy")
+@extern(c, "geng_core_random_entropy")
+entropyWith : (UInt32 -> UInt32 -> seed) -> Task x seed

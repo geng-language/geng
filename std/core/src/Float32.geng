@@ -1,0 +1,88 @@
+module Float32 exposing (fromFloat, toFloat, toBits, fromBits)
+
+{-| The conversions of a 32-bit IEEE 754 floating-point number.
+
+The **type** is [Basics.Float32](Basics#Float32), for the reason
+[Int64](Int64) gives: `+`, `/`, `isNaN` and the rest work on a `Float32` with
+no import at all.
+
+**When to use one.** For data that is single precision on the other side of an
+interface -- a vertex buffer, an audio sample, a protobuf `float` -- and not to
+compute in. Every operation rounds to single precision, which on JavaScript
+is a `Math.fround` after every one of them, so a
+`Float32` is slower than a `Float` and less accurate on purpose.
+
+This module has no `minValue` and no `maxValue`, and the omission is
+deliberate: a float has three different candidates for "smallest" -- the most
+negative finite value, the smallest positive normal and the smallest positive
+subnormal -- and naming one of them `minValue` would be a trap.
+
+## Costs
+
+A `Float32` is a JavaScript number rounded with `Math.fround` after every
+operation, a C `float` natively, and on the BEAM an Erlang float rounded
+through 32 bits after every operation, so arithmetic on one costs more than on
+a `Float` on JavaScript and the BEAM. Every function here is O(1). Costs are
+per call.
+
+@docs fromFloat, toFloat
+
+
+## Bits
+
+[Math.toBits](Math#toBits)'s pair at single precision: one sign bit, eight of
+exponent, twenty-three of mantissa, as a `UInt32`. Both directions live here
+rather than one of them in [UInt32](UInt32), because a reinterpretation
+changes no value, so it is one operation and not two
+conversions.
+
+@docs toBits, fromBits
+
+-}
+
+import Basics exposing (Float, Float32, UInt32)
+
+
+{-| Round a `Float` to single precision.
+
+Total: a value too large for a `Float32` becomes an infinity, which is what
+IEEE rounding does and is not the saturation an integer conversion gives.
+
+
+    Float32.toFloat (Float32.fromFloat 0.5) == 0.5
+
+It costs O(1): one rounding to single precision.
+
+-}
+@prim("f64_to_f32")
+fromFloat : Float -> Float32
+
+
+{-| Widen to a `Float`. Exact: every `Float32` is a `Float`.
+
+It costs O(1).
+
+-}
+@prim("f32_to_f64")
+toFloat : Float32 -> Float
+
+
+{-| A `Float32`'s IEEE 754 bit pattern.
+
+    Float32.toBits (Float32.fromFloat 1.0) == 1065353216
+
+It costs O(1), a reinterpretation of the bits.
+
+-}
+@prim("f32_bits")
+toBits : Float32 -> UInt32
+
+
+{-| The `Float32` with these 32 bits. Total, and the inverse of
+[toBits](#toBits).
+
+It costs O(1), a reinterpretation of the bits.
+
+-}
+@prim("f32_from_bits")
+fromBits : UInt32 -> Float32

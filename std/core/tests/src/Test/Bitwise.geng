@@ -1,0 +1,35 @@
+module Test.Bitwise exposing (suites)
+
+import Bitwise
+import Expect
+import Test exposing (group, pure)
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Bitwise"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "and"
+                [ pure "and with 32 bit integers" <| \{} -> Expect.equal 1 (Bitwise.and 5 3), pure "and with 0 as first argument" <| \{} -> Expect.equal 0 (Bitwise.and 0 1450), pure "and with 0 as second argument" <| \{} -> Expect.equal 0 (Bitwise.and 274 0), pure "and with -1 as first argument" <| \{} -> Expect.equal 2671 (Bitwise.and -1 2671), pure "and with -1 as second argument" <| \{} -> Expect.equal 96 (Bitwise.and 96 -1) ]
+            , group "or"
+                [ pure "or with 32 bit integers" <| \{} -> Expect.equal 15 (Bitwise.or 9 14), pure "or with 0 as first argument" <| \{} -> Expect.equal 843 (Bitwise.or 0 843), pure "or with 0 as second argument" <| \{} -> Expect.equal 19 (Bitwise.or 19 0), pure "or with -1 as first argument" <| \{} -> Expect.equal -1 (Bitwise.or -1 2360), pure "or with -1 as second argument" <| \{} -> Expect.equal -1 (Bitwise.or 3 -1) ]
+            , group "xor"
+                [ pure "xor with 32 bit integers" <| \{} -> Expect.equal 604 (Bitwise.xor 580 24), pure "xor with 0 as first argument" <| \{} -> Expect.equal 56 (Bitwise.xor 0 56), pure "xor with 0 as second argument" <| \{} -> Expect.equal -268 (Bitwise.xor -268 0), pure "xor with -1 as first argument" <| \{} -> Expect.equal -25 (Bitwise.xor -1 24), pure "xor with -1 as second argument" <| \{} -> Expect.equal 25601 (Bitwise.xor -25602 -1) ]
+            , group "complement"
+                [ pure "complement a positive" <| \{} -> Expect.equal -9 (Bitwise.complement 8), pure "complement a negative" <| \{} -> Expect.equal 278 (Bitwise.complement -279) ]
+            , group "countLeadingZeros"
+                [ pure "0" <| \{} -> Expect.equal 32 (Bitwise.countLeadingZeros 0), pure "1" <| \{} -> Expect.equal 31 (Bitwise.countLeadingZeros 1), pure "0xFFFF" <| \{} -> Expect.equal 16 (Bitwise.countLeadingZeros 0xFFFF) ]
+            , group "shiftLeftBy"
+                [ pure "8 |> shiftLeftBy 1 == 16" <| \{} -> Expect.equal 16 (8 |> Bitwise.shiftLeftBy 1), pure "8 |> shiftLeftby 2 == 32" <| \{} -> Expect.equal 32 (8 |> Bitwise.shiftLeftBy 2) ]
+            , group "shiftRightBy"
+                [ pure "32 |> shiftRight 1 == 16" <| \{} -> Expect.equal 16 (32 |> Bitwise.shiftRightBy 1), pure "32 |> shiftRight 2 == 8" <| \{} -> Expect.equal 8 (32 |> Bitwise.shiftRightBy 2), pure "-32 |> shiftRight 1 == -16" <| \{} -> Expect.equal -16 (-32 |> Bitwise.shiftRightBy 1) ]
+            , group "shiftRightZfBy"
+                [ pure "32 |> shiftRightZfBy 1 == 16" <| \{} -> Expect.equal 16 (32 |> Bitwise.shiftRightZfBy 1), pure "32 |> shiftRightZfBy 2 == 8" <| \{} -> Expect.equal 8 (32 |> Bitwise.shiftRightZfBy 2), pure "-32 |> shiftRightZfBy 1 == 2147483632" <| \{} -> Expect.equal 2147483632 (-32 |> Bitwise.shiftRightZfBy 1) ]
+            ]
+        }
+    ]

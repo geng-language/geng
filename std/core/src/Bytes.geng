@@ -1,0 +1,1075 @@
+module Bytes exposing
+  ( Bytes
+  , empty
+  , isEmpty
+  , length
+  --
+  , Endianness(..)
+  , getHostEndianness
+  --
+  , fromString
+  , fromCodePoints
+  , fromUInt8s
+  , toString
+  , toStringLossy
+  , toHexString
+  , toHexStringChecked
+  , toHexStringProven
+  , toStringLossyChecked
+  --
+  , flatten
+  , flattenChecked
+  --
+  , get
+  , getProven
+  , slice
+  , spanWithin
+  )
+
+
+{-| Functions for working with sequences of bytes.
+
+## Costs
+
+A `Bytes` is a `DataView` over a range of an `ArrayBuffer` on JavaScript, a
+length and a pointer into a block natively, the same struct as a `String`,
+which is UTF-8 there, and a binary on the BEAM, where a `String` is UTF-8 too.
+A slice is a view on every target and keeps all of what it was cut from alive.
+Reading a byte is O(1) everywhere, and two `Bytes` compare in O(n), byte by
+byte. Each cost is per call, n being the length in bytes.
+
+@docs Bytes, empty, isEmpty, length
+
+## Endianness
+@docs Endianness, getHostEndianness
+
+## Strings
+@docs fromString, fromCodePoints, fromUInt8s, toString, toStringLossy, toStringLossyChecked, toHexString, toHexStringChecked, toHexStringProven
+
+## Combine
+@docs flatten, flattenChecked
+
+## Reading
+@docs get, getProven, slice, spanWithin
+
+-}
+
+
+import Array exposing (Array)
+import Array.Builder
+import Basics exposing ((&&), (*), (+), (-), (<), (<=), (==), (>), (>=), (|>), (||), Bool(..), Eq, Int, Nat, UInt8, max, min)
+import Bitwise
+import Inspect exposing (Inspect)
+import Maybe exposing (Maybe(..))
+import Result exposing (Result(..))
+import String exposing (String)
+import Task exposing (Task)
+import Bytes.Transient exposing (Transient)
+
+
+-- BYTES
+
+
+{-| A sequence of bytes.
+
+A byte is a chunk of eight bits. For example, the letter `j` is usually
+represented as the byte `01101010`, and the letter `k` is `01101011`.
+
+Seeing each byte as a stream of zeros and ones can be quite confusing though,
+so it is common to use hexidecimal numbers instead:
+
+```
+| Binary | Hex |
++--------+-----+
+|  0000  |  0  |
+|  0001  |  1  |
+|  0010  |  2  |
+|  0011  |  3  |     j = 01101010
+|  0100  |  4  |         \__/\__/
+|  0101  |  5  |           |   |
+|  0110  |  6  |           6   A
+|  0111  |  7  |
+|  1000  |  8  |     k = 01101011
+|  1001  |  9  |         \__/\__/
+|  1010  |  A  |           |   |
+|  1011  |  B  |           6   B
+|  1100  |  C  |
+|  1101  |  D  |
+|  1110  |  E  |
+|  1111  |  F  |
+```
+
+So `j` is `6A` and `k` is `6B` in hexidecimal. This more compact representation
+is great when you have a sequence of bytes. You can see this even in a short
+string like `"jazz"`:
+
+```
+binary                                 hexidecimal
+01101010 01100001 01111010 01111010 => 6A 61 7A 7A
+```
+
+Anyway, the point is that `Bytes` is a sequence of bytes!
+-}
+type Bytes = Bytes
+
+
+-- Two `Bytes` are equal when they hold the same bytes. A `Bytes` is a view, so
+-- a slice out of `Bytes.Decode.bytes` and a fresh copy of the same bytes are
+-- different objects with the same contents, and they compare equal. Without
+-- this instance no record holding a `Bytes` had `Eq` at all, which is every
+-- message `geng protobuf` generates (`m1b-protobuf.md` §Q13).
+
+
+{-| Equal when the two hold the same bytes in the same order, whether or not
+they share storage.
+-}
+instance Eq Bytes where
+    eq =
+        primEq
+
+
+-- `representation.md` R5: `Bytes [106, 97, 122, 122]`, the bytes in order as
+-- `Int`s, which is `Set`'s shape. Decimal rather than hex because `inspect` on
+-- an `Array Int` is decimal, and one rendering of a byte is less to remember.
+
+
+{-| `Bytes [106, 97, 122, 122]`: the bytes in order, as decimal numbers. -}
+instance Inspect Bytes where
+    inspect bytes =
+        Inspect.ctor "Bytes" [ inspect (toArray bytes) ]
+
+    inspectAnnotation _ =
+        Inspect.none
+
+
+{-| The byte at an index, or `Nothing` outside the bytes, a negative index
+included.
+
+    get 0 (fromString "abc") == Just 97
+    get 3 (fromString "abc") == Nothing
+    get -1 (fromString "abc") == Nothing
+
+Unlike [`Array.get`](Array#get), a negative index does not count from the end:
+that rule takes `get` past what the native inliner opens, and a byte read in a
+loop then allocates a `Just` a byte. [`slice`](#slice) keeps it.
+
+It costs O(1).
+
+-}
+get : (index : Int) -> (bytes : Bytes) -> (r : Maybe UInt8 where Maybe.isJust r == (0 <= index && index < Bytes.length bytes))
+get index bytes =
+  if index >= 0 && index < primLength bytes then
+    Just (primGetU8 bytes index)
+
+  else
+    Nothing
+
+
+{-| The byte at an index that is inside the bytes.
+
+    getProven 0 (fromString "abc") == 97
+
+The index is refined: a program is built only when every call is shown to give
+an index from 0 up to the length of the bytes, and one where that cannot be
+shown is refused, with the reason. Use it where a test the program makes
+anyway keeps the index in range, as `i < Bytes.length bytes` does in a loop
+that counts up from 0; elsewhere [`get`](#get) answers `Nothing`.
+
+It costs O(1), with no test of the index.
+
+-}
+getProven : (index : Int where 0 <= index && index < Bytes.length bytes) -> (bytes : Bytes) -> UInt8
+getProven index bytes =
+  primGetU8 bytes index
+
+
+{-| The first index from `from`, below `stop`, whose byte is outside `lo` to
+`hi`, both included: how far a run of bytes in a range goes, as a scanner asks
+of a run of digits, of letters, or of a string's plain bytes. It is `from`
+when there is nothing to look at, `from` at `stop` or past it or past the
+end. A `from` below 0 starts at 0, and a `stop` past the end stops there, as
+[`slice`](#slice)'s ends are clamped.
+
+    spanWithin 0x30 0x39 0 10 (fromString "2026-11-09") == 4
+    spanWithin 0x30 0x39 4 10 (fromString "2026-11-09") == 4
+
+It costs O(n) for the n bytes it reads. Natively it compares 16 bytes at a
+time where the machine can.
+
+-}
+spanWithin : Int -> Int -> (from : Int) -> (stop : Int) -> (bytes : Bytes) -> (r : Int where from <= r && (r == from || (r <= stop && r <= Bytes.length bytes)))
+spanWithin lo hi from stop bytes =
+  primSpanWithin bytes lo hi from stop
+
+
+{-| The bytes from `start` up to, but not including, `end`, by
+[`Array.slice`](Array#slice)'s rule: a negative index counts from the end,
+each is clamped to the bytes, and an impossible slice is empty. A slice shares
+its bytes with what it was cut from, so it copies nothing.
+
+    slice 1 3 (fromString "abcd") == fromString "bc"
+    slice 0 -1 (fromString "abcd") == fromString "abc"
+
+It costs O(1), a view that keeps all of the bytes it was cut from alive.
+
+-}
+slice : Int -> Int -> Bytes -> Bytes
+slice from to bytes =
+  let
+    count =
+      primLength bytes
+
+    start =
+      sliceBound from count
+
+    end =
+      sliceBound to count
+  in
+  if start < end then
+    primSlice bytes start end
+
+  else
+    empty
+
+
+sliceBound : Int -> (count : Nat) -> (r : Int where 0 <= r && r <= count)
+sliceBound index count =
+  if index < 0 then
+    max 0 (count + index)
+
+  else
+    min count index
+
+
+toArray : Bytes -> Array Int
+toArray bytes =
+    toArrayFrom bytes (primLength bytes) 0 (Array.Builder.empty (primLength bytes))
+
+
+{-| A loop of its own rather than `Array.initialize`, whose callback's index
+nothing refines, since `initialize`'s offset can wrap it.
+-}
+toArrayFrom : Bytes -> Int -> Int -> (taken builder : Array.Builder.Builder Int) -> Array Int
+toArrayFrom bytes count index builder =
+    if index < count then
+        toArrayFrom bytes count (index + 1) (Array.Builder.pushLast (byteAt bytes index) builder)
+
+    else
+        Array.Builder.toArray builder
+
+
+{-| The sequence with exactly 0 bytes.
+
+It costs O(1).
+
+-}
+empty : Bytes
+empty =
+  primToBytes (Bytes.Transient.new 0)
+
+
+{-| Check if the given byte sequence has 0 bytes in it.
+
+It costs O(1).
+
+-}
+isEmpty : (bytes : Bytes) -> (empty : Bool where empty == (Bytes.length bytes == 0))
+isEmpty bytes =
+  length bytes == 0
+
+
+{-| Get the length of a sequence of bytes.
+
+So if a sequence has four-hundred bytes, then `length bytes` would give back
+`400`. That may be 400 unsigned 8-bit integers, 100 signed 32-bit integers, or
+even a UTF-8 string. The content does not matter. This is just figuring out
+how many bytes there are!
+
+It costs O(1).
+
+-}
+length : Bytes -> Int
+length =
+  primLength
+
+
+
+-- ENDIANNESS
+
+
+{-| Different computers store integers and floats slightly differently in
+memory. Say we have the integer `0x1A2B3C4D` in our program. It needs four
+bytes (32 bits) in memory. It may seem reasonable to lay them out in order:
+
+```
+   Big-Endian (BE)      (Obvious Order)
++----+----+----+----+
+| 1A | 2B | 3C | 4D |
++----+----+----+----+
+```
+
+But some people thought it would be better to store the bytes in the opposite
+order:
+
+```
+  Little-Endian (LE)    (Shuffled Order)
++----+----+----+----+
+| 4D | 3C | 2B | 1A |
++----+----+----+----+
+```
+
+Notice that **the _bytes_ are shuffled, not the bits.** It is like if you cut a
+photo into four strips and shuffled the strips. It is not a mirror image.
+The theory seems to be that an 8-bit `0x1A` and a 32-bit `0x0000001A` both have
+`1A` as the first byte in this scheme. Maybe this was helpful when processors
+handled one byte at a time.
+
+**Most processors use little-endian (LE) layout.** This seems to be because
+Intel did it this way, and other chip manufactures followed their convention.
+**Most network protocols use big-endian (BE) layout.** I suspect this is
+because if you are trying to debug a network protocol, it is nice if your
+integers are not all shuffled.
+
+**Note:** Endianness is relevant for integers and floats, but not strings.
+UTF-8 specifies the order of bytes explicitly.
+
+**Note:** The terms little-endian and big-endian are a reference to an egg joke
+in Gulliver's Travels. They first appeared in 1980 in [this essay][essay], and
+you can decide for yourself if they stood the test of time. I personally find
+these terms quite unhelpful, so I say “Obvious Order” and “Shuffled Order” in
+my head. I remember which is more common by asking myself, “if things were
+obvious, would I have to ask this question?”
+
+[essay]: http://www.ietf.org/rfc/ien/ien137.txt
+-}
+type Endianness = LE | BE
+
+
+{-| Is this program running on a big-endian or little-endian machine?
+
+It costs O(1).
+
+-}
+getHostEndianness : Task x Endianness
+getHostEndianness =
+  hostEndianness LE BE
+
+
+-- D234: the one name here that asks the host something, so an extern with no
+-- Geng body. A constructor does not cross (D192), so the two answers go in.
+
+
+@extern(js, "Bytes", "hostEndianness")
+@extern(erlang, "geng_core_bytes", "hostEndianness")
+@extern(c, "geng_core_bytes_hostEndianness")
+hostEndianness : endianness -> endianness -> Task x endianness
+
+
+-- STRINGS
+
+
+{-| Convert a `String` to a `Bytes`. The resulting bytes will be in the
+UTF-8 encoding.
+
+Some characters take one byte, while others can take up to four. Read more
+about [UTF-8](https://en.wikipedia.org/wiki/UTF-8) to learn the details!
+
+It costs O(n) on JavaScript, where it encodes the string as UTF-8, and O(1)
+natively and on the BEAM, where a string is UTF-8 bytes already, but for a
+string grown at the front on the BEAM, which it joins first, O(n).
+
+-}
+fromString : String -> Bytes
+fromString =
+  primToUtf8
+
+
+{-| The UTF-8 encoding of an array of code points, or the index of the first
+that is not a Unicode scalar value, which [`Char.fromCode`](Char#fromCode)
+refuses too: one below 0 or past `0x10FFFF`, or a surrogate, `0xD800 ..
+0xDFFF`.
+
+    fromCodePoints [ 0x48, 0xE9, 0x1F603 ] == Ok (fromString "Hé😃")
+
+    fromCodePoints [ 0x48, 0xD800, -1 ] == Err 1
+
+It costs O(n), two passes over the array, and makes no `Char` or `String` on
+the way. `Bytes` longer than 2^31 − 1 end the program with a message naming
+the limit, as [`flatten`](#flatten)'s do.
+
+-}
+fromCodePoints : Array Int -> Result Int Bytes
+fromCodePoints codePoints =
+  let
+    count =
+      Array.length codePoints
+
+    size =
+      utf8SizeFrom codePoints count 0 0
+  in
+  if size >= 0 then
+    Ok (primToBytes (utf8From codePoints count 0 0 (Bytes.Transient.new size) size))
+
+  else if size == -1 then
+    Ok (primToBytes (primNewOrCrash -1))
+
+  else
+    Err (-2 - size)
+
+
+{-| Bytes holding the given bytes, in order.
+
+    fromUInt8s [ UInt8.fromInt 0x68, UInt8.fromInt 0x69 ] == fromString "hi"
+
+With [`Array.Builder`](Array-Builder) it makes `Bytes` a piece at a time: push
+each byte onto a `Builder UInt8`, which grows in place, then make the `Bytes`
+once from its array.
+
+It costs O(n), one copy.
+
+-}
+fromUInt8s : Array UInt8 -> Bytes
+fromUInt8s bytes =
+  primFromArray bytes
+
+
+{-| The UTF-8 length of the code points from `index` on added to `sum`; -1
+past the largest `Int`, tested by a subtraction, which cannot wrap where a sum
+can; or `-2 - i` for the first `i` that is not a scalar value.
+-}
+utf8SizeFrom : (codePoints : Array Int) -> (count : Int where count == Array.length codePoints) -> (index : Nat) -> (sum : Nat) -> Int
+utf8SizeFrom codePoints count index sum =
+  if index >= count then
+    sum
+
+  else
+    let
+      width =
+        utf8Width (primCodePointAt codePoints index)
+    in
+    if width <= 0 then
+      -2 - index
+
+    else if width <= 2147483647 - sum then
+      utf8SizeFrom codePoints count (index + 1) (sum + width)
+
+    else
+      -1
+
+
+{-| A scalar value's length in UTF-8, or 0 for anything else. -}
+utf8Width : Int -> Int
+utf8Width codePoint =
+  if codePoint < 0 then
+    0
+
+  else if codePoint < 0x80 then
+    1
+
+  else if codePoint < 0x800 then
+    2
+
+  else if codePoint < 0xD800 then
+    3
+
+  else if codePoint < 0xE000 then
+    0
+
+  else if codePoint < 0x10000 then
+    3
+
+  else if codePoint <= 0x10FFFF then
+    4
+
+  else
+    0
+
+
+{-| Each code point written at its offset, `utf8SizeFrom` having found every
+one a scalar value. Each is tested against what is left of the transient,
+which the size `fromCodePoints` makes it with always passes, so that the
+checker proves every write.
+-}
+utf8From : (codePoints : Array Int) -> (count : Int where count == Array.length codePoints) -> (index : Nat) -> (offset : Nat) -> (taken transient : Transient) -> (size : Int where size == Bytes.Transient.length transient) -> Transient
+utf8From codePoints count index offset transient size =
+  if index >= count then
+    transient
+
+  else
+    let
+      codePoint =
+        primCodePointAt codePoints index
+    in
+    if codePoint < 0x80 then
+      if offset <= size - 1 then
+        utf8From codePoints count (index + 1) (offset + 1) (Bytes.Transient.setU8 transient offset codePoint) size
+
+      else
+        transient
+
+    else if codePoint < 0x800 then
+      if offset <= size - 2 then
+        utf8From codePoints count (index + 1) (offset + 2) (utf8Two transient offset codePoint) size
+
+      else
+        transient
+
+    else if codePoint < 0x10000 then
+      if offset <= size - 3 then
+        utf8From codePoints count (index + 1) (offset + 3) (utf8Three transient offset codePoint) size
+
+      else
+        transient
+
+    else if offset <= size - 4 then
+      utf8From codePoints count (index + 1) (offset + 4) (utf8Four transient offset codePoint) size
+
+    else
+      transient
+
+
+utf8Two : (taken transient : Transient) -> (offset : Int where 0 <= offset && offset <= Bytes.Transient.length transient - 2) -> Int -> (r : Transient where Bytes.Transient.length r == Bytes.Transient.length transient)
+utf8Two transient offset codePoint =
+  Bytes.Transient.setU8
+    (Bytes.Transient.setU8 transient offset (Bitwise.or 0xC0 (Bitwise.shiftRightZfBy 6 codePoint)))
+    (offset + 1)
+    (continuation codePoint 0)
+
+
+utf8Three : (taken transient : Transient) -> (offset : Int where 0 <= offset && offset <= Bytes.Transient.length transient - 3) -> Int -> (r : Transient where Bytes.Transient.length r == Bytes.Transient.length transient)
+utf8Three transient offset codePoint =
+  Bytes.Transient.setU8
+    (Bytes.Transient.setU8
+      (Bytes.Transient.setU8 transient offset (Bitwise.or 0xE0 (Bitwise.shiftRightZfBy 12 codePoint)))
+      (offset + 1)
+      (continuation codePoint 6)
+    )
+    (offset + 2)
+    (continuation codePoint 0)
+
+
+utf8Four : (taken transient : Transient) -> (offset : Int where 0 <= offset && offset <= Bytes.Transient.length transient - 4) -> Int -> (r : Transient where Bytes.Transient.length r == Bytes.Transient.length transient)
+utf8Four transient offset codePoint =
+  Bytes.Transient.setU8
+    (Bytes.Transient.setU8
+      (Bytes.Transient.setU8
+        (Bytes.Transient.setU8 transient offset (Bitwise.or 0xF0 (Bitwise.shiftRightZfBy 18 codePoint)))
+        (offset + 1)
+        (continuation codePoint 12)
+      )
+      (offset + 2)
+      (continuation codePoint 6)
+    )
+    (offset + 3)
+    (continuation codePoint 0)
+
+
+{-| The continuation byte holding the six bits of a code point above `shift`. -}
+continuation : Int -> Int -> Int
+continuation codePoint shift =
+  Bitwise.or 0x80 (Bitwise.and 0x3F (Bitwise.shiftRightZfBy shift codePoint))
+
+
+{-| Convert UTF-8 encoded `Bytes` to `String`. If the byte sequence isn't
+valid UTF-8, `Nothing` will be returned.
+
+It costs O(n), checking that the bytes are UTF-8, and on JavaScript decoding
+them as well.
+
+-}
+toString : Bytes -> Maybe String
+toString bytes =
+  if primUtf8Valid bytes then
+    Maybe.Just (primFromUtf8 bytes)
+
+  else
+    Maybe.Nothing
+
+
+{-| Convert `Bytes` to `String`, with U+FFFD in place of what is not UTF-8:
+one for each maximal subpart, Unicode's recommended practice (§3.9, "U+FFFD
+Substitution of Maximal Subparts"), and what WHATWG's decoder, and so
+JavaScript's `TextDecoder`, does. A lead byte and the continuation bytes that
+could still have been one character are one U+FFFD, so the bytes `E2 82`, the
+start of `€`, are one, and `ED A0 80`, which would be a surrogate, are three.
+
+This is for showing bytes that ought to be text, such as a file name or a
+program's argument, which the operating system does not promise is UTF-8. Two
+different `Bytes` can give the same `String`, so keep the bytes when they are
+to be handed back.
+
+    toStringLossy (fromString "café") == "café"
+
+Each replacement is three bytes where it stands for as few as one, so the
+`String` can be longer than the `Bytes`. One longer than 2^31 − 1 bytes, which
+no `String` can be, ends the program with a message naming the limit, as
+running out of memory would; [`toStringLossyChecked`](#toStringLossyChecked)
+answers `Nothing` instead.
+
+It costs O(n).
+
+-}
+toStringLossy : Bytes -> String
+toStringLossy bytes =
+  if primUtf8Valid bytes then
+    primFromUtf8 bytes
+
+  else
+    primFromUtf8 (flatten (lossyFrom bytes (primLength bytes) 0 0 (Array.Builder.empty 8)))
+
+
+{-| [`toStringLossy`](#toStringLossy), or `Nothing` where the `String` would be
+longer than 2^31 − 1 bytes. Well-formed UTF-8 is always `Just`.
+
+    toStringLossyChecked (fromString "café") == Just "café"
+
+-}
+toStringLossyChecked : Bytes -> Maybe String
+toStringLossyChecked bytes =
+  if primUtf8Valid bytes then
+    Just (primFromUtf8 bytes)
+
+  else
+    flattenChecked (lossyFrom bytes (primLength bytes) 0 0 (Array.Builder.empty 8))
+      |> Maybe.map primFromUtf8
+
+
+{-| Convert any `Bytes` to a hex-encoded `String`, two lower-case digits a
+byte. Setting `padding` to `True` puts a space between every byte, which is
+easier for humans to read.
+
+    toHexString { padding = False } (fromString "Hi") == "4869"
+
+    toHexString { padding = True } (fromString "Hi") == "48 69"
+
+A `String` longer than 2^31 − 1 bytes, which no `String` can be, is past
+715,827,882 bytes with `padding` and 1,073,741,823 without. It ends the program
+with a message naming the limit, as running out of memory would;
+[`toHexStringChecked`](#toHexStringChecked) answers `Nothing` instead, and
+[`toHexStringProven`](#toHexStringProven) is for `Bytes` the checker knows are short
+enough.
+
+It costs O(n).
+
+-}
+toHexString : { padding : Bool } -> Bytes -> String
+toHexString { padding } bytes =
+  let
+    count =
+      primLength bytes
+
+    size =
+      hexSize padding count
+  in
+  primFromUtf8 (primToBytes (hexFrom bytes count padding 0 0 (primNewOrCrash size) size))
+
+
+{-| [`toHexString`](#toHexString), or `Nothing` where the `String` would be
+longer than 2^31 − 1 bytes.
+
+    toHexStringChecked { padding = True } (fromString "Hi") == Just "48 69"
+
+-}
+toHexStringChecked : { padding : Bool } -> Bytes -> Maybe String
+toHexStringChecked { padding } bytes =
+  let
+    count =
+      primLength bytes
+
+    size =
+      hexSize padding count
+  in
+  if size < 0 then
+    Nothing
+
+  else
+    Just (primFromUtf8 (primToBytes (hexFrom bytes count padding 0 0 (Bytes.Transient.new size) size)))
+
+
+{-| [`toHexString`](#toHexString) for `Bytes` the refinement checker knows are
+at most 715,827,882 long, which it proves at each call, so that it cannot reach
+the limit: a call where it cannot is refused when the program is built.
+
+    toHexStringProven { padding = True } (fromString "Hi") == "48 69"
+
+-}
+toHexStringProven : { padding : Bool } -> (bytes : Bytes where Bytes.length bytes <= 715827882) -> String
+toHexStringProven { padding } bytes =
+  let
+    count =
+      primLength bytes
+  in
+  if padding then
+    let
+      size =
+        if count == 0 then
+          0
+
+        else
+          count * 3 - 1
+    in
+    primFromUtf8 (primToBytes (hexFrom bytes count True 0 0 (Bytes.Transient.new size) size))
+
+  else
+    let
+      size =
+        count * 2
+    in
+    primFromUtf8 (primToBytes (hexFrom bytes count False 0 0 (Bytes.Transient.new size) size))
+
+
+{-| How long the hex `String` of `count` bytes is, two digits a byte and a
+space between two with `padding`, or -1 past 2^31 − 1.
+-}
+hexSize : Bool -> (count : Nat) -> (r : Int where -1 <= r)
+hexSize padding count =
+  if count == 0 then
+    0
+
+  else if padding then
+    if count <= 715827882 then
+      count * 3 - 1
+
+    else
+      -1
+
+  else if count <= 1073741823 then
+    count * 2
+
+  else
+    -1
+
+
+{-| Writes byte `index` and every one after it at `offset`, a space first when
+`spaced` and it is not the first byte. Hex digits and the space are ASCII, so
+the bytes written are UTF-8. Each write is tested against the transient's
+length, which the size `hexSize` gives it always passes, so that the
+checker proves every write.
+-}
+hexFrom : (bytes : Bytes) -> (count : Int where count == Bytes.length bytes) -> Bool -> (index : Nat) -> (offset : Nat) -> (taken transient : Transient) -> (size : Int where size == Bytes.Transient.length transient) -> Transient
+hexFrom bytes count spaced index offset transient size =
+  if index >= count then
+    transient
+
+  else if spaced && index > 0 then
+    if offset <= size - 3 then
+      hexFrom bytes count spaced (index + 1) (offset + 3) (hexDigits (Bytes.Transient.setU8 transient offset 32) (offset + 1) (byteAt bytes index)) size
+
+    else
+      transient
+
+  else if offset <= size - 2 then
+    hexFrom bytes count spaced (index + 1) (offset + 2) (hexDigits transient offset (byteAt bytes index)) size
+
+  else
+    transient
+
+
+{-| A byte's two hex digits at `offset`. -}
+hexDigits : (taken transient : Transient) -> (offset : Int where 0 <= offset && offset <= Bytes.Transient.length transient - 2) -> Int -> (r : Transient where Bytes.Transient.length r == Bytes.Transient.length transient)
+hexDigits transient offset byte =
+  Bytes.Transient.setU8 (Bytes.Transient.setU8 transient offset (hexDigit (Bitwise.shiftRightZfBy 4 byte))) (offset + 1) (hexDigit (Bitwise.and 15 byte))
+
+
+hexDigit : Int -> Int
+hexDigit digit =
+  if digit < 10 then
+    48 + digit
+
+  else
+    87 + digit
+
+
+{-| The pieces of the repaired bytes: each run that is UTF-8 as a slice, and
+U+FFFD's three bytes for each maximal subpart between two. `start` is where
+the current run began.
+-}
+lossyFrom : (bytes : Bytes) -> (count : Int where count == Bytes.length bytes) -> (start : Int where 0 <= start && start <= index) -> (index : Int where index <= count) -> (taken found : Array.Builder.Builder Bytes) -> Array Bytes
+lossyFrom bytes count start index found =
+  if index >= count then
+    Array.Builder.toArray (Array.Builder.pushLast (primSlice bytes start count) found)
+
+  else
+    let
+      lead =
+        byteAt bytes index
+    in
+    if lead < 0x80 then
+      lossyFrom bytes count start (index + 1) found
+
+    else
+      let
+        needed =
+          sequenceLength lead
+      in
+      if needed == 0 then
+        replaced bytes count start index 1 found
+
+      else
+        let
+          taken =
+            continuations bytes count index needed 1 (secondLow lead) (secondHigh lead)
+        in
+        if taken == needed then
+          lossyFrom bytes count start (index + needed) found
+
+        else
+          replaced bytes count start index taken found
+
+
+{-| The run from `start` to `index` kept, and the `taken` bytes at `index`, a
+maximal subpart, replaced by one U+FFFD.
+-}
+replaced : (bytes : Bytes) -> (count : Int where count == Bytes.length bytes) -> (start : Int where 0 <= start && start <= index) -> (index : Int where index <= count) -> (taken : Int where 0 <= taken && index + taken <= count) -> (taken found : Array.Builder.Builder Bytes) -> Array Bytes
+replaced bytes count start index taken found =
+  lossyFrom bytes count (index + taken) (index + taken)
+    (found
+      |> Array.Builder.pushLast (primSlice bytes start index)
+      |> Array.Builder.pushLast replacementBytes
+    )
+
+
+{-| How many of the `needed` bytes of the character at `start` are there and
+in range, counting the lead: the second byte's range is the lead's (Unicode's
+Table 3-7), and every later one is `80` to `BF`.
+-}
+continuations : (bytes : Bytes) -> (count : Int where count == Bytes.length bytes) -> (start : Int where 0 <= start && start < count) -> Int -> (taken : Int where 1 <= taken && start + taken <= count) -> Int -> Int -> (r : Int where 1 <= r && start + r <= count)
+continuations bytes count start needed taken low high =
+  if taken == needed || start + taken >= count then
+    taken
+
+  else
+    let
+      byte =
+        byteAt bytes (start + taken)
+    in
+    if byte >= low && byte <= high then
+      continuations bytes count start needed (taken + 1) 0x80 0xBF
+
+    else
+      taken
+
+
+{-| How many bytes a character with this lead takes, and 0 for a byte that
+cannot lead one: a continuation byte, `C0`, `C1`, or `F5` and above.
+-}
+sequenceLength : Int -> Int
+sequenceLength lead =
+  if lead >= 0xC2 && lead <= 0xDF then
+    2
+
+  else if lead >= 0xE0 && lead <= 0xEF then
+    3
+
+  else if lead >= 0xF0 && lead <= 0xF4 then
+    4
+
+  else
+    0
+
+
+secondLow : Int -> Int
+secondLow lead =
+  if lead == 0xE0 then
+    0xA0
+
+  else if lead == 0xF0 then
+    0x90
+
+  else
+    0x80
+
+
+secondHigh : Int -> Int
+secondHigh lead =
+  if lead == 0xED then
+    0x9F
+
+  else if lead == 0xF4 then
+    0x8F
+
+  else
+    0xBF
+
+
+replacementBytes : Bytes
+replacementBytes =
+  primToUtf8 "\u{FFFD}"
+
+
+byteAt : (bytes : Bytes) -> (index : Int where 0 <= index && index < Bytes.length bytes) -> Int
+byteAt bytes index =
+  primU8ToI32 (primGetU8 bytes index)
+
+
+-- COMBINE
+
+
+{-| Flatten all `Bytes` in an `Array` into a single `Bytes`.
+
+A `Bytes` longer than 2^31 − 1, which no `Bytes` can be, ends the program with
+a message naming the limit, as running out of memory would;
+[`flattenChecked`](#flattenChecked) answers `Nothing` instead.
+
+It costs O(n) in the total length, copying every piece, so `flatten [ acc,
+piece ]` in a loop is quadratic; to append bytes a piece at a time, collect the
+pieces in an array and flatten it once, or build a
+[`Bytes.Encode.sequence`](Bytes-Encode#sequence) and encode it once.
+
+-}
+flatten : Array Bytes -> Bytes
+flatten arrayOfBytes =
+  let
+    count =
+      Array.length arrayOfBytes
+
+    total =
+      totalFrom arrayOfBytes count 0 0
+  in
+  primToBytes (flattenFrom arrayOfBytes count 0 0 (primNewOrCrash total) total)
+
+
+{-| [`flatten`](#flatten), or `Nothing` where the `Bytes` would be longer than
+2^31 − 1.
+-}
+flattenChecked : Array Bytes -> Maybe Bytes
+flattenChecked arrayOfBytes =
+  let
+    count =
+      Array.length arrayOfBytes
+
+    total =
+      totalFrom arrayOfBytes count 0 0
+  in
+  if total < 0 then
+    Nothing
+
+  else
+    Just (primToBytes (flattenFrom arrayOfBytes count 0 0 (Bytes.Transient.new total) total))
+
+
+{-| The pieces' lengths from `index` on added to `sum`, or -1 past the largest
+`Int`. The test is a subtraction, which cannot wrap where a sum can.
+-}
+totalFrom : (pieces : Array Bytes) -> (count : Int where count == Array.length pieces) -> (index : Nat) -> (sum : Nat) -> Int
+totalFrom pieces count index sum =
+  if index >= count then
+    sum
+
+  else
+    let
+      n =
+        primLength (primArrGet pieces index)
+    in
+    if n <= 2147483647 - sum then
+      totalFrom pieces count (index + 1) (sum + n)
+
+    else
+      -1
+
+
+{-| Each piece copied in at its offset. A loop rather than a fold, so that the
+transient and the offset travel as two arguments and not as a record built
+for every piece. Each piece is tested against what is left of the transient,
+which the total `flatten` makes it with always passes, so that the checker
+proves every write.
+-}
+flattenFrom : (pieces : Array Bytes) -> (count : Int where count == Array.length pieces) -> (index : Nat) -> (offset : Nat) -> (taken transient : Transient) -> (size : Int where size == Bytes.Transient.length transient) -> Transient
+flattenFrom pieces count index offset transient size =
+  if index >= count then
+    transient
+
+  else
+    let
+      piece =
+        primArrGet pieces index
+
+      n =
+        primLength piece
+    in
+    if n <= size - offset then
+      flattenFrom pieces count (index + 1) (offset + n) (primSetBytes transient offset piece) size
+
+    else
+      transient
+
+
+-- PRIMITIVES
+--
+-- UTF-8, which is `docs/core.md` C13's one place a `String`'s encoding shows,
+-- and which D211 builds with the `str_` group (`docs/m1b-str-prim.md` §Z9).
+-- `str_from_utf8`'s precondition is `str_utf8_valid`, so `toString` asks
+-- first. A leading U+FEFF is a character, not a byte-order mark
+-- (`m1b-protobuf.md` §Q14), in both.
+
+
+@prim("str_to_utf8")
+primToUtf8 : String -> Bytes
+
+
+@prim("str_utf8_valid")
+primUtf8Valid : Bytes -> Bool
+
+
+@prim("str_from_utf8")
+primFromUtf8 : Bytes -> String
+
+
+-- `docs/m1b-bytes-prim.md` D233's group. Equality is content, not identity: a
+-- slice out of `Bytes.Decode.bytes` shares its parent's storage and compares
+-- equal to a fresh copy.
+
+
+{-| `Bytes.Transient.new` without its requirement: a length below 0 stands for
+one past 2^31 − 1, and the primitive ends the program with a message naming
+the limit, as `Array.append` does natively.
+-}
+@prim("bt_new")
+primNewOrCrash : (n : Int) -> (r : Transient where Bytes.Transient.length r == n)
+
+
+@prim("bt_set_bytes")
+primSetBytes : (taken t : Transient) -> (i : Nat) -> (b : Bytes where Bytes.length b <= Bytes.Transient.length t - i) -> (r : Transient where Bytes.Transient.length r == Bytes.Transient.length t)
+
+
+@prim("bt_to_bytes")
+primToBytes : (taken t : Transient) -> (r : Bytes where Bytes.length r == Bytes.Transient.length t)
+
+
+@prim("bytes_eq")
+primEq : Bytes -> Bytes -> Bool
+
+
+@prim("bytes_length")
+primLength : Bytes -> Int
+
+
+-- Dnene27: a run of bytes in a range (geng-lang m3-bytes-access.md §BA19).
+@prim("bytes_span_within")
+primSpanWithin : (bytes : Bytes) -> Int -> Int -> (from : Int) -> (stop : Int) -> (r : Int where from <= r && (r == from || (r <= stop && r <= Bytes.length bytes)))
+
+
+@prim("bytes_get_u8")
+primGetU8 : (b : Bytes) -> (i : Int where 0 <= i && i < Bytes.length b) -> UInt8
+
+
+@prim("u8_to_i32")
+primU8ToI32 : UInt8 -> Int
+
+
+-- `arr_get`, as `Array.unsafeGet` and `Array.Builder` declare it.
+@prim("arr_get")
+primArrGet : (arr : Array Bytes) -> (i : Int where 0 <= i && i < Array.length arr) -> Bytes
+
+
+@prim("arr_get")
+primCodePointAt : (arr : Array Int) -> (i : Int where 0 <= i && i < Array.length arr) -> Int
+
+
+@prim("bytes_from_array")
+primFromArray : Array UInt8 -> Bytes
+
+
+@prim("bytes_slice")
+primSlice : (b : Bytes) -> (from : Int where 0 <= from && from <= to) -> (to : Int where to <= Bytes.length b) -> (r : Bytes where Bytes.length r == to - from)
+

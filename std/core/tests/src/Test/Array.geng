@@ -1,0 +1,262 @@
+module Test.Array exposing (suites)
+
+import Array exposing (all, any, append, dropFirst, first, flatten, foldl, foldr, indexedFoldr, indexedMap, initialize, insert, insertMany, intersperse, isEmpty, last, length, map, map2, mapAndFlatten, mapAndKeepJust, maximum, member, minimum, partition, prepend, pushFirst, pushLast, range, remove, removeMany, repeat, reverse, set, setMany, sort, sortBy, sortWith, splice, takeFirst, update)
+import Expect
+import Fuzz
+import Math
+import Maybe exposing (Maybe(..))
+import Test exposing (Test, fuzz, fuzz2, group, pure)
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Array Tests"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ modifications
+            , indexedFoldrTests
+            , group "initialize"
+                [ pure "negative" <| \{} -> Expect.equal [] (initialize -1 0 identity)
+                , pure "zero" <| \{} -> Expect.equal [] (initialize 0 0 identity)
+                , pure "positive" <| \{} -> Expect.equal [ 0, 1, 2 ] (initialize 3 0 identity)
+                , pure "the offset wraps as Int does" <| \{} -> Expect.equal [ 2147483647, -2147483648 ] (initialize 2 2147483647 identity)
+                , fuzz2 (Fuzz.intRange 0 300) Fuzz.int "is a push of each call, the offset added (m4-puritty.md D905)" <| \n offset ->
+                    Expect.equal
+                        (foldl (\i acc -> pushLast ((offset + i) * 3) acc) [] (range 0 (n - 1)))
+                        (initialize n offset (\i -> i * 3))
+                ]
+            , group "repeat"
+                [ pure "negative" <| \{} -> Expect.equal [] (repeat -1 1)
+                , pure "zero" <| \{} -> Expect.equal [] (repeat 0 1)
+                , pure "positive" <| \{} -> Expect.equal [ 1, 1, 1 ] (repeat 3 1)
+                , fuzz (Fuzz.intRange 0 300) "is a push of the value each time (m4-puritty.md D905)" <| \n ->
+                    Expect.equal (foldl (\_ acc -> pushLast "x" acc) [] (range 1 n)) (repeat n "x")
+                ]
+            , group "flatten"
+                [ fuzz (Fuzz.array (Fuzz.array Fuzz.int)) "is each array appended in turn (m4-puritty.md D905)" <| \arrays ->
+                    Expect.equal (foldl (\a acc -> acc ++ a) [] arrays) (flatten arrays)
+                , fuzz (Fuzz.array (Fuzz.intRange 0 6)) "mapAndFlatten is map then each appended" <| \counts ->
+                    Expect.equal (foldl (\n acc -> acc ++ repeat n n) [] counts) (mapAndFlatten (\n -> repeat n n) counts)
+                ]
+            , testArrayOfN 0
+            , testArrayOfN 1
+            , testArrayOfN 2
+            , testArrayOfN 5000
+            ]
+        }
+    ]
+
+
+modifications : Test {}
+modifications =
+    group "Modifications"
+        [ pure "set" <| \{} ->
+            set 1 10 [ 1, 2, 3 ]
+                |> Expect.equalArrays [ 1, 10, 3 ]
+        , pure "setMany" <| \{} ->
+            setMany 1 [ 0, 0 ] [ 1, 2, 3, 4 ]
+                |> Expect.equalArrays [ 1, 0, 0, 4 ]
+        , pure "update" <| \{} ->
+            update 1 (\n -> n + 1) [ 1, 2, 3 ]
+                |> Expect.equalArrays [ 1, 3, 3 ]
+        , pure "insert" <| \{} ->
+            insert 1 0 [ 1, 2, 3 ]
+                |> Expect.equalArrays [ 1, 0, 2, 3 ]
+        , pure "insertMany" <| \{} ->
+            insertMany 1 [ 0, 0 ] [ 1, 2, 3 ]
+                |> Expect.equalArrays [ 1, 0, 0, 2, 3 ]
+        , pure "partition, interleaved, each side in order" <| \{} ->
+            partition (\x -> modBy 2 x == 0) [ 1, 2, 3, 4, 5, 6, 7 ]
+                |> Expect.equal { trues = [ 2, 4, 6 ], falses = [ 1, 3, 5, 7 ] }
+        , pure "remove" <| \{} ->
+            remove 1 [ 1, 2, 3 ]
+                |> Expect.equalArrays [ 1, 3 ]
+        , group "insert and remove at either end (m3-cost.md D752)"
+            [ pure "insert at 0" <| \{} -> insert 0 0 [ 1, 2, 3 ] |> Expect.equalArrays [ 0, 1, 2, 3 ]
+            , pure "insert at the length" <| \{} -> insert 3 0 [ 1, 2, 3 ] |> Expect.equalArrays [ 1, 2, 3, 0 ]
+            , pure "insert past the end" <| \{} -> insert 9 0 [ 1, 2, 3 ] |> Expect.equalArrays [ 1, 2, 3, 0 ]
+            , pure "insert before the start" <| \{} -> insert -9 0 [ 1, 2, 3 ] |> Expect.equalArrays [ 0, 1, 2, 3 ]
+            , pure "insert at -1" <| \{} -> insert -1 0 [ 1, 2, 3 ] |> Expect.equalArrays [ 1, 2, 0, 3 ]
+            , pure "insert into empty" <| \{} -> insert 0 7 [] |> Expect.equalArrays [ 7 ]
+            , pure "remove 0" <| \{} -> remove 0 [ 1, 2, 3 ] |> Expect.equalArrays [ 2, 3 ]
+            , pure "remove the last" <| \{} -> remove 2 [ 1, 2, 3 ] |> Expect.equalArrays [ 1, 2 ]
+            , pure "remove -1" <| \{} -> remove -1 [ 1, 2, 3 ] |> Expect.equalArrays [ 1, 2 ]
+            , pure "remove past the end" <| \{} -> remove 3 [ 1, 2, 3 ] |> Expect.equalArrays [ 1, 2, 3 ]
+            , pure "remove the only one" <| \{} -> remove 0 [ 1 ] |> Expect.equalArrays []
+            , pure "a queue drained by remove 0" <| \{} ->
+                let
+                    drain left acc =
+                        when first left is
+                            Just x ->
+                                drain (remove 0 left) (pushLast x acc)
+
+                            Nothing ->
+                                acc
+                in
+                drain (range 1 200) [] |> Expect.equalArrays (range 1 200)
+            ]
+        , pure "removeMany" <| \{} ->
+            removeMany 0 2 [ 1, 2, 3 ]
+                |> Expect.equalArrays [ 3 ]
+        , pure "pushFirst" <| \{} ->
+            pushFirst 5 [ 1, 4, 9 ]
+                |> Expect.equalArrays [ 5, 1, 4, 9 ]
+        , pure "pushLast" <| \{} ->
+            pushLast 5 [ 1, 4, 9 ]
+                |> Expect.equalArrays [ 1, 4, 9, 5 ]
+        , pure "splice" <| \{} ->
+            splice 2 1 [ 0 ] [ 1, 2, 3 ]
+                |> Expect.equalArrays [ 1, 2, 0 ]
+        ]
+
+
+{-| `[]` has no element type of its own, and `==` is chosen by one. -}
+noInts : Array Int
+noInts =
+    []
+
+
+testArrayOfN : Int -> Test {}
+testArrayOfN n =
+    let
+        xs =
+            Array.range 1 n
+
+        xsOpp =
+            Array.range -n -1
+
+        xsNeg =
+            foldl (Array.pushFirst) [] xsOpp
+
+        -- assume foldl and (Array.pushFirst) work
+        zs =
+            Array.range 0 n
+
+        sumSeq k =
+            k * (k + 1) // 2
+
+        xsSum =
+            sumSeq n
+
+        mid =
+            n // 2
+    in
+    group (String.fromInt n ++ " elements")
+        [ group "foldl"
+            [ pure "order" <| \{} -> Expect.equal n (foldl (\x acc -> x) 0 xs), pure "total" <| \{} -> Expect.equal xsSum (foldl (+) 0 xs) ]
+        , group "foldr"
+            [ pure "order" <| \{} -> Expect.equal (min 1 n) (foldr (\x acc -> x) 0 xs), pure "total" <| \{} -> Expect.equal xsSum (foldr (+) 0 xs) ]
+        , group "map"
+            [ pure "identity" <| \{} -> Expect.equal xs (map identity xs), pure "linear" <| \{} -> Expect.equal (Array.range 2 (n + 1)) (map ((+) 1) xs) ]
+        , pure "isEmpty" <| \{} -> Expect.equal (n == 0) (isEmpty xs)
+        , pure "length" <| \{} -> Expect.equal n (length xs)
+        , pure "reverse" <| \{} -> Expect.equal xsOpp (reverse xsNeg)
+        , group "member"
+            [ pure "positive" <| \{} -> Expect.equal True (member n zs), pure "negative" <| \{} -> Expect.equal False (member (n + 1) xs) ]
+        , pure "first" <| \{} ->
+            if n == 0 then
+                Expect.equal Nothing (first xs)
+
+            else
+                Expect.equal (Just 1) (first xs)
+        , pure "last" <| \{} ->
+            if n == 0 then
+                Expect.equal Nothing (last xs)
+
+            else
+                Expect.equal (Just n) (last xs)
+        , group "findIndex"
+            [ pure "none" <| \{} -> Expect.equal -1 (Array.findIndex (\x -> x > n) xs)
+            , pure "the last" <| \{} -> Expect.equal (n - 1) (Array.findIndex (\x -> x == n) xs)
+            , pure "the first of many" <| \{} ->
+                Expect.equal
+                    (if n == 0 then
+                        -1
+
+                     else
+                        0
+                    )
+                    (Array.findIndex (\x -> x > 0) xs)
+            ]
+        , group "keepIf"
+            [ pure "none" <| \{} -> Expect.equal [] (Array.keepIf (\x -> x > n) xs), pure "one" <| \{} -> Expect.equal [ n ] (Array.keepIf (\z -> z == n) zs), pure "all" <| \{} -> Expect.equal xs (Array.keepIf (\x -> x <= n) xs) ]
+        , group "indexedKeepIf"
+            [ pure "none" <| \{} -> Expect.equal [] (Array.indexedKeepIf (\idx x -> x + idx > 2 * n) xs), pure "one" <| \{} -> Expect.equal [ n ] (Array.indexedKeepIf (\idx z -> z + idx == 2 * n) zs), pure "all" <| \{} -> Expect.equal xs (Array.indexedKeepIf (\idx x -> x + idx <= 2 * n) xs) ]
+        , group "take"
+            [ pure "none" <| \{} -> Expect.equal [] (takeFirst 0 xs), pure "some" <| \{} -> Expect.equal (Array.range 0 (n - 1)) (takeFirst n zs), pure "all" <| \{} -> Expect.equal xs (takeFirst n xs), pure "all+" <| \{} -> Expect.equal xs (takeFirst (n + 1) xs) ]
+        , group "dropFirst"
+            [ pure "none" <| \{} -> Expect.equal xs (dropFirst 0 xs), pure "some" <| \{} -> Expect.equal [ n ] (dropFirst n zs), pure "all" <| \{} -> Expect.equal [] (dropFirst n xs), pure "all+" <| \{} -> Expect.equal [] (dropFirst (n + 1) xs) ]
+        , pure "repeat" <| \{} -> Expect.equal (map (\x -> -1) xs) (repeat n -1)
+        , pure "prepend" <| \{} -> Expect.equal (xsSum * 2) (prepend xs xs |> foldl (+) 0)
+        , pure "append" <| \{} -> Expect.equal (xsSum * 2) (append xs xs |> foldl (+) 0)
+        , group "update"
+            [ pure "in-bounds" <| \{} -> Expect.equal (update 1 (\i -> i + 1) [ 1, 2, 3 ]) [ 1, 3, 3 ], pure "out-of-bounds" <| \{} -> Expect.equal (update 10 (\i -> i + 1) [ 1, 2, 3 ]) [ 1, 2, 3 ] ]
+        , pure "pushFirst" <| \{} -> Expect.equal (prepend [ -1 ] xs) (Array.pushFirst -1 xs)
+        , pure "pushLast" <| \{} -> Expect.equal (append [ -1 ] xs) (Array.pushLast -1 xs)
+        , pure "flatten" <| \{} -> Expect.equal (prepend xs (prepend zs xs)) (Array.flatten [ xs, zs, xs ])
+        , pure "intersperse" <| \{} ->
+            Expect.equal
+                { fst = min -(n - 1) 0, snd = xsSum }
+                (intersperse -1 xs |> foldl (\x { fst, snd } -> { fst = snd, snd = fst + x }) { fst = 0, snd = 0 })
+        , group "partition"
+            [ pure "left" <| \{} -> Expect.equal { trues = xs, falses = [] } (partition (\x -> x > 0) xs), pure "right" <| \{} -> Expect.equal { trues = [], falses = xs } (partition (\x -> x < 0) xs), pure "split" <| \{} -> Expect.equal { trues = Array.range (mid + 1) n, falses = Array.range 1 mid } (partition (\x -> x > mid) xs) ]
+        , group "map2"
+            [ pure "same length" <| \{} -> Expect.equal (map ((*) 2) xs) (map2 (+) xs xs), pure "long first" <| \{} -> Expect.equal (map (\x -> x * 2 - 1) xs) (map2 (+) zs xs), pure "short first" <| \{} -> Expect.equal (map (\x -> x * 2 - 1) xs) (map2 (+) xs zs) ]
+        , group "mapAndKeepJust"
+            [ pure "none" <| \{} -> Expect.equal noInts (mapAndKeepJust (\x -> Nothing) xs)
+            , pure "all" <| \{} -> Expect.equal xsNeg (mapAndKeepJust (\x -> Just -x) xs)
+            , let
+                halve x =
+                    if modBy 2 x == 0 then
+                        Just (x // 2)
+
+                    else
+                        Nothing
+              in
+              pure "some" <| \{} -> Expect.equal (Array.range 1 mid) (mapAndKeepJust halve xs)
+            ]
+        , group "mapAndFlatten"
+            [ pure "none" <| \{} -> Expect.equal noInts (mapAndFlatten (\x -> []) xs), pure "all" <| \{} -> Expect.equal xsNeg (mapAndFlatten (\x -> [ -x ]) xs) ]
+        , pure "indexedMap" <| \{} -> Expect.equal (map2 (\i x -> { i = i, x = x }) zs xsNeg) (indexedMap (\i x -> { i = i, x = -x }) xs)
+        , pure "sum" <| \{} -> Expect.equal xsSum (Array.foldl (+) 0 xs)
+        , pure "product" <| \{} -> Expect.equal 0 (Array.foldl (*) 1 zs)
+        , pure "maximum" <| \{} ->
+            if n == 0 then
+                Expect.equal Nothing (maximum xs)
+
+            else
+                Expect.equal (Just n) (maximum xs)
+        , pure "minimum" <| \{} ->
+            if n == 0 then
+                Expect.equal Nothing (minimum xs)
+
+            else
+                Expect.equal (Just 1) (minimum xs)
+        , group "all"
+            [ pure "false" <| \{} -> Expect.equal False (all (\z -> z < n) zs), pure "true" <| \{} -> Expect.equal True (all (\x -> x <= n) xs) ]
+        , group "any"
+            [ pure "false" <| \{} -> Expect.equal False (any (\x -> x > n) xs), pure "true" <| \{} -> Expect.equal True (any (\z -> z >= n) zs) ]
+        , group "sort"
+            [ pure "sorted" <| \{} -> Expect.equal xs (sort xs), pure "unsorted" <| \{} -> Expect.equal xsOpp (sort xsNeg) ]
+        , group "sortBy"
+            [ pure "sorted" <| \{} -> Expect.equal xsNeg (sortBy negate xsNeg), pure "unsorted" <| \{} -> Expect.equal xsNeg (sortBy negate xsOpp) ]
+        , group "sortWith"
+            [ pure "sorted" <| \{} -> Expect.equal xsNeg (sortWith (\x -> \y -> compare y x) xsNeg), pure "unsorted" <| \{} -> Expect.equal xsNeg (sortWith (\x -> \y -> compare y x) xsOpp) ]
+        ]
+
+
+{-| From `harness/coverage.py`'s survey (geng-lang `m1b-test.md` §TS9.2). -}
+indexedFoldrTests : Test {}
+indexedFoldrTests =
+    group "indexedFoldr"
+        [ pure "visits from the right, with each index" <| \{} ->
+            indexedFoldr (\i x acc -> pushLast { index = i, value = x } acc) [] [ "a", "b", "c" ]
+                |> Expect.equal [ { index = 2, value = "c" }, { index = 1, value = "b" }, { index = 0, value = "a" } ]
+        , pure "of an empty array is the initial value" <| \{} ->
+            indexedFoldr (\i x acc -> acc + i + x) 5 []
+                |> Expect.equal 5
+        ]

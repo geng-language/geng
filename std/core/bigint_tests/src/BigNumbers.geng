@@ -1,0 +1,264 @@
+module BigNumbers exposing (bigNumbersSuite)
+
+{-| The half that a differential test cannot reach.
+
+`Differential` checks `BigInt` against Gren's `Int`, which means it can only
+check answers an `Int` can hold. Everything here is past 2^53, where the point
+of the package is, and the expected values were produced elsewhere -- an
+independent implementation, which is the only honest source for "what should
+this be".
+
+@docs bigNumbersSuite
+
+-}
+
+import BigInt
+import Expect
+import Math
+import Maybe exposing (Maybe(..))
+import Task
+import Test
+
+
+{-| -}
+bigNumbersSuite : Test.Suite
+bigNumbersSuite =
+    Test.suite
+        { name = "BigNumbers"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = \_ -> Task.succeed {}
+        , tearDown = Test.noTearDown
+        , tests =
+            [ -- The number this package exists for. An Int gives
+              -- 18446744073709552000, and says nothing about the four digits
+              -- it lost.
+              Test.test "2^64 - 1 is exact" <| \_ ->
+                Task.succeed
+                    (Expect.equal "18446744073709551615"
+                        (BigInt.toString (BigInt.one |> BigInt.shiftLeftBy 64 |> BigInt.subBy BigInt.one))
+                    )
+            , Test.test "and an Int cannot hold it" <| \_ ->
+                Task.succeed
+                    (Expect.equal Nothing
+                        (BigInt.toInt (BigInt.one |> BigInt.shiftLeftBy 64))
+                    )
+            , Test.test "25 factorial" <| \_ ->
+                Task.succeed (Expect.equal "15511210043330985984000000" (BigInt.toString (factorial 25)))
+            , Test.test "30 factorial" <| \_ ->
+                Task.succeed (Expect.equal "265252859812191058636308480000000" (BigInt.toString (factorial 30)))
+            , Test.test "a product of two twenty-digit numbers" <| \_ ->
+                Task.succeed
+                    (Expect.equal "1219326311370217952237463801111263526900"
+                        (BigInt.toString
+                            (BigInt.mul (bigFromString "12345678901234567890")
+                                (bigFromString "98765432109876543210")
+                            )
+                        )
+                    )
+            , Test.test "2 to the hundredth" <| \_ ->
+                Task.succeed
+                    (Expect.equal "1267650600228229401496703205376"
+                        (BigInt.toString (BigInt.fromInt 2 |> BigInt.powBy 100))
+                    )
+
+            -- Multi-limb division: the one operation whose trial quotient can
+            -- be wrong and whose correction step is the only thing that fixes
+            -- it. 2^128 over 3^40 needs several corrections along the way.
+            , Test.test "2^128 divided by 3^40, quotient" <| \_ ->
+                Task.succeed
+                    (Expect.equal "27989120778730014269"
+                        (BigInt.toString (part .quotient (divide (raise 2 128) (raise 3 40))))
+                    )
+            , Test.test "...and remainder" <| \_ ->
+                Task.succeed
+                    (Expect.equal "11598886945721149987"
+                        (BigInt.toString (part .remainder (divide (raise 2 128) (raise 3 40))))
+                    )
+            , Test.test "division undoes multiplication exactly" <| \_ ->
+                Task.succeed
+                    (Expect.equal "0"
+                        (BigInt.toString
+                            (part .remainder (divide (BigInt.mul (factorial 30) (raise 7 33)) (raise 7 33)))
+                        )
+                    )
+            , Test.test "and gives back the other factor" <| \_ ->
+                Task.succeed
+                    (Expect.equal (BigInt.toString (factorial 30))
+                        (BigInt.toString
+                            (part .quotient (divide (BigInt.mul (factorial 30) (raise 7 33)) (raise 7 33)))
+                        )
+                    )
+
+            -- A remainder must always be smaller than the divisor. Getting the
+            -- trial quotient one too low leaves a remainder that is not, and
+            -- nothing else in the suite would notice.
+            , Test.test "every remainder is smaller than its divisor" <| \_ ->
+                Task.succeed
+                    (Expect.equal True
+                        (BigInt.compare
+                            (part .remainder (divide (raise 2 128) (raise 3 40)))
+                            (raise 3 40)
+                            == LT
+                        )
+                    )
+            , Test.test "a Float too big for an Int survives the trip" <| \_ ->
+                Task.succeed
+                    (Expect.equal (Just "1000000000000000019884624838656")
+                        (Maybe.map BigInt.toString (BigInt.fromFloat 1.0e30))
+                    )
+            , Test.test "which is the double, not the decimal -- and that is the point" <| \_ ->
+                Task.succeed
+                    (Expect.equal True
+                        (BigInt.compare (bigFromString "1000000000000000019884624838656")
+                            (bigFromString "1000000000000000000000000000000")
+                            == GT
+                        )
+                    )
+            , Test.test "and it truncates toward zero, not toward the floor" <| \_ ->
+                Task.succeed
+                    (Expect.equal (Just "-3")
+                        (Maybe.map BigInt.toString (BigInt.fromFloat -3.7))
+                    )
+            , Test.test "NaN is not a number" <| \_ ->
+                Task.succeed (Expect.equal Nothing (BigInt.fromFloat (0 / 0)))
+            , Test.test "nor is infinity" <| \_ ->
+                Task.succeed (Expect.equal Nothing (BigInt.fromFloat (1 / 0)))
+            , Test.test "toFloat rounds instead of refusing" <| \_ ->
+                Task.succeed
+                    (Expect.equal 1.8446744073709552e19
+                        (BigInt.toFloat (BigInt.one |> BigInt.shiftLeftBy 64 |> BigInt.subBy BigInt.one))
+                    )
+
+            -- The round trip is lossy in one direction only, and the README
+            -- says so. Above 2^53 a Float has no bit left for the one, so
+            -- these two distinct values become the same Float while their
+            -- strings stay different.
+            , Test.test "and rounding loses a value that toString keeps" <| \_ ->
+                let
+                    big =
+                        BigInt.one |> BigInt.shiftLeftBy 64
+                in
+                Task.succeed
+                    (Expect.equal
+                        { sameFloat = True, sameString = False }
+                        { sameFloat = BigInt.toFloat (BigInt.add big BigInt.one) == BigInt.toFloat big
+                        , sameString = BigInt.toString (BigInt.add big BigInt.one) == BigInt.toString big
+                        }
+                    )
+            , Test.test "a negative exponent truncates rather than failing" <| \_ ->
+                Task.succeed (Expect.equal "0" (BigInt.toString (BigInt.fromInt 2 |> BigInt.powBy -3)))
+            , Test.test "one to a negative exponent is still one" <| \_ ->
+                Task.succeed (Expect.equal "1" (BigInt.toString (BigInt.one |> BigInt.powBy -3)))
+            , Test.test "and zero to a negative exponent is zero" <| \_ ->
+                Task.succeed (Expect.equal "0" (BigInt.toString (BigInt.zero |> BigInt.powBy -3)))
+            , Test.test "anything to the zeroth is one" <| \_ ->
+                Task.succeed (Expect.equal "1" (BigInt.toString (factorial 30 |> BigInt.powBy 0)))
+
+            -- Algorithm D with signs. The magnitudes are the ones above; what
+            -- changes is that flooring has to step the quotient one further
+            -- and hand back a modulus with the divisor's sign.
+            , Test.test "flooring division of multi-limb negatives" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        [ Just "-27989120778730014270"
+                        , Just "558778513335778814"
+                        , Just "-27989120778730014270"
+                        , Just "-558778513335778814"
+                        ]
+                        [ BigInt.negate (raise 2 128) |> BigInt.divModBy (raise 3 40) |> Maybe.map (BigInt.toString << .quotient)
+                        , BigInt.negate (raise 2 128) |> BigInt.divModBy (raise 3 40) |> Maybe.map (BigInt.toString << .modulus)
+                        , raise 2 128 |> BigInt.divModBy (BigInt.negate (raise 3 40)) |> Maybe.map (BigInt.toString << .quotient)
+                        , raise 2 128 |> BigInt.divModBy (BigInt.negate (raise 3 40)) |> Maybe.map (BigInt.toString << .modulus)
+                        ]
+                    )
+            , Test.test "a dividend shorter than its divisor" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ Just "0", Just "5", Just "-1", Just "18446744073709551611" ]
+                        [ BigInt.fromInt 5 |> BigInt.quotRemBy (raise 2 64) |> Maybe.map (BigInt.toString << .quotient)
+                        , BigInt.fromInt 5 |> BigInt.quotRemBy (raise 2 64) |> Maybe.map (BigInt.toString << .remainder)
+                        , BigInt.fromInt -5 |> BigInt.divModBy (raise 2 64) |> Maybe.map (BigInt.toString << .quotient)
+                        , BigInt.fromInt -5 |> BigInt.divModBy (raise 2 64) |> Maybe.map (BigInt.toString << .modulus)
+                        ]
+                    )
+            , Test.test "toInt stops exactly at the safe integers" <| \_ ->
+                Task.succeed
+                    -- An `Int` is 32 bits on Geng, so the edges are its own, where stock
+                    -- Gren's were `Math.maxSafeInteger`.
+                    (Expect.equal [ Just 2147483647, Nothing, Just -2147483648, Nothing ]
+                        [ BigInt.toInt (BigInt.fromInt 2147483647)
+                        , BigInt.toInt (BigInt.fromInt 2147483647 |> BigInt.add BigInt.one)
+                        , BigInt.toInt (BigInt.fromInt -2147483648)
+                        , BigInt.toInt (BigInt.fromInt -2147483648 |> BigInt.subBy BigInt.one)
+                        ]
+                    )
+            , Test.test "toFloat past a double's range is an infinity" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ True, True ]
+                        [ Basics.isInfinite (BigInt.toFloat (raise 2 2000))
+                        , BigInt.toFloat (BigInt.negate (raise 2 2000)) < 0
+                        ]
+                    )
+            , Test.test "a negative Float that truncates to nothing is plain zero" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ Just "0", Just "0", Just "0" ]
+                        [ Maybe.map BigInt.toString (BigInt.fromFloat -0.0)
+                        , Maybe.map BigInt.toString (BigInt.fromFloat -0.5)
+                        , Maybe.map (BigInt.toString << BigInt.negate) (BigInt.fromFloat -0.5)
+                        ]
+                    )
+            , Test.test "the largest double converts with all 309 digits" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        (Just "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368")
+                        (Maybe.map BigInt.toString (BigInt.fromFloat 1.7976931348623157e308))
+                    )
+            , Test.test "minus one to a negative exponent keeps its sign" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ "-1", "1" ]
+                        [ BigInt.toString (BigInt.fromInt -1 |> BigInt.powBy -3)
+                        , BigInt.toString (BigInt.fromInt -1 |> BigInt.powBy -2)
+                        ]
+                    )
+            ]
+        }
+
+
+factorial : Int -> BigInt
+factorial n =
+    if n <= 1 then
+        BigInt.one
+
+    else
+        BigInt.mul (BigInt.fromInt n) (factorial (n - 1))
+
+
+raise : Int -> Int -> BigInt
+raise base exponent =
+    BigInt.fromInt base |> BigInt.powBy exponent
+
+
+divide : BigInt -> BigInt -> Maybe { quotient : BigInt, remainder : BigInt }
+divide dividend divisor =
+    dividend |> BigInt.quotRemBy divisor
+
+
+{-| Pull one side out of a division that cannot have failed, so the tests read
+as arithmetic rather than as `Maybe` plumbing.
+-}
+part :
+    ({ quotient : BigInt, remainder : BigInt } -> BigInt)
+    -> Maybe { quotient : BigInt, remainder : BigInt }
+    -> BigInt
+part field answer =
+    when answer is
+        Just it ->
+            field it
+
+        Nothing ->
+            BigInt.zero
+
+
+bigFromString : String -> BigInt
+bigFromString text =
+    Maybe.withDefault BigInt.zero (BigInt.fromString text)

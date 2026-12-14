@@ -1,0 +1,1825 @@
+module Time exposing
+  ( Posix
+  , now
+  , monotonic
+  , Timer
+  , every
+  , cancel
+  , posixToMillis
+  , millisToPosix
+  , Duration
+  , milliseconds
+  , seconds
+  , minutes
+  , hours
+  , days
+  , inMilliseconds
+  , inSeconds
+  , inMinutes
+  , inHours
+  , inDays
+  , add
+  , diff
+  , Zone
+  , utc
+  , here
+  , toYear
+  , toMonth
+  , toDay
+  , toWeekday
+  , toHour
+  , toMinute
+  , toSecond
+  , toMillis
+  , Month(..)
+  , Weekday(..)
+  , customZone
+  , fromTzif
+  , fromPosixRule
+  , getZoneName
+  , ZoneName(..)
+  )
+
+
+{-| Functions for working with time and time zones.
+
+## Costs
+
+A `Posix` and a `Duration` hold an `Int64` of milliseconds, which is a `BigInt`
+on JavaScript, so their arithmetic there is a `BigInt` operation, about 2.2
+times a float's on timestamp-shaped code. A `Zone` is an offset, an array of
+eras and maybe a rule after them, and the calendar functions find the era a
+time falls in by halving the array, O(log e) for e eras, or work the rule out
+for the time's year, O(1). Costs are per call.
+
+@docs Posix, now, posixToMillis, millisToPosix
+
+## Timers
+@docs Timer, every, cancel
+
+## Durations
+
+A `Duration` is a length of time, as a `Posix` is a point in one, so adding a
+timeout to a timestamp is checked rather than bare arithmetic on milliseconds.
+
+@docs Duration, milliseconds, seconds, minutes, hours, days
+@docs inMilliseconds, inSeconds, inMinutes, inHours, inDays
+@docs add, diff
+
+## Elapsed Time
+@docs monotonic
+
+## Time Zones
+@docs Zone, utc, here
+
+## Human Times
+@docs toYear, toMonth, toDay, toWeekday, toHour, toMinute, toSecond, toMillis
+
+## Weeks and Months
+@docs Weekday, Month
+
+## For Package Authors
+@docs customZone, fromTzif, fromPosixRule, getZoneName, ZoneName
+
+-}
+
+
+import Array exposing (Array)
+import Basics exposing ((&&), (*), (+), (++), (-), (/), (//), (/=), (<), (<=), (==), (>), (>=), (|>), (||), Bool(..), Eq, Float, Int, Int64, Integral, Num, Ord, not, toFloat)
+import Bytes exposing (Bytes)
+import Inspect exposing (Inspect)
+import Int64
+import Math
+import Maybe exposing (Maybe(..))
+import Result exposing (Result(..))
+import Extern exposing (Handle)
+import Source exposing (Source)
+import String exposing (String)
+import Task exposing (Task)
+import UInt8
+
+
+
+-- POSIX
+
+
+{-| A computer representation of time. It is the same all over Earth, so if we
+have a phone call or meeting at a certain POSIX time, there is no ambiguity.
+
+It is very hard for humans to _read_ a POSIX time though, so we use functions
+like [`toHour`](#toHour) and [`toMinute`](#toMinute) to `view` them.
+
+Ordering: earlier times are less.
+-}
+@derive(Eq, Ord, Inspect)
+type Posix = Posix Int64
+
+
+{-| Get the POSIX time at the moment when this task is run.
+
+It costs one read of the wall clock, and on JavaScript a `BigInt` built from
+it.
+
+-}
+now : Task x Posix
+now =
+  nowWith millisToPosix
+
+
+@extern(js, "Time", "now")
+@extern(erlang, "geng_core_time", "now")
+@extern(c, "geng_core_time_now")
+nowWith : (Int64 -> posix) -> Task x posix
+
+
+{-| Turn a `Posix` time into the number of milliseconds since 1970 January 1
+at 00:00:00 UTC. It was a Thursday.
+
+It costs O(1).
+
+-}
+posixToMillis : Posix -> Int64
+posixToMillis (Posix millis) =
+  millis
+
+
+{-| Turn milliseconds into a `Posix` time.
+
+It costs O(1).
+
+-}
+millisToPosix : Int64 -> Posix
+millisToPosix =
+  Posix
+
+
+
+-- DURATIONS
+
+
+{-| A length of time, in milliseconds.
+
+`Posix` is a point in time and this is a distance between two of them, which is
+the distinction bare millisecond arithmetic could not make. Build one with
+[seconds](#seconds) and its neighbours, take one apart with
+[inSeconds](#inSeconds) and its, and move a `Posix` with [add](#add).
+
+    Time.add (Time.minutes 5) deadline
+
+Ordering: shorter durations are less, and a negative one is less than zero.
+-}
+@derive(Eq, Ord, Inspect)
+type Duration = Duration Int64
+
+
+{-| A duration of some number of milliseconds.
+
+It costs O(1).
+
+-}
+milliseconds : Int64 -> Duration
+milliseconds =
+  Duration
+
+
+{-| A duration of some number of seconds.
+
+It costs O(1): one `Int64` multiplication.
+
+-}
+seconds : Int64 -> Duration
+seconds n =
+  Duration (n * 1000)
+
+
+{-| A duration of some number of minutes.
+
+It costs O(1): one `Int64` multiplication.
+
+-}
+minutes : Int64 -> Duration
+minutes n =
+  Duration (n * 60000)
+
+
+{-| A duration of some number of hours.
+
+It costs O(1): one `Int64` multiplication.
+
+-}
+hours : Int64 -> Duration
+hours n =
+  Duration (n * 3600000)
+
+
+{-| A duration of some number of days.
+
+A day here is exactly 24 hours. Calendar days are not all 24 hours long, and
+turning one of those into a duration needs a `Zone`.
+
+It costs O(1): one `Int64` multiplication.
+
+-}
+days : Int64 -> Duration
+days n =
+  Duration (n * 86400000)
+
+
+{-| How many milliseconds a duration is. Exact: this is what one holds.
+
+It costs O(1).
+
+-}
+inMilliseconds : Duration -> Int64
+inMilliseconds (Duration millis) =
+  millis
+
+
+{-| How many whole seconds a duration is.
+
+Every accessor but [inMilliseconds](#inMilliseconds) **truncates toward zero**,
+which is `//`'s rule: 1500 milliseconds is 1 second and -1500 is -1.
+
+It costs O(1): one `Int64` division.
+
+-}
+inSeconds : Duration -> Int64
+inSeconds (Duration millis) =
+  millis // 1000
+
+
+{-| How many whole minutes a duration is, truncating toward zero.
+
+It costs O(1): one `Int64` division.
+
+-}
+inMinutes : Duration -> Int64
+inMinutes (Duration millis) =
+  millis // 60000
+
+
+{-| How many whole hours a duration is, truncating toward zero.
+
+It costs O(1): one `Int64` division.
+
+-}
+inHours : Duration -> Int64
+inHours (Duration millis) =
+  millis // 3600000
+
+
+{-| How many whole 24-hour days a duration is, truncating toward zero.
+
+It costs O(1): one `Int64` division.
+
+-}
+inDays : Duration -> Int64
+inDays (Duration millis) =
+  millis // 86400000
+
+
+{-| Move a point in time by a duration.
+
+    Time.add (Time.hours 1) noon
+
+The addition wraps at 64 bits rather than saturating, the way every other
+integer operation does. `Int64` milliseconds spans 292 million years either way,
+so reaching the wrap is not a thing a program does by accident.
+
+It costs O(1): one `Int64` addition.
+
+-}
+add : Duration -> Posix -> Posix
+add (Duration millis) (Posix time) =
+  Posix (time + millis)
+
+
+{-| The duration **from** the first time **to** the second, so that
+`add (diff a b) a == b`.
+
+It is negative when the second time is the earlier one.
+
+It costs O(1): one `Int64` subtraction.
+
+-}
+diff : Posix -> Posix -> Duration
+diff (Posix from) (Posix to) =
+  Duration (to - from)
+
+
+
+-- MONOTONIC
+
+
+{-| Read a clock that never goes backwards, as the time since some fixed moment
+the host chose.
+
+Only the difference between two readings means anything: the moment is
+unrelated to `now`'s clock, can differ from one run to the next, and can make a
+reading negative. Setting the wall clock does not move this one, so it is the
+clock to measure how long something took or how long to wait:
+
+    elapsed : Duration -> Duration -> Int64
+    elapsed start end =
+        Time.inMilliseconds end - Time.inMilliseconds start
+
+It counts whole milliseconds. On JavaScript it is `performance.now()`, whose
+moment is when the program started; on the BEAM, `erlang:monotonic_time`; and
+natively `CLOCK_MONOTONIC`, which on Linux does not count time the machine
+spends suspended.
+
+It costs one read of the clock, and on JavaScript a `BigInt` built from it.
+
+-}
+monotonic : Task x Duration
+monotonic =
+  monotonicWith milliseconds
+
+
+@extern(js, "Time", "monotonic")
+@extern(erlang, "geng_core_time", "monotonic")
+@extern(c, "geng_core_time_monotonic")
+monotonicWith : (Int64 -> duration) -> Task x duration
+
+
+
+-- TIME ZONES
+
+
+{-| Information about a particular time zone.
+
+The [IANA Time Zone Database][iana] tracks things like UTC offsets and
+daylight-saving rules so that you can turn a `Posix` time into local times
+within a time zone.
+
+See [`utc`](#utc) and [`here`](#here) to learn how to obtain `Zone` values.
+
+[iana]: https://www.iana.org/time-zones
+-}
+@derive(Eq, Inspect)
+type Zone =
+  Zone { offset : Int, eras : (Array Era), rule : Maybe Rule }
+
+
+{-| A POSIX TZ rule, as a TZif file's footer or `TZ` gives one (RFC 8536
+§3.3): the offset outside summer time, and summer time's offset and the two
+moments a year it starts and ends, if the zone has one. It holds from `from`,
+in minutes since 1970, on: a TZif file's rule holds after its last transition,
+and a rule alone holds for all time.
+-}
+type alias Rule =
+  { from : Int
+  , std : Int
+  , dst : Maybe { offset : Int, start : Change, end : Change }
+  }
+
+
+{-| A day of the year and the local time on it, in minutes past its midnight,
+which may be negative or past 24 hours (RFC 8536 §3.3.1). The start of summer
+time is in standard time and its end in summer time, as POSIX has them. -}
+type alias Change =
+  { day : RuleDay
+  , time : Int
+  }
+
+
+{-| `Jn` (1 to 365, February 29th never counted), `n` (0 to 365, counted),
+and `Mm.w.d` (month, week 1 to 5 where 5 is the last, weekday from Sunday). -}
+type RuleDay
+  = Julian Int
+  | ZeroBased Int
+  | MonthWeek { month : Int, week : Int, weekday : Int }
+
+
+-- TODO: add this note back to `Zone` docs when it is true
+--
+-- Did you know that in California the times change from 3pm PST to 3pm PDT to
+-- capture whether it is daylight-saving time? The database tracks those
+-- abbreviation changes too. (Tons of time zones do that actually.)
+--
+
+
+{-| Currently the public API only needs:
+
+- `start` is the beginning of this `Era` in "minutes since the Unix Epoch"
+- `offset` is the UTC offset of this `Era` in minutes
+
+But eventually, it will make sense to have `abbr : String` for `PST` vs `PDT`
+-}
+type alias Era =
+  { start : Int
+  , offset : Int
+  }
+
+
+{-| The time zone for Coordinated Universal Time ([UTC][])
+
+The `utc` zone has no time adjustments. It never observes daylight-saving
+time and it never shifts around based on political restructuring.
+
+[UTC]: https://en.wikipedia.org/wiki/Coordinated_Universal_Time
+
+It costs O(1).
+
+-}
+utc : Zone
+utc =
+  Zone { offset = 0, eras = [], rule = Nothing }
+
+
+{-| The computer's time zone, with its rules: the offsets it has had and will
+have, and when each holds. You can use this to figure out what day it is where
+you are:
+
+    import Task exposing (Task)
+    import Time
+
+    whatDayIsIt : Task x Int
+    whatDayIsIt =
+      Task.map2 Time.toDay Time.here Time.now
+
+The zone is right for any time, a summer date asked about in winter included.
+It is the zone as the computer has it when `here` is asked: ask again to see a
+change of zone, or of the rules.
+
+Where the rules come from:
+
+- **Natively on Linux and on the BEAM**, the system's time zone database: the
+  file `TZ` names (a path, or a name under `TZDIR` or `/usr/share/zoneinfo`),
+  else `/etc/localtime`. A `TZ` that names no file is read as a POSIX rule
+  (`EST5EDT,M3.2.0,M11.1.0`), and an empty one is UTC, as the C library has
+  them.
+- **Natively on Windows**, Windows' own rules for the zone, year by year
+  where Windows keeps them so, and the last year's rule after it.
+- **On JavaScript**, the offsets `Date` reports, found week by week from 1900 to
+  2100 and to the minute where they change. After 2100 the offset stays as it
+  was then.
+
+Where none of these can be read, or what is read does not make sense, the zone
+is the offset now with no rules, which is what `here` always was before; the
+reason is not kept. Use [`fromTzif`](#fromTzif) or
+[`fromPosixRule`](#fromPosixRule) to see why a file or a rule is refused.
+
+The offsets are whole minutes. Before about 1900 a zone's local mean time was an
+offset in seconds, and a time then is shown in the minute before or after.
+
+It costs one query of the host and a read of its rules: a file of a few
+kilobytes natively, two lookups a year on Windows, and some 11,000 calls of
+`Date` on JavaScript.
+
+-}
+here : Task x Zone
+here =
+  hereWith fromHost
+
+
+{-| What a kernel answers for `here`: the offset now in minutes east of UTC,
+written in decimal, a newline, and the zone's rules in one of the forms
+`fromHostRules` reads. -}
+@extern(js, "Time", "here")
+@extern(erlang, "geng_core_time", "here")
+@extern(c, "geng_core_time_here")
+hereWith : (Bytes -> zone) -> Task x zone
+
+
+
+-- DATES
+
+
+{-| What year is it?!
+
+    import Time exposing (toYear, utc, millisToPosix)
+
+    toYear utc (millisToPosix 0) == 1970
+    toYear nyc (millisToPosix 0) == 1969
+
+    -- pretend `nyc` is the `Zone` for America/New_York.
+
+It costs O(e) for a zone of e eras, a walk to the era the time falls in that is
+O(e²) on the BEAM below 64 eras, where each step copies the rest, and then a
+constant amount of calendar arithmetic.
+
+-}
+toYear : Zone -> Posix -> Int
+toYear zone time =
+  (toCivil (toAdjustedMinutes zone time)).year
+
+
+{-| What month is it?!
+
+    import Time exposing (toMonth, utc, millisToPosix)
+
+    toMonth utc (millisToPosix 0) == Jan
+    toMonth nyc (millisToPosix 0) == Dec
+
+    -- pretend `nyc` is the `Zone` for America/New_York.
+
+It costs O(e) for a zone of e eras, a walk to the era the time falls in that is
+O(e²) on the BEAM below 64 eras, where each step copies the rest, and then a
+constant amount of calendar arithmetic.
+
+-}
+toMonth : Zone -> Posix -> Month
+toMonth zone time =
+  when (toCivil (toAdjustedMinutes zone time)).month is
+    1  -> Jan
+    2  -> Feb
+    3  -> Mar
+    4  -> Apr
+    5  -> May
+    6  -> Jun
+    7  -> Jul
+    8  -> Aug
+    9  -> Sep
+    10 -> Oct
+    11 -> Nov
+    _  -> Dec
+
+
+{-| What day is it?! (Days go from 1 to 31)
+
+    import Time exposing (toDay, utc, millisToPosix)
+
+    toDay utc (millisToPosix 0) == 1
+    toDay nyc (millisToPosix 0) == 31
+
+    -- pretend `nyc` is the `Zone` for America/New_York.
+
+It costs O(e) for a zone of e eras, a walk to the era the time falls in that is
+O(e²) on the BEAM below 64 eras, where each step copies the rest, and then a
+constant amount of calendar arithmetic.
+
+-}
+toDay : Zone -> Posix -> Int
+toDay zone time =
+  (toCivil (toAdjustedMinutes zone time)).day
+
+
+{-| What day of the week is it?
+
+    import Time exposing (toWeekday, utc, millisToPosix)
+
+    toWeekday utc (millisToPosix 0) == Thu
+    toWeekday nyc (millisToPosix 0) == Wed
+
+    -- pretend `nyc` is the `Zone` for America/New_York.
+
+It costs O(e) for a zone of e eras, a walk to the era the time falls in that is
+O(e²) on the BEAM below 64 eras, where each step copies the rest, and then a
+division and a remainder.
+
+-}
+toWeekday : Zone -> Posix -> Weekday
+toWeekday zone time =
+  when modBy 7 (flooredDiv (toAdjustedMinutes zone time) (60 * 24)) is
+    0 -> Thu
+    1 -> Fri
+    2 -> Sat
+    3 -> Sun
+    4 -> Mon
+    5 -> Tue
+    _ -> Wed
+
+
+{-| What hour is it? (From 0 to 23)
+
+    import Time exposing (toHour, utc, millisToPosix)
+
+    toHour utc (millisToPosix 0) == 0  -- 12am
+    toHour nyc (millisToPosix 0) == 19 -- 7pm
+
+    -- pretend `nyc` is the `Zone` for America/New_York.
+
+It costs O(e) for a zone of e eras, a walk to the era the time falls in that is
+O(e²) on the BEAM below 64 eras, where each step copies the rest, and then a
+division and a remainder.
+
+-}
+toHour : Zone -> Posix -> Int
+toHour zone time =
+  modBy 24 (flooredDiv (toAdjustedMinutes zone time) 60)
+
+
+{-| What minute is it? (From 0 to 59)
+
+    import Time exposing (toMinute, utc, millisToPosix)
+
+    toMinute utc (millisToPosix 0) == 0
+
+This can be different in different time zones. Some time zones are offset
+by 30 or 45 minutes!
+
+It costs O(e) for a zone of e eras, a walk to the era the time falls in that is
+O(e²) on the BEAM below 64 eras, where each step copies the rest, and then a
+remainder.
+
+-}
+toMinute : Zone -> Posix -> Int
+toMinute zone time =
+  modBy 60 (toAdjustedMinutes zone time)
+
+
+{-| What second is it?
+
+    import Time exposing (toSecond, utc, millisToPosix)
+
+    toSecond utc (millisToPosix    0) == 0
+    toSecond utc (millisToPosix 1234) == 1
+    toSecond utc (millisToPosix 5678) == 5
+
+It costs O(1), since it does not look at the zone: an `Int64` division and
+remainder.
+
+-}
+toSecond : Zone -> Posix -> Int
+toSecond _ time =
+  -- The `modBy` happens at `Int64` and the narrowing after it. Dividing first
+  -- and narrowing the quotient would put seconds-since-1970 through an `Int`,
+  -- which stops working in 2038 -- the bug D2 exists to end, reintroduced in
+  -- the module that motivated D2.
+  Int64.toInt (modBy 60 (divFloor 1000 (posixToMillis time)))
+
+
+{-|
+    import Time exposing (toMillis, utc, millisToPosix)
+
+    toMillis utc (millisToPosix    0) == 0
+    toMillis utc (millisToPosix 1234) == 234
+    toMillis utc (millisToPosix 5678) == 678
+
+It costs O(1), since it does not look at the zone: an `Int64` remainder.
+
+-}
+toMillis : Zone -> Posix -> Int
+toMillis _ time =
+  Int64.toInt (modBy 1000 (posixToMillis time))
+
+
+
+-- DATE HELPERS
+
+
+toAdjustedMinutes : Zone -> Posix -> Int
+toAdjustedMinutes zone time =
+  let
+    m = minutesSinceEpoch time
+  in
+  m + offsetAt zone m
+
+
+{-| The zone's offset at `m`, minutes since 1970: its rule's, from the rule's
+start on, else the era `m` falls in, else the default offset.
+
+An era holds from its `start` on, the minute `start` included. Elm's and stock
+Gren's `start < m` gave the minute a change happens at the offset before it.
+-}
+offsetAt : Zone -> Int -> Int
+offsetAt (Zone zone) m =
+  when zone.rule is
+    Just rule ->
+      if rule.from <= m then
+        ruleOffset rule m
+
+      else
+        eraOffset zone.offset zone.eras m
+
+    Nothing ->
+      eraOffset zone.offset zone.eras m
+
+
+{-| The first era, newest first, that has begun by `m`, found by halving. -}
+eraOffset : Int -> Array Era -> Int -> Int
+eraOffset defaultOffset eras m =
+  eraSearch defaultOffset eras m 0 (Array.length eras)
+
+
+eraSearch : Int -> Array Era -> Int -> Int -> Int -> Int
+eraSearch defaultOffset eras m lo hi =
+  if lo >= hi then
+    when Array.get lo eras is
+      Just era ->
+        era.offset
+
+      Nothing ->
+        defaultOffset
+
+  else
+    let
+      mid = lo + (hi - lo) // 2
+    in
+    when Array.get mid eras is
+      Just era ->
+        if era.start <= m then
+          eraSearch defaultOffset eras m lo mid
+
+        else
+          eraSearch defaultOffset eras m (mid + 1) hi
+
+      Nothing ->
+        defaultOffset
+
+
+{-| Whole minutes since 1970, floored, as an `Int`.
+
+`Int` and not `Int64` on purpose: the calendar arithmetic below it is all `Int`
+and a `Zone`'s eras are minutes too. 2^31 minutes is 4083 years, so the width is
+not the constraint here the way it was on milliseconds -- and `Int64.toInt`
+saturates rather than wrapping, so a timestamp past the year 6053 clamps to the
+end of time instead of landing in the Bronze Age.
+-}
+minutesSinceEpoch : Posix -> Int
+minutesSinceEpoch time =
+  Int64.toInt (divFloor 60000 (posixToMillis time))
+
+
+
+
+
+-- RULES
+
+
+{-| A rule's offset at `m`. Its year is the local standard time's, and its
+two changes are worked out in that year, as UTC: summer time starts at its
+local standard time and ends at its local summer time. A start after the end
+is a southern zone, in summer time across the new year.
+-}
+ruleOffset : Rule -> Int -> Int
+ruleOffset rule m =
+  when rule.dst is
+    Nothing ->
+      rule.std
+
+    Just dst ->
+      let
+        year = (toCivil (m + rule.std)).year
+
+        starts = changeAt year dst.start - rule.std
+
+        ends = changeAt year dst.end - dst.offset
+
+        summer =
+          if starts < ends then
+            starts <= m && m < ends
+
+          else
+            not (ends <= m && m < starts)
+      in
+      if summer then
+        dst.offset
+
+      else
+        rule.std
+
+
+{-| The local minutes since 1970 of a change in `year`. -}
+changeAt : Int -> Change -> Int
+changeAt year c =
+  (daysFromCivil year 1 1 + ruleDayIndex year c.day) * 1440 + c.time
+
+
+{-| The day a rule names, counted from January 1st as 0. -}
+ruleDayIndex : Int -> RuleDay -> Int
+ruleDayIndex year day =
+  when day is
+    Julian n ->
+      if isLeapYear year && n >= 60 then
+        n
+
+      else
+        n - 1
+
+    ZeroBased n ->
+      n
+
+    MonthWeek { month, week, weekday } ->
+      let
+        firstOfYear = daysFromCivil year 1 1
+
+        first = daysFromCivil year month 1 - firstOfYear
+
+        -- 1970-01-01 was a Thursday, and Sunday is 0
+        weekdayOfFirst = modBy 7 (firstOfYear + first + 4)
+
+        nth = modBy 7 (weekday - weekdayOfFirst) + (week - 1) * 7
+
+        length = daysInMonth year month
+      in
+      if nth >= length then
+        first + nth - 7
+
+      else
+        first + nth
+
+
+isLeapYear : Int -> Bool
+isLeapYear year =
+  (modBy 4 year == 0 && modBy 100 year /= 0) || modBy 400 year == 0
+
+
+daysInMonth : Int -> Int -> Int
+daysInMonth year month =
+  if month == 12 then
+    31
+
+  else
+    daysFromCivil year (month + 1) 1 - daysFromCivil year month 1
+
+
+{-| Days since 1970-01-01 of a date in the proleptic Gregorian calendar, the
+inverse of `toCivil` (Howard Hinnant's `days_from_civil`). -}
+daysFromCivil : Int -> Int -> Int -> Int
+daysFromCivil y month day =
+  let
+    year = if month <= 2 then y - 1 else y
+
+    era = divFloor 400 year
+
+    yearOfEra = year - era * 400
+
+    shifted = if month > 2 then month - 3 else month + 9
+
+    dayOfYr = (153 * shifted + 2) // 5 + day - 1
+
+    dayOfEra = yearOfEra * 365 + yearOfEra // 4 - yearOfEra // 100 + dayOfYr
+  in
+  era * 146097 + dayOfEra - 719468
+
+
+toCivil : Int -> { year : Int, month : Int, day : Int }
+toCivil minutesSince1970 =
+  let
+    rawDay    = flooredDiv minutesSince1970 (60 * 24) + 719468
+    era       = (if rawDay >= 0 then rawDay else rawDay - 146096) // 146097
+    dayOfEra  = rawDay - era * 146097 -- [0, 146096]
+    yearOfEra = (dayOfEra - dayOfEra // 1460 + dayOfEra // 36524 - dayOfEra // 146096) // 365 -- [0, 399]
+    year      = yearOfEra + era * 400
+    dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra // 4 - yearOfEra // 100) -- [0, 365]
+    mp        = (5 * dayOfYear + 2) // 153 -- [0, 11]
+    month     = mp + (if mp < 10 then 3 else -9) -- [1, 12]
+  in
+  { year = year + (if month <= 2 then 1 else 0)
+  , month = month
+  , day = dayOfYear - (153 * mp + 2) // 5 + 1 -- [1, 31]
+  }
+
+
+flooredDiv : Int -> Float -> Int
+flooredDiv numerator denominator =
+  Math.floor (toFloat numerator / denominator)
+
+
+
+-- WEEKDAYS AND MONTHS
+
+
+{-| Represents a `Weekday` so that you can convert it to a `String` or `Int`
+however you please. For example, if you need the Japanese representation, you
+can say:
+
+    toJapaneseWeekday : Weekday -> String
+    toJapaneseWeekday weekday =
+      when weekday is
+        Mon -> "月"
+        Tue -> "火"
+        Wed -> "水"
+        Thu -> "木"
+        Fri -> "金"
+        Sat -> "土"
+        Sun -> "日"
+-}
+type Weekday = Mon | Tue | Wed | Thu | Fri | Sat | Sun
+
+
+{-| Represents a `Month` so that you can convert it to a `String` or `Int`
+however you please. For example, if you need the Danish representation, you
+can say:
+
+    toDanishMonth : Month -> String
+    toDanishMonth month =
+      when month is
+        Jan -> "januar"
+        Feb -> "februar"
+        Mar -> "marts"
+        Apr -> "april"
+        May -> "maj"
+        Jun -> "juni"
+        Jul -> "juli"
+        Aug -> "august"
+        Sep -> "september"
+        Oct -> "oktober"
+        Nov -> "november"
+        Dec -> "december"
+-}
+type Month = Jan | Feb | Mar | Apr | May | Jun | Jul | Aug | Sep | Oct | Nov | Dec
+
+
+
+-- TIMERS
+
+
+{-| A running timer, which delivers until it is [cancelled](#cancel).
+-}
+type Timer
+    = Timer Handle
+
+
+{-| Get the current time periodically. How often though? Well, you provide an
+interval in milliseconds (like `1000` for a second or `60 * 1000` for a minute
+or `60 * 60 * 1000` for an hour) and that is how often a new time is delivered
+into the [`Source`](Source#Source) you give, made a `msg` by the function you
+give.
+
+The source is yours: many timers may deliver into one, and closing it is yours
+too. The timer runs until it is [cancelled](#cancel), or until its source
+ends: a source lasts as long as the tree that made it (see
+[`Source`](Source)), so on the BEAM a timer a `Beam.Server` keeps in its state
+stops when the server does.
+
+    Task.bracket Source.new Source.close <| \ticks ->
+        Time.every 1000 ticks Tick
+            |> Task.andThen (\_ -> loop ticks)
+
+**This function is not for animation.** Use the [`onAnimationFrame`][af]
+function for that sort of thing! It syncs up with repaints and will end up
+being much smoother for any moving visuals.
+
+[af]: Browser.Events#onAnimationFrame
+
+It costs O(1) to start a repeating timer, natively a heap entry, O(log t) in
+the t timers pending, and then one emit into the source at each tick.
+
+-}
+every : Float -> Source msg -> (Posix -> msg) -> Task x Timer
+every interval ticks tagger =
+  everyWith interval ticks (\millis -> tagger (Posix millis))
+    |> Task.map Timer
+
+
+{-| Stop a timer delivering. Cancelling one twice is not an error.
+
+It costs O(1).
+
+-}
+cancel : Timer -> Task x {}
+cancel (Timer handle) =
+  cancelWith handle
+
+
+@extern(js, "Time", "every")
+@extern(erlang, "geng_core_time", "every")
+@extern(c, "geng_core_time_every")
+everyWith : Float -> Source msg -> (Int64 -> msg) -> Task x Handle
+
+
+@extern(js, "Time", "cancel")
+@extern(erlang, "geng_core_time", "cancel")
+@extern(c, "geng_core_time_cancel")
+cancelWith : Handle -> Task x {}
+
+
+
+-- FOR PACKAGE AUTHORS
+
+
+
+{-| **Intended for package authors.**
+
+A zone from your own data, where [`here`](#here), [`fromTzif`](#fromTzif) and
+[`fromPosixRule`](#fromPosixRule) do not give the one you want. It takes:
+
+1. A default offset in minutes. So `Etc/GMT-5` is `customZone (-5 * 60) []`
+and `Etc/GMT+9` is `customZone (9 * 60) []`.
+2. An array of eras, **newest first**, each with its `start` time in "minutes
+since the Unix epoch" and its `offset` in "minutes from UTC".
+
+An era holds from its `start` on, the minute `start` included, until the
+next era starts; a time before every era has the default offset. The eras must
+be newest first: the calendar functions find a time's era by halving the
+array, and an array out of order gives some times the wrong era (stock Gren's
+`core#79`).
+
+It costs O(1).
+
+-}
+customZone : Int -> Array { start : Int, offset : Int } -> Zone
+customZone offset eras =
+  Zone { offset = offset, eras = eras, rule = Nothing }
+
+
+{-| **Intended for package authors.**
+
+A zone from a TZif file (RFC 8536), the format of the time zone database's
+compiled files, `/usr/share/zoneinfo/Europe/Paris` and the like, versions 1
+to 4. The zone has the file's transitions, and its footer's rule after the last
+of them.
+
+    -- with the file's bytes in hand
+    Time.fromTzif paris
+
+A file that is not one, or that ends early, or names a local time type it does
+not have, is refused with what was wrong. Leap seconds, which only the
+`right/` zones have, are ignored; the offsets are whole minutes (see
+[`here`](#here)).
+
+It costs O(n) in the file's length.
+
+-}
+fromTzif : Bytes -> Result String Zone
+fromTzif bytes =
+  tzif (bytesToArray bytes)
+
+
+{-| **Intended for package authors.**
+
+A zone from a POSIX TZ rule (RFC 8536 §3.3.1), as `TZ` or a TZif file's
+footer gives one: `EST5EDT,M3.2.0,M11.1.0` is New York's since 2007, and
+`<+0330>-3:30` is Tehran's since 2022. The rule holds for all time.
+
+A rule with summer time and no changes named has the United States' since
+2007, `M3.2.0,M11.1.0`, as the C library gives it. A rule that cannot be read
+is refused with where and why.
+
+It costs O(n) in the rule's length.
+
+-}
+fromPosixRule : String -> Result String Zone
+fromPosixRule text =
+  posixRule (bytesToArray (Bytes.fromString text))
+    |> Result.map ruleZone
+
+
+ruleZone : Rule -> Zone
+ruleZone rule =
+  Zone { offset = rule.std, eras = [], rule = Just { rule | from = beforeAll } }
+
+
+{-| The earliest minute an `Int` holds: a rule from it holds for all time. -}
+beforeAll : Int
+beforeAll =
+  -2147483647 - 1
+
+
+
+-- WHAT A KERNEL ANSWERS FOR `here`
+
+
+{-| The offset now, a newline, and the rules (`hereWith`). Rules that are not
+there or cannot be read leave the offset now, as `here` always gave it. -}
+fromHost : Bytes -> Zone
+fromHost bytes =
+  let
+    chars = bytesToArray bytes
+
+    newline = scanUntil 10 chars 0
+
+    offsetNow = Maybe.withDefault 0 (signedNumber chars 0 newline)
+  in
+  when hostRules (Array.slice (newline + 1) (Array.length chars) chars) is
+    Ok zone ->
+      zone
+
+    Err _ ->
+      customZone offsetNow []
+
+
+{-| A TZif file, or lines of text:
+
+- `rule R`: the POSIX rule `R` for all time (`TZ` that names no file);
+- `year Y R`: from year `Y` on, the rule `R` (Windows, years ascending);
+- `base O` and `era S O`: the offset before every era, and an era starting at
+  minute `S` with offset `O` (JavaScript, eras ascending).
+-}
+hostRules : Array Int -> Result String Zone
+hostRules chars =
+  if Array.isEmpty chars then
+    Err "the host has no rules"
+
+  else if isTzif chars 0 then
+    tzif chars
+
+  else
+    Array.foldl
+      (\line got -> Result.andThen (hostLine line) got)
+      (Ok { base = Nothing, eras = [], years = [], rule = Nothing })
+      (lines chars)
+      |> Result.andThen hostZone
+
+
+type alias HostLines =
+  { base : Maybe Int
+  , eras : Array Era
+  , years : Array { year : Int, rule : Rule }
+  , rule : Maybe Rule
+  }
+
+
+hostLine : Array Int -> HostLines -> Result String HostLines
+hostLine line got =
+  let
+    end = Array.length line
+
+    word = scanUntil 32 line 0
+
+    rest = Array.slice (word + 1) end line
+
+    restEnd = Array.length rest
+
+    second = scanUntil 32 rest 0
+
+    after = Array.slice (second + 1) restEnd rest
+
+    keyword = Array.slice 0 word line
+  in
+  if Array.isEmpty keyword then
+    Ok got
+
+  else if keyword == [ 114, 117, 108, 101 ] then
+    -- rule
+    posixRule rest
+        |> Result.map (\rule -> { got | rule = Just rule })
+
+  else if keyword == [ 121, 101, 97, 114 ] then
+    -- year
+    when signedNumber rest 0 second is
+      Just year ->
+        posixRule after
+          |> Result.map (\rule -> { got | years = Array.pushLast { year = year, rule = rule } got.years })
+
+      Nothing ->
+        Err "a year line has no year"
+
+  else if keyword == [ 98, 97, 115, 101 ] then
+    -- base
+    when signedNumber rest 0 restEnd is
+      Just offset ->
+        Ok { got | base = Just offset }
+
+      Nothing ->
+        Err "a base line has no offset"
+
+  else if keyword == [ 101, 114, 97 ] then
+    -- era
+    when Maybe.map2 (\start offset -> { start = start, offset = offset }) (signedNumber rest 0 second) (signedNumber after 0 (Array.length after)) is
+      Just era ->
+        Ok { got | eras = Array.pushLast era got.eras }
+
+      Nothing ->
+        Err "an era line needs a start and an offset"
+
+  else
+    Err "a line of the host's rules starts with a word nothing reads"
+
+
+hostZone : HostLines -> Result String Zone
+hostZone got =
+  when Maybe.map2 (\first last -> { first = first, last = last }) (Array.first got.years) (Array.last got.years) is
+    Just ends ->
+      Ok (yearlyZone got.years ends.first ends.last)
+
+    Nothing ->
+      if not (Array.isEmpty got.eras) || got.base /= Nothing then
+        Ok (Zone { offset = Maybe.withDefault 0 got.base, eras = Array.reverse got.eras, rule = Nothing })
+
+      else
+        when got.rule is
+          Just rule ->
+            Ok (ruleZone rule)
+
+          Nothing ->
+            Err "the host's rules are empty"
+
+
+{-| Windows' rules, a year each: each year from 1970 to the year before the
+last is worked out into eras, a year before the first having the first's rule,
+as Windows has it; the last year's rule holds from its start on. Before 1970
+the offset is the first rule's standard one. -}
+yearlyZone : Array { year : Int, rule : Rule } -> { year : Int, rule : Rule } -> { year : Int, rule : Rule } -> Zone
+yearlyZone years first last =
+  let
+    eras =
+      Array.foldl
+        (\year acc -> yearEras (ruleIn years first.rule year) year acc)
+        []
+        (Array.range 1970 (last.year - 1))
+  in
+  Zone
+    { offset = first.rule.std
+    , eras = Array.reverse eras
+    , rule = Just (ruleFrom (daysFromCivil last.year 1 1 * 1440 - last.rule.std) last.rule)
+    }
+
+
+ruleFrom : Int -> Rule -> Rule
+ruleFrom from rule =
+  { rule | from = from }
+
+
+ruleIn : Array { year : Int, rule : Rule } -> Rule -> Int -> Rule
+ruleIn years fallback year =
+  Array.foldl
+    (\entry found ->
+      if entry.year <= year then
+        entry.rule
+
+      else
+        found
+    )
+    fallback
+    years
+
+
+{-| A year's eras under `rule`, oldest first: the offset at its start, and
+summer time's start and end within it. -}
+yearEras : Rule -> Int -> Array Era -> Array Era
+yearEras rule year acc =
+  let
+    opens = daysFromCivil year 1 1 * 1440 - rule.std
+
+    closes = daysFromCivil (year + 1) 1 1 * 1440 - rule.std
+
+    atOpen = acc |> Array.pushLast { start = opens, offset = ruleOffset rule opens }
+  in
+  when rule.dst is
+    Nothing ->
+      atOpen
+
+    Just dst ->
+      let
+        starts = { start = changeAt year dst.start - rule.std, offset = dst.offset }
+
+        ends = { start = changeAt year dst.end - dst.offset, offset = rule.std }
+
+        inYear era = opens < era.start && era.start < closes
+
+        ordered = if starts.start < ends.start then [ starts, ends ] else [ ends, starts ]
+      in
+      Array.foldl
+        (\era got ->
+          if inYear era then
+            Array.pushLast era got
+
+          else
+            got
+        )
+        atOpen
+        ordered
+
+
+
+-- TZIF
+
+
+bytesToArray : Bytes -> Array Int
+bytesToArray bytes =
+  Array.initialize (Bytes.length bytes) 0 (\i -> Maybe.withDefault 0 (Maybe.map UInt8.toInt (Bytes.get i bytes)))
+
+
+isTzif : Array Int -> Int -> Bool
+isTzif chars at =
+  Array.slice at (at + 4) chars == [ 84, 90, 105, 102 ]
+
+
+type alias TzifHeader =
+  { version : Int
+  , isUt : Int
+  , isStd : Int
+  , leaps : Int
+  , times : Int
+  , types : Int
+  , chars : Int
+  }
+
+
+tzif : Array Int -> Result String Zone
+tzif chars =
+  if not (isTzif chars 0) then
+    Err "is not a TZif file: it does not start with `TZif`"
+
+  else
+    tzifHeader chars 0
+      |> Result.andThen
+          (\first ->
+            if first.version < 2 then
+              tzifBody 4 chars 44 first
+                |> Result.map (\body -> tzifZone body Nothing)
+
+            else
+              let
+                second = 44 + tzifDataSize 4 first
+              in
+              if Array.length chars < second then
+                Err "ends inside the data that starts at byte 44"
+
+              else if not (isTzif chars second) then
+                Err ("has no second header at byte " ++ String.fromInt second ++ ", where the first header's data ends")
+
+              else
+                tzifHeader chars second
+                  |> Result.andThen
+                      (\header ->
+                        tzifBody 8 chars (second + 44) header
+                          |> Result.andThen
+                              (\body ->
+                                tzifFooter chars (second + 44 + tzifDataSize 8 header)
+                                  |> Result.map (tzifZone body)
+                              )
+                      )
+          )
+
+
+tzifHeader : Array Int -> Int -> Result String TzifHeader
+tzifHeader chars at =
+  if Array.length chars < at + 44 then
+    Err ("ends inside the header at byte " ++ String.fromInt at)
+
+  else
+    let
+      count n = Int64.toInt (bigEndian chars (at + 20 + 4 * n) 4 False)
+
+      header =
+        { version =
+            when Array.get (at + 4) chars is
+              Just 0 -> 1
+              Just v -> v - 48
+              Nothing -> 0
+        , isUt = count 0
+        , isStd = count 1
+        , leaps = count 2
+        , times = count 3
+        , types = count 4
+        , chars = count 5
+        }
+
+      length = Array.length chars
+    in
+    if header.version < 1 || header.version > 9 then
+      Err ("has a version byte that is neither 0 nor a digit, at byte " ++ String.fromInt (at + 4))
+
+    else if header.isUt > length || header.isStd > length || header.leaps > length || header.times > length || header.types > length || header.chars > length then
+      Err ("has a count in the header at byte " ++ String.fromInt at ++ " larger than the file")
+
+    else if header.types < 1 then
+      Err "has no local time types"
+
+    else
+      Ok header
+
+
+tzifDataSize : Int -> TzifHeader -> Int
+tzifDataSize width h =
+  h.times * width + h.times + h.types * 6 + h.chars + h.leaps * (width + 4) + h.isStd + h.isUt
+
+
+{-| The transitions, as minutes and an offset each, and the first local time
+type's offset, which holds before them. -}
+tzifBody : Int -> Array Int -> Int -> TzifHeader -> Result String { first : Int, eras : Array Era }
+tzifBody width chars at h =
+  if Array.length chars < at + tzifDataSize width h then
+    Err ("ends inside the data that starts at byte " ++ String.fromInt at)
+
+  else
+    let
+      typesAt = at + h.times * width + h.times
+
+      offsets =
+        Array.initialize h.types 0 (\i -> Int64.toInt (bigEndian chars (typesAt + i * 6) 4 True))
+
+      indices =
+        Array.initialize h.times 0 (\i -> Maybe.withDefault -1 (Array.get (at + h.times * width + i) chars))
+
+      bad =
+        Array.foldl (\index found -> found || index >= h.types) False indices
+
+      wild =
+        Array.foldl (\offset found -> found || offset <= -90000 || offset >= 93600) False offsets
+    in
+    if bad then
+      Err "has a transition to a local time type it does not have"
+
+    else if wild then
+      Err "has a local time type more than 25 hours from UTC"
+
+    else
+      Ok
+        { first = minutesOf (Maybe.withDefault 0 (Array.get 0 offsets))
+        , eras =
+            Array.initialize h.times 0
+              (\i ->
+                { start = Int64.toInt (divFloor 60 (bigEndian chars (at + i * width) width True))
+                , offset = minutesOf (Maybe.withDefault 0 (Array.get (Maybe.withDefault 0 (Array.get i indices)) offsets))
+                }
+              )
+        }
+
+
+minutesOf : Int -> Int
+minutesOf secs =
+  divFloor 60 secs
+
+
+tzifFooter : Array Int -> Int -> Result String (Maybe Rule)
+tzifFooter chars at =
+  let
+    length = Array.length chars
+  in
+  if at >= length then
+    Ok Nothing
+
+  else if Array.get at chars /= Just 10 then
+    Err ("has no newline where its footer starts, at byte " ++ String.fromInt at)
+
+  else
+    let
+      close = scanUntil 10 chars (at + 1)
+    in
+    if close == at + 1 then
+      Ok Nothing
+
+    else if close >= length then
+      Err "has a footer with no newline at its end"
+
+    else
+      posixRule (Array.slice (at + 1) close chars)
+        |> Result.map Just
+        |> Result.mapError (\why -> "has a footer whose rule " ++ why)
+
+
+tzifZone : { first : Int, eras : Array Era } -> Maybe Rule -> Zone
+tzifZone body footer =
+  Zone
+    { offset = body.first
+    , eras = Array.reverse body.eras
+    , rule =
+        footer
+          |> Maybe.map
+              (\rule ->
+                { rule
+                  | from =
+                      when Array.last body.eras is
+                        Just era -> era.start
+                        Nothing -> beforeAll
+                }
+              )
+    }
+
+
+{-| `width` bytes at `at`, most significant first, signed or not. -}
+bigEndian : Array Int -> Int -> Int -> Bool -> Int64
+bigEndian chars at width signed =
+  let
+    top = Maybe.withDefault 0 (Array.get at chars)
+
+    first = if signed && top >= 128 then top - 256 else top
+  in
+  Array.foldl
+    (\byte acc -> acc * 256 + Int64.fromInt byte)
+    (Int64.fromInt first)
+    (Array.slice (at + 1) (at + width) chars)
+
+
+
+-- POSIX RULES
+
+
+type alias Parsed a =
+  Result String { value : a, at : Int }
+
+
+{-| A POSIX TZ rule (RFC 8536 §3.3.1), as bytes; `from` is `beforeAll`. -}
+posixRule : Array Int -> Result String Rule
+posixRule chars =
+  let
+    end = Array.length chars
+  in
+  zoneName chars 0
+    |> Result.andThen (\std -> clock 24 chars std)
+    |> Result.andThen
+        (\stdOffset ->
+          let
+            std = minutesOf (negate stdOffset.value)
+          in
+          if stdOffset.at == end then
+            Ok { from = beforeAll, std = std, dst = Nothing }
+
+          else
+            zoneName chars stdOffset.at
+              |> Result.andThen
+                  (\afterName ->
+                    if afterName == end || charAt chars afterName == 44 then
+                      Ok { value = std + 60, at = afterName }
+
+                    else
+                      clock 24 chars afterName
+                        |> Result.map (\o -> { value = minutesOf (negate o.value), at = o.at })
+                  )
+              |> Result.andThen
+                  (\dst ->
+                    if dst.at == end then
+                      Ok
+                        { from = beforeAll
+                        , std = std
+                        , dst =
+                            Just
+                              { offset = dst.value
+                              , start = { day = MonthWeek { month = 3, week = 2, weekday = 0 }, time = 120 }
+                              , end = { day = MonthWeek { month = 11, week = 1, weekday = 0 }, time = 120 }
+                              }
+                        }
+
+                    else if charAt chars dst.at /= 44 then
+                      Err (problemAt dst.at "has something other than a comma after summer time's offset")
+
+                    else
+                      change chars (dst.at + 1)
+                        |> Result.andThen
+                            (\starts ->
+                              if charAt chars starts.at /= 44 then
+                                Err (problemAt starts.at "needs a comma and the end of summer time")
+
+                              else
+                                change chars (starts.at + 1)
+                                  |> Result.andThen
+                                      (\ends ->
+                                        if ends.at /= end then
+                                          Err (problemAt ends.at "has more after the end of summer time")
+
+                                        else
+                                          Ok
+                                            { from = beforeAll
+                                            , std = std
+                                            , dst = Just { offset = dst.value, start = starts.value, end = ends.value }
+                                            }
+                                      )
+                            )
+                  )
+        )
+
+
+problemAt : Int -> String -> String
+problemAt index why =
+  why ++ ", at character " ++ String.fromInt (index + 1)
+
+
+charAt : Array Int -> Int -> Int
+charAt chars index =
+  if index < 0 then
+    -1
+
+  else
+    Maybe.withDefault -1 (Array.get index chars)
+
+
+{-| A zone's name, `EST` or `<+0330>`: where it ends. -}
+zoneName : Array Int -> Int -> Result String Int
+zoneName chars start =
+  if charAt chars start == 60 then
+    let
+      close = scanWhile (\c -> c /= 62 && c /= -1) chars (start + 1)
+    in
+    if charAt chars close /= 62 then
+      Err (problemAt start "has a `<` with no `>`")
+
+    else if close - start - 1 < 3 then
+      Err (problemAt start "has a name in `< >` shorter than three characters")
+
+    else
+      Ok (close + 1)
+
+  else
+    let
+      stop = scanWhile (\c -> (c >= 65 && c <= 90) || (c >= 97 && c <= 122)) chars start
+    in
+    if stop - start < 3 then
+      Err (problemAt start "needs a name of three letters or more")
+
+    else
+      Ok stop
+
+
+{-| `[+-]hh[:mm[:ss]]`, in seconds, the hours at most `most`. -}
+clock : Int -> Array Int -> Int -> Parsed Int
+clock most chars start =
+  let
+    sign =
+      when charAt chars start is
+        45 -> -1
+        _ -> 1
+
+    from =
+      when charAt chars start is
+        45 -> start + 1
+        43 -> start + 1
+        _ -> start
+
+    part index =
+      if charAt chars index == 58 then
+        when digits chars (index + 1) is
+          Just d ->
+            if d.value > 59 || d.at - index - 1 /= 2 then
+              Err (problemAt (index + 1) "has minutes or seconds that are not two digits below 60")
+
+            else
+              Ok d
+
+          Nothing ->
+            Err (problemAt (index + 1) "has a colon with no digits after it")
+
+      else
+        Ok { value = 0, at = index }
+  in
+  when digits chars from is
+    Nothing ->
+      Err (problemAt from "needs hours")
+
+    Just hh ->
+      if hh.value > most then
+        Err (problemAt from ("has hours past " ++ String.fromInt most))
+
+      else
+        part hh.at
+          |> Result.andThen
+              (\mins ->
+                part mins.at
+                  |> Result.map
+                      (\secs ->
+                        { value = sign * (hh.value * 3600 + mins.value * 60 + secs.value)
+                        , at = secs.at
+                        }
+                      )
+              )
+
+
+{-| `Jn`, `n` or `Mm.w.d`, and `/time`, two o'clock if none. -}
+change : Array Int -> Int -> Parsed Change
+change chars start =
+  let
+    ranged index low high why =
+      when digits chars index is
+        Just d ->
+          if d.value < low || d.value > high then
+            Err (problemAt index why)
+
+          else
+            Ok d
+
+        Nothing ->
+          Err (problemAt index why)
+
+    dot index =
+      if charAt chars index == 46 then
+        Ok (index + 1)
+
+      else
+        Err (problemAt index "needs a `.` in an `Mm.w.d` day")
+
+    day =
+      when charAt chars start is
+        74 ->
+          ranged (start + 1) 1 365 "needs a day from 1 to 365 after `J`"
+            |> Result.map (\d -> { value = Julian d.value, at = d.at })
+
+        77 ->
+          ranged (start + 1) 1 12 "needs a month from 1 to 12 after `M`"
+            |> Result.andThen
+                (\month ->
+                  dot month.at
+                    |> Result.andThen (\i -> ranged i 1 5 "needs a week from 1 to 5")
+                    |> Result.andThen
+                        (\week ->
+                          dot week.at
+                            |> Result.andThen (\i -> ranged i 0 6 "needs a weekday from 0 to 6")
+                            |> Result.map (\weekday -> { value = MonthWeek { month = month.value, week = week.value, weekday = weekday.value }, at = weekday.at })
+                        )
+                )
+
+        _ ->
+          ranged start 0 365 "needs a day: `Jn`, `n` or `Mm.w.d`"
+            |> Result.map (\d -> { value = ZeroBased d.value, at = d.at })
+  in
+  day
+    |> Result.andThen
+        (\d ->
+          if charAt chars d.at == 47 then
+            clock 167 chars (d.at + 1)
+              |> Result.map (\time -> { value = { day = d.value, time = minutesOf time.value }, at = time.at })
+
+          else
+            Ok { value = { day = d.value, time = 120 }, at = d.at }
+        )
+
+
+{-| A run of up to six decimal digits at `start`. -}
+digits : Array Int -> Int -> Maybe { value : Int, at : Int }
+digits chars start =
+  let
+    stop = scanWhile (\c -> c >= 48 && c <= 57) chars start
+  in
+  if stop == start || stop - start > 6 then
+    Nothing
+
+  else
+    Just
+      { value = Array.foldl (\c acc -> acc * 10 + c - 48) 0 (Array.slice start stop chars)
+      , at = stop
+      }
+
+
+{-| A decimal number, maybe negative, filling `from` to `to`. -}
+signedNumber : Array Int -> Int -> Int -> Maybe Int
+signedNumber chars from to =
+  let
+    negative = charAt chars from == 45
+
+    start = if negative then from + 1 else from
+
+    stop = scanWhile (\c -> c >= 48 && c <= 57) chars start
+  in
+  if stop == start || stop /= to || stop - start > 9 then
+    Nothing
+
+  else
+    let
+      value = Array.foldl (\c acc -> acc * 10 + c - 48) 0 (Array.slice start stop chars)
+    in
+    Just (if negative then negate value else value)
+
+
+scanWhile : (Int -> Bool) -> Array Int -> Int -> Int
+scanWhile keep chars index =
+  when Array.get index chars is
+    Just c ->
+      if index >= 0 && keep c then
+        scanWhile keep chars (index + 1)
+
+      else
+        index
+
+    Nothing ->
+      index
+
+
+scanUntil : Int -> Array Int -> Int -> Int
+scanUntil stop chars index =
+  scanWhile (\c -> c /= stop) chars index
+
+
+lines : Array Int -> Array (Array Int)
+lines chars =
+  linesFrom chars 0 []
+
+
+linesFrom : Array Int -> Int -> Array (Array Int) -> Array (Array Int)
+linesFrom chars start found =
+  if start >= Array.length chars then
+    found
+
+  else
+    let
+      stop = scanUntil 10 chars start
+    in
+    linesFrom chars (stop + 1) (Array.pushLast (Array.slice start stop chars) found)
+
+
+{-| **Intended for package authors.**
+
+Use `Intl.DateTimeFormat().resolvedOptions().timeZone` to try to get names
+like `Europe/Moscow` or `America/Havana`. From there you can look it up in any
+IANA data you loaded yourself.
+
+It costs one query of the host: `Intl.DateTimeFormat` on JavaScript, and
+natively `TZ`, the `/etc/localtime` link or `/etc/timezone`. On Windows,
+without `TZ`, it is Windows' zone named as IANA names it, from CLDR's table,
+and an offset where the table has no name or the user has turned daylight
+saving off.
+
+-}
+getZoneName : Task x ZoneName
+getZoneName =
+  getZoneNameWith Name Offset
+
+
+@extern(js, "Time", "getZoneName")
+@extern(erlang, "geng_core_time", "getZoneName")
+@extern(c, "geng_core_time_getZoneName")
+getZoneNameWith : (String -> name) -> (Int -> name) -> Task x name
+
+
+{-| **Intended for package authors.**
+
+The `getZoneName` function relies on a JavaScript API that is not supported
+in all browsers yet, so it can return the following:
+
+    -- in more recent browsers
+    Name "Europe/Moscow"
+    Name "America/Havana"
+
+    -- in older browsers
+    Offset 180
+    Offset -300
+
+So if the real info is not available, it will tell you the current UTC offset
+in minutes, just like what `here` uses to make zones like `customZone -60 []`.
+-}
+type ZoneName
+  = Name String
+  | Offset Int

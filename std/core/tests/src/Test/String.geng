@@ -1,0 +1,113 @@
+module Test.String exposing (suites)
+
+import Array
+import Expect
+import Maybe
+import Result exposing (Result(..))
+import String
+import Test exposing (Test, group, pure)
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "String"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "Simple Stuff"
+                [ pure "is empty" <| \{} -> Expect.equal True (String.isEmpty ""), pure "is not empty" <| \{} -> Expect.equal True (not (String.isEmpty "the world")), pure "count" <| \{} -> Expect.equal 11 (String.count "innumerable"), pure "count (unicode)" <| \_ -> Expect.equal 1 (String.count "😎"), pure "endsWith" <| \{} -> Expect.equal True <| String.endsWith "ship" "spaceship", pure "reverse" <| \{} -> Expect.equal "desserts" (String.reverse "stressed"), pure "repeat" <| \{} -> Expect.equal "hahaha" (String.repeat 3 "ha"), pure "indexes" <| \{} -> Expect.equal [ 0, 2 ] (String.indices "a" "aha"), pure "empty indexes" <| \{} -> Expect.equal [] (String.indices "" "aha") ]
+            , group "Combining"
+                [ pure "popFirst non-empty" <| \{} -> Expect.equal (Just { first = 'a', rest = "bc" }) (String.popFirst "abc"), pure "popFirst" <| \{} -> Expect.equal Nothing (String.popFirst ""), pure "prepend" <| \{} -> Expect.equal "butterfly" (String.prepend "butter" "fly"), pure "append 1" <| \{} -> Expect.equal "flybutter" (String.append "butter" "fly"), pure "append 2" <| \{} -> Expect.equal "butter" (String.append "butter" ""), pure "append 3" <| \{} -> Expect.equal "butter" (String.append "" "butter"), pure "split commas" <| \{} -> Expect.equal [ "cat", "dog", "cow" ] (String.split "," "cat,dog,cow"), pure "split slashes" <| \{} -> Expect.equal [ "home", "steve", "Desktop", "" ] (String.split "/" "home/steve/Desktop/"), pure "split empty" <| \{} -> Expect.equal [ "a", "\u{1F600}", "b" ] (String.split "" "a\u{1F600}b"), pure "join spaces" <| \{} -> Expect.equal "cat dog cow" (String.join " " [ "cat", "dog", "cow" ]), pure "join slashes" <| \{} -> Expect.equal "home/steve/Desktop" (String.join "/" [ "home", "steve", "Desktop" ]), pure "foldl" <| \_ -> Expect.equal "time" (String.foldl String.pushFirst "" "emit"), pure "foldl eq" <| \_ -> Expect.equal True <| String.foldl (\unit soFar -> soFar || unit == '\n') False "\n", pure "foldr" <| \_ -> Expect.equal "emit" (String.foldr String.pushFirst "" "emit"), pure "foldr eq" <| \_ -> Expect.equal True <| String.foldr (\unit soFar -> soFar || unit == '\n') False "\n" ]
+            , group "slice"
+                [ pure "empty" <| \{} -> Expect.equal "" (String.slice 2 3 ""), pure "neg empty" <| \{} -> Expect.equal "" (String.slice -3 -2 ""), pure "1" <| \{} -> Expect.equal "c" (String.slice 2 3 "abcd"), pure "2" <| \{} -> Expect.equal "abc" (String.slice 0 3 "abcd"), pure "3" <| \{} -> Expect.equal "abc" (String.slice 0 -1 "abcd"), pure "4" <| \{} -> Expect.equal "cd" (String.slice -2 4 "abcd"), pure "point 1" <| \{} -> Expect.equal "🙂" (String.slice 1 2 "🙃🙂🤔"), pure "point 2" <| \{} -> Expect.equal "🙂" (String.slice -2 -1 "🙃🙂🤔"), pure "point 3" <| \{} -> Expect.equal "🙂" (String.slice -5 -4 "abc🙃🙂🤔abc") ]
+            , group "popLast"
+                [ pure "empty" <| \_ ->
+                    String.popLast ""
+                        |> Expect.equal Nothing
+                , pure "single-char" <| \_ ->
+                    String.popLast "x"
+                        |> Expect.equal (Just { last = 'x', rest = "" })
+                , pure "suffix/prefix" <| \_ ->
+                    String.popLast "abcd"
+                        |> Expect.equal (Just { last = 'd', rest = "abc" })
+                , pure "suffix/prefix surrogate-pair" <| \_ ->
+                    String.popLast "hi 😀"
+                        |> Expect.equal (Just { last = '😀', rest = "hi " })
+                ]
+            , group "toInt"
+                [ goodInt "1234" 1234
+                , goodInt "+1234" 1234
+                , goodInt "-1234" -1234
+                , badInt "1.34"
+                , badInt "1e31"
+                , badInt "123a"
+                , goodInt "0123" 123
+
+                -- Upstream checks 2^53's neighbourhood here; an `Int` is 32 bits (D2),
+                -- so these are the ends of its range and one past each.
+                , goodInt "2147483647" 2147483647
+                , goodInt "-2147483648" -2147483648
+                , badInt "2147483648"
+                , badInt "-2147483649"
+                , badInt "0x001A"
+                , badInt "0x001a"
+                , badInt "0xBEEF"
+                , badInt "0x12.0"
+                , badInt "0x12an"
+                ]
+            , group "toFloat"
+                [ goodFloat "123" 123
+                , goodFloat "3.14" 3.14
+                , goodFloat "+3.14" 3.14
+                , goodFloat "-3.14" -3.14
+                , goodFloat "0.12" 0.12
+                , goodFloat ".12" 0.12
+                , goodFloat "1e-42" 1.0e-42
+                , goodFloat "6.022e23" 6.022e23
+                , goodFloat "6.022E23" 6.022e23
+                , goodFloat "6.022e+23" 6.022e23
+                , badFloat "6.022e"
+                , badFloat "6.022n"
+                , badFloat "6.022.31"
+                ]
+            , group "Queries"
+                [ pure "any true" <| \{} -> Expect.equal True (String.any Char.isDigit "one is 1"), pure "any false" <| \{} -> Expect.equal False (String.any Char.isDigit "one is one"), pure "all true" <| \{} -> Expect.equal True (String.all Char.isDigit "123"), pure "all false" <| \{} -> Expect.equal False (String.all Char.isDigit "1 2 3"), pure "startsWith" <| \{} -> Expect.equal True (String.startsWith "start" "starting positions"), pure "startsWith fail" <| \{} -> Expect.equal False (String.startsWith "final" "starting positions"), pure "startsWith empty" <| \{} -> Expect.equal True (String.startsWith "" "abc"), pure "startsWith longer" <| \{} -> Expect.equal False (String.startsWith "abcd" "abc"), pure "startsWith itself" <| \{} -> Expect.equal True (String.startsWith "αβγ" "αβγ"), pure "startsWith Greek" <| \{} -> Expect.equal True (String.startsWith "αβ" "αβγ"), pure "startsWith Greek fail" <| \{} -> Expect.equal False (String.startsWith "αγ" "αβγ"), pure "startsWith astral, one unit apart" <| \{} -> Expect.equal False (String.startsWith "\u{1F60E}" "\u{1F60F}x"), pure "endsWith empty" <| \{} -> Expect.equal True (String.endsWith "" "abc"), pure "endsWith longer" <| \{} -> Expect.equal False (String.endsWith "zabc" "abc"), pure "endsWith Greek" <| \{} -> Expect.equal True (String.endsWith "βγ" "αβγ"), pure "endsWith Greek fail" <| \{} -> Expect.equal False (String.endsWith "β" "αβγ"), pure "endsWith astral" <| \{} -> Expect.equal True (String.endsWith "\u{1F60E}" "x\u{1F60E}"), pure "endsWith astral, one unit apart" <| \{} -> Expect.equal False (String.endsWith "\u{1F60E}" "x\u{1F60F}") ]
+            , group "index functions"
+                [ pure "firstIndexOf code point" <| \{} -> Expect.equal (Just 4) (String.firstIndexOf "and" "try\u{1F60E}and try and try again"), pure "lastIndexOf code point" <| \{} -> Expect.equal (Just 12) (String.lastIndexOf "and" "try\u{1F60E}and try and try again"), pure "indices code points" <| \{} -> Expect.equal [ 0, 8 ] (String.indices "try" "try\u{1F60E}and try again"), pure "indices does not overlap" <| \{} -> Expect.equal [ 0, 2 ] (String.indices "aa" "aaaa"), pure "firstIndexOfFrom" <| \{} -> Expect.equal (Just 12) (String.firstIndexOfFrom 8 "and" "try and try and try again"), pure "firstIndexOfFrom code point" <| \{} -> Expect.equal (Just 12) (String.firstIndexOfFrom 5 "and" "try\u{1F60E}and try and try again"), pure "firstIndexOfFrom below 0" <| \{} -> Expect.equal (Just 0) (String.firstIndexOfFrom -2 "a" "aha"), pure "firstIndexOfFrom empty at end" <| \{} -> Expect.equal (Just 3) (String.firstIndexOfFrom 3 "" "abc"), pure "firstIndexOfFrom past end" <| \{} -> Expect.equal Nothing (String.firstIndexOfFrom 4 "" "abc") ]
+            ]
+        }
+    ]
+
+
+-- NUMBER HELPERS
+
+
+goodInt : String -> Int -> Test {}
+goodInt str int =
+    pure str <| \_ ->
+        Expect.equal (Just int) (String.toInt str)
+
+
+badInt : String -> Test {}
+badInt str =
+    pure str <| \_ ->
+        Expect.equal
+            Nothing
+            (String.toInt str)
+
+
+goodFloat : String -> Float -> Test {}
+goodFloat str float =
+    pure str <| \_ ->
+        Expect.equal (Just float) (String.toFloat str)
+
+
+badFloat : String -> Test {}
+badFloat str =
+    pure str <| \_ ->
+        Expect.equal
+            Nothing
+            (String.toFloat str)

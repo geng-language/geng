@@ -1,0 +1,41 @@
+module Main exposing (main)
+
+{-| A set of effectful tests that must be run in a different program than the
+main tests.
+
+`Task`'s go first, where upstream ran them second: several of them hold the
+scheduler to a wall-clock bound, and after `Crypto`'s thousand keys the same
+million concurrent sleeps took 2.4 to 3.3 seconds instead of 1.4, which is the
+collector's time and not the scheduler's (geng-lang `m1b-test.md` §TS10.6).
+-}
+
+import Effectful
+import Node
+import Task exposing (Task)
+import Test
+import Test.Crypto as Crypto
+import Test.Runner.Node
+import Test.Task as Task
+
+
+{-| Task's tests before Crypto's, so that the scheduler's wall-clock bounds are
+not measuring the collector (geng-lang `m1b-test.md` §TS10.6).
+-}
+main : Task Never {}
+main =
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Test.Runner.Node.run env
+                    ([ Test.suite
+                        { name = "core"
+                        , setUpSuite = Test.noSuiteFixture
+                        , tearDownSuite = Test.noTearDown
+                        , setUp = Test.noFixture
+                        , tearDown = Test.noTearDown
+                        , tests = Effectful.toTests Task.tests
+                        }
+                     ]
+                        ++ Crypto.suites
+                    )
+            )

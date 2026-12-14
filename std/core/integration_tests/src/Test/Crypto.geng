@@ -1,0 +1,3327 @@
+module Test.Crypto exposing (suites)
+
+{-|-}
+
+import Math
+import Expect
+import Array
+import Maybe exposing (Maybe(..))
+import Effectful exposing (concat, describe, test, within)
+import Test as Suites exposing (Suite)
+import Await exposing (await, awaitError, differentJwk, sameJwk)
+import Task exposing ( Task )
+import Crypto
+import Bytes exposing ( Bytes )
+import Bytes.Decode
+
+
+{-| All tests on the node platform for the `Crypto` module: `Crypto`'s tests, given a secure context or the host's endianness by their
+suite, one test for each kind of key or value (`Effectful`).
+-}
+suites : Array Suite
+suites =
+    [ Suites.suite
+        { name = "Crypto"
+        , setUpSuite = Crypto.getSecureContext |> Task.mapError (\_ -> "`Crypto.getSecureContext` failed")
+        , tearDownSuite = Suites.noTearDown
+        , setUp = Task.succeed
+        , tearDown = Suites.noTearDown
+        , tests =
+            [ within "UUID" uuidTests
+            , within "RSA-OAEP" rsaOaepKeyTests
+            , within "AES-CTR" aesCtrTests
+            , within "AES-CBC" aesCbcTests
+            , within "AES-GCM" aesGcmTests
+            , within "RSASSA-PKCS1-v1_5" rsaSsaPkcs1V1_5KeyTests
+            , within "HMAC" hmacTests
+            , within "RSA-PSS" rsaPssTests
+            , within "ECDSA" ecdsaTests
+            , within "Ed25519" ed25519Tests
+            , within "digests" digestTests
+            , within "PBKDF2" pbkdf2Tests
+            ]
+        }
+    , Suites.suite
+        { name = "Crypto random values"
+        , setUpSuite = Bytes.getHostEndianness
+        , tearDownSuite = Suites.noTearDown
+        , setUp = Task.succeed
+        , tearDown = Suites.noTearDown
+        , tests = [ within "random values" randomValueTests ]
+        }
+    ]
+
+
+
+-- Random Value Tests
+
+
+{-| `min` and `max` are the element type's own ends, and the decoder answers
+that type: an 8- or 16-bit decoder answers `Int8`, `UInt8`, `Int16` or `UInt16`
+since D349, and a 32-bit one `Int` or `UInt32`. Upstream's bounds were written
+in one type for all six and were each one past a type's end at the top
+(`max = 128` for `int8`, `256` for `uint8`, `2147483648` for `int32`), or one
+short at the bottom (`min = -32767` for `int16`), which a check written at the
+element type refuses to compile.
+-}
+type alias RandomValueTestsHelper x n =
+    { label : String
+    , generator : Int -> Task x Bytes
+    , decoder : Bytes.Endianness -> Bytes.Decode.Decoder n
+    , min : n
+    , max : n
+    , maximumPossibleValues : Int
+    }
+
+
+{-| Tests for all the random value generation functions
+-}
+randomValueTests : Bytes.Endianness -> Effectful.Test
+randomValueTests endianness =
+    concat
+        [ randomValueTestsHelper 
+            endianness
+            { label = "int8"
+            , generator = Crypto.getRandomInt8Values
+            , decoder = \_ -> Bytes.Decode.signedInt8
+            , min = -128
+            , max = 127
+            , maximumPossibleValues = 65536
+            }
+        , randomValueTestsHelper 
+            endianness
+            { label = "uint8"
+            , generator = Crypto.getRandomUInt8Values
+            , decoder = \_ -> Bytes.Decode.unsignedInt8
+            , min = 0
+            , max = 255
+            , maximumPossibleValues = 65536
+            }
+        , randomValueTestsHelper 
+            endianness
+            { label = "int16"
+            , generator = Crypto.getRandomInt16Values
+            , decoder = Bytes.Decode.signedInt16
+            , min = -32768
+            , max = 32767
+            , maximumPossibleValues = 32768
+            }
+        , randomValueTestsHelper 
+            endianness
+            { label = "uint16"
+            , generator = Crypto.getRandomUInt16Values
+            , decoder = Bytes.Decode.unsignedInt16
+            , min = 0
+            , max = 65535
+            , maximumPossibleValues = 32768
+            }
+        , randomValueTestsHelper 
+            endianness
+            { label = "int32"
+            , generator = Crypto.getRandomInt32Values
+            , decoder = Bytes.Decode.signedInt32
+            , min = -2147483648
+            , max = 2147483647
+            , maximumPossibleValues = 16384
+            }
+        , randomValueTestsHelper 
+            endianness
+            { label = "uint32"
+            , generator = Crypto.getRandomUInt32Values
+            , decoder = Bytes.Decode.unsignedInt32
+            , min = 0
+            , max = 4294967295
+            , maximumPossibleValues = 16384
+            }
+        ]
+
+
+{-| A helper for generating tests for the random value functions.
+-}
+randomValueTestsHelper : (Eq n, Ord n, Inspect n) => Bytes.Endianness -> RandomValueTestsHelper x n -> Effectful.Test
+randomValueTestsHelper endianness { label, generator, decoder, min, max, maximumPossibleValues } =
+    concat
+        [ await
+            (generator 1)
+            ("Generate a random " ++ label)
+            (\values ->
+                test 
+                    "Generated `Bytes` can be decoded and are within their expected value range"
+                    (\_ ->
+                        when Bytes.Decode.decode (decoder endianness) values is
+                            Just num ->
+                                if num >= min && num <= max then
+                                    Expect.pass
+                                    
+                                else
+                                    Expect.fail "Generated `Bytes` not within expected values"
+
+                            Nothing ->
+                                Expect.fail "Generated `Bytes` were not successfully decoded"
+                    )
+            )
+        , await
+            (generator 99999)
+            ("Generate the maximum possible values of " ++ label)
+            (\values ->
+                let
+                    maximumValues =
+                        maximumPossibleValues
+
+                    arrayDecoder =
+                        Bytes.Decode.loop
+                            { valuesLeft = maximumValues
+                            , arr = []
+                            }
+                            (\{ valuesLeft, arr } ->
+                                if valuesLeft > 0 then
+                                    decoder endianness
+                                        |> Bytes.Decode.map (\val ->
+                                            Bytes.Decode.Loop
+                                                { valuesLeft = valuesLeft - 1
+                                                , arr = Array.pushLast val arr
+                                                }
+                                        )
+                                else
+                                    Bytes.Decode.Done arr
+                                        |> Bytes.Decode.succeed
+                            )
+                in
+                test "When passed a number greater than the maximum number of values that can be generated, generates the maxiumum number of values"
+                    (\_ ->
+                        Bytes.Decode.decode arrayDecoder values
+                            |> Maybe.map Array.length
+                            |> Expect.equal (Just maximumValues)
+                    )
+            )
+        , await
+            (generator -9)
+            ("Attempt to generate a negative number of values for " ++ label)
+            (\values ->
+                test 
+                    "When attempting to generate values with a negative number, returns 0 values" 
+                    (\_ -> 
+                        Bytes.Decode.decode (decoder endianness) values
+                            |> Expect.equal Nothing
+                    )
+            )
+        ]
+
+
+
+-- UUID Tests
+
+
+{-|-}
+uuidTests : Crypto.SecureContext -> Effectful.Test
+uuidTests secureContext =
+    concat
+        [ await 
+            (Crypto.randomUuidV4 secureContext)
+            "Generate a random V4 UUID" 
+            (\randomUuid ->
+                describe "Tests for generated v4 UUID"
+                    [ test 
+                        "Successfully generates string of 36 characters"
+                        (\_ ->
+                            let
+                                expectedLength =
+                                    36
+                            in
+                            if String.count randomUuid == expectedLength then
+                                Expect.pass
+                            
+                            else
+                                Expect.fail "The generated UUID was not equal to the expected 36 character"
+                        )
+                    , test
+                        "The 15th character is a 4, indicating the generated id is a v4 UUID"
+                        (\_ ->
+                            if String.slice 14 15 randomUuid == "4" then
+                                Expect.pass
+                            
+                            else
+                                Expect.fail "The generated UUID is not valid"
+                        )
+                    ]
+            )
+        ]
+
+
+
+-- RSA-OAEP Tests
+
+
+{-|-}
+rsaOaepKeyTests secureContext =
+    let
+        encryptionLabel =
+            Just (Bytes.fromString "a")
+    in
+    concat 
+        [ rsaOaepKeyTestHelper 
+            secureContext
+            { label = "Crypto.Sha256 + 2048"
+            , encryptionLabel = encryptionLabel
+            , modulusLength = 2048
+            , hash = Crypto.Sha256
+            }
+        , rsaOaepKeyTestHelper 
+            secureContext
+            { label = "Crypto.Sha384 + 2048"
+            , encryptionLabel = encryptionLabel
+            , modulusLength = 2048
+            , hash = Crypto.Sha384
+            }
+        , rsaOaepKeyTestHelper 
+            secureContext
+            { label = "Crypto.Sha512 + 2048"
+            , encryptionLabel = encryptionLabel
+            , modulusLength = 2048
+            , hash = Crypto.Sha512
+            }
+        , rsaOaepKeyTestHelper 
+            secureContext
+            { label = "Crypto.Sha256 + 4096"
+            , encryptionLabel = encryptionLabel
+            , modulusLength = 4096
+            , hash = Crypto.Sha256
+            }
+        , rsaOaepKeyTestHelper 
+            secureContext
+            { label = "Crypto.Sha384 + 4096"
+            , encryptionLabel = encryptionLabel
+            , modulusLength = 4096
+            , hash = Crypto.Sha384
+            }
+        , rsaOaepKeyTestHelper 
+            secureContext
+            { label = "Crypto.Sha512 + 4096"
+            , encryptionLabel = encryptionLabel
+            , modulusLength = 4096
+            , hash = Crypto.Sha512
+            }
+        , rsaOaepKeyTestHelper 
+            secureContext
+            { label = "Crypto.Sha256 + 2048 and no label"
+            , encryptionLabel = Nothing
+            , modulusLength = 2048
+            , hash = Crypto.Sha256
+            }
+        , rsaOaepKeyTestHelper 
+            secureContext
+            { label = "Crypto.Sha384 + 2048 and no label"
+            , encryptionLabel = Nothing
+            , modulusLength = 2048
+            , hash = Crypto.Sha384
+            }
+        , rsaOaepKeyTestHelper 
+            secureContext
+            { label = "Crypto.Sha512 + 2048 and no label"
+            , encryptionLabel = Nothing
+            , modulusLength = 2048
+            , hash = Crypto.Sha512
+            }
+        , rsaOaepKeyTestHelper 
+            secureContext
+            { label = "Crypto.Sha256 + 4096 and no label"
+            , encryptionLabel = Nothing
+            , modulusLength = 4096
+            , hash = Crypto.Sha256
+            }
+        , rsaOaepKeyTestHelper 
+            secureContext
+            { label = "Crypto.Sha384 + 4096 and no label"
+            , encryptionLabel = Nothing
+            , modulusLength = 4096
+            , hash = Crypto.Sha384
+            }
+        , rsaOaepKeyTestHelper 
+            secureContext
+            { label = "Crypto.Sha512 + 4096 and no label"
+            , encryptionLabel = Nothing
+            , modulusLength = 4096
+            , hash = Crypto.Sha512
+            }
+        ]
+
+
+{-|-}
+rsaOaepKeyTestHelper secureContext { label, encryptionLabel, modulusLength, hash } =
+    let
+        withLabel string =
+            label ++ ": " ++ string
+
+        exportPublicKeyAsSpki label_ publicKey =
+            await
+                (Crypto.exportRsaOaepPublicKeyAsSpki publicKey)
+                (withLabel ("Exporting public key to SPKI " ++ label_))
+                (\exportedKey ->
+                    concat
+                        [ await
+                            (Crypto.importRsaOaepPublicKeyFromSpki 
+                                secureContext
+                                { hash = hash
+                                }
+                                exportedKey
+                            ) 
+                            (withLabel "Importing a successfully extracted public key")
+                            (\importedKey ->
+                                sameJwk Crypto.exportRsaOaepPublicKeyAsJwk importedKey publicKey "The imported key matches the original key"
+                            )
+                        , await
+                            (Crypto.importRsaOaepPublicKeyFromSpki 
+                                secureContext
+                                { hash = shuffleDigestAlgorithm hash
+                                }
+                                exportedKey
+                            ) 
+                            (withLabel "Importing a successfully extracted public key with the wrong hash")
+                            (\importedKey ->
+                                differentJwk Crypto.exportRsaOaepPublicKeyAsJwk importedKey publicKey "The imported key does not equal the original key given the different hash used to generate it"
+                            )
+                        ]
+                )
+
+        exportPublicKeyAsJwk label_ publicKey =
+            await
+                (Crypto.exportRsaOaepPublicKeyAsJwk publicKey)
+                (withLabel ("Exporting public key as JWK " ++ label_))
+                (\exportedKey ->
+                    concat
+                        [ await
+                            (Crypto.importRsaOaepPublicKeyFromJwk 
+                                secureContext
+                                { hash = hash
+                                }
+                                exportedKey
+                            ) 
+                            (withLabel "Importing a successfully extracted public key")
+                            (\importedKey ->
+                                sameJwk Crypto.exportRsaOaepPublicKeyAsJwk importedKey publicKey "The imported key matches the original key"
+                            )
+                        , awaitError
+                            (Crypto.importRsaOaepPublicKeyFromJwk
+                                secureContext
+                                { hash = shuffleDigestAlgorithm hash
+                                }
+                                exportedKey
+                            ) 
+                            (withLabel "Importing a successfully extracted public key with the wrong hash")
+                            (\err ->
+                                test "The import fails with the correct error"
+                                    (\_ ->
+                                        Expect.equal err Crypto.ImportRsaKeyError
+                                    )
+                            )
+                        ]
+                )
+    in
+    concat
+        [ await
+            (Crypto.generateRsaOaepKeyPair
+                secureContext
+                { modulusLength = modulusLength
+                , hash = hash
+                , extractable = Crypto.CannotBeExtracted
+                }
+            )
+            (withLabel "Generating a key pair when that is marked as no extractable")
+            (\{ publicKey, privateKey } ->
+                concat
+                    [ exportPublicKeyAsSpki "When not extractable" publicKey
+                    , exportPublicKeyAsJwk "When not extractable" publicKey
+                    , awaitError
+                        (Crypto.exportRsaOaepPrivateKeyAsPkcs8 privateKey)
+                        (withLabel "Exporting private RSA-OAEP key as PKCS8 when not extractable")
+                        (\res ->
+                            test (withLabel "Fails")
+                                (\_ ->
+                                    Expect.equal res Crypto.KeyNotExportable
+                                )
+                        )
+                    , awaitError
+                        (Crypto.exportRsaOaepPrivateKeyAsJwk privateKey)
+                        (withLabel "Exporting private RSA-OAEP key as JWK when not extractable")
+                        (\res ->
+                            test (withLabel "Fails")
+                                (\_ ->
+                                    Expect.equal res Crypto.KeyNotExportable
+                                )
+                        ) 
+                    ]
+            )
+        , await 
+            (Crypto.generateRsaOaepKeyPair
+                secureContext
+                { modulusLength = modulusLength
+                , hash = hash
+                , extractable = Crypto.CanBeExtracted
+                }
+            )
+            (withLabel "Generating a key pair when that is marked as extractable")
+            (\{ publicKey, privateKey } ->
+                let
+                    encryptionBytes =
+                        Bytes.fromString "encryption test string"
+                in
+                concat
+                    [ exportPublicKeyAsSpki "When extractable" publicKey
+                    , exportPublicKeyAsJwk "When extractable" publicKey
+                    , await
+                        (Crypto.exportRsaOaepPrivateKeyAsPkcs8 privateKey)
+                        (withLabel "Exporting private RSA-OAEP key as PKCS8 when extractable")
+                        (\exportedKey ->
+                            concat 
+                                [ await
+                                    (Crypto.importRsaOaepPrivateKeyFromPkcs8 
+                                        secureContext
+                                        Crypto.CanBeExtracted
+                                        { hash = hash
+                                        }
+                                        exportedKey
+                                    ) 
+                                    (withLabel "Importing a successfully extracted private key")
+                                    (\importedKey ->
+                                        sameJwk Crypto.exportRsaOaepPrivateKeyAsJwk importedKey privateKey "The imported key matches the original key"
+                                    )
+                                , await
+                                    (Crypto.importRsaOaepPrivateKeyFromPkcs8 
+                                        secureContext
+                                        Crypto.CanBeExtracted
+                                        { hash = shuffleDigestAlgorithm hash
+                                        }
+                                        exportedKey
+                                    ) 
+                                    (withLabel "Importing a successfully extracted private key with the wrong hash")
+                                    (\importedKey ->
+                                        differentJwk Crypto.exportRsaOaepPrivateKeyAsJwk importedKey privateKey "The imported key does not match the original key"
+                                    )
+                                ]
+                        )
+                    , await
+                        (Crypto.exportRsaOaepPrivateKeyAsJwk privateKey)
+                        (withLabel "Exporting private RSA-OAEP key as JWK when extractable")
+                        (\exportedKey ->
+                            concat 
+                                [ await
+                                    (Crypto.importRsaOaepPrivateKeyFromJwk 
+                                        secureContext
+                                        Crypto.CanBeExtracted
+                                        { hash = hash
+                                        }
+                                        exportedKey
+                                    ) 
+                                    (withLabel "Importing a successfully extracted private key")
+                                    (\importedKey ->
+                                        sameJwk Crypto.exportRsaOaepPrivateKeyAsJwk importedKey privateKey "The imported key matches the original key"
+                                    )
+                                , awaitError
+                                    (Crypto.importRsaOaepPrivateKeyFromJwk 
+                                        secureContext
+                                        Crypto.CanBeExtracted
+                                        { hash = shuffleDigestAlgorithm hash
+                                        }
+                                        exportedKey
+                                    ) 
+                                    (withLabel "Importing a successfully extracted private key with the wrong hash")
+                                    (\err ->
+                                        test "The error returned matches the expected error"
+                                            (\_ ->
+                                                Expect.equal err Crypto.ImportRsaKeyError
+                                            )
+                                    )
+                                ]
+                        )
+                    , await
+                        (Crypto.encryptWithRsaOaep
+                            { label = encryptionLabel
+                            }
+                            publicKey
+                            encryptionBytes
+                        )
+                        "Test encrypting a string with an RSA-OAEP public key"
+                        (\encryptedBytes ->
+                            concat
+                                [ test "The resulting encrypted bytes do not match the original bytes"
+                                    (\_ ->
+                                        Expect.notEqual encryptionBytes encryptedBytes
+                                    )
+                                , await
+                                    (Crypto.decryptWithRsaOaep
+                                        { label = encryptionLabel
+                                        }
+                                        privateKey
+                                        encryptedBytes
+                                    )
+                                    "Attempt to decrypt the encrypted bytes"
+                                    (\decryptedBytes ->
+                                        test "Bytes that were encrypted and then decrypted with the same public/prviate key pair equal the origianl value"
+                                            (\_ ->
+                                                Expect.equal encryptionBytes decryptedBytes
+                                            )
+                                    )
+                                , awaitError
+                                    (Crypto.decryptWithRsaOaep
+                                        { label = 
+                                            when encryptionLabel is
+                                                Just _ ->
+                                                    Nothing
+                                                
+                                                Nothing ->
+                                                    Just encryptionBytes
+                                        }
+                                        privateKey
+                                        encryptedBytes
+                                    )
+                                    "When the label does not match the label given, fails"
+                                    (\err -> 
+                                        test "The error equal the expected error" 
+                                            (\_ -> 
+                                                Expect.equal err Crypto.RsaOaepDecryptionError
+                                            )
+                                    )
+                                ]
+                        )
+                    ]
+            )
+        ]
+
+
+
+-- AES-CTR Tests
+
+
+{-| All the tests for the AES-CTR algorithm.
+
+These tests cover all possible `AesCtrLength` values with varying used when 
+encrypting values. The passed length should not affect the outcome of the 
+test, given the value is always clamped to what is acceptable, but want to
+have some tests to make sure that remains true.
+-}
+aesCtrTests secureContext =
+    concat
+        [ aesCtrTestsHelper 
+            secureContext 
+            "AesLength128 - length 128" 
+            { aesLength = Crypto.AesLength128 
+            , encryptionLength = 128
+            }
+        , aesCtrTestsHelper 
+            secureContext 
+            "AesLength192 - length 128" 
+            { aesLength = Crypto.AesLength192 
+            , encryptionLength = 128
+            }
+        , aesCtrTestsHelper 
+            secureContext 
+            "AesLength256 - length 128" 
+            { aesLength = Crypto.AesLength256 
+            , encryptionLength = 128
+            }
+        , aesCtrTestsHelper 
+            secureContext 
+            "AesLength128 - length 13040313" 
+            { aesLength = Crypto.AesLength128 
+            , encryptionLength = 13040313
+            }
+        , aesCtrTestsHelper 
+            secureContext 
+            "AesLength192 - length 13040313" 
+            { aesLength = Crypto.AesLength192 
+            , encryptionLength = 13040313
+            }
+        , aesCtrTestsHelper 
+            secureContext 
+            "AesLength256 - length 13040313" 
+            { aesLength = Crypto.AesLength256 
+            , encryptionLength = 13040313
+            }
+        , aesCtrTestsHelper 
+            secureContext 
+            "AesLength128 - length 1" 
+            { aesLength = Crypto.AesLength128 
+            , encryptionLength = 1
+            }
+        , aesCtrTestsHelper 
+            secureContext 
+            "AesLength192 - length 1" 
+            { aesLength = Crypto.AesLength192 
+            , encryptionLength = 1
+            }
+        , aesCtrTestsHelper 
+            secureContext 
+            "AesLength256 - length 1" 
+            { aesLength = Crypto.AesLength256 
+            , encryptionLength = 1
+            }
+        ]
+
+
+{-|-}
+aesCtrTestsHelper secureContext label { aesLength, encryptionLength } =
+    let
+        withLabel string =
+            label ++ ": " ++ string
+    in
+    concat 
+        [ await
+            (Crypto.generateAesCtrKey
+                secureContext
+                { length = aesLength
+                , extractable = Crypto.CannotBeExtracted 
+                }
+            )
+            (withLabel "Generating a key that is marked as not extractable")
+            (\key ->
+                concat
+                    [ awaitError
+                        (Crypto.exportAesCtrKeyAsRaw key)
+                        "Exporting the generated key as RAW"
+                        (\err ->
+                            test "When exporting non-extractable key, fails with the correct error"
+                                (\_ ->
+                                    Expect.equal err Crypto.KeyNotExportable
+                                )
+                        )
+                    , awaitError
+                        (Crypto.exportAesCtrKeyAsJwk key)
+                        "Exporting the generated key as JWK"
+                        (\err ->
+                            test "When exporting non-extractable key, fails with the correct error"
+                                (\_ ->
+                                    Expect.equal err Crypto.KeyNotExportable
+                                )
+                        )
+                    ]
+            )
+        , await
+            (Crypto.generateAesCtrKey
+                secureContext
+                { length = aesLength
+                , extractable = Crypto.CanBeExtracted 
+                }
+            )
+            (withLabel "Generating a key that is marked as extractable")
+            (\key ->
+                let
+                    encryptionBytes =
+                        Bytes.fromString "encryption test string"
+                in
+                concat [
+                    await
+                        (Crypto.exportAesCtrKeyAsRaw key)
+                        "Exporting the generated key as RAW"
+                        (\exportedKey ->
+                            await
+                                (Crypto.importAesCtrKeyFromRaw
+                                    secureContext
+                                    Crypto.CanBeExtracted
+                                    exportedKey
+                                )
+                                "Importing the exported key"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportAesCtrKeyAsJwk importedKey key "When importing an exported key, the imported key matches the original"
+                                )
+                        )
+                    , await
+                        (Crypto.exportAesCtrKeyAsJwk key)
+                        "Exporting the generated key as JWK"
+                        (\exportedKey ->
+                            await
+                                (Crypto.importAesCtrKeyFromJwk
+                                    secureContext
+                                    Crypto.CanBeExtracted
+                                    exportedKey
+                                )
+                                "Importing the exported key"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportAesCtrKeyAsJwk importedKey key "When importing an exported key, the imported key matches the original"
+                                )
+                        )
+                    , await
+                        (Crypto.getRandomUInt32Values 4)
+                        "Generating 16 bytes of randomness for use as the counter"
+                        (\counter ->
+                            concat 
+                                [ await
+                                    (Crypto.encryptWithAesCtr 
+                                        { counter = counter
+                                        , length = encryptionLength
+                                        }
+                                        key
+                                        encryptionBytes
+                                    )
+                                    "Encrypting some bytes"
+                                    (\encryptedBytes ->
+                                        concat 
+                                            [ test "The encrypted bytes do not match the original bytes"
+                                                (\_ ->
+                                                    Expect.notEqual encryptedBytes encryptionBytes
+                                                )
+                                            , await
+                                                (Crypto.decryptWithAesCtr
+                                                    { counter = counter
+                                                    , length = encryptionLength
+                                                    }
+                                                    key
+                                                    encryptedBytes
+                                                )
+                                                "Decrypting the encrypted bytes with the same counter and length"
+                                                (\decryptedBytes ->
+                                                    test "The decrypted bytes equal the original bytes"
+                                                        (\_ ->
+                                                            Expect.equal decryptedBytes encryptionBytes
+                                                        )
+                                                )
+                                            ]
+                                    )
+                                ]
+                        )
+                    , await
+                        (Crypto.getRandomUInt32Values 16)
+                        "Generating more than 16 bytes of data for the counter"
+                        (\counter ->
+                            awaitError
+                                (Crypto.encryptWithAesCtr 
+                                    { counter = counter
+                                    , length = encryptionLength
+                                    }
+                                    key
+                                    encryptionBytes
+                                )
+                                "Encrypting some bytes"
+                                (\err ->
+                                    test "Encryption fails with the correct error when the counter is wrong"
+                                        (\_ ->
+                                            Expect.equal err Crypto.AesCtrEncryptionErrorCounterTooLong
+                                        )
+                                )
+                        )
+                    , await
+                        (Crypto.getRandomUInt32Values 1)
+                        "Generating less than 16 bytes for the counter"
+                        (\counter ->
+                            awaitError
+                                (Crypto.encryptWithAesCtr 
+                                    { counter = counter
+                                    , length = encryptionLength
+                                    }
+                                    key
+                                    encryptionBytes
+                                )
+                                "Encrypting some bytes"
+                                (\err ->
+                                    test "Encryption fails with the correct error when the counter is wrong"
+                                        (\_ ->
+                                            Expect.equal err Crypto.AesCtrEncryptionErrorCounterTooLong
+                                        )
+                                )
+                        )
+                ]
+            )
+        ]
+
+
+
+-- AES-CBC Tests
+
+
+{-|-}
+aesCbcTests secureContext =
+    concat 
+        [ aesCbcTestHelper 
+            secureContext 
+            "AES-CBC : AesLength128" 
+            { aesLength = Crypto.AesLength128
+            }
+        , aesCbcTestHelper 
+            secureContext 
+            "AES-CBC : AesLength192" 
+            { aesLength = Crypto.AesLength192
+            }
+        , aesCbcTestHelper 
+            secureContext 
+            "AES-CBC : AesLength256" 
+            { aesLength = Crypto.AesLength256
+            }
+        ]
+
+
+{-|-}
+aesCbcTestHelper secureContext label { aesLength } =
+    let
+        withLabel string =
+            label ++ ": " ++ string
+    in
+    concat
+        [ await
+            (Crypto.generateAesCbcKey
+                secureContext
+                { length = aesLength
+                , extractable = Crypto.CannotBeExtracted 
+                }
+            )
+            (withLabel "Generating a key that is marked as not extractable")
+            (\key ->
+                concat
+                    [ awaitError
+                        (Crypto.exportAesCbcKeyAsRaw key)
+                        "Exporting the generated key as RAW"
+                        (\err ->
+                            test "When exporting non-extractable key, fails with the correct error"
+                                (\_ ->
+                                    Expect.equal err Crypto.KeyNotExportable
+                                )
+                        )
+                    , awaitError
+                        (Crypto.exportAesCbcKeyAsJwk key)
+                        "Exporting the generated key as JWK"
+                        (\err ->
+                            test "When exporting non-extractable key, fails with the correct error"
+                                (\_ ->
+                                    Expect.equal err Crypto.KeyNotExportable
+                                )
+                        )
+                    ]
+            )
+        , await
+            (Crypto.generateAesCbcKey
+                secureContext
+                { length = aesLength
+                , extractable = Crypto.CanBeExtracted 
+                }
+            )
+            (withLabel "Generating a key that is marked as extractable")
+            (\key ->
+                let
+                    encryptionBytes =
+                        Bytes.fromString "encryption test string"
+                in
+                concat 
+                    [ await
+                        (Crypto.exportAesCbcKeyAsRaw key)
+                        "Exporting the generated key as RAW"
+                        (\exportedKey ->
+                            await
+                                (Crypto.importAesCbcKeyFromRaw
+                                    secureContext
+                                    Crypto.CanBeExtracted
+                                    exportedKey
+                                )
+                                "Importing the exported key"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportAesCbcKeyAsJwk importedKey key "When importing an exported key, the imported key matches the original"
+                                )
+                        )
+                    , await
+                        (Crypto.exportAesCbcKeyAsJwk key)
+                        "Exporting the generated key as JWK"
+                        (\exportedKey ->
+                            await
+                                (Crypto.importAesCbcKeyFromJwk
+                                    secureContext
+                                    Crypto.CanBeExtracted
+                                    exportedKey
+                                )
+                                "Importing the exported key"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportAesCbcKeyAsJwk importedKey key "When importing an exported key, the imported key matches the original"
+                                )
+                        )
+                    , await
+                        (Crypto.getRandomUInt32Values 4)
+                        "Generating 16 bytes for the iv value"
+                        (\generatedBytes ->
+                            concat 
+                                [ await
+                                    (Crypto.encryptWithAesCbc 
+                                        { iv = generatedBytes
+                                        }
+                                        key
+                                        encryptionBytes
+                                    )
+                                    "Encrypting some bytes"
+                                    (\encryptedBytes ->
+                                        concat 
+                                            [ test "The encrypted bytes do not match the original bytes"
+                                                (\_ ->
+                                                    Expect.notEqual encryptedBytes encryptionBytes
+                                                )
+                                            , await
+                                                (Crypto.decryptWithAesCbc
+                                                    { iv = generatedBytes
+                                                    }
+                                                    key
+                                                    encryptedBytes
+                                                )
+                                                "Decrypting the encrypted bytes with the same iv"
+                                                (\decryptedBytes ->
+                                                    test "The decrypted bytes equal the original bytes"
+                                                        (\_ ->
+                                                            Expect.equal decryptedBytes encryptionBytes
+                                                        )
+                                                )
+                                            , await
+                                                (Crypto.getRandomUInt32Values 4)
+                                                "Generating 16 different bytes for the iv"
+                                                (\generatedNewBytes ->
+                                                    await
+                                                        (Crypto.decryptWithAesCbc
+                                                            { iv = generatedNewBytes
+                                                            }
+                                                            key
+                                                            encryptedBytes
+                                                        )
+                                                        "Decrypting the encrypted bytes with a different iv than used to encrypt"
+                                                        (\decryptedBytes ->
+                                                            test "When the decryption bytes are different than encryption bytes, the original bytes do not match the decrypted bytes"
+                                                                (\_ ->
+                                                                    Expect.notEqual decryptedBytes encryptedBytes
+                                                                )
+                                                        )
+                                                )
+                                            , await
+                                                (Crypto.getRandomUInt32Values 8)
+                                                "Generating too many bytes for the iv value"
+                                                (\generatedTooMayBytes ->
+                                                    awaitError
+                                                        (Crypto.decryptWithAesCbc
+                                                            { iv = generatedTooMayBytes
+                                                            }
+                                                            key
+                                                            encryptedBytes
+                                                        )
+                                                        "Decrypting the encrypted bytes with not enough bytes for the iv"
+                                                        (\err ->
+                                                            test "When decrypting without enough bytes, produces the correct error"
+                                                                (\_ ->
+                                                                    Expect.equal err Crypto.AesCtrDecryptionErrorIvTooLong
+                                                                )
+                                                        )
+                                                )
+                                            , await
+                                                (Crypto.getRandomUInt32Values 2)
+                                                "Generating too little bytes for the iv value"
+                                                (\generatdTooLittleBytes ->
+                                                    awaitError
+                                                        (Crypto.decryptWithAesCbc
+                                                            { iv = generatdTooLittleBytes
+                                                            }
+                                                            key
+                                                            encryptedBytes
+                                                        )
+                                                        "Decrypting the encrypted bytes with too many bytes for the iv"
+                                                        (\err ->
+                                                            test "When decrypting with too many bytes, produces the correct error"
+                                                                (\_ ->
+                                                                    Expect.equal err Crypto.AesCtrDecryptionErrorIvTooLong
+                                                                )
+                                                        )
+                                                )
+                                            ]
+                                    )
+                                ]
+                        )
+                    , await
+                        (Crypto.getRandomUInt32Values 8)
+                        "Generating too many bytes of data for the iv value"
+                        (\generatedBytes ->
+                            awaitError
+                                (Crypto.encryptWithAesCbc 
+                                    { iv = generatedBytes
+                                    }
+                                    key
+                                    encryptionBytes
+                                )
+                                "Encrypting some bytes"
+                                (\err ->
+                                    test "Encryption fails with the correct error when the iv is wrong"
+                                        (\_ ->
+                                            Expect.equal err Crypto.AesCbcEncryptionErrorIvTooLong
+                                        )
+                                )
+                        )
+                    , await
+                        (Crypto.getRandomUInt32Values 2)
+                        "Generating too little bytes of data for the iv value"
+                        (\generatedBytes ->
+                            awaitError
+                                (Crypto.encryptWithAesCbc 
+                                    { iv = generatedBytes
+                                    }
+                                    key
+                                    encryptionBytes
+                                )
+                                "Encrypting some bytes"
+                                (\err ->
+                                    test "Encryption fails with the correct error when the iv is wrong"
+                                        (\_ ->
+                                            Expect.equal err Crypto.AesCbcEncryptionErrorIvTooLong
+                                        )
+                                )
+                        )
+                    ]
+            )
+        ]
+
+
+
+-- AES-GCM Tests
+
+
+{-|-}
+aesGcmTests secureContext =
+    concat
+        [ aesGcmTestsHelper
+            secureContext 
+            "AES-GCM : AesLength128" 
+            { aesLength = Crypto.AesLength128
+            , tagLength = Nothing
+            }
+        , aesGcmTestsHelper
+            secureContext 
+            "AES-GCM : AesLength128 AesGcmTagLength96" 
+            { aesLength = Crypto.AesLength128
+            , tagLength = Just Crypto.AesGcmTagLength96
+            }
+        , aesGcmTestsHelper
+            secureContext 
+            "AES-GCM : AesLength128, AesGcmTagLength104" 
+            { aesLength = Crypto.AesLength128
+            , tagLength = Just Crypto.AesGcmTagLength104
+            }
+        , aesGcmTestsHelper
+            secureContext 
+            "AES-GCM : AesLength128 AesGcmTagLength112" 
+            { aesLength = Crypto.AesLength128
+            , tagLength = Just Crypto.AesGcmTagLength112
+            }
+        , aesGcmTestsHelper
+            secureContext 
+            "AES-GCM : AesLength128 AesGcmTagLength120" 
+            { aesLength = Crypto.AesLength128
+            , tagLength = Just Crypto.AesGcmTagLength120
+            }
+        , aesGcmTestsHelper
+            secureContext 
+            "AES-GCM : AesLength128 AesGcmTagLength128" 
+            { aesLength = Crypto.AesLength128
+            , tagLength = Just Crypto.AesGcmTagLength128
+            }
+        , aesGcmTestsHelper 
+            secureContext 
+            "AES-GCM : AesLength192" 
+            { aesLength = Crypto.AesLength192
+            , tagLength = Nothing
+            }
+        , aesGcmTestsHelper 
+            secureContext 
+            "AES-GCM : AesLength192 AesGcmTagLength96" 
+            { aesLength = Crypto.AesLength192
+            , tagLength = Just Crypto.AesGcmTagLength96
+            }
+        , aesGcmTestsHelper 
+            secureContext 
+            "AES-GCM : AesLength192 AesGcmTagLength104" 
+            { aesLength = Crypto.AesLength192
+            , tagLength = Just Crypto.AesGcmTagLength104
+            }
+        , aesGcmTestsHelper 
+            secureContext 
+            "AES-GCM : AesLength192 AesGcmTagLength112" 
+            { aesLength = Crypto.AesLength192
+            , tagLength = Just Crypto.AesGcmTagLength112
+            }
+        , aesGcmTestsHelper 
+            secureContext 
+            "AES-GCM : AesLength192 AesGcmTagLength120" 
+            { aesLength = Crypto.AesLength192
+            , tagLength = Just Crypto.AesGcmTagLength120
+            }
+        , aesGcmTestsHelper 
+            secureContext 
+            "AES-GCM : AesLength192 AesGcmTagLength128" 
+            { aesLength = Crypto.AesLength192
+            , tagLength = Just Crypto.AesGcmTagLength128
+            }
+        , aesGcmTestsHelper 
+            secureContext 
+            "AES-GCM : AesLength256" 
+            { aesLength = Crypto.AesLength256
+            , tagLength = Nothing
+            }
+        , aesGcmTestsHelper 
+            secureContext 
+            "AES-GCM : AesLength256 AesGcmTagLength96" 
+            { aesLength = Crypto.AesLength256
+            , tagLength = Just Crypto.AesGcmTagLength96
+            }
+        , aesGcmTestsHelper 
+            secureContext 
+            "AES-GCM : AesLength256 AesGcmTagLength104" 
+            { aesLength = Crypto.AesLength256
+            , tagLength = Just Crypto.AesGcmTagLength104
+            }
+        , aesGcmTestsHelper 
+            secureContext 
+            "AES-GCM : AesLength256 AesGcmTagLength112" 
+            { aesLength = Crypto.AesLength256
+            , tagLength = Just Crypto.AesGcmTagLength112
+            }
+        , aesGcmTestsHelper 
+            secureContext 
+            "AES-GCM : AesLength256 AesGcmTagLength120" 
+            { aesLength = Crypto.AesLength256
+            , tagLength = Just Crypto.AesGcmTagLength120
+            }
+        , aesGcmTestsHelper 
+            secureContext 
+            "AES-GCM : AesLength256 AesGcmTagLength128" 
+            { aesLength = Crypto.AesLength256
+            , tagLength = Just Crypto.AesGcmTagLength128
+            }
+        ]
+
+
+{-|-}
+aesGcmTestsHelper secureContext label { aesLength, tagLength } =
+    let
+        withLabel string =
+            label ++ ": " ++ string
+    in
+    concat 
+        [ await
+            (Crypto.generateAesGcmKey
+                secureContext
+                { length = aesLength
+                , extractable = Crypto.CannotBeExtracted 
+                }
+            )
+            (withLabel "Generating a key that is marked as not extractable")
+            (\key ->
+                concat
+                    [ awaitError
+                        (Crypto.exportAesGcmKeyAsRaw key)
+                        "Exporting the generated key as RAW"
+                        (\err ->
+                            test "When exporting non-extractable key, fails with the correct error"
+                                (\_ ->
+                                    Expect.equal err Crypto.KeyNotExportable
+                                )
+                        )
+                    , awaitError
+                        (Crypto.exportAesGcmKeyAsJwk key)
+                        "Exporting the generated key as JWK"
+                        (\err ->
+                            test "When exporting non-extractable key, fails with the correct error"
+                                (\_ ->
+                                    Expect.equal err Crypto.KeyNotExportable
+                                )
+                        )
+                    ]
+            )
+        , await
+            (Crypto.generateAesGcmKey
+                secureContext
+                { length = aesLength
+                , extractable = Crypto.CanBeExtracted 
+                }
+            )
+            (withLabel "Generating a key that is marked as extractable")
+            (\key ->
+                let
+                    encryptionBytes =
+                        Bytes.fromString "encryption test string that is longer..."
+                in
+                concat
+                    [ await
+                        (Crypto.exportAesGcmKeyAsRaw key)
+                        "Exporting the generated key as RAW"
+                        (\exportedKey ->
+                            await
+                                (Crypto.importAesGcmKeyFromRaw
+                                    secureContext
+                                    Crypto.CanBeExtracted
+                                    exportedKey
+                                )
+                                "Importing the exported key"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportAesGcmKeyAsJwk importedKey key "When importing an exported key, the imported key matches the original"
+                                )
+                        )
+                    , await
+                        (Crypto.exportAesGcmKeyAsJwk key)
+                        "Exporting the generated key as JWK"
+                        (\exportedKey ->
+                            await
+                                (Crypto.importAesGcmKeyFromJwk
+                                    secureContext
+                                    Crypto.CanBeExtracted
+                                    exportedKey
+                                )
+                                "Importing the exported key"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportAesGcmKeyAsJwk importedKey key "When importing an exported key, the imported key matches the original"
+                                )
+                        )
+                    -- Can, in the future, fuzz the bytes generated to test random values between 12 and 132 bytes
+                    , await
+                        (Crypto.getRandomUInt32Values 32)
+                        "Generating 128 bytes for the iv value"
+                        (\generatedBytes ->
+                            concat
+                                [ await
+                                    (Crypto.encryptWithAesGcm 
+                                        { iv = generatedBytes
+                                        , tagLength = tagLength
+                                        , additionalData = Nothing
+                                        }
+                                        key
+                                        encryptionBytes
+                                    )
+                                    "Encrypting some bytes without additional data"
+                                    (\encryptedBytes ->
+                                        concat
+                                            [ await
+                                                (Crypto.decryptWithAesGcm 
+                                                    { iv = generatedBytes
+                                                    , tagLength = tagLength
+                                                    , additionalData = Nothing
+                                                    }
+                                                    key
+                                                    encryptedBytes
+                                                )
+                                                "Decrypting the bytes with the same additional data"
+                                                (\decryptedBytes ->
+                                                    test "The decrypted bytes are equal to the original bytes"
+                                                        (\_ ->
+                                                            Expect.equal encryptionBytes decryptedBytes
+                                                        )
+                                                )
+                                            , await
+                                                (Crypto.getRandomUInt32Values 32)
+                                                "Generating different additional data"
+                                                    (\differentAdditionalData ->
+                                                        awaitError
+                                                            (Crypto.decryptWithAesGcm 
+                                                                { iv = generatedBytes
+                                                                , tagLength = tagLength
+                                                                , additionalData = Just differentAdditionalData
+                                                                }
+                                                                key
+                                                                encryptedBytes
+                                                            )
+                                                            "Decrypting the bytes with the different additional data"
+                                                            (\err ->
+                                                                test "The error equals the expected error"
+                                                                    (\_ ->
+                                                                        Expect.equal err Crypto.AesGcmDecryptionError
+                                                                    )
+                                                            )
+                                                    )
+                                            ]
+                                    )
+                                ]
+                        )
+                    , await
+                        (Crypto.getRandomUInt32Values 200)
+                        "Generating too many bytes of data for the iv value"
+                        (\generatedBytes ->
+                            concat
+                                [ awaitError
+                                    (Crypto.encryptWithAesGcm 
+                                        { iv = generatedBytes
+                                        , tagLength = tagLength
+                                        , additionalData = Nothing
+                                        }
+                                        key
+                                        encryptionBytes
+                                    )
+                                    "Encrypting some bytes without additional data with "
+                                    (\err ->
+                                        test "Encryption fails with the correct error when the iv is wrong"
+                                            (\_ ->
+                                                Expect.equal err Crypto.AesGcmEncryptionErrorInvalidIvByteLegth
+                                            )
+                                    )
+                                , awaitError
+                                    (Crypto.encryptWithAesGcm 
+                                        { iv = generatedBytes
+                                        , tagLength = tagLength
+                                        , additionalData = Just generatedBytes
+                                        }
+                                        key
+                                        encryptionBytes
+                                    )
+                                    "Encrypting some bytes with additional data"
+                                    (\err ->
+                                        test "Encryption fails with the correct error when the iv is wrong"
+                                            (\_ ->
+                                                Expect.equal err Crypto.AesGcmEncryptionErrorInvalidIvByteLegth
+                                            )
+                                    )
+                                , await
+                                    (Crypto.getRandomUInt32Values 5)
+                                    "Generating different additional data..."
+                                    (\differentAdditionalData ->
+                                        awaitError
+                                            (Crypto.encryptWithAesGcm 
+                                                { iv = generatedBytes
+                                                , tagLength = tagLength
+                                                , additionalData = Just differentAdditionalData
+                                                }
+                                                key
+                                                encryptionBytes
+                                            )
+                                            "Encrypting some bytes with additional data that's different..."
+                                            (\err ->
+                                                test "Encryption fails with the correct error when the iv is wrong"
+                                                    (\_ ->
+                                                        Expect.equal err Crypto.AesGcmEncryptionErrorInvalidIvByteLegth
+                                                    )
+                                            )
+                                    )
+                                ]
+                        )
+                    , await
+                        (Crypto.getRandomUInt32Values 2)
+                        "Generating too little bytes of data for the iv value"
+                        (\generatedBytes ->
+                            concat
+                                [ awaitError
+                                    (Crypto.encryptWithAesGcm 
+                                        { iv = generatedBytes
+                                        , tagLength = tagLength
+                                        , additionalData = Nothing
+                                        }
+                                        key
+                                        encryptionBytes
+                                    )
+                                    "Encrypting some bytes without additional data"
+                                    (\err ->
+                                        test "Encryption fails with the correct error when the iv is wrong"
+                                            (\_ ->
+                                                Expect.equal err Crypto.AesGcmEncryptionErrorInvalidIvByteLegth
+                                            )
+                                    )
+                                , awaitError
+                                    (Crypto.encryptWithAesGcm 
+                                        { iv = generatedBytes
+                                        , tagLength = tagLength
+                                        , additionalData = Just generatedBytes
+                                        }
+                                        key
+                                        encryptionBytes
+                                    )
+                                    "Encrypting some bytes with additional data"
+                                    (\err ->
+                                        test "Encryption fails with the correct error when the iv is wrong"
+                                            (\_ ->
+                                                Expect.equal err Crypto.AesGcmEncryptionErrorInvalidIvByteLegth
+                                            )
+                                    )
+                                , await
+                                    (Crypto.getRandomUInt32Values 5)
+                                    "Generating different additional data"
+                                    (\differentAdditionalData ->
+                                        awaitError
+                                            (Crypto.encryptWithAesGcm 
+                                                { iv = generatedBytes
+                                                , tagLength = tagLength
+                                                , additionalData = Just differentAdditionalData
+                                                }
+                                                key
+                                                encryptionBytes
+                                            )
+                                            "Encrypting some bytes with additional data that's different"
+                                            (\err ->
+                                                test "Encryption fails with the correct error when the iv is wrong"
+                                                    (\_ ->
+                                                        Expect.equal err Crypto.AesGcmEncryptionErrorInvalidIvByteLegth
+                                                    )
+                                            )
+                                    )
+                                ]
+                        )
+                    ]
+            )
+        ]
+
+
+
+-- RSA-SSAPKCS1v1.5 Tests
+
+
+{-|-}
+rsaSsaPkcs1V1_5KeyTests secureContext =
+    let
+        encryptionLabel =
+            Just (Bytes.fromString "a")
+
+        helper =
+            rsaSsaPkcs1V1_5KeyTestsHelper secureContext
+    in
+    concat
+        [ helper
+            "Crypto.Sha256 + 2048"
+            { encryptionLabel = encryptionLabel
+            , modulusLength = 2048
+            , hash = Crypto.Sha256
+            }
+        , helper
+            "Crypto.Sha384 + 2048"
+            { encryptionLabel = encryptionLabel
+            , modulusLength = 2048
+            , hash = Crypto.Sha384
+            }
+        , helper
+            "Crypto.Sha512 + 2048"
+            { encryptionLabel = encryptionLabel
+            , modulusLength = 2048
+            , hash = Crypto.Sha512
+            }
+        , helper
+            "Crypto.Sha256 + 4096"
+            { encryptionLabel = encryptionLabel
+            , modulusLength = 4096
+            , hash = Crypto.Sha256
+            }
+        , helper
+            "Crypto.Sha384 + 4096"
+            { encryptionLabel = encryptionLabel
+            , modulusLength = 4096
+            , hash = Crypto.Sha384
+            }
+        , helper
+            "Crypto.Sha512 + 4096"
+            { encryptionLabel = encryptionLabel
+            , modulusLength = 4096
+            , hash = Crypto.Sha512
+            }
+        ]
+
+
+{-|-}
+rsaSsaPkcs1V1_5KeyTestsHelper secureContext label { encryptionLabel, modulusLength, hash } =
+    let
+        withLabel string =
+            label ++ ": " ++ string
+    in
+    concat
+        [ await
+            (Crypto.generateRsaSsaPkcs1V1_5KeyPair
+                secureContext
+                { modulusLength = modulusLength
+                , hash = hash
+                , extractable = Crypto.CannotBeExtracted
+                }
+            )
+            (withLabel "Generating non-extractable RSA-SSA-PKCS1v1 key pair")
+            (\{ publicKey, privateKey } ->
+                concat
+                    [ await
+                        (Crypto.exportRsaSsaPkcs1V1_5PublicKeyAsSpki publicKey)
+                        "Exporting the generated public key as SPKI"
+                        (\exportedPublicKey ->
+                            await
+                                (Crypto.importRsaSsaPkcs1V1_5PublicKeyFromSpki
+                                    secureContext
+                                    { hash = hash
+                                    }
+                                    exportedPublicKey
+                                )
+                                "Importing the exported key with the same hash"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportRsaSsaPkcs1V1_5PublicKeyAsJwk importedKey publicKey "When importing the key with the same hash, succeeds"
+                                )
+                        )
+                    , await
+                        (Crypto.exportRsaSsaPkcs1V1_5PublicKeyAsJwk publicKey)
+                        "Exporting the generated public key as JWK"
+                        (\exportedPublicKey ->
+                            concat
+                                [ await
+                                    (Crypto.importRsaSsaPkcs1V1_5PublicKeyFromJwk
+                                        secureContext
+                                        { hash = hash
+                                        }
+                                        exportedPublicKey
+                                    )
+                                    "Importing the exported key with the same hash"
+                                    (\importedKey ->
+                                        sameJwk Crypto.exportRsaSsaPkcs1V1_5PublicKeyAsJwk importedKey publicKey "When importing the key with the same hash, succeeds"
+                                    )
+                                , awaitError
+                                    (Crypto.importRsaSsaPkcs1V1_5PublicKeyFromJwk
+                                        secureContext
+                                        { hash = shuffleDigestAlgorithm hash
+                                        }
+                                        exportedPublicKey
+                                    )
+                                    "Importing the exported key with a different hash"
+                                    (\err ->
+                                        test "When importing a JWK key with a different hash"
+                                            (\_ ->
+                                                Expect.equal err Crypto.ImportRsaKeyError
+                                            )
+                                    )
+                                ]
+                        )
+                    , awaitError
+                        (Crypto.exportRsaSsaPkcs1V1_5PrivateKeyAsPkcs8 privateKey)
+                        "Exporting the generated private key as PKCS8"
+                        (\err ->
+                            test "When exporting non-extractable private key, fails with the correct error"
+                                (\_ ->
+                                    Expect.equal err Crypto.KeyNotExportable
+                                )
+                        )
+                    , awaitError
+                        (Crypto.exportRsaSsaPkcs1V1_5PrivateKeyAsJwk privateKey)
+                        "Exporting the generated private key as JWK"
+                        (\err ->
+                            test "When exporting non-extractable private key, fails with the correct error"
+                                (\_ ->
+                                    Expect.equal err Crypto.KeyNotExportable
+                                )
+                        )
+                    ]
+            )
+        , await
+            (Crypto.generateRsaSsaPkcs1V1_5KeyPair
+                secureContext
+                { modulusLength = modulusLength
+                , hash = hash
+                , extractable = Crypto.CanBeExtracted
+                }
+            )
+            (withLabel "Generating extractable RSA-SSA-PKCS1v1 key pair")
+            (\{ publicKey, privateKey } ->
+                let
+                    bytesToSign =
+                        Bytes.fromString "hello"
+                in
+                concat
+                    [ await
+                        (Crypto.exportRsaSsaPkcs1V1_5PublicKeyAsSpki publicKey)
+                        "Exporting the generated public key as SPKI"
+                        (\exportedPublicKey ->
+                            await
+                                (Crypto.importRsaSsaPkcs1V1_5PublicKeyFromSpki 
+                                    secureContext
+                                    { hash = hash
+                                    }
+                                    exportedPublicKey
+                                )
+                                "Importing the exported key with the same hash"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportRsaSsaPkcs1V1_5PublicKeyAsJwk importedKey publicKey "When importing the key with the same hash, succeeds"
+                                )
+                        )
+                    , await
+                        (Crypto.exportRsaSsaPkcs1V1_5PublicKeyAsJwk publicKey)
+                        "Exporting the generated public key as JWK"
+                        (\exportedPublicKey ->
+                            concat
+                                [ await
+                                    (Crypto.importRsaSsaPkcs1V1_5PublicKeyFromJwk
+                                        secureContext
+                                        { hash = hash
+                                        }
+                                        exportedPublicKey
+                                    )
+                                    "Importing the exported key with the same hash"
+                                    (\importedKey ->
+                                        sameJwk Crypto.exportRsaSsaPkcs1V1_5PublicKeyAsJwk importedKey publicKey "When importing the key with the same hash, succeeds"
+                                    )
+                                , awaitError
+                                    (Crypto.importRsaSsaPkcs1V1_5PublicKeyFromJwk
+                                        secureContext
+                                        { hash = shuffleDigestAlgorithm hash
+                                        }
+                                        exportedPublicKey
+                                    )
+                                    "Importing the exported key with a different hash"
+                                    (\err ->
+                                        test "When importing a JWK key with a different hash"
+                                            (\_ ->
+                                                Expect.equal err Crypto.ImportRsaKeyError
+                                            )
+                                    )
+                                ]
+                        )
+                    , await
+                        (Crypto.exportRsaSsaPkcs1V1_5PrivateKeyAsPkcs8 privateKey)
+                        "Exporting the generated private key as PKCS8"
+                        (\exportedPrivateKey ->
+                            await
+                                (Crypto.importRsaSsaPkcs1V1_5PrivateKeyFromPkcs8
+                                    secureContext
+                                    Crypto.CanBeExtracted
+                                    { hash = hash
+                                    }
+                                    exportedPrivateKey
+                                )
+                                "Importing the exported key with the same hash"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportRsaSsaPkcs1V1_5PrivateKeyAsJwk importedKey privateKey "When importing the key with the same hash, succeeds"
+                                )
+                        )
+                    , await
+                        (Crypto.exportRsaSsaPkcs1V1_5PrivateKeyAsJwk privateKey)
+                        "Exporting the generated private key as JWK"
+                        (\exportedPrivateKey ->
+                            concat
+                                [ await
+                                    (Crypto.importRsaSsaPkcs1V1_5PrivateKeyFromJwk
+                                        secureContext
+                                        Crypto.CanBeExtracted
+                                        { hash = hash
+                                        }
+                                        exportedPrivateKey
+                                    )
+                                    "Importing the exported key with the same hash"
+                                    (\importedKey ->
+                                        sameJwk Crypto.exportRsaSsaPkcs1V1_5PrivateKeyAsJwk importedKey privateKey "When importing the key with the same hash, succeeds"
+                                    )
+                                , awaitError
+                                    (Crypto.importRsaSsaPkcs1V1_5PrivateKeyFromJwk
+                                        secureContext
+                                        Crypto.CanBeExtracted
+                                        { hash = shuffleDigestAlgorithm hash
+                                        }
+                                        exportedPrivateKey
+                                    )
+                                    "Importing the exported key with a different hash"
+                                    (\err ->
+                                        test "When importing a JWK key with a different hash"
+                                            (\_ ->
+                                                Expect.equal err Crypto.ImportRsaKeyError
+                                            )
+                                    )
+                                ]
+                        )
+                    , await
+                        (Crypto.signWithRsaSsaPkcs1V1_5 privateKey bytesToSign)
+                        "Sign some bytes"
+                        (\signature ->
+                            concat
+                                [ await
+                                    (Crypto.verifyWithRsaSsaPkcs1V1_5 publicKey signature bytesToSign)
+                                    "Verifying signed bytes"
+                                    (\verifiedBytes ->
+                                        test "The verified bytes are the same as the bytes passed to verify function"
+                                            (\_ ->
+                                                Expect.equal verifiedBytes bytesToSign
+                                            )
+                                    )
+                                , awaitError
+                                    (Crypto.verifyWithRsaSsaPkcs1V1_5 publicKey signature (Bytes.fromString "some other bytes"))
+                                    "Verifying bytes that were not signed"
+                                    (\_ ->
+                                        test "Fails when bytes that are being verified are different than what was signed"
+                                            (\_ ->
+                                                Expect.pass
+                                            )
+                                    )
+                                ]
+                        )
+                    ]
+            )
+        ]
+
+
+
+-- RSA-PSS Tests
+
+
+{-|-}
+rsaPssTests secureContext =
+    let
+        helper =
+            rsaPssTestsHelper secureContext
+    in
+    concat
+        [ helper
+            "RSA-PSS Crypto.Sha256 + 2048"
+            { modulusLength = 2048
+            , hash = Crypto.Sha256
+            }
+        , helper
+            "RSA-PSS Crypto.Sha384 + 2048"
+            { modulusLength = 2048
+            , hash = Crypto.Sha384
+            }
+        , helper
+            "RSA-PSS Crypto.Sha512 + 2048"
+            { modulusLength = 2048
+            , hash = Crypto.Sha512
+            }
+        , helper
+            "RSA-PSS Crypto.Sha256 + 4096"
+            { modulusLength = 4096
+            , hash = Crypto.Sha256
+            }
+        , helper
+            "RSA-PSS Crypto.Sha384 + 4096"
+            { modulusLength = 4096
+            , hash = Crypto.Sha384
+            }
+        , helper
+            "RSA-PSS Crypto.Sha512 + 4096"
+            { modulusLength = 4096
+            , hash = Crypto.Sha512
+            }
+        ]
+
+
+{-|-}
+rsaPssTestsHelper secureContext label { modulusLength, hash } =
+    let
+        withLabel string =
+            label ++ ": " ++ string
+    in
+    concat
+        [ await
+            (Crypto.generateRsaPssKeyPair
+                secureContext
+                { modulusLength = modulusLength
+                , hash = hash
+                , extractable = Crypto.CannotBeExtracted
+                } 
+            )
+            (withLabel "Generating non-extractable RSA-PSS key pair")
+            (\{ publicKey, privateKey } ->
+                concat
+                    [ await
+                        (Crypto.exportRsaPssPublicKeyAsSpki publicKey)
+                        "Exporting the generated public key as SPKI"
+                        (\exportedPublicKey ->
+                            await
+                                (Crypto.importRsaPssPublicKeyFromSpki 
+                                    secureContext
+                                    { hash = hash
+                                    }
+                                    exportedPublicKey
+                                )
+                                "Importing the exported key with the same hash"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportRsaPssPublicKeyAsJwk importedKey publicKey "When importing the key with the same hash, succeeds"
+                                )
+                        )
+                    , await
+                        (Crypto.exportRsaPssPublicKeyAsJwk publicKey)
+                        "Exporting the generated public key as JWK"
+                        (\exportedPublicKey ->
+                            concat
+                                [ await
+                                    (Crypto.importRsaPssPublicKeyFromJwk
+                                        secureContext
+                                        { hash = hash
+                                        }
+                                        exportedPublicKey
+                                    )
+                                    "Importing the exported key with the same hash"
+                                    (\importedKey ->
+                                        sameJwk Crypto.exportRsaPssPublicKeyAsJwk importedKey publicKey "When importing the key with the same hash, succeeds"
+                                    )
+                                , awaitError
+                                    (Crypto.importRsaPssPublicKeyFromJwk
+                                        secureContext
+                                        { hash = shuffleDigestAlgorithm hash
+                                        }
+                                        exportedPublicKey
+                                    )
+                                    "Importing the exported key with a different hash"
+                                    (\err ->
+                                        test "When importing a JWK key with a different hash"
+                                            (\_ ->
+                                                Expect.equal err Crypto.ImportRsaKeyError
+                                            )
+                                    )
+                                ]
+                        )
+                    , awaitError
+                        (Crypto.exportRsaPssPrivateKeyAsPkcs8 privateKey)
+                        "Exporting the generated private key as PKCS8"
+                        (\err ->
+                            test "When exporting non-extractable private key, fails with the correct error"
+                                (\_ ->
+                                    Expect.equal err Crypto.KeyNotExportable
+                                )
+                        )
+                    , awaitError
+                        (Crypto.exportRsaPssPrivateKeyAsJwk privateKey)
+                        "Exporting the generated private key as JWK"
+                        (\err ->
+                            test "When exporting non-extractable private key, fails with the correct error"
+                                (\_ ->
+                                    Expect.equal err Crypto.KeyNotExportable
+                                )
+                        )
+                    ]
+            )
+            , await
+                (Crypto.generateRsaPssKeyPair
+                    secureContext
+                    { modulusLength = modulusLength
+                    , hash = hash
+                    , extractable = Crypto.CanBeExtracted
+                    }
+                )
+                (withLabel "Generating extractable RSA-PSS key pair")
+                (\{ publicKey, privateKey } ->
+                    let
+                        bytesToSign =
+                            Bytes.fromString "hello"
+                    in
+                    concat
+                        [ await
+                            (Crypto.exportRsaPssPublicKeyAsSpki publicKey)
+                            "Exporting the generated public key as SPKI"
+                            (\exportedPublicKey ->
+                                await
+                                    (Crypto.importRsaPssPublicKeyFromSpki 
+                                        secureContext
+                                        { hash = hash
+                                        }
+                                        exportedPublicKey
+                                    )
+                                    "Importing the exported key with the same hash"
+                                    (\importedKey ->
+                                        sameJwk Crypto.exportRsaPssPublicKeyAsJwk importedKey publicKey "When importing the key with the same hash, succeeds"
+                                    )
+                            )
+                        , await
+                            (Crypto.exportRsaPssPublicKeyAsJwk publicKey)
+                            "Exporting the generated public key as JWK"
+                            (\exportedPublicKey ->
+                                concat
+                                    [ await
+                                        (Crypto.importRsaPssPublicKeyFromJwk
+                                            secureContext
+                                            { hash = hash
+                                            }exportedPublicKey
+                                        )
+                                        "Importing the exported key with the same hash"
+                                        (\importedKey ->
+                                            sameJwk Crypto.exportRsaPssPublicKeyAsJwk importedKey publicKey "When importing the key with the same hash, succeeds"
+                                        )
+                                    , awaitError
+                                        (Crypto.importRsaPssPublicKeyFromJwk
+                                            secureContext
+                                            { hash = shuffleDigestAlgorithm hash
+                                            }
+                                            exportedPublicKey
+                                        )
+                                        "Importing the exported key with a different hash"
+                                        (\err ->
+                                            test "When importing a JWK key with a different hash"
+                                                (\_ ->
+                                                    Expect.equal err Crypto.ImportRsaKeyError
+                                                )
+                                        )
+                                    ]
+                            )
+                        , await
+                            (Crypto.exportRsaPssPrivateKeyAsPkcs8 privateKey)
+                            "Exporting the generated private key as PKCS8"
+                            (\exportedPrivateKey ->
+                                await
+                                    (Crypto.importRsaPssPrivateKeyFromPkcs8
+                                        secureContext
+                                        Crypto.CanBeExtracted
+                                        { hash = hash
+                                        }
+                                        exportedPrivateKey
+                                    )
+                                    "Importing the exported key with the same hash"
+                                    (\importedKey ->
+                                        sameJwk Crypto.exportRsaPssPrivateKeyAsJwk importedKey privateKey "When importing the key with the same hash, succeeds"
+                                    )
+                            )
+                        , await
+                            (Crypto.exportRsaPssPrivateKeyAsJwk privateKey)
+                            "Exporting the generated private key as JWK"
+                            (\exportedPrivateKey ->
+                                concat
+                                    [ await
+                                        (Crypto.importRsaPssPrivateKeyFromJwk
+                                            secureContext
+                                            Crypto.CanBeExtracted
+                                            { hash = hash
+                                            }
+                                            exportedPrivateKey
+                                        )
+                                        "Importing the exported key with the same hash"
+                                        (\importedKey ->
+                                            sameJwk Crypto.exportRsaPssPrivateKeyAsJwk importedKey privateKey "When importing the key with the same hash, succeeds"
+                                        )
+                                    , awaitError
+                                        (Crypto.importRsaPssPrivateKeyFromJwk
+                                            secureContext
+                                            Crypto.CanBeExtracted
+                                            { hash = shuffleDigestAlgorithm hash
+                                            }
+                                            exportedPrivateKey
+                                        )
+                                        "Importing the exported key with a different hash"
+                                        (\err ->
+                                            test "When importing a JWK key with a different hash"
+                                                (\_ ->
+                                                    Expect.equal err Crypto.ImportRsaKeyError
+                                                )
+                                        )
+                                    ]
+                            )
+                        , await
+                            (Crypto.signWithRsaPss { salt = digestAlgorithmMaxSalt hash } privateKey bytesToSign)
+                            "Sign some bytes"
+                            (\signature ->
+                                concat
+                                    [ await
+                                        (Crypto.verifyWithRsaPss { salt = digestAlgorithmMaxSalt hash } publicKey signature bytesToSign)
+                                        "Verifying signed bytes"
+                                        (\verifiedBytes ->
+                                            test "The verified bytes are the same as the bytes passed to verification function"
+                                                (\_ ->
+                                                    Expect.equal verifiedBytes bytesToSign
+                                                )
+                                        )
+                                    , awaitError
+                                        (Crypto.verifyWithRsaPss { salt = (digestAlgorithmMaxSalt hash + 100) } publicKey signature bytesToSign)
+                                        "Verifying signed bytes with invalid salt"
+                                        (\_ ->
+                                            test "Fails when verifying with the wrong salt"
+                                                (\_ ->
+                                                    Expect.pass
+                                                )
+                                        )
+                                    , awaitError
+                                        (Crypto.verifyWithRsaPss { salt = digestAlgorithmMaxSalt hash } publicKey signature (Bytes.fromString "some other bytes"))
+                                        "Verifying bytes that were not signed"
+                                        (\_ ->
+                                            test "Fails when bytes that are being verified are different than what was signed"
+                                                (\_ ->
+                                                    Expect.pass
+                                                )
+                                        )
+                                    ]
+                            )
+                        , awaitError
+                            (Crypto.signWithRsaPss { salt = (digestAlgorithmMaxSalt hash + 1) } privateKey bytesToSign)
+                            "Sign some bytes with invalid salt"
+                            (\err ->
+                                test "When signing bytes with invalid salt, fails"
+                                    (\_ ->
+                                        Expect.equal err Crypto.RsaPssSigningErrorInvalidSalt
+                                    )
+                            )
+                        ]
+                )
+        ]
+
+
+
+-- ECDSA Tests
+
+
+{-|-}
+ecdsaTests secureContext =
+    concat
+        [ ecdsaTestsHelper
+            secureContext
+            "P256 named curve, SHA256"
+            { namedCurve = Crypto.P256
+            , digestAlgorithm = Crypto.Sha256
+            }
+        , ecdsaTestsHelper
+            secureContext
+            "P256 named curve, SHA384"
+            { namedCurve = Crypto.P256
+            , digestAlgorithm = Crypto.Sha384
+            }
+        , ecdsaTestsHelper
+            secureContext
+            "P256 named curve, SHA512"
+            { namedCurve = Crypto.P256
+            , digestAlgorithm = Crypto.Sha512
+            }
+        , ecdsaTestsHelper
+            secureContext
+            "P384 named curve, SHA256"
+            { namedCurve = Crypto.P384
+            , digestAlgorithm = Crypto.Sha256
+            }
+        , ecdsaTestsHelper
+            secureContext
+            "P384 named curve, SHA384"
+            { namedCurve = Crypto.P384
+            , digestAlgorithm = Crypto.Sha384
+            }
+        , ecdsaTestsHelper
+            secureContext
+            "P384 named curve, SHA512"
+            { namedCurve = Crypto.P384
+            , digestAlgorithm = Crypto.Sha512
+            }
+        , ecdsaTestsHelper
+            secureContext
+            "P521 named curve, SHA256"
+            { namedCurve = Crypto.P521
+            , digestAlgorithm = Crypto.Sha256
+            }
+        , ecdsaTestsHelper
+            secureContext
+            "P521 named curve, SHA384"
+            { namedCurve = Crypto.P521
+            , digestAlgorithm = Crypto.Sha384
+            }
+        , ecdsaTestsHelper
+            secureContext
+            "P521 named curve, SHA512"
+            { namedCurve = Crypto.P521
+            , digestAlgorithm = Crypto.Sha512
+            }
+        ]
+
+
+{-|-}
+ecdsaTestsHelper secureContext label { namedCurve, digestAlgorithm } =
+    let
+        withLabel string =
+            label ++ ": " ++ string
+    in
+    concat
+        [ await
+            (Crypto.generateEcdsaKeyPair
+                secureContext
+                { namedCurve = namedCurve 
+                , extractable = Crypto.CannotBeExtracted
+                }
+            )
+            (withLabel "Generating a key that cannot be extracted")
+            (\{ publicKey, privateKey } ->
+                concat
+                    [ await
+                        (Crypto.exportEcdsaPublicKeyAsRaw publicKey)
+                        "Exporting public ECDSA key as RAW when not extractable"
+                        (\exportedKey ->
+                            concat
+                                [ await
+                                    (Crypto.importEcdsaPublicKeyFromRaw
+                                        secureContext
+                                        namedCurve
+                                        exportedKey
+                                    )
+                                    "Importing the exported key with the same named curve"
+                                    (\importedKey ->
+                                        sameJwk Crypto.exportEcdsaPublicKeyAsJwk importedKey publicKey "Imported key equals the original key"
+                                    )
+                                , awaitError
+                                    (Crypto.importEcdsaPublicKeyFromRaw
+                                        secureContext
+                                        (shuffleNamedCurve namedCurve)
+                                        exportedKey
+                                    )
+                                    "Importing the exported key with a different named curve"
+                                        (\err ->
+                                            test "Produces the expected error"
+                                                (\_ ->
+                                                    Expect.equal err Crypto.ImportEcKeyError
+                                                )
+                                        )
+                                ]
+                        )
+                    , await
+                        (Crypto.exportEcdsaPublicKeyAsSpki publicKey)
+                        "Exporting public ECDSA key as SPKI when not extractable"
+                        (\exportedKey ->
+                            concat
+                                [ await
+                                    (Crypto.importEcdsaPublicKeyFromSpki
+                                        secureContext
+                                        namedCurve
+                                        exportedKey
+                                    )
+                                    "Importing the exported key with the same named curve"
+                                    (\importedKey ->
+                                        sameJwk Crypto.exportEcdsaPublicKeyAsJwk importedKey publicKey "Imported key equals the original key"
+                                    )
+                                , awaitError
+                                    (Crypto.importEcdsaPublicKeyFromSpki
+                                        secureContext
+                                        (shuffleNamedCurve namedCurve)
+                                        exportedKey
+                                    )
+                                    "Importing the exported key with a different named curve"
+                                            (\err ->
+                                                test "Produces the expected error"
+                                                    (\_ ->
+                                                        Expect.equal err Crypto.ImportEcKeyError
+                                                    )
+                                            )
+                                ]
+                        )
+                    , await
+                        (Crypto.exportEcdsaPublicKeyAsJwk publicKey)
+                        "Exporting public ECDSA key as JWK when not extractable"
+                        (\exportedKey ->
+                            concat 
+                                [ await
+                                    (Crypto.importEcdsaPublicKeyFromJwk
+                                        secureContext
+                                        namedCurve
+                                        exportedKey
+                                    )
+                                    "Importing the exported key with the same named curve"
+                                    (\importedKey ->
+                                        sameJwk Crypto.exportEcdsaPublicKeyAsJwk importedKey publicKey "Imported key equals the original key"
+                                    )
+                                , awaitError
+                                    (Crypto.importEcdsaPublicKeyFromJwk
+                                        secureContext
+                                        (shuffleNamedCurve namedCurve)
+                                        exportedKey
+                                    )
+                                    "Importing the exported key with a different named curve"
+                                    (\err ->
+                                        test "Produces the expected error"
+                                            (\_ ->
+                                                Expect.equal err Crypto.ImportEcKeyError
+                                            )
+                                    )
+                                ]
+                        )
+                    , awaitError
+                        (Crypto.exportEcdsaPrivateKeyAsPkcs8 privateKey)
+                        "Exporting private ECDSA key as PKCS8 when not extractable"
+                        (\err ->
+                            test "When exporting private key that isn't extractable, fails with expected message"
+                                (\_ ->
+                                    Expect.equal err Crypto.KeyNotExportable
+                                )
+                        )
+                    , awaitError
+                        (Crypto.exportEcdsaPrivateKeyAsJwk privateKey)
+                        "Exporting private ECDSA key as JWK when not extractable"
+                        (\err ->
+                            test "When exporting private key that isn't extractable, fails with expected message"
+                                (\_ ->
+                                    Expect.equal err Crypto.KeyNotExportable
+                                )
+                        )
+                    ]
+            )
+        , await
+            (Crypto.generateEcdsaKeyPair
+                secureContext
+                { namedCurve = namedCurve 
+                , extractable = Crypto.CanBeExtracted
+                }
+            )
+            (withLabel "Generating a key that can be extracted")
+            (\{ publicKey, privateKey } ->
+                let
+                    bytesToSign =
+                        Bytes.fromString "hello"
+                in
+                concat
+                    [ await
+                        (Crypto.exportEcdsaPublicKeyAsRaw publicKey)
+                        "Exporting public ECDSA key as RAW when extractable"
+                        (\exportedKey ->
+                            concat
+                                [ await
+                                    (Crypto.importEcdsaPublicKeyFromRaw
+                                        secureContext
+                                        namedCurve
+                                        exportedKey
+                                    )
+                                    "Importing the exported key with the same named curve"
+                                    (\importedKey ->
+                                        sameJwk Crypto.exportEcdsaPublicKeyAsJwk importedKey publicKey "Imported key equals the original key"
+                                    )
+                                , awaitError
+                                    (Crypto.importEcdsaPublicKeyFromRaw
+                                        secureContext
+                                        (shuffleNamedCurve namedCurve)
+                                        exportedKey
+                                    )
+                                    "Importing the exported key with a different named curve"
+                                    (\err ->
+                                        test "Produces the expected error"
+                                            (\_ ->
+                                                Expect.equal err Crypto.ImportEcKeyError
+                                            )
+                                    )
+                                ]
+                        )
+                    , await
+                        (Crypto.exportEcdsaPublicKeyAsSpki publicKey)
+                        "Exporting public ECDSA key as SPKI when extractable"
+                        (\exportedKey ->
+                            concat
+                                [ await
+                                    (Crypto.importEcdsaPublicKeyFromSpki
+                                        secureContext
+                                        namedCurve
+                                        exportedKey
+                                    )
+                                    "Importing the exported key with the same named curve"
+                                    (\importedKey ->
+                                        sameJwk Crypto.exportEcdsaPublicKeyAsJwk importedKey publicKey "Imported key equals the original key"
+                                    )
+                                , awaitError
+                                    (Crypto.importEcdsaPublicKeyFromSpki
+                                        secureContext
+                                        (shuffleNamedCurve namedCurve)
+                                        exportedKey
+                                    )
+                                    "Importing the exported key with a different named curve"
+                                    (\err ->
+                                        test "Produces the expected error"
+                                            (\_ ->
+                                                Expect.equal err Crypto.ImportEcKeyError
+                                            )
+                                    )
+                                ]
+                        )
+                    , await
+                        (Crypto.exportEcdsaPublicKeyAsJwk publicKey)
+                        "Exporting public ECDSA key as JWK when extractable"
+                        (\exportedKey ->
+                            concat
+                                [ await
+                                    (Crypto.importEcdsaPublicKeyFromJwk
+                                        secureContext
+                                        namedCurve
+                                        exportedKey
+                                    )
+                                    "Importing the exported key with the same named curve"
+                                    (\importedKey ->
+                                        sameJwk Crypto.exportEcdsaPublicKeyAsJwk importedKey publicKey "Imported key equals the original key"
+                                    )
+                                , awaitError
+                                    (Crypto.importEcdsaPublicKeyFromJwk
+                                        secureContext
+                                        (shuffleNamedCurve namedCurve)
+                                        exportedKey
+                                    )
+                                    "Importing the exported key with a different named curve"
+                                    (\err ->
+                                        test "Produces the expected error"
+                                            (\_ ->
+                                                Expect.equal err Crypto.ImportEcKeyError
+                                            )
+                                    )
+                                ]
+                        )
+                    , await
+                        (Crypto.exportEcdsaPrivateKeyAsPkcs8 privateKey)
+                        "Exporting private ECDSA key as PKCS8 when extractable"
+                        (\exportedKey ->
+                            concat 
+                                [ await
+                                    (Crypto.importEcdsaPrivateKeyFromPkcs8
+                                        secureContext
+                                        Crypto.CanBeExtracted
+                                        namedCurve
+                                        exportedKey
+                                    )
+                                    "Importing the exported key with the same named curve"
+                                    (\importedKey ->
+                                        sameJwk Crypto.exportEcdsaPrivateKeyAsJwk importedKey privateKey "Imported key equals the original key"
+                                    )
+                                , awaitError
+                                    (Crypto.importEcdsaPrivateKeyFromPkcs8
+                                        secureContext
+                                        Crypto.CanBeExtracted
+                                        (shuffleNamedCurve namedCurve)
+                                        exportedKey
+                                    )
+                                    "Importing the exported key with a different named curve"
+                                    (\err ->
+                                        test "Produces the expected error"
+                                            (\_ ->
+                                                Expect.equal err Crypto.ImportEcKeyError
+                                            )
+                                    )
+                                ]
+                        )
+                    , await
+                        (Crypto.exportEcdsaPrivateKeyAsJwk privateKey)
+                        "Exporting private ECDSA key as JWK when extractable"
+                        (\exportedKey ->
+                            concat
+                                [ await
+                                    (Crypto.importEcdsaPrivateKeyFromJwk
+                                        secureContext
+                                        Crypto.CanBeExtracted
+                                        namedCurve
+                                        exportedKey
+                                    )
+                                    "Importing the exported key with the same named curve"
+                                    (\importedKey ->
+                                        sameJwk Crypto.exportEcdsaPrivateKeyAsJwk importedKey privateKey "Imported key equals the original key"
+                                    )
+                                , awaitError
+                                    (Crypto.importEcdsaPrivateKeyFromJwk
+                                        secureContext
+                                        Crypto.CanBeExtracted
+                                        (shuffleNamedCurve namedCurve)
+                                        exportedKey
+                                    )
+                                    "Importing the exported key with a different named curve"
+                                    (\err ->
+                                        test "Produces the expected error"
+                                            (\_ ->
+                                                Expect.equal err Crypto.ImportEcKeyError
+                                            )
+                                    )
+                                ]
+                        )
+                    , await
+                        (Crypto.signWithEcdsa digestAlgorithm privateKey bytesToSign)
+                        "Sign some bytes"
+                        (\signature ->
+                            concat
+                                [ await
+                                    (Crypto.verifyWithEcdsa digestAlgorithm publicKey signature bytesToSign)
+                                    "Verifying signed bytes"
+                                    (\verifiedBytes ->
+                                        test "The verified bytes are the same as the signed bytes"
+                                            (\_ ->
+                                                Expect.equal verifiedBytes bytesToSign
+                                            )
+                                    )
+                                , awaitError
+                                    (Crypto.verifyWithEcdsa (shuffleDigestAlgorithm digestAlgorithm) publicKey signature bytesToSign)
+                                    "Verifying signed bytes with shuffled digest algorithm"
+                                    (\_ ->
+                                        test "Fails when using different digest algorithm to verify vs sign"
+                                            (\_ ->
+                                                Expect.pass
+                                            )
+                                    )
+                                , awaitError
+                                    (Crypto.verifyWithEcdsa digestAlgorithm publicKey signature (Bytes.fromString "some other bytes"))
+                                    "Verifying bytes that were not signed"
+                                    (\_ ->
+                                        test "Fails when bytes that are being verified are different than what was signed"
+                                            (\_ ->
+                                                Expect.pass
+                                            )
+                                    )
+                                ]
+                        )
+                    ]
+            )
+        ]
+
+
+
+-- Ed25519 Tests
+
+
+{-|-}
+ed25519Tests secureContext =
+    -- Checks to see if generating a key pair succeeds. This assumes that the platform that's
+    -- running the tests supports this algorithm and other tests can be run. If this fails, 
+    -- it's assumed the platform does not support the algorithm and does not run the test that
+    -- will, ultimately, fail.
+    await
+        (Crypto.generateEd25519KeyPair secureContext Crypto.CannotBeExtracted
+            |> Task.map Just
+            |> Task.onError
+                (\err ->
+                    when err is
+                        Crypto.Ed25519KeyGenerationNotSupported ->
+                            Task.succeed Nothing
+                )
+        )
+        "Ed25519: Checking runtime support"
+        (\maybeKeyPair ->
+            when maybeKeyPair is
+                Just keyPair ->
+                    ed25519SupportedTests secureContext keyPair
+
+                Nothing ->
+                    test "Ed25519 is not supported by this runtime, so Ed25519 tests are skipped"
+                        (\_ ->
+                            Expect.pass
+                        )
+        )
+
+
+{-|-}
+ed25519SupportedTests secureContext { publicKey, privateKey } =
+    concat
+        [ describe "Ed25519: Generated a key that cannot be extracted"
+            [ await
+                (Crypto.exportEd25519PublicKeyAsRaw publicKey)
+                "Exporting public Ed25519 key as RAW when not extractable"
+                (\exportedKey ->
+                    await
+                        (Crypto.importEd25519PublicKeyFromRaw
+                            secureContext
+                            exportedKey
+                        )
+                        "Importing the exported key"
+                        (\importedKey ->
+                            sameJwk Crypto.exportEd25519PublicKeyAsJwk importedKey publicKey "Imported key equals the original key"
+                        )
+                )
+            , await
+                (Crypto.exportEd25519PublicKeyAsSpki publicKey)
+                "Exporting public Ed25519 key as SPKI when not extractable"
+                (\exportedKey ->
+                    await
+                        (Crypto.importEd25519PublicKeyFromSpki
+                            secureContext
+                            exportedKey
+                        )
+                        "Importing the exported key"
+                        (\importedKey ->
+                            sameJwk Crypto.exportEd25519PublicKeyAsJwk importedKey publicKey "Imported key equals the original key"
+                        )
+                )
+            , await
+                (Crypto.exportEd25519PublicKeyAsJwk publicKey)
+                "Exporting public Ed25519 key as JWK when not extractable"
+                (\exportedKey ->
+                    await
+                        (Crypto.importEd25519PublicKeyFromJwk
+                            secureContext
+                            exportedKey
+                        )
+                        "Importing the exported key"
+                        (\importedKey ->
+                            sameJwk Crypto.exportEd25519PublicKeyAsJwk importedKey publicKey "Imported key equals the original key"
+                        )
+                )
+            , awaitError
+                (Crypto.exportEd25519PrivateKeyAsPkcs8 privateKey)
+                "Exporting private Ed25519 key as PKCS8 when not extractable"
+                (\err ->
+                    test "When exporting private key that isn't extractable, fails with expected message"
+                        (\_ ->
+                            Expect.equal err Crypto.KeyNotExportable
+                        )
+                )
+            , awaitError
+                (Crypto.exportEd25519PrivateKeyAsJwk privateKey)
+                "Exporting private Ed25519 key as JWK when not extractable"
+                (\err ->
+                    test "When exporting private key that isn't extractable, fails with expected message"
+                        (\_ ->
+                            Expect.equal err Crypto.KeyNotExportable
+                        )
+                )
+            , await
+                (Crypto.signWithEd25519 privateKey (Bytes.fromString "hello"))
+                "Signing some bytes with a non-extractable key"
+                (\signature ->
+                    await
+                        (Crypto.verifyWithEd25519 publicKey signature (Bytes.fromString "hello"))
+                        "Verifying signed bytes"
+                        (\verifiedBytes ->
+                            test "The verified bytes equal the signed bytes"
+                                (\_ ->
+                                    Expect.equal verifiedBytes (Bytes.fromString "hello")
+                                )
+                        )
+                )
+            ]
+        , await
+            (Crypto.generateEd25519KeyPair
+                secureContext
+                Crypto.CanBeExtracted
+            )
+            "Ed25519: Generating a key that can be extracted"
+            (\extractableKey ->
+                let
+                    bytesToSign =
+                        Bytes.fromString "hello"
+                in
+                concat
+                    [ await
+                        (Crypto.exportEd25519PublicKeyAsRaw extractableKey.publicKey)
+                        "Exporting public Ed25519 key as RAW when extractable"
+                        (\exportedKey ->
+                            await
+                                (Crypto.importEd25519PublicKeyFromRaw
+                                    secureContext
+                                    exportedKey
+                                )
+                                "Importing the exported key"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportEd25519PublicKeyAsJwk importedKey extractableKey.publicKey "Imported key equals the original key"
+                                )
+                        )
+                    , await
+                        (Crypto.exportEd25519PublicKeyAsSpki extractableKey.publicKey)
+                        "Exporting public Ed25519 key as SPKI when extractable"
+                        (\exportedKey ->
+                            await
+                                (Crypto.importEd25519PublicKeyFromSpki
+                                    secureContext
+                                    exportedKey
+                                )
+                                "Importing the exported key"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportEd25519PublicKeyAsJwk importedKey extractableKey.publicKey "Imported key equals the original key"
+                                )
+                        )
+                    , await
+                        (Crypto.exportEd25519PublicKeyAsJwk extractableKey.publicKey)
+                        "Exporting public Ed25519 key as JWK when extractable"
+                        (\exportedKey ->
+                            await
+                                (Crypto.importEd25519PublicKeyFromJwk
+                                    secureContext
+                                    exportedKey
+                                )
+                                "Importing the exported key"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportEd25519PublicKeyAsJwk importedKey extractableKey.publicKey "Imported key equals the original key"
+                                )
+                        )
+                    , await
+                        (Crypto.exportEd25519PrivateKeyAsPkcs8 extractableKey.privateKey)
+                        "Exporting private Ed25519 key as PKCS8 when extractable"
+                        (\exportedKey ->
+                            await
+                                (Crypto.importEd25519PrivateKeyFromPkcs8
+                                    secureContext
+                                    Crypto.CanBeExtracted
+                                    exportedKey
+                                )
+                                "Importing the exported key"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportEd25519PrivateKeyAsJwk importedKey extractableKey.privateKey "Imported key equals the original key"
+                                )
+                        )
+                    , await
+                        (Crypto.exportEd25519PrivateKeyAsJwk extractableKey.privateKey)
+                        "Exporting private Ed25519 key as JWK when extractable"
+                        (\exportedKey ->
+                            await
+                                (Crypto.importEd25519PrivateKeyFromJwk
+                                    secureContext
+                                    Crypto.CanBeExtracted
+                                    exportedKey
+                                )
+                                "Importing the exported key"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportEd25519PrivateKeyAsJwk importedKey extractableKey.privateKey "Imported key equals the original key"
+                                )
+                        )
+                    , await
+                        (Crypto.signWithEd25519 extractableKey.privateKey bytesToSign)
+                        "Sign some bytes"
+                        (\signature ->
+                            concat
+                                [ await
+                                    (Crypto.verifyWithEd25519 extractableKey.publicKey signature bytesToSign)
+                                    "Verifying signed bytes"
+                                    (\verifiedBytes ->
+                                        test "The verified bytes are the same as the signed bytes"
+                                            (\_ ->
+                                                Expect.equal verifiedBytes bytesToSign
+                                            )
+                                    )
+                                , awaitError
+                                    (Crypto.verifyWithEd25519 extractableKey.publicKey signature (Bytes.fromString "some other bytes"))
+                                    "Verifying bytes that were not signed"
+                                    (\_ ->
+                                        test "Fails when bytes that are being verified are different than what was signed"
+                                            (\_ ->
+                                                Expect.pass
+                                            )
+                                    )
+                                ]
+                        )
+                    ]
+            )
+        , awaitError
+            (Crypto.importEd25519PublicKeyFromRaw
+                secureContext
+                (Bytes.fromString "obviously not a valid ed25519 public key")
+            )
+            "Importing an Ed25519 public key from invalid raw bytes"
+            (\err ->
+                test "Produces the expected error"
+                    (\_ ->
+                        Expect.equal err Crypto.ImportEd25519KeyError
+                    )
+            )
+        , awaitError
+            (Crypto.importEd25519PublicKeyFromSpki
+                secureContext
+                (Bytes.fromString "junk")
+            )
+            "Importing an Ed25519 public key from invalid SPKI bytes"
+            (\err ->
+                test "Produces the expected error"
+                    (\_ ->
+                        Expect.equal err Crypto.ImportEd25519KeyError
+                    )
+            )
+        , awaitError
+            (Crypto.importEd25519PrivateKeyFromPkcs8
+                secureContext
+                Crypto.CanBeExtracted
+                (Bytes.fromString "junk")
+            )
+            "Importing an Ed25519 private key from invalid PKCS8 bytes"
+            (\err ->
+                test "Produces the expected error"
+                    (\_ ->
+                        Expect.equal err Crypto.ImportEd25519KeyError
+                    )
+            )
+        ]
+
+
+
+-- HMAC Tests
+
+
+{-|-}
+hmacTests secureContext =
+    let
+        helper =
+            generateHmacTestsHelper secureContext
+    in
+    concat
+        [ helper "HMAC - No length - SHA256"
+            { length = Nothing
+            , digestAlgorithm = Crypto.Sha256
+            }
+        , helper "HMAC - No length - SHA384"
+            { length = Nothing
+            , digestAlgorithm = Crypto.Sha384
+            }
+        , helper "HMAC - No length - SHA512"
+            { length = Nothing
+            , digestAlgorithm = Crypto.Sha512
+            }
+        , helper "HMAC - Small length - SHA256"
+            { length = Just 8
+            , digestAlgorithm = Crypto.Sha256
+            }
+        , helper "HMAC - Small length - SHA384"
+            { length = Just 8
+            , digestAlgorithm = Crypto.Sha384
+            }
+        , helper "HMAC - Small length - SHA512"
+            { length = Just 8
+            , digestAlgorithm = Crypto.Sha512
+            }
+        , helper "HMAC - Large length - SHA256"
+            { length = Just 2048
+            , digestAlgorithm = Crypto.Sha256
+            }
+        , helper "HMAC - SmLargeall length - SHA384"
+            { length = Just 2048
+            , digestAlgorithm = Crypto.Sha384
+            }
+        , helper "HMAC - Large length - SHA512"
+            { length = Just 2048
+            , digestAlgorithm = Crypto.Sha512
+            }
+        , awaitError
+            (Crypto.generateHmacKey 
+                secureContext
+                { length = Just 12
+                , hash = Crypto.Sha256
+                , extractable = Crypto.CanBeExtracted
+                }
+            )
+            "Generate an HMAC key with a length of 12"
+            (\err ->
+                test "When HMAC key is not divisible by 8, produces correct error"
+                    (\_ ->
+                        Expect.equal err Crypto.HmacLengthNotDivisibleByEight
+                    )
+            )
+        ]
+
+
+{-}-}
+generateHmacTestsHelper secureContext label { length, digestAlgorithm } =
+    let
+        withLabel string =
+            label ++ ": " ++ string
+    in
+    concat
+        [ await
+            (Crypto.generateHmacKey 
+                secureContext
+                { length = length
+                , hash = digestAlgorithm
+                , extractable = Crypto.CannotBeExtracted
+                }
+            )
+            (withLabel "Generating an HMAC key that cannot be extracted")
+            (\key ->
+                concat
+                    [ awaitError
+                        (Crypto.exportHmacKeyAsRaw key)
+                        "Exporting key as RAW"
+                        (\err ->
+                            test "When exporting key that isn't exportable, generates the correct error"
+                                (\_ ->
+                                    Expect.equal err Crypto.KeyNotExportable
+                                )
+                        )
+                    , awaitError
+                        (Crypto.exportHmacKeyAsJwk key)
+                        "Exporting key as JWK"
+                        (\err ->
+                            test "When exporting key that isn't exportable, generates the correct error"
+                                (\_ ->
+                                    Expect.equal err Crypto.KeyNotExportable
+                                )
+                        )
+                    ]
+            )
+        , await
+            (Crypto.generateHmacKey 
+                secureContext
+                { length = length
+                , hash = digestAlgorithm
+                , extractable = Crypto.CanBeExtracted
+                }
+            )
+            (withLabel "Generating an HMAC key that can be extracted")
+            (\key ->
+                let
+                    bytesToSign =
+                        Bytes.fromString "hello"
+                in
+                concat
+                    [ await
+                        (Crypto.exportHmacKeyAsRaw key)
+                        "Exporting key as RAW"
+                        (\exportedKey ->
+                            await 
+                                (Crypto.importHmacKeyFromRaw 
+                                    secureContext
+                                    Crypto.CanBeExtracted
+                                    digestAlgorithm
+                                    length
+                                    exportedKey
+                                )
+                                "Importing the key"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportHmacKeyAsJwk importedKey key "The imported key matches the original key"
+                                )
+                        )
+                    , await
+                        (Crypto.exportHmacKeyAsJwk key)
+                        "Exporting key as JWK"
+                        (\exportedKey ->
+                            await 
+                                (Crypto.importHmacKeyFromJwk
+                                    secureContext
+                                    Crypto.CanBeExtracted
+                                    digestAlgorithm
+                                    length
+                                    exportedKey
+                                )
+                                "Importing the key"
+                                (\importedKey ->
+                                    sameJwk Crypto.exportHmacKeyAsJwk importedKey key "The imported key matches the original key"
+                                )
+                        )
+                    , await
+                        (Crypto.signWithHmac key bytesToSign)
+                        "Signing some bytes"
+                        (\signature ->
+                            concat
+                                [ await
+                                    (Crypto.verifyWithHmac key signature bytesToSign)
+                                    "Verifying bytes"
+                                    (\verifiedBytes ->
+                                        test "The verified bytes equal the bytes passed for verification"
+                                            (\_ ->
+                                                Expect.equal verifiedBytes bytesToSign
+                                            )
+                                    )
+                                , awaitError
+                                    (Crypto.verifyWithHmac key signature (Bytes.fromString "different bytes"))
+                                    "Verifying different bytes"
+                                    (\_ ->
+                                        test "Verifying different bytes fails as expected"
+                                            (\_ ->
+                                                Expect.pass
+                                            )
+                                    )
+                                ]
+                        )
+                    ]
+            )
+        ]
+
+
+
+-- Digest Tests
+
+
+{-|-}
+digestTests secureContext =
+    let
+        helper =
+            digestTestsHelper secureContext
+    in
+    concat
+        [ helper "Crypto.Sha256" Crypto.Sha256
+        , helper "Crypto.Sha384" Crypto.Sha384
+        , helper "Crypto.Sha512" Crypto.Sha512
+        ]
+
+
+{-|-}
+digestTestsHelper secureContext label digestAlgorithm =
+    let
+        bytesToHash =
+            Bytes.fromString "Test bytes"
+
+        withLabel string =
+            label ++ ": " ++ string
+    in
+    concat
+        [ await
+            (Crypto.digest secureContext digestAlgorithm bytesToHash)
+            (withLabel "Hashing some bytes")
+            (\hash ->
+                concat 
+                    [ test "The hashed bytes do not equal the original bytes"
+                        (\_ ->
+                            Expect.notEqual hash bytesToHash
+                        )
+                    , await 
+                        (Crypto.digest secureContext digestAlgorithm bytesToHash)
+                        "Hashing the same bytes again"
+                        (\secondHash ->
+                            test "Hashing the same bytes again produces the same hash"
+                                (\_ ->
+                                    Expect.equal hash secondHash
+                                )
+                        )
+                    , await
+                        (Crypto.digest secureContext (shuffleDigestAlgorithm digestAlgorithm) bytesToHash)
+                        "Hashing the same bytes with a different digest algorithm"
+                        (\hashWithDifferentAlgorithm ->
+                            test "The same bytes hashed with a different algorithm do not produce the same hash"
+                                (\_ ->
+                                    Expect.notEqual hashWithDifferentAlgorithm hash
+                                )
+                        )
+                    ]
+            )
+        ]
+
+
+
+-- PBKDF2 Tests
+
+
+{-|-}
+pbkdf2Tests secureContext =
+    let
+        password =
+            Bytes.fromString "examplepassword12345"
+
+        -- 16 bytes — meets the minimum salt length
+        salt =
+            Bytes.fromString "0123456789abcdef"
+
+        differentSalt =
+            Bytes.fromString "fedcba9876543210"
+
+        -- SHA-512 with the OWASP minimum iterations: the cheapest valid combo
+        baseParams =
+            { salt = salt
+            , iterations = 210000
+            , hash = Crypto.Sha512
+            }
+    in
+    concat
+        [ await
+            (Crypto.importPbkdf2KeyFromRaw secureContext password)
+            "PBKDF2: Importing a password as raw bytes"
+            (\key ->
+                concat
+                    [ await
+                        (Crypto.deriveBitsWithPbkdf2 baseParams (Just 256) key)
+                        "Deriving 256 bits with SHA-512"
+                        (\hash ->
+                            concat
+                                [ test "The derived bytes are not equal to the original password"
+                                    (\_ ->
+                                        Expect.notEqual hash password
+                                    )
+                                , await
+                                    (Crypto.deriveBitsWithPbkdf2 baseParams (Just 256) key)
+                                    "Deriving with the same parameters again"
+                                    (\secondHash ->
+                                        test "Deriving with the same parameters produces the same bytes"
+                                            (\_ ->
+                                                Expect.equal hash secondHash
+                                            )
+                                    )
+                                , await
+                                    (Crypto.deriveBitsWithPbkdf2
+                                        { salt = differentSalt
+                                        , iterations = 210000
+                                        , hash = Crypto.Sha512
+                                        }
+                                        (Just 256)
+                                        key
+                                    )
+                                    "Deriving with a different salt"
+                                    (\hashWithDifferentSalt ->
+                                        test "A different salt produces different bytes"
+                                            (\_ ->
+                                                Expect.notEqual hashWithDifferentSalt hash
+                                            )
+                                    )
+                                , await
+                                    (Crypto.deriveBitsWithPbkdf2
+                                        { salt = salt
+                                        , iterations = 220000
+                                        , hash = Crypto.Sha512
+                                        }
+                                        (Just 256)
+                                        key
+                                    )
+                                    "Deriving with a different iteration count"
+                                    (\hashWithDifferentIterations ->
+                                        test "A different iteration count produces different bytes"
+                                            (\_ ->
+                                                Expect.notEqual hashWithDifferentIterations hash
+                                            )
+                                    )
+                                , await
+                                    (Crypto.deriveBitsWithPbkdf2
+                                        { salt = salt
+                                        , iterations = 600000
+                                        , hash = Crypto.Sha256
+                                        }
+                                        (Just 256)
+                                        key
+                                    )
+                                    "Deriving with a different hash algorithm"
+                                    (\hashWithDifferentAlgorithm ->
+                                        test "A different hash algorithm produces different bytes"
+                                            (\_ ->
+                                                Expect.notEqual hashWithDifferentAlgorithm hash
+                                            )
+                                    )
+                                , await
+                                    (Crypto.deriveBitsWithPbkdf2 baseParams Nothing key)
+                                    "Deriving with the default length (Nothing) for SHA-512"
+                                    (\defaultHash ->
+                                        concat
+                                            [ test "Defaults to 512 bits (64 bytes) for SHA-512"
+                                                (\_ ->
+                                                    Expect.equal (Bytes.length defaultHash) 64
+                                                )
+                                            , await
+                                                (Crypto.deriveBitsWithPbkdf2 baseParams (Just 512) key)
+                                                "Deriving with an explicit 512-bit length"
+                                                (\explicitHash ->
+                                                    test "Nothing matches an explicit Just 512 for SHA-512"
+                                                        (\_ ->
+                                                            Expect.equal defaultHash explicitHash
+                                                        )
+                                                )
+                                            ]
+                                    )
+                                , await
+                                    (Crypto.deriveBitsWithPbkdf2
+                                        { salt = salt
+                                        , iterations = 600000
+                                        , hash = Crypto.Sha256
+                                        }
+                                        Nothing
+                                        key
+                                    )
+                                    "Deriving with the default length (Nothing) for SHA-256"
+                                    (\defaultHash ->
+                                        test "Defaults to 256 bits (32 bytes) for SHA-256"
+                                            (\_ ->
+                                                Expect.equal (Bytes.length defaultHash) 32
+                                            )
+                                    )
+                                , await
+                                    (Crypto.deriveBitsWithPbkdf2
+                                        { salt = salt
+                                        , iterations = 600000
+                                        , hash = Crypto.Sha384
+                                        }
+                                        Nothing
+                                        key
+                                    )
+                                    "Deriving with the default length (Nothing) for SHA-384"
+                                    (\defaultHash ->
+                                        test "Defaults to 384 bits (48 bytes) for SHA-384"
+                                            (\_ ->
+                                                Expect.equal (Bytes.length defaultHash) 48
+                                            )
+                                    )
+                                ]
+                        )
+                    , awaitError
+                        (Crypto.deriveBitsWithPbkdf2 baseParams (Just 100) key)
+                        "Deriving bits with a length that is not a multiple of 8"
+                        (\err ->
+                            test "Fails with Pbkdf2DeriveBitsErrorInvalidLength"
+                                (\_ ->
+                                    Expect.equal err Crypto.Pbkdf2DeriveBitsErrorInvalidLength
+                                )
+                        )
+                    , awaitError
+                        (Crypto.deriveBitsWithPbkdf2 baseParams (Just 0) key)
+                        "Deriving bits with a length of 0"
+                        (\err ->
+                            test "Fails with Pbkdf2DeriveBitsErrorInvalidLength"
+                                (\_ ->
+                                    Expect.equal err Crypto.Pbkdf2DeriveBitsErrorInvalidLength
+                                )
+                        )
+                    , awaitError
+                        (Crypto.deriveBitsWithPbkdf2
+                            { salt = Bytes.fromString "tooshort"
+                            , iterations = 210000
+                            , hash = Crypto.Sha512
+                            }
+                            (Just 256)
+                            key
+                        )
+                        "Deriving bits with an 8-byte salt"
+                        (\err ->
+                            test "Fails with Pbkdf2DeriveBitsErrorSaltTooShort"
+                                (\_ ->
+                                    Expect.equal err Crypto.Pbkdf2DeriveBitsErrorSaltTooShort
+                                )
+                        )
+                    , awaitError
+                        (Crypto.deriveBitsWithPbkdf2
+                            -- 15 bytes — one short of the minimum
+                            { salt = Bytes.fromString "0123456789abcde"
+                            , iterations = 210000
+                            , hash = Crypto.Sha512
+                            }
+                            (Just 256)
+                            key
+                        )
+                        "Deriving bits with a salt of exactly 15 bytes (one below minimum)"
+                        (\err ->
+                            test "Fails with Pbkdf2DeriveBitsErrorSaltTooShort"
+                                (\_ ->
+                                    Expect.equal err Crypto.Pbkdf2DeriveBitsErrorSaltTooShort
+                                )
+                        )
+                    , awaitError
+                        (Crypto.deriveBitsWithPbkdf2
+                            { salt = Bytes.fromString ""
+                            , iterations = 210000
+                            , hash = Crypto.Sha512
+                            }
+                            (Just 256)
+                            key
+                        )
+                        "Deriving bits with an empty salt"
+                        (\err ->
+                            test "Fails with Pbkdf2DeriveBitsErrorSaltTooShort"
+                                (\_ ->
+                                    Expect.equal err Crypto.Pbkdf2DeriveBitsErrorSaltTooShort
+                                )
+                        )
+                    , awaitError
+                        (Crypto.deriveBitsWithPbkdf2
+                            { salt = salt
+                            , iterations = 209999
+                            , hash = Crypto.Sha512
+                            }
+                            (Just 256)
+                            key
+                        )
+                        "Deriving bits with iterations one below the SHA-512 minimum"
+                        (\err ->
+                            test "Fails with Pbkdf2DeriveBitsErrorIterationsInvalid"
+                                (\_ ->
+                                    Expect.equal err Crypto.Pbkdf2DeriveBitsErrorIterationsInvalid
+                                )
+                        )
+                    , awaitError
+                        (Crypto.deriveBitsWithPbkdf2
+                            { salt = salt
+                            , iterations = 599999
+                            , hash = Crypto.Sha256
+                            }
+                            (Just 256)
+                            key
+                        )
+                        "Deriving bits with iterations one below the SHA-256 minimum"
+                        (\err ->
+                            test "Fails with Pbkdf2DeriveBitsErrorIterationsInvalid"
+                                (\_ ->
+                                    Expect.equal err Crypto.Pbkdf2DeriveBitsErrorIterationsInvalid
+                                )
+                        )
+                    , awaitError
+                        (Crypto.deriveBitsWithPbkdf2
+                            { salt = salt
+                            , iterations = 599999
+                            , hash = Crypto.Sha384
+                            }
+                            (Just 256)
+                            key
+                        )
+                        "Deriving bits with iterations one below the SHA-384 minimum"
+                        (\err ->
+                            test "Fails with Pbkdf2DeriveBitsErrorIterationsInvalid"
+                                (\_ ->
+                                    Expect.equal err Crypto.Pbkdf2DeriveBitsErrorIterationsInvalid
+                                )
+                        )
+                    , awaitError
+                        (Crypto.deriveBitsWithPbkdf2
+                            { salt = salt
+                            , iterations = 0
+                            , hash = Crypto.Sha512
+                            }
+                            (Just 256)
+                            key
+                        )
+                        "Deriving bits with zero iterations"
+                        (\err ->
+                            test "Fails with Pbkdf2DeriveBitsErrorIterationsInvalid"
+                                (\_ ->
+                                    Expect.equal err Crypto.Pbkdf2DeriveBitsErrorIterationsInvalid
+                                )
+                        )
+                    , awaitError
+                        (Crypto.deriveBitsWithPbkdf2
+                            { salt = salt
+                            , iterations = -1
+                            , hash = Crypto.Sha512
+                            }
+                            (Just 256)
+                            key
+                        )
+                        "Deriving bits with negative iterations"
+                        (\err ->
+                            test "Fails with Pbkdf2DeriveBitsErrorIterationsInvalid"
+                                (\_ ->
+                                    Expect.equal err Crypto.Pbkdf2DeriveBitsErrorIterationsInvalid
+                                )
+                        )
+                    , await
+                        (Crypto.importPbkdf2KeyFromRaw secureContext (Bytes.fromString "different password"))
+                        "Importing a different password"
+                        (\differentKey ->
+                            await
+                                (Crypto.deriveBitsWithPbkdf2 baseParams (Just 256) differentKey)
+                                "Deriving from the different password"
+                                (\differentPasswordHash ->
+                                    await
+                                        (Crypto.deriveBitsWithPbkdf2 baseParams (Just 256) key)
+                                        "Deriving from the original password again"
+                                        (\originalPasswordHash ->
+                                            test "Different passwords produce different bytes"
+                                                (\_ ->
+                                                    Expect.notEqual differentPasswordHash originalPasswordHash
+                                                )
+                                        )
+                                )
+                        )
+                    , await
+                        (Crypto.deriveBitsWithPbkdf2 baseParams Nothing key)
+                        "Password validation: deriving the stored hash"
+                        (\storedHash ->
+                            concat
+                                [ await
+                                    (Crypto.importPbkdf2KeyFromRaw secureContext password
+                                        |> Task.mapError (\_ -> Crypto.Pbkdf2DeriveBitsError)
+                                        |> Task.andThen (Crypto.deriveBitsWithPbkdf2 baseParams Nothing)
+                                    )
+                                    "Re-deriving with the correct password"
+                                    (\correctHash ->
+                                        test "Correct password produces a hash equal to the stored hash"
+                                            (\_ ->
+                                                Expect.equal correctHash storedHash
+                                            )
+                                    )
+                                , await
+                                    (Crypto.importPbkdf2KeyFromRaw secureContext (Bytes.fromString "wrong password")
+                                        |> Task.mapError (\_ -> Crypto.Pbkdf2DeriveBitsError)
+                                        |> Task.andThen (Crypto.deriveBitsWithPbkdf2 baseParams Nothing)
+                                    )
+                                    "Re-deriving with an incorrect password"
+                                    (\wrongHash ->
+                                        test "Incorrect password produces a hash not equal to the stored hash"
+                                            (\_ ->
+                                                Expect.notEqual wrongHash storedHash
+                                            )
+                                    )
+                                ]
+                        )
+                    ]
+            )
+        ]
+
+
+
+-- Utilities
+
+
+{-|-}
+digestAlgorithmMaxSalt : Crypto.DigestAlgorithm -> Int
+digestAlgorithmMaxSalt hash =
+    when hash is
+        Crypto.Sha256 ->
+            32
+
+        Crypto.Sha384 ->
+            48
+
+        Crypto.Sha512 ->
+            64
+
+
+{-|-}
+shuffleNamedCurve : Crypto.EcNamedCurve -> Crypto.EcNamedCurve
+shuffleNamedCurve namedCurve =
+    when namedCurve is
+        Crypto.P256 ->
+            Crypto.P384
+
+        Crypto.P384 ->
+            Crypto.P521
+
+        Crypto.P521 ->
+            Crypto.P256
+
+
+{-| Change the passed `DigestAlgorithm` into another `DigestAlgorithm`.
+
+Used when testing algorithms that use different digest algorithms.
+-}
+shuffleDigestAlgorithm : Crypto.DigestAlgorithm -> Crypto.DigestAlgorithm
+shuffleDigestAlgorithm hash =
+    when hash is
+        Crypto.Sha256 ->
+            Crypto.Sha512
+
+        Crypto.Sha384 ->
+            Crypto.Sha256
+
+        Crypto.Sha512 ->
+            Crypto.Sha384

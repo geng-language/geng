@@ -1,0 +1,733 @@
+module Bitwise exposing
+    ( Bits
+    , countLeadingZeros
+    )
+
+{-| Functions for doing [bitwise operations](https://en.wikipedia.org/wiki/Bitwise_operation).
+
+## Costs
+
+Costs are per call, and every function here is O(1) at every type. The logical
+operations are one machine operation each; a shift is one as well, with a
+comparison or two that clamp its count, which constant folding removes
+where the count is a literal. At `Int64` and `UInt64` on JavaScript each is a
+`BigInt` operation, a shift count widened to a `BigInt` first, and on the BEAM
+a 64-bit value beyond 2^59 in magnitude is a bignum on the heap.
+
+- `and`: It costs O(1).
+- `or`: It costs O(1).
+- `xor`: It costs O(1).
+- `complement`: It costs O(1).
+- `shiftLeftBy`: It costs O(1): one shift, and a clamp of the count.
+- `shiftRightBy`: It costs O(1): one shift, and a clamp of the count.
+- `shiftRightZfBy`: It costs O(1): one shift, and a clamp of the count.
+- `popCount`: It costs O(1): one instruction natively where the machine has
+  one, a dozen operations on JavaScript (on each 32-bit half at `Int64` and
+  `UInt64`), and on the BEAM a step for each one bit, at most the width.
+
+@docs Bits, countLeadingZeros
+
+-}
+
+import Basics exposing (Int, Int64, UInt32, UInt64, Int8, UInt8, Int16, UInt16, Bool, Num, Ord, (<), (>=))
+
+
+{-| The types you can do bitwise arithmetic on: `Int`, `Int64`, `UInt32`,
+`UInt64`, and the four narrow ones, `Int8`, `UInt8`, `Int16` and `UInt16`.
+
+A fourth closed class beside `Num`, `Integral` and `Fractional`, and it exists
+because Geng has eight fixed-width integer types where Gren had one: a
+popcount, a bitset or a protobuf varint helper should be writable once rather
+than copied per width. It is declared here rather than
+in `Basics` for a blunter reason -- `and`, `or` and `xor` are `Basics`'s names
+for the `Bool` operations, and one module cannot hold two values of one name.
+
+**A shift count is an `Int`, whatever the type being shifted is.** A count is
+not a quantity of the same kind as the value: shifting an `Int64` by an `Int64`
+would make every call site convert a number that cannot exceed 64.
+
+**A count outside the width saturates**: it is clamped to `[0, width]`, so
+
+`shiftLeftBy 32` is `0` rather than JavaScript's identity, and `shiftLeftBy -1`
+is the identity rather than a shift by 31. That is the limit of the shift as the
+count grows, which is the only rule that needs no per-target quirk memorized --
+JavaScript masks the count to five bits, C leaves a count at or past the width
+undefined, and the BEAM grows a bignum.
+
+| count | `shiftLeftBy` | `shiftRightZfBy` | `shiftRightBy` |
+|---|---|---|---|
+| `< 0` | identity | identity | identity |
+| `0 .. width-1` | ordinary | ordinary | ordinary |
+| `>= width` | `0` | `0` | `0` if non-negative, `-1` if negative |
+
+    and 12 10 == 8
+
+    or 12 10 == 14
+
+    xor 12 10 == 6
+
+    complement 0 == 0 - 1
+
+    shiftLeftBy 1 5 == 10
+
+    shiftRightBy 1 -32 == 0 - 16
+
+    shiftRightZfBy 1 -32 == 2147483632
+
+    popCount 255 == 8
+
+    popCount -1 == 32
+
+**`popCount` counts the one bits of the value's pattern at its width**, so a
+negative value counts its two's complement ones: `-1` is 32 at `Int`, 8 at
+`Int8` and 64 at `Int64`. The answer is an `Int` at every type, from 0 to the
+width.
+
+-}
+class Bits a where
+    and : a -> a -> a
+    or : a -> a -> a
+    xor : a -> a -> a
+    complement : a -> a
+    shiftLeftBy : Int -> a -> a
+    shiftRightBy : Int -> a -> a
+    shiftRightZfBy : Int -> a -> a
+    popCount : a -> Int
+
+
+-- The logical operations are the primitives unchanged: a 32-bit two's-complement
+-- `and` needs no wrapper, which is why they were `core`'s first four `@prim`
+-- declarations (D143, `docs/m1b-int.md` §I10).
+--
+-- The shifts are not. A4's clamp is written Geng over the raw primitive, whose
+-- precondition is a count in `[0, width)` -- the one place the four backends
+-- would otherwise disagree three ways. Shift counts are overwhelmingly
+-- literals, so constant folding erases the comparison in the code that would
+-- notice it.
+
+
+@prim("i32_and")
+andInt : Int -> Int -> Int
+
+
+@prim("i32_or")
+orInt : Int -> Int -> Int
+
+
+@prim("i32_xor")
+xorInt : Int -> Int -> Int
+
+
+@prim("i32_not")
+complementInt : Int -> Int
+
+
+@prim("i32_shl")
+shlInt : Int -> Int -> Int
+
+
+@prim("i32_shr")
+shrInt : Int -> Int -> Int
+
+
+@prim("i32_ushr")
+ushrInt : Int -> Int -> Int
+
+
+-- `popcnt` at each width answers a value of that width (geng-lang Dgmk14),
+-- converted to an `Int` here: at most 64, so no conversion can change it.
+
+
+@prim("i32_popcnt")
+popcntInt : Int -> Int
+
+
+@prim("i64_popcnt")
+popcntInt64 : Int64 -> Int64
+
+
+@prim("u32_popcnt")
+popcntUInt32 : UInt32 -> UInt32
+
+
+@prim("u64_popcnt")
+popcntUInt64 : UInt64 -> UInt64
+
+
+@prim("i64_to_i32")
+int64ToInt : Int64 -> Int
+
+
+@prim("u32_as_i32")
+uint32ToInt : UInt32 -> Int
+
+
+@prim("u64_to_u32")
+uint64ToUInt32 : UInt64 -> UInt32
+
+
+{-| Bitwise operations on the 32-bit two's-complement pattern, with shift counts
+as [`Bits`](#Bits) gives them.
+-}
+instance Bits Int where
+    popCount a =
+        popcntInt a
+
+    and a b =
+        andInt a b
+
+    or a b =
+        orInt a b
+
+    xor a b =
+        xorInt a b
+
+    complement a =
+        complementInt a
+
+    shiftLeftBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 32 then
+            0
+
+        else
+            shlInt value offset
+
+    shiftRightBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 32 then
+            if value < 0 then
+                -1
+
+            else
+                0
+
+        else
+            shrInt value offset
+
+    shiftRightZfBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 32 then
+            0
+
+        else
+            ushrInt value offset
+
+
+-- D2'S THREE OTHER INTEGER TYPES
+--
+-- A5 gives `Bits` the same four members `Integral` has, and the reason this
+-- module holds their instances rather than the modules named after the types is
+-- `Basics`'s (D148): `Canonicalize.Module` wants every member of a closed class
+-- to have an instance where the class is declared.
+--
+-- **A4's clamp is per width and the class does not carry one.** The `32` in
+-- `instance Bits Int` is `Int`'s; `Int64` and `UInt64` need `64`. That is the
+-- first thing in D2 to want a per-width constant, and `Int64.maxValue` and its
+-- siblings are where §I8.2 put the rest of them.
+--
+-- **A11 on an unsigned type: the two right shifts coincide**, because there is
+-- no sign bit to propagate, so `shiftRightBy` and `shiftRightZfBy` both bind to
+-- `ushr`. The same resolution as `Integral`'s two divisions, for the same
+-- reason: a class member exists at every member type.
+
+
+@prim("i64_and")
+andInt64 : Int64 -> Int64 -> Int64
+
+
+@prim("i64_or")
+orInt64 : Int64 -> Int64 -> Int64
+
+
+@prim("i64_xor")
+xorInt64 : Int64 -> Int64 -> Int64
+
+
+@prim("i64_not")
+complementInt64 : Int64 -> Int64
+
+
+@prim("i64_shl")
+shlInt64 : Int64 -> Int -> Int64
+
+
+@prim("i64_shr")
+shrInt64 : Int64 -> Int -> Int64
+
+
+@prim("i64_ushr")
+ushrInt64 : Int64 -> Int -> Int64
+
+
+{-| Bitwise operations on the 64-bit two's-complement pattern, with shift counts
+as [`Bits`](#Bits) gives them.
+-}
+instance Bits Int64 where
+    popCount a =
+        int64ToInt (popcntInt64 a)
+
+    and a b =
+        andInt64 a b
+
+    or a b =
+        orInt64 a b
+
+    xor a b =
+        xorInt64 a b
+
+    complement a =
+        complementInt64 a
+
+    shiftLeftBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 64 then
+            0
+
+        else
+            shlInt64 value offset
+
+    shiftRightBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 64 then
+            if value < 0 then
+                -1
+
+            else
+                0
+
+        else
+            shrInt64 value offset
+
+    shiftRightZfBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 64 then
+            0
+
+        else
+            ushrInt64 value offset
+
+
+@prim("u32_and")
+andUInt32 : UInt32 -> UInt32 -> UInt32
+
+
+@prim("u32_or")
+orUInt32 : UInt32 -> UInt32 -> UInt32
+
+
+@prim("u32_xor")
+xorUInt32 : UInt32 -> UInt32 -> UInt32
+
+
+@prim("u32_not")
+complementUInt32 : UInt32 -> UInt32
+
+
+@prim("u32_shl")
+shlUInt32 : UInt32 -> Int -> UInt32
+
+
+@prim("u32_ushr")
+ushrUInt32 : UInt32 -> Int -> UInt32
+
+
+{-| Bitwise operations on the 32-bit pattern. At an unsigned type `shiftRightBy`
+and `shiftRightZfBy` both fill with zeros.
+-}
+instance Bits UInt32 where
+    popCount a =
+        uint32ToInt (popcntUInt32 a)
+
+    and a b =
+        andUInt32 a b
+
+    or a b =
+        orUInt32 a b
+
+    xor a b =
+        xorUInt32 a b
+
+    complement a =
+        complementUInt32 a
+
+    shiftLeftBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 32 then
+            0
+
+        else
+            shlUInt32 value offset
+
+    shiftRightBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 32 then
+            0
+
+        else
+            ushrUInt32 value offset
+
+    shiftRightZfBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 32 then
+            0
+
+        else
+            ushrUInt32 value offset
+
+
+@prim("u64_and")
+andUInt64 : UInt64 -> UInt64 -> UInt64
+
+
+@prim("u64_or")
+orUInt64 : UInt64 -> UInt64 -> UInt64
+
+
+@prim("u64_xor")
+xorUInt64 : UInt64 -> UInt64 -> UInt64
+
+
+@prim("u64_not")
+complementUInt64 : UInt64 -> UInt64
+
+
+@prim("u64_shl")
+shlUInt64 : UInt64 -> Int -> UInt64
+
+
+@prim("u64_ushr")
+ushrUInt64 : UInt64 -> Int -> UInt64
+
+
+{-| Bitwise operations on the 64-bit pattern. At an unsigned type `shiftRightBy`
+and `shiftRightZfBy` both fill with zeros.
+-}
+instance Bits UInt64 where
+    popCount a =
+        uint32ToInt (uint64ToUInt32 (popcntUInt64 a))
+
+    and a b =
+        andUInt64 a b
+
+    or a b =
+        orUInt64 a b
+
+    xor a b =
+        xorUInt64 a b
+
+    complement a =
+        complementUInt64 a
+
+    shiftLeftBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 64 then
+            0
+
+        else
+            shlUInt64 value offset
+
+    shiftRightBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 64 then
+            0
+
+        else
+            ushrUInt64 value offset
+
+    shiftRightZfBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 64 then
+            0
+
+        else
+            ushrUInt64 value offset
+
+
+{-| Count the number of leading zero bits in an integer.
+
+    countLeadingZeros 0 == 32
+    countLeadingZeros 1 == 31
+    countLeadingZeros 0xFFFF == 16
+
+It costs O(1): one instruction natively, `Math.clz32` on JavaScript, and on the
+BEAM a loop of at most 32 shifts.
+
+-}
+@prim("i32_clz")
+countLeadingZeros : Int -> Int
+
+
+-- D342'S FOUR NARROW TYPES
+--
+-- `Int`'s primitives on the widened operands and the wrap back, as in
+-- `Basics` (`docs/m1b-narrow-int.md` §NI4), with A4's clamp at 8 or 16. The
+-- logical operations need the wrap for their type and not for their value,
+-- except `complement` at an unsigned type, where the complement of a
+-- zero-extended byte is a negative `Int` and the wrap is what masks it back.
+-- `shiftRightZfBy` at a signed type shifts the *pattern*, so the value is
+-- masked to its width before the logical shift and wrapped after it.
+
+
+@prim("i8_to_i32")
+int8ToInt : Int8 -> Int
+
+
+@prim("i32_to_i8")
+intToInt8 : Int -> Int8
+
+
+{-| Bitwise operations on the 8-bit two's-complement pattern, with shift counts
+as [`Bits`](#Bits) gives them.
+-}
+instance Bits Int8 where
+    popCount a =
+        popcntInt (andInt (int8ToInt a) 255)
+
+    and a b =
+        intToInt8 (andInt (int8ToInt a) (int8ToInt b))
+
+    or a b =
+        intToInt8 (orInt (int8ToInt a) (int8ToInt b))
+
+    xor a b =
+        intToInt8 (xorInt (int8ToInt a) (int8ToInt b))
+
+    complement a =
+        intToInt8 (complementInt (int8ToInt a))
+
+    shiftLeftBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 8 then
+            0
+
+        else
+            intToInt8 (shlInt (int8ToInt value) offset)
+
+    shiftRightBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 8 then
+            if value < 0 then
+                -1
+
+            else
+                0
+
+        else
+            intToInt8 (shrInt (int8ToInt value) offset)
+
+    shiftRightZfBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 8 then
+            0
+
+        else
+            intToInt8 (ushrInt (andInt (int8ToInt value) 255) offset)
+
+
+@prim("u8_to_i32")
+uint8ToInt : UInt8 -> Int
+
+
+@prim("i32_to_u8")
+intToUInt8 : Int -> UInt8
+
+
+{-| Bitwise operations on the 8-bit pattern. At an unsigned type `shiftRightBy`
+and `shiftRightZfBy` both fill with zeros.
+-}
+instance Bits UInt8 where
+    popCount a =
+        popcntInt (uint8ToInt a)
+
+    and a b =
+        intToUInt8 (andInt (uint8ToInt a) (uint8ToInt b))
+
+    or a b =
+        intToUInt8 (orInt (uint8ToInt a) (uint8ToInt b))
+
+    xor a b =
+        intToUInt8 (xorInt (uint8ToInt a) (uint8ToInt b))
+
+    complement a =
+        intToUInt8 (complementInt (uint8ToInt a))
+
+    shiftLeftBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 8 then
+            0
+
+        else
+            intToUInt8 (shlInt (uint8ToInt value) offset)
+
+    shiftRightBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 8 then
+            0
+
+        else
+            intToUInt8 (ushrInt (uint8ToInt value) offset)
+
+    shiftRightZfBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 8 then
+            0
+
+        else
+            intToUInt8 (ushrInt (uint8ToInt value) offset)
+
+
+@prim("i16_to_i32")
+int16ToInt : Int16 -> Int
+
+
+@prim("i32_to_i16")
+intToInt16 : Int -> Int16
+
+
+{-| Bitwise operations on the 16-bit two's-complement pattern, with shift counts
+as [`Bits`](#Bits) gives them.
+-}
+instance Bits Int16 where
+    popCount a =
+        popcntInt (andInt (int16ToInt a) 65535)
+
+    and a b =
+        intToInt16 (andInt (int16ToInt a) (int16ToInt b))
+
+    or a b =
+        intToInt16 (orInt (int16ToInt a) (int16ToInt b))
+
+    xor a b =
+        intToInt16 (xorInt (int16ToInt a) (int16ToInt b))
+
+    complement a =
+        intToInt16 (complementInt (int16ToInt a))
+
+    shiftLeftBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 16 then
+            0
+
+        else
+            intToInt16 (shlInt (int16ToInt value) offset)
+
+    shiftRightBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 16 then
+            if value < 0 then
+                -1
+
+            else
+                0
+
+        else
+            intToInt16 (shrInt (int16ToInt value) offset)
+
+    shiftRightZfBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 16 then
+            0
+
+        else
+            intToInt16 (ushrInt (andInt (int16ToInt value) 65535) offset)
+
+
+@prim("u16_to_i32")
+uint16ToInt : UInt16 -> Int
+
+
+@prim("i32_to_u16")
+intToUInt16 : Int -> UInt16
+
+
+{-| Bitwise operations on the 16-bit pattern. At an unsigned type `shiftRightBy`
+and `shiftRightZfBy` both fill with zeros.
+-}
+instance Bits UInt16 where
+    popCount a =
+        popcntInt (uint16ToInt a)
+
+    and a b =
+        intToUInt16 (andInt (uint16ToInt a) (uint16ToInt b))
+
+    or a b =
+        intToUInt16 (orInt (uint16ToInt a) (uint16ToInt b))
+
+    xor a b =
+        intToUInt16 (xorInt (uint16ToInt a) (uint16ToInt b))
+
+    complement a =
+        intToUInt16 (complementInt (uint16ToInt a))
+
+    shiftLeftBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 16 then
+            0
+
+        else
+            intToUInt16 (shlInt (uint16ToInt value) offset)
+
+    shiftRightBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 16 then
+            0
+
+        else
+            intToUInt16 (ushrInt (uint16ToInt value) offset)
+
+    shiftRightZfBy offset value =
+        if offset < 1 then
+            value
+
+        else if offset >= 16 then
+            0
+
+        else
+            intToUInt16 (ushrInt (uint16ToInt value) offset)

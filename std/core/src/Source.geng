@@ -1,0 +1,212 @@
+module Source exposing
+    ( Source
+    , new, next, close
+    , emit, deliver, Closed(..)
+    )
+
+{-| A mailbox that events arrive in and a `Task` reads.
+
+This is how a long-lived event stream reaches a Geng program: **the host and
+Geng push, and Geng pulls**. A package that owns a
+subscription takes a `Source` from its caller and its implementation emits into
+it; Geng code emits with [`emit`](#emit) or [`deliver`](#deliver); the program
+reads with [`next`](#next) in an ordinary loop.
+
+    printTicks : Int -> Task x {}
+    printTicks count =
+        Task.bracket Source.new Source.close <| \ticks ->
+            Time.every 1000 ticks identity
+                |> Task.andThen
+                    (\timer ->
+                        report count ticks
+                            |> Task.andThen (\_ -> Time.cancel timer)
+                    )
+
+    report : Int -> Source Time.Posix -> Task x {}
+    report remaining ticks =
+        if remaining <= 0 then
+            Task.succeed {}
+
+        else
+            Source.next ticks
+                |> Task.andThen
+                    (\tick ->
+                        when tick is
+                            Nothing ->
+                                Task.succeed {}
+
+                            Just time ->
+                                Console.write (inspect time ++ "\n")
+                                    |> Task.andThen (\_ -> report (remaining - 1) ticks)
+                    )
+
+**Fan-in is free.** Many implementations may emit into one source, and the
+reader sees every event in the order they arrived. That is what replaced
+`Platform.Sub`: a mailbox and a loop, with no router and no compiler privilege.
+
+**A source has one reader, and nothing enforces it**. A second reader
+takes events from the first rather than seeing a copy of them, the way a
+transient handed to two owners copies rather than complaining. Read a source
+from one process.
+
+**A source lasts as long as the tree that made it**. On the BEAM that
+is the Erlang process running the outermost task — a `Beam.Server`, `main`'s,
+a `Beam.Worker`'s, or the Erlang process that called a library's function —
+and when that process ends the source ends with it, open or not: an event
+emitted into it afterwards is dropped, and a timer delivering into it stops.
+Every task that could read it has ended too. On JavaScript a program is one
+tree, so a source lasts as long as the program.
+
+A source nothing can reach any more is freed sooner, like any value, and so is
+a task waiting on it that nothing else can reach: on the BEAM its tree's
+scheduler finds it, a source no task, message, other process or table holds.
+
+## Costs
+
+A source is a queue of events with at most one parked reader: a JavaScript
+array on JavaScript, a ring of slots that doubles when full natively, and on
+the BEAM an Erlang process of its own holding an Erlang `queue`, so reading one
+there is a message to that process and an answer back. Costs are per call.
+
+@docs Source, new, next, close, emit, deliver, Closed
+
+-}
+
+import Array exposing (Array)
+import Basics exposing ((|>), Bool)
+import Maybe exposing (Maybe)
+import Task exposing (Task)
+import Task.Internal
+
+
+{-| A mailbox holding events of type `msg`.
+-}
+type Source msg
+    = Source
+
+
+{-| A new, empty source.
+
+Running this allocates a mailbox, so running it twice gives two — as with any
+`Task`, the value is a description and the effect is the run.
+
+It costs O(1): an empty mailbox, and on the BEAM the Erlang process that holds
+it.
+
+-}
+@prim("source_new")
+new : Task x (Source msg)
+
+
+{-| The next event, once there is one.
+
+This **blocks the process** until an event arrives. It answers `Nothing` when
+the source has been closed and every event already in it has been read, so a
+reader that loops until `Nothing` sees the whole stream and then stops.
+
+In a [`Task.race`](Task#race), a read that loses leaves its event in the
+source, and a task that has read an event has won the race: the others are
+cancelled then, and the race waits for it. A race inside a race keeps the event
+too when only pure work followed the read, so a task that reads should act on
+the event once the race has answered.
+
+It costs amortized O(1) natively, a read of a ring buffer, and on the BEAM, a
+message to the source's process and back, and on JavaScript an `Array.prototype.shift` of the
+queue, which V8 makes O(1) for a short queue and may make O(the queue's length)
+for a long one.
+
+-}
+next : Source msg -> Task x (Maybe msg)
+next source =
+    Task.map Array.first (nextPrim source)
+
+
+{-| Close a source. Events emitted afterwards are dropped, a reader parked on
+[`next`](#next) is answered `Nothing`, and closing twice is not an error.
+
+A source that is opened for the duration of a task belongs under
+`Task.bracket`, which closes it on success, on failure and on cancellation.
+
+It costs O(1), and it answers a parked reader `Nothing`.
+
+-}
+@prim("source_close")
+close : Source msg -> Task x {}
+
+
+{-| Put an event into a source, for its reader. Emitting into a closed source
+does nothing, as it does for an extern: a source is closed by its reader as
+often as by whatever feeds it, so an event that comes after is usually a race
+the emitter cannot see, not its mistake. Use [`deliver`](#deliver)
+where a closed source would be a mistake.
+
+The emitter does not wait for the reader, and one process's events arrive in
+the order it emitted them.
+
+It costs O(1): on JavaScript a push onto the queue, natively a ring buffer's
+write, and on the BEAM a message to the source's process.
+
+-}
+@prim("source_emit")
+emit : Source msg -> msg -> Task x {}
+
+
+{-| Why [`deliver`](#deliver) failed: the source had been closed, so its
+reader will not see the event.
+-}
+type Closed
+    = Closed
+
+
+{-| Put an event into a source, or fail with `Closed` if the source has been
+closed.
+
+Success means the event is queued, and a closed source still answers what is
+queued before `next` answers `Nothing`, so a reader that reads to the end sees
+it.
+
+It costs what [`emit`](#emit) does, and on the BEAM a message back from the
+source's process as well, since that process is what knows it is closed.
+
+-}
+deliver : Source msg -> msg -> Task Closed {}
+deliver source event =
+    deliverPrim source event
+        |> Task.andThen
+            (\taken ->
+                if taken then
+                    Task.succeed {}
+
+                else
+                    Task.fail Closed
+            )
+
+
+-- THE PRIMITIVE BEHIND `deliver`
+
+
+{-| `source_deliver` answers whether the source took the event, and `deliver`
+makes `False` its `Closed` failure here, for the reason `source_next` answers an
+array: the primitive's JavaScript is emitted by the backend, and a constructor
+built there would be one the linker had no reason to keep.
+-}
+@prim("source_deliver")
+deliverPrim : Source msg -> msg -> Task x Bool
+
+
+-- THE PRIMITIVE BEHIND `next`
+
+
+{-| `source_next` answers an array rather than a `Maybe` — empty once the source
+is closed and drained, one element otherwise — and this is where it becomes the
+`Maybe` the caller wants.
+
+The reason is the one `arr_get` had for answering an `a` and leaving
+`Array.get`'s `Maybe` to Geng, except that here it is forced rather than
+chosen: the primitive's JavaScript is emitted by the backend, and a `Just` built
+there would name a constructor the linker had no reason to keep, since a type
+that mentions `Maybe` creates no dependency on its constructors.
+
+-}
+@prim("source_next")
+nextPrim : Source msg -> Task x (Array msg)

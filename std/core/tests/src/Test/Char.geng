@@ -1,0 +1,79 @@
+module Test.Char exposing (suites)
+
+import Array
+import Char exposing (fromCode, isDigit, isHexDigit, isLower, isOctDigit, isUpper, toCode)
+import Expect
+import Test exposing (group, pure)
+
+
+lower =
+    [ 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z' ]
+
+
+upper =
+    [ 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z' ]
+
+
+dec =
+    [ '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' ]
+
+
+oct =
+    Array.takeFirst 8 dec
+
+
+hexLower =
+    Array.takeFirst 6 lower
+
+
+hexUpper =
+    Array.takeFirst 6 upper
+
+
+hex =
+    Array.prepend hexLower hexUpper |> Array.prepend dec
+
+
+lowerCodes =
+    Array.range 97 (97 + Array.length lower - 1)
+
+
+upperCodes =
+    Array.range 65 (65 + Array.length upper - 1)
+
+
+decCodes =
+    Array.range 48 (48 + Array.length dec - 1)
+
+
+oneOf : Eq a => Array a -> a -> Bool
+oneOf array e =
+    Array.member e array
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Char"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "toCode"
+                [ pure "a-z" <| \{} -> Expect.equal lowerCodes (Array.map toCode lower), pure "A-Z" <| \{} -> Expect.equal upperCodes (Array.map toCode upper), pure "0-9" <| \{} -> Expect.equal decCodes (Array.map toCode dec), pure "UTF-16" <| \{} -> Expect.equal 0x0001D306 (Char.toCode '𝌆') ]
+            , group "fromCode"
+                [ pure "a-z" <| \{} -> Expect.equal (Array.map Just lower) (Array.map fromCode lowerCodes), pure "A-Z" <| \{} -> Expect.equal (Array.map Just upper) (Array.map fromCode upperCodes), pure "0-9" <| \{} -> Expect.equal (Array.map Just dec) (Array.map fromCode decCodes), pure "UTF-16" <| \{} -> Expect.equal (Just '𝌆') (Char.fromCode 0x0001D306), pure "Invalid" <| \{} -> Expect.equal Nothing (Char.fromCode -1), pure "replacementChar" <| \{} -> Expect.equal 0xFFFD (Char.toCode Char.replacementChar) ]
+            , group "isLower"
+                [ pure "a-z" <| \{} -> Expect.equal True (Array.all isLower lower), pure "A-Z" <| \{} -> Expect.equal False (Array.any isLower upper), pure "0-9" <| \{} -> Expect.equal False (Array.any isLower dec) ]
+            , group "isUpper"
+                [ pure "a-z" <| \{} -> Expect.equal False (Array.any isUpper lower), pure "A-Z" <| \{} -> Expect.equal True (Array.all isUpper upper), pure "0-9" <| \{} -> Expect.equal False (Array.any isUpper dec) ]
+            , group "isDigit"
+                [ pure "a-z" <| \{} -> Expect.equal False (Array.any isDigit lower), pure "A-Z" <| \{} -> Expect.equal False (Array.any isDigit upper), pure "0-9" <| \{} -> Expect.equal True (Array.all isDigit dec) ]
+            , group "isHexDigit"
+                [ pure "a-z" <| \{} -> Expect.equal (Array.map (oneOf hex) lower) (Array.map isHexDigit lower), pure "A-Z" <| \{} -> Expect.equal (Array.map (oneOf hex) upper) (Array.map isHexDigit upper), pure "0-9" <| \{} -> Expect.equal True (Array.all isHexDigit dec) ]
+            , group "isOctDigit"
+                [ pure "a-z" <| \{} -> Expect.equal False (Array.any isOctDigit lower), pure "A-Z" <| \{} -> Expect.equal False (Array.any isOctDigit upper), pure "0-9" <| \{} -> Expect.equal (Array.map (oneOf oct) dec) (Array.map isOctDigit dec) ]
+            ]
+        }
+    ]

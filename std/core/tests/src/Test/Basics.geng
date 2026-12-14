@@ -1,0 +1,76 @@
+module Test.Basics exposing (suites)
+
+import Array
+import Dict
+import Expect exposing (FloatingPointTolerance(..))
+import Math
+import Set
+import String
+import Test exposing (group, pure)
+
+
+suites : Array Test.Suite
+suites =
+    let
+        comparison =
+            group "Comparison"
+                [ pure "max" <| \{} -> Expect.equal 42 (max 32 42), pure "min" <| \{} -> Expect.equal 42 (min 91 42), pure "clamp low" <| \{} -> Expect.equal 10 (clamp 10 20 5), pure "clamp mid" <| \{} -> Expect.equal 15 (clamp 10 20 15), pure "clamp high" <| \{} -> Expect.equal 20 (clamp 10 20 25), pure "5 < 6" <| \{} -> Expect.equal True (5 < 6), pure "6 < 5" <| \{} -> Expect.equal False (6 < 5), pure "6 < 6" <| \{} -> Expect.equal False (6 < 6), pure "5 > 6" <| \{} -> Expect.equal False (5 > 6), pure "6 > 5" <| \{} -> Expect.equal True (6 > 5), pure "6 > 6" <| \{} -> Expect.equal False (6 > 6), pure "5 <= 6" <| \{} -> Expect.equal True (5 <= 6), pure "6 <= 5" <| \{} -> Expect.equal False (6 <= 5), pure "6 <= 6" <| \{} -> Expect.equal True (6 <= 6), pure "compare \"A\" \"B\"" <| \{} -> Expect.equal LT (compare "A" "B"), pure "compare 'f' 'f'" <| \{} -> Expect.equal EQ (compare 'f' 'f'), pure "compare ['a'] ['b']" <| \{} -> Expect.equal LT (compare [ 'a' ] [ 'b' ]), pure "set equality" <| \{} -> Expect.equal (Set.fromArray [ 1, 2 ]) (Set.fromArray [ 2, 1 ]), pure "dict equality" <| \{} -> Expect.equal (Dict.empty |> Dict.set 1 1 |> Dict.set 2 2) (Dict.empty |> Dict.set 2 2 |> Dict.set 1 1), pure "char equality" <| \{} -> Expect.notEqual '0' '饑' ]
+
+        toStringTests =
+            group "toString Tests"
+                [ pure "toString Int" <| \{} -> Expect.equal "42" (inspect 42)
+                , pure "toString Float" <| \{} -> Expect.equal "42.52" (inspect 42.52)
+                , pure "toString Char" <| \{} -> Expect.equal "'c'" (inspect 'c')
+                , pure "toString Char single quote" <| \{} -> Expect.equal "'\\''" (inspect '\'')
+                , pure "toString Char double quote" <| \{} -> Expect.equal "'\"'" (inspect '"')
+                , pure "toString String single quote" <| \{} -> Expect.equal "\"not 'escaped'\"" (inspect "not 'escaped'")
+                , pure "toString String double quote" <| \{} -> Expect.equal "\"are \\\"escaped\\\"\"" (inspect "are \"escaped\"")
+                , pure "toString record" <| \{} -> Expect.equal "{ field = [0] }" (inspect { field = [ 0 ] })
+                , pure "toString nested constructors, a string with spaces and escapes" <| \{} ->
+                    Expect.equal "Just (Just \"a \\\"b\\\" c\")" (inspect (Just (Just "a \"b\" c")))
+                , pure "toString nested constructors, a string's backslash before its quote" <| \{} ->
+                    Expect.equal "Just \"x\\\\\"" (inspect (Just "x\\"))
+                , pure "toString a constructor of a record" <| \{} -> Expect.equal "Just { a = 1 }" (inspect (Just { a = 1 }))
+                , pure "toString a constructor of a negative" <| \{} -> Expect.equal "Just -1" (inspect (Just -1))
+                ]
+
+        booleanTests =
+            group "Boolean Tests"
+                [ pure "False && False" <| \{} -> Expect.equal False (False && False), pure "False && True" <| \{} -> Expect.equal False (False && True), pure "True && False" <| \{} -> Expect.equal False (True && False), pure "True && True" <| \{} -> Expect.equal True (True && True), pure "False || False" <| \{} -> Expect.equal False (False || False), pure "False || True" <| \{} -> Expect.equal True (False || True), pure "True || False" <| \{} -> Expect.equal True (True || False), pure "True || True" <| \{} -> Expect.equal True (True || True), pure "xor False False" <| \{} -> Expect.equal False (xor False False), pure "xor False True" <| \{} -> Expect.equal True (xor False True), pure "xor True False" <| \{} -> Expect.equal True (xor True False), pure "xor True True" <| \{} -> Expect.equal False (xor True True), pure "not True" <| \{} -> Expect.equal False (not True), pure "not False" <| \{} -> Expect.equal True (not False) ]
+
+        miscTests =
+            group "Miscellaneous Tests"
+                [ pure "isNaN (0/0)" <| \{} -> Expect.equal True (isNaN (0 / 0)), pure "isNaN (sqrt -1)" <| \{} -> Expect.equal True (isNaN (Math.sqrt -1)), pure "isNaN (1/0)" <| \{} -> Expect.equal False (isNaN (1 / 0)), pure "isNaN 1" <| \{} -> Expect.equal False (isNaN 1), pure "isInfinite (0/0)" <| \{} -> Expect.equal False (isInfinite (0 / 0)), pure "isInfinite (sqrt -1)" <| \{} -> Expect.equal False (isInfinite (Math.sqrt -1)), pure "isInfinite (1/0)" <| \{} -> Expect.equal True (isInfinite (1 / 0)), pure "isInfinite 1" <| \{} -> Expect.equal False (isInfinite 1), pure "\"hello\" ++ \"world\"" <| \{} -> Expect.equal "helloworld" ("hello" ++ "world"), pure "[1, 1, 2] ++ [3, 5, 8]" <| \{} -> Expect.equal [ 1, 1, 2, 3, 5, 8 ] ([ 1, 1, 2 ] ++ [ 3, 5, 8 ]) ]
+
+        higherOrderTests =
+            group "Higher Order Helpers"
+                [ pure "identity 'c'" <| \{} -> Expect.equal 'c' (identity 'c')
+                , pure "<|" <| \{} -> Expect.equal 9 (identity <| 3 + 6)
+                , pure "|>" <| \{} -> Expect.equal 9 (3 + 6 |> identity)
+                , pure "<<" <| \{} -> Expect.equal True (not << xor True <| True)
+                , group ">>"
+                    [ pure "with xor" <| \{} ->
+                        (True |> xor True >> not)
+                            |> Expect.equal True
+                    , pure "with a record accessor" <| \{} ->
+                        [ { foo = "NaS", bar = "baz" } ]
+                            |> Array.map (.foo >> String.reverse)
+                            |> Expect.equal [ "SaN" ]
+                    ]
+                ]
+    in
+    [ Test.suite
+        { name = "Basics"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ comparison
+            , toStringTests
+            , booleanTests
+            , miscTests
+            , higherOrderTests
+            ]
+        }
+    ]

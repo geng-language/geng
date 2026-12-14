@@ -1,0 +1,712 @@
+module Inspect exposing
+    ( Inspect
+    , ctor, record, arg
+    , Proxy, none
+    )
+
+{-| Turning a value into a string a person can read.
+
+`inspect` is `Debug.toString`'s replacement and differs from it in the two
+ways that matter: it is available in packages and in optimized builds, and its
+format is **fixed**, the same byte for byte on every backend. The format is
+unstable across Geng versions and pinned within one.
+
+## Costs
+
+`inspect` builds its text with `++` and `String.join`, so it costs what
+`String`'s appends cost. On JavaScript an append is O(1) and makes a rope;
+natively and on the BEAM it writes in place into the room beside the latest
+string grown from a buffer. A derived instance renders each constructor's
+arguments and then asks [`arg`](#arg) whether each one needs parentheses, which
+walks the argument's rendering by `String.popFirst` up to its first space
+outside brackets and quotes. Costs are per call, n being the length of what is
+written.
+
+- `Inspect`: For `core`'s instances `inspect` costs O(n) in the length n of the
+  rendering it writes, a `String`'s escaping each character, and a derived
+  instance also walks each constructor argument's rendering up to its first
+  space outside brackets and quotes ([`arg`](#arg)), so a value that nests
+  constructors inside arrays or records d deep costs O(n·d).
+
+@docs Inspect
+
+
+## Writing an instance
+
+An abstract type whose structure is private supplies its own instance rather
+than deriving one, and these three are how it produces `inspect`'s shapes
+without restating them.
+
+@docs ctor, record, arg
+
+
+## Numbers with a width
+
+A number of a type other than `Int` and `Float` is written as the annotation
+that would type it, `(42 : Int64)`, and an array of them is annotated once,
+`([1, 2] : Array UInt8)`. An instance for a type with no width answers
+`none` from `inspectAnnotation`, and an array of it is written as its elements
+are.
+
+@docs Proxy, none
+
+-}
+
+import Array exposing (Array)
+import Array.Builder
+import Array.Transient exposing (Transient)
+import Basics exposing ((&&), (+), (++), (-), (/), (<), (==), (|>), (||), BigInt, Bool(..), Float, Float32, Fractional, Int, Int16, Int64, Int8, Order(..), UInt16, UInt32, UInt64, UInt8)
+import BigInt
+import Bitwise
+import Char exposing (Char)
+import Int16
+import Int8
+import Maybe exposing (Maybe(..))
+import Result exposing (Result(..))
+import String exposing (String)
+import UInt16
+import UInt8
+import Unicode.Lookup
+
+
+{-| Types that can be rendered as a string.
+
+Every transparent type derives this without asking, the way it derives `Eq` and
+`Ord`. A **function** derives nothing, so `inspect` on one
+is a compile error rather than the `<function>` stock Gren prints.
+
+-}
+class Inspect a where
+    inspect : a -> String
+    inspectAnnotation : Proxy a -> Maybe String
+
+
+{-| A type, with no value: what `inspectAnnotation` is asked about.
+
+The annotation an array gets is a fact about its element *type*, so it has to
+be answerable with no element to ask. `[[], [1, 2]]` at `Array (Array UInt8)`
+is annotated once, and its first element is an array with nothing in it.
+
+-}
+type Proxy a
+    = Proxy
+
+
+{-| What `inspectAnnotation` answers for a type with no width: every type but
+the eight sized numeric types and an array of one.
+
+It costs O(1).
+
+-}
+none : Maybe String
+none =
+    Nothing
+
+
+proxyOf : a -> Proxy a
+proxyOf _ =
+    Proxy
+
+
+element : Proxy (Array a) -> Proxy a
+element _ =
+    Proxy
+
+
+{-| `(42 : Int64)`: a number and the type that would make it one. -}
+annotated : String -> String -> String
+annotated tipe digits =
+    "(" ++ digits ++ " : " ++ tipe ++ ")"
+
+
+{-| What `annotated` wrapped, given the type it wrapped it with: an element of
+an annotated array, written bare because the array's annotation already types
+it. A rendering that is not wrapped, `nan` or an empty array's `[]`, is
+returned as it is.
+
+This undoes the element's own `inspect` rather than asking the class for a
+bare rendering, because a record's witness is built inline at every use: a
+second method that renders the fields would carry each field's
+witness twice, and a record nested n deep would carry 2^n copies.
+
+-}
+unannotated : Maybe String -> String -> String
+unannotated tipe rendered =
+    when tipe is
+        Just t ->
+            let
+                suffix =
+                    " : " ++ t ++ ")"
+            in
+            if String.startsWith "(" rendered && String.endsWith suffix rendered then
+                rendered
+                    |> String.dropFirst 1
+                    |> String.dropLast (String.count suffix)
+
+            else
+                rendered
+
+        Nothing ->
+            rendered
+
+
+brackets : (a -> String) -> Array a -> String
+brackets render xs =
+    "[" ++ String.join ", " (Array.map render xs) ++ "]"
+
+
+
+-- THE THREE SHAPES A DERIVED INSTANCE PRODUCES
+--
+-- The generator decides *which* components to render and this module decides
+-- what the rendering looks like, so R5 is one file rather than a rule spread
+-- between `Canonicalize.Derive` and here. A hand-written instance uses the
+-- same three and comes out looking like a derived one.
+
+
+{-| A constructor and its rendered arguments: `ctor "Just" [ arg (inspect x) ]`.
+
+    ctor "Nothing" [] == "Nothing"
+
+    ctor "Just" [ "1" ] == "Just 1"
+
+It costs O(n) in the length of what it writes.
+
+-}
+ctor : String -> Array String -> String
+ctor name args =
+    if Array.length args == 0 then
+        name
+
+    else
+        name ++ " " ++ String.join " " args
+
+
+{-| A record's fields, which `inspect` orders **alphabetically by name**: a
+Geng record is structural, so declaration order is not a property of its type.
+
+    record [ { name = "x", value = "1" } ] == "{ x = 1 }"
+
+It costs O(n) in the length of what it writes.
+
+-}
+record : Array { name : String, value : String } -> String
+record fields =
+    if Array.length fields == 0 then
+        "{}"
+
+    else
+        "{ "
+            ++ String.join ", " (Array.map (\entry -> entry.name ++ " = " ++ entry.value) fields)
+            ++ " }"
+
+
+{-| One rendered value, ready to be a constructor's argument: parenthesized if
+it is itself a constructor applied to something.
+
+    arg "1" == "1"
+
+    arg "Just 1" == "(Just 1)"
+
+    arg "[1, 2]" == "[1, 2]"
+
+A nested constructor is parenthesized — `Just (Just 1)` — and
+`inspect : a -> String` gives an instance no way to be told it is in an
+argument position. So the decision is made from the rendered string, which is
+exact rather than approximate: `inspect`'s grammar is closed, and a **top-level
+space** appears in exactly one of its shapes. A record's spaces are inside its
+braces, an array's inside its brackets, and a string's or character's inside
+its quotes, so tracking those three is the whole test.
+
+It costs O(k), k being the characters of the rendering before its first space
+outside brackets and quotes, so the whole rendering when there is none (a
+record, an array, a string), plus O(n) to wrap it in parentheses when there is.
+
+-}
+arg : String -> String
+arg rendered =
+    if hasTopLevelSpace 0 Nothing rendered then
+        "(" ++ rendered ++ ")"
+
+    else
+        rendered
+
+
+-- The rendering is walked by `String.popFirst`, which stops at the first
+-- top-level space: a constructor's own space is its fifth character or so.
+-- It was made an `Array Char` first, the whole rendering at every level of a
+-- nested value, so `inspect` of a value nested d deep cost d² (geng-lang
+-- m3-cost.md §CO4, D752).
+hasTopLevelSpace : Int -> Maybe Char -> String -> Bool
+hasTopLevelSpace depth quote chars =
+    when String.popFirst chars is
+        Nothing ->
+            False
+
+        Just { first = c, rest } ->
+            when quote is
+                Just quoteChar ->
+                    if c == '\\' then
+                        -- The escaped character, skipped; `String.dropFirst`
+                        -- would count the whole rest.
+                        when String.popFirst rest is
+                            Just escaped ->
+                                hasTopLevelSpace depth quote escaped.rest
+
+                            Nothing ->
+                                False
+
+                    else if c == quoteChar then
+                        hasTopLevelSpace depth Nothing rest
+
+                    else
+                        hasTopLevelSpace depth quote rest
+
+                Nothing ->
+                    if c == '"' || c == '\'' then
+                        hasTopLevelSpace depth (Just c) rest
+
+                    else if c == '[' || c == '{' || c == '(' then
+                        hasTopLevelSpace (depth + 1) Nothing rest
+
+                    else if c == ']' || c == '}' || c == ')' then
+                        hasTopLevelSpace (depth - 1) Nothing rest
+
+                    else if c == ' ' && depth == 0 then
+                        True
+
+                    else
+                        hasTopLevelSpace depth Nothing rest
+
+
+
+-- THE PRIMITIVES
+--
+-- R5's scalar table, one instance per row. `Int` and `Float` print bare, and
+-- the sized numeric types print as the annotation that would type them (D360).
+-- Inside an annotated array the annotation is taken off again ('unannotated'),
+-- which leaves the digits.
+
+
+{-| The number in decimal, bare: `42`, `-7`. -}
+instance Inspect Int where
+    inspect n =
+        String.fromInt n
+
+    inspectAnnotation _ =
+        Nothing
+
+
+{-| `(42 : Int64)`, sign inside, which is the annotation
+that would type the literal, so `inspect` at any of the sized widths produces
+source that reads back as the same value at the same width.
+-}
+instance Inspect Int64 where
+    inspect n =
+        annotated "Int64" (String.fromInt64 n)
+
+    inspectAnnotation _ =
+        Just "Int64"
+
+
+{-| The number in decimal, annotated with its type: `(42 : UInt32)`, which reads
+back as the same value at the same width.
+-}
+instance Inspect UInt32 where
+    inspect n =
+        annotated "UInt32" (String.fromUInt32 n)
+
+    inspectAnnotation _ =
+        Just "UInt32"
+
+
+{-| The number in decimal, annotated with its type: `(42 : UInt64)`, which reads
+back as the same value at the same width.
+-}
+instance Inspect UInt64 where
+    inspect n =
+        annotated "UInt64" (String.fromUInt64 n)
+
+    inspectAnnotation _ =
+        Just "UInt64"
+
+
+{-| The number in decimal, annotated with its type: `(42 : BigInt)`, which reads
+back as the same value at the same width.
+-}
+instance Inspect BigInt where
+    inspect n =
+        annotated "BigInt" (BigInt.toString n)
+
+    inspectAnnotation _ =
+        Just "BigInt"
+
+
+{-| Written here rather than derived in `BigInt`, which `Inspect` imports for
+the instance above: what `@derive(Inspect)` would write.
+-}
+instance Inspect BigInt.Error where
+    inspect e =
+        when e is
+            BigInt.NotANumber ->
+                "NotANumber"
+
+            BigInt.TooLong r ->
+                ctor "TooLong" [ record [ { name = "digits", value = inspect r.digits }, { name = "limit", value = inspect r.limit } ] ]
+
+    inspectAnnotation _ =
+        Nothing
+
+
+-- D342's four, through `Int`: every narrow value is one.
+
+
+{-| The number in decimal, annotated with its type: `(42 : Int8)`, which reads
+back as the same value at the same width.
+-}
+instance Inspect Int8 where
+    inspect n =
+        annotated "Int8" (String.fromInt (Int8.toInt n))
+
+    inspectAnnotation _ =
+        Just "Int8"
+
+
+{-| The number in decimal, annotated with its type: `(42 : UInt8)`, which reads
+back as the same value at the same width.
+-}
+instance Inspect UInt8 where
+    inspect n =
+        annotated "UInt8" (String.fromInt (UInt8.toInt n))
+
+    inspectAnnotation _ =
+        Just "UInt8"
+
+
+{-| The number in decimal, annotated with its type: `(42 : Int16)`, which reads
+back as the same value at the same width.
+-}
+instance Inspect Int16 where
+    inspect n =
+        annotated "Int16" (String.fromInt (Int16.toInt n))
+
+    inspectAnnotation _ =
+        Just "Int16"
+
+
+{-| The number in decimal, annotated with its type: `(42 : UInt16)`, which reads
+back as the same value at the same width.
+-}
+instance Inspect UInt16 where
+    inspect n =
+        annotated "UInt16" (String.fromInt (UInt16.toInt n))
+
+    inspectAnnotation _ =
+        Just "UInt16"
+
+
+{-| Bare, always a decimal point, and `nan` / `infinity` / `-infinity` for
+the three that exist on every backend. `-0.0` renders with its sign even
+though it compares equal to `0.0`.
+
+`String.fromFloat` lays out the finite form — shortest round-trip digits,
+always a decimal point, `1.0e21` past the thresholds — so what is left here is
+the four values the two functions render **differently**, on purpose:
+`fromFloat` writes what `String.toFloat` can read and this writes what
+`inspect`'s format pins.
+
+-}
+instance Inspect Float where
+    inspect f =
+        if isNaN f then
+            "nan"
+
+        else if isInfinite f then
+            if f < 0.0 then
+                "-infinity"
+
+            else
+                "infinity"
+
+        else if isNegativeZero f then
+            "-0.0"
+
+        else
+            String.fromFloat f
+
+    inspectAnnotation _ =
+        Nothing
+
+
+{-| `(1.5 : Float32)`, over digits that are the shortest to round-trip **as a
+single** -- `String.fromFloat32`'s, which is Ryu at 24 bits of mantissa.
+Through the double's digits
+`inspect (0.1 : Float32)` would be `(0.10000000149011612 : Float32)`: a true
+statement about the value and the wrong string.
+
+**The three non-finite spellings are not annotated.** `nan`, `infinity` and
+`-infinity` are written the same at both widths, because an annotation is a
+literal's type and these are not literals at any width -- every backend has the
+same three values and no way to write one down.
+`(-0.0 : Float32)` is annotated, because it is a literal and because that is
+the value the annotation matters most for: a narrow zero and a wide one look
+alike everywhere else.
+
+-}
+instance Inspect Float32 where
+    inspect f =
+        if isNaN f || isInfinite f then
+            float32Digits f
+
+        else
+            annotated "Float32" (float32Digits f)
+
+    inspectAnnotation _ =
+        Just "Float32"
+
+
+float32Digits : Float32 -> String
+float32Digits f =
+    if isNaN f then
+            "nan"
+
+        else if isInfinite f then
+            if f < 0 then
+                "-infinity"
+
+            else
+                "infinity"
+
+        else if isNegativeZero32 f then
+            "-0.0"
+
+        else
+            String.fromFloat32 f
+
+
+{-| `1.0 / f` is the only thing that tells the two zeros apart, and it has to be
+asked for the **sign** of the infinity rather than for its presence: `1.0 / 0.0`
+is `infinity` and `1.0 / -0.0` is `-infinity`, so `isInfinite` alone answers
+`True` for both.
+-}
+isNegativeZero : Float -> Bool
+isNegativeZero f =
+    f == 0.0 && 1.0 / f < 0.0
+
+
+{-| The same question at the other width.
+
+Written twice rather than once over a constraint, and the constrained version
+was tried: `(Fractional a, Num a, Ord a, Eq a) => a -> Bool` compiles and
+answers correctly at both widths. What it costs is four witnesses passed into a
+two-operation function on every `inspect` of a float, where these two are a
+comparison and a divide with nothing in front of them.
+
+-}
+isNegativeZero32 : Float32 -> Bool
+isNegativeZero32 f =
+    f == 0.0 && 1.0 / f < 0.0
+
+
+{-| `True` or `False`. -}
+instance Inspect Bool where
+    inspect b =
+        if b then
+            "True"
+
+        else
+            "False"
+
+    inspectAnnotation _ =
+        Nothing
+
+
+{-| The character in single quotes, with `\\`, `\'`, `\n`, `\r`, `\t` escaped
+and any other non-printable character as `\u{XXXX}`.
+-}
+instance Inspect Char where
+    inspect c =
+        "'" ++ escape '\'' c ++ "'"
+
+    inspectAnnotation _ =
+        Nothing
+
+
+{-| The text in double quotes, with `\\`, `\"`, `\n`, `\r`, `\t` escaped and
+any other non-printable character as `\u{XXXX}`.
+-}
+instance Inspect String where
+    inspect s =
+        "\"" ++ String.join "" (Array.map (\c -> escape '"' c) (String.toArray s)) ++ "\""
+
+    inspectAnnotation _ =
+        Nothing
+
+
+{-| One character, escaped for whichever quote encloses it.
+
+`\\`, `\"`, `\n`, `\r`, `\t`, and any other non-printable as `\u{XXXX}`
+with uppercase hex and no leading zeros. A quote is escaped only when it is the
+one doing the enclosing, so `'"'` and `"'"` stay readable.
+
+**Non-printable is by general category**, read out of the table
+at the version [`Unicode.version`](Unicode#version) names: general category
+`Cc`, `Cf`, `Cs`, `Co` or `Cn`, or `Zl`, `Zp` or a `Zs` that is not the space
+itself. That is a wider set than the C0 controls this used to test for, and
+`Cn` is why an *unassigned* codepoint escapes — a program's output therefore
+moves when the pin moves, which is why a new Unicode version comes only with a
+minor version of the language.
+
+-}
+escape : Char -> Char -> String
+escape quote c =
+    if c == '\\' then
+        "\\\\"
+
+    else if c == quote then
+        "\\" ++ String.fromChar c
+
+    else if c == '\n' then
+        "\\n"
+
+    else if c == '\r' then
+        "\\r"
+
+    else if c == '\t' then
+        "\\t"
+
+    else if Unicode.Lookup.isNonPrintable c then
+        "\\u{" ++ hex (Char.toCode c) ++ "}"
+
+    else
+        String.fromChar c
+
+
+hex : Int -> String
+hex n =
+    if n < 16 then
+        hexDigit n
+
+    else
+        hex (Bitwise.shiftRightZfBy 4 n) ++ hexDigit (Bitwise.and n 0xF)
+
+
+-- A digit read out of the sixteen rather than computed from `'0'` and `'A'`,
+-- which is what this was until `Char.fromCode` became `Int -> Maybe Char` (C8,
+-- `m1b-str.md` §T12). The arithmetic cannot fail and the `Maybe` it now returns
+-- would have to be discarded with a default character standing in for a digit,
+-- which is a worse thing to write down than an index into a string of the
+-- digits themselves.
+
+
+hexDigit : Int -> String
+hexDigit n =
+    String.slice n (n + 1) "0123456789ABCDEF"
+
+
+
+-- THE TYPES BELOW THIS MODULE IN THE IMPORT GRAPH
+--
+-- `Inspect` names `String`, so everything `String` imports is beneath it and
+-- cannot import back to derive: `Basics`, `Array`, `Maybe` and `Result` are
+-- all in that set. Their instances are written here, which D11 allows because
+-- this is the class's own module. Every core module *above* this one derives
+-- in the ordinary way once it imports `Inspect`.
+
+
+{-| `LT`, `EQ` or `GT`. -}
+instance Inspect Order where
+    inspect order =
+        when order is
+            LT ->
+                "LT"
+
+            EQ ->
+                "EQ"
+
+            GT ->
+                "GT"
+
+    inspectAnnotation _ =
+        Nothing
+
+
+{-| `Nothing`, or `Just` and its value, in parentheses when it needs them.
+-}
+instance Inspect a => Inspect (Maybe a) where
+    inspect m =
+        when m is
+            Just value ->
+                ctor "Just" [ arg (inspect value) ]
+
+            Nothing ->
+                "Nothing"
+
+    inspectAnnotation _ =
+        Nothing
+
+
+{-| `Ok` or `Err` and its value, in parentheses when it needs them. -}
+instance (Inspect error, Inspect value) => Inspect (Result error value) where
+    inspect r =
+        when r is
+            Ok value ->
+                ctor "Ok" [ arg (inspect value) ]
+
+            Err error ->
+                ctor "Err" [ arg (inspect error) ]
+
+    inspectAnnotation _ =
+        Nothing
+
+
+-- `Array.Builder.Builder` is `Array.Transient.Transient`.
+{-| A builder is written as its elements are, as an array, after `Builder`:
+`Builder [1, 2]`, `Builder ([1, 2] : Array UInt8)`. It is read through
+`Array.Builder.slice`, so nothing is written in place; as every class
+method, `inspect` takes its argument, so a builder still in use is
+inspected through a copy.
+-}
+instance Inspect a => Inspect (Transient a) where
+    inspect t =
+        ctor "Builder" [ arg (inspect (Array.Builder.slice 0 (Array.Builder.length t) t)) ]
+
+    inspectAnnotation _ =
+        none
+
+
+{-| `[1, 2, 3]` and `[]`. An element is **not** parenthesized, because a
+bracket already delimits it.
+
+An array whose element type has a width is annotated once, at the
+outermost array whose type has one, and everything inside it is bare --
+`([[], [1, 2]] : Array (Array UInt8))`. The width is read from the element
+**type** through `Proxy`, so an empty inner array is no obstacle. An empty
+array on its own is `[]`, annotated or not: there is no number in it to
+misread.
+
+-}
+instance Inspect a => Inspect (Array a) where
+    inspect xs =
+        if Array.isEmpty xs then
+            "[]"
+
+        else
+            when inspectAnnotation (proxyOf xs) is
+                Just tipe ->
+                    let
+                        inner =
+                            inspectAnnotation (element (proxyOf xs))
+                    in
+                    annotated tipe (brackets (\x -> unannotated inner (inspect x)) xs)
+
+                Nothing ->
+                    brackets (\x -> inspect x) xs
+
+    inspectAnnotation proxy =
+        when inspectAnnotation (element proxy) is
+            Just tipe ->
+                Just ("Array " ++ arg tipe)
+
+            Nothing ->
+                Nothing

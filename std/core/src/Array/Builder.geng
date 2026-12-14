@@ -1,0 +1,769 @@
+module Array.Builder exposing
+    ( Builder
+    , empty, repeat, fromArray
+    , pushLast, append, appendSlice
+    , pushUtf8, spanMasked, appendNarrowed
+    , set, get, getProven, length
+    , update, swap
+    , setMany, fill, copyWithin, moveWithin, rotate
+    , slice, copy, toArray
+    )
+
+{-| The functions in this module allow you to build an `Array` more efficiently.
+Unless you have a performance problem, it's recommended to stick with the functions
+in the `Array` module.
+
+## Costs
+
+On JavaScript and natively a builder is a mutable buffer with the count of its
+elements, written in place. A builder is used at most once: a call that
+writes it gives it up, and the compiler refuses a program that uses it again,
+so each call is given the builder the call
+before answered and nothing can see what a write replaced. Where two are
+wanted, [`copy`](#copy) makes a second with a buffer of its own. Natively a
+buffer of pointers of at most 1 MiB is copied once after each minor collection
+the builder has lived through, so that the collector does not remember every
+element written into it; that is O(1) amortized. On the BEAM a builder is the same persistent 32-way
+tree an `Array` becomes, where a push, `set` or `get` costs O(log₃₂ n), at most
+about five steps, however the builder is used, and `toArray` builds a tuple.
+Each cost is per call, n being the builder's length.
+
+[`append`](#append), [`setMany`](#setMany), [`fill`](#fill) and
+[`copyWithin`](#copyWithin) write a run of m elements in one call: on
+JavaScript and natively one builder and O(m), where
+a loop of `pushLast` or `set` is m calls.
+
+[`update`](#update) and [`swap`](#swap) take an element out of a builder
+while it is written, and [`moveWithin`](#moveWithin) moves elements and says
+what is left where they were. They are for a
+builder of builders, or of other values written in place: written with them,
+an element has one owner while it is out, where one taken out with `get` and
+put back with `set` has two, the builder still holding it, which the compiler
+refuses. Each costs what the `get` and `set` it is made of cost.
+[`rotate`](#rotate) turns a run of elements in one call, so that each is in
+one place afterwards with nothing left behind: a region of a builder of rows
+scrolled.
+
+[`slice`](#slice) and [`copy`](#copy) only look at the builder they are
+given, and copy what they answer out of it, O(n): a copy that leaves the
+builder where it is, for a builder of builders, where [`toArray`](#toArray)
+would take it.
+[`appendSlice`](#appendSlice) copies a run of one builder onto another in
+one call, with no array between them: a row of a builder of rows read out
+onto a page.
+
+@docs Builder, empty, repeat, fromArray, pushLast, append, appendSlice, set, get, getProven, length
+@docs update, swap
+@docs setMany, fill, copyWithin, moveWithin, rotate
+@docs slice, copy, toArray
+
+## Builders of bytes and words
+
+[`pushUtf8`](#pushUtf8) writes a code point as UTF-8 onto a builder of
+bytes, and [`spanMasked`](#spanMasked) and [`appendNarrowed`](#appendNarrowed)
+read a run of a builder of `Int64` words: how far its words agree in some
+bits, and their low bytes copied onto a builder of bytes. Each is one call
+where a loop was a call a byte or a word.
+
+@docs pushUtf8, spanMasked, appendNarrowed
+
+-}
+
+import Array exposing (Array)
+import Array.Transient as T
+import Basics exposing ((&&), (+), (-), (<), (<=), (==), (>), (>=), (||), Int, Int64, Integral, Nat, UInt8, clamp, max, min)
+import Maybe exposing (Maybe(..))
+
+
+{-| An `Array` under construction.
+-}
+type alias Builder a =
+    T.Transient a
+
+
+{-| Creates a [Builder](#Builder) without any elements.
+
+The `Int` argument lets you specify the amount of elements you expect
+to end up in the final `Array`. It is a hint: a `Builder` grows past it as
+it needs to, and a hint above 65,536 is taken as 65,536.
+
+It costs O(1): the hint is taken as at most 65,536.
+
+-}
+empty : Int -> (r : Builder a where Array.Builder.length r == 0)
+empty capacity =
+    -- A hint is a guess, and may come from input: honoured whole, 2^31 - 1
+    -- asked a native program for 16 GB at the first push, and made node's
+    -- array a dictionary 25 times slower to fill. Above the cap a Builder
+    -- doubles as one without a hint does. Core's own loops know their count
+    -- and call T.new directly (D638, m3-sweep.md §SW23).
+    T.new (clamp 0 maxHint capacity)
+
+
+maxHint : Int
+maxHint =
+    65536
+
+
+{-| Creates a [Builder](#Builder) of `n` copies of a value, as
+[`Array.repeat`](Array#repeat) makes an array of them.
+
+    repeat 3 0
+        |> set 1 7
+        |> toArray
+        == [ 0, 7, 0 ]
+
+It costs O(n), written in one call, and its first write costs O(1): where
+`fromArray (Array.repeat n x)` makes the array and then copies it at the
+first write, this makes the builder alone. A negative `n` is an empty
+builder.
+
+-}
+repeat : (n : Int) -> a -> (r : Builder a where (n <= 0 && Array.Builder.length r == 0) || (0 < n && Array.Builder.length r == n))
+repeat n value =
+    if n <= 0 then
+        T.new 0
+
+    else
+        T.fill (T.new 0) 0 n value
+
+
+{-| Creates a [Builder](#Builder) based on an existing `Array`.
+
+It costs O(n) once: on JavaScript and natively the builder's first write copies
+the array, and on the BEAM a tuple is made a tree at once, where an array that
+is a tree already costs O(1).
+
+-}
+@prim("tr_from_array")
+fromArray : (array : Array a) -> (r : Builder a where Array.Builder.length r == Array.length array)
+
+
+{-| Add a single element to a [Builder](#Builder).
+
+It costs O(1) amortized on JavaScript and natively, and O(log n) on the BEAM.
+
+-}
+pushLast : a -> (taken builder : Builder a) -> (r : Builder a where Array.Builder.length r == Array.Builder.length builder + 1)
+pushLast value builder =
+    T.push builder value
+
+
+{-| Adds the elements of an `Array` to the end of a [Builder](#Builder).
+
+It costs O(m) for an array of m elements, copied in at once on JavaScript and
+natively, and pushed one by one on the BEAM, O(m log n).
+
+-}
+append : (array : Array a) -> (taken builder : Builder a) -> (r : Builder a where Array.Builder.length r == Array.Builder.length builder + Array.length array)
+append array builder =
+    primSetArray builder (T.length builder) array
+
+
+{-| Adds the elements of one [Builder](#Builder), from the first index up to,
+but not including, the second, to the end of another. The indexes count back
+from the end when negative and stop at the ends, as [`slice`](#slice)'s do,
+and the first builder is left as it was.
+
+    let
+        row =
+            fromArray [ 1, 2, 3, 4 ]
+    in
+    empty 4
+        |> appendSlice 1 3 row
+        |> appendSlice -1 4 row
+        |> toArray
+        == [ 2, 3, 4 ]
+
+It is `append (slice from to source)` with no array made between them: how a
+row of a builder of rows is read out onto another builder, the row staying
+where it is. Like [`slice`](#slice), it copies the elements it reads, so it is
+not given a builder of builders.
+
+It costs O(m) for m elements, copied in at once on JavaScript and natively,
+and pushed one by one on the BEAM, O(m log n).
+
+-}
+appendSlice : Int -> Int -> Builder a -> (taken builder : Builder a) -> Builder a
+appendSlice from to source builder =
+    let
+        len =
+            T.length source
+
+        lo =
+            bound from len
+
+        hi =
+            bound to len
+    in
+    if lo < hi then
+        T.appendSlice builder source lo hi
+
+    else
+        builder
+
+
+{-| The UTF-8 encoding of a code point pushed onto a builder of bytes: one
+byte below 0x80, two below 0x800, three below 0x10000 and four up to
+0x10FFFF. A value that is not a Unicode scalar value, below 0, a surrogate
+(0xD800 to 0xDFFF) or past 0x10FFFF, is pushed as U+FFFD's three bytes, as a
+decoder would have read it.
+
+    pushUtf8 0xE9 (empty 2) |> toArray == [ 0xC3, 0xA9 ]
+
+It costs one write of one to four bytes, where four `pushLast`s are four.
+
+-}
+pushUtf8 : Int -> (taken builder : Builder UInt8) -> (r : Builder UInt8 where Array.Builder.length builder + 1 <= Array.Builder.length r && Array.Builder.length r <= Array.Builder.length builder + 4)
+pushUtf8 cp builder =
+    primPushUtf8 builder cp
+
+
+@prim("tr_push_utf8")
+primPushUtf8 : (taken t : Builder UInt8) -> Int -> (r : Builder UInt8 where T.length t + 1 <= T.length r && T.length r <= T.length t + 4)
+
+
+{-| The first index from `from`, below `stop`, whose word `x` has
+`Bitwise.and mask x /= want`: how far a run of words that agree in the bits
+of `mask` goes, as a scanner asks of words carrying one tag, of flags all
+clear, or of code points all below 0x80. It is `from` when there is nothing
+to look at, `from` at `stop` or past it or past the end. A `from` below 0
+starts at 0, and a `stop` past the end stops there, as `Bytes.spanWithin`'s
+are.
+
+    spanMasked 0xFF00 0x0100 0 4 (fromArray [ 0x0141, 0x0142, 0x0241, 0x0143 ]) == 2
+
+It costs O(n) for the n words it reads, and reads the builder without
+writing it.
+
+-}
+spanMasked : Int64 -> Int64 -> (from : Int) -> (stop : Int) -> (builder : Builder Int64) -> (r : Int where from <= r && (r == from || (r <= stop && r <= Array.Builder.length builder)))
+spanMasked mask want from stop builder =
+    primSpanMasked builder mask want from stop
+
+
+@prim("tr_span_masked")
+primSpanMasked : (t : Builder Int64) -> Int64 -> Int64 -> (from : Int) -> (stop : Int) -> (r : Int where from <= r && (r == from || (r <= stop && r <= T.length t)))
+
+
+{-| The low 8 bits of each word of `source` from `from` up to, but not
+including, `stop`, pushed onto a builder of bytes, `source` left as it was:
+[`appendSlice`](#appendSlice) from words to bytes, each word wrapped to its
+low byte. A `from` below 0 starts at 0 and a `stop` past the end stops
+there; an empty run pushes nothing.
+
+    appendNarrowed 0 2 (fromArray [ 0x0141, 0x0142, 0x0143 ]) (empty 2) |> toArray == [ 0x41, 0x42 ]
+
+With [`spanMasked`](#spanMasked) it packs a run of words whose high bits
+are known into one byte each. It costs O(m) for the m words, in one write.
+
+-}
+appendNarrowed : (from : Int) -> (stop : Int) -> (source : Builder Int64) -> (taken builder : Builder UInt8) -> (r : Builder UInt8 where Array.Builder.length builder <= Array.Builder.length r && (from < 0 || stop < from || Array.Builder.length source < stop || Array.Builder.length r == Array.Builder.length builder + (stop - from)))
+appendNarrowed from stop source builder =
+    primAppendNarrowed builder source from stop
+
+
+@prim("tr_append_narrowed")
+primAppendNarrowed : (taken t : Builder UInt8) -> (s : Builder Int64) -> (from : Int) -> (stop : Int) -> (r : Builder UInt8 where T.length t <= T.length r && (from < 0 || stop < from || T.length s < stop || T.length r == T.length t + (stop - from)))
+
+
+@prim("tr_set_array")
+primSetArray : (taken t : Builder a) -> (i : Int where 0 <= i && i <= T.length t) -> (arr : Array a) -> (r : Builder a where (i + Array.length arr <= T.length t && T.length r == T.length t) || (T.length t < i + Array.length arr && T.length r == i + Array.length arr))
+
+
+{-| Replace the element at the given index, or leave the builder as it is if
+the index is out of bounds. A negative index counts back from the end, as in
+[`Array.set`](Array#set).
+
+    empty 3
+        |> pushLast 1
+        |> pushLast 2
+        |> set 0 9
+        |> toArray
+        == [ 9, 2 ]
+
+It costs O(1) amortized on JavaScript and natively, and O(log n) on the BEAM,
+so a loop of builder sets is linear on every target where a loop of
+[`Array.set`](Array#set) copies the array at each step on JavaScript and
+natively.
+
+-}
+set : Int -> a -> (taken builder : Builder a) -> (r : Builder a where Array.Builder.length r == Array.Builder.length builder)
+set index value builder =
+    let
+        at =
+            actualIndex index builder
+    in
+    if at < 0 then
+        builder
+
+    else
+        T.set builder at value
+
+
+{-| Replace the element at the given index with what the function makes of
+it, or leave the builder as it is, without calling the function, if the index
+is out of bounds. A negative index counts back from the end, as in
+[`set`](#set).
+
+    fromArray [ 1, 2, 3 ]
+        |> update 1 (\n -> n * 10)
+        |> toArray
+        == [ 1, 20, 3 ]
+
+The builder gives the element up while the function runs, so a builder of
+row builders writes a row as
+
+    update y (set x cell) screen
+
+where `set x cell (get y screen)` and a `set` back would leave the row in
+the screen while it is written.
+
+It costs a [`get`](#get) and a [`set`](#set), and what the function costs.
+
+-}
+@inline
+update : Int -> (a -> a) -> (taken builder : Builder a) -> (r : Builder a where Array.Builder.length r == Array.Builder.length builder)
+update index f builder =
+    let
+        at =
+            actualIndex index builder
+    in
+    if at < 0 then
+        builder
+
+    else
+        T.set builder at (f (T.get builder at))
+
+
+{-| Put a value at the given index and answer the element that was there,
+with the builder; out of bounds, `old` is `Nothing` and the builder is as it
+was. A negative index counts back from the end, as in [`set`](#set).
+
+    swap 0 0 (fromArray [ 7, 8 ])
+        |> (\{ old, builder } -> { old = old, array = toArray builder })
+        == { old = Just 7, array = [ 0, 8 ] }
+
+It is [`update`](#update) for a write that answers more than the element:
+take the element out, leaving a placeholder, write it, and `set` it back.
+
+It costs a [`get`](#get) and a [`set`](#set).
+
+For an index of 0 or more it promises, as `get` does, that `old` is a `Just`
+exactly when the index is inside the builder.
+
+-}
+swap : (index : Int) -> a -> (taken builder : Builder a) -> (r : { old : Maybe a, builder : Builder a } where Array.Builder.length r.builder == Array.Builder.length builder && (index < 0 || Maybe.isJust r.old == (index < Array.Builder.length builder)))
+swap index value builder =
+    let
+        at =
+            actualIndex index builder
+    in
+    if at < 0 then
+        { old = Nothing, builder = builder }
+
+    else
+        let
+            old =
+                T.get builder at
+        in
+        { old = Just old, builder = T.set builder at value }
+
+
+{-| Replace the elements from the given index on with an array's, as
+[`Array.setMany`](Array#setMany) does: a negative index counts back from the
+end, and elements that go past the end make the builder longer. Its result
+refinement says the rest: values written from an index that is not
+negative, all inside the builder, leave its length as it was.
+
+    fromArray [ 1, 2, 3, 4 ]
+        |> setMany 1 [ 0, 0 ]
+        |> toArray
+        == [ 1, 0, 0, 4 ]
+
+    fromArray [ 1, 2, 3, 4 ]
+        |> setMany 3 [ 8, 9 ]
+        |> toArray
+        == [ 1, 2, 3, 8, 9 ]
+
+It costs O(m) for an array of m elements on JavaScript and natively, and
+O(m log n) on the BEAM.
+
+-}
+setMany : (index : Int) -> (values : Array a) -> (taken builder : Builder a) -> (r : Builder a where index < 0 || Array.Builder.length builder < index + Array.length values || Array.Builder.length r == Array.Builder.length builder)
+setMany index values builder =
+    primSetArray builder (bound index (T.length builder)) values
+
+
+{-| Write a value into the elements from the first index up to, but not
+including, the second, which count back from the end when negative and stop
+at the ends, as [`Array.slice`](Array#slice)'s do. The builder's length does
+not change.
+
+    fromArray [ 1, 2, 3, 4 ]
+        |> fill 1 3 0
+        |> toArray
+        == [ 1, 0, 0, 4 ]
+
+It costs O(m) for m elements written, on the terms [`setMany`](#setMany) has.
+
+-}
+fill : Int -> Int -> a -> (taken builder : Builder a) -> (r : Builder a where Array.Builder.length r == Array.Builder.length builder)
+fill from to value builder =
+    let
+        len =
+            T.length builder
+
+        lo =
+            bound from len
+
+        hi =
+            bound to len
+    in
+    if lo < hi then
+        T.fill builder lo (hi - lo) value
+
+    else
+        builder
+
+
+{-| Copy the elements from the second index up to, but not including, the
+third, to start at the first, as JavaScript's
+[`copyWithin`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/copyWithin)
+does: each index counts back from the end when negative and stops at the
+ends, as many are copied as fit before the end, and where the two runs
+overlap, the elements are read before they are written. The builder's length
+does not change.
+
+    fromArray [ 1, 2, 3, 4, 5 ]
+        |> copyWithin 0 3 5
+        |> toArray
+        == [ 4, 5, 3, 4, 5 ]
+
+    fromArray [ 1, 2, 3, 4, 5 ]
+        |> copyWithin 1 0 4
+        |> toArray
+        == [ 1, 1, 2, 3, 4 ]
+
+It costs O(m) for m elements copied, on the terms [`setMany`](#setMany) has.
+
+-}
+copyWithin : Int -> Int -> Int -> (taken builder : Builder a) -> (r : Builder a where Array.Builder.length r == Array.Builder.length builder)
+copyWithin at from to builder =
+    let
+        len =
+            T.length builder
+
+        target =
+            bound at len
+
+        start =
+            bound from len
+
+        count =
+            min (bound to len - start) (len - target)
+    in
+    if count > 0 then
+        T.copyWithin builder target start count
+
+    else
+        builder
+
+
+{-| [`copyWithin`](#copyWithin), with the elements it copied from that it
+did not also copy over set to the given value, so that each element moved is
+in one place afterwards.
+
+    fromArray [ 1, 2, 3, 4, 5 ]
+        |> moveWithin 0 3 5 0
+        |> toArray
+        == [ 4, 5, 3, 0, 0 ]
+
+    fromArray [ 1, 2, 3, 4, 5 ]
+        |> moveWithin 1 0 4 0
+        |> toArray
+        == [ 0, 1, 2, 3, 4 ]
+
+It costs a [`copyWithin`](#copyWithin) and a [`fill`](#fill) of what was
+left.
+
+-}
+moveWithin : Int -> Int -> Int -> a -> (taken builder : Builder a) -> (r : Builder a where Array.Builder.length r == Array.Builder.length builder)
+moveWithin at from to vacated builder =
+    let
+        len =
+            T.length builder
+
+        target =
+            bound at len
+
+        start =
+            bound from len
+
+        count =
+            min (bound to len - start) (len - target)
+    in
+    if count > 0 then
+        let
+            moved =
+                T.copyWithin builder target start count
+        in
+        if start < target then
+            T.fill moved start (min count (target - start)) vacated
+
+        else if target < start then
+            let
+                lo =
+                    max start (target + count)
+            in
+            T.fill moved lo (start + count - lo) vacated
+
+        else
+            moved
+
+    else
+        builder
+
+
+{-| Turn the elements from the first index up to, but not including, the
+second, by the given number of places toward the start: those that pass the
+start come back in at the end, so each element is in one place afterwards
+and nothing is copied over. A negative number turns them toward the end. The
+indexes count back from the end when negative and stop at the ends, as
+[`slice`](#slice)'s do, and the builder's length does not change.
+
+    fromArray [ 1, 2, 3, 4, 5 ]
+        |> rotate 1 4 1
+        |> toArray
+        == [ 1, 3, 4, 2, 5 ]
+
+    fromArray [ 1, 2, 3, 4, 5 ]
+        |> rotate 0 5 -2
+        |> toArray
+        == [ 4, 5, 1, 2, 3 ]
+
+It is how a region of a builder of rows scrolls, the row that leaves at one
+end being the one that comes in at the other, where
+[`moveWithin`](#moveWithin) would need a value to leave behind. It costs O(m)
+for m elements turned on JavaScript and natively, with no allocation
+natively, and O(m log n) on the BEAM.
+
+-}
+rotate : Int -> Int -> Int -> (taken builder : Builder a) -> (r : Builder a where Array.Builder.length r == Array.Builder.length builder)
+rotate from to by builder =
+    let
+        len =
+            T.length builder
+
+        lo =
+            bound from len
+
+        count =
+            bound to len - lo
+
+        places =
+            if 0 <= by && by < count then
+                by
+
+            else if count > 0 then
+                modBy count by
+
+            else
+                0
+    in
+    if 0 < places && places < count then
+        T.rotate builder lo count places
+
+    else
+        builder
+
+
+{-| An index as [`Array.slice`](Array#slice) takes one: a negative one counts
+back from the end, and one past either end stops there.
+-}
+bound : (index : Int) -> (len : Nat) -> (r : Int where 0 <= r && r <= len && (index < 0 || r <= index))
+bound index len =
+    if index < 0 then
+        let
+            fromEnd =
+                len + index
+        in
+        if fromEnd < 0 then
+            0
+
+        else
+            fromEnd
+
+    else if len < index then
+        len
+
+    else
+        index
+
+
+{-| The element at the given index, or `Nothing` if the index is out of
+bounds. A negative index counts back from the end, as in
+[`Array.get`](Array#get).
+
+It costs O(1) on JavaScript and natively, and O(log n) on the BEAM. It is
+inlined, so a caller that matches the answer takes its branch with no `Just`
+built.
+
+For an index of 0 or more it promises that the answer is a `Just` exactly
+when the index is inside the builder, so that a read the program keeps in
+range has a `Nothing` the compiler shows never runs.
+
+-}
+@inline
+get : (index : Int) -> (builder : Builder a) -> (r : Maybe a where index < 0 || Maybe.isJust r == (index < Array.Builder.length builder))
+get index builder =
+    let
+        at =
+            actualIndex index builder
+    in
+    if at < 0 then
+        Nothing
+
+    else
+        Just (T.get builder at)
+
+
+{-| The number of elements in a [Builder](#Builder).
+
+It costs O(1).
+
+-}
+length : Builder a -> Int
+length builder =
+    T.length builder
+
+
+{-| Get the element at the given index, an index the compiler has proved is
+inside the builder, as [`Array.getProven`](Array#getProven) does for an
+array. Use it where a test
+the program makes anyway keeps the index in range; elsewhere [`get`](#get)
+answers `Nothing` outside the builder. A negative index is not counted from
+the end, as it is by `get`.
+
+It costs O(1), and O(log n) on the BEAM, with no test of the index.
+
+-}
+@inline
+getProven : (i : Int where 0 <= i && i < Array.Builder.length builder) -> (builder : Builder a) -> a
+getProven i builder =
+    T.get builder i
+
+
+{-| The index a negative one counts back to, or -1 when it is outside the
+builder: an `Int` and not a `Maybe`, so that its refinement can say where it
+is.
+-}
+actualIndex : (index : Int) -> (builder : Builder a) -> (r : Int where (r == -1 || (0 <= r && r < T.length builder)) && (index < 0 || (index < T.length builder && r == index) || (T.length builder <= index && r == -1)))
+actualIndex index builder =
+    let
+        len =
+            T.length builder
+    in
+    if index >= 0 then
+        if index < len then
+            index
+
+        else
+            -1
+
+    else
+        let
+            actual =
+                len + index
+        in
+        if actual >= 0 then
+            actual
+
+        else
+            -1
+
+
+{-| A fresh array of the elements from the first index up to, but not
+including, the second, which count back from the end when negative and stop
+at the ends, as [`Array.slice`](Array#slice)'s do. The builder is left as it
+was.
+
+    fromArray [ 1, 2, 3, 4, 5 ]
+        |> slice 1 -1
+        == [ 2, 3, 4 ]
+
+Where [`toArray`](#toArray) hands over the builder's buffer, `slice` copies,
+so it is how an array is read out of a builder that stays where it is, such as
+a row of a builder of rows.
+
+It costs O(m) for m elements copied on JavaScript and natively, and O(m log n)
+on the BEAM.
+
+-}
+slice : Int -> Int -> Builder a -> Array a
+slice from to builder =
+    let
+        len =
+            T.length builder
+
+        lo =
+            bound from len
+
+        hi =
+            bound to len
+    in
+    if lo < hi then
+        primSlice builder lo hi
+
+    else
+        []
+
+
+{-| One copy natively and on JavaScript, where a loop of `get` and `push` was
+a call an element. Its length is trusted, and `Test.Contracts` checks it. -}
+@prim("tr_slice")
+primSlice : (t : Builder a) -> (from : Int where 0 <= from) -> (to : Int where from <= to && to <= T.length t) -> (r : Array a where Array.length r == to - from)
+
+
+{-| A second builder with the same elements and a buffer of its own, so that
+the two are written apart. The builder is left as it was.
+
+    let
+        start =
+            fromArray [ 1, 2 ]
+    in
+    { a = toArray (pushLast 3 (copy start)), b = toArray (pushLast 4 start) }
+        == { a = [ 1, 2, 3 ], b = [ 1, 2, 4 ] }
+
+It costs O(n) on JavaScript and natively, two copies made by the platform,
+the second at the copy's first write, and O(n log n) on the BEAM.
+
+It promises the copy is as long as the builder.
+
+-}
+copy : (builder : Builder a) -> (r : Builder a where Array.Builder.length r == Array.Builder.length builder)
+copy builder =
+    let
+        len =
+            T.length builder
+    in
+    -- one slice, then a builder of it, which copies it again at its first
+    -- write on JavaScript and natively: a loop of `get` and `push` was a call
+    -- an element (puritty's explorer, geng-lang `m4-model-check.md` §MK9)
+    if len > 0 then
+        fromArray (primSlice builder 0 len)
+
+    else
+        T.new 0
+
+
+{-| Converts a [Builder](#Builder) to an `Array`.
+
+It costs O(1) on JavaScript and natively, handing over the builder's buffer,
+and O(n) on the BEAM, where it builds a tuple; so a loop that calls `toArray` at every step is
+quadratic on every target, and should read the builder with [`get`](#get) and
+[`length`](#length) instead.
+
+-}
+@prim("tr_to_array")
+toArray : (taken builder : Builder a) -> (r : Array a where Array.length r == Array.Builder.length builder)

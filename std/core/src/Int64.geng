@@ -1,0 +1,441 @@
+module Int64 exposing
+    ( minValue, maxValue
+    , fromInt, toInt, toIntWrap, toIntChecked
+    , fromUInt32, fromUInt64, fromUInt64Wrap, fromUInt64Checked
+    , toFloat
+    , round, floor, ceiling, truncate
+    )
+
+{-| The bounds and the conversions of a 64-bit signed integer.
+
+The **type** is [Basics.Int64](Basics#Int64) rather than this module's, because
+`Basics` is imported into every module without being asked and a width that had
+to be imported before it could be written in a type annotation would be a width
+nobody used. So this module is the arithmetic's companion and not its home:
+`+`, `//`, `modBy` and `Bitwise.shiftLeftBy` all work on an `Int64` with no
+import at all, and what is here is what only this width can answer.
+
+**When to use one.** An index into something in memory is an `Int`; the size,
+offset or position of something outside the process is an `Int64`. A file's
+byte size, a database row id and a timestamp in milliseconds are `Int64`; an
+`Array` index is not.
+
+
+## Bounds
+
+## Costs
+
+An `Int64` is a JavaScript `BigInt`, wrapped with `BigInt.asIntN` after each
+operation that can leave the range, so every operation on one there, the
+conversions here and the arithmetic in `Basics` alike, is a `BigInt` operation:
+about 2.2 times a float's on timestamp-shaped code and 20 to 30 times an
+`Int`'s in arithmetic-heavy loops. Natively it is an
+`int64_t`, and on the BEAM an Erlang integer wrapped to 64 bits after each
+operation, which is a bignum on the heap beyond 2^59 in magnitude. Every
+function here is O(1). Costs are per call.
+
+@docs minValue, maxValue
+
+
+## Conversions
+
+The rule is that **arithmetic wraps and conversions saturate**. Widening from
+`Int` is exact and has one name; narrowing to `Int` has three, and they are the
+three different things a caller can mean:
+
+  - [toInt](#toInt) saturates -- an `Int64` above `2147483647` becomes
+    `2147483647`. This is the one to reach for when the number is a quantity.
+  - [toIntWrap](#toIntWrap) keeps the low 32 bits. This is the one to reach for
+    when the number is a bit pattern -- a hash, a protobuf field, a checksum.
+  - [toIntChecked](#toIntChecked) answers `Nothing` rather than either.
+
+There is deliberately no wrapping *conversion* that silently turns a large
+positive into a negative: a caller who wants the low bits says so.
+
+@docs fromInt, toInt, toIntWrap, toIntChecked
+
+
+## From another width
+
+There is a conversion for every ordered pair of numeric types, and each one is
+in the module of the type it **produces** -- except where that
+type is `Int` or `Float`, which have no module and are reached by the `to*`
+names above. So this section is every width an `Int64` can be made from, and
+`UInt32.fromInt64` and `UInt64.fromInt64` are where an `Int64` goes.
+
+@docs fromUInt32, fromUInt64, fromUInt64Wrap, fromUInt64Checked
+
+
+## To a float
+
+@docs toFloat
+
+
+## From a float
+
+The float-to-integer family, at this width. Each **saturates** -- a value
+above [maxValue](#maxValue) becomes it, one below [minValue](#minValue) becomes
+that, and a `NaN` becomes `0` -- and each is defined from `Float` only, because
+a `Float32` widens first.
+
+The four names are the four roundings and not four narrowings, which is why
+they are not called `fromFloat`: a `Float` does not fit in an `Int64` in the way
+a `UInt32` does, and the caller has to say which integer near the value they
+mean. [Math](Math)'s `round`, `floor`, `ceiling` and `truncate` are these same
+four at `Int`.
+
+@docs round, floor, ceiling, truncate
+
+-}
+
+import Basics exposing (Bool, Float, Int, Int64, UInt32, UInt64, Num, Ord, Fractional, (+), (-), (<), (>), (>=))
+import Maybe exposing (Maybe(..))
+
+
+-- BOUNDS
+
+
+{-| `-9223372036854775808`.
+
+Written as its digits: a literal directly under a `-` is folded before it is
+range-checked, so this is one value with no arithmetic anywhere near it.
+
+It costs O(1): it is a constant.
+
+-}
+minValue : Int64
+minValue =
+    -9223372036854775808
+
+
+{-| `9223372036854775807`.
+
+It costs O(1): it is a constant.
+
+-}
+maxValue : Int64
+maxValue =
+    9223372036854775807
+
+
+
+-- CONVERSIONS
+
+
+{-| Widen an `Int`. Exact, total, and the conversion that every `Int64` in a
+migrated API is reached through.
+
+    Int64.fromInt 42 == Int64.fromInt 42
+
+It costs O(1).
+
+-}
+@prim("i32_to_i64")
+fromInt : Int -> Int64
+
+
+{-| Narrow to an `Int`, **saturating** at `Int`'s bounds.
+
+    Int64.toInt (Int64.fromInt 42) == 42
+
+    Int64.toInt Int64.maxValue == 2147483647
+
+    Int64.toInt Int64.minValue == -2147483648
+
+It costs O(1): two comparisons and a narrowing.
+
+-}
+toInt : Int64 -> Int
+toInt n =
+    if n > maxIntAsInt64 then
+        2147483647
+
+    else if n < minIntAsInt64 then
+        -2147483648
+
+    else
+        toIntWrap n
+
+
+{-| Narrow to an `Int` by keeping the **low 32 bits**.
+
+    Int64.toIntWrap (Int64.fromInt 42) == 42
+
+    Int64.toIntWrap Int64.maxValue == -1
+
+It costs O(1).
+
+-}
+@prim("i64_to_i32")
+toIntWrap : Int64 -> Int
+
+
+{-| Narrow to an `Int`, or `Nothing` when it does not fit.
+
+    Int64.toIntChecked (Int64.fromInt 42) == Just 42
+
+    Int64.toIntChecked Int64.maxValue == Nothing
+
+It costs O(1): two comparisons and a narrowing.
+
+-}
+toIntChecked : Int64 -> Maybe Int
+toIntChecked n =
+    if n > maxIntAsInt64 then
+        Nothing
+
+    else if n < minIntAsInt64 then
+        Nothing
+
+    else
+        Just (toIntWrap n)
+
+
+-- `Int`'s two bounds, as `Int64`s. They are literals rather than conversions of
+-- literals because a literal takes its width from its type (D149), so the
+-- digits here *are* an `Int64` and no conversion runs.
+
+
+maxIntAsInt64 : Int64
+maxIntAsInt64 =
+    2147483647
+
+
+minIntAsInt64 : Int64
+minIntAsInt64 =
+    -2147483648
+
+
+-- FROM ANOTHER WIDTH
+
+
+{-| Widen a `UInt32`. Exact and total: 32 unsigned bits fit inside 63 signed
+ones with a bit to spare, so this conversion has one name the way
+[fromInt](#fromInt) does.
+
+    Int64.fromUInt32 UInt32.maxValue == 4294967295
+
+It costs O(1).
+
+-}
+@prim("u32_to_i64")
+fromUInt32 : UInt32 -> Int64
+
+
+{-| Reinterpret a `UInt64`, **saturating** at [maxValue](#maxValue).
+
+The two types are the same 64 bits and neither is a subset of the other: the
+top half of a `UInt64` has no signed reading, and a negative `Int64` has no
+unsigned one. So this is the narrowing shape and it carries three names.
+
+    Int64.fromUInt64 (UInt64.fromInt 42) == 42
+
+    Int64.fromUInt64 UInt64.maxValue == Int64.maxValue
+
+It costs O(1): a comparison and a reinterpretation.
+
+-}
+fromUInt64 : UInt64 -> Int64
+fromUInt64 n =
+    if n > maxValueAsUInt64 then
+        maxValue
+
+    else
+        fromUInt64Wrap n
+
+
+{-| Reinterpret a `UInt64`'s 64 bits as signed. No bit moves.
+
+    Int64.fromUInt64Wrap UInt64.maxValue == -1
+
+It costs O(1).
+
+-}
+@prim("u64_as_i64")
+fromUInt64Wrap : UInt64 -> Int64
+
+
+{-| Reinterpret a `UInt64`, or `Nothing` when it is above
+[maxValue](#maxValue).
+
+    Int64.fromUInt64Checked UInt64.maxValue == Nothing
+
+It costs O(1): a comparison and a reinterpretation.
+
+-}
+fromUInt64Checked : UInt64 -> Maybe Int64
+fromUInt64Checked n =
+    if n > maxValueAsUInt64 then
+        Nothing
+
+    else
+        Just (fromUInt64Wrap n)
+
+
+-- This width's upper bound, as a `UInt64`. It is digits rather than a
+-- conversion of `maxValue` for D149's reason, and it is the one bound in this
+-- family that can be written down: `9223372036854775807` is a machine `Int` and
+-- `9223372036854775808` is not (§I13.6).
+
+
+maxValueAsUInt64 : UInt64
+maxValueAsUInt64 =
+    9223372036854775807
+
+
+
+-- TO A FLOAT
+
+
+{-| Convert to a `Float`.
+
+Total, and lossy above `2^53` -- an `Int64` has 63 bits of magnitude and a
+`Float` has 53, so a large one rounds to nearest, ties to even. This is the one
+lossy-but-total conversion with no `*Wrap` sibling: there is no
+finite answer it could saturate at, because it always has one.
+
+    Int64.toFloat (Int64.fromInt 42) == 42.0
+
+It costs O(1).
+
+-}
+@prim("i64_to_f64")
+toFloat : Int64 -> Float
+
+
+-- FROM A FLOAT
+
+
+{-| Round to the nearest `Int64`, **saturating** at this type's bounds. A tie
+goes towards positive infinity.
+
+    Int64.round 1.5 == Int64.fromInt 2
+
+    Int64.round -1.5 == Int64.fromInt -1
+
+    Int64.round 1.0e30 == Int64.maxValue
+
+    Int64.round (0 / 0) == Int64.fromInt 0
+
+It costs O(1): a floor, a comparison and a saturating conversion.
+
+-}
+round : Float -> Int64
+round x =
+    fromIntegralFloat (roundFloat x)
+
+
+{-| Round down to an `Int64`, **saturating** at this type's bounds.
+
+    Int64.floor -1.5 == Int64.fromInt -2
+
+It costs O(1): a floor and a saturating conversion.
+
+-}
+floor : Float -> Int64
+floor x =
+    fromIntegralFloat (floorFloat x)
+
+
+{-| Round up to an `Int64`, **saturating** at this type's bounds.
+
+    Int64.ceiling 1.5 == Int64.fromInt 2
+
+It costs O(1): a ceiling and a saturating conversion.
+
+-}
+ceiling : Float -> Int64
+ceiling x =
+    fromIntegralFloat (ceilFloat x)
+
+
+{-| Round towards zero to an `Int64`, **saturating** at this type's bounds.
+
+    Int64.truncate -1.5 == Int64.fromInt -1
+
+It costs O(1): a truncation and a saturating conversion.
+
+-}
+truncate : Float -> Int64
+truncate x =
+    fromIntegralFloat (truncFloat x)
+
+
+@prim("f64_floor")
+floorFloat : Float -> Float
+
+
+@prim("f64_ceil")
+ceilFloat : Float -> Float
+
+
+@prim("f64_trunc")
+truncFloat : Float -> Float
+
+
+@prim("f64_to_i64_trunc")
+truncToInt64 : Float -> Int64
+
+
+-- Round to nearest as a `Float`, ties towards positive infinity. The same six
+-- lines as `Math`'s, for the same reason it is not `floorFloat (x + 0.5)` --
+-- that spelling is wrong at `0.49999999999999994` -- and the second of the two
+-- copies there will be. The step is width-independent and the narrowing below
+-- it is not, so the only way to share it would be a public `Float -> Float`
+-- rounding that A10 does not ask for.
+roundFloat : Float -> Float
+roundFloat x =
+    let
+        down =
+            floorFloat x
+    in
+    if x - down < 0.5 then
+        down
+
+    else
+        down + 1
+
+
+-- A10's saturation, at this width's bounds. The argument is already integral.
+--
+-- **The `NaN` test comes first**, because A2's `Ord Float` is a total order
+-- with a `NaN` above every number, so `x >= twoToThe63` is `True` for one and a
+-- `NaN` would answer `maxValue` rather than the `0` A10 asks for.
+--
+-- The upper test is `>=` against 2^63 and not `>` against `maxValue`, and the
+-- difference is the whole reason the bounds here are powers of two: **2^63 - 1
+-- is not a `Float`**. The nearest double to it is 2^63 itself, so `>` against a
+-- rounded `maxValue` would let 2^63 through to a primitive whose precondition
+-- it breaks. 2^63 is exact, every double below it is at most 2^63 - 1024, and
+-- `-2^63` is exactly `minValue`, which is why that test is `<`.
+fromIntegralFloat : Float -> Int64
+fromIntegralFloat x =
+    if isNaN x then
+        0
+
+    else if x >= twoToThe63 then
+        maxValue
+
+    else if x < negativeTwoToThe63 then
+        minValue
+
+    else
+        truncToInt64 x
+
+
+-- The two bounds of the conversion, as floats. Both are written as decimal
+-- literals with a fraction, and that is not the thing §I13.6 forbids: a float
+-- literal is carried as its *text* by both of D86's parsers -- the Haskell one
+-- keeps the source bytes and the Gren one calls `String.toFloat` on them -- so
+-- neither the machine `Int` a digit literal is accumulated in nor §I14.5's
+-- `2^53` ceiling is in the path. 2^63 and its negation are exact.
+
+
+twoToThe63 : Float
+twoToThe63 =
+    9223372036854775808.0
+
+
+negativeTwoToThe63 : Float
+negativeTwoToThe63 =
+    -9223372036854775808.0

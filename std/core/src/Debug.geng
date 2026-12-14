@@ -1,0 +1,95 @@
+module Debug exposing (log, todo)
+
+{-| This module can be useful while _developing_ an application. It is not
+available for use in packages or production.
+
+`toString` used to live here and is gone: `inspect` replaced it, and unlike
+this module `inspect` is total, pure, the same on every backend and available
+in packages and in optimized builds. It is a default import,
+so there is nothing to write to reach it.
+
+@docs log, todo
+
+-}
+
+import Basics exposing ((++))
+import Inspect exposing (Inspect)
+import String exposing (String)
+
+
+{-| Log a tagged value on standard error, and then return the value.
+
+    1 + log "number" 1 -- equals 2, logs "number: 1"
+
+    length (log "start" []) -- equals 0, logs "start: []"
+
+It is often possible to sprinkle this around to see if values are what you
+expect. It is kind of old-school to do it this way, but it works!
+
+**Note:** This is not available with `geng make --optimize`, because it is an
+impure function typed as a pure one, so the
+optimizer would be free to hoist it out of a loop, run it once instead of a
+thousand times, or delete it — which is to say it would stop working in exactly
+the situations you reach for it. It is a barrier no Core pass may move, and
+that is affordable only because it cannot appear in a package or a release
+build.
+
+**Note:** the value has to be `Inspect`able. That is what makes the line this
+prints the same on every backend — it is `inspect`'s — and it is what keeps a
+backend from having to carry a second printer that knows how a `Dict` is
+built. The cost is that you cannot log a
+function, a `Task`, or an abstract type whose author wrote no instance.
+
+It costs what `inspect` of the value costs, which grows with the size of its
+rendering, and one write of that line to standard error.
+
+-}
+log : Inspect a => String -> a -> a
+log tag value =
+    debugLog (tag ++ ": " ++ inspect value) value
+
+
+-- `core.md` C13's barrier, which writes the line on standard error on every
+-- backend (D640).
+@prim("debug_log")
+debugLog : String -> a -> a
+
+
+{-| This is a placeholder for code that you will write later.
+
+For example, if you are working with a large union type and have partially
+completed a case expression, it may make sense to do this:
+
+    type Entity = Ship | Fish | Captain | Seagull
+
+    drawEntity entity =
+      case entity of
+        Ship ->
+          ...
+
+        Fish ->
+          ...
+
+        _ ->
+          Debug.todo "handle Captain and Seagull"
+
+The Geng compiler recognizes each `Debug.todo` so if you run into it, you get
+an **uncatchable runtime exception** that includes the module name and line
+number.
+
+**Note:** This is not available with `geng make --optimize` or packages. The
+idea is that a `todo` can be useful during development, but uncatchable runtime
+exceptions should not appear in the resulting applications.
+
+**Note:** For the equivalent of try/catch error handling in Geng, use modules
+like [`Maybe`](Maybe#Maybe) and [`Result`](Result#Result) which guarantee that no error
+goes unhandled!
+
+It costs O(1), and it ends the program.
+
+-}
+todo : String -> a
+todo message =
+    -- Not a recursive call: the lowering makes every `Debug.todo` applied to a
+    -- message an `ECrash Todo`, this one included (D335).
+    todo message

@@ -1,0 +1,653 @@
+module Test.ArrayBuilder exposing (suites)
+
+import Array
+import Array.Builder as Builder
+import Expect
+import Fuzz
+import Maybe exposing (Maybe(..))
+import Test exposing (fuzz, group, pure)
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Array.Builder Tests"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ fuzz Fuzz.int "An empty builder makes for an empty array, regardless of capacity" <| \capacity ->
+                let
+                    -- `[]` has no element type of its own, and `==` is chosen by one.
+                    built : Array String
+                    built =
+                        Builder.empty capacity
+                            |> Builder.toArray
+                in
+                Expect.equalArrays [] built
+            , group "set, get and length (m3-cost.md D753)"
+                [ pure "set" <| \{} -> Builder.fromArray [ 1, 2, 3 ] |> Builder.set 1 9 |> Builder.toArray |> Expect.equalArrays [ 1, 9, 3 ]
+                , pure "set -1" <| \{} -> Builder.fromArray [ 1, 2, 3 ] |> Builder.set -1 9 |> Builder.toArray |> Expect.equalArrays [ 1, 2, 9 ]
+                , pure "set past the end" <| \{} -> Builder.fromArray [ 1, 2, 3 ] |> Builder.set 3 9 |> Builder.toArray |> Expect.equalArrays [ 1, 2, 3 ]
+                , pure "set before the start" <| \{} -> Builder.fromArray [ 1, 2, 3 ] |> Builder.set -4 9 |> Builder.toArray |> Expect.equalArrays [ 1, 2, 3 ]
+                , pure "set leaves the array it was made from" <| \{} ->
+                    let
+                        original =
+                            [ 1, 2, 3 ]
+
+                        _ =
+                            Builder.fromArray original |> Builder.set 0 9 |> Builder.toArray
+                    in
+                    Expect.equalArrays [ 1, 2, 3 ] original
+                , pure "get" <| \{} -> Expect.equal (Just 2) (Builder.get 1 (Builder.fromArray [ 1, 2, 3 ]))
+                , pure "get -1" <| \{} -> Expect.equal (Just 3) (Builder.get -1 (Builder.fromArray [ 1, 2, 3 ]))
+                , pure "get past the end" <| \{} -> Expect.equal Nothing (Builder.get 3 (Builder.fromArray [ 1, 2, 3 ]))
+                , pure "get of empty" <| \{} -> Expect.equal Nothing (Builder.get 0 (Builder.empty 4 : Builder.Builder Int))
+                , pure "length" <| \{} -> Expect.equal 4 (Builder.length (Builder.pushLast 4 (Builder.fromArray [ 1, 2, 3 ])))
+                , pure "a sieve by set" <| \{} ->
+                    let
+                        n =
+                            50
+
+                        mark p b =
+                            Array.foldl (\m acc -> Builder.set m False acc) b (Array.map (\k -> k * p) (Array.range 2 (n // p)))
+
+                        sieve =
+                            Array.foldl
+                                (\p b ->
+                                    if Builder.get p b == Just True then
+                                        mark p b
+
+                                    else
+                                        b
+                                )
+                                (Builder.fromArray (Array.repeat (n + 1) True))
+                                (Array.range 2 n)
+                    in
+                    Builder.toArray sieve
+                        |> Array.indexedMap (\i prime -> { i = i, prime = prime })
+                        |> Array.keepIf (\r -> r.i >= 2 && r.prime)
+                        |> Array.map .i
+                        |> Expect.equalArrays [ 2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47 ]
+                ]
+
+            -- These were tests of D903's older builders, which read what they held
+            -- (geng-lang m4-puritty.md D903). A builder is used once now, and a
+            -- program that reads one after writing it is refused (m4-own.md
+            -- §OW27), so each older builder is a copy made first.
+            , group "a copy reads what it held (geng-lang m4-own.md D931)"
+                [ pure "set, then the copied read" <| \{} ->
+                    let
+                        older =
+                            Builder.fromArray [ 1, 2, 3 ] |> Builder.pushLast 4
+
+                        newer =
+                            Builder.set 0 9 (Builder.copy older)
+                    in
+                    Expect.equal { older = [ 1, 2, 3, 4 ], newer = [ 9, 2, 3, 4 ] } { older = Builder.toArray older, newer = Builder.toArray newer }
+                , pure "set, then the copied read by get" <| \{} ->
+                    let
+                        older =
+                            Builder.fromArray [ 1, 2, 3 ] |> Builder.pushLast 4
+
+                        newer =
+                            Builder.set 0 9 (Builder.copy older)
+                    in
+                    Expect.equal { older = Just 1, newer = Just 9 } { older = Builder.get 0 older, newer = Builder.get 0 newer }
+                , pure "an array toArray handed out of a copy does not change" <| \{} ->
+                    let
+                        builder =
+                            Builder.fromArray [ 1, 2, 3 ] |> Builder.pushLast 4
+
+                        frozen =
+                            Builder.toArray (Builder.copy builder)
+
+                        _ =
+                            Builder.set 1 7 builder
+                    in
+                    Expect.equalArrays [ 1, 2, 3, 4 ] frozen
+                , pure "a write through a second copy, after two at one index on the first" <| \{} ->
+                    let
+                        older =
+                            Builder.fromArray [ 1, 2, 3 ] |> Builder.pushLast 4
+
+                        newer =
+                            Builder.copy older |> Builder.set 0 9 |> Builder.set 0 8
+
+                        other =
+                            Builder.set 1 7 (Builder.copy older)
+                    in
+                    Expect.equal
+                        { newer = [ 8, 2, 3, 4 ], other = [ 1, 7, 3, 4 ], older = [ 1, 2, 3, 4 ] }
+                        { newer = Builder.toArray newer, other = Builder.toArray other, older = Builder.toArray older }
+                , fuzz (Fuzz.array (Fuzz.intRange 0 1000)) "every builder of a chain of sets on copies reads as the array of the same sets" <| \writes ->
+                    let
+                        start =
+                            Array.range 0 9
+
+                        versions =
+                            Array.foldl
+                                (\w acc ->
+                                    when Array.last acc is
+                                        Just last ->
+                                            Array.pushLast
+                                                { builder = Builder.set (modBy 10 w) w (Builder.copy last.builder)
+                                                , array = Array.set (modBy 10 w) w last.array
+                                                }
+                                                acc
+
+                                        Nothing ->
+                                            acc
+                                )
+                                [ { builder = Builder.fromArray start |> Builder.pushLast 10, array = Array.pushLast 10 start } ]
+                                writes
+                    in
+                    Expect.equalArrays
+                        (Array.map (\v -> v.array) versions)
+                        (Array.map (\v -> Builder.slice 0 (Builder.length v.builder) v.builder) versions)
+                ]
+            , group "setMany, fill and copyWithin (m4-puritty.md D904)"
+                [ pure "setMany within" <| \{} -> Builder.fromArray [ 1, 2, 3, 4 ] |> Builder.setMany 1 [ 0, 0 ] |> Builder.toArray |> Expect.equalArrays [ 1, 0, 0, 4 ]
+                , pure "setMany past the end" <| \{} -> Builder.fromArray [ 1, 2, 3, 4 ] |> Builder.setMany 3 [ 8, 9 ] |> Builder.toArray |> Expect.equalArrays [ 1, 2, 3, 8, 9 ]
+                , pure "fill" <| \{} -> Builder.fromArray [ 1, 2, 3, 4 ] |> Builder.fill 1 3 0 |> Builder.toArray |> Expect.equalArrays [ 1, 0, 0, 4 ]
+                , pure "repeat" <| \{} -> Builder.repeat 3 0 |> Builder.set 1 7 |> Builder.toArray |> Expect.equalArrays [ 0, 7, 0 ]
+                , pure "repeat then pushLast" <| \{} -> Builder.repeat 2 5 |> Builder.pushLast 6 |> Builder.toArray |> Expect.equalArrays [ 5, 5, 6 ]
+                , pure "repeat 0" <| \{} -> Builder.repeat 0 1 |> Builder.toArray |> Expect.equalArrays []
+                , pure "repeat of a negative count" <| \{} -> Builder.repeat -3 1 |> Builder.toArray |> Expect.equalArrays []
+                , pure "repeat as Array.repeat, past a hint's cap" <| \{} -> Builder.repeat 70000 2 |> Builder.toArray |> Expect.equalArrays (Array.repeat 70000 2)
+                , pure "copyWithin" <| \{} -> Builder.fromArray [ 1, 2, 3, 4, 5 ] |> Builder.copyWithin 0 3 5 |> Builder.toArray |> Expect.equalArrays [ 4, 5, 3, 4, 5 ]
+                , pure "copyWithin overlapping" <| \{} -> Builder.fromArray [ 1, 2, 3, 4, 5 ] |> Builder.copyWithin 1 0 4 |> Builder.toArray |> Expect.equalArrays [ 1, 1, 2, 3, 4 ]
+                , pure "update" <| \{} -> Builder.fromArray [ 1, 2, 3 ] |> Builder.update 1 (\n -> n * 10) |> Builder.toArray |> Expect.equalArrays [ 1, 20, 3 ]
+                , pure "update -1" <| \{} -> Builder.fromArray [ 1, 2, 3 ] |> Builder.update -1 (\n -> n * 10) |> Builder.toArray |> Expect.equalArrays [ 1, 2, 30 ]
+                , pure "update past the end" <| \{} -> Builder.fromArray [ 1, 2, 3 ] |> Builder.update 3 (\n -> n * 10) |> Builder.toArray |> Expect.equalArrays [ 1, 2, 3 ]
+                , pure "update of a builder of builders" <| \{} ->
+                    let
+                        rows =
+                            Builder.fromArray [ Builder.fromArray [ 1, 2 ], Builder.fromArray [ 3, 4 ] ]
+                    in
+                    -- Array.map lends each row (D956), so each is copied out.
+                    rows
+                        |> Builder.update 1 (Builder.set 0 9)
+                        |> Builder.toArray
+                        |> Array.map (\row -> Builder.slice 0 (Builder.length row) row)
+                        |> Expect.equal [ [ 1, 2 ], [ 9, 4 ] ]
+                , pure "update of a copy leaves the builder copied" <| \{} ->
+                    let
+                        older =
+                            Builder.fromArray [ 1, 2, 3 ]
+
+                        _ =
+                            Builder.update 0 (\n -> n + 1) (Builder.copy older)
+                    in
+                    Expect.equalArrays [ 1, 2, 3 ] (Builder.toArray older)
+                , pure "swap" <| \{} ->
+                    Builder.swap 0 0 (Builder.fromArray [ 7, 8 ])
+                        |> (\{ old, builder } -> { old = old, array = Builder.toArray builder })
+                        |> Expect.equal { old = Just 7, array = [ 0, 8 ] }
+                , pure "swap -1" <| \{} ->
+                    Builder.swap -1 0 (Builder.fromArray [ 7, 8 ])
+                        |> (\{ old, builder } -> { old = old, array = Builder.toArray builder })
+                        |> Expect.equal { old = Just 8, array = [ 7, 0 ] }
+                , pure "swap past the end" <| \{} ->
+                    Builder.swap 2 0 (Builder.fromArray [ 7, 8 ])
+                        |> (\{ old, builder } -> { old = old, array = Builder.toArray builder })
+                        |> Expect.equal { old = Nothing, array = [ 7, 8 ] }
+                , pure "moveWithin up" <| \{} -> Builder.fromArray [ 1, 2, 3, 4, 5 ] |> Builder.moveWithin 0 3 5 0 |> Builder.toArray |> Expect.equalArrays [ 4, 5, 3, 0, 0 ]
+                , pure "moveWithin down, overlapping" <| \{} -> Builder.fromArray [ 1, 2, 3, 4, 5 ] |> Builder.moveWithin 1 0 4 0 |> Builder.toArray |> Expect.equalArrays [ 0, 1, 2, 3, 4 ]
+                , pure "moveWithin up, overlapping" <| \{} -> Builder.fromArray [ 1, 2, 3, 4, 5 ] |> Builder.moveWithin 0 1 5 0 |> Builder.toArray |> Expect.equalArrays [ 2, 3, 4, 5, 0 ]
+                , pure "moveWithin onto itself" <| \{} -> Builder.fromArray [ 1, 2, 3 ] |> Builder.moveWithin 1 1 3 0 |> Builder.toArray |> Expect.equalArrays [ 1, 2, 3 ]
+                , pure "moveWithin cut at the end" <| \{} -> Builder.fromArray [ 1, 2, 3, 4, 5 ] |> Builder.moveWithin 3 0 5 0 |> Builder.toArray |> Expect.equalArrays [ 0, 0, 3, 1, 2 ]
+                , pure "rotate one toward the start" <| \{} -> Builder.fromArray [ 1, 2, 3, 4, 5 ] |> Builder.rotate 1 4 1 |> Builder.toArray |> Expect.equalArrays [ 1, 3, 4, 2, 5 ]
+                , pure "rotate toward the end" <| \{} -> Builder.fromArray [ 1, 2, 3, 4, 5 ] |> Builder.rotate 0 5 -2 |> Builder.toArray |> Expect.equalArrays [ 4, 5, 1, 2, 3 ]
+                , pure "rotate by more than the run" <| \{} -> Builder.fromArray [ 1, 2, 3, 4, 5 ] |> Builder.rotate 0 3 4 |> Builder.toArray |> Expect.equalArrays [ 2, 3, 1, 4, 5 ]
+                , pure "rotate by the whole run" <| \{} -> Builder.fromArray [ 1, 2, 3 ] |> Builder.rotate 0 3 3 |> Builder.toArray |> Expect.equalArrays [ 1, 2, 3 ]
+                , pure "rotate by none" <| \{} -> Builder.fromArray [ 1, 2, 3 ] |> Builder.rotate 0 3 0 |> Builder.toArray |> Expect.equalArrays [ 1, 2, 3 ]
+                , pure "rotate -1, an index from the end" <| \{} -> Builder.fromArray [ 1, 2, 3, 4, 5 ] |> Builder.rotate 2 -1 1 |> Builder.toArray |> Expect.equalArrays [ 1, 2, 4, 3, 5 ]
+                , pure "rotate past both ends" <| \{} -> Builder.fromArray [ 1, 2, 3 ] |> Builder.rotate -9 9 1 |> Builder.toArray |> Expect.equalArrays [ 2, 3, 1 ]
+                , pure "rotate, the ends crossed" <| \{} -> Builder.fromArray [ 1, 2, 3 ] |> Builder.rotate 2 1 1 |> Builder.toArray |> Expect.equalArrays [ 1, 2, 3 ]
+                , pure "rotate a builder it pushed" <| \{} -> Builder.empty 4 |> Builder.pushLast 1 |> Builder.pushLast 2 |> Builder.pushLast 3 |> Builder.rotate 0 3 1 |> Builder.toArray |> Expect.equalArrays [ 2, 3, 1 ]
+                , pure "rotate a long run every way" <| \{} ->
+                    -- 38 elements from 2: the C holds the front (1, 16), the back
+                    -- (37) or neither (17, 19, 20) on its stack (D991)
+                    [ 1, 16, 17, 19, 20, 37 ]
+                        |> Array.map (\by -> Builder.fromArray (Array.range 1 40) |> Builder.rotate 2 40 by |> Builder.toArray)
+                        |> Expect.equal
+                            (Array.map
+                                (\by -> [ 1, 2 ] ++ Array.range (3 + by) 40 ++ Array.range 3 (2 + by))
+                                [ 1, 16, 17, 19, 20, 37 ]
+                            )
+                , pure "rotate 8-byte items by one either way" <| \{} ->
+                    -- a String and a Float are 8 bytes natively, and a turn by
+                    -- one of them either way holds it in a word (D1015)
+                    let
+                        turned by =
+                            [ 1, 2 ] ++ Array.range (3 + by) 40 ++ Array.range 3 (2 + by)
+                    in
+                    { strings =
+                        [ 1, 37, -1 ]
+                            |> Array.map (\by -> Builder.fromArray (Array.map String.fromInt (Array.range 1 40)) |> Builder.rotate 2 40 by |> Builder.toArray)
+                    , floats =
+                        [ 1, 37, -1 ]
+                            |> Array.map (\by -> Builder.fromArray (Array.map toFloat (Array.range 1 40)) |> Builder.rotate 2 40 by |> Builder.toArray)
+                    }
+                        |> Expect.equal
+                            { strings = Array.map (\by -> Array.map String.fromInt (turned by)) [ 1, 37, 37 ]
+                            , floats = Array.map (\by -> Array.map toFloat (turned by)) [ 1, 37, 37 ]
+                            }
+                , pure "slice" <| \{} -> Builder.fromArray [ 1, 2, 3, 4, 5 ] |> Builder.slice 1 3 |> Expect.equalArrays [ 2, 3 ]
+                , pure "slice -1" <| \{} -> Builder.fromArray [ 1, 2, 3, 4, 5 ] |> Builder.slice 1 -1 |> Expect.equalArrays [ 2, 3, 4 ]
+                , pure "slice past both ends" <| \{} -> Builder.fromArray [ 1, 2, 3 ] |> Builder.slice -9 9 |> Expect.equalArrays [ 1, 2, 3 ]
+                , pure "slice, the ends crossed" <| \{} -> Builder.fromArray [ 1, 2, 3 ] |> Builder.slice 2 1 |> Expect.equalArrays []
+                , pure "slice of an empty builder" <| \{} ->
+                    let
+                        built : Array Int
+                        built =
+                            Builder.empty 4 |> Builder.slice 0 4
+                    in
+                    Expect.equalArrays [] built
+                , pure "slice leaves the builder to be written" <| \{} ->
+                    let
+                        b =
+                            Builder.fromArray [ 1, 2, 3 ] |> Builder.pushLast 4
+
+                        sliced =
+                            Builder.slice 0 2 b
+
+                        written =
+                            Builder.set 0 9 b |> Builder.toArray
+                    in
+                    Expect.equal { sliced = [ 1, 2 ], written = [ 9, 2, 3, 4 ] } { sliced = sliced, written = written }
+                , pure "slice of a row of a builder of rows" <| \{} ->
+                    Builder.fromArray [ Builder.fromArray [ 1, 2, 3 ], Builder.fromArray [ 4, 5, 6 ] ]
+                        |> Builder.get 1
+                        |> Maybe.map (Builder.slice 0 2)
+                        |> Expect.equal (Just [ 4, 5 ])
+                , pure "appendSlice" <| \{} -> Builder.fromArray [ 9 ] |> Builder.appendSlice 1 3 (Builder.fromArray [ 1, 2, 3, 4, 5 ]) |> Builder.toArray |> Expect.equalArrays [ 9, 2, 3 ]
+                , pure "appendSlice -1" <| \{} -> Builder.empty 2 |> Builder.appendSlice 1 -1 (Builder.fromArray [ 1, 2, 3, 4, 5 ]) |> Builder.toArray |> Expect.equalArrays [ 2, 3, 4 ]
+                , pure "appendSlice past both ends" <| \{} -> Builder.fromArray [ 9 ] |> Builder.appendSlice -9 9 (Builder.fromArray [ 1, 2, 3 ]) |> Builder.toArray |> Expect.equalArrays [ 9, 1, 2, 3 ]
+                , pure "appendSlice, the ends crossed" <| \{} -> Builder.fromArray [ 9 ] |> Builder.appendSlice 2 1 (Builder.fromArray [ 1, 2, 3 ]) |> Builder.toArray |> Expect.equalArrays [ 9 ]
+                , pure "appendSlice of an empty builder" <| \{} -> Builder.fromArray [ 9 ] |> Builder.appendSlice 0 4 (Builder.empty 4) |> Builder.toArray |> Expect.equalArrays [ 9 ]
+                , pure "appendSlice twice from one row" <| \{} ->
+                    let
+                        row =
+                            Builder.fromArray [ 1, 2, 3, 4 ]
+                    in
+                    Builder.empty 4
+                        |> Builder.appendSlice 1 3 row
+                        |> Builder.appendSlice -1 4 row
+                        |> Builder.toArray
+                        |> Expect.equalArrays [ 2, 3, 4 ]
+                , pure "appendSlice leaves the source to be written" <| \{} ->
+                    let
+                        source =
+                            Builder.fromArray [ 1, 2, 3 ] |> Builder.pushLast 4
+
+                        appended =
+                            Builder.fromArray [ 0 ] |> Builder.appendSlice 1 3 source |> Builder.toArray
+
+                        written =
+                            Builder.set 1 9 source |> Builder.toArray
+                    in
+                    Expect.equal { appended = [ 0, 2, 3 ], written = [ 1, 9, 3, 4 ] } { appended = appended, written = written }
+                , pure "appendSlice grows a builder it pushed" <| \{} ->
+                    Builder.empty 1
+                        |> Builder.pushLast 0
+                        |> Builder.appendSlice 0 100 (Builder.fromArray (Array.range 1 100))
+                        |> Builder.appendSlice 50 52 (Builder.fromArray (Array.range 1 100))
+                        |> Builder.toArray
+                        |> Expect.equalArrays ([ 0 ] ++ Array.range 1 100 ++ [ 51, 52 ])
+                , pure "appendSlice of strings" <| \{} ->
+                    Builder.fromArray [ "a" ]
+                        |> Builder.appendSlice 0 2 (Builder.fromArray [ "b", "c", "d" ] |> Builder.set 1 "e")
+                        |> Builder.toArray
+                        |> Expect.equalArrays [ "a", "b", "e" ]
+                , pure "appendSlice of a row of a builder of rows" <| \{} ->
+                    Builder.fromArray [ Builder.fromArray [ 1, 2, 3 ], Builder.fromArray [ 4, 5, 6 ] ]
+                        |> Builder.get 1
+                        |> Maybe.map (\row -> Builder.empty 2 |> Builder.appendSlice 0 2 row |> Builder.toArray)
+                        |> Expect.equal (Just [ 4, 5 ])
+                , pure "copy" <| \{} -> Builder.fromArray [ 1, 2, 3 ] |> Builder.pushLast 4 |> Builder.copy |> Builder.toArray |> Expect.equalArrays [ 1, 2, 3, 4 ]
+                , pure "copy of an empty builder" <| \{} -> Builder.empty 4 |> Builder.copy |> Builder.pushLast 1 |> Builder.toArray |> Expect.equalArrays [ 1 ]
+                , pure "copy and the builder copied are written apart" <| \{} ->
+                    let
+                        start =
+                            Builder.fromArray [ 1, 2 ] |> Builder.pushLast 3
+
+                        a =
+                            Builder.copy start |> Builder.set 0 7 |> Builder.pushLast 8
+
+                        b =
+                            start |> Builder.set 0 9 |> Builder.pushLast 10
+                    in
+                    Expect.equal
+                        { a = [ 7, 2, 3, 8 ], b = [ 9, 2, 3, 10 ] }
+                        { a = Builder.toArray a, b = Builder.toArray b }
+                , fuzz (Fuzz.array (Fuzz.intRange 0 1000000)) "every builder of a chain of writes of runs on copies reads as the array of the same writes" <| \writes ->
+                    let
+                        versions =
+                            Array.foldl
+                                (\w acc ->
+                                    when Array.last acc is
+                                        Just last ->
+                                            Array.pushLast (runWrite w { builder = Builder.copy last.builder, array = last.array }) acc
+
+                                        Nothing ->
+                                            acc
+                                )
+                                [ { builder = Array.foldl Builder.pushLast (Builder.empty 8) (Array.range 0 7), array = Array.range 0 7 } ]
+                                writes
+                    in
+                    Expect.equalArrays
+                        (Array.map (\v -> v.array) versions)
+                        (Array.map (\v -> Builder.slice 0 (Builder.length v.builder) v.builder) versions)
+                ]
+            , pure "Can build an array using builder API" <| \{} ->
+                Builder.empty 3
+                    |> Builder.pushLast 1
+                    |> Builder.pushLast 2
+                    |> Builder.pushLast 3
+                    |> Builder.toArray
+                    |> Expect.equalArrays [ 1, 2, 3 ]
+            , pure "Capacity doesn't limit what can be inserted into the builder" <| \{} ->
+                let
+                    correctCapacity =
+                        Builder.empty 2
+                            |> Builder.pushLast 1
+                            |> Builder.pushLast 2
+                            |> Builder.toArray
+
+                    wrongCapacity =
+                        Builder.empty 1
+                            |> Builder.pushLast 1
+                            |> Builder.pushLast 2
+                            |> Builder.toArray
+                in
+                Expect.equalArrays correctCapacity wrongCapacity
+            , pure "A capacity below 0 builds as 0 does" <| \{} ->
+                Builder.empty -1
+                    |> Builder.pushLast 1
+                    |> Builder.toArray
+                    |> Expect.equalArrays [ 1 ]
+            , fuzz (Fuzz.array Fuzz.int) "Builder API is just a optimization, it's the same as using Array.pushLast" <| \array ->
+                Array.foldl (\val builder -> Builder.pushLast val builder) (Builder.empty 0) array
+                    |> Builder.toArray
+                    |> Expect.equalArrays array
+
+            -- Upstream's three "Cannot detect mutation" tests write one builder
+            -- twice. A builder is used once (m4-own.md §OW27), so each write is of
+            -- a copy, and each test is that the copies are written apart.
+            , pure "Cannot detect mutation" <| \{} ->
+                let
+                    empty : Builder.Builder String
+                    empty =
+                        Builder.empty 0
+
+                    first =
+                        Builder.pushLast "first" (Builder.copy empty)
+
+                    second =
+                        Builder.pushLast "second" (Builder.copy empty)
+                in
+                Expect.all
+                    [ \{} -> Expect.equalArrays [] (Builder.toArray empty), \{} -> Expect.equalArrays [ "first" ] (Builder.toArray first), \{} -> Expect.equalArrays [ "second" ] (Builder.toArray second) ]
+                    {}
+            , pure "Cannot detect mutation after toArray" <| \{} ->
+                let
+                    empty : Builder.Builder String
+                    empty =
+                        Builder.empty 0
+
+                    first =
+                        Builder.pushLast "first" (Builder.copy empty)
+
+                    firstArray =
+                        Builder.toArray (Builder.copy first)
+
+                    secondArray =
+                        first
+                            |> Builder.pushLast "second"
+                            |> Builder.toArray
+                in
+                Expect.all
+                    [ \{} -> Expect.equalArrays [] (Builder.toArray empty), \{} -> Expect.equalArrays [ "first" ] firstArray, \{} -> Expect.equalArrays [ "first", "second" ] secondArray ]
+                    {}
+
+            -- Upstream's "Cannot detect mutation with equality" compared two
+            -- builders with `==`. A `Builder` is the transient and has no `Eq`
+            -- (m1b-arr-prim.md D240), so that comparison no longer compiles.
+            , pure "Builder.append" <| \{} ->
+                Builder.empty 0
+                    |> Builder.pushLast 5
+                    |> Builder.pushLast 4
+                    |> Builder.append [ 3, 2, 1 ]
+                    |> Builder.toArray
+                    |> Expect.equalArrays [ 5, 4, 3, 2, 1 ]
+            , pure "Cannot detect mutation with append" <| \{} ->
+                let
+                    init : Builder.Builder Int
+                    init =
+                        Builder.empty 0
+
+                    first =
+                        Builder.append [ 1, 2 ] (Builder.copy init)
+
+                    second =
+                        Builder.pushLast 3 (Builder.copy init)
+                in
+                Expect.all
+                    [ \{} -> Expect.equalArrays [] (Builder.toArray init), \{} -> Expect.equalArrays [ 1, 2 ] (Builder.toArray first), \{} -> Expect.equalArrays [ 3 ] (Builder.toArray second) ]
+                    {}
+            , pure "Builder.fromArray" <| \{} ->
+                let
+                    array =
+                        [ 1, 2, 3 ]
+
+                    built =
+                        Builder.fromArray array
+                            |> Builder.pushLast 4
+                            |> Builder.pushLast 5
+                            |> Builder.toArray
+                in
+                Expect.all
+                    [ \{} -> Expect.equalArrays [ 1, 2, 3 ] array, \{} -> Expect.equalArrays [ 1, 2, 3, 4, 5 ] built ]
+                    {}
+            ]
+        }
+    ]
+
+
+{-| One write chosen by `w`, made on the builder and, by definitions of its
+own, on the array: a set, a `setMany`, a `fill`, a `copyWithin`, a push, an
+`append`, an `update`, a `swap`, a `moveWithin`, a `copy`, a `slice` made a
+builder again, a `rotate` by -10 to 10 places, or an `appendSlice` of a copy
+of the builder, at indexes from 3 before the start to 3 past the end. -}
+runWrite : Int -> (taken state : { builder : Builder.Builder Int, array : Array Int }) -> { builder : Builder.Builder Int, array : Array Int }
+runWrite w { builder, array } =
+    let
+        len =
+            Array.length array
+
+        at k =
+            modBy (len + 7) (w // k) - 3
+
+        value =
+            1000 + modBy 1000 w
+    in
+    when modBy 13 w is
+        0 ->
+            { builder = Builder.set (at 6) value builder, array = Array.set (at 6) value array }
+
+        1 ->
+            let
+                values =
+                    Array.initialize (modBy 5 (w // 7)) value identity
+            in
+            { builder = Builder.setMany (at 6) values builder, array = Array.setMany (at 6) values array }
+
+        2 ->
+            { builder = Builder.fill (at 6) (at 60) value builder, array = fillOf (at 6) (at 60) value array }
+
+        3 ->
+            { builder = Builder.copyWithin (at 6) (at 60) (at 600) builder, array = copyWithinOf (at 6) (at 60) (at 600) array }
+
+        4 ->
+            { builder = Builder.pushLast value builder, array = Array.pushLast value array }
+
+        5 ->
+            { builder = Builder.update (at 6) (\n -> n + value) builder, array = updateOf (at 6) (\n -> n + value) array }
+
+        6 ->
+            { builder = (Builder.swap (at 6) value builder).builder, array = Array.set (at 6) value array }
+
+        7 ->
+            { builder = Builder.moveWithin (at 6) (at 60) (at 600) value builder, array = moveWithinOf (at 6) (at 60) (at 600) value array }
+
+        8 ->
+            { builder = Builder.copy builder, array = array }
+
+        9 ->
+            { builder = Builder.fromArray (Builder.slice (at 6) (at 60) builder), array = Array.slice (at 6) (at 60) array }
+
+        10 ->
+            let
+                by =
+                    modBy 21 (w // 13) - 10
+            in
+            { builder = Builder.rotate (at 6) (at 60) by builder, array = rotateOf (at 6) (at 60) by array }
+
+        11 ->
+            let
+                source =
+                    Builder.copy builder
+            in
+            { builder = Builder.appendSlice (at 6) (at 60) source builder, array = array ++ Array.slice (at 6) (at 60) array }
+
+        _ ->
+            { builder = Builder.append [ value, value + 1 ] builder, array = array ++ [ value, value + 1 ] }
+
+
+{-| An index as `slice` reads it. -}
+boundOf : Int -> Int -> Int
+boundOf index len =
+    if index < 0 then
+        max 0 (len + index)
+
+    else
+        min len index
+
+
+fillOf : Int -> Int -> a -> Array a -> Array a
+fillOf from to value array =
+    let
+        lo =
+            boundOf from (Array.length array)
+
+        hi =
+            boundOf to (Array.length array)
+    in
+    Array.indexedMap
+        (\i x ->
+            if lo <= i && i < hi then
+                value
+
+            else
+                x
+        )
+        array
+
+
+{-| JavaScript's `copyWithin`, read from the array as it was. -}
+copyWithinOf : Int -> Int -> Int -> Array a -> Array a
+copyWithinOf at from to array =
+    let
+        len =
+            Array.length array
+
+        target =
+            boundOf at len
+
+        start =
+            boundOf from len
+
+        count =
+            min (boundOf to len - start) (len - target)
+    in
+    Array.indexedMap
+        (\i x ->
+            if target <= i && i < target + count then
+                Maybe.withDefault x (Array.get (start + i - target) array)
+
+            else
+                x
+        )
+        array
+
+
+{-| The run from `from` up to `to`, as `slice` reads them, turned `by` places
+toward the start. -}
+rotateOf : Int -> Int -> Int -> Array a -> Array a
+rotateOf from to by array =
+    let
+        len =
+            Array.length array
+
+        lo =
+            boundOf from len
+
+        count =
+            boundOf to len - lo
+    in
+    if count <= 0 then
+        array
+
+    else
+        let
+            k =
+                modBy count by
+
+            run =
+                Array.slice lo (lo + count) array
+        in
+        Array.slice 0 lo array ++ Array.slice k count run ++ Array.slice 0 k run ++ Array.slice (lo + count) len array
+
+
+updateOf : Int -> (a -> a) -> Array a -> Array a
+updateOf index f array =
+    when Array.get index array is
+        Just x ->
+            Array.set index (f x) array
+
+        Nothing ->
+            array
+
+
+{-| `copyWithinOf`, with what it copied from and did not copy over set to
+`vacated`. -}
+moveWithinOf : Int -> Int -> Int -> a -> Array a -> Array a
+moveWithinOf at from to vacated array =
+    let
+        len =
+            Array.length array
+
+        target =
+            boundOf at len
+
+        start =
+            boundOf from len
+
+        count =
+            max 0 (min (boundOf to len - start) (len - target))
+    in
+    Array.indexedMap
+        (\i x ->
+            if target <= i && i < target + count then
+                Maybe.withDefault x (Array.get (start + i - target) array)
+
+            else if start <= i && i < start + count then
+                vacated
+
+            else
+                x
+        )
+        array

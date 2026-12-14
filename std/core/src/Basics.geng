@@ -1,0 +1,3289 @@
+module Basics exposing
+    ( Int, Nat, Num, (+), (-), (*), (^)
+    , Integral, (//)
+    , Float, Fractional, (/), toFloat
+    , Int64, UInt32, UInt64, BigInt, Float32
+    , Int8, UInt8, Int16, UInt16
+    , Eq, (==), (/=)
+    , Ord, (<), (>), (<=), (>=), max, min, clamp, Order(..)
+    , Bool(..), not, (&&), (||), xor
+    , Appendable, (++)
+    , identity, (<|), (|>), (<<), (>>), Never, never
+    )
+
+{-| Tons of useful functions that get imported by default.
+
+
+## Numbers
+
+## Costs
+
+Costs are per call. An `Int` is a 32-bit integer on every target (a JavaScript
+number, a C `int32_t`, an Erlang integer wrapped to 32 bits) and a `Float` an
+IEEE double, so arithmetic on either is O(1), and on the BEAM a `Float`
+operation is a guarded call, since a `Float` there may be an atom standing for
+NaN or an infinity. `Int64` and `UInt64` are BigInts on JavaScript, about 2.2
+times a float on timestamp-shaped code and 20 to 30 times an `Int` in
+arithmetic-heavy loops, and a `Float32` is rounded after every operation, with
+`Math.fround` on JavaScript. `==` and `compare` cost what the instance at the
+type costs: O(1) at a number, `Char` or `Bool`, a walk to the first difference
+at a `String` or an `Array`, and a derived instance compares components in
+order and stops at the first that differs. `++` on
+strings and arrays writes in place onto the latest version of an operand on
+JavaScript and natively, so a loop that appends to an accumulator is linear
+there.
+
+- `(+)`: It costs O(1) at every numeric type.
+- `(-)`: It costs O(1) at every numeric type.
+- `(*)`: It costs O(1) at every numeric type.
+- `(/)`: It costs O(1), and at `Float32` a rounding to single precision after
+  the division.
+- `(//)`: It costs O(1): a test of the divisor for zero and one division.
+- `(^)`: It costs one multiplication or two for each bit of an integer
+  exponent, at most the type's width, and at `Float` and `Float32` one run of
+  fdlibm's `pow` written in Geng, a constant factor over the host's own.
+- `negate`: It costs O(1) at every numeric type.
+- `divFloor`: It costs O(1): a test of the divisor for zero, one division and
+  one remainder.
+- `remainderBy`: It costs O(1): a test of the divisor for zero and one
+  remainder.
+- `modBy`: It costs O(1): a test of the divisor for zero and one remainder.
+- `isNaN`: It costs O(1).
+- `isInfinite`: It costs O(1).
+- `(==)`: It costs what the type's `eq` costs: O(1) at a number, a `Char` or a
+  `Bool`, O(1) for two `String`s or `Array`s of different lengths and at most
+  the length otherwise, and for a derived instance a comparison of the
+  components in order that stops at the first that differs (`Dict`'s and
+  `Set`'s say their own).
+- `(/=)`: It costs what `==` costs at the type.
+- `compare`: It costs what the type's `compare` costs: O(1) at a number or a
+  `Char`, the common prefix of two `Array`s, and of two `String`s natively and
+  on the BEAM, while on JavaScript two different strings are both scanned whole
+  for a surrogate unless both are Latin-1; a derived instance orders by
+  constructor first and then compares components until the first that is not
+  `EQ`.
+- `(<)`: It costs one `compare`.
+- `(>)`: It costs one `compare`.
+- `(<=)`: It costs one `compare`.
+- `(>=)`: It costs one `compare`.
+- `(&&)`: It costs O(1), and the operator does not evaluate its right operand
+  when the left one is `False`.
+- `(||)`: It costs O(1), and the operator does not evaluate its right operand
+  when the left one is `True`.
+- `(++)`: At `String` and `Array` it costs the operand added, amortized, when
+  the other is the latest version grown at that end (on JavaScript a string
+  append is V8's, which joins the two at once and copies when the result is
+  next read), and O(n + m) otherwise, except that on the BEAM an `Array` append
+  pushes the shorter operand onto the longer as a tree, O(k log₃₂ n) for k
+  pushed, unless both are flat and longer than 32 and within a factor of four
+  of each other, which copies both.
+- `(<|)`: It costs one call.
+- `(|>)`: It costs one call.
+- `(<<)`: It costs O(1) to compose, and two calls each time the composition is
+  called.
+- `(>>)`: It costs O(1) to compose, and two calls each time the composition is
+  called.
+
+@docs Int, Nat, Num, (+), (-), (*), (^)
+
+
+## Integers
+
+`Integral` is the class of integer types: `//` truncates and `divFloor` floors,
+each with the remainder that completes its division identity, and every one of
+them is **total** — a zero divisor answers rather than crashing.
+
+@docs Integral, (//)
+
+
+## Float
+
+@docs Float, Fractional, (/), toFloat
+
+
+## The sized numeric types
+
+Geng has five more numeric types beside `Int` and `Float`, for the values
+that have a width on the other side of an interface -- a file offset, a hash, a
+protobuf field -- rather than a width the machine picked. Each is a member of
+the same classes `Int` or `Float` is, so the operators do not change; the
+module named after each type holds its bounds and its conversions. The four
+narrow integers, `Int8`, `UInt8`, `Int16` and `UInt16`, are members too.
+
+@docs Int64, UInt32, UInt64, BigInt, Float32
+
+
+## The narrow integer types
+
+Four more, for a field of a binary protocol or a foreign function's argument
+that is eight or sixteen bits wide. They are members of `Num`, `Integral` and
+`Bitwise.Bits` as the other integer types are, and arithmetic wraps at their
+width. They convert through `Int` and nothing else: `Int8.toInt` widens, and
+`Int8.fromInt` narrows, saturating.
+
+@docs Int8, UInt8, Int16, UInt16
+
+
+## Equality
+
+@docs Eq, (==), (/=)
+
+
+## Comparison
+
+These functions work on any type with an `Ord` instance. That is numbers,
+characters, strings and arrays of ordered things, and whatever a program
+derives or writes an instance for.
+
+@docs Ord, Order, (<), (>), (<=), (>=), max, min, clamp
+
+
+## Booleans
+
+@docs Bool, not, (&&), (||), xor
+
+
+## Append Strings and Arrays
+
+@docs Appendable, (++)
+
+
+## Function Helpers
+
+@docs identity, (<|), (|>), (<<), (>>), Never, never
+
+-}
+
+
+
+
+-- INFIX OPERATORS
+
+
+infix right 0 (<|) = apL
+infix left  0 (|>) = apR
+infix right 2 (||) = or
+infix right 3 (&&) = and
+infix non   4 (==) = eq
+infix non   4 (/=) = notEqual
+infix non   4 (<) = lt
+infix non   4 (>) = gt
+infix non   4 (<=) = le
+infix non   4 (>=) = ge
+infix right 5 (++) = append
+infix left  6 (+) = add
+infix left  6 (-) = sub
+infix left  7 (*) = mul
+infix left  7 (/) = fdiv
+infix left  7 (//) = idiv
+infix right 8 (^) = pow
+infix left  9 (<<) = composeL
+infix right 9 (>>) = composeR
+
+
+
+-- MATHEMATICS
+
+
+{-| An `Int` is a whole number. Valid syntax for integers includes:
+
+    0
+
+    42
+
+    9000
+
+    0xFF -- 255 in hexadecimal
+
+    0x0A --  10 in hexadecimal
+
+**Note:** `Int` math is well-defined in the range `-2^31` to `2^31 - 1`. Outside
+of that range, the behavior is determined by the compilation target. When
+generating JavaScript, the safe range expands to `-(2^53 - 1)` to `2^53 - 1` for some
+operations, but if we generate WebAssembly some day, we would do the traditional
+[integer overflow][io]. This quirk is necessary to get good performance on
+quirky compilation targets.
+
+**Historical Note:** The name `Int` comes from the term [integer]. It appears
+that the `int` abbreviation was introduced in [ALGOL 68][68], shortening it
+from `integer` in [ALGOL 60][60]. Today, almost all programming languages use
+this abbreviation.
+
+[io]: https://en.wikipedia.org/wiki/Integer_overflow
+[integer]: https://en.wikipedia.org/wiki/Integer
+[60]: https://en.wikipedia.org/wiki/ALGOL_60
+[68]: https://en.wikipedia.org/wiki/ALGOL_68
+
+-}
+type Int
+    = Int -- NOTE: The compiler provides the real implementation.
+
+
+{-| An `Int` that is never negative: a count, a size or an index.
+
+    half : Nat -> Int
+    half n =
+        n // 2
+
+The refinement checker asks every call of `half` to show its argument is at
+least 0, and lets `half`'s body know it is. A name written on it is the
+argument's, and a predicate written after it is asked too:
+`(i : Nat where i < Array.length array)` is `0 <= i && i < Array.length array`.
+-}
+type alias Nat =
+    (n : Int where 0 <= n)
+
+
+{-| A `Float` is a [floating-point number][fp]. Valid syntax for floats includes:
+
+    0
+    42
+    3.14
+    0.1234
+    6.022e23   -- == (6.022 * 10^23)
+    6.022e+23  -- == (6.022 * 10^23)
+    1.602e−19  -- == (1.602 * 10^-19)
+    1e3        -- == (1 * 10^3) == 1000
+
+**Historical Note:** The particular details of floats (e.g. `NaN`) are
+specified by [IEEE 754][ieee] which is literally hard-coded into almost all
+CPUs in the world. That means if you think `NaN` is weird, you must
+successfully overtake Intel and AMD with a chip that is not backwards
+compatible with any widely-used assembly language.
+
+[fp]: https://en.wikipedia.org/wiki/Floating-point_arithmetic
+[ieee]: https://en.wikipedia.org/wiki/IEEE_754
+
+-}
+type Float
+    = Float -- NOTE: The compiler provides the real implementation.
+
+
+{-| A 64-bit signed integer: `-2^63` to `2^63 - 1`.
+
+The rule for when to reach for one:
+
+> An index into something in memory is an `Int`; the size, offset or position
+> of something outside the process is an `Int64`.
+
+So a file's byte size, a database row id and a timestamp in milliseconds are
+`Int64`, and an `Array` index, a `String` length and a loop counter are `Int`.
+The reason is cost rather than taste: an `Int64` is a `BigInt` when Geng
+generates JavaScript, which is 20-30x an `Int` on arithmetic-dominated code, and
+`Int` is what almost everything is.
+
+Everything an `Int` can do an `Int64` can do -- it is a member of `Num`,
+`Integral` and `Bitwise.Bits`, so `+`, `//`, `modBy` and `Bitwise.shiftLeftBy`
+all work on one -- and [Int64](Int64) has the bounds and the conversions.
+
+-}
+type Int64
+    = Int64 -- NOTE: The compiler provides the real implementation.
+
+
+{-| A 32-bit unsigned integer: `0` to `2^32 - 1`.
+
+The type for a value that is a bit pattern rather than a quantity: a hash, a
+PCG generator's state, a protobuf fixed32, a colour channel packed four to a
+word. Arithmetic on one wraps at `2^32` the way an `Int`'s wraps at `2^31`, and
+both right shifts are the logical one, because there is no sign bit to
+propagate.
+
+`shiftRightZfBy 0` is **not** the way to get one from an `Int`. That idiom comes
+from Gren, which has no such type, and it produces a value typed `Int` that no
+32-bit signed integer can hold; [UInt32.fromIntWrap](UInt32#fromIntWrap) is
+the conversion it was standing in for.
+
+-}
+type UInt32
+    = UInt32 -- NOTE: The compiler provides the real implementation.
+
+
+{-| A 64-bit unsigned integer: `0` to `2^64 - 1`.
+
+`UInt32`'s reasons at twice the width, and `Int64`'s cost: it is a `BigInt` when
+Geng generates JavaScript.
+
+-}
+type UInt64
+    = UInt64 -- NOTE: The compiler provides the real implementation.
+
+
+{-| An integer of any size: nothing about it wraps, because it has no width to
+wrap at.
+
+It is the type for a number past 64 bits -- an IPv6 address, a UUID, a hash, a
+key -- and for arithmetic that must not overflow whatever the values are. A
+fixed width is a question you put to one, or a refinement you write on it,
+not a property it carries: `0 <= a && a < 2 ^ 128` says an address is 128
+bits, and [BigInt.maskTo](BigInt#maskTo) wraps to a width where you want the
+wrap.
+
+It is a member of `Num` and `Integral`, so `+`, `*`, `//` and `modBy` work on
+one, and not of `Bitwise.Bits`, whose shifts and counts need a width; its bit
+operations and the rest are in [BigInt](BigInt). Each platform's own integer is
+the representation: JavaScript's `BigInt`, an Erlang integer, and natively an
+array of limbs the runtime owns.
+
+-}
+type BigInt
+    = BigInt -- NOTE: The compiler provides the real implementation.
+
+
+{-| A 32-bit IEEE 754 binary floating-point number.
+
+Every operation on one rounds to single precision, so a `Float32` holds what a
+C `float` holds and nothing wider. It is the type for data that is single
+precision on the other side of an interface -- a vertex buffer, an audio sample,
+a protobuf `float` -- and not the type to compute in.
+`Float` is the default for a reason: it is what the machine is fast at, and on
+JavaScript a `Float32` is a `Float` with a rounding step after every operation.
+
+-}
+type Float32
+    = Float32 -- NOTE: The compiler provides the real implementation.
+
+
+{-| An 8-bit signed integer: `-128` to `127`.
+-}
+type Int8
+    = Int8 -- NOTE: The compiler provides the real implementation.
+
+
+{-| An 8-bit unsigned integer, a byte: `0` to `255`.
+-}
+type UInt8
+    = UInt8 -- NOTE: The compiler provides the real implementation.
+
+
+{-| A 16-bit signed integer: `-32768` to `32767`.
+-}
+type Int16
+    = Int16 -- NOTE: The compiler provides the real implementation.
+
+
+{-| A 16-bit unsigned integer: `0` to `65535`.
+-}
+type UInt16
+    = UInt16 -- NOTE: The compiler provides the real implementation.
+
+
+{-| The types arithmetic works on: `Int`, `Float` and the sized numeric types.
+
+`Num` is a **closed** class: which types belong to it is fixed by the compiler
+and only `core` may write an instance. Each member has its own body for each
+method, since a sum at `Int` has to come back into range and a sum at `Float`
+must not.
+
+    3002 + 4004 == 7006 -- all ints
+
+    3.14 + 3.14 == 6.28 -- all floats
+
+You _cannot_ add an `Int` and a `Float` directly though. Use functions like
+[toFloat](#toFloat) or [round](Math#round) to convert both values to the same type.
+So if you needed to add a array length to a `Float` for some reason, you
+could say one of these:
+
+    3.14 + toFloat (Array.length [ 1, 2, 3 ]) == 6.14
+
+    round 3.14 + Array.length [ 1, 2, 3 ] == 6
+
+**Note:** Languages like Java and JavaScript automatically convert `Int` values
+to `Float` values when you mix and match. This can make it difficult to be sure
+exactly what type of number you are dealing with. When you try to _infer_ these
+conversions (as Scala does) it can be even more confusing. Geng has opted for a
+design that makes all conversions explicit.
+
+`negate` is what unary `-` means, at either member. At `Int` it wraps like
+everything else, so `negate x` and `0 - x` agree at every input including the
+minimum.
+
+`fromInt` is what an integer literal means where its type is a variable.
+In `double : Num a => a -> a` saying `x + 1`, the `1` has no width of its own,
+so the compiler writes it as `fromInt 1` taken out of the instance the caller
+passed, and folds it back into a literal wherever specialization knows which
+instance that is. It is not exposed: a literal is how a program says it.
+
+-}
+class Num a where
+    add : a -> a -> a
+    sub : a -> a -> a
+    mul : a -> a -> a
+    negate : a -> a
+    pow : a -> a -> a
+    fromInt : Int -> a
+
+
+
+-- `Int`'s four bodies are the `i32` primitives and `Float`'s are the `f64`
+-- ones, which is what `docs/core.md` C13 means by "`instance Num Int` binds
+-- `+` to `addInt`". Nothing here says what wrapping is: the `| 0` at an `Int`
+-- and its absence at a `Float` are `Generate.CoreJS.Prim`'s, written once for
+-- every backend to read rather than eight times over here (A6, D2).
+
+
+@prim("i32_add")
+addInt : Int -> Int -> Int
+
+
+@prim("i32_sub")
+subInt : Int -> Int -> Int
+
+
+@prim("i32_mul")
+mulInt : Int -> Int -> Int
+
+
+@prim("i32_neg")
+negateInt : Int -> Int
+
+
+-- Truncating division and its remainder. Both have a **non-zero divisor** as a
+-- precondition (C13), which is why nothing outside this module may reach them:
+-- A3's total `//`, `divFloor`, `remainderBy` and `modBy` are the wrappers that
+-- guard it -- and `powIntegral`'s halving, which divides by `2`.
+
+
+@prim("i32_div")
+divInt : Int -> Int -> Int
+
+
+@prim("i32_eq")
+eqInt : Int -> Int -> Bool
+
+
+@prim("i32_lt")
+ltInt : Int -> Int -> Bool
+
+
+@prim("i32_rem")
+remInt : Int -> Int -> Int
+
+
+{-| `^` at an integer type, written once for all four of them.
+
+Square-and-multiply rather than repeated multiplication, because `2 ^ 2147483647`
+must not be two billion multiplications. It is one per bit of the exponent -- 31
+of them at an `Int` -- and every one wraps, so `2 ^ 32` is `0` at an `Int` and
+stays `0`.
+
+**The literals are `fromInt`.** A `1` in a body over `a` has no width of its
+own, so it is taken out of the instance this was handed, and specialization
+folds it back into the literal at each member.
+
+**The division and the remainder are arguments too, and that is a
+measurement.** They could be `//` and `remainderBy`, which are total and would
+need no argument -- and writing it that way put `Integral Int` in the linked set
+of every program that says `+`, because a witness is one binding and `pow` is a
+field of it. That is eight bindings and five record fields in the smallest
+program in the corpus, to reach a guard against a divisor of `2`. So the raw
+primitives are handed in, with a non-zero divisor as their precondition and
+`two` as the only divisor they ever see.
+
+-}
+powIntegral :
+    (Num a, Eq a, Ord a)
+    => (a -> a -> a)
+    -> (a -> a -> a)
+    -> a
+    -> a
+    -> a
+powIntegral rawDiv rawRem base exponent =
+    if lt exponent 0 then
+        -- The true value is a fraction strictly between -1 and 1 at every base
+        -- but 1 and -1, so it truncates to zero -- and `0 ^ -n` is zero by A3
+        -- rather than by this branch, since the true value there is not finite.
+        if eq base 1 then
+            1
+
+        else if eq base -1 then
+            if eq (rawRem exponent 2) 0 then
+                1
+
+            else
+                -1
+
+        else
+            0
+
+    else
+        powIntegralLoop rawDiv rawRem base exponent 1
+
+
+powIntegralLoop :
+    (Num a, Eq a)
+    => (a -> a -> a)
+    -> (a -> a -> a)
+    -> a
+    -> a
+    -> a
+    -> a
+powIntegralLoop rawDiv rawRem base exponent acc =
+    if eq exponent 0 then
+        acc
+
+    else
+        powIntegralLoop
+            rawDiv
+            rawRem
+            (mul base base)
+            (rawDiv exponent 2)
+            (if eq (rawRem exponent 2) 0 then
+                acc
+
+             else
+                mul acc base
+            )
+
+
+{-| Arithmetic on 32-bit integers, which wraps on every target:
+`2147483647 + 1 == -2147483648`. `pow` squares and multiplies, wrapping as it
+goes, so `2 ^ 32 == 0`; a negative exponent gives `0`, except at the bases
+`1` and `-1`.
+-}
+instance Num Int where
+    add a b =
+        addInt a b
+
+    sub a b =
+        subInt a b
+
+    mul a b =
+        mulInt a b
+
+    negate a =
+        negateInt a
+
+    pow a b =
+        powIntegral divInt remInt a b
+
+    fromInt a =
+        a
+
+
+@prim("f64_add")
+addFloat : Float -> Float -> Float
+
+
+@prim("f64_sub")
+subFloat : Float -> Float -> Float
+
+
+@prim("f64_mul")
+mulFloat : Float -> Float -> Float
+
+
+@prim("f64_neg")
+negateFloat : Float -> Float
+
+
+@prim("i32_to_f64")
+intToFloat : Int -> Float
+
+
+{-| IEEE 754 double-precision arithmetic: each result is the nearest `Float`,
+and one too large is an infinity.
+-}
+instance Num Float where
+    add a b =
+        addFloat a b
+
+    sub a b =
+        subFloat a b
+
+    mul a b =
+        mulFloat a b
+
+    negate a =
+        negateFloat a
+
+    pow a b =
+        powFloat a b
+
+    fromInt a =
+        intToFloat a
+
+
+{-| The types you can divide with `//`, take a remainder of, and ask for a
+floor.
+
+`Integral` is `Int` and the other integer types; `Fractional` is `Float` and
+`Float32`. Nothing is in both, which is what the defaulting rule leans on:
+`7 // 2` is an `Int` and `1 / 2` is a `Float` with neither written down.
+
+`//` truncates toward zero, so `10 // 4` is `2` and `-5 // 4` is `0 - 1`, and
+the remainder is discarded -- `3 // 4` gives what `truncate (3 / 4)` gives.
+
+**Every member is total.** A zero divisor gets an answer rather than a crash,
+and the answer is picked so the division identity survives it: `n // 0` is `0`
+and `remainderBy 0 n` is `n`, because `n == (n // d) * d + remainderBy d n` at
+`d == 0` reads `n == 0 + n`. With `0` as the remainder it would read `n == 0`.
+
+`minInt // -1` wraps back to `minInt` the way every other integer operation
+wraps: the true quotient `2147483648` has no 32-bit representation.
+
+Each remainder is paired with the division it is the remainder of:
+
+| pairing | division | remainder | identity |
+|---|---|---|---|
+| truncating | `//` | `remainderBy` | `n == (n // d) * d + remainderBy d n` |
+| Euclidean | `divFloor` | `modBy` | `n == divFloor d n * d + modBy d n` |
+
+Gren shipped both remainders and only one of the divisions, which is why the two
+names never managed to explain themselves: one of them was the odd one out.
+
+`modBy` is the one that behaves the way school arithmetic does at a negative
+dividend, and a common trick is `modBy 2` to tell even from odd:
+
+    Array.map (modBy 4) [ -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5 ]
+        --             == [  3,  0,  1,  2,  3, 0, 1, 2, 3, 0, 1 ]
+
+    Array.map (remainderBy 4) [ -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5 ]
+        --                    == [ -1,  0, -3, -2, -1, 0, 1, 2, 3, 0, 1 ]
+
+Daan Leijen's [Division and Modulus for Computer Scientists][dm] is the paper
+behind both, and the table above is its two rows.
+
+[dm]: https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/divmodnote-letter.pdf
+
+-}
+class Integral a where
+    idiv : a -> a -> a
+    divFloor : a -> a -> a
+    remainderBy : a -> a -> a
+    modBy : a -> a -> a
+
+
+-- A3's zero guard and A11's Euclidean correction are here, in Geng, once. The
+-- primitives are the raw operations -- `i32_div` truncates and has a non-zero
+-- divisor as a precondition -- so what a backend audits is this text rather
+-- than four reimplementations of it (C13).
+--
+-- `signsDisagree` is the Euclidean correction, and it says: a truncating
+-- remainder whose sign disagrees with the divisor is one divisor away from the
+-- flooring one.
+
+
+{-| `//` and `remainderBy` truncate toward zero; `divFloor` and `modBy` round
+toward negative infinity (see [`Integral`](#Integral)). A zero divisor gives
+an answer, not a crash: `n // 0` is `0` and `remainderBy 0 n` is `n`.
+`-2147483648 // -1` wraps back to `-2147483648`.
+-}
+instance Integral Int where
+    idiv n d =
+        if eq d 0 then
+            0
+
+        else
+            divInt n d
+
+    divFloor d n =
+        if eq d 0 then
+            0
+
+        else
+            let
+                q =
+                    divInt n d
+            in
+            if signsDisagree (remInt n d) d then
+                subInt q 1
+
+            else
+                q
+
+    remainderBy d n =
+        if eq d 0 then
+            n
+
+        else
+            remInt n d
+
+    modBy d n =
+        if eq d 0 then
+            n
+
+        else
+            let
+                r =
+                    remInt n d
+            in
+            if signsDisagree r d then
+                addInt r d
+
+            else
+                r
+
+
+signsDisagree : Int -> Int -> Bool
+signsDisagree r d =
+    and (not (eq r 0)) (not (eq (lt r 0) (lt d 0)))
+
+
+{-| Floating-point division, and the two questions only a fractional type can be
+asked.
+
+    10 / 4 == 2.5
+
+    11 / 4 == 2.75
+
+    13 / 4 == 3.25
+
+IEEE answers `isNaN` and `isInfinite`: a `NaN` is not equal to itself, and the
+lawful `Eq` and `Ord` at `Float` are written over exactly these.
+
+    isNaN (0 / 0) == True
+
+    isNaN (1 / 0) == False -- infinity is a number
+
+    isInfinite (1 / 0) == True
+
+`fromFloat` is `Num`'s `fromInt` for a literal with a point in it: `x * 0.5` in
+a `Fractional a` body is `x * fromFloat 0.5`.
+
+-}
+class Fractional a where
+    fdiv : a -> a -> a
+    isNaN : a -> Bool
+    isInfinite : a -> Bool
+    fromFloat : Float -> a
+
+
+@prim("f64_div")
+divFloat : Float -> Float -> Float
+
+
+@prim("f64_eq")
+eqFloat : Float -> Float -> Bool
+
+
+@prim("f64_lt")
+ltFloat : Float -> Float -> Bool
+
+
+@prim("f64_isnan")
+isNaNFloat : Float -> Bool
+
+
+@prim("f64_isinf")
+isInfiniteFloat : Float -> Bool
+
+
+{-| IEEE division: `1 / 0` is infinity and `0 / 0` is NaN. `isNaN` and
+`isInfinite` answer as IEEE says.
+-}
+instance Fractional Float where
+    fdiv a b =
+        divFloat a b
+
+    isNaN a =
+        isNaNFloat a
+
+    isInfinite a =
+        isInfiniteFloat a
+
+    fromFloat a =
+        a
+
+
+-- FDLIBM'S POW
+--
+-- A9 keeps `pow` out of the primitive set: V8, glibc, musl and Erlang
+-- disagree in the last bits of `Math.pow`. The `Int` case never had a machine
+-- instruction to lose -- it is `powInt` above. `Float`'s `^` is fdlibm 5.3's
+-- `e_pow.c` (A9, D394, `m2-fdlibm.md` §FD13). It
+-- is here rather than in `Math.Fdlibm` with the other nine because this module
+-- imports nothing, and `instance Num Float` is here (§FD4). So it is written
+-- over this section's own primitives, not `Bitwise`'s methods or
+-- `Math.Fdlibm`'s words: the bit operations are the raw `i32` ones, whose
+-- precondition is a shift count in `[0, 32)`, and every shift below is a
+-- constant or a count the code has already bounded (each says where). The
+-- names carry a `pow` prefix, since `xor` is this module's `Bool` operation.
+--
+-- **It is written in calls, not operators.** `+`, `==` and the rest are
+-- declared at the top of this module as `infix` names for `add`, `eq` and the
+-- other methods, and are not in scope inside it, which is why `powIntegral`
+-- above says `eq exponent 0`. So `a + b * c` is `add a (mul b c)` below, and
+-- `-z` is `negate z`. It was transcribed with operators, the way
+-- `Math.Fdlibm` reads, and rewritten by a script that knows only the `infix`
+-- table's precedences; the port is held to `StrictMath` either way.
+--
+-- `scalbn` and `copysign` are `Math.Fdlibm`'s again, for the same reason.
+-- What the C does that Geng says differently is `Math.Fdlibm`'s list: a
+-- reassigned variable is a new name, a `return` in a block is a branch, and
+-- fdlibm's `unsigned` words are `Int`s, compared by their bits.
+
+
+@prim("f64_high_word")
+powHighWord : Float -> Int
+
+
+@prim("f64_low_word")
+powLowWord : Float -> Int
+
+
+@prim("f64_from_words")
+powFromWords : Int -> Int -> Float
+
+
+@prim("f64_sqrt")
+powSqrt : Float -> Float
+
+
+@prim("i32_and")
+powAnd : Int -> Int -> Int
+
+
+@prim("i32_or")
+powOr : Int -> Int -> Int
+
+
+@prim("i32_xor")
+powXor : Int -> Int -> Int
+
+
+@prim("i32_not")
+powComplement : Int -> Int
+
+
+@prim("i32_shl")
+powShlRaw : Int -> Int -> Int
+
+
+@prim("i32_shr")
+powShrRaw : Int -> Int -> Int
+
+
+@prim("i32_ushr")
+powUshrRaw : Int -> Int -> Int
+
+
+-- The raw shifts take the value first; these take the count first, as
+-- `Bitwise`'s do, so that the code below reads in `Bitwise`'s order.
+
+
+powShl : Int -> Int -> Int
+powShl count value =
+    powShlRaw value count
+
+
+powShr : Int -> Int -> Int
+powShr count value =
+    powShrRaw value count
+
+
+powUshr : Int -> Int -> Int
+powUshr count value =
+    powUshrRaw value count
+
+
+{-| `__HI(x) = hi`. -}
+powWithHigh : Int -> Float -> Float
+powWithHigh hi x =
+    powFromWords hi (powLowWord x)
+
+
+{-| `__LO(x) = 0`. -}
+powZeroLow : Float -> Float
+powZeroLow x =
+    powFromWords (powHighWord x) 0
+
+
+powTwo53 : Float
+powTwo53 =
+    9007199254740992.0
+
+
+powHuge : Float
+powHuge =
+    1.0e300
+
+
+powTiny : Float
+powTiny =
+    1.0e-300
+
+
+{-| `__ieee754_pow(x, y)`: `x` to the power `y`.
+
+fdlibm's method: `log2(x)` to about 64 bits as a pair `t1 + t2`, times `y`
+split so the product is exact, and `2^` of that, with the integer part put
+into the exponent. The special cases are fdlibm's, which Java's `StrictMath`
+specifies: `x ^ 0` is `1` even for a `NaN` `x`, but `1 ^ NaN` is `NaN`, where
+C99 says `1`; a negative `x` to a non-integer power is `NaN`; and an odd
+integer power keeps a negative `x`'s sign.
+
+-}
+powFloat : Float -> Float -> Float
+powFloat x y =
+    let
+        hx =
+            powHighWord x
+
+        lx =
+            powLowWord x
+
+        hy =
+            powHighWord y
+
+        ly =
+            powLowWord y
+
+        ix =
+            powAnd hx 0x7FFFFFFF
+
+        iy =
+            powAnd hy 0x7FFFFFFF
+    in
+    if eq (powOr iy ly) 0 then
+        -- y==zero: x**0 = 1
+        1.0
+
+    else if or (gt ix 0x7FF00000) (or (and (eq ix 0x7FF00000) (notEqual lx 0)) (or (gt iy 0x7FF00000) (and (eq iy 0x7FF00000) (notEqual ly 0)))) then
+        -- +-NaN return x+y
+        add x y
+
+    else
+        let
+            -- 0: y is not an integer, 1: an odd one, 2: an even one; only
+            -- asked when x < 0
+            yisint =
+                if lt hx 0 then
+                    powYIsInt iy ly
+
+                else
+                    0
+        in
+        if and (eq ly 0) (eq iy 0x7FF00000) then
+            -- y is +-inf
+            if eq (powOr (sub ix 0x3FF00000) lx) 0 then
+                -- inf**+-1 is NaN
+                sub y y
+
+            else if ge ix 0x3FF00000 then
+                -- (|x|>1)**+-inf = inf,0
+                if ge hy 0 then
+                    y
+
+                else
+                    0.0
+
+            else if lt hy 0 then
+                -- (|x|<1)**-,+inf = inf,0
+                negate y
+
+            else
+                0.0
+
+        else if and (eq ly 0) (eq iy 0x3FF00000) then
+            -- y is  +-1
+            if lt hy 0 then
+                fdiv 1.0 x
+
+            else
+                x
+
+        else if and (eq ly 0) (eq hy 0x40000000) then
+            -- y is  2
+            mul x x
+
+        else if and (eq ly 0) (and (eq hy 0x3FE00000) (ge hx 0)) then
+            -- y is  0.5, x >= +0
+            powSqrt x
+
+        else
+            let
+                ax =
+                    powWithHigh ix x
+            in
+            if and (eq lx 0) (or (eq ix 0x7FF00000) (or (eq ix 0) (eq ix 0x3FF00000))) then
+                -- x is +-0,+-inf,+-1
+                let
+                    -- z = (1/|x|)
+                    z =
+                        if lt hy 0 then
+                            fdiv 1.0 ax
+
+                        else
+                            ax
+                in
+                if lt hx 0 then
+                    if eq (powOr (sub ix 0x3FF00000) yisint) 0 then
+                        -- (-1)**non-int is NaN
+                        fdiv (sub z z) (sub z z)
+
+                    else if eq yisint 1 then
+                        -- (x<0)**odd = -(|x|**odd)
+                        negate z
+
+                    else
+                        z
+
+                else
+                    z
+
+            else
+                let
+                    n =
+                        add (powShr 31 hx) 1
+                in
+                if eq (powOr n yisint) 0 then
+                    -- (x<0)**(non-int) is NaN
+                    fdiv (sub x x) (sub x x)
+
+                else
+                    let
+                        -- s (sign of result -ve**odd) = -1 else = 1
+                        s =
+                            if eq (powOr n (sub yisint 1)) 0 then
+                                -1.0
+
+                            else
+                                1.0
+                    in
+                    if gt iy 0x41E00000 then
+                        -- if |y| > 2**31
+                        powHugeY ix iy hy s ax y
+
+                    else
+                        powExp y s (powLog2 ix ax)
+
+
+{-| `yisint` for a negative `x`. The shifts are by `52-k` with `k` in
+`(20, 52]` and by `20-k` with `k` in `[0, 20]`, since `iy >= 0x3ff00000` and
+`iy < 0x43400000` bound the exponent.
+-}
+powYIsInt : Int -> Int -> Int
+powYIsInt iy ly =
+    if ge iy 0x43400000 then
+        -- even integer y
+        2
+
+    else if ge iy 0x3FF00000 then
+        let
+            -- exponent
+            k =
+                sub (powShr 20 iy) 0x03FF
+        in
+        if gt k 20 then
+            let
+                j =
+                    powUshr (sub 52 k) ly
+            in
+            if eq (powShl (sub 52 k) j) ly then
+                sub 2 (powAnd j 1)
+
+            else
+                0
+
+        else if eq ly 0 then
+            let
+                j =
+                    powShr (sub 20 k) iy
+            in
+            if eq (powShl (sub 20 k) j) iy then
+                sub 2 (powAnd j 1)
+
+            else
+                0
+
+        else
+            0
+
+    else
+        0
+
+
+{-| `|y| > 2^31`: over or underflow unless `x` is within `2^-20` of one, and
+there `log2(x)` is `x-x^2/2+x^3/3-x^4/4` over `ln 2`.
+-}
+powHugeY : Int -> Int -> Int -> Float -> Float -> Float -> Float
+powHugeY ix iy hy s ax y =
+    if and (gt iy 0x43F00000) (le ix 0x3FEFFFFF) then
+        -- if |y| > 2**64, must o/uflow
+        if lt hy 0 then
+            mul powHuge powHuge
+
+        else
+            mul powTiny powTiny
+
+    else if and (gt iy 0x43F00000) (ge ix 0x3FF00000) then
+        if gt hy 0 then
+            mul powHuge powHuge
+
+        else
+            mul powTiny powTiny
+
+    else if lt ix 0x3FEFFFFF then
+        -- over/underflow if x is not close to one
+        if lt hy 0 then
+            mul (mul s powHuge) powHuge
+
+        else
+            mul (mul s powTiny) powTiny
+
+    else if gt ix 0x3FF00000 then
+        if gt hy 0 then
+            mul (mul s powHuge) powHuge
+
+        else
+            mul (mul s powTiny) powTiny
+
+    else
+        let
+            -- t has 20 trailing zeros
+            t =
+                sub ax 1.0
+
+            w =
+                mul (mul t t) (sub 0.5 (mul t (sub 0.3333333333333333333333 (mul t 0.25))))
+
+            -- ivln2_h has 21 sig. bits
+            u =
+                mul powIvln2H t
+
+            v =
+                sub (mul t powIvln2L) (mul w powIvln2)
+
+            t1 =
+                powZeroLow (add u v)
+
+            t2 =
+                sub v (sub t1 u)
+        in
+        powExp y s { t1 = t1, t2 = t2 }
+
+
+{-| `log2(|x|)` as `t1 + t2`, for `|y| <= 2^31`.
+-}
+powLog2 : Int -> Float -> { t1 : Float, t2 : Float }
+powLog2 ix0 ax0 =
+    let
+        -- take care subnormal number
+        { ax1, ix1, n0 } =
+            if lt ix0 0x00100000 then
+                let
+                    scaled =
+                        mul ax0 powTwo53
+                in
+                { ax1 = scaled, ix1 = powHighWord scaled, n0 = -53 }
+
+            else
+                { ax1 = ax0, ix1 = ix0, n0 = 0 }
+
+        j =
+            powAnd ix1 0x000FFFFF
+
+        -- determine interval
+        { k, n, ix } =
+            if le j 0x0003988E then
+                -- |x|<sqrt(3/2)
+                { k = 0, n = add n0 (sub (powShr 20 ix1) 0x03FF), ix = powOr j 0x3FF00000 }
+
+            else if lt j 0x000BB67A then
+                -- |x|<sqrt(3)
+                { k = 1, n = add n0 (sub (powShr 20 ix1) 0x03FF), ix = powOr j 0x3FF00000 }
+
+            else
+                { k = 0, n = add (add n0 (sub (powShr 20 ix1) 0x03FF)) 1, ix = sub (powOr j 0x3FF00000) 0x00100000 }
+
+        ax =
+            powWithHigh ix ax1
+
+        bp =
+            if eq k 0 then
+                1.0
+
+            else
+                1.5
+
+        dpH =
+            if eq k 0 then
+                0.0
+
+            else
+                5.84962487220764160156e-1
+
+        dpL =
+            if eq k 0 then
+                0.0
+
+            else
+                1.35003920212974897128e-8
+
+        -- compute ss = s_h+s_l = (x-1)/(x+1) or (x-1.5)/(x+1.5)
+        u0 =
+            sub ax bp
+
+        v0 =
+            fdiv 1.0 (add ax bp)
+
+        ss =
+            mul u0 v0
+
+        sH =
+            powZeroLow ss
+
+        -- t_h=ax+bp[k] High
+        tH0 =
+            powFromWords (add (add (powOr (powShr 1 ix) 0x20000000) 0x00080000) (powShl 18 k)) 0
+
+        tL0 =
+            sub ax (sub tH0 bp)
+
+        sL =
+            mul v0 (sub (sub u0 (mul sH tH0)) (mul sH tL0))
+
+        -- compute log(ax)
+        s2a =
+            mul ss ss
+
+        r =
+            add (mul (mul s2a s2a) (add powL1 (mul s2a (add powL2 (mul s2a (add powL3 (mul s2a (add powL4 (mul s2a (add powL5 (mul s2a powL6))))))))))) (mul sL (add sH ss))
+
+        s2 =
+            mul sH sH
+
+        tH =
+            powZeroLow (add (add 3.0 s2) r)
+
+        tL =
+            sub r (sub (sub tH 3.0) s2)
+
+        -- u+v = ss*(1+...)
+        u =
+            mul sH tH
+
+        v =
+            add (mul sL tH) (mul tL ss)
+
+        -- 2/(3log2)*(ss+...)
+        pH =
+            powZeroLow (add u v)
+
+        pL =
+            sub v (sub pH u)
+
+        -- cp_h+cp_l = 2/(3*log2)
+        zH =
+            mul powCpH pH
+
+        zL =
+            add (add (mul powCpL pH) (mul pL powCp)) dpL
+
+        -- log2(ax) = (ss+..)*2/(3*log2) = n + dp_h + z_h + z_l
+        t =
+            toFloat n
+
+        t1 =
+            powZeroLow (add (add (add zH zL) dpH) t)
+    in
+    { t1 = t1, t2 = sub zL (sub (sub (sub t1 t) dpH) zH) }
+
+
+{-| `y * (t1 + t2)`, split so the product is exact, then `2^` of it, with the
+overflow and underflow checks on the way.
+-}
+powExp : Float -> Float -> { t1 : Float, t2 : Float } -> Float
+powExp y s { t1, t2 } =
+    let
+        -- split up y into y1+y2 and compute (y1+y2)*(t1+t2)
+        y1 =
+            powZeroLow y
+
+        pL =
+            add (mul (sub y y1) t1) (mul y t2)
+
+        pH0 =
+            mul y1 t1
+
+        z0 =
+            add pL pH0
+
+        j =
+            powHighWord z0
+
+        i =
+            powLowWord z0
+    in
+    if and (ge j 0x40900000) (or (notEqual (powOr (sub j 0x40900000) i) 0) (gt (add pL powOvt) (sub z0 pH0))) then
+        -- z >= 1024: overflow
+        mul (mul s powHuge) powHuge
+
+    else if and (lt j 0x40900000) (and (ge (powAnd j 0x7FFFFFFF) 0x4090CC00) (or (notEqual (powOr (add j 1064252416) i) 0) (le pL (sub z0 pH0)))) then
+        -- z <= -1075: underflow. The C subtracts `0xc090cc00`, an unsigned
+        -- constant, and `j + 1064252416` is the same 32 bits.
+        mul (mul s powTiny) powTiny
+
+    else
+        let
+            ia =
+                powAnd j 0x7FFFFFFF
+
+            -- if |z| > 0.5, set n = [z+0.5]. `k` is in [-1, 10] here, so
+            -- `k+1` is a count; the new `k` is in [0, 10].
+            { n, pH } =
+                if gt ia 0x3FE00000 then
+                    let
+                        k0 =
+                            sub (powShr 20 ia) 0x03FF
+
+                        n0 =
+                            add j (powShr (add k0 1) 0x00100000)
+
+                        -- new k for n
+                        k =
+                            sub (powShr 20 (powAnd n0 0x7FFFFFFF)) 0x03FF
+
+                        -- the integer part of z, as fdlibm's __HI(t)
+                        tn =
+                            powFromWords (powAnd n0 (powComplement (powShr k 0x000FFFFF))) 0
+
+                        n1 =
+                            powShr (sub 20 k) (powOr (powAnd n0 0x000FFFFF) 0x00100000)
+                    in
+                    { n =
+                        if lt j 0 then
+                            negate n1
+
+                        else
+                            n1
+                    , pH = sub pH0 tn
+                    }
+
+                else
+                    { n = 0, pH = pH0 }
+
+            t =
+                powZeroLow (add pL pH)
+
+            u =
+                mul t powLg2H
+
+            v =
+                add (mul (sub pL (sub t pH)) powLg2) (mul t powLg2L)
+
+            z =
+                add u v
+
+            w =
+                sub v (sub z u)
+
+            tt =
+                mul z z
+
+            t1a =
+                sub z (mul tt (add powP1 (mul tt (add powP2 (mul tt (add powP3 (mul tt (add powP4 (mul tt powP5)))))))))
+
+            r =
+                sub (fdiv (mul z t1a) (sub t1a 2.0)) (add w (mul z w))
+
+            z1 =
+                sub 1.0 (sub r z)
+
+            jz =
+                add (powHighWord z1) (powShl 20 n)
+        in
+        if le (powShr 20 jz) 0 then
+            -- subnormal output
+            mul s (powScalbn z1 n)
+
+        else
+            mul s (powWithHigh jz z1)
+
+
+powOvt : Float
+powOvt =
+    -- -(1024-log2(ovfl+.5ulp))
+    8.0085662595372944372e-17
+
+
+powL1 : Float
+powL1 =
+    5.99999999999994648725e-1
+
+
+powL2 : Float
+powL2 =
+    4.28571428578550184252e-1
+
+
+powL3 : Float
+powL3 =
+    3.33333329818377432918e-1
+
+
+powL4 : Float
+powL4 =
+    2.72728123808534006489e-1
+
+
+powL5 : Float
+powL5 =
+    2.30660745775561754067e-1
+
+
+powL6 : Float
+powL6 =
+    2.06975017800338417784e-1
+
+
+powP1 : Float
+powP1 =
+    1.66666666666666019037e-1
+
+
+powP2 : Float
+powP2 =
+    -2.77777777770155933842e-3
+
+
+powP3 : Float
+powP3 =
+    6.61375632143793436117e-5
+
+
+powP4 : Float
+powP4 =
+    -1.65339022054652515390e-6
+
+
+powP5 : Float
+powP5 =
+    4.13813679705723846039e-8
+
+
+powLg2 : Float
+powLg2 =
+    6.93147180559945286227e-1
+
+
+powLg2H : Float
+powLg2H =
+    6.93147182464599609375e-1
+
+
+powLg2L : Float
+powLg2L =
+    -1.90465429995776804525e-9
+
+
+powCp : Float
+powCp =
+    -- 2/(3ln2)
+    9.61796693925975554329e-1
+
+
+powCpH : Float
+powCpH =
+    -- (float)cp
+    9.61796700954437255859e-1
+
+
+powCpL : Float
+powCpL =
+    -- tail of cp_h
+    -7.02846165095275826516e-9
+
+
+powIvln2 : Float
+powIvln2 =
+    -- 1/ln2
+    1.44269504088896338700e0
+
+
+powIvln2H : Float
+powIvln2H =
+    -- 24b 1/ln2
+    1.44269502162933349609e0
+
+
+powIvln2L : Float
+powIvln2L =
+    -- 1/ln2 tail
+    1.92596299112661746887e-8
+
+
+{-| `s_scalbn.c`, as `Math.Fdlibm.scalbn` is. -}
+powScalbn : Float -> Int -> Float
+powScalbn x0 n =
+    let
+        hx0 =
+            powHighWord x0
+
+        k0 =
+            powShr 20 (powAnd hx0 0x7FF00000)
+    in
+    if eq k0 0 then
+        -- 0 or subnormal x
+        if eq (powOr (powLowWord x0) (powAnd hx0 0x7FFFFFFF)) 0 then
+            x0
+
+        else
+            let
+                x =
+                    mul x0 1.80143985094819840000e16
+
+                hx =
+                    powHighWord x
+            in
+            if lt n -50000 then
+                mul powTiny x
+
+            else
+                powScalbnNormal x hx (sub (powShr 20 (powAnd hx 0x7FF00000)) 54) n
+
+    else
+        powScalbnNormal x0 hx0 k0 n
+
+
+powScalbnNormal : Float -> Int -> Int -> Int -> Float
+powScalbnNormal x hx k0 n =
+    if eq k0 0x07FF then
+        add x x
+
+    else
+        let
+            k =
+                add k0 n
+        in
+        if gt k 0x07FE then
+            mul powHuge (powCopysign powHuge x)
+
+        else if gt k 0 then
+            powWithHigh (powOr (powAnd hx -2146435073) (powShl 20 k)) x
+
+        else if le k -54 then
+            if gt n 50000 then
+                mul powHuge (powCopysign powHuge x)
+
+            else
+                mul powTiny (powCopysign powTiny x)
+
+        else
+            mul (powWithHigh (powOr (powAnd hx -2146435073) (powShl 20 (add k 54))) x) (5.55111512312578270212e-17)
+
+
+{-| `s_copysign.c`. -}
+powCopysign : Float -> Float -> Float
+powCopysign x y =
+    powWithHigh (powOr (powAnd (powHighWord x) 0x7FFFFFFF) (powAnd (powHighWord y) -2147483648)) x
+
+
+-- D2'S FOUR SIZED NUMERIC TYPES
+--
+-- Every closed-class instance in the language is here, and that is forced
+-- rather than chosen (D148). `Canonicalize.Module` checks that each member of a
+-- closed class has an instance **in the module that declares the class**, which
+-- is `classes.md` §1.2's third rule and §G43.3's lesson: the membership table in
+-- the compiler and the instances in `core` are two statements of one fact, and
+-- the check is what keeps them from coming apart. So `Num`, `Integral` and
+-- `Fractional` bring their six, four and two instances here, `Bitwise` holds
+-- `Bits`', and the modules named after the types hold what is left -- the
+-- bounds and A10's conversions.
+--
+-- A width's primitives sit with its instances, which is why there are four
+-- blocks below rather than one list of thirty-odd `@prim` declarations.
+
+
+-- INT64
+
+
+@prim("i64_add")
+addInt64 : Int64 -> Int64 -> Int64
+
+
+@prim("i64_sub")
+subInt64 : Int64 -> Int64 -> Int64
+
+
+@prim("i64_mul")
+mulInt64 : Int64 -> Int64 -> Int64
+
+
+@prim("i64_neg")
+negateInt64 : Int64 -> Int64
+
+
+@prim("i64_div")
+divInt64 : Int64 -> Int64 -> Int64
+
+
+@prim("i64_rem")
+remInt64 : Int64 -> Int64 -> Int64
+
+
+@prim("i64_eq")
+eqInt64 : Int64 -> Int64 -> Bool
+
+
+@prim("i64_lt")
+ltInt64 : Int64 -> Int64 -> Bool
+
+
+@prim("i32_to_i64")
+intToInt64 : Int -> Int64
+
+
+{-| Arithmetic that wraps at 64 bits, as two's complement: the largest
+`Int64` plus one is the smallest. `pow` squares and multiplies, wrapping as it
+goes; a negative exponent gives `0`, except at the bases `1` and `-1`.
+-}
+instance Num Int64 where
+    add a b =
+        addInt64 a b
+
+    sub a b =
+        subInt64 a b
+
+    mul a b =
+        mulInt64 a b
+
+    negate a =
+        negateInt64 a
+
+    pow a b =
+        powIntegral divInt64 remInt64 a b
+
+    fromInt a =
+        intToInt64 a
+
+
+{-| `//` and `remainderBy` truncate toward zero; `divFloor` and `modBy` round
+toward negative infinity (see [`Integral`](#Integral)). A zero divisor gives
+an answer, not a crash: `n // 0` is `0` and `remainderBy 0 n` is `n`.
+The smallest `Int64` divided by `-1` wraps back to itself.
+-}
+instance Integral Int64 where
+    idiv n d =
+        if eq d 0 then
+            0
+
+        else
+            divInt64 n d
+
+    divFloor d n =
+        if eq d 0 then
+            0
+
+        else
+            let
+                q =
+                    divInt64 n d
+            in
+            if signsDisagreeInt64 (remInt64 n d) d then
+                subInt64 q 1
+
+            else
+                q
+
+    remainderBy d n =
+        if eq d 0 then
+            n
+
+        else
+            remInt64 n d
+
+    modBy d n =
+        if eq d 0 then
+            n
+
+        else
+            let
+                r =
+                    remInt64 n d
+            in
+            if signsDisagreeInt64 r d then
+                addInt64 r d
+
+            else
+                r
+
+
+signsDisagreeInt64 : Int64 -> Int64 -> Bool
+signsDisagreeInt64 r d =
+    and (not (eqInt64 r 0)) (not (eq (ltInt64 r 0) (ltInt64 d 0)))
+
+
+
+-- UINT32
+--
+-- A11: on an unsigned type the truncating and the Euclidean pairing coincide,
+-- so `divFloor` is `idiv`'s body and `modBy` is `remainderBy`'s. Writing the
+-- redundancy out is four lines; splitting `Integral` into a signed and an
+-- unsigned class, or moving these to per-module functions and losing generic
+-- `Integral a` code, are what it buys off.
+
+
+@prim("u32_add")
+addUInt32 : UInt32 -> UInt32 -> UInt32
+
+
+@prim("u32_sub")
+subUInt32 : UInt32 -> UInt32 -> UInt32
+
+
+@prim("u32_mul")
+mulUInt32 : UInt32 -> UInt32 -> UInt32
+
+
+@prim("u32_neg")
+negateUInt32 : UInt32 -> UInt32
+
+
+@prim("u32_div")
+divUInt32 : UInt32 -> UInt32 -> UInt32
+
+
+@prim("u32_rem")
+remUInt32 : UInt32 -> UInt32 -> UInt32
+
+
+@prim("u32_eq")
+eqUInt32 : UInt32 -> UInt32 -> Bool
+
+
+@prim("u32_lt")
+ltUInt32 : UInt32 -> UInt32 -> Bool
+
+
+-- `fromInt` at an unsigned type wraps, which is `UInt32.fromIntWrap` and A6's
+-- rule, rather than saturating the way `UInt32.fromInt` does. A negative literal
+-- under a type variable is the only way to reach it: at a known unsigned type
+-- D63 refuses one at compile time (D170).
+
+
+@prim("i32_as_u32")
+intAsUInt32 : Int -> UInt32
+
+
+{-| Arithmetic that wraps at 32 bits: results are taken modulo 2^32, so
+zero minus one is the largest `UInt32`. `fromInt` wraps a negative `Int` the
+same way. `pow` squares and multiplies, wrapping as it goes.
+-}
+instance Num UInt32 where
+    add a b =
+        addUInt32 a b
+
+    sub a b =
+        subUInt32 a b
+
+    mul a b =
+        mulUInt32 a b
+
+    negate a =
+        negateUInt32 a
+
+    pow a b =
+        powIntegral divUInt32 remUInt32 a b
+
+    fromInt a =
+        intAsUInt32 a
+
+
+{-| `//` and `remainderBy` truncate toward zero; `divFloor` and `modBy` round
+toward negative infinity (see [`Integral`](#Integral)). A zero divisor gives
+an answer, not a crash: `n // 0` is `0` and `remainderBy 0 n` is `n`. For an unsigned type
+truncating and flooring agree.
+-}
+instance Integral UInt32 where
+    idiv n d =
+        if eq d 0 then
+            0
+
+        else
+            divUInt32 n d
+
+    divFloor d n =
+        if eq d 0 then
+            0
+
+        else
+            divUInt32 n d
+
+    remainderBy d n =
+        if eq d 0 then
+            n
+
+        else
+            remUInt32 n d
+
+    modBy d n =
+        if eq d 0 then
+            n
+
+        else
+            remUInt32 n d
+
+
+
+-- UINT64
+
+
+@prim("u64_add")
+addUInt64 : UInt64 -> UInt64 -> UInt64
+
+
+@prim("u64_sub")
+subUInt64 : UInt64 -> UInt64 -> UInt64
+
+
+@prim("u64_mul")
+mulUInt64 : UInt64 -> UInt64 -> UInt64
+
+
+@prim("u64_neg")
+negateUInt64 : UInt64 -> UInt64
+
+
+@prim("u64_div")
+divUInt64 : UInt64 -> UInt64 -> UInt64
+
+
+@prim("u64_rem")
+remUInt64 : UInt64 -> UInt64 -> UInt64
+
+
+@prim("u64_eq")
+eqUInt64 : UInt64 -> UInt64 -> Bool
+
+
+@prim("u64_lt")
+ltUInt64 : UInt64 -> UInt64 -> Bool
+
+
+@prim("i64_as_u64")
+int64AsUInt64 : Int64 -> UInt64
+
+
+{-| Arithmetic that wraps at 64 bits: results are taken modulo 2^64, so
+zero minus one is the largest `UInt64`. `fromInt` wraps a negative `Int` the
+same way. `pow` squares and multiplies, wrapping as it goes.
+-}
+instance Num UInt64 where
+    add a b =
+        addUInt64 a b
+
+    sub a b =
+        subUInt64 a b
+
+    mul a b =
+        mulUInt64 a b
+
+    negate a =
+        negateUInt64 a
+
+    pow a b =
+        powIntegral divUInt64 remUInt64 a b
+
+    fromInt a =
+        int64AsUInt64 (intToInt64 a)
+
+
+{-| `//` and `remainderBy` truncate toward zero; `divFloor` and `modBy` round
+toward negative infinity (see [`Integral`](#Integral)). A zero divisor gives
+an answer, not a crash: `n // 0` is `0` and `remainderBy 0 n` is `n`. For an unsigned type
+truncating and flooring agree.
+-}
+instance Integral UInt64 where
+    idiv n d =
+        if eq d 0 then
+            0
+
+        else
+            divUInt64 n d
+
+    divFloor d n =
+        if eq d 0 then
+            0
+
+        else
+            divUInt64 n d
+
+    remainderBy d n =
+        if eq d 0 then
+            n
+
+        else
+            remUInt64 n d
+
+    modBy d n =
+        if eq d 0 then
+            n
+
+        else
+            remUInt64 n d
+
+
+
+-- D342'S FOUR NARROW TYPES
+--
+-- `docs/arithmetic.md` A12 and `docs/m1b-narrow-int.md`. Each is stored as a
+-- canonical `Int` -- sign-extended from its width if it is signed,
+-- zero-extended if not -- so every operation is `Int`'s primitive on the
+-- widened operands and one wrap back (`i32_to_i8` and its siblings, §NI3). The
+-- widening is the identity on every backend, as `Char`'s is; the wrap is the
+-- whole of what a narrow type costs.
+--
+-- The wrap is on every result, including the ones whose value cannot leave the
+-- range -- a remainder, an unsigned quotient -- because a result has to have
+-- the narrow *type*, and the wrap is the only way into it. A6 at the minimum
+-- falls out: `negate (-128 : Int8)` is the wrap of `128`, which is `-128`, and so is
+-- `(-128 : Int8) // -1`.
+
+
+-- BIGINT
+--
+-- Dgmk30 (geng-lang `m4-refine-wrap.md`): each platform's own integer. Nothing
+-- wraps, so the only rule left to write here is A3's: a zero divisor gives a
+-- zero quotient, and a remainder of the dividend.
+
+
+@prim("big_add")
+addBigInt : BigInt -> BigInt -> BigInt
+
+
+@prim("big_sub")
+subBigInt : BigInt -> BigInt -> BigInt
+
+
+@prim("big_mul")
+mulBigInt : BigInt -> BigInt -> BigInt
+
+
+@prim("big_neg")
+negateBigInt : BigInt -> BigInt
+
+
+@prim("big_quot")
+quotBigInt : BigInt -> BigInt -> BigInt
+
+
+@prim("big_rem")
+remBigInt : BigInt -> BigInt -> BigInt
+
+
+@prim("big_eq")
+eqBigInt : BigInt -> BigInt -> Bool
+
+
+@prim("big_lt")
+ltBigInt : BigInt -> BigInt -> Bool
+
+
+@prim("i32_to_big")
+intToBigInt : Int -> BigInt
+
+
+{-| Exact arithmetic on integers of any size: nothing wraps. A negative exponent
+gives `0`, except at the bases `1` and `-1`.
+-}
+instance Num BigInt where
+    add a b =
+        addBigInt a b
+
+    sub a b =
+        subBigInt a b
+
+    mul a b =
+        mulBigInt a b
+
+    negate a =
+        negateBigInt a
+
+    pow a b =
+        powIntegral quotBigInt remBigInt a b
+
+    fromInt a =
+        intToBigInt a
+
+
+{-| `//` and `remainderBy` truncate toward zero; `divFloor` and `modBy` round
+toward negative infinity (see [`Integral`](#Integral)). A zero divisor gives
+an answer, not a crash: `n // 0` is `0` and `remainderBy 0 n` is `n`.
+-}
+instance Integral BigInt where
+    idiv n d =
+        if eqBigInt d 0 then
+            0
+
+        else
+            quotBigInt n d
+
+    divFloor d n =
+        if eqBigInt d 0 then
+            0
+
+        else
+            let
+                q =
+                    quotBigInt n d
+            in
+            if signsDisagreeBigInt (remBigInt n d) d then
+                subBigInt q 1
+
+            else
+                q
+
+    remainderBy d n =
+        if eqBigInt d 0 then
+            n
+
+        else
+            remBigInt n d
+
+    modBy d n =
+        if eqBigInt d 0 then
+            n
+
+        else
+            let
+                r =
+                    remBigInt n d
+            in
+            if signsDisagreeBigInt r d then
+                addBigInt r d
+
+            else
+                r
+
+
+signsDisagreeBigInt : BigInt -> BigInt -> Bool
+signsDisagreeBigInt r d =
+    and (not (eqBigInt r 0)) (not (eq (ltBigInt r 0) (ltBigInt d 0)))
+
+
+
+-- INT8
+
+
+@prim("i8_to_i32")
+int8ToInt : Int8 -> Int
+
+
+@prim("i32_to_i8")
+intToInt8 : Int -> Int8
+
+
+divInt8 : Int8 -> Int8 -> Int8
+divInt8 a b =
+    intToInt8 (divInt (int8ToInt a) (int8ToInt b))
+
+
+remInt8 : Int8 -> Int8 -> Int8
+remInt8 a b =
+    intToInt8 (remInt (int8ToInt a) (int8ToInt b))
+
+
+{-| Arithmetic that wraps at 8 bits, as two's complement: the largest
+`Int8` plus one is the smallest. `pow` squares and multiplies, wrapping as it
+goes; a negative exponent gives `0`, except at the bases `1` and `-1`.
+-}
+instance Num Int8 where
+    add a b =
+        intToInt8 (addInt (int8ToInt a) (int8ToInt b))
+
+    sub a b =
+        intToInt8 (subInt (int8ToInt a) (int8ToInt b))
+
+    mul a b =
+        intToInt8 (mulInt (int8ToInt a) (int8ToInt b))
+
+    negate a =
+        intToInt8 (negateInt (int8ToInt a))
+
+    pow a b =
+        powIntegral divInt8 remInt8 a b
+
+    fromInt a =
+        intToInt8 a
+
+
+{-| `//` and `remainderBy` truncate toward zero; `divFloor` and `modBy` round
+toward negative infinity (see [`Integral`](#Integral)). A zero divisor gives
+an answer, not a crash: `n // 0` is `0` and `remainderBy 0 n` is `n`.
+The smallest `Int8` divided by `-1` wraps back to itself.
+-}
+instance Integral Int8 where
+    idiv n d =
+        if eq d 0 then
+            0
+
+        else
+            divInt8 n d
+
+    divFloor d n =
+        if eq d 0 then
+            0
+
+        else
+            let
+                q =
+                    divInt (int8ToInt n) (int8ToInt d)
+            in
+            if signsDisagree (remInt (int8ToInt n) (int8ToInt d)) (int8ToInt d) then
+                intToInt8 (subInt q 1)
+
+            else
+                intToInt8 q
+
+    remainderBy d n =
+        if eq d 0 then
+            n
+
+        else
+            remInt8 n d
+
+    modBy d n =
+        if eq d 0 then
+            n
+
+        else
+            let
+                r =
+                    remInt (int8ToInt n) (int8ToInt d)
+            in
+            if signsDisagree r (int8ToInt d) then
+                intToInt8 (addInt r (int8ToInt d))
+
+            else
+                intToInt8 r
+
+
+-- UINT8
+
+
+@prim("u8_to_i32")
+uint8ToInt : UInt8 -> Int
+
+
+@prim("i32_to_u8")
+intToUInt8 : Int -> UInt8
+
+
+divUInt8 : UInt8 -> UInt8 -> UInt8
+divUInt8 a b =
+    intToUInt8 (divInt (uint8ToInt a) (uint8ToInt b))
+
+
+remUInt8 : UInt8 -> UInt8 -> UInt8
+remUInt8 a b =
+    intToUInt8 (remInt (uint8ToInt a) (uint8ToInt b))
+
+
+{-| Arithmetic that wraps at 8 bits: results are taken modulo 2^8, so
+zero minus one is the largest `UInt8`. `fromInt` wraps a negative `Int` the
+same way. `pow` squares and multiplies, wrapping as it goes.
+-}
+instance Num UInt8 where
+    add a b =
+        intToUInt8 (addInt (uint8ToInt a) (uint8ToInt b))
+
+    sub a b =
+        intToUInt8 (subInt (uint8ToInt a) (uint8ToInt b))
+
+    mul a b =
+        intToUInt8 (mulInt (uint8ToInt a) (uint8ToInt b))
+
+    negate a =
+        intToUInt8 (negateInt (uint8ToInt a))
+
+    pow a b =
+        powIntegral divUInt8 remUInt8 a b
+
+    fromInt a =
+        intToUInt8 a
+
+
+{-| `//` and `remainderBy` truncate toward zero; `divFloor` and `modBy` round
+toward negative infinity (see [`Integral`](#Integral)). A zero divisor gives
+an answer, not a crash: `n // 0` is `0` and `remainderBy 0 n` is `n`. For an unsigned type
+truncating and flooring agree.
+-}
+instance Integral UInt8 where
+    idiv n d =
+        if eq d 0 then
+            0
+
+        else
+            divUInt8 n d
+
+    divFloor d n =
+        if eq d 0 then
+            0
+
+        else
+            divUInt8 n d
+
+    remainderBy d n =
+        if eq d 0 then
+            n
+
+        else
+            remUInt8 n d
+
+    modBy d n =
+        if eq d 0 then
+            n
+
+        else
+            remUInt8 n d
+
+
+-- INT16
+
+
+@prim("i16_to_i32")
+int16ToInt : Int16 -> Int
+
+
+@prim("i32_to_i16")
+intToInt16 : Int -> Int16
+
+
+divInt16 : Int16 -> Int16 -> Int16
+divInt16 a b =
+    intToInt16 (divInt (int16ToInt a) (int16ToInt b))
+
+
+remInt16 : Int16 -> Int16 -> Int16
+remInt16 a b =
+    intToInt16 (remInt (int16ToInt a) (int16ToInt b))
+
+
+{-| Arithmetic that wraps at 16 bits, as two's complement: the largest
+`Int16` plus one is the smallest. `pow` squares and multiplies, wrapping as it
+goes; a negative exponent gives `0`, except at the bases `1` and `-1`.
+-}
+instance Num Int16 where
+    add a b =
+        intToInt16 (addInt (int16ToInt a) (int16ToInt b))
+
+    sub a b =
+        intToInt16 (subInt (int16ToInt a) (int16ToInt b))
+
+    mul a b =
+        intToInt16 (mulInt (int16ToInt a) (int16ToInt b))
+
+    negate a =
+        intToInt16 (negateInt (int16ToInt a))
+
+    pow a b =
+        powIntegral divInt16 remInt16 a b
+
+    fromInt a =
+        intToInt16 a
+
+
+{-| `//` and `remainderBy` truncate toward zero; `divFloor` and `modBy` round
+toward negative infinity (see [`Integral`](#Integral)). A zero divisor gives
+an answer, not a crash: `n // 0` is `0` and `remainderBy 0 n` is `n`.
+The smallest `Int16` divided by `-1` wraps back to itself.
+-}
+instance Integral Int16 where
+    idiv n d =
+        if eq d 0 then
+            0
+
+        else
+            divInt16 n d
+
+    divFloor d n =
+        if eq d 0 then
+            0
+
+        else
+            let
+                q =
+                    divInt (int16ToInt n) (int16ToInt d)
+            in
+            if signsDisagree (remInt (int16ToInt n) (int16ToInt d)) (int16ToInt d) then
+                intToInt16 (subInt q 1)
+
+            else
+                intToInt16 q
+
+    remainderBy d n =
+        if eq d 0 then
+            n
+
+        else
+            remInt16 n d
+
+    modBy d n =
+        if eq d 0 then
+            n
+
+        else
+            let
+                r =
+                    remInt (int16ToInt n) (int16ToInt d)
+            in
+            if signsDisagree r (int16ToInt d) then
+                intToInt16 (addInt r (int16ToInt d))
+
+            else
+                intToInt16 r
+
+
+-- UINT16
+
+
+@prim("u16_to_i32")
+uint16ToInt : UInt16 -> Int
+
+
+@prim("i32_to_u16")
+intToUInt16 : Int -> UInt16
+
+
+divUInt16 : UInt16 -> UInt16 -> UInt16
+divUInt16 a b =
+    intToUInt16 (divInt (uint16ToInt a) (uint16ToInt b))
+
+
+remUInt16 : UInt16 -> UInt16 -> UInt16
+remUInt16 a b =
+    intToUInt16 (remInt (uint16ToInt a) (uint16ToInt b))
+
+
+{-| Arithmetic that wraps at 16 bits: results are taken modulo 2^16, so
+zero minus one is the largest `UInt16`. `fromInt` wraps a negative `Int` the
+same way. `pow` squares and multiplies, wrapping as it goes.
+-}
+instance Num UInt16 where
+    add a b =
+        intToUInt16 (addInt (uint16ToInt a) (uint16ToInt b))
+
+    sub a b =
+        intToUInt16 (subInt (uint16ToInt a) (uint16ToInt b))
+
+    mul a b =
+        intToUInt16 (mulInt (uint16ToInt a) (uint16ToInt b))
+
+    negate a =
+        intToUInt16 (negateInt (uint16ToInt a))
+
+    pow a b =
+        powIntegral divUInt16 remUInt16 a b
+
+    fromInt a =
+        intToUInt16 a
+
+
+{-| `//` and `remainderBy` truncate toward zero; `divFloor` and `modBy` round
+toward negative infinity (see [`Integral`](#Integral)). A zero divisor gives
+an answer, not a crash: `n // 0` is `0` and `remainderBy 0 n` is `n`. For an unsigned type
+truncating and flooring agree.
+-}
+instance Integral UInt16 where
+    idiv n d =
+        if eq d 0 then
+            0
+
+        else
+            divUInt16 n d
+
+    divFloor d n =
+        if eq d 0 then
+            0
+
+        else
+            divUInt16 n d
+
+    remainderBy d n =
+        if eq d 0 then
+            n
+
+        else
+            remUInt16 n d
+
+    modBy d n =
+        if eq d 0 then
+            n
+
+        else
+            remUInt16 n d
+
+
+-- FLOAT32
+--
+-- A8: every operation rounds to single precision, which on JavaScript is
+-- `Math.fround` and is `Generate.CoreJS.Prim`'s to write, not this module's.
+-- `pow` is the exception and it is A9's: `Math.pow` already disagrees across
+-- V8, glibc, musl and Erlang in the last bits, so both float widths reach the
+-- same kernel call until the fdlibm port replaces it -- and at `Float32` the
+-- rounding on the way out is what makes the disagreement invisible for all but
+-- the last few results.
+
+
+@prim("f32_add")
+addFloat32 : Float32 -> Float32 -> Float32
+
+
+@prim("f32_sub")
+subFloat32 : Float32 -> Float32 -> Float32
+
+
+@prim("f32_mul")
+mulFloat32 : Float32 -> Float32 -> Float32
+
+
+@prim("f32_neg")
+negateFloat32 : Float32 -> Float32
+
+
+@prim("f32_div")
+divFloat32 : Float32 -> Float32 -> Float32
+
+
+@prim("f32_isnan")
+isNaNFloat32 : Float32 -> Bool
+
+
+@prim("f32_isinf")
+isInfiniteFloat32 : Float32 -> Bool
+
+
+@prim("f32_eq")
+eqFloat32 : Float32 -> Float32 -> Bool
+
+
+@prim("f32_lt")
+ltFloat32 : Float32 -> Float32 -> Bool
+
+
+-- The two crossings, declared here because `pow` needs them and `Basics` cannot
+-- import `Float32` -- that module imports this one. `Float32.toFloat` and
+-- `Float32.fromFloat` are the same two primitives, exposed where A10 puts them.
+
+
+@prim("f32_to_f64")
+widenFloat32 : Float32 -> Float
+
+
+@prim("f64_to_f32")
+narrowToFloat32 : Float -> Float32
+
+
+{-| IEEE 754 single-precision arithmetic: each result is rounded to the nearest
+`Float32`, and one too large is an infinity.
+-}
+instance Num Float32 where
+    add a b =
+        addFloat32 a b
+
+    sub a b =
+        subFloat32 a b
+
+    mul a b =
+        mulFloat32 a b
+
+    negate a =
+        negateFloat32 a
+
+    pow a b =
+        narrowToFloat32 (powFloat (widenFloat32 a) (widenFloat32 b))
+
+    fromInt a =
+        narrowToFloat32 (intToFloat a)
+
+
+{-| IEEE division at single precision: `1 / 0` is infinity and `0 / 0` is NaN.
+-}
+instance Fractional Float32 where
+    fdiv a b =
+        divFloat32 a b
+
+    isNaN a =
+        isNaNFloat32 a
+
+    isInfinite a =
+        isInfiniteFloat32 a
+
+    fromFloat a =
+        narrowToFloat32 a
+
+
+
+-- INT TO FLOAT / FLOAT TO INT
+
+
+{-| Convert an integer into a float. Useful when mixing `Int` and `Float`
+values like this:
+
+    halfOf : Int -> Float
+    halfOf number =
+        toFloat number / 2
+
+It costs O(1).
+
+-}
+toFloat : Int -> Float
+toFloat =
+    -- `i32_to_f64`, which was already `Num Float`'s `fromInt`. It was a kernel
+    -- function answering its argument, which is the JavaScript of the
+    -- conversion and nothing a second backend could call (D344).
+    intToFloat
+
+
+
+-- EQUALITY
+
+
+{-| Check if values are not &ldquo;the same&rdquo;.
+
+So `(a /= b)` is the same as `(not (a == b))`.
+
+-}
+notEqual : Eq a => a -> a -> Bool
+notEqual a b =
+    not (eq a b)
+
+
+{-| Types whose values can be compared for equality.
+
+Every transparent type derives this structurally, so there is rarely anything
+to write. An abstract type asks for the structural answer with
+`@derive(Eq)`, or supplies its own `instance Eq` when the structural answer
+would be wrong -- which is what `Dict` and `Set` need.
+
+-}
+class Eq a where
+    eq : a -> a -> Bool
+
+
+-- The primitive instances `Basics` can write, each over its width's `eq`
+-- primitive (D333). `i32_eq` and `f64_eq` *are* `===` on JavaScript, which is
+-- what `Gren.Kernel.Utils.identical` answered here from D142 to D333; written as
+-- the primitive it is the same answer, and it is also the answer at a backend
+-- where an `Int` is not a JavaScript value at all. Before D142 all three called
+-- the kernel's structural walker, which read the shape of both values at run
+-- time and was right about an `Int` by accident. A `Bool` is a constructor on
+-- every backend but this one, so it is a Geng `if`.
+
+
+{-| Equal when the two numbers are. -}
+instance Eq Int where
+    eq a b =
+        eqInt a b
+
+
+-- `Eq Float` is the one that is not `===` alone: `arithmetic.md` A2 makes all
+-- NaNs one equivalence class, so that `==` is a relation and agrees with
+-- `compare a b == EQ`. `NaN === NaN` is False and `isNaN` is the whole
+-- difference, paid on the unequal path only. `-0.0 === 0.0` is True, which is
+-- A2's answer too. Written `or`/`and` rather than `||`/`&&` because a module
+-- cannot use the operators it declares -- the table is built from imports.
+
+
+{-| Equal when the two numbers are, with one change to IEEE: every NaN is
+equal to every other NaN, so `==` is a true equivalence and agrees with
+`compare`. `-0.0 == 0.0`, as in IEEE.
+-}
+instance Eq Float where
+    eq a b =
+        or
+            (eqFloat a b)
+            (and (isNaN a) (isNaN b))
+
+
+{-| `True` equals `True` and `False` equals `False`. -}
+instance Eq Bool where
+    eq a b =
+        if a then
+            b
+
+        else if b then
+            False
+
+        else
+            True
+
+
+{-| Equal when the two numbers are. -}
+instance Eq Int64 where
+    eq a b =
+        eqInt64 a b
+
+
+{-| Equal when the two numbers are. -}
+instance Eq UInt32 where
+    eq a b =
+        eqUInt32 a b
+
+
+{-| Equal when the two numbers are. -}
+instance Eq UInt64 where
+    eq a b =
+        eqUInt64 a b
+
+
+{-| Equal when the two numbers are, at any size. -}
+instance Eq BigInt where
+    eq a b =
+        eqBigInt a b
+
+
+-- A2 at the other float width: all NaNs are one equivalence class, so that `==`
+-- is a relation and agrees with `compare a b == EQ`.
+
+
+{-| Equal when the two numbers are, with every NaN equal to every other NaN,
+as for `Float`.
+-}
+instance Eq Float32 where
+    eq a b =
+        or
+            (eqFloat32 a b)
+            (and (isNaNFloat32 a) (isNaNFloat32 b))
+
+
+-- D342's four compare as their widened values do, since a canonical value is
+-- equal to another exactly when its `Int` is (A12 item 2).
+
+
+{-| Equal when the two numbers are. -}
+instance Eq Int8 where
+    eq a b =
+        eqInt (int8ToInt a) (int8ToInt b)
+
+
+{-| Equal when the two numbers are. -}
+instance Eq UInt8 where
+    eq a b =
+        eqInt (uint8ToInt a) (uint8ToInt b)
+
+
+{-| Equal when the two numbers are. -}
+instance Eq Int16 where
+    eq a b =
+        eqInt (int16ToInt a) (int16ToInt b)
+
+
+{-| Equal when the two numbers are. -}
+instance Eq UInt16 where
+    eq a b =
+        eqInt (uint16ToInt a) (uint16ToInt b)
+
+
+
+-- COMPARISONS
+
+
+{-| Types whose values have a total ordering.
+
+`Dict` keys and `Set` members are exactly the types that have an instance, and
+`<`, `>`, `<=`, `>=`, `max`, `min` and `clamp` are all `compare` in disguise.
+
+-}
+class Ord a where
+    compare : a -> a -> Order
+
+
+-- Over `i32_lt`, with the two tests written out (D333,
+-- `docs/m1b-classes.md` §G51). It was `Gren.Kernel.Utils.compare`: a curried call
+-- through an `F2` wrapper to a `typeof` dispatch, whose integer answer was then
+-- made an `Order`. Written out, a specialized `<` at `Int` is two JavaScript `<`
+-- and no call: a loop of them went from 0.129 ms a round to 0.072, and sorting
+-- 20,000 `Int`s from 3.41 ms to 2.55.
+
+
+{-| Numeric order. -}
+instance Ord Int where
+    compare a b =
+        if ltInt a b then
+            LT
+
+        else if ltInt b a then
+            GT
+
+        else
+            EQ
+
+
+-- All NaNs are one equivalence class and they sort after every other value
+-- (`docs/arithmetic.md` A2). IEEE leaves NaN unordered, which makes `compare`
+-- neither antisymmetric nor transitive -- and `Dict` uses only `compare`, so an
+-- intransitive one does not fail, it silently loses keys.
+
+
+{-| Numeric order, with one change to IEEE: every NaN is equal to every other
+and greater than every number, infinity included. So the order is total,
+and a `Dict` or `Set` keyed by `Float` loses nothing.
+-}
+instance Ord Float where
+    compare a b =
+        if isNaN a then
+            if isNaN b then
+                EQ
+
+            else
+                GT
+
+        else if isNaN b then
+            LT
+
+        else if ltFloat a b then
+            LT
+
+        else if ltFloat b a then
+            GT
+
+        else
+            EQ
+
+
+-- Written rather than derived, and it is the one instance in `core` that has to
+-- be. `Bool` is transparent, so D139 would derive it, and §2.2 orders a custom
+-- type by **constructor declaration order** -- which for a type declared
+-- `True | False` is `True < False`. `classes.md` §7 asks for `False < True`,
+-- which is what every other language and every version of Gren before this one
+-- answers, and what `false < true` means in the JavaScript a `Bool` compiles
+-- to. The written instance wins over the derived one (`m1b-classes.md` §G37.5)
+-- and that is exactly the escape §2.5 designed for a type whose structural
+-- answer is wrong; this is the first time it has been needed at a *transparent*
+-- type (§G42.3).
+
+
+{-| `False < True`. -}
+instance Ord Bool where
+    compare a b =
+        if a then
+            if b then
+                EQ
+
+            else
+                GT
+
+        else if b then
+            LT
+
+        else
+            EQ
+
+
+-- D2's four, over the `lt` primitive of each width, the same way. They went
+-- through a `compareOver lessThan a b` until D333, and handing it the primitive
+-- as a value made each comparison an `A2` through the primitive's wrapper:
+-- measured at `Int`, that shape sorted 1.19 times slower than the kernel call it
+-- was meant to replace (§G51).
+
+
+{-| Numeric order. -}
+instance Ord Int64 where
+    compare a b =
+        if ltInt64 a b then
+            LT
+
+        else if ltInt64 b a then
+            GT
+
+        else
+            EQ
+
+
+{-| Numeric order, as unsigned values: zero is the least. -}
+instance Ord UInt32 where
+    compare a b =
+        if ltUInt32 a b then
+            LT
+
+        else if ltUInt32 b a then
+            GT
+
+        else
+            EQ
+
+
+{-| Numeric order, as unsigned values: zero is the least. -}
+instance Ord UInt64 where
+    compare a b =
+        if ltUInt64 a b then
+            LT
+
+        else if ltUInt64 b a then
+            GT
+
+        else
+            EQ
+
+
+{-| Numeric order, at any size. -}
+instance Ord BigInt where
+    compare a b =
+        if ltBigInt a b then
+            LT
+
+        else if ltBigInt b a then
+            GT
+
+        else
+            EQ
+
+
+-- D342's four order as their widened values do: a zero-extended `UInt8` is a
+-- non-negative `Int`, so `i32_lt` is the unsigned comparison too.
+
+
+{-| Numeric order. -}
+instance Ord Int8 where
+    compare a b =
+        if ltInt (int8ToInt a) (int8ToInt b) then
+            LT
+
+        else if ltInt (int8ToInt b) (int8ToInt a) then
+            GT
+
+        else
+            EQ
+
+
+{-| Numeric order, as unsigned values: zero is the least. -}
+instance Ord UInt8 where
+    compare a b =
+        if ltInt (uint8ToInt a) (uint8ToInt b) then
+            LT
+
+        else if ltInt (uint8ToInt b) (uint8ToInt a) then
+            GT
+
+        else
+            EQ
+
+
+{-| Numeric order. -}
+instance Ord Int16 where
+    compare a b =
+        if ltInt (int16ToInt a) (int16ToInt b) then
+            LT
+
+        else if ltInt (int16ToInt b) (int16ToInt a) then
+            GT
+
+        else
+            EQ
+
+
+{-| Numeric order, as unsigned values: zero is the least. -}
+instance Ord UInt16 where
+    compare a b =
+        if ltInt (uint16ToInt a) (uint16ToInt b) then
+            LT
+
+        else if ltInt (uint16ToInt b) (uint16ToInt a) then
+            GT
+
+        else
+            EQ
+
+
+-- A2 again: IEEE leaves NaN unordered, which would make `compare` neither
+-- antisymmetric nor transitive, and `Dict` uses only `compare` -- so an
+-- intransitive one does not fail, it silently loses keys.
+
+
+{-| Numeric order, with every NaN equal to every other and greater than every
+number, as for `Float`.
+-}
+instance Ord Float32 where
+    compare a b =
+        if isNaNFloat32 a then
+            if isNaNFloat32 b then
+                EQ
+
+            else
+                GT
+
+        else if isNaNFloat32 b then
+            LT
+
+        else if ltFloat32 a b then
+            LT
+
+        else if ltFloat32 b a then
+            GT
+
+        else
+            EQ
+
+
+{-| -}
+lt : Ord a => a -> a -> Bool
+lt a b =
+    when compare a b is
+        LT ->
+            True
+
+        _ ->
+            False
+
+
+{-| `b < a`. Every `compare` is antisymmetric, `compare a b` is `GT` exactly
+when `compare b a` is `LT` (NaN included: it sorts after every other value),
+so `>`, `<=` and `>=` are `<` with the operands flipped or negated. At `Int`
+that is one test where `GT`'s was two, `a < b` and then `b < a`.
+-}
+gt : Ord a => a -> a -> Bool
+gt a b =
+    lt b a
+
+
+{-| `not (b < a)`, as `gt` says. -}
+le : Ord a => a -> a -> Bool
+le a b =
+    not (lt b a)
+
+
+{-| `not (a < b)`. -}
+ge : Ord a => a -> a -> Bool
+ge a b =
+    not (lt a b)
+
+
+{-| Find the smaller of two values.
+
+    min 42 12345678 == 42
+
+    min "abc" "xyz" == "abc"
+
+It costs one `compare`.
+
+-}
+min : Ord a => a -> a -> a
+min x y =
+    if lt x y then
+        x
+
+    else
+        y
+
+
+{-| Find the larger of two values.
+
+    max 42 12345678 == 12345678
+
+    max "abc" "xyz" == "xyz"
+
+It costs one `compare`.
+
+-}
+max : Ord a => a -> a -> a
+max x y =
+    if gt x y then
+        x
+
+    else
+        y
+
+
+{-| Clamps a value within a given range. With the expression
+`clamp 100 200 x` the results are as follows:
+
+    100     if x < 100
+     x      if 100 <= x < 200
+    200     if 200 <= x
+
+It costs at most two `compare`s.
+
+-}
+clamp : Ord a => a -> a -> a -> a
+clamp low high value =
+    if lt value low then
+        low
+
+    else if gt value high then
+        high
+
+    else
+        value
+
+
+{-| Represents the relative ordering of two things.
+The relations are less than, equal to, and greater than.
+-}
+type Order
+    = LT
+    | EQ
+    | GT
+
+
+
+-- BOOLEANS
+
+
+{-| A “Boolean” value. It can either be `True` or `False`.
+
+**Note:** Programmers coming from JavaScript, Java, etc. tend to reach for
+boolean values way too often in Geng. Using a [union type][ut] is often clearer
+and more reliable. You can learn more about this from Jeremy [here][jf] or
+from Richard [here][rt].
+
+[ut]: https://guide.gren-lang.org/types/union_types.html
+[jf]: https://youtu.be/6TDKHGtAxeg?t=1m25s
+[rt]: https://youtu.be/IcgmSRJHu_8?t=1m14s
+
+-}
+type Bool
+    = True
+    | False
+
+
+{-| Negate a boolean value.
+
+    not True == False
+
+    not False == True
+
+It costs O(1).
+
+-}
+not : Bool -> Bool
+not bool =
+    -- This and the three below were kernel functions until D344, which is
+    -- JavaScript's `!`, `&&`, `||` and `!==` behind a name no other backend
+    -- could resolve.
+    when bool is
+        True ->
+            False
+
+        False ->
+            True
+
+
+{-| The logical AND operator. `True` if both inputs are `True`.
+
+    True && True == True
+
+    True && False == False
+
+    False && True == False
+
+    False && False == False
+
+**Note:** When used in the infix position, like `(left && right)`, the operator
+short-circuits. This means if `left` is `False` we do not bother evaluating `right`
+and just return `False` overall.
+
+-}
+and : Bool -> Bool -> Bool
+and a b =
+    -- Both arguments are evaluated before this runs, as for any function. The
+    -- short circuit is the operator's: `a && b` lowers to a `when` on `a`
+    -- (`Core.Lower.Expression.shortCircuit`, D344), not to a call to this.
+    when a is
+        True ->
+            b
+
+        False ->
+            False
+
+
+{-| The logical OR operator. `True` if one or both inputs are `True`.
+
+    True || True == True
+
+    True || False == True
+
+    False || True == True
+
+    False || False == False
+
+**Note:** When used in the infix position, like `(left || right)`, the operator
+short-circuits. This means if `left` is `True` we do not bother evaluating `right`
+and just return `True` overall.
+
+-}
+or : Bool -> Bool -> Bool
+or a b =
+    -- As `and`: the operator short-circuits, the function does not.
+    when a is
+        True ->
+            True
+
+        False ->
+            b
+
+
+{-| The exclusive-or operator. `True` if exactly one input is `True`.
+
+    xor True True == False
+
+    xor True False == True
+
+    xor False True == True
+
+    xor False False == False
+
+It costs O(1).
+
+-}
+xor : Bool -> Bool -> Bool
+xor a b =
+    when a is
+        True ->
+            not b
+
+        False ->
+            b
+
+
+
+-- APPEND
+
+
+{-| The types `++` puts together, by way of `append`, which is what `++` is:
+
+    "hello" ++ "world" == "helloworld"
+
+    [ 1, 1, 2 ] ++ [ 3, 5, 8 ] == [ 1, 1, 2, 3, 5, 8 ]
+
+
+An ordinary open class: `String` and `Array a` are its two instances
+because they are the two `core` declares, not because the compiler knows their
+names. `++` is `append`, so a use of the operator picks its instance from the
+type at that use, and what used to decide it — a `typeof` test inside the kernel
+— is gone.
+
+-}
+class Appendable a where
+    append : a -> a -> a
+
+
+
+-- FUNCTION HELPERS
+
+
+{-| Function composition, passing results along in the suggested direction. For
+example, the following code checks if the result of rounding a float is odd:
+
+    not << isEven << round
+
+You can think of this operator as equivalent to the following:
+
+    (g << f) == (\x -> g (f x))
+
+So our example expands out to something like this:
+
+    \n -> not (isEven (round n))
+
+-}
+composeL : (b -> c) -> (a -> b) -> (a -> c)
+composeL g f =
+    \x -> g (f x)
+
+
+{-| Function composition, passing results along in the suggested direction. For
+example, the following code checks if the result of rounding a float is odd:
+
+    round >> isEven >> not
+
+-}
+composeR : (a -> b) -> (b -> c) -> (a -> c)
+composeR f g =
+    \x -> g (f x)
+
+
+{-| Saying `x |> f` is exactly the same as `f x`.
+
+It is called the “pipe” operator because it lets you write “pipelined” code.
+For example, say we have a `sanitize` function for turning user input into
+integers:
+
+    -- BEFORE
+    sanitize : String -> Maybe Int
+    sanitize input =
+        String.toInt (String.trim input)
+
+We can rewrite it like this:
+
+    -- AFTER
+    sanitize : String -> Maybe Int
+    sanitize input =
+        input
+            |> String.trim
+            |> String.toInt
+
+Totally equivalent! I recommend trying to rewrite code that uses `x |> f`
+into code like `f x` until there are no pipes left. That can help you build
+your intuition.
+
+**Note:** This can be overused! I think folks find it quite neat, but when you
+have three or four steps, the code often gets clearer if you break out a
+top-level helper function. Now the transformation has a name. The arguments are
+named. It has a type annotation. It is much more self-documenting that way!
+Testing the logic gets easier too. Nice side benefit!
+
+-}
+apR : a -> (a -> b) -> b
+apR x f =
+    f x
+
+
+{-| Saying `f <| x` is exactly the same as `f x`.
+
+It can help you avoid parentheses, which can be nice sometimes. Maybe you want
+to apply a function to a `case` expression? That sort of thing.
+
+-}
+apL : (a -> b) -> a -> b
+apL f x =
+    f x
+
+
+{-| Given a value, returns exactly the same value. This is called
+[the identity function](https://en.wikipedia.org/wiki/Identity_function).
+
+It costs O(1).
+
+-}
+identity : a -> a
+identity x =
+    x
+
+
+{-| A value that can never happen! For context:
+
+  - The boolean type `Bool` has two values: `True` and `False`
+  - The never type `Never` has no values!
+
+You may see it in the wild in `Html Never` which means this HTML will never
+produce any messages. You would need to write an event handler like
+`onClick ??? : Attribute Never` but how can we fill in the question marks?!
+So there cannot be any event handlers on that HTML.
+
+You may also see this used with tasks that never fail, like `Task Never ()`.
+
+The `Never` type is useful for restricting _arguments_ to a function. Maybe my
+API can only accept HTML without event handlers, so I require `Html Never` and
+users can give `Html msg` and everything will go fine. Generally speaking, you
+do not want `Never` in your return types though.
+
+-}
+type Never
+    = JustOneMore Never
+
+
+{-| A function that can never be called. Seems extremely pointless, but it
+_can_ come in handy. Imagine you have some HTML that should never produce any
+messages. And say you want to use it in some other HTML that _does_ produce
+messages. You could say:
+
+    import Html exposing (..)
+
+    embedHtml : Html Never -> Html msg
+    embedHtml staticStuff =
+        div []
+            [ text "hello"
+            , Html.map never staticStuff
+            ]
+
+So the `never` function is basically telling the type system, make sure no one
+ever calls me!
+
+It costs nothing, since no value of `Never` exists to call it with.
+
+-}
+never : Never -> a
+never (JustOneMore nvr) =
+    never nvr

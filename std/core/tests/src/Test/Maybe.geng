@@ -1,0 +1,153 @@
+module Test.Maybe exposing (suites)
+
+import Expect
+import Math
+import Maybe
+import Test exposing (group, pure)
+
+
+isOdd : Int -> Bool
+isOdd n =
+    remainderBy 2 n /= 0
+
+
+{-| A `Nothing` nothing else types has no element type, and `==` is chosen by
+one (`classes.md` §0). -}
+expectNothing : Maybe Int -> Expect.Expectation
+expectNothing =
+    Expect.equal Nothing
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Maybe Tests"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "Query"
+                [ group "hasValue"
+                    [ pure "True case" <| \{} -> Expect.equal True (Maybe.hasValue 5 (Just 5)), pure "False case" <| \{} -> Expect.equal False (Maybe.hasValue 5 (Just 3)), pure "Nothing" <| \{} -> Expect.equal False (Maybe.hasValue 5 Nothing) ]
+                , group "checkValue"
+                    [ pure "True case" <| \{} -> Expect.equal True (Maybe.checkValue isOdd (Just 5)), pure "False case" <| \{} -> Expect.equal False (Maybe.checkValue isOdd (Just 2)), pure "Nothing" <| \{} -> Expect.equal False (Maybe.checkValue isOdd Nothing) ]
+                ]
+            , group "Transform"
+                [ group "withDefault"
+                    [ pure "no default used" <| \{} -> Expect.equal 0 (Maybe.withDefault 5 (Just 0)), pure "default used" <| \{} -> Expect.equal 5 (Maybe.withDefault 5 Nothing) ]
+                , group "withDefaultLazy"
+                    [ pure "no default used" <| \{} -> Expect.equal 0 (Maybe.withDefaultLazy (\{} -> 5) (Just 0)), pure "default used" <| \{} -> Expect.equal 5 (Maybe.withDefaultLazy (\{} -> 5) Nothing) ]
+                , group "map"
+                    (let
+                        f =
+                            \n -> n + 1
+                     in
+                     [ pure "on Just" <| \{} ->
+                        Expect.equal
+                            (Just 1)
+                            (Maybe.map f (Just 0))
+                     , pure "on Nothing" <| \{} ->
+                        Expect.equal
+                            Nothing
+                            (Maybe.map f Nothing)
+                     ]
+                    )
+                , group "map2"
+                    (let
+                        f =
+                            (+)
+                     in
+                     [ pure "on (Just, Just)" <| \{} ->
+                        Expect.equal
+                            (Just 1)
+                            (Maybe.map2 f (Just 0) (Just 1))
+                     , pure "on (Just, Nothing)" <| \{} ->
+                        Expect.equal
+                            Nothing
+                            (Maybe.map2 f (Just 0) Nothing)
+                     , pure "on (Nothing, Just)" <| \{} ->
+                        Expect.equal
+                            Nothing
+                            (Maybe.map2 f Nothing (Just 0))
+                     ]
+                    )
+                , group "map3"
+                    (let
+                        f =
+                            \a b c -> a + b + c
+                     in
+                     [ pure "on (Just, Just, Just)" <| \{} ->
+                        Expect.equal
+                            (Just 3)
+                            (Maybe.map3 f (Just 1) (Just 1) (Just 1))
+                     , pure "on (Just, Just, Nothing)" <| \{} ->
+                        Expect.equal
+                            Nothing
+                            (Maybe.map3 f (Just 1) (Just 1) Nothing)
+                     , pure "on (Just, Nothing, Just)" <| \{} ->
+                        Expect.equal
+                            Nothing
+                            (Maybe.map3 f (Just 1) Nothing (Just 1))
+                     , pure "on (Nothing, Just, Just)" <| \{} ->
+                        Expect.equal
+                            Nothing
+                            (Maybe.map3 f Nothing (Just 1) (Just 1))
+                     ]
+                    )
+                , group "map4"
+                    (let
+                        f a b c d =
+                            a + b + c + d
+
+                        map4 fn a b c d =
+                            Just fn
+                                |> Maybe.andMap a
+                                |> Maybe.andMap b
+                                |> Maybe.andMap c
+                                |> Maybe.andMap d
+                     in
+                     [ pure "on (Just, Just, Just, Just)" <| \{} ->
+                        Expect.equal
+                            (Just 4)
+                            (map4 f (Just 1) (Just 1) (Just 1) (Just 1))
+                     , pure "on (Just, Just, Just, Nothing)" <| \{} ->
+                        Expect.equal
+                            Nothing
+                            (map4 f (Just 1) (Just 1) (Just 1) Nothing)
+                     , pure "on (Just, Just, Nothing, Just)" <| \{} ->
+                        Expect.equal
+                            Nothing
+                            (map4 f (Just 1) (Just 1) Nothing (Just 1))
+                     , pure "on (Just, Nothing, Just, Just)" <| \{} ->
+                        Expect.equal
+                            Nothing
+                            (map4 f (Just 1) Nothing (Just 1) (Just 1))
+                     , pure "on (Nothing, Just, Just, Just)" <| \{} ->
+                        Expect.equal
+                            Nothing
+                            (map4 f Nothing (Just 1) (Just 1) (Just 1))
+                     ]
+                    )
+                , group "keepIf"
+                    [ pure "Success" <| \{} ->
+                        Expect.equal (Just 5) (Maybe.keepIf isOdd (Just 5))
+                    , pure "Failure" <| \{} ->
+                        Expect.equal Nothing (Maybe.keepIf isOdd (Just 4))
+                    ]
+                , group "andThen"
+                    [ pure "succeeding chain" <| \{} ->
+                        Expect.equal
+                            (Just 1)
+                            (Maybe.andThen (\a -> Just a) (Just 1))
+                    , pure "failing chain (original Maybe failed)" <| \{} ->
+                        expectNothing
+                            (Maybe.andThen (\a -> Just a) Nothing)
+                    , pure "failing chain (chained function failed)" <| \{} ->
+                        expectNothing
+                            (Maybe.andThen (\a -> Nothing) (Just 1))
+                    ]
+                ]
+            ]
+        }
+    ]

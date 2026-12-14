@@ -1,0 +1,288 @@
+module Bits exposing (bitsSuite)
+
+{-| The bitwise operations and the fixed-width views.
+
+Every expected value here was taken from a language that already answers these
+questions the way this package claims to -- Python, whose integers are also
+unbounded and whose `&`, `|`, `^` and `~` are also defined as two's complement
+of unbounded width. If `-6 & 3` is `2` there and something else here, this
+package is wrong and not merely different.
+
+The widths are the other half, and the reason any of this exists: an
+arbitrary-precision integer is not what a programmer is looking at when they
+are debugging a `uint64`. `maskTo 64` is.
+
+@docs bitsSuite
+
+-}
+
+import BigInt
+import Expect
+import Maybe exposing (Maybe(..))
+import Task
+import Test
+
+
+{-| -}
+bitsSuite : Test.Suite
+bitsSuite =
+    Test.suite
+        { name = "Bits"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = \_ -> Task.succeed {}
+        , tearDown = Test.noTearDown
+        , tests =
+            [ Test.test "and, or and xor on two positives" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ "8", "14", "6" ]
+                        [ text (BigInt.and (num 12) (num 10))
+                        , text (BigInt.or (num 12) (num 10))
+                        , text (BigInt.xor (num 12) (num 10))
+                        ]
+                    )
+
+            -- The interesting third. A negative number is an infinite run of
+            -- ones with its magnitude at the bottom, so ANDing one with a
+            -- positive can only clear bits, and ORing two negatives cannot
+            -- produce anything but a negative.
+            , Test.test "a negative and a positive" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ "2", "-5", "-7" ]
+                        [ text (BigInt.and (num -6) (num 3))
+                        , text (BigInt.or (num -6) (num 3))
+                        , text (BigInt.xor (num -6) (num 3))
+                        ]
+                    )
+            , Test.test "a positive and a negative" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ "4", "-1", "-5" ]
+                        [ text (BigInt.and (num 6) (num -3))
+                        , text (BigInt.or (num 6) (num -3))
+                        , text (BigInt.xor (num 6) (num -3))
+                        ]
+                    )
+            , Test.test "two negatives" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ "-8", "-1", "7" ]
+                        [ text (BigInt.and (num -6) (num -3))
+                        , text (BigInt.or (num -6) (num -3))
+                        , text (BigInt.xor (num -6) (num -3))
+                        ]
+                    )
+            , Test.test "minus one is every bit set, so it changes nothing" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ "255", "-1", "-256" ]
+                        [ text (BigInt.and (num 255) (num -1))
+                        , text (BigInt.or (num 255) (num -1))
+                        , text (BigInt.xor (num 255) (num -1))
+                        ]
+                    )
+            , Test.test "complement is -x - 1, in both directions" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ "-6", "5", "-1" ]
+                        [ text (BigInt.complement (num 5))
+                        , text (BigInt.complement (num -6))
+                        , text (BigInt.complement (num 0))
+                        ]
+                    )
+            , Test.test "bitwise operations survive past one limb" <| \_ ->
+                Task.succeed
+                    (Expect.equal "18446744073709551615"
+                        (text
+                            (BigInt.or (BigInt.one |> BigInt.shiftLeftBy 64 |> BigInt.subBy BigInt.one)
+                                (num 12345)
+                            )
+                        )
+                    )
+            , Test.test "shifting left is multiplication and loses nothing" <| \_ ->
+                Task.succeed
+                    (Expect.equal "1208925819614629174706176"
+                        (text (BigInt.one |> BigInt.shiftLeftBy 80))
+                    )
+            , Test.test "shifting right by more than a limb" <| \_ ->
+                Task.succeed
+                    (Expect.equal "1"
+                        (text (BigInt.one |> BigInt.shiftLeftBy 80 |> BigInt.shiftRightBy 80))
+                    )
+
+            -- Arithmetic, not logical: the sign survives and the result
+            -- floors. -1 shifted right is still -1, however far you shift it,
+            -- which is the thing people are surprised by and machines agree
+            -- on.
+            , Test.test "a negative shift right floors rather than truncating" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ "-4", "-1", "-1", "-2" ]
+                        [ text (num -7 |> BigInt.shiftRightBy 1)
+                        , text (num -1 |> BigInt.shiftRightBy 5)
+                        , text (num -8 |> BigInt.shiftRightBy 3)
+                        , text (num -9 |> BigInt.shiftRightBy 3)
+                        ]
+                    )
+            , Test.test "a negative shift count goes the other way" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ "4", "16" ]
+                        [ text (num 16 |> BigInt.shiftLeftBy -2)
+                        , text (num 4 |> BigInt.shiftRightBy -2)
+                        ]
+                    )
+            , Test.test "bitLength counts the magnitude" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ 0, 1, 8, 32, 101 ]
+                        [ BigInt.bitLength (num 0)
+                        , BigInt.bitLength (num 1)
+                        , BigInt.bitLength (num 255)
+                        , BigInt.bitLength (hex "deadbeef")
+                        , BigInt.bitLength (BigInt.fromInt 2 |> BigInt.powBy 100)
+                        ]
+                    )
+            , Test.test "popCount counts the magnitude's set bits" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ 0, 8, 24 ]
+                        [ BigInt.popCount (num 0)
+                        , BigInt.popCount (num 255)
+                        , BigInt.popCount (hex "deadbeef")
+                        ]
+                    )
+
+            -- The widths. This is what "arbitrary precision, but I work in
+            -- uint64" means in practice.
+            , Test.test "minus one as a uint64" <| \_ ->
+                Task.succeed
+                    (Expect.equal "18446744073709551615" (text (BigInt.maskTo 64 (num -1))))
+            , Test.test "all ones as an int64" <| \_ ->
+                Task.succeed
+                    (Expect.equal "-1" (text (BigInt.toSigned 64 (hex "FFFFFFFFFFFFFFFF"))))
+            , Test.test "the top of the signed range, and one past it" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ "9223372036854775807", "-9223372036854775808" ]
+                        [ text (BigInt.toSigned 64 (hex "7FFFFFFFFFFFFFFF"))
+                        , text (BigInt.toSigned 64 (hex "8000000000000000"))
+                        ]
+                    )
+            , Test.test "masking is not truncation: it wraps, the way a fixed-width integer does" <| \_ ->
+                Task.succeed
+                    (Expect.equal "0"
+                        (text (BigInt.maskTo 64 (BigInt.one |> BigInt.shiftLeftBy 64)))
+                    )
+            , Test.test "a uint32 view of a uint64 value" <| \_ ->
+                Task.succeed
+                    (Expect.equal "3735928559" (text (BigInt.maskTo 32 (hex "deadbeefdeadbeef"))))
+            , Test.test "fitsUnsigned is about the width, not the value" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ True, True, False, False ]
+                        [ BigInt.fitsUnsigned 64 (hex "FFFFFFFFFFFFFFFF")
+                        , BigInt.fitsUnsigned 8 (num 255)
+                        , BigInt.fitsUnsigned 8 (num 256)
+                        , BigInt.fitsUnsigned 64 (num -1)
+                        ]
+                    )
+            , Test.test "fitsSigned knows the range is lopsided" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ True, False, True, False ]
+                        [ BigInt.fitsSigned 8 (num 127)
+                        , BigInt.fitsSigned 8 (num 128)
+                        , BigInt.fitsSigned 8 (num -128)
+                        , BigInt.fitsSigned 8 (num -129)
+                        ]
+                    )
+            , Test.test "a width of zero holds nothing but zero" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ "yes", "no", "0" ]
+                        [ yesNo (BigInt.fitsSigned 0 (num 0))
+                        , yesNo (BigInt.fitsSigned 0 (num 1))
+                        , text (BigInt.maskTo 0 (num 255))
+                        ]
+                    )
+            , Test.test "negatives past one limb" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        [ "0", "-1208925819614629174706177", "-1180591620717411291079", "-1180591620717411303424" ]
+                        [ text (BigInt.and (BigInt.negate (twoTo 64)) (twoTo 64 |> BigInt.subBy BigInt.one))
+                        , text (BigInt.xor (num -1) (twoTo 80))
+                        , text (BigInt.or (BigInt.negate (twoTo 70)) (num 12345))
+                        , text (BigInt.and (BigInt.negate (twoTo 70)) (BigInt.negate (twoTo 50)))
+                        ]
+                    )
+            , Test.test "shifting by nothing, by whole limbs, and past the end" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ "7", "-7", "0", "-1", "-1", "16777216", "281474976710656", "1" ]
+                        [ text (num 7 |> BigInt.shiftLeftBy 0)
+                        , text (num -7 |> BigInt.shiftRightBy 0)
+                        , text (num 7 |> BigInt.shiftRightBy 100)
+                        , text (num -7 |> BigInt.shiftRightBy 100)
+                        , text (num -7 |> BigInt.shiftLeftBy -100)
+                        , text (num 1 |> BigInt.shiftLeftBy 24)
+                        , text (num 1 |> BigInt.shiftLeftBy 48)
+                        , text (twoTo 48 |> BigInt.shiftRightBy 48)
+                        ]
+                    )
+            , Test.test "bitLength and popCount read the magnitude of a negative" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ 8, 8, 1 ]
+                        [ BigInt.bitLength (num -255)
+                        , BigInt.popCount (num -255)
+                        , BigInt.popCount (num -1)
+                        ]
+                    )
+            , Test.test "a negative value through the signed and unsigned views" <| \_ ->
+                Task.succeed
+                    (Expect.equal
+                        [ "-1", "127", "-128", "127", "340282366920938463463374607431768211455", "1267650600228229401496703193031" ]
+                        [ text (BigInt.toSigned 8 (num -1))
+                        , text (BigInt.toSigned 8 (num -129))
+                        , text (BigInt.toSigned 8 (num -128))
+                        , text (BigInt.maskTo 8 (num -129))
+                        , text (BigInt.maskTo 128 (num -1))
+                        , text (BigInt.maskTo 100 (num -12345))
+                        ]
+                    )
+            , Test.test "a width that is not a whole number of limbs" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ "0", "-549755813888" ]
+                        [ text (BigInt.maskTo 40 (BigInt.negate (twoTo 64)))
+                        , text (BigInt.toSigned 40 (twoTo 39))
+                        ]
+                    )
+            , Test.test "and a negative width is the same as zero" <| \_ ->
+                Task.succeed
+                    (Expect.equal [ "0", "0", "yes", "no", "yes", "no" ]
+                        [ text (BigInt.maskTo -3 (num 255))
+                        , text (BigInt.toSigned -3 (num 255))
+                        , yesNo (BigInt.fitsUnsigned -3 (num 0))
+                        , yesNo (BigInt.fitsUnsigned -3 (num 1))
+                        , yesNo (BigInt.fitsSigned -3 (num 0))
+                        , yesNo (BigInt.fitsSigned -3 (num 1))
+                        ]
+                    )
+            ]
+        }
+
+
+num : Int -> BigInt
+num =
+    BigInt.fromInt
+
+
+hex : String -> BigInt
+hex text_ =
+    Maybe.withDefault BigInt.zero (BigInt.fromStringWithBase 16 text_)
+
+
+text : BigInt -> String
+text =
+    BigInt.toString
+
+
+yesNo : Bool -> String
+yesNo value =
+    if value then
+        "yes"
+
+    else
+        "no"
+
+
+twoTo : Int -> BigInt
+twoTo exponent =
+    BigInt.fromInt 2 |> BigInt.powBy exponent

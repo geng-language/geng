@@ -1,0 +1,138 @@
+module Effectful exposing
+    ( Test
+    , await
+    , awaitError
+    , concat
+    , describe
+    , test
+    , toTests
+    , within
+    )
+
+{-| What these tests were written against, `blaix/gren-effectful-tests`'s
+`await` and `awaitError`, kept here so that the tests read as they were
+written, and run by `test`'s suites (geng-lang `releasing.md` §RL17).
+
+A suite's tests are named before it runs, and these name theirs after a task
+has answered, inside the callback it is given. So each `await` that is not
+under another, with what it holds, is one test: it runs its tasks in order, as
+the package did, and fails naming every leaf that failed, by its path. The
+`concat`s and `describe`s above it are the suite's groups.
+-}
+
+import Expect exposing (Expectation)
+import Task exposing (Task)
+import Test as Suites
+import Test.Runner
+
+
+type Test
+    = Leaf { name : String, body : {} -> Expectation }
+    | Many (Array Test)
+    | Named { name : String, trees : Array Test }
+    | Later { name : String, task : Task Never Test }
+
+
+test : String -> ({} -> Expectation) -> Test
+test name body =
+    Leaf { name = name, body = body }
+
+
+concat : Array Test -> Test
+concat =
+    Many
+
+
+describe : String -> Array Test -> Test
+describe name trees =
+    Named { name = name, trees = trees }
+
+
+{-| If the task fails, the test fails, saying so.
+-}
+await : String -> Task error a -> (a -> Test) -> Test
+await description task callback =
+    task
+        |> Task.map callback
+        |> Task.onError (\_ -> Task.succeed (test "Task failed" (\_ -> Expect.fail "the task failed")))
+        |> (\later -> Later { name = description, task = later })
+
+
+{-| If the task succeeds, the test fails, saying so.
+-}
+awaitError : String -> Task error a -> (error -> Test) -> Test
+awaitError description task callback =
+    task
+        |> Task.map (\_ -> test "Expected error, but got a non-error value" (\_ -> Expect.fail "the task succeeded"))
+        |> Task.onError (\error -> Task.succeed (callback error))
+        |> (\later -> Later { name = description, task = later })
+
+
+toTests : Test -> Array (Suites.Test {})
+toTests tree =
+    when tree is
+        Leaf { name, body } ->
+            [ Suites.pure name body ]
+
+        Many trees ->
+            Array.mapAndFlatten toTests trees
+
+        Named { name, trees } ->
+            [ Suites.group name (Array.mapAndFlatten toTests trees) ]
+
+        Later { name, task } ->
+            [ Suites.test name (\_ -> task |> Task.andThen (run []) |> Task.map verdict |> Task.mapError never) ]
+
+
+{-| One test, given its suite's fixture, of all that the tree it makes holds.
+-}
+within : String -> (fix -> Test) -> Suites.Test fix
+within name tree =
+    Suites.test name (\fix -> run [] (tree fix) |> Task.map verdict |> Task.mapError never)
+
+
+run : Array String -> Test -> Task Never (Array { path : Array String, expectation : Expectation })
+run path tree =
+    when tree is
+        Leaf { name, body } ->
+            Task.succeed [ { path = Array.pushLast name path, expectation = body {} } ]
+
+        Many trees ->
+            trees |> Array.map (run path) |> Task.sequence |> Task.map Array.flatten
+
+        Named { name, trees } ->
+            run (Array.pushLast name path) (Many trees)
+
+        Later { name, task } ->
+            task |> Task.andThen (run (Array.pushLast name path))
+
+
+verdict : Array { path : Array String, expectation : Expectation } -> Expectation
+verdict leaves =
+    let
+        failures =
+            leaves
+                |> Array.mapAndKeepJust
+                    (\leaf ->
+                        Test.Runner.getFailureReason leaf.expectation
+                            |> Maybe.map
+                                (\failure ->
+                                    String.join " / " leaf.path
+                                        ++ "\n    "
+                                        ++ failure.description
+                                        ++ ": "
+                                        ++ inspect failure.reason
+                                )
+                    )
+    in
+    if Array.isEmpty failures then
+        Expect.pass
+
+    else
+        Expect.fail
+            (String.fromInt (Array.length failures)
+                ++ " of its "
+                ++ String.fromInt (Array.length leaves)
+                ++ " checks failed:\n\n"
+                ++ String.join "\n\n" failures
+            )

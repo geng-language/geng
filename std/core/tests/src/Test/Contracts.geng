@@ -1,0 +1,257 @@
+module Test.Contracts exposing (suites)
+
+{-| The refined signatures `core` trusts (geng-lang review-2026-11-21 §8.4):
+each `@prim` and `@externPure` whose signature has a predicate is a promise
+the refinement checker takes without proof, so each is called here, through
+the public function that reaches it, at the ends of what it asks, and what
+it promises is held to what it answers. The suite runs on node, BEAM and
+native (`harness/suites.py`'s `core`, `core-beam` and `core-native`), so each
+backend's primitive is held to the one promise.
+
+A primitive copied into several modules (`primNewOrCrash`, `primSetBytes`,
+`primToBytes`, `primGetU8`, `primSlice`) is held in each.
+-}
+
+import Array
+import Array.Builder as Builder exposing (Builder)
+import Bytes exposing (Bytes)
+import Bytes.Builder as BytesBuilder
+import Bytes.Decode as Decode
+import Bytes.Encode as Encode
+import Bytes.Owned as Owned exposing (Owned)
+import Expect
+import Int64
+import Maybe exposing (Maybe(..))
+import Result exposing (Result(..))
+import String
+import Test exposing (Test, group, pure)
+import UInt8
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "core's trusted promises, at the ends of what they ask"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "Array" arrays
+            , group "Array.Builder and its transient" builders
+            , group "Bytes" bytes
+            , group "Bytes.Owned" owned
+            , group "Bytes.Builder, Encode and Decode" codecs
+            , group "String" strings
+            ]
+        }
+    ]
+
+
+{-| Each case a name and whether the promise held. -}
+holds : String -> Bool -> Test {}
+holds name ok =
+    pure name <| \_ -> Expect.equal True ok
+
+
+three : Array Int
+three =
+    [ 10, 20, 30 ]
+
+
+arrays : Array (Test {})
+arrays =
+    [ holds "unsafeGet (get) at the first and the last index" (Array.get 0 three == Just 10 && Array.get 2 three == Just 30)
+    , holds "primNewOrCrash (range) is empty, then filled" (Array.length (Array.range 1 0) == 0 && Array.range 5 5 == [ 5 ] && Array.range 0 2 == [ 0, 1, 2 ])
+    , holds "transientFromArray and transientToArray (sortWith, map) keep the length" (Array.length (Array.sortWith compare three) == 3 && Array.length (Array.map identity []) == 0)
+    , holds "transientSetArray (flatten) past the end and onto nothing" (Array.flatten [ three, [], three ] == [ 10, 20, 30, 10, 20, 30 ] && Array.isEmpty (Array.flatten [ [], [] ]))
+    , holds "primSet (set) at the first and the last index" (Array.set 0 1 three == [ 1, 20, 30 ] && Array.set 2 3 three == [ 10, 20, 3 ])
+    , holds "primSlice (slice) of all, of none at either end"
+        (Array.length (Array.slice 0 3 three) == 3 && Array.length (Array.slice 3 3 three) == 0 && Array.length (Array.slice 0 0 three) == 0 && Array.slice 1 2 three == [ 20 ])
+    , holds "primAppend (append) with nothing on either side" (Array.length (Array.append three []) == 3 && Array.length (Array.append [] three) == 3 && Array.length (Array.append three three) == 6)
+    , holds "primInsert (insert) at the first index and past the last" (Array.insert 0 1 three == [ 1, 10, 20, 30 ] && Array.insert 3 4 three == [ 10, 20, 30, 4 ])
+    , holds "primRemove (removeMany) of the first, the last, and all"
+        (Array.removeMany 0 1 three == [ 20, 30 ] && Array.removeMany 2 1 three == [ 10, 20 ] && Array.length (Array.removeMany 0 3 three) == 0)
+    ]
+
+
+builderOf : Array a -> Builder a
+builderOf values =
+    Builder.fromArray values
+
+
+{-| `primSpanMasked`'s promise: `from <= r`, and `r` is `from` or within
+`stop` and the length. -}
+spanHolds : Int -> Int -> Int -> Int -> Bool
+spanHolds from stop length r =
+    from <= r && (r == from || (r <= stop && r <= length))
+
+
+builders : Array (Test {})
+builders =
+    [ holds "fromArray and toArray keep the length" (Builder.length (builderOf three) == 3 && Builder.toArray (builderOf three) == three && Array.length (Builder.toArray (builderOf [])) == 0)
+    , holds "primPushUtf8 (pushUtf8) adds one to four bytes, at each length's ends and past them"
+        (Array.all
+            (\cp ->
+                let
+                    n =
+                        Builder.length (Builder.pushUtf8 cp (Builder.empty 0))
+                in
+                1 <= n && n <= 4
+            )
+            [ 0, 0x7F, 0x80, 0x07FF, 0x0800, 0xD800, 0xFFFF, 0x00010000, 0x0010FFFF, 0x00110000, -1 ]
+        )
+    , holds "primSpanMasked (spanMasked) from the start, at the end, past it, and backwards"
+        (let
+            words _ =
+                builderOf (Array.map Int64.fromInt [ 0x0141, 0x0142, 0x0241, 0x0143 ])
+
+            span from stop =
+                spanHolds from stop 4 (Builder.spanMasked (Int64.fromInt 0xFF00) (Int64.fromInt 0x0100) from stop (words {}))
+         in
+         span 0 4 && span 4 4 && span 0 10 && span 3 1 && span -2 4 && Builder.spanMasked (Int64.fromInt 0xFF00) (Int64.fromInt 0x0100) 0 4 (words {}) == 2
+        )
+    , holds "primAppendNarrowed (appendNarrowed) adds stop - from bytes, or nothing out of range"
+        (let
+            source _ =
+                builderOf (Array.map Int64.fromInt [ 1, 2, 3 ])
+
+            added from stop =
+                Builder.length (Builder.appendNarrowed from stop (source {}) (builderOf [ UInt8.fromInt 9 ])) - 1
+         in
+         added 0 3 == 3 && added 3 3 == 0 && added 1 2 == 1 && added 2 1 >= 0 && added 0 4 >= 0
+        )
+    , holds "primSetArray (setMany, append) inside, to the end, and past it"
+        (Builder.toArray (Builder.setMany 0 [ 1, 2 ] (builderOf three)) == [ 1, 2, 30 ]
+            && Builder.toArray (Builder.setMany 3 [ 4 ] (builderOf three)) == [ 10, 20, 30, 4 ]
+            && Builder.length (Builder.append three (builderOf three)) == 6
+            && Builder.length (Builder.append [] (builderOf [])) == 0
+        )
+    , holds "primSlice (slice) of all and of none" (Builder.slice 0 3 (builderOf three) == three && Builder.slice 3 3 (builderOf three) == [] && Builder.slice 0 0 (builderOf three) == [])
+    , holds "primSlice (slice, copy) is as long as asked"
+        (Array.length (Builder.slice 1 2 (builderOf three)) == 1
+            && Builder.length (Builder.copy (builderOf three)) == 3
+            && Builder.length (Builder.copy (builderOf [])) == 0
+            && Builder.toArray (Builder.pushLast 4 (Builder.copy (builderOf three))) == [ 10, 20, 30, 4 ]
+        )
+    , holds "the transient's set, get, fill, copyWithin and rotate keep the length"
+        (Builder.length (Builder.set 2 1 (builderOf three)) == 3
+            && Builder.get 2 (builderOf three) == Just 30
+            && Builder.length (Builder.fill 0 3 0 (builderOf three)) == 3
+            && Builder.length (Builder.copyWithin 0 1 2 (builderOf three)) == 3
+            && Builder.length (Builder.rotate 0 3 1 (builderOf three)) == 3
+        )
+    , holds "the transient's new, push and generate (empty, pushLast, initialize), and generate past Int's end"
+        (Builder.length (Builder.pushLast 1 (Builder.pushLast 2 (Builder.empty 0))) == 2
+            && Array.initialize 3 5 identity == [ 5, 6, 7 ]
+            && Array.isEmpty (Array.initialize 0 0 identity)
+            && Array.length (Array.initialize 3 2147483646 identity) == 3
+        )
+    , holds "the transient's appendSlice adds to - from" (Builder.length (Builder.appendSlice 0 3 (builderOf three) (builderOf three)) == 6 && Builder.length (Builder.appendSlice 3 3 (builderOf three) (builderOf three)) == 3)
+    ]
+
+
+abc : Bytes
+abc =
+    Bytes.fromUInt8s (Array.map UInt8.fromInt [ 1, 2, 3 ])
+
+
+bytes : Array (Test {})
+bytes =
+    [ holds "primNewOrCrash, primSetBytes, primArrGet and primToBytes (flatten) at full length and of nothing"
+        (Bytes.length (Bytes.flatten [ abc, Bytes.empty, abc ]) == 6 && Bytes.length (Bytes.flatten []) == 0)
+    , holds "primSpanWithin (spanWithin) from the start, at the end, past it, and backwards"
+        (let
+            span from stop =
+                spanHolds from stop 3 (Bytes.spanWithin 0 2 from stop abc)
+         in
+         span 0 3 && span 3 3 && span 0 10 && span 2 1 && span -2 3 && Bytes.spanWithin 0 2 0 3 abc == 2
+        )
+    , holds "primGetU8 (get) at the first and the last index" (Bytes.get 0 abc == Just (UInt8.fromInt 1) && Bytes.get 2 abc == Just (UInt8.fromInt 3))
+    , holds "primCodePointAt (fromCodePoints) at each length's ends"
+        (Result.map Bytes.length (Bytes.fromCodePoints [ 0, 0x7F, 0x80, 0x07FF, 0x0800, 0xFFFF, 0x00010000, 0x0010FFFF ]) == Ok 20)
+    , holds "Bytes.Transient's new and setU8 (toHexString) of nothing, unspaced and spaced"
+        (Bytes.toHexString { padding = False } Bytes.empty == "" && String.count (Bytes.toHexString { padding = False } abc) == 6 && String.count (Bytes.toHexString { padding = True } abc) == 8)
+    , holds "primSlice (slice) of all and of none" (Bytes.length (Bytes.slice 0 3 abc) == 3 && Bytes.length (Bytes.slice 3 3 abc) == 0 && Bytes.length (Bytes.slice 0 0 abc) == 0)
+    ]
+
+
+ownedOf : Array Int -> Owned
+ownedOf values =
+    Owned.fromBuilder (builderOf (Array.map UInt8.fromInt values))
+
+
+owned : Array (Test {})
+owned =
+    [ holds "primGetU8 (get) at the first and the last index" (Owned.get 0 (ownedOf [ 1, 2, 3 ]) == Just (UInt8.fromInt 1) && Owned.get 2 (ownedOf [ 1, 2, 3 ]) == Just (UInt8.fromInt 3))
+    , holds "primAppendTo (appendTo) of all and of none"
+        (Builder.length (Owned.appendTo 0 3 (ownedOf [ 1, 2, 3 ]) (Builder.empty 0)) == 3 && Builder.length (Owned.appendTo 3 3 (ownedOf [ 1, 2, 3 ]) (Builder.empty 0)) == 0)
+    , holds "primTakeFirst (takeFirst) of none and of all" (Owned.length (Owned.takeFirst 0 (ownedOf [ 1, 2, 3 ])) == 0 && Owned.length (Owned.takeFirst 3 (ownedOf [ 1, 2, 3 ])) == 3)
+    , holds "primToBytes (toBytes) keeps the length" (Bytes.length (Owned.toBytes (ownedOf [ 1, 2, 3 ])) == 3 && Bytes.length (Owned.toBytes (ownedOf [])) == 0)
+    ]
+
+
+codecs : Array (Test {})
+codecs =
+    [ holds "Bytes.Builder's primNewOrCrash, primSetBytes and primToBytes (append, toBytes)"
+        (Bytes.length (BytesBuilder.toBytes (BytesBuilder.append abc (BytesBuilder.empty 0))) == 3 && Bytes.length (BytesBuilder.toBytes (BytesBuilder.empty 0)) == 0)
+    , holds "Bytes.Encode's primNewOrCrash, primSetBytes and primToBytes (encode)"
+        (Bytes.length (Encode.encode (Encode.bytes abc)) == 3 && Bytes.length (Encode.encode (Encode.bytes Bytes.empty)) == 0)
+    , holds "Bytes.Decode's primSlice (bytes) of all and of none, and primGetU8 (unsignedInt8) of the last"
+        (Decode.decode (Decode.bytes 3) abc == Just abc
+            && Maybe.map Bytes.length (Decode.decode (Decode.bytes 0) abc) == Just 0
+            && Decode.decode (Decode.bytes 2 |> Decode.andThen (\_ -> Decode.unsignedInt8)) abc == Just (UInt8.fromInt 3)
+        )
+    ]
+
+
+{-| `primOffsetToIndex`'s promise, through `firstIndexOf` and the others. -}
+indexHolds : String -> Maybe Int -> Bool
+indexHolds s found =
+    when found is
+        Just i ->
+            0 <= i && i <= String.count s
+
+        Nothing ->
+            True
+
+
+strings : Array (Test {})
+strings =
+    [ holds "split's at least one piece, of nothing and at either end"
+        (Array.length (String.split "," "") >= 1 && Array.length (String.split "," ",") == 2 && Array.length (String.split "," "a,") == 2 && Array.length (String.split ",," "a") == 1)
+    , holds "primOffsetToIndex (firstIndexOf, lastIndexOf, firstIndexOfFrom) at either end, past a surrogate pair"
+        (let
+            s =
+                "a\u{1F600}b"
+         in
+         indexHolds s (String.firstIndexOf "" s)
+            && indexHolds s (String.lastIndexOf "" s)
+            && String.lastIndexOf "" s == Just 3
+            && String.firstIndexOf "b" s == Just 2
+            && indexHolds s (String.firstIndexOfFrom 3 "" s)
+            && indexHolds "" (String.lastIndexOf "" "")
+        )
+    , holds "primEnd (popFirst, popLast) is 0 only for the empty string: nothing, each width of character, and a string built by appends"
+        (Array.all popsExactlyWhenNotEmpty
+            [ ""
+            , "a"
+            , "\u{0000}"
+            , "\u{00E9}"
+            , "\u{FFFF}"
+            , "\u{1F600}"
+            , String.append "" ""
+            , String.append "" "\u{1F600}"
+            , String.append (String.append "a" "") "b"
+            ]
+        )
+    ]
+
+
+popsExactlyWhenNotEmpty : String -> Bool
+popsExactlyWhenNotEmpty s =
+    let
+        notEmpty =
+            String.count s > 0
+    in
+    Maybe.isJust (String.popFirst s) == notEmpty && Maybe.isJust (String.popLast s) == notEmpty

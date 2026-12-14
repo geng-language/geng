@@ -1,0 +1,61 @@
+module Main exposing (main)
+
+import Node
+import Task exposing (Task)
+import Test.Array as Array
+import Test.ArrayBuilder as ArrayBuilder
+import Test.Basics as Basics
+import Test.Bitwise as Bitwise
+import Test.Bytes as Bytes
+import Test.BytesOwned as BytesOwned
+import Test.Char as Char
+import Test.CodeGen as CodeGen
+import Test.Contracts as Contracts
+import Test.Dict as Dict
+import Test.Equality as Equality
+import Test.Grapheme as Grapheme
+import Test.Json as Json
+import Test.Math as Math
+import Test.Maybe as Maybe
+import Test.Random as Random
+import Test.Result as Result
+import Test.Runner.Node
+import Test.Set as Set
+import Test.SizedIntegers as SizedIntegers
+import Test.String as String
+import Test.String.Parser as StringParser
+import Test.String.ParserCombinators as ParserCombinators
+import Test.Time as Time
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Test.Runner.Node.run env
+                    (Array.suites
+                        ++ ArrayBuilder.suites
+                        ++ Basics.suites
+                        ++ Bitwise.suites
+                        ++ Bytes.suites
+                        ++ BytesOwned.suites
+                        ++ Char.suites
+                        ++ CodeGen.suites
+                        ++ Contracts.suites
+                        ++ Dict.suites
+                        ++ Equality.suites
+                        ++ Grapheme.suites
+                        ++ Json.suites
+                        ++ Result.suites
+                        ++ Set.suites
+                        ++ String.suites
+                        ++ StringParser.suites
+                        ++ ParserCombinators.suites
+                        ++ Random.suites
+                        ++ SizedIntegers.suites
+                        ++ Time.suites
+                        ++ Maybe.suites
+                        ++ Math.suites
+                    )
+            )

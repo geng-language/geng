@@ -1,0 +1,59 @@
+module Console exposing (write, writeErr)
+
+{-| The one effect every runtime has: text, out.
+
+`Console` is for a program's report of itself — its output, its errors, a log
+line. It writes a `String` and nothing else, and it cannot fail: a write nobody
+can see is not an error the program could do anything about. Anything richer,
+bytes or reading or a stream to hand around, is `WebStream`, in the
+`web-streams` package, which is a runtime's to give and not every runtime has.
+
+Neither function adds a newline. What is written is exactly the string.
+
+@docs write, writeErr
+
+-}
+
+import String exposing (String)
+import Task exposing (Task)
+
+
+{-| Write a string to standard output.
+
+The task completes once the runtime has taken the text, so what one `write`
+writes comes before what the next one does, and before the program ends.
+Writes from tasks running at the same time reach the output in an order that is
+not specified, and each arrives whole, never mixed with another of the
+program's writes.
+
+    main : Task Never {}
+    main =
+        Console.write "hello\n"
+
+It costs O(n) in the string's bytes: `write(2)` until every byte is taken
+natively, a `stream.write` on node whose task completes in its callback, and an
+`io:put_chars` to the standard I/O server on the BEAM.
+
+-}
+@extern(js, "Console", "write")
+@extern(erlang, "geng_core_console", "write")
+@extern(c, "geng_core_console_write")
+write : String -> Task x {}
+
+
+{-| Write a string to standard error, as `write` writes to standard output.
+
+    main : Task Never {}
+    main =
+        run
+            |> Task.onError (\error -> Console.writeErr (inspect error ++ "\n"))
+
+It costs O(n) in the string's bytes: `write(2)` until every byte is taken
+natively, a `stream.write` on node whose task completes in its callback, and an
+`io:put_chars` to the standard error server on the BEAM.
+
+-}
+@extern(js, "Console", "writeErr")
+@extern(erlang, "geng_core_console", "writeErr")
+@extern(c, "geng_core_console_writeErr")
+writeErr : String -> Task x {}

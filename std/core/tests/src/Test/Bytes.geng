@@ -1,0 +1,139 @@
+module Test.Bytes exposing (suites)
+
+import Array.Builder as Builder
+import Bytes exposing (Bytes)
+import Bytes.Decode as BD
+import Bytes.Encode
+import Expect
+import Fuzz
+import Int8
+import Test exposing (fuzz, fuzz2, group, pure)
+import UInt8
+
+
+encodeInt : Int -> Bytes
+encodeInt i =
+    Bytes.Encode.encode <|
+        Bytes.Encode.signedInt8 (Int8.fromIntWrap i)
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Bytes"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "Byte comparison"
+                [ fuzz Fuzz.string "same strings are equal" <| \s ->
+                    Expect.equal (Bytes.fromString s) (Bytes.fromString s)
+                , fuzz (Fuzz.intRange -128 127) "same ints are equal" <| \i ->
+                    Expect.equal (encodeInt i) (encodeInt i)
+                , fuzz Fuzz.string "different strings are not equal" <| \s ->
+                    Expect.notEqual (Bytes.fromString s) (Bytes.fromString (s ++ "a"))
+                , fuzz (Fuzz.intRange -100 100) "different ints are not equal" <| \i ->
+                    Expect.notEqual (encodeInt i) (encodeInt (i + 1))
+                ]
+            , group "Flatten"
+                [ fuzz Fuzz.string "Joins bytes together" <| \s ->
+                    Expect.equal
+                        (Bytes.fromString (s ++ s ++ s))
+                        (Bytes.flatten
+                            [ Bytes.fromString s
+                            , Bytes.fromString s
+                            , Bytes.fromString s
+                            ]
+                        )
+                ]
+            , group "String conversion"
+                [ pure "Byte order mark at start of bytes survives" <| \{} ->
+                    Expect.equal
+                        (Just "\u{FEFF}a")
+                        (Bytes.toString (Bytes.fromString "\u{FEFF}a"))
+                , fuzz Fuzz.string "fromString -> toString ends up the same" <| \str ->
+                    Expect.equal
+                        (Just str)
+                        (Bytes.toString (Bytes.fromString str))
+                , pure "toHexString" <| \{} ->
+                    Expect.equal
+                        "546865736520617265206d7920f09f988e204279746573"
+                        (Bytes.toHexString { padding = False } (Bytes.fromString "These are my \u{1F60E} Bytes"))
+                , pure "toHexString padded" <| \{} ->
+                    Expect.equal
+                        "54 68 65 73 65 20 61 72 65 20 6d 79 20 f0 9f 98 8e 20 42 79 74 65 73"
+                        (Bytes.toHexString { padding = True } (Bytes.fromString "These are my \u{1F60E} Bytes"))
+                , fuzz (Fuzz.array (Fuzz.intRange 0 0x10FFFF)) "fromCodePoints is fromString of the same characters (m4-puritty.md D905)" <| \codePoints ->
+                    let
+                        scalars =
+                            Array.keepIf (\c -> c < 0xD800 || c > 0xDFFF) codePoints
+                    in
+                    Expect.equal
+                        (Ok (Bytes.fromString (String.fromArray (Array.mapAndKeepJust Char.fromCode scalars))))
+                        (Bytes.fromCodePoints scalars)
+                , fuzz2 (Fuzz.array (Fuzz.intRange 0 0xD7FF)) (Fuzz.intRange 0xD800 0xDFFF) "fromCodePoints answers where the first surrogate is" <| \before surrogate ->
+                    Expect.equal
+                        (Err (Array.length before))
+                        (Bytes.fromCodePoints (before ++ [ surrogate, 0x41, -1 ]))
+                , pure "fromCodePoints refuses past 0x10FFFF and below 0" <| \{} ->
+                    Expect.equal
+                        [ Err 0, Err 1, Ok (Bytes.fromString "\u{10FFFF}") ]
+                        [ Bytes.fromCodePoints [ 0x110000 ], Bytes.fromCodePoints [ 0x41, -1 ], Bytes.fromCodePoints [ 0x10FFFF ] ]
+                , fuzz (Fuzz.array (Fuzz.intRange 0 255)) "fromUInt8s is the bytes encoded one at a time (m4-puritty.md D1018)" <| \values ->
+                    Expect.equal
+                        (Bytes.Encode.encode (Bytes.Encode.sequence (Array.map (\v -> Bytes.Encode.unsignedInt8 (UInt8.fromInt v)) values)))
+                        (Bytes.fromUInt8s (Array.map UInt8.fromInt values))
+                , fuzz2 (Fuzz.array (Fuzz.intRange 0 255)) (Fuzz.intRange 0 40) "fromUInt8s of a builder's array, and of a slice of one" <| \values cut ->
+                    let
+                        pushed =
+                            Array.foldl (\v b -> Builder.pushLast (UInt8.fromInt v) b) (Builder.empty 4) values
+                                |> Builder.toArray
+
+                        expected =
+                            Array.map UInt8.fromInt values
+                    in
+                    Expect.equal
+                        [ Bytes.fromUInt8s expected, Bytes.fromUInt8s (Array.slice cut (Array.length expected) expected) ]
+                        [ Bytes.fromUInt8s pushed, Bytes.fromUInt8s (Array.slice cut (Array.length pushed) pushed) ]
+                , pure "fromUInt8s of nothing is empty, and keeps 0 and 255" <| \{} ->
+                    Expect.equal
+                        [ Bytes.empty, Bytes.fromString "\u{0000}", Bytes.Encode.encode (Bytes.Encode.unsignedInt8 (UInt8.fromInt 255)) ]
+                        [ Bytes.fromUInt8s [], Bytes.fromUInt8s [ UInt8.fromInt 0 ], Bytes.fromUInt8s [ UInt8.fromInt 255 ] ]
+                , pure "toHexString empty" <| \{} ->
+                    Expect.equal
+                        ""
+                        (Bytes.toHexString { padding = True } Bytes.empty)
+                ]
+            , group "Decode"
+                [ pure "Decode.bytes holds only the bytes it read" <| \{} ->
+                    let
+                        original =
+                            Bytes.fromString "ABCD"
+
+                        firstThree =
+                            when BD.decode (BD.bytes 3) original is
+                                Just bytes ->
+                                    bytes
+
+                                Nothing ->
+                                    Bytes.empty
+                    in
+                    Expect.all
+                        [ \_ ->
+                            BD.decode (BD.bytes 4) firstThree
+                                |> Expect.equal Nothing
+                        , \_ ->
+                            Expect.equal
+                                firstThree
+                                (Bytes.fromString "ABC")
+                        ]
+                        {}
+                , pure "Decode.fail makes decode return Nothing" <| \{} ->
+                    Expect.equal
+                        Nothing
+                        (BD.decode (BD.fail : BD.Decoder Int) Bytes.empty)
+                ]
+            ]
+        }
+    ]

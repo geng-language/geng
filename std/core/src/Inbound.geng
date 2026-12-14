@@ -1,0 +1,66 @@
+module Inbound exposing (Inbound)
+
+{-| Checking a value that only Erlang could have supplied.
+
+An `erlang` extern whose result could be anything at all — a server's reply, a
+message — answers a `Handle`, and the Geng function around it turns the
+`Handle` into the type its caller asked for with `inbound`:
+
+    call : Inbound reply => Server request reply -> request -> Task CallError reply
+    call server request =
+        callExtern server request
+            |> Task.map (inbound "Beam.Server.call's reply")
+
+The constraint travels to every caller, so each use is checked at the type it
+is used at. A term that is not a value of that type is a boundary crash that
+names the first argument, the term, and what the type admits, where it comes
+in, rather than a failure somewhere later.
+
+Every type has an instance without asking, as every transparent type has
+`Eq`: the check is the one the compiler generates for an extern's declared
+type. A `Dict` and a `Set` arrive as Erlang maps and are built under their
+key's `Ord`.
+
+On JavaScript nothing is checked, as for every `js` row: the term is the
+value.
+
+## Costs
+
+On JavaScript nothing is checked and `inbound` answers the term; natively it
+checks the shape of the boxed value once; on the BEAM the
+backend generates, for each type it is used at, a walk of the term that checks
+it, so its cost grows with the term, and a `Dict` or a `Set` arrives as an
+Erlang map that is sorted under the key's order and built into a tree. Costs
+are per call.
+
+- `inbound`: It costs O(1) on JavaScript and natively, and on the BEAM O(the
+  size of the term), plus O(n log n) to sort and build each `Dict` or `Set` of
+  n entries in it.
+
+@docs Inbound
+
+-}
+
+import Extern exposing (Handle)
+import String exposing (String)
+
+
+{-| Types a term from Erlang can be checked against. `inbound where term` is
+the term as a value of the type, or a boundary crash naming `where`.
+-}
+class Inbound a where
+    inbound : String -> Handle -> a
+
+
+{-| The check at the type of each use. The
+compiler supplies every instance that `Dict` and `Set` do not write, as a
+reference to this row at the instance's type, and the BEAM backend generates
+the check for that type in its place, so its `erlang` row is never called.
+The C backend opens the `Handle` at the type's shape in its place, and its
+`c` row is never defined.
+
+-}
+@externPure(js, "Inbound", "check")
+@externPure(erlang, "geng_core_inbound", "check")
+@externPure(c, "geng_core_inbound_check")
+check : String -> Handle -> a

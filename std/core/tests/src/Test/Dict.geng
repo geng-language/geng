@@ -1,0 +1,196 @@
+module Test.Dict exposing (suites)
+
+import Array
+import Dict
+import Expect
+import Maybe
+import Test exposing (group, pure)
+
+
+animals : Dict.Dict String String
+animals =
+    Dict.empty
+        |> Dict.set "Tom" "cat"
+        |> Dict.set "Jerry" "mouse"
+
+
+mice : Dict.Dict String String
+mice =
+    Dict.empty
+        |> Dict.set "Jerry" "mouse"
+        |> Dict.set "John" "mouse"
+        |> Dict.set "Mike" "mouse"
+
+
+suites : Array Test.Suite
+suites =
+    let
+        buildTests =
+            group "build Tests"
+                [ pure "singleton" <| \{} -> Expect.equal (Dict.set "k" "v" Dict.empty) (Dict.singleton "k" "v")
+                , pure "set replace" <| \{} -> Expect.equal (Dict.set "k" "vv" Dict.empty) (Dict.set "k" "vv" (Dict.singleton "k" "v"))
+                , pure "update" <| \{} -> Expect.equal (Dict.set "k" "vv" Dict.empty) (Dict.update "k" (\v -> Just "vv") (Dict.singleton "k" "v"))
+                , pure "update Nothing" <| \{} -> Expect.equal Dict.empty (Dict.update "k" (\v -> Nothing) (Dict.singleton "k" "v"))
+                , pure "updateWithDefault" <| \{} ->
+                    Expect.equal
+                        (Dict.set "k" [ "v" ] Dict.empty)
+                        (Dict.updateWithDefault "k" [] (\vs -> Array.pushLast "v" vs) Dict.empty)
+                , pure "updateWithDefault Nothing" <| \{} ->
+                    Expect.equal
+                        (Dict.set "k" [ "v", "v" ] Dict.empty)
+                        (Dict.updateWithDefault "k" [] (\vs -> Array.pushLast "v" vs) (Dict.singleton "k" [ "v" ]))
+                , pure "update inserts, replaces and removes over many keys" <| \{} ->
+                    let
+                        keys =
+                            Array.range 0 300 |> Array.map (\i -> modBy 101 (i * 37))
+
+                        bump found =
+                            when found is
+                                Just n ->
+                                    if n == 2 then
+                                        Nothing
+
+                                    else
+                                        Just (n + 1)
+
+                                Nothing ->
+                                    Just 0
+
+                        bySet k d =
+                            when Dict.get k d is
+                                Just n ->
+                                    if n == 2 then
+                                        Dict.remove k d
+
+                                    else
+                                        Dict.set k (n + 1) d
+
+                                Nothing ->
+                                    Dict.set k 0 d
+
+                        contents d =
+                            { keys = Dict.keys d, values = Dict.values d }
+                    in
+                    Expect.equal
+                        (contents (Array.foldl bySet Dict.empty keys))
+                        (contents (Array.foldl (\k d -> Dict.update k bump d) Dict.empty keys))
+                , pure "remove" <| \{} -> Expect.equal Dict.empty (Dict.remove "k" (Dict.singleton "k" "v"))
+                , pure "remove not found" <| \{} -> Expect.equal (Dict.singleton "k" "v") (Dict.remove "kk" (Dict.singleton "k" "v"))
+                ]
+
+        queryTests =
+            group "query Tests"
+                [ pure "member 1" <| \{} -> Expect.equal True (Dict.member "Tom" animals), pure "member 2" <| \{} -> Expect.equal False (Dict.member "Spike" animals), pure "get 1" <| \{} -> Expect.equal (Just "cat") (Dict.get "Tom" animals), pure "get 2" <| \{} -> Expect.equal Nothing (Dict.get "Spike" animals), pure "count of empty dictionary" <| \{} -> Expect.equal 0 (Dict.count Dict.empty), pure "count of example dictionary" <| \{} -> Expect.equal 2 (Dict.count animals), pure "first value of animals is (J)erry" <| \{} -> Expect.equal (Just { key = "Jerry", value = "mouse" }) (Dict.first animals), pure "first value of animals is (T)om" <| \{} -> Expect.equal (Just { key = "Tom", value = "cat" }) (Dict.last animals), pure "there is no cats in mice" <| \{} -> Expect.equal Nothing (Dict.findFirst (\_key val -> val == "cat") mice), pure "first mouse of mice is Jerry" <| \{} -> Expect.equal (Just { key = "Jerry", value = "mouse" }) (Dict.findFirst (\_key val -> val == "mouse") mice), pure "last mouse of mice is Mike" <| \{} -> Expect.equal (Just { key = "Mike", value = "mouse" }) (Dict.findLast (\_key val -> val == "mouse") mice), pure "there is a mouse in animals" <| \{} -> Expect.equal True (Dict.any (\_key value -> value == "mouse") animals), pure "not all animals in animals are mice" <| \{} -> Expect.equal False (Dict.all (\_key value -> value == "mouse") animals), pure "all animals in mice are mice, though" <| \{} -> Expect.equal True (Dict.all (\_key value -> value == "mouse") mice) ]
+
+        combineTests =
+            group "combine Tests"
+                [ pure "union" <| \{} -> Expect.equal animals (Dict.union (Dict.singleton "Jerry" "mouse") (Dict.singleton "Tom" "cat"))
+                , pure "union collison" <| \{} -> Expect.equal (Dict.singleton "Tom" "cat") (Dict.union (Dict.singleton "Tom" "cat") (Dict.singleton "Tom" "mouse"))
+                , pure "intersect" <| \{} -> Expect.equal (Dict.singleton "Tom" "cat") (Dict.intersect animals (Dict.singleton "Tom" "cat"))
+                , pure "diff" <| \{} -> Expect.equal (Dict.singleton "Jerry" "mouse") (Dict.diff animals (Dict.singleton "Tom" "cat"))
+                , pure "diff, the first smaller" <| \{} ->
+                    Expect.equal (Dict.singleton 0 "a") (Dict.diff (Dict.set 0 "a" (Dict.singleton 50 "b")) (Array.foldl (\k d -> Dict.set k {} d) Dict.empty (Array.range 1 100)))
+                , pure "diff, the first larger" <| \{} ->
+                    Expect.equal [ 1, 2, 4, 5 ] (Dict.keys (Dict.diff (Array.foldl (\k d -> Dict.set k {} d) Dict.empty (Array.range 1 5)) (Dict.singleton 3 "c")))
+                , pure "diff, the second empty" <| \{} -> Expect.equal animals (Dict.diff animals (Dict.empty : Dict.Dict String Int))
+                , pure "diff, the first empty" <| \{} -> Expect.equal Dict.empty (Dict.diff (Dict.empty : Dict.Dict String String) animals)
+                , pure "== of two sizes" <| \{} -> Expect.equal False (animals == Dict.singleton "Tom" "cat")
+                , pure "== built in two orders" <| \{} ->
+                    Expect.equal True (Array.foldl (\k d -> Dict.set k k d) Dict.empty (Array.range 1 40) == Array.foldr (\k d -> Dict.set k k d) Dict.empty (Array.range 1 40))
+                ]
+
+        transformTests =
+            group "transform Tests"
+                [ pure "keepIf" <| \{} -> Expect.equal (Dict.singleton "Tom" "cat") (Dict.keepIf (\k v -> k == "Tom") animals)
+                , pure "map" <| \{} -> Expect.equal (Dict.empty |> Dict.set "Tom" "tac" |> Dict.set "Jerry" "esuom") (Dict.map (\_ v -> String.reverse v) animals)
+                , pure "mapAndKeepJust" <| \{} ->
+                    Expect.equal (Dict.singleton "Tom" "tac")
+                        (Dict.mapAndKeepJust
+                            (\k v ->
+                                if k == "Tom" then
+                                    Just (String.reverse v)
+
+                                else
+                                    Nothing
+                            )
+                            animals
+                        )
+                , pure "partition" <| \{} -> Expect.equal { trues = Dict.singleton "Tom" "cat", falses = Dict.singleton "Jerry" "mouse" } (Dict.partition (\k v -> k == "Tom") animals)
+                ]
+
+        mergeTests =
+            let
+                -- `Dict.empty` has no key type of its own, and `==` is chosen by one.
+                emptyDict : Dict.Dict String (Array Int)
+                emptyDict =
+                    Dict.empty
+
+                setBoth key leftVal rightVal dict =
+                    Dict.set key (leftVal ++ rightVal) dict
+
+                s1 =
+                    Dict.singleton "u1" [ 1 ]
+
+                s2 =
+                    Dict.singleton "u2" [ 2 ]
+
+                s23 =
+                    Dict.singleton "u2" [ 3 ]
+
+                b1 =
+                    Array.foldl (\i dict -> Dict.set i [ i ] dict) Dict.empty (Array.range 1 10)
+
+                b2 =
+                    Array.foldl (\i dict -> Dict.set i [ i ] dict) Dict.empty (Array.range 5 15)
+
+                bExpected =
+                    Dict.empty
+                        |> Dict.set 1 [ 1 ]
+                        |> Dict.set 2 [ 2 ]
+                        |> Dict.set 3 [ 3 ]
+                        |> Dict.set 4 [ 4 ]
+                        |> Dict.set 5 [ 5, 5 ]
+                        |> Dict.set 6 [ 6, 6 ]
+                        |> Dict.set 7 [ 7, 7 ]
+                        |> Dict.set 8 [ 8, 8 ]
+                        |> Dict.set 9 [ 9, 9 ]
+                        |> Dict.set 10 [ 10, 10 ]
+                        |> Dict.set 11 [ 11 ]
+                        |> Dict.set 12 [ 12 ]
+                        |> Dict.set 13 [ 13 ]
+                        |> Dict.set 14 [ 14 ]
+                        |> Dict.set 15 [ 15 ]
+            in
+            group "merge Tests"
+                [ pure "merge empties" <| \{} ->
+                    Expect.equal emptyDict
+                        (Dict.merge Dict.set setBoth Dict.set Dict.empty Dict.empty Dict.empty)
+                , pure "merge singletons in order" <| \{} ->
+                    Expect.equal (Dict.empty |> Dict.set "u1" [ 1 ] |> Dict.set "u2" [ 2 ])
+                        (Dict.merge Dict.set setBoth Dict.set s1 s2 Dict.empty)
+                , pure "merge singletons out of order" <| \{} ->
+                    Expect.equal (Dict.empty |> Dict.set "u1" [ 1 ] |> Dict.set "u2" [ 2 ])
+                        (Dict.merge Dict.set setBoth Dict.set s2 s1 Dict.empty)
+                , pure "merge with duplicate key" <| \{} ->
+                    Expect.equal (Dict.singleton "u2" [ 2, 3 ])
+                        (Dict.merge Dict.set setBoth Dict.set s2 s23 Dict.empty)
+                , pure "partially overlapping" <| \{} ->
+                    Expect.equal bExpected
+                        (Dict.merge Dict.set setBoth Dict.set b1 b2 Dict.empty)
+                ]
+    in
+    [ Test.suite
+        { name = "Dict Tests"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ buildTests
+            , queryTests
+            , combineTests
+            , transformTests
+            , mergeTests
+            ]
+        }
+    ]

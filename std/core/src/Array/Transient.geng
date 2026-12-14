@@ -1,0 +1,101 @@
+module Array.Transient exposing
+    ( Transient
+    , new
+    , push
+    , set
+    , get
+    , length
+    , fill
+    , copyWithin
+    , rotate
+    , appendSlice
+    , generate
+    )
+
+{-| The array transient every loop in `Array` builds into and which
+`Array.Builder` is an alias for, and which `core` does not expose
+(`m1b-arr-prim.md` D240, after D233's `Bytes.Transient` and D221's
+`Json.Value`).
+
+A transient is used linearly: each `tr_` primitive answers the transient it was
+given, and nothing reads one after passing it on. The ownership checker holds
+every program to that (geng-lang `m4-own.md` D963), and a write stores into the
+buffer with no record of what it replaced (D976).
+
+`fill`, `copyWithin` and `generate` are D904's and D905's (geng-lang
+`m4-puritty.md` §VA11): one call and one transient where a loop of `push` or
+`set` was a call an element. `rotate` is D991's (§VA20), and `appendSlice`
+D996's (§VA24).
+
+`tr_from_array`, `tr_to_array` and `tr_set_array` are not here, because they mention `Array`,
+which imports this module. `Array` and `Array.Builder` each declare them where
+they use them (§BY12.2).
+
+-}
+
+import Basics exposing (Int, (&&), (||), (+), (-), (<), (<=), (==))
+
+
+{-| Written in place, so a value of it is used at most once (geng-lang
+`m4-own.md` D921, D922): `Array.Builder.Builder` is this type.
+-}
+@affine
+type Transient a
+    = Transient
+
+
+@prim("tr_new")
+new : Int -> (r : Transient a where Array.Transient.length r == 0)
+
+
+@prim("tr_push")
+push : (taken t : Transient a) -> a -> (r : Transient a where Array.Transient.length r == Array.Transient.length t + 1)
+
+
+@prim("tr_set")
+set : (taken t : Transient a) -> (i : Int where 0 <= i && i < Array.Transient.length t) -> a -> (r : Transient a where Array.Transient.length r == Array.Transient.length t)
+
+
+@prim("tr_get")
+get : (t : Transient a) -> (i : Int where 0 <= i && i < Array.Transient.length t) -> a
+
+
+@prim("tr_length")
+length : Transient a -> Int
+
+
+{-| `v` at `i` to `i + n - 1`. Past the end it lengthens the transient, as
+`push` does, so `fill (new n) 0 n v` is `n` copies of `v`.
+-}
+@prim("tr_fill")
+fill : (taken t : Transient a) -> (i : Int where 0 <= i && i <= Array.Transient.length t) -> (n : Int where 0 <= n) -> a -> (r : Transient a where (i + n <= Array.Transient.length t && Array.Transient.length r == Array.Transient.length t) || (Array.Transient.length t < i + n && Array.Transient.length r == i + n))
+
+
+{-| The `n` elements from `from` copied to `to`, read before they are written
+where the two runs overlap, as JavaScript's `copyWithin` does.
+-}
+@prim("tr_copy_within")
+copyWithin : (taken t : Transient a) -> (to : Int where 0 <= to) -> (from : Int where 0 <= from) -> (n : Int where 0 <= n && to <= Array.Transient.length t - n && from <= Array.Transient.length t - n) -> (r : Transient a where Array.Transient.length r == Array.Transient.length t)
+
+
+{-| The `n` elements from `from` turned `by` places toward the start, those
+that pass it coming back in at the end, so that each element is in one place
+afterwards.
+-}
+@prim("tr_rotate")
+rotate : (taken t : Transient a) -> (from : Int where 0 <= from) -> (n : Int where 0 <= n && from <= Array.Transient.length t - n) -> (by : Int where 0 < by && by < n) -> (r : Transient a where Array.Transient.length r == Array.Transient.length t)
+
+
+{-| The elements of `s` from `from` up to, but not including, `to`, pushed
+onto `t`, and `s` left as it was.
+-}
+@prim("tr_append_slice")
+appendSlice : (taken t : Transient a) -> (s : Transient a) -> (from : Int where 0 <= from) -> (to : Int where from <= to && to <= Array.Transient.length s) -> (r : Transient a where Array.Transient.length r == Array.Transient.length t + (to - from))
+
+
+{-| `f first` to `f (first + n - 1)` pushed, in that order, the sum wrapping as
+`Int` does: the callback is promised its index is within the ends only when
+the last is an `Int` (geng-lang review-2026-11-21 R12).
+-}
+@prim("tr_generate")
+generate : (taken t : Transient a) -> (offset : Int) -> (n : Int where 0 <= n) -> ((i : Int where 2147483647 - n < offset - 1 || (offset <= i && i < offset + n)) -> a) -> (r : Transient a where Array.Transient.length r == Array.Transient.length t + n)

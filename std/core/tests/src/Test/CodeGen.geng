@@ -1,0 +1,93 @@
+module Test.CodeGen exposing (suites)
+
+import Expect
+import Maybe
+import Test exposing (Test, group, pure)
+
+
+type Wrapper a
+    = Wrapper a
+
+
+caseUnderscore : Num number => Maybe number -> number
+caseUnderscore m_ =
+    when m_ is
+        Just x ->
+            x
+
+        Nothing ->
+            0
+
+
+patternUnderscore : Num number => number
+patternUnderscore =
+    when Just 42 is
+        Just x_ ->
+            x_
+
+        Nothing ->
+            0
+
+
+letQualified : Num number => number
+letQualified =
+    let
+        (Wrapper x) =
+            Wrapper 42
+    in
+    x
+
+
+caseQualified : Num number => number
+caseQualified =
+    when Just 42 is
+        Maybe.Just x ->
+            x
+
+        Nothing ->
+            0
+
+
+suites : Array Test.Suite
+suites =
+    let
+        -- We don't strictly speaking need annotations in this let-expression,
+        -- but having these here exercises the parser to avoid regressions like
+        -- https://github.com/gren-lang/gren-compiler/issues/1535
+        underscores : Test {}
+        underscores =
+            group "Underscores"
+                [ pure "case" <| \{} -> Expect.equal 42 (caseUnderscore (Just 42)), pure "pattern" <| \{} -> Expect.equal 42 patternUnderscore ]
+
+        qualifiedPatterns : Test {}
+        qualifiedPatterns =
+            group "Qualified Patterns"
+                [ pure "let" <| \{} -> Expect.equal 42 letQualified, pure "case" <| \{} -> Expect.equal 42 caseQualified ]
+
+        hex : Test {}
+        hex =
+            group "Hex"
+                [ pure "0xFFFFFFFF" <| \{} ->
+                    (0xFFFFFFFF : UInt32)
+                        |> Expect.equal 4294967295
+                , pure "0xD066F00D" <| \{} ->
+                    (0xD066F00D : UInt32)
+                        |> Expect.equal 3496407053
+                , pure "0x00" <| \{} ->
+                    0x00
+                        |> Expect.equal 0
+                ]
+    in
+    [ Test.suite
+        { name = "CodeGen"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ underscores
+            , qualifiedPatterns
+            , hex
+            ]
+        }
+    ]

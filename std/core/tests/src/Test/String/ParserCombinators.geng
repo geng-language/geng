@@ -1,0 +1,216 @@
+module Test.String.ParserCombinators exposing (suites)
+
+{-| The combinators no test ran, found by `harness/coverage.py`'s survey
+(geng-lang `m1b-test.md` §TS9.2): `andThen`, `lazy`, `backtrackable` and
+`commit`, `mapChompedString`, `getSource`, `sequence` under each trailing rule,
+and `Advanced`'s `setPayload`, `getSource` and `sequence`; and `many`, which
+the fork adds (geng-lang `m3-pushlast.md` §PL22, D720).
+-}
+
+import Array exposing (Array)
+import Char
+import Expect
+import Maybe exposing (Maybe(..))
+import Result exposing (Result(..))
+import String exposing (String)
+import String.Parser as P exposing (Parser, Trailing(..))
+import String.Parser.Advanced as A
+import Test exposing (Test, group, pure)
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "String.Parser combinators"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "andThen"
+                [ pure "the second parser depends on the first's value" <| \{} ->
+                    P.run
+                        (P.int
+                            |> P.andThen
+                                (\n ->
+                                    if n > 0 then
+                                        P.succeed (n * 2)
+
+                                    else
+                                        P.problem "not positive"
+                                )
+                        )
+                        "21"
+                        |> Expect.equal (Ok 42)
+                , pure "and can fail on it" <| \{} ->
+                    P.run
+                        (P.int
+                            |> P.andThen
+                                (\n ->
+                                    if n > 0 then
+                                        P.succeed n
+
+                                    else
+                                        P.problem "not positive"
+                                )
+                        )
+                        "0"
+                        |> Result.toMaybe
+                        |> Expect.equal Nothing
+                ]
+            , group "lazy"
+                [ pure "a recursive parser: nested brackets" <| \{} ->
+                    P.run nesting "[[[]]]"
+                        |> Expect.equal (Ok 3)
+                , pure "an unbalanced one fails" <| \{} ->
+                    P.run (nesting |> P.skip (P.end)) "[[]"
+                        |> Result.toMaybe
+                        |> Expect.equal Nothing
+                ]
+            , group "backtrackable and commit"
+                [ pure "without backtrackable, a branch that consumed input does not fall through" <| \{} ->
+                    P.run (P.oneOf [ P.token "ab" |> P.skip (P.token "c") |> P.map (\_ -> 1), P.token "ab" |> P.map (\_ -> 2) ]) "abd"
+                        |> Result.toMaybe
+                        |> Expect.equal Nothing
+                , pure "with it, the next branch is tried" <| \{} ->
+                    P.run (P.oneOf [ P.backtrackable (P.token "ab" |> P.skip (P.token "c")) |> P.map (\_ -> 1), P.token "ab" |> P.map (\_ -> 2) ]) "abd"
+                        |> Expect.equal (Ok 2)
+                , pure "commit turns a backtrackable branch into a committed one" <| \{} ->
+                    P.run
+                        (P.oneOf
+                            [ P.backtrackable (P.token "ab")
+                                |> P.andThen (\_ -> P.commit {})
+                                |> P.skip (P.token "c")
+                                |> P.map (\_ -> 1)
+                            , P.token "ab" |> P.map (\_ -> 2)
+                            ]
+                        )
+                        "abd"
+                        |> Result.toMaybe
+                        |> Expect.equal Nothing
+                ]
+            , group "mapChompedString"
+                [ pure "hands over what was chomped and the value" <| \{} ->
+                    P.run (P.mapChompedString (\s n -> { text = s, value = n }) P.int) "4200"
+                        |> Result.toMaybe
+                        |> Maybe.map .text
+                        |> Expect.equal (Just "4200")
+                , pure "for a parser answering {}" <| \{} ->
+                    P.run (P.mapChompedString (\s _ -> String.count s) (P.chompWhile Char.isAlpha)) "abc123"
+                        |> Expect.equal (Ok 3)
+                ]
+            , group "getSource"
+                [ pure "is the whole input, wherever the parser is" <| \{} ->
+                    P.run (P.token "ab" |> P.andThen (\_ -> P.getSource)) "abcdef"
+                        |> Expect.equal (Ok "abcdef")
+                , pure "and Advanced's" <| \{} ->
+                    A.run (A.token "x" "expected x" |> A.andThen (\_ -> A.getSource)) {} "xyz"
+                        |> Result.toMaybe
+                        |> Expect.equal (Just "xyz")
+                ]
+            , group "sequence"
+                [ trailing "Forbidden, without a trailing separator" Forbidden "[1, 2, 3]" (Just [ 1, 2, 3 ])
+                , trailing "Forbidden, with one" Forbidden "[1, 2, 3,]" Nothing
+                , trailing "Optional, without" Optional "[1, 2, 3]" (Just [ 1, 2, 3 ])
+                , trailing "Optional, with" Optional "[1, 2, 3,]" (Just [ 1, 2, 3 ])
+                , trailing "Mandatory, with" Mandatory "[1, 2, 3,]" (Just [ 1, 2, 3 ])
+                , trailing "Mandatory, without" Mandatory "[1, 2, 3]" Nothing
+                , trailing "empty" Forbidden "[ ]" (Just [])
+                , trailing "spaces around everything" Optional "[ 1 ,2 , 3 , ]" (Just [ 1, 2, 3 ])
+                , pure "run again after a branch backtracks over it, from nothing" <| \{} ->
+                    P.run
+                        (P.oneOf
+                            [ P.backtrackable (intSequence Optional |> P.skip (P.token "!"))
+                            , intSequence Optional |> P.skip (P.token "?")
+                            ]
+                        )
+                        "[1, 2]?"
+                        |> Result.toMaybe
+                        |> Expect.equal (Just [ 1, 2 ])
+                ]
+            , group "many"
+                [ pure "collects every item, in order" <| \{} ->
+                    P.run (P.many (P.int |> P.skip P.spaces)) "1 2  3"
+                        |> Expect.equal (Ok [ 1, 2, 3 ])
+                , pure "none" <| \{} ->
+                    P.run (P.many P.int) "x"
+                        |> Expect.equal (Ok [])
+                , pure "stops where an item fails without chomping, and leaves the rest" <| \{} ->
+                    P.run (P.many (P.token "ab") |> P.andThen (\items -> P.getOffset |> P.map (\o -> { n = Array.length items, at = o }))) "ababc"
+                        |> Expect.equal (Ok { n = 2, at = 4 })
+                , pure "fails where an item fails after chomping" <| \{} ->
+                    P.run (P.many (P.succeed identity |> P.skip (P.token "a") |> P.keep P.int)) "a1a2ax"
+                        |> Result.toMaybe
+                        |> Expect.equal Nothing
+                , pure "stops at an item that chomps nothing, without keeping it" <| \{} ->
+                    P.run (P.many (P.succeed 1)) "abc"
+                        |> Expect.equal (Ok [])
+                , pure "after a run of items, an item that chomps nothing is not kept" <| \{} ->
+                    P.run (P.many (P.oneOf [ P.token "a" |> P.map (\_ -> 1), P.succeed 0 ])) "aab"
+                        |> Expect.equal (Ok [ 1, 1 ])
+                , pure "a long run" <| \{} ->
+                    P.run (P.many (P.chompChar 'x' |> P.map (\_ -> 1))) (String.repeat 100000 "x")
+                        |> Result.map Array.length
+                        |> Expect.equal (Ok 100000)
+                , pure "Advanced.many inside a oneOf that backtracks over it" <| \{} ->
+                    A.run
+                        (A.oneOf
+                            [ A.backtrackable (A.many (A.chompChar 'a' "a") |> A.skip (A.token "!" "!") |> A.map (\_ -> 0))
+                            , A.many (A.chompChar 'a' "a") |> A.map Array.length
+                            ]
+                        )
+                        {}
+                        "aaa?"
+                        |> Result.toMaybe
+                        |> Expect.equal (Just 3)
+                ]
+            , group "chompUntilEndOr's position (upstream core 3004fc2)"
+                [ pure "with a match" <| \{} ->
+                    P.run (P.chompUntilEndOr "X" |> P.andThen (\_ -> P.getPosition)) "a\nbcX"
+                        |> Expect.equal (Ok { row = 2, col = 3 })
+                , pure "at the end of the input" <| \{} ->
+                    P.run (P.chompUntilEndOr "X" |> P.andThen (\_ -> P.getPosition)) "a\nbc"
+                        |> Expect.equal (Ok { row = 2, col = 3 })
+                ]
+            , group "Advanced.setPayload"
+                [ pure "the parser after it sees the new payload" <| \{} ->
+                    A.run (A.setPayload 7 A.getPayload) 0 ""
+                        |> Result.toMaybe
+                        |> Expect.equal (Just 7)
+                , pure "and it stays set for what follows" <| \{} ->
+                    A.run (A.setPayload 7 (A.succeed {}) |> A.andThen (\_ -> A.getPayload)) 0 ""
+                        |> Result.toMaybe
+                        |> Expect.equal (Just 7)
+                ]
+            ]
+        }
+    ]
+
+
+{-| How deep a run of balanced brackets goes: `[]` is 1. -}
+nesting : Parser Int
+nesting =
+    P.succeed (\inner -> inner + 1)
+        |> P.skip (P.token "[")
+        |> P.keep (P.oneOf [ P.lazy (\{} -> nesting), P.succeed 0 ])
+        |> P.skip (P.token "]")
+
+
+trailing : String -> Trailing -> String -> Maybe (Array Int) -> Test {}
+trailing name rule source expected =
+    pure name <| \{} ->
+        P.run (intSequence rule |> P.skip P.end) source
+            |> Result.toMaybe
+            |> Expect.equal expected
+
+
+intSequence : Trailing -> Parser (Array Int)
+intSequence rule =
+    P.sequence
+        { start = "["
+        , separator = ","
+        , end = "]"
+        , spaces = P.spaces
+        , item = P.int
+        , trailing = rule
+        }

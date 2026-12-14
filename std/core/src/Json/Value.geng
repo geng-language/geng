@@ -1,0 +1,1766 @@
+module Json.Value exposing
+    ( Value(..)
+    , parse
+    , position
+    , encode
+    , members
+    )
+
+{-| What a JSON value is, and the text it is read from and written to
+(`m1b-json.md` §O10, D212–D217).
+
+This module is not in `gren.json`'s `exposed-modules`, so a program cannot
+reach `Value`'s constructors: `Json.Encode.Value` and `Json.Decode.Value` are
+aliases of the type, and only `Json.Encode` builds one and `Json.Decode` takes
+one apart.
+
+On JavaScript, `parse` first asks `parseWith`, an extern with a Geng body
+whose implementation is `JSON.parse` and a walk (D222–D227), and falls back to
+the Geng parser where that gives the text back.
+
+Neither the parser nor the encoder recurses once per level of nesting (D216).
+Each is one self-recursive function over a stack it keeps itself, which the
+backend compiles to a loop, so a value nests as deep as memory allows.
+
+-}
+
+import Array exposing (Array)
+import Array.Builder as Builder exposing (Builder)
+import Array.Transient
+import Basics exposing ((&&), (*), (+), (++), (-), (//), (/=), (<), (<=), (==), (>), (>=), (|>), (||), Bool(..), Eq, Float, Fractional, Int, Ord, Order(..), clamp, toFloat)
+import Char exposing (Char)
+import Dict exposing (Dict)
+import Inspect exposing (Inspect)
+import Math
+import Maybe exposing (Maybe(..))
+import Result exposing (Result(..))
+import String exposing (String)
+import String.Ryu as Ryu
+
+
+{-| A JSON value. An object's members are in source order, or the order
+`Json.Encode.object` was given, and no key appears twice (D213).
+-}
+type Value
+    = Null
+    | Bool Bool
+    | Number Float
+    | Str String
+    | Arr (Array Value)
+    | Obj (Array { key : String, value : Value })
+
+
+-- `m1b-json.md` §O13, D218. Two values are equal when they are the same tree:
+-- the same constructors, `Float`'s `==` at a number (so a NaN equals a NaN and
+-- `-0` equals `0`, A2), and an object's members compared in order, so the same
+-- members in another order are a different value. That is what a derived
+-- instance would answer. It is written instead because nothing derives for
+-- `Obj`'s `Array` of records (`classes.md` §2.1), and it walks a stack of its
+-- own for D216's reason: a value the parser read without a limit compares
+-- without one.
+
+
+{-| Equal when the two are the same JSON tree: the same kinds of value, numbers
+equal as `Float`s are, and an object's members equal in the same order. The
+same members in another order are a different value.
+-}
+instance Eq Value where
+    eq a b =
+        equal (Compare { left = a, right = b, rest = Equal })
+
+
+-- `releasing.md` Dnene115. The order is the one a derived instance answered
+-- (D293), which `accept/json-instances` recorded before this was written: the
+-- constructors in their order, a number by `Float`'s `compare`, a string by
+-- code points, an array lexicographically, and an object's members in order,
+-- each by its key and then its value, as a derived record's alphabetical fields
+-- are. It is written for `==`'s reason, D216: the derived one recursed on the
+-- host's stack, and walks `Pending` instead.
+
+
+{-| The order a derived instance would answer: `null`, then booleans, numbers,
+strings, arrays and objects. Numbers are ordered as `Float`s are, so a NaN is
+after every other number; strings by code points; arrays lexicographically; and
+objects by their members in order, each by its key and then its value.
+-}
+instance Ord Value where
+    compare a b =
+        order (Compare { left = a, right = b, rest = Equal })
+
+
+-- R5 pins `inspect` and says nothing of a type it has no row for. A JSON value's
+-- readable form is its compact text, which is one line, round-trips through
+-- `Json.Decode`, and has no space outside a string, so `Inspect.arg` never
+-- parenthesizes it.
+
+
+{-| The value's compact JSON text, which `Json.Decode` reads back. -}
+instance Inspect Value where
+    inspect v =
+        encode 0 v
+
+    inspectAnnotation _ =
+        Inspect.none
+
+
+@prim("str_end")
+primEnd : String -> Int
+
+
+@prim("str_slice")
+primSlice : String -> Int -> Int -> String
+
+
+@prim("str_char_at")
+primCharAt : String -> Int -> Char
+
+
+@prim("str_next")
+primNext : String -> Int -> Int
+
+
+@prim("str_append")
+primAppend : String -> String -> String
+
+
+@prim("str_eq")
+primEq : String -> String -> Bool
+
+
+@prim("str_find")
+primFind : String -> String -> Int -> Int
+
+
+@prim("str_offset_to_index")
+primOffsetToIndex : String -> Int -> Int
+
+
+@prim("f64_from_decimal")
+primFromDecimal : String -> Float
+
+
+-- MEMBERS
+
+
+{-| An object's members with each duplicate key's last value kept at that key's
+first position, which is what `JSON.parse` and Python's `json` do (D213).
+Most objects have no duplicate, and are handed back as they are.
+-}
+members : Array { key : String, value : a } -> Array { key : String, value : a }
+members pairs =
+    let
+        count =
+            Array.length pairs
+    in
+    if count < 2 then
+        pairs
+
+    else if count <= 8 then
+        if hasDuplicate pairs count 1 then
+            dedupe pairs
+
+        else
+            pairs
+
+    else if repeatsKey (Array.map .key pairs) then
+        dedupe pairs
+
+    else
+        pairs
+
+
+{-| Whether any key from `j` on appears before it: a quadratic look, for the
+small objects most JSON is made of.
+-}
+hasDuplicate : Array { key : String, value : a } -> Int -> Int -> Bool
+hasDuplicate pairs count j =
+    if j >= count then
+        False
+
+    else
+        when Array.get j pairs is
+            Just pair ->
+                if seenBefore pairs pair.key 0 j then
+                    True
+
+                else
+                    hasDuplicate pairs count (j + 1)
+
+            Nothing ->
+                False
+
+
+seenBefore : Array { key : String, value : a } -> String -> Int -> Int -> Bool
+seenBefore pairs key i j =
+    if i >= j then
+        False
+
+    else
+        when Array.get i pairs is
+            Just pair ->
+                if primEq pair.key key then
+                    True
+
+                else
+                    seenBefore pairs key (i + 1) j
+
+            Nothing ->
+                False
+
+
+{-| Whether any key is there twice. Natively a `c` row with a hash set, where
+building the `Dict` of every key of a wide object took most of a decode of it
+(geng-lang `m3-closeout.md` D777); the body is what JavaScript and the BEAM
+compile.
+-}
+@externPure(c, "geng_core_json_repeats_key")
+repeatsKey : Array String -> Bool
+repeatsKey keys =
+    Dict.count (Array.foldl (\key d -> Dict.set key {} d) Dict.empty keys) /= Array.length keys
+
+
+dedupe : Array { key : String, value : a } -> Array { key : String, value : a }
+dedupe pairs =
+    let
+        last =
+            Array.foldl (\pair d -> Dict.set pair.key pair.value d) Dict.empty pairs
+    in
+    if Dict.count last == Array.length pairs then
+        pairs
+
+    else
+        (Array.foldl
+            (\pair acc ->
+                -- A key leaves `left` when its first position is reached, so
+                -- a later duplicate finds nothing and is skipped.
+                when Dict.get pair.key acc.left is
+                    Just v ->
+                        { left = Dict.remove pair.key acc.left
+                        , out = Builder.pushLast { key = pair.key, value = v } acc.out
+                        }
+
+                    Nothing ->
+                        acc
+            )
+            { left = last, out = Array.Transient.new (Dict.count last) }
+            pairs
+        ).out
+            |> Builder.toArray
+
+
+
+-- PARSE
+
+
+{-| The containers around the one being read, innermost first. The container
+being read is in `run`'s own arguments, so that reading one of its elements
+allocates no frame: a frame is made when a container opens.
+-}
+type Stack
+    = Top
+    | Frame
+        { kind : Int
+        , elements : Builder Value
+        , pairs : Builder { key : String, value : Value }
+        , key : String
+        , hashes : Int
+        , clash : Bool
+        , below : Stack
+        }
+
+
+type Scanned
+    = Scanned { str : String, next : Int }
+    | ScanFailed { offset : Int, reason : String }
+
+
+{-| What `run` is filling: nothing yet, an array or an object. -}
+atTop : Int
+atTop =
+    0
+
+
+inArray : Int
+inArray =
+    1
+
+
+inObject : Int
+inObject =
+    2
+
+
+{-| An empty builder, made at each use: a builder is used once, and a
+top-level one would be one builder shared by every use (geng-lang `m4-own.md`
+§OW27).
+-}
+noElements : {} -> Builder Value
+noElements {} =
+    Builder.empty 0
+
+
+noPairs : {} -> Builder { key : String, value : Value }
+noPairs {} =
+    Builder.empty 0
+
+
+@prim("i32_and")
+primAnd : Int -> Int -> Int
+
+
+@prim("i32_or")
+primOr : Int -> Int -> Int
+
+
+@prim("i32_shl")
+primShl : Int -> Int -> Int
+
+
+@prim("str_prev")
+primPrev : String -> Int -> Int
+
+
+{-| Read one JSON value from the whole of a string, RFC 8259's grammar. A
+failure names its reason and the offset it was found at.
+
+On JavaScript `parseWith` answers first (D215, D222), and this parser runs only
+where it gives the text back. Everywhere else `parseWith` is its body, which
+always does.
+-}
+parse : String -> Result { offset : Int, reason : String } Value
+parse s =
+    when parseWith Null Bool Number Str Arr object Just Nothing s is
+        Just v ->
+            Ok v
+
+        Nothing ->
+            parseGeng s
+
+
+{-| JavaScript's fast path (`m1b-json.md` §O16, D222–D227): `JSON.parse`, and a
+walk building the tree through these builders, in `src/Ext/Json.js`. It gives
+the text back, as `notFound`, where `JSON.parse`'s answer is not this module's:
+a failure, an object whose first key is an array index, and a walk past the
+stack (D224). The builders' parameters are type variables, so the boundary
+checks none of them, and the implementation makes every string well formed
+itself (D223).
+
+The body is what every backend without a `js` row compiles, and what
+`GENG_EXTERN_BODIES=1` compiles on JavaScript: the fast path is never taken.
+-}
+@externPure(js, "Json", "parseWith")
+@externPure(erlang, "geng_core_json", "parse_with")
+parseWith : v -> (b -> v) -> (f -> v) -> (s -> v) -> (a -> v) -> (ks -> vs -> v) -> (v -> r) -> r -> String -> r
+parseWith _ _ _ _ _ _ _ notFound _ =
+    notFound
+
+
+object : Array String -> Array Value -> Value
+object keys values =
+    Obj (Array.map2 (\key value -> { key = key, value = value }) keys values)
+
+
+{-| The Geng parser, which is `parse` on every backend but JavaScript and
+JavaScript's answer wherever its fast path gives up.
+-}
+parseGeng : String -> Result { offset : Int, reason : String } Value
+parseGeng s =
+    let
+        end =
+            primEnd s
+    in
+    run s end (skipWs s end 0) Top atTop (noElements {}) (noPairs {}) "" 0 False False Null
+
+
+codeAt : String -> Int -> Int
+codeAt s i =
+    Char.toCode (primCharAt s i)
+
+
+skipWs : String -> Int -> Int -> Int
+skipWs s end i =
+    if i < end then
+        let
+            c =
+                codeAt s i
+        in
+        if c == 0x20 || c == 0x0A || c == 0x0D || c == 0x09 then
+            skipWs s end (i + 1)
+
+        else
+            i
+
+    else
+        i
+
+
+{-| The whole parser, as one function calling only itself, which the backend
+compiles to a loop (D216).
+
+With `have` false, `i` is where a value starts. With `have` true, `v` is a value
+just read and `i` is the offset after it. `kind` says what `v` goes into: an
+array's `elements`, or an object's `pairs` under `key`. `hashes` has a bit set
+for each key the object already has, chosen by the key's length and its first
+and last characters, and `clash` says two keys have set the same bit, so that
+only then is the object looked at for a duplicate (D213).
+-}
+run :
+    String
+    -> Int
+    -> Int
+    -> (taken stack : Stack)
+    -> Int
+    -> (taken elements : Builder Value)
+    -> (taken pairs : Builder { key : String, value : Value })
+    -> String
+    -> Int
+    -> Bool
+    -> Bool
+    -> Value
+    -> Result { offset : Int, reason : String } Value
+run s end i stack kind elements pairs key hashes clash have v =
+    if have then
+        let
+            j =
+                skipWs s end i
+        in
+        if kind == inArray then
+            let
+                more =
+                    Builder.pushLast v elements
+            in
+            if j >= end then
+                Err { offset = j, reason = "Unexpected end of input in an array" }
+
+            else
+                let
+                    c =
+                        codeAt s j
+                in
+                if c == 0x2C then
+                    run s end (skipWs s end (j + 1)) stack inArray more (noPairs {}) "" 0 False False Null
+
+                else if c == 0x5D then
+                    let
+                        done =
+                            Arr (Builder.toArray more)
+                    in
+                    when stack is
+                        Frame f ->
+                            run s end (j + 1) f.below f.kind f.elements f.pairs f.key f.hashes f.clash True done
+
+                        Top ->
+                            run s end (j + 1) Top atTop (noElements {}) (noPairs {}) "" 0 False True done
+
+                else
+                    Err { offset = j, reason = "Expected ',' or ']' after an array element, but found " ++ describe s end j }
+
+        else if kind == inObject then
+            let
+                more =
+                    Builder.pushLast { key = key, value = v } pairs
+            in
+            if j >= end then
+                Err { offset = j, reason = "Unexpected end of input in an object" }
+
+            else
+                let
+                    c =
+                        codeAt s j
+                in
+                if c == 0x2C then
+                    let
+                        k =
+                            skipWs s end (j + 1)
+
+                        closing =
+                            if k < end && codeAt s k == 0x22 then
+                                stringEnd s end (k + 1)
+
+                            else
+                                -1
+
+                        newKey =
+                            if closing >= 0 then
+                                primSlice s (k + 1) closing
+
+                            else
+                                escapedKey s end k closing
+
+                        colon =
+                            if closing >= 0 then
+                                skipWs s end (closing + 1)
+
+                            else
+                                afterEscapedKey s end k closing
+                    in
+                    if colon >= end || codeAt s colon /= 0x3A then
+                        Err (keyProblem s end k)
+
+                    else
+                        let
+                            bit =
+                                keyBit newKey
+                        in
+                        run s end (skipWs s end (colon + 1)) stack inObject (noElements {}) more newKey (primOr hashes bit) (clash || primAnd hashes bit /= 0) False Null
+
+                else if c == 0x7D then
+                    let
+                        finished =
+                            Builder.toArray more
+
+                        done =
+                            Obj
+                                (if clash then
+                                    members finished
+
+                                 else
+                                    finished
+                                )
+                    in
+                    when stack is
+                        Frame f ->
+                            run s end (j + 1) f.below f.kind f.elements f.pairs f.key f.hashes f.clash True done
+
+                        Top ->
+                            run s end (j + 1) Top atTop (noElements {}) (noPairs {}) "" 0 False True done
+
+                else
+                    Err { offset = j, reason = "Expected ',' or '}' after an object member, but found " ++ describe s end j }
+
+        else if j == end then
+            Ok v
+
+        else
+            Err { offset = j, reason = "Unexpected " ++ describe s end j ++ " after the JSON value" }
+
+    else if i >= end then
+        Err { offset = i, reason = "Unexpected end of input where a value was expected" }
+
+    else
+        let
+            c =
+                codeAt s i
+        in
+        if c == 0x22 then
+            let
+                closing =
+                    stringEnd s end (i + 1)
+            in
+            if closing >= 0 then
+                run s end (closing + 1) stack kind elements pairs key hashes clash True (Str (primSlice s (i + 1) closing))
+
+            else
+                when stringAt s end i closing is
+                    Scanned { str, next } ->
+                        run s end next stack kind elements pairs key hashes clash True (Str str)
+
+                    ScanFailed problem ->
+                        Err problem
+
+        else if c == 0x2D || (c >= 0x30 && c <= 0x39) then
+            let
+                stop =
+                    scanNumber s end i
+            in
+            if stop < 0 then
+                Err (numberProblem s end i)
+
+            else
+                run s end stop stack kind elements pairs key hashes clash True (Number (primFromDecimal (primSlice s i stop)))
+
+        else if c == 0x7B then
+            let
+                k =
+                    skipWs s end (i + 1)
+            in
+            if k < end && codeAt s k == 0x7D then
+                run s end (k + 1) stack kind elements pairs key hashes clash True (Obj [])
+
+            else
+                let
+                    closing =
+                        if k < end && codeAt s k == 0x22 then
+                            stringEnd s end (k + 1)
+
+                        else
+                            -1
+
+                    newKey =
+                        if closing >= 0 then
+                            primSlice s (k + 1) closing
+
+                        else
+                            escapedKey s end k closing
+
+                    colon =
+                        if closing >= 0 then
+                            skipWs s end (closing + 1)
+
+                        else
+                            afterEscapedKey s end k closing
+                in
+                if colon >= end || codeAt s colon /= 0x3A then
+                    Err (keyProblem s end k)
+
+                else
+                    let
+                        outer =
+                            Frame
+                                { kind = kind
+                                , elements = elements
+                                , pairs = pairs
+                                , key = key
+                                , hashes = hashes
+                                , clash = clash
+                                , below = stack
+                                }
+                    in
+                    run s end (skipWs s end (colon + 1)) outer inObject (noElements {}) (Builder.empty 0) newKey (keyBit newKey) False False Null
+
+        else if c == 0x5B then
+            let
+                k =
+                    skipWs s end (i + 1)
+            in
+            if k < end && codeAt s k == 0x5D then
+                run s end (k + 1) stack kind elements pairs key hashes clash True (Arr [])
+
+            else
+                let
+                    outer =
+                        Frame
+                            { kind = kind
+                            , elements = elements
+                            , pairs = pairs
+                            , key = key
+                            , hashes = hashes
+                            , clash = clash
+                            , below = stack
+                            }
+                in
+                run s end k outer inArray (Builder.empty 0) (noPairs {}) "" 0 False False Null
+
+        else if c == 0x74 && word s end i "true" then
+            run s end (i + 4) stack kind elements pairs key hashes clash True (Bool True)
+
+        else if c == 0x66 && word s end i "false" then
+            run s end (i + 5) stack kind elements pairs key hashes clash True (Bool False)
+
+        else if c == 0x6E && word s end i "null" then
+            run s end (i + 4) stack kind elements pairs key hashes clash True Null
+
+        else if c == 0x74 then
+            Err { offset = i, reason = "Expected 'true'" }
+
+        else if c == 0x66 then
+            Err { offset = i, reason = "Expected 'false'" }
+
+        else if c == 0x6E then
+            Err { offset = i, reason = "Expected 'null'" }
+
+        else
+            Err { offset = i, reason = "Expected a JSON value, but found " ++ describe s end i }
+
+
+word : String -> Int -> Int -> String -> Bool
+word s end i w =
+    let
+        stop =
+            i + primEnd w
+    in
+    stop <= end && primEq (primSlice s i stop) w
+
+
+{-| One bit of 32 for a key, from its length and its first and last characters. -}
+keyBit : String -> Int
+keyBit k =
+    let
+        n =
+            primEnd k
+    in
+    if n == 0 then
+        1
+
+    else
+        primShl 1 (primAnd (n * 7 + codeAt k 0 + 3 * codeAt k (primPrev k n)) 31)
+
+
+{-| Where a string whose opening quote was just passed ends, checking it and
+building nothing: the offset of its closing quote. A string with an escape has
+to be decoded, and the answer is then `-2 - offset` of its first backslash, from
+where `scan` goes on. -1 says the text is not a string, and `stringProblem`
+says why.
+-}
+stringEnd : String -> Int -> Int -> Int
+stringEnd s end i =
+    if i >= end then
+        -1
+
+    else
+        let
+            c =
+                codeAt s i
+        in
+        if c == 0x22 then
+            i
+
+        else if c == 0x5C then
+            -2 - i
+
+        else if c < 0x20 then
+            -1
+
+        else
+            stringEnd s end (primNext s i)
+
+
+{-| The string whose opening quote is at `open` and the offset after its closing
+quote, given what `stringEnd` said, or a problem.
+-}
+stringAt : String -> Int -> Int -> Int -> Scanned
+stringAt s end open closing =
+    if closing >= 0 then
+        Scanned { str = primSlice s (open + 1) closing, next = closing + 1 }
+
+    else if closing == -1 then
+        ScanFailed (stringProblem s end open)
+
+    else
+        let
+            backslash =
+                -2 - closing
+        in
+        when unescapeWith (\str next -> Just (Scanned { str = str, next = next })) Nothing s end (open + 1) backslash is
+            Just scanned ->
+                scanned
+
+            Nothing ->
+                scan s end (primSlice s (open + 1) backslash) backslash backslash
+
+
+{-| Native's fast path for a string with an escape (geng-lang `m3-closeout.md`
+D776): the string from `start`, its first backslash at `backslash`, decoded in
+C to its closing quote, and `found` given it and the offset after the quote. It
+answers `notFound` wherever `scan` would fail, an unknown escape, a control
+character or the end of the text, and `scan` then says why.
+
+The body is what every backend without a `c` row compiles: JavaScript, whose
+`parseWith` has already taken every document `JSON.parse` reads, and the BEAM.
+-}
+@externPure(c, "geng_core_json_unescape")
+unescapeWith : (String -> Int -> r) -> r -> String -> Int -> Int -> Int -> r
+unescapeWith _ notFound _ _ _ _ =
+    notFound
+
+
+{-| A key with an escape, which is rare enough to be read twice. -}
+escapedKey : String -> Int -> Int -> Int -> String
+escapedKey s end k closing =
+    when stringAt s end k closing is
+        Scanned { str } ->
+            str
+
+        ScanFailed _ ->
+            ""
+
+
+afterEscapedKey : String -> Int -> Int -> Int -> Int
+afterEscapedKey s end k closing =
+    when stringAt s end k closing is
+        Scanned { next } ->
+            skipWs s end next
+
+        ScanFailed _ ->
+            end
+
+
+stringProblem : String -> Int -> Int -> { offset : Int, reason : String }
+stringProblem s end open =
+    let
+        -- `primNext` and not `open + 1`. Where a string really is here, `open`
+        -- is its opening quote and the two are the same offset. On the path
+        -- that reaches this with no string at all -- an object key that is not
+        -- quoted, whose `closing` is -1 for that reason rather than for an
+        -- unterminated one -- `open` is whatever character was there, and
+        -- `open + 1` is *inside* it wherever an offset is a byte and not a
+        -- code unit (`m1b-str-prim.md` §Z3). JavaScript reads a lone surrogate
+        -- there and carries on; a UTF-8 backend has nothing to decode.
+        --
+        -- What this answers is discarded on that path -- `escapedKey` and
+        -- `afterEscapedKey` both drop a `ScanFailed`, and the object goes to
+        -- `keyProblem` for its message -- so this is about the offset being a
+        -- character and not about the answer.
+        after =
+            if open < end then
+                primNext s open
+
+            else
+                open + 1
+    in
+    when scan s end "" after after is
+        ScanFailed problem ->
+            problem
+
+        Scanned _ ->
+            { offset = open, reason = "Unterminated string" }
+
+
+keyProblem : String -> Int -> Int -> { offset : Int, reason : String }
+keyProblem s end k =
+    when readKey s end k is
+        ScanFailed problem ->
+            problem
+
+        Scanned _ ->
+            { offset = k, reason = "Expected ':' after an object key" }
+
+
+{-| A key, the `:` after it and the whitespace after that. -}
+readKey : String -> Int -> Int -> Scanned
+readKey s end i =
+    if i < end && codeAt s i == 0x22 then
+        when scan s end "" (i + 1) (i + 1) is
+            Scanned { str, next } ->
+                let
+                    colon =
+                        skipWs s end next
+                in
+                if colon < end && codeAt s colon == 0x3A then
+                    Scanned { str = str, next = skipWs s end (colon + 1) }
+
+                else if colon >= end then
+                    ScanFailed { offset = colon, reason = "Unexpected end of input in an object" }
+
+                else
+                    ScanFailed { offset = colon, reason = "Expected ':' after an object key, but found " ++ describe s end colon }
+
+            failed ->
+                failed
+
+    else if i >= end then
+        ScanFailed { offset = i, reason = "Unexpected end of input in an object" }
+
+    else
+        ScanFailed { offset = i, reason = "Expected a double-quoted object key, but found " ++ describe s end i }
+
+
+{-| The rest of a string after its opening quote. `acc` is what has been read
+up to `start`, the beginning of the run since the last escape, so a string with
+no escape is one slice.
+-}
+scan : String -> Int -> String -> Int -> Int -> Scanned
+scan s end acc start i =
+    if i >= end then
+        ScanFailed { offset = i, reason = "Unterminated string" }
+
+    else
+        let
+            c =
+                codeAt s i
+        in
+        if c == 0x22 then
+            Scanned { str = primAppend acc (primSlice s start i), next = i + 1 }
+
+        else if c == 0x5C then
+            if (i + 1) >= end then
+                ScanFailed { offset = i + 1, reason = "Unterminated string" }
+
+            else
+                let
+                    before =
+                        primAppend acc (primSlice s start i)
+
+                    e =
+                        codeAt s (i + 1)
+                in
+                if e == 0x75 then
+                    let
+                        u =
+                            hex4 s end (i + 2)
+                    in
+                    if u < 0 then
+                        ScanFailed { offset = i, reason = "Expected four hexadecimal digits after \\u" }
+
+                    else if u >= 0xD800 && u <= 0xDBFF then
+                        let
+                            low =
+                                if (i + 7) < end && codeAt s (i + 6) == 0x5C && codeAt s (i + 7) == 0x75 then
+                                    hex4 s end (i + 8)
+
+                                else
+                                    -1
+                        in
+                        if low >= 0xDC00 && low <= 0xDFFF then
+                            scan s end (primAppend before (codepoint (0x10000 + (u - 0xD800) * 0x0400 + (low - 0xDC00)))) (i + 12) (i + 12)
+
+                        else
+                            -- D209: half a surrogate pair is not a character.
+                            scan s end (primAppend before "\u{FFFD}") (i + 6) (i + 6)
+
+                    else if u >= 0xDC00 && u <= 0xDFFF then
+                        scan s end (primAppend before "\u{FFFD}") (i + 6) (i + 6)
+
+                    else
+                        scan s end (primAppend before (codepoint u)) (i + 6) (i + 6)
+
+                else
+                    let
+                        piece =
+                            if e == 0x22 then
+                                "\""
+
+                            else if e == 0x5C then
+                                "\\"
+
+                            else if e == 0x2F then
+                                "/"
+
+                            else if e == 0x6E then
+                                "\n"
+
+                            else if e == 0x74 then
+                                "\t"
+
+                            else if e == 0x72 then
+                                "\u{000D}"
+
+                            else if e == 0x62 then
+                                "\u{0008}"
+
+                            else if e == 0x66 then
+                                "\u{000C}"
+
+                            else
+                                ""
+                    in
+                    if primEnd piece == 0 then
+                        ScanFailed { offset = i, reason = "Unknown escape, a backslash followed by " ++ describeChar e }
+
+                    else
+                        scan s end (primAppend before piece) (i + 2) (i + 2)
+
+        else if c < 0x20 then
+            ScanFailed { offset = i, reason = "Unescaped control character " ++ describeChar c ++ " in a string" }
+
+        else
+            scan s end acc start (primNext s i)
+
+
+codepoint : Int -> String
+codepoint cp =
+    when Char.fromCode cp is
+        Just ch ->
+            String.fromChar ch
+
+        Nothing ->
+            "\u{FFFD}"
+
+
+{-| Four hexadecimal digits as a number, or -1. -}
+hex4 : String -> Int -> Int -> Int
+hex4 s end i =
+    if (i + 4) > end then
+        -1
+
+    else
+        let
+            a =
+                hexDigit (codeAt s i)
+
+            b =
+                hexDigit (codeAt s (i + 1))
+
+            c =
+                hexDigit (codeAt s (i + 2))
+
+            d =
+                hexDigit (codeAt s (i + 3))
+        in
+        if a < 0 || b < 0 || c < 0 || d < 0 then
+            -1
+
+        else
+            ((a * 16 + b) * 16 + c) * 16 + d
+
+
+hexDigit : Int -> Int
+hexDigit c =
+    if c >= 0x30 && c <= 0x39 then
+        c - 0x30
+
+    else if c >= 0x61 && c <= 0x66 then
+        c - 0x57
+
+    else if c >= 0x41 && c <= 0x46 then
+        c - 0x37
+
+    else
+        -1
+
+
+{-| The offset after a number starting at `i`, or -1 if the text there is not
+one. `numberProblem` says why, and runs only on a failure.
+-}
+scanNumber : String -> Int -> Int -> Int
+scanNumber s end i =
+    let
+        afterSign =
+            if codeAt s i == 0x2D then
+                i + 1
+
+            else
+                i
+
+        afterInt =
+            if afterSign < end && codeAt s afterSign == 0x30 then
+                afterSign + 1
+
+            else
+                digits s end afterSign
+    in
+    if afterInt == afterSign then
+        -1
+
+    else
+        let
+            afterFrac =
+                if afterInt < end && codeAt s afterInt == 0x2E then
+                    digits s end (afterInt + 1)
+
+                else
+                    afterInt
+        in
+        if afterFrac == afterInt + 1 then
+            -1
+
+        else if afterFrac < end && (codeAt s afterFrac == 0x65 || codeAt s afterFrac == 0x45) then
+            let
+                j =
+                    if (afterFrac + 1) < end && (codeAt s (afterFrac + 1) == 0x2B || codeAt s (afterFrac + 1) == 0x2D) then
+                        afterFrac + 2
+
+                    else
+                        afterFrac + 1
+
+                k =
+                    digits s end j
+            in
+            if k == j then
+                -1
+
+            else
+                k
+
+        else
+            afterFrac
+
+
+numberProblem : String -> Int -> Int -> { offset : Int, reason : String }
+numberProblem s end i =
+    let
+        afterSign =
+            if codeAt s i == 0x2D then
+                i + 1
+
+            else
+                i
+
+        afterInt =
+            if afterSign < end && codeAt s afterSign == 0x30 then
+                afterSign + 1
+
+            else
+                digits s end afterSign
+    in
+    if afterInt == afterSign then
+        { offset = afterSign, reason = "Expected a digit after '-', but found " ++ describe s end afterSign }
+
+    else
+        let
+            afterFrac =
+                if afterInt < end && codeAt s afterInt == 0x2E then
+                    digits s end (afterInt + 1)
+
+                else
+                    afterInt
+        in
+        if afterFrac == afterInt + 1 then
+            { offset = afterFrac, reason = "Expected a digit after '.', but found " ++ describe s end afterFrac }
+
+        else
+            let
+                j =
+                    if (afterFrac + 1) < end && (codeAt s (afterFrac + 1) == 0x2B || codeAt s (afterFrac + 1) == 0x2D) then
+                        afterFrac + 2
+
+                    else
+                        afterFrac + 1
+            in
+            { offset = j, reason = "Expected a digit in the exponent, but found " ++ describe s end j }
+
+
+digits : String -> Int -> Int -> Int
+digits s end i =
+    if i < end then
+        let
+            c =
+                codeAt s i
+        in
+        if c >= 0x30 && c <= 0x39 then
+            digits s end (i + 1)
+
+        else
+            i
+
+    else
+        i
+
+
+{-| The character at an offset, as a parse error names it. -}
+describe : String -> Int -> Int -> String
+describe s end i =
+    if i >= end then
+        "the end of the input"
+
+    else
+        describeChar (codeAt s i)
+
+
+describeChar : Int -> String
+describeChar c =
+    if invisible c then
+        "U+" ++ hexWidth 4 c
+
+    else
+        "'" ++ codepoint c ++ "'"
+
+
+{-| A character a message names by its number rather than showing between
+quotes: general category `Cc`, `Cf`, `Zs`, `Zl` or `Zp` in Unicode 17.0.0
+(`unicode.md` U3), other than the space itself, which reads as `' '`. Each
+either shows as nothing or looks like a space, so between quotes it would say
+nothing (`m1b-json.md` §O14).
+-}
+invisible : Int -> Bool
+invisible c =
+    if c < 0x7F then
+        c < 0x20
+
+    else if c < 0x2000 then
+        c <= 0xA0
+            || c == 0xAD
+            || (c >= 0x0600 && c <= 0x0605)
+            || c == 0x061C
+            || c == 0x06DD
+            || c == 0x070F
+            || c == 0x0890
+            || c == 0x0891
+            || c == 0x08E2
+            || c == 0x1680
+            || c == 0x180E
+
+    else if c < 0x3001 then
+        c <= 0x200F
+            || (c >= 0x2028 && c <= 0x202F)
+            || (c >= 0x205F && c <= 0x2064)
+            || (c >= 0x2066 && c <= 0x206F)
+            || c == 0x3000
+
+    else
+        c == 0xFEFF
+            || (c >= 0xFFF9 && c <= 0xFFFB)
+            || c == 0x000110BD
+            || c == 0x000110CD
+            || (c >= 0x00013430 && c <= 0x0001343F)
+            || (c >= 0x0001BCA0 && c <= 0x0001BCA3)
+            || (c >= 0x0001D173 && c <= 0x0001D17A)
+            || c == 0x000E0001
+            || (c >= 0x000E0020 && c <= 0x000E007F)
+
+
+hexWidth : Int -> Int -> String
+hexWidth width n =
+    let
+        text =
+            hexString n ""
+    in
+    String.repeat (width - primEnd text) "0" ++ text
+
+
+hexString : Int -> String -> String
+hexString n acc =
+    let
+        digit =
+            primSlice "0123456789ABCDEF" (n - (n // 16) * 16) (n - (n // 16) * 16 + 1)
+    in
+    if n < 16 then
+        primAppend digit acc
+
+    else
+        hexString (n // 16) (primAppend digit acc)
+
+
+{-| Where an offset is, as a line and a column, each counting from one. A line
+ends at a line feed, and a column counts codepoints (D217).
+-}
+position : String -> Int -> { line : Int, column : Int }
+position s offset =
+    positionHelp s offset 1 0
+
+
+positionHelp : String -> Int -> Int -> Int -> { line : Int, column : Int }
+positionHelp s offset line lineStart =
+    let
+        lf =
+            primFind s "\n" lineStart
+    in
+    if lf >= 0 && lf < offset then
+        positionHelp s offset (line + 1) (lf + 1)
+
+    else
+        { line = line
+        , column = primOffsetToIndex s offset - primOffsetToIndex s lineStart + 1
+        }
+
+
+
+-- ENCODE
+
+
+type Work
+    = Finished
+    | Emit { value : Value, depth : Int, rest : Work }
+    | Write { text : String, rest : Work }
+
+
+{-| JSON text for a value. `indent` is how many spaces each level is indented
+by, at most 10; below 1, the text is on one line. This is `JSON.stringify`'s
+layout, and a float is written as its `Number::toString` would be (D214).
+
+On the BEAM an `erlang` row writes the same text, a walk over the tree in
+Erlang (`m2-beam-toptier.md` §TT50, Dgmk4, which amends D227 there).
+-}
+@externPure(erlang, "geng_core_json", "encode")
+encode : Int -> Value -> String
+encode indent v =
+    let
+        gap =
+            String.repeat (clamp 0 10 indent) " "
+    in
+    encodeLoop gap "" (Emit { value = v, depth = 0, rest = Finished })
+
+
+encodeLoop : String -> String -> Work -> String
+encodeLoop gap acc work =
+    when work is
+        Finished ->
+            acc
+
+        Write { text, rest } ->
+            encodeLoop gap (primAppend acc text) rest
+
+        Emit { value, depth, rest } ->
+            when value is
+                Null ->
+                    encodeLoop gap (primAppend acc "null") rest
+
+                Bool b ->
+                    encodeLoop gap
+                        (primAppend acc
+                            (if b then
+                                "true"
+
+                             else
+                                "false"
+                            )
+                        )
+                        rest
+
+                Number f ->
+                    encodeLoop gap (primAppend acc (number f)) rest
+
+                Str str ->
+                    encodeLoop gap (escapeString str acc) rest
+
+                Arr items ->
+                    when Array.popFirst items is
+                        Nothing ->
+                            encodeLoop gap (primAppend acc "[]") rest
+
+                        Just { first, rest = others } ->
+                            let
+                                inner =
+                                    lineBreak gap (depth + 1)
+
+                                close =
+                                    Write { text = primAppend (lineBreak gap depth) "]", rest = rest }
+
+                                queuedItems =
+                                    Array.foldr
+                                        (\item w -> Write { text = primAppend "," inner, rest = Emit { value = item, depth = depth + 1, rest = w } })
+                                        close
+                                        others
+                            in
+                            encodeLoop gap (primAppend (primAppend acc "[") inner) (Emit { value = first, depth = depth + 1, rest = queuedItems })
+
+                Obj pairs ->
+                    when Array.popFirst pairs is
+                        Nothing ->
+                            encodeLoop gap (primAppend acc "{}") rest
+
+                        Just { first, rest = others } ->
+                            let
+                                inner =
+                                    lineBreak gap (depth + 1)
+
+                                colon =
+                                    if primEnd gap == 0 then
+                                        ":"
+
+                                    else
+                                        ": "
+
+                                close =
+                                    Write { text = primAppend (lineBreak gap depth) "}", rest = rest }
+
+                                queuedPairs =
+                                    Array.foldr
+                                        (\pair w ->
+                                            Write
+                                                { text = primAppend (escapeString pair.key (primAppend "," inner)) colon
+                                                , rest = Emit { value = pair.value, depth = depth + 1, rest = w }
+                                                }
+                                        )
+                                        close
+                                        others
+                            in
+                            encodeLoop gap
+                                (primAppend (escapeString first.key (primAppend (primAppend acc "{") inner)) colon)
+                                (Emit { value = first.value, depth = depth + 1, rest = queuedPairs })
+
+
+lineBreak : String -> Int -> String
+lineBreak gap depth =
+    if primEnd gap == 0 then
+        ""
+
+    else
+        primAppend "\n" (String.repeat depth gap)
+
+
+escapeString : String -> String -> String
+escapeString str acc =
+    primAppend (escapeRun str (primEnd str) (primAppend acc "\"") 0 0) "\""
+
+
+escapeRun : String -> Int -> String -> Int -> Int -> String
+escapeRun str end acc start i =
+    if i >= end then
+        primAppend acc (primSlice str start i)
+
+    else
+        let
+            c =
+                codeAt str i
+        in
+        if c == 0x22 || c == 0x5C || c < 0x20 then
+            escapeRun str end (primAppend (primAppend acc (primSlice str start i)) (escapeChar c)) (i + 1) (i + 1)
+
+        else
+            escapeRun str end acc start (primNext str i)
+
+
+escapeChar : Int -> String
+escapeChar c =
+    if c == 0x22 then
+        "\\\""
+
+    else if c == 0x5C then
+        "\\\\"
+
+    else if c == 0x0A then
+        "\\n"
+
+    else if c == 0x0D then
+        "\\r"
+
+    else if c == 0x09 then
+        "\\t"
+
+    else if c == 0x08 then
+        "\\b"
+
+    else if c == 0x0C then
+        "\\f"
+
+    else
+        primAppend "\\u00" (primAppend (hexChar (c // 16)) (hexChar (c - (c // 16) * 16)))
+
+
+hexChar : Int -> String
+hexChar n =
+    primSlice "0123456789abcdef" n (n + 1)
+
+
+{-| ECMAScript's `Number::toString` layout over the shortest digits, which is
+what `JSON.stringify` writes: `100`, `1.5`, `1e+21`, `1e-7`. `NaN` and the
+infinities are `null`, and `-0` is `0`.
+
+On the BEAM an `erlang` row lays out OTP's shortest digits the same way, in
+one step where the body makes the digits, reads them back apart and lays
+them out (`m2-beam-toptier.md` §TT50, Dgmk3).
+-}
+@externPure(erlang, "geng_core_json", "number")
+number : Float -> String
+number f =
+    if isNaN f || isInfinite f then
+        "null"
+
+    else if f == 0 then
+        "0"
+
+    else if Math.abs f < 2147483648 && f == toFloat (Math.truncate f) then
+        String.fromInt (Math.truncate f)
+
+    else
+        let
+            sign =
+                if f < 0 then
+                    "-"
+
+                else
+                    ""
+
+            shortest =
+                splitShortest (shortestDigits (Math.abs f))
+
+            ds =
+                shortest.digits
+
+            k =
+                primEnd ds
+
+            n =
+                shortest.exponent + 1
+        in
+        if k <= n && n <= 21 then
+            sign ++ ds ++ String.repeat (n - k) "0"
+
+        else if 0 < n && n <= 21 then
+            sign ++ primSlice ds 0 n ++ "." ++ primSlice ds n k
+
+        else if -6 < n && n <= 0 then
+            sign ++ "0." ++ String.repeat (0 - n) "0" ++ ds
+
+        else
+            let
+                expo =
+                    if n - 1 < 0 then
+                        "-" ++ String.fromInt (1 - n)
+
+                    else
+                        "+" ++ String.fromInt (n - 1)
+            in
+            if k == 1 then
+                sign ++ ds ++ "e" ++ expo
+
+            else
+                sign ++ primSlice ds 0 1 ++ "." ++ primSlice ds 1 k ++ "e" ++ expo
+
+
+
+
+{-| `shortestDigits`' `15e-7` as its digits and the exponent of the first of
+them. The text is ASCII, so an offset is an index.
+-}
+splitShortest : String -> { digits : String, exponent : Int }
+splitShortest normalized =
+    when String.firstIndexOf "e" normalized is
+        Just at ->
+            { digits = primSlice normalized 0 at
+            , exponent =
+                String.toInt (primSlice normalized (at + 1) (primEnd normalized))
+                    |> Maybe.withDefault 0
+            }
+
+        Nothing ->
+            { digits = normalized, exponent = 0 }
+
+
+{-| `String.shortestDigits`, declared a second time so that `Json` reaches the
+same row without `String` exposing it (D341, `docs/m1b-ryu.md` §Y16.9): one
+JavaScript function, `toExponential()` less its point and plus sign, and the
+same Geng body, Ryu, for every backend without a `js` row.
+`accept/json-encode-floats`, on the `geng-hs-bodies` target, holds the two to
+each other.
+-}
+@externPure(js, "String", "shortestDigits")
+@externPure(erlang, "geng_core_string", "shortest_digits")
+shortestDigits : Float -> String
+shortestDigits f =
+    let
+        { mantissa, exponent } =
+            Ryu.decimal f
+
+        ds =
+            String.fromUInt64 mantissa
+    in
+    ds ++ "e" ++ String.fromInt (exponent + String.count ds - 1)
+
+
+-- EQUALITY
+
+
+type Pending
+    = Equal
+    | Compare { left : Value, right : Value, rest : Pending }
+    | Elements { lefts : Array Value, rights : Array Value, at : Int, rest : Pending }
+    | Members { lefts : Array { key : String, value : Value }, rights : Array { key : String, value : Value }, at : Int, rest : Pending }
+
+
+equal : Pending -> Bool
+equal pending =
+    when pending is
+        Equal ->
+            True
+
+        Compare { left, right, rest } ->
+            when left is
+                Null ->
+                    when right is
+                        Null ->
+                            equal rest
+
+                        _ ->
+                            False
+
+                Bool a ->
+                    when right is
+                        Bool b ->
+                            if a == b then
+                                equal rest
+
+                            else
+                                False
+
+                        _ ->
+                            False
+
+                Number a ->
+                    when right is
+                        Number b ->
+                            if a == b then
+                                equal rest
+
+                            else
+                                False
+
+                        _ ->
+                            False
+
+                Str a ->
+                    when right is
+                        Str b ->
+                            if primEq a b then
+                                equal rest
+
+                            else
+                                False
+
+                        _ ->
+                            False
+
+                Arr a ->
+                    when right is
+                        Arr b ->
+                            if Array.length a == Array.length b then
+                                equal (Elements { lefts = a, rights = b, at = 0, rest = rest })
+
+                            else
+                                False
+
+                        _ ->
+                            False
+
+                Obj a ->
+                    when right is
+                        Obj b ->
+                            if Array.length a == Array.length b then
+                                equal (Members { lefts = a, rights = b, at = 0, rest = rest })
+
+                            else
+                                False
+
+                        _ ->
+                            False
+
+        Elements { lefts, rights, at, rest } ->
+            when Array.get at lefts is
+                Just l ->
+                    when Array.get at rights is
+                        Just r ->
+                            equal (Compare { left = l, right = r, rest = Elements { lefts = lefts, rights = rights, at = at + 1, rest = rest } })
+
+                        Nothing ->
+                            False
+
+                Nothing ->
+                    equal rest
+
+        Members { lefts, rights, at, rest } ->
+            when Array.get at lefts is
+                Just l ->
+                    when Array.get at rights is
+                        Just r ->
+                            if primEq l.key r.key then
+                                equal (Compare { left = l.value, right = r.value, rest = Members { lefts = lefts, rights = rights, at = at + 1, rest = rest } })
+
+                            else
+                                False
+
+                        Nothing ->
+                            False
+
+                Nothing ->
+                    equal rest
+
+
+-- ORDER
+
+
+rank : Value -> Int
+rank value =
+    when value is
+        Null ->
+            0
+
+        Bool _ ->
+            1
+
+        Number _ ->
+            2
+
+        Str _ ->
+            3
+
+        Arr _ ->
+            4
+
+        Obj _ ->
+            5
+
+
+{-| `compare` over the same stack as `equal`: `Equal` is nothing left to compare.
+-}
+order : Pending -> Order
+order pending =
+    when pending is
+        Equal ->
+            EQ
+
+        Compare { left, right, rest } ->
+            when left is
+                Bool a ->
+                    when right is
+                        Bool b ->
+                            when compare a b is
+                                EQ ->
+                                    order rest
+
+                                o ->
+                                    o
+
+                        _ ->
+                            compare (rank left) (rank right)
+
+                Number a ->
+                    when right is
+                        Number b ->
+                            when compare a b is
+                                EQ ->
+                                    order rest
+
+                                o ->
+                                    o
+
+                        _ ->
+                            compare (rank left) (rank right)
+
+                Str a ->
+                    when right is
+                        Str b ->
+                            when compare a b is
+                                EQ ->
+                                    order rest
+
+                                o ->
+                                    o
+
+                        _ ->
+                            compare (rank left) (rank right)
+
+                Arr a ->
+                    when right is
+                        Arr b ->
+                            order (Elements { lefts = a, rights = b, at = 0, rest = rest })
+
+                        _ ->
+                            compare (rank left) (rank right)
+
+                Obj a ->
+                    when right is
+                        Obj b ->
+                            order (Members { lefts = a, rights = b, at = 0, rest = rest })
+
+                        _ ->
+                            compare (rank left) (rank right)
+
+                Null ->
+                    when right is
+                        Null ->
+                            order rest
+
+                        _ ->
+                            LT
+
+        Elements { lefts, rights, at, rest } ->
+            when Array.get at lefts is
+                Just l ->
+                    when Array.get at rights is
+                        Just r ->
+                            order (Compare { left = l, right = r, rest = Elements { lefts = lefts, rights = rights, at = at + 1, rest = rest } })
+
+                        Nothing ->
+                            GT
+
+                Nothing ->
+                    when Array.get at rights is
+                        Just _ ->
+                            LT
+
+                        Nothing ->
+                            order rest
+
+        Members { lefts, rights, at, rest } ->
+            when Array.get at lefts is
+                Just l ->
+                    when Array.get at rights is
+                        Just r ->
+                            when compare l.key r.key is
+                                EQ ->
+                                    order (Compare { left = l.value, right = r.value, rest = Members { lefts = lefts, rights = rights, at = at + 1, rest = rest } })
+
+                                o ->
+                                    o
+
+                        Nothing ->
+                            GT
+
+                Nothing ->
+                    when Array.get at rights is
+                        Just _ ->
+                            LT
+
+                        Nothing ->
+                            order rest

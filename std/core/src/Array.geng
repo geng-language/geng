@@ -1,0 +1,1776 @@
+module Array exposing
+    ( Array
+    , singleton, initialize, repeat, range, rangeChecked
+    , map, indexedMap, foldl, foldr, indexedFoldl, indexedFoldr, keepIf, indexedKeepIf, mapAndKeepJust, reverse
+    , isEmpty, length, get, getProven, findFirst, findIndex, findLast, member, any, all, minimum, maximum
+    , set, setMany, update, insert, insertMany, remove, removeMany, pushFirst, pushLast, splice
+    , prepend, append, flatten, mapAndFlatten, intersperse, map2, map3
+    , first, last, slice, dropFirst, dropLast, takeFirst, takeLast, popFirst, popLast, partition
+    , sort, sortBy, sortWith
+    )
+
+{-| You can create an `Array` using the `[1, 2, 3]` syntax. This module has a bunch of
+functions to help you work with them.
+
+## Costs
+
+On JavaScript and natively an array is a flat block of its elements, or a view
+into a buffer with room at either end: a push or `++` writes in place onto the
+latest version of a buffer, the one that ends where the buffer's written
+elements end (or starts where they start), a slice is a view while it keeps at
+least a quarter of the buffer it would hold alive, and `set`, and `insert` and
+`remove` away from the ends, copy the whole array. On the BEAM an array is a
+tuple, read in O(1), until it is at least 64 long and has been grown, sliced or
+set, and it is then a persistent 32-way tree, whose reads and writes cost
+O(log₃₂ n), at most about five steps, and whose older versions are as cheap to
+change as the latest. Making a long tuple a tree costs O(n) once, and an array
+that comes out of a whole-array function such as `map`, `keepIf` or `sort`, or
+out of `Array.Builder.toArray`, is a tuple again. So a traversal stated as O(n)
+below takes O(n log₃₂ n) on the BEAM when the array is a tree. Each cost is per
+call, n being the array's length.
+
+@docs Array
+
+@docs singleton, initialize, repeat, range, rangeChecked
+
+
+## Transform
+
+@docs map, indexedMap, foldl, foldr, indexedFoldl, indexedFoldr, keepIf, indexedKeepIf, mapAndKeepJust, reverse
+
+
+## Query
+
+@docs isEmpty, length, get, getProven, first, last, findFirst, findIndex, findLast, member, any, all, minimum, maximum
+
+
+## Modify
+
+@docs set, setMany, update, insert, insertMany, remove, removeMany, pushFirst, pushLast, splice
+
+
+## Combine
+
+@docs prepend, append, flatten, mapAndFlatten, intersperse, map2, map3
+
+
+## Deconstruct
+
+@docs slice, takeFirst, takeLast, dropFirst, dropLast, popFirst, popLast, partition
+
+
+## Sort
+
+@docs sort, sortBy, sortWith
+
+
+-}
+
+import Basics exposing ((&&), (+), (-), (<), (<<), (<=), (<|), (==), (>), (||), Appendable, Bool(..), Eq, Int, Nat, Ord, Order(..), clamp, identity, min, not)
+import Maybe exposing (Maybe(..))
+import Array.Transient as T exposing (Transient)
+
+
+{-| An Array is an ordered collection of elements.
+-}
+type Array a
+    = Array a
+
+
+-- CREATE
+
+
+{-| Create an array containing a single value.
+
+It costs O(1).
+
+-}
+singleton : a -> (r : Array a where Array.length r == 1)
+singleton a =
+    [ a ]
+
+
+{-| Create an array of `n` elements, containing the elements
+resulting from calling `fn` with `offset + index`.
+
+    initialize 3 5 identity == [ 5, 6, 7 ]
+
+In the above example, we create an array containing 3 integers
+starting at 5.
+
+It costs O(n), calling the function n times, and on JavaScript and natively
+allocates the array once.
+
+`offset + index` wraps as `Int` does, so `fn` is promised that its index is
+from `offset` up to `offset + n` only when the last, `offset + n - 1`, is
+an `Int`, which it is whenever `offset` is 0.
+
+-}
+initialize : (n : Int) -> (offset : Int) -> ((i : Int where 2147483647 - n < offset - 1 || (offset <= i && i < offset + n)) -> a) -> (r : Array a where (n < 1 && Array.length r == 0) || (1 <= n && Array.length r == n))
+initialize len offset fn =
+    -- A count below one is the empty array, not a crash: the kernel's
+    -- `new Array(size)` threw `RangeError: Invalid array length` for a
+    -- negative one, where every other size-shaped argument in this module
+    -- answers empty (D242, `m1b-arr-prim.md` §AR5.4). Stock Gren still throws.
+    if lt len 1 then
+        []
+
+    else
+        transientToArray (T.generate (T.new len) offset len fn)
+
+
+{-| Create an array with `n` copies of a value:
+
+    repeat 5 3 == [ 3, 3, 3, 3, 3 ]
+
+It costs O(n), one write of the value into each element on JavaScript and
+natively.
+
+-}
+repeat : (n : Int) -> a -> (r : Array a where (n < 1 && Array.length r == 0) || (1 <= n && Array.length r == n))
+repeat n val =
+    -- As `initialize`, a count below one is the empty array.
+    if lt n 1 then
+        []
+
+    else
+        transientToArray (T.fill (T.new n) 0 n val)
+
+
+{-| Create an array of numbers, every element increasing by one. You give the lowest and highest number that should be in the array.
+
+    range 3 6 == [3, 4, 5, 6]
+    range 3 3 == [3]
+    range 6 3 == []
+
+An array holds at most 2^31 − 1 elements. A range of more, such as
+`range 0 2147483647`, ends the program with a message naming the limit, as
+running out of memory would; [`rangeChecked`](#rangeChecked) answers `Nothing`
+instead.
+
+It costs O(n) in the number of elements it makes.
+
+-}
+range : (from : Int) -> (to : Int) -> (r : Array Int where (to < from && Array.length r == 0) || (from <= to && to - from < 2147483647 && Array.length r == to - from + 1) || 2147483647 <= to - from)
+range from to =
+    if from > to then
+        []
+
+    else if from == to then
+        [from]
+
+    else if from <= 0 && 2147483646 + from < to then
+        -- The span is 2^31 - 1 or more, and the count, one more, past the
+        -- limit. Asked without computing the span, which would wrap; from 1
+        -- up no span reaches it (geng-lang `m4-refine-wrap.md` §WR29).
+        transientToArray (primNewOrCrash -1)
+
+    else
+        initialize (to - from + 1) from identity
+
+
+{-| [`range`](#range), or `Nothing` where the range is longer than an array can
+be, 2^31 − 1 elements.
+
+    rangeChecked 3 6 == Just [3, 4, 5, 6]
+    rangeChecked 0 2147483647 == Nothing
+
+-}
+rangeChecked : (from : Int) -> (to : Int) -> Maybe (r : Array Int where (to < from && Array.length r == 0) || (from <= to && Array.length r == to - from + 1))
+rangeChecked from to =
+    if 2147483646 + min from 1 < to then
+        -- The span is 2^31 - 1 or more, asked without computing it, which
+        -- would wrap: from 1 up no span reaches it, and `2147483647 < to`
+        -- never holds (geng-lang `m4-refine-wrap.md` §WR29, §WR33).
+        Nothing
+
+    else
+        Just (range from to)
+
+
+-- TRANSFORM
+
+
+{-| Apply a function on every element in an array.
+
+    map negate [ 1, 4, 9 ] == [ -1, -4, -9 ]
+
+So `map func [ a, b, c ]` is the same as `[ func a, func b, func c ]`
+
+It costs O(n).
+
+-}
+map : (a -> b) -> (array : Array a) -> (r : Array b where Array.length r == Array.length array)
+map fn array =
+    let
+        len =
+            unsafeLength array
+    in
+    transientToArray (mapHelp fn array 0 len (T.new len))
+
+
+{-| Same as `map` but the function is also applied to the index of each element.
+
+    indexedMap (\idx val -> [idx, val]) [ 3, 3, 3 ] == [ [ 0, 3 ], [ 1, 3 ], [ 2, 3 ] ]
+
+It costs O(n).
+
+-}
+indexedMap : ((i : Int where 0 <= i && i < Array.length array) -> a -> b) -> (array : Array a) -> (r : Array b where Array.length r == Array.length array)
+indexedMap fn array =
+    let
+        len =
+            unsafeLength array
+    in
+    transientToArray (indexedMapHelp fn array 0 len (T.new len))
+
+
+{-| Reduce the array from the left.
+
+    foldl (+) 0 [ 1, 2, 3 ] == 6
+
+So `foldl step state [ 1, 2, 3 ]` is like saying:
+
+    state
+        |> step 1
+        |> step 2
+        |> step 3
+
+It costs O(n).
+
+-}
+foldl : (a -> b -> b) -> b -> Array a -> b
+foldl fn acc array =
+    foldlHelp fn acc array 0 (unsafeLength array)
+
+
+{-| Reduce the array from the right. Same as `foldl` but
+the execution order is reversed.
+
+It costs O(n).
+
+-}
+foldr : (a -> b -> b) -> b -> Array a -> b
+foldr fn acc array =
+    foldrHelp fn acc array (add (unsafeLength array) -1)
+
+
+{-| Reduce the array from the left. The reducing function is 
+passed the index of the current value.
+
+    indexedFoldl (\idx val sum -> idx + val + sum) 0 [ 1, 2, 3 ] == 9
+
+It costs O(n).
+
+-}
+indexedFoldl : ((i : Int where 0 <= i && i < Array.length array) -> a -> b -> b) -> b -> (array : Array a) -> b
+indexedFoldl fn acc array =
+    indexedFoldlHelp fn acc array 0 (unsafeLength array)
+
+
+{-| Reduce the array from the right. The reducing function
+is passed the index of the current value. Same as `indexedFoldl`
+but the execution order is reversed.
+
+It costs O(n).
+
+-}
+indexedFoldr : ((i : Int where 0 <= i && i < Array.length array) -> a -> b -> b) -> b -> (array : Array a) -> b
+indexedFoldr fn acc array =
+    indexedFoldrHelp fn acc array (add (unsafeLength array) -1)
+
+
+{-| Keep values that pass the test: no more than the array has, as its
+result refinement says.
+
+    keepIf (\n -> n < 3) [ 1, 2, 3, 4 ] == [ 1, 2 ]
+
+It costs O(n).
+
+-}
+keepIf : (a -> Bool) -> (array : Array a) -> (r : Array a where Array.length r <= Array.length array)
+keepIf fn array =
+    let
+        len =
+            unsafeLength array
+    in
+    transientToArray (keepIfHelp fn array 0 len (T.new len))
+
+{-| Same as `keepIf` but the test is also applied to the index of each element.
+
+    indexedKeepIf (\idx val -> idx + val > 4) [ 1, 2, 3, 4 ] == [ 3, 4 ]
+
+It costs O(n).
+
+-}
+indexedKeepIf : ((i : Int where 0 <= i && i < Array.length array) -> a -> Bool) -> (array : Array a) -> (r : Array a where Array.length r <= Array.length array)
+indexedKeepIf fn array =
+    let
+        len =
+            unsafeLength array
+    in
+    transientToArray (indexedKeepIfHelp fn array 0 len (T.new len))
+
+
+{-| Remove unwanted results of a map operation.
+
+    mapAndKeepJust String.toInt [ "3", "not a number", "-5" ] == [ 3, -5 ]
+    mapAndKeepJust identity [ Just 1, Nothing ] == [ 1 ]
+
+It costs O(n).
+
+-}
+mapAndKeepJust : (a -> Maybe b) -> Array a -> Array b
+mapAndKeepJust mapper array =
+    mapAndFlatten
+        (\v ->
+            when mapper v is
+                Just newValue ->
+                    [ newValue ]
+
+                Nothing ->
+                    []
+        )
+        array
+
+
+{-| Reverse an array.
+
+    reverse [ 1, 2, 3 ] == [ 3, 2, 1 ]
+
+It costs O(n).
+
+-}
+reverse : (array : Array a) -> (r : Array a where Array.length r == Array.length array)
+reverse array =
+    let
+        len =
+            unsafeLength array
+    in
+    transientToArray (reverseHelp array (add len -1) (T.new len))
+
+
+-- QUERY
+
+
+{-| Check if an array is empty.
+
+    isEmpty [] == True
+    isEmpty [ 1, 2, 3 ] == False
+
+It costs O(1).
+
+-}
+isEmpty : (array : Array a) -> (empty : Bool where empty == (Array.length array == 0))
+isEmpty array =
+    length array == 0
+
+
+{-| Return the length of an array.
+
+    length [ 1, 2, 3 ] == 3
+
+It costs O(1).
+
+-}
+length : Array a -> Int
+length array =
+    unsafeLength array
+
+
+{-| `arr_length`, which `length` is, under a name the helpers can call without
+going through the exposed one.
+-}
+@prim("arr_length")
+unsafeLength : Array a -> Int
+
+
+{-| Retrieve the element at a given index, or `Nothing` if the index is out of bounds.
+A negative index looks up an element in reverse from the end of the array.
+
+    get 1 [ 1, 2, 3 ] == Just 2
+    get 10 [ 1, 2, 3 ] == Nothing
+    get -1 [ 1, 2, 3 ] == Just 3
+
+It costs O(1), and O(log n) on the BEAM when the array is a tree.
+
+-}
+@inline
+get : (index : Int) -> (array : Array a) -> (r : Maybe a where Maybe.isJust r == (index < Array.length array && 0 <= index + Array.length array))
+get index array =
+    let
+        len =
+            unsafeLength array
+
+        actual =
+            if lt index 0 then
+                add len index
+
+            else
+                index
+    in
+    if lt actual 0 || not (lt actual len) then
+        Nothing
+
+    else
+        Just (unsafeGet array actual)
+
+
+{-| Retrieve the element at an index that is inside the array.
+
+    getProven 1 [ 1, 2, 3 ] == 2
+
+The index is refined: a program is built only when every call is shown to give
+an index from 0 up to the array's length, and one where that cannot be shown is
+refused, with the reason. Use it where a test the program makes anyway keeps
+the index in range, as `i < Array.length array` does in a loop that counts up
+from 0; elsewhere [`get`](#get) answers `Nothing` outside the array. A
+negative index is not counted from the end, as it is by `get`.
+
+It costs O(1), and O(log n) on the BEAM when the array is a tree, with no test
+of the index.
+
+-}
+@inline
+getProven : (i : Int where 0 <= i && i < Array.length array) -> (array : Array a) -> a
+getProven i array =
+    unsafeGet array i
+
+
+{-| Find the first value that passes the test.
+
+    findFirst (\n -> n > 0) [ -1, 0, 1, 2 ] == Just { index = 2, value = 1 }
+
+It costs O(n), stopping at the first element that passes the test.
+
+-}
+findFirst : (a -> Bool) -> Array a -> Maybe { index : Int, value : a }
+findFirst fn array =
+    findFirstHelp fn array 0 (unsafeLength array)
+
+
+{-| The index of the first value that passes the test, or -1 when none
+does: an index into the array when it is 0 or more, as its result
+refinement says, so a read there needs no test of its own.
+
+    findIndex (\n -> n > 0) [ -1, 0, 1, 2 ] == 2
+
+    findIndex (\n -> n > 5) [ -1, 0, 1, 2 ] == -1
+
+`max 0 (findIndex p array)` is an index of a nonempty array. It costs O(n),
+stopping at the first element that passes the test.
+
+-}
+findIndex : (a -> Bool) -> (array : Array a) -> (r : Int where -1 <= r && r < Array.length array)
+findIndex fn array =
+    findIndexHelp fn array 0 (unsafeLength array)
+
+
+{-| Find the last value that passes the test.
+
+    findLast (\n -> n > 0) [ -1, 0, 1, 2 ] == Just { index = 3, value = 2 }
+
+It costs O(n), stopping at the last element that passes the test.
+
+-}
+findLast : (a -> Bool) -> Array a -> Maybe { index : Int, value : a }
+findLast fn array =
+    findLastHelp fn array (add (unsafeLength array) -1)
+
+
+{-| Figure out whether an array contains a value.
+
+    member 9 [1,2,3,4] == False
+    member 4 [1,2,3,4] == True
+
+It costs O(n) comparisons, stopping at the first match.
+
+-}
+member : Eq a => a -> Array a -> Bool
+member value array =
+    when findFirst (\v -> v == value) array is
+        Just _ ->
+            True
+
+        Nothing ->
+            False
+
+
+{-| Determine if any elements pass the test.
+
+    any isEven [2,3] == True
+    any isEven [1,3] == False
+    any isEven [] == False
+
+It costs O(n), stopping at the first element that passes the test.
+
+-}
+any : (a -> Bool) -> Array a -> Bool
+any fn array =
+    when findFirst fn array is
+        Just _ ->
+            True
+
+        Nothing ->
+            False
+
+
+{-| Determine if all elements pass the test.
+
+    all isEven [2,4] == True
+    all isEven [2,3] == False
+    all isEven [] == True
+
+It costs O(n), stopping at the first element that fails the test.
+
+-}
+all : (a -> Bool) -> Array a -> Bool
+all fn array =
+    when findFirst (not << fn) array is
+        Just _ ->
+            False
+
+        Nothing ->
+            True
+
+
+{-| Find the minimum element in a non-empty array.
+
+    minimum [3,2,1] == Just 1
+    minimum []      == Nothing
+
+It costs O(n) comparisons.
+
+-}
+minimum : Ord a => (array : Array a) -> (r : Maybe a where Maybe.isJust r == (Array.length array > 0))
+minimum array =
+    when first array is
+        Nothing ->
+            Nothing
+
+        Just val ->
+            Just <|
+                foldl
+                    (\current lowest ->
+                        if current < lowest then
+                            current
+
+                        else
+                            lowest
+                    )
+                    val
+                    array
+
+
+{-| Find the maximum element in a non-empty array.
+
+    maximum [3,2,1] == Just 3
+    maximum []      == Nothing
+
+It costs O(n) comparisons.
+
+-}
+maximum : Ord a => (array : Array a) -> (r : Maybe a where Maybe.isJust r == (Array.length array > 0))
+maximum array =
+    when first array is
+        Nothing ->
+            Nothing
+
+        Just val ->
+            Just <|
+                foldl
+                    (\current highest ->
+                        if current > highest then
+                            current
+
+                        else
+                            highest
+                    )
+                    val
+                    array
+
+
+-- MODIFY
+
+
+{-| Replace the element at the given index, or return the array unmodified if the index is out of bounds.
+Passing a negative index means you want to replace an element counting backwards from the end of the array.
+
+    set 1 10 [ 1, 2, 3 ] == [ 1, 10, 3 ]
+    set 10 10 [ 1, 2, 3 ] == [ 1, 2, 3 ]
+    set -1 10 [ 1, 2, 3 ] == [ 1, 2, 10 ]
+
+It costs O(n) on JavaScript and natively, where it copies the array, and O(log
+n) on the BEAM once the array is a tree, which the first set of a long array
+makes it, at O(n). A loop that sets elements of the array it hands back to
+itself, in its own body, keeping no older version, is written in place on
+JavaScript and natively; to set many elements in a loop
+whatever its shape, use [`Array.Builder.set`](Array-Builder#set).
+
+-}
+set : Int -> a -> (array : Array a) -> (r : Array a where Array.length r == Array.length array)
+set index value array =
+    let
+        len =
+            unsafeLength array
+
+        actual =
+            if lt index 0 then
+                add len index
+
+            else
+                index
+    in
+    if lt actual 0 || not (lt actual len) then
+        array
+
+    else
+        primSet array actual value
+
+
+{-| This function works just like [set](#set) except it takes in an array of values to set, allowing you
+to replace several values at once.
+
+If the provided index is out of bounds, elements will be added at the beginning (negative index) or at the
+end (positive index).
+
+    setMany 1 [ 0, 0 ] [ 1, 2, 3, 4 ] == [ 1, 0, 0, 4 ]
+
+It costs O(n + m) for m values, as [`splice`](#splice) does, rebuilding the
+array around them; to set elements one at a time in a loop, use
+[`Array.Builder.set`](Array-Builder#set).
+
+-}
+setMany : Int -> (values : Array a) -> (array : Array a) -> (r : Array a where Array.length array <= Array.length r && Array.length r <= Array.length array + Array.length values)
+setMany index values array =
+    splice index (length values) values array
+
+
+{-| Update a value at the given index using a function. If the index is out of bounds, nothing happens.
+
+    update 1 (\n -> n + 1) [ 1, 2, 3 ] == [ 1, 3, 3 ]
+    update 10 (\n -> n + 1) [ 1, 2, 3 ] == [ 1, 2, 3 ]
+
+It costs what [`set`](#set) costs: O(n) on JavaScript and natively, where it
+copies the array, and O(log n) on the BEAM once the array is a tree, and is
+written in place in a loop as `set` is; to update many elements in a loop
+whatever its shape, use [`Array.Builder.get`](Array-Builder#get) and
+[`Array.Builder.set`](Array-Builder#set).
+
+-}
+update : Int -> (a -> a) -> (array : Array a) -> (r : Array a where Array.length r == Array.length array)
+update idx fn array =
+    when get idx array is
+        Nothing ->
+            array
+
+        Just val ->
+            set idx (fn val) array
+
+
+{-| Insert a new value into the array at the given index. The value already at the
+given index, as well as all subsequent values, will be moved one space to the right.
+
+Passing a negative index means you want to replace an element counting backwards from the end of the array.
+
+If the provided index is out of bounds, the element will be added at the beginning (negative index) or at the
+end (positive index).
+
+    insert 1 0 [ 1, 2, 3 ] == [ 1, 0, 2, 3 ]
+
+It costs O(n), copying the array, except at either end, where it is
+[`pushFirst`](#pushFirst) or [`pushLast`](#pushLast) and costs what they do.
+
+-}
+insert : Int -> a -> (array : Array a) -> (r : Array a where Array.length r == Array.length array + 1)
+insert index value array =
+    let
+        len =
+            unsafeLength array
+
+        start =
+            spliceStart index len
+    in
+    -- At either end it is a push, which writes in place where the primitive's
+    -- insert copies the whole array (geng-lang m3-cost.md §CO4, D752).
+    if start == 0 then
+        primAppend [ value ] array
+
+    else if start == len then
+        primAppend array [ value ]
+
+    else
+        primInsert array start value
+
+
+{-| This function works just like [insert](#insert) but allows you to insert multiple
+values at once.
+
+    insertMany 1 [ 0, 0 ] [ 1, 2, 3 ] == [ 1, 0, 0, 2, 3 ]
+
+It costs O(n + m) for m values, as [`splice`](#splice) does, and at either end
+what `++` costs.
+
+-}
+insertMany : Int -> Array a -> Array a -> Array a
+insertMany index values array =
+    splice index 0 values array
+
+
+{-| Remove an element from an array.
+
+Passing a negative index means you want to replace an element counting backwards from the end of the array.
+
+If the index is out of bounds, no element will be removed. An index of 0
+or more inside the array leaves it one shorter, as its result refinement
+says.
+
+    remove 1 [ 1, 2, 3 ] == [ 1, 3 ]
+
+It costs O(n), copying the array, except at either end, where it is a slice, as
+in [`popFirst`](#popFirst) and [`popLast`](#popLast), and costs O(1) amortized
+on JavaScript and natively and O(log n) on the BEAM, so draining an array from
+one end is linear on every target.
+
+-}
+remove : (index : Int) -> (array : Array a) -> (r : Array a where index < 0 || Array.length array <= index || Array.length r == Array.length array - 1)
+remove index array =
+    removeMany index 1 array
+
+
+{-| This function works just like [remove](#remove), except it allows you to remove multiple elements at once.
+
+The first argument is the index from where to remove elements from, the second argument is the number of elements
+to remove.
+
+    remove 0 2 [ 1, 2, 3 ] == [ 3 ]
+
+It costs O(n), copying the array, except when the elements removed reach either
+end, where it is a [`slice`](#slice) and costs what that does.
+
+-}
+removeMany : (index : Int) -> (toRemove : Int) -> (array : Array a) -> (r : Array a where index < 0 || toRemove < 0 || Array.length array - toRemove < index || Array.length r == Array.length array - toRemove)
+removeMany index toRemove array =
+    let
+        len =
+            unsafeLength array
+
+        start =
+            spliceStart index len
+
+    in
+    -- nothing to remove: no count, or no element from `start` on
+    if lt toRemove 1 || not (lt start len) then
+        array
+
+    else
+        let
+            -- `clamp 0 (len - start) toRemove`, here at least 1
+            count =
+                if lt (subtract len start) toRemove then
+                    subtract len start
+
+                else
+                    toRemove
+        in
+        if count == 1 && start > 0 && start < subtract len 1 then
+            -- One element at either end is a slice, which is a view where the
+            -- primitive's remove copies the whole array (D752).
+            primRemove array start
+
+        else
+            primAppend
+                (primSlice array 0 start)
+                (primSlice array (add start count) len)
+
+
+{-| Add a value to the start of the array.
+
+    pushFirst 1 []          == [ 1 ]
+    pushFirst 5 [ 1, 4, 9 ] == [ 5, 1, 4, 9 ]
+
+It costs O(1) amortized on JavaScript and natively when the array is the latest
+version of its buffer at the front, as in a loop that pushes onto what the step
+before answered, and O(n) otherwise, where it copies; on the BEAM it costs
+O(log n), onto any version.
+
+-}
+pushFirst : a -> (array : Array a) -> (r : Array a where Array.length r == Array.length array + 1)
+pushFirst value array =
+    primAppend [ value ] array
+
+
+{-| Add a value to the end of the array.
+
+    pushLast 1 []          == [ 1 ]
+    pushLast 5 [ 1, 4, 9 ] == [ 1, 4, 9, 5 ]
+
+It costs O(1) amortized on JavaScript and natively when the array is the latest
+version of its buffer, as in a loop that pushes onto what the step before
+answered, and O(n) otherwise, where it copies (pushing twice onto one array, or
+onto what `popLast` answered); on the BEAM it costs O(log n), onto any version.
+
+-}
+pushLast : a -> (array : Array a) -> (r : Array a where Array.length r == Array.length array + 1)
+pushLast value array =
+    primAppend array [ value ]
+
+
+{-| Allows you to perform multiple modifications in a single operation. Splice takes an index
+as its first argument. This marks the point where modifications will be performed. The
+second argument is the number of elements to remove. The third argument is the elements that
+will be inserted. The argument order represents the order of modifications. Elements will be
+removed before new elements are inserted.
+
+Passing a negative index means you want to replace an element counting backwards from the end of the array.
+
+If the index is out of bounds no elements will be removed, but elements will be added at the
+beginning (negative index) or at the end (positive index).
+
+
+    splice 2 0 [ 0 ] [ 1, 2, 3 ] == [ 1, 2, 0, 3 ]
+    splice 2 1 [ 0 ] [ 1, 2, 3 ] == [ 1, 2, 0 ]
+    splice 2 1 [] [ 1, 2, 3 ] == [ 1, 2 ]
+
+It costs O(n + m) for m values, rebuilding the array around them, and at either
+end it costs what `++` costs when it removes nothing and what [`slice`](#slice)
+costs when it inserts nothing.
+
+-}
+splice : Int -> (toRemove : Int) -> (values : Array a) -> (array : Array a) -> (r : Array a where Array.length r <= Array.length array + Array.length values && (Array.length values < toRemove || Array.length array <= Array.length r))
+splice index toRemove values array =
+    let
+        len =
+            unsafeLength array
+
+        start =
+            spliceStart index len
+
+        count =
+            clamp 0 (subtract len start) toRemove
+    in
+    if unsafeLength values == 0 then
+        removeMany start count array
+
+    else
+        primAppend
+            (primAppend (primSlice array 0 start) values)
+            (primSlice array (add start count) len)
+
+
+-- COMBINE
+
+
+{-| Combine two arrays so that the first array becomes the prefix,
+and the second array becomes the postfix of the resulting array.
+
+    prepend [ 1, 2, 3 ] [ 4, 5, 6 ] == [ 1, 2, 3, 4, 5, 6 ] 
+
+You can also use the `++` operator for this purpose.
+
+    [ 1, 2, 3 ] ++ [ 4, 5, 6 ] == [ 1, 2, 3, 4, 5, 6 ]
+
+It costs O(n + m) where it copies both arrays into a new buffer, and on
+JavaScript and natively only the length of the side it writes when the other is
+the latest version of its buffer at that end, so `acc ++ chunk` in a loop is
+linear; on the BEAM it joins two tuples of comparable length in O(n + m), and
+otherwise pushes the shorter array's k elements onto the longer, O(k log n).
+
+-}
+prepend : (left : Array a) -> (right : Array a) -> (r : Array a where Array.length r == Array.length left + Array.length right)
+prepend left right =
+    primAppend left right
+
+
+{-| Combine two arrays so that the first array becomes the postfix,
+and the second array becomes the prefix of the resulting array.
+
+    append [ 1, 2, 3 ] [ 4, 5, 6 ] == [ 4, 5, 6, 1, 2, 3 ]
+    
+It costs what [`prepend`](#prepend) costs, with its arguments the other way
+round.
+
+-}
+append : (fst : Array a) -> (second : Array a) -> (r : Array a where Array.length r == Array.length fst + Array.length second)
+append fst second =
+    prepend second fst
+
+
+{-| Combine a bunch of arrays into a single array.
+
+    flatten [ [ 1 ], [ 2 ], [ 4, 5 ] ] == [ 1, 2, 4, 5 ]
+
+It costs O(n) in the total length of the arrays, plus one step for each array,
+which on JavaScript and natively copies the array into the result at once.
+
+-}
+flatten : Array (Array a) -> Array a
+flatten arrays =
+    transientToArray (flattenHelp arrays 0 (unsafeLength arrays) (T.new 0))
+
+
+{-| Map a given function onto an array, then flatten the resulting array.
+
+    mapAndFlatten f xs == flatten (map f xs)
+
+It costs O(n) plus the total length of the arrays the function answers.
+
+-}
+mapAndFlatten : (a -> Array b) -> Array a -> Array b
+mapAndFlatten fn array =
+    transientToArray (mapAndFlattenHelp fn array 0 (unsafeLength array) (T.new 0))
+
+
+{-| Places the given value between all members of the given array.
+
+    intersperse "on" [ "turtles", "turtles", "turtles"] == [ "turtles", "on", "turtles", "on", "turtles"]
+
+It costs O(n).
+
+-}
+intersperse : a -> Array a -> Array a
+intersperse sep xs =
+    when popFirst xs is
+        Nothing ->
+            []
+
+        Just { first = head, rest = tail } ->
+            pushFirst head <| mapAndFlatten (\val -> [ sep, val ]) tail
+
+
+{-| Combine two arrays, combining them with the given function.
+If one array is longer, the extra elements are dropped.
+
+    map2 (\x y -> { x = x, y = y }) [ 1 ] [ 2 ] == [ { x = 1, y = 2 } ]
+
+It costs O(n) in the length of the shorter array.
+
+-}
+map2 : (a -> b -> result) -> Array a -> Array b -> Array result
+map2 fn xs ys =
+    let
+        len =
+            min (unsafeLength xs) (unsafeLength ys)
+    in
+    transientToArray (map2Help fn xs ys 0 len (T.new len))
+
+
+{-| Combine three arrays, combining them with the given function.
+If one array is longer, the extra elements are dropped.
+
+    map3 (\x y z -> { x = x, y = y, z = z }) [ 1 ] [ 2 ] [ 3 ] == [ { x = 1, y = 2, z = 3 } ]
+
+It costs O(n) in the length of the shortest array.
+
+-}
+map3 : (a -> b -> c -> result) -> Array a -> Array b -> Array c -> Array result
+map3 fn xs ys zs =
+    let
+        len =
+            min (min (unsafeLength xs) (unsafeLength ys)) (unsafeLength zs)
+    in
+    transientToArray (map3Help fn xs ys zs 0 len (T.new len))
+
+
+-- DECONSTRUCT
+
+
+{-| Retrieve the first element of the array, if it exists.
+
+    first [ 1, 2, 3 ] == Just 1
+
+It costs O(1), and O(log n) on the BEAM when the array is a tree.
+
+-}
+first : (array : Array a) -> (r : Maybe a where Maybe.isJust r == (Array.length array > 0))
+first array =
+    get 0 array
+
+
+{-| Retrieve the last element of the array, if it exists.
+
+    last [ 1, 2, 3 ] == Just 3
+
+It costs O(1), and O(log n) on the BEAM when the array is a tree.
+
+-}
+last : (array : Array a) -> (r : Maybe a where Maybe.isJust r == (Array.length array > 0))
+last array =
+    get -1 array
+
+
+{-| Get a sub section of an array: `(slice start end array)`.
+
+The `start` is a zero-based index where we will start our slice.
+The `end` is a zero-based index that indicates the end of the slice.
+The slice extracts up to, but no including, the `end`.
+
+Both `start` and `end` can be negative, indicating an offset from the end
+of the array. Removing the last element of the array can be expressed as:
+
+    `slice 0 -1 arr`.
+
+In the case of an impossible slice, the empty array is returned.
+
+It costs O(1) on JavaScript and natively, where it answers a view, unless the
+slice is very short or would keep under a quarter of the buffer it holds alive,
+where it copies its m elements, O(m); on the BEAM it is a view of a tree in
+O(log n) when it drops at most 32 elements from the end of a tree, or at most
+32 in all from a long tuple, which it first makes a tree at O(n), and otherwise
+it copies its m elements, O(m).
+
+-}
+slice : (from : Int) -> (to : Int) -> (array : Array a) -> (r : Array a where Array.length r <= Array.length array && (to < 0 || Array.length r <= to) && (from < 0 || to < from || Array.length array < to || Array.length r == to - from))
+slice from to array =
+    let
+        len =
+            unsafeLength array
+
+        start =
+            sliceBound from len
+
+        end =
+            sliceBound to len
+    in
+    if not (lt start end) then
+        []
+
+    else
+        primSlice array start end
+
+
+{-| Remove the first `n` elements of the array, all of them when `n` is more
+than its length, and none when it is 0 or less.
+
+    dropFirst 5 [ 1 ] == []
+    dropFirst 1 [ 1, 2, 3 ] == [ 2, 3 ]
+    dropFirst -1 [ 1, 2, 3 ] == [ 1, 2, 3 ]
+
+It costs what [`slice`](#slice) costs, and a loop of `dropFirst 1` is linear on
+every target.
+
+-}
+dropFirst : (n : Int) -> (array : Array a) -> (r : Array a where Array.length r <= Array.length array && (n < 0 || Array.length array < n || Array.length r == Array.length array - n) && (0 <= n || Array.length r == Array.length array))
+dropFirst n array =
+    if lt n 1 then
+        -- none, as `String.dropFirst` and `dropLast` drop: `slice` would
+        -- read a negative start from the end (Dnene78)
+        array
+
+    else
+        slice n (length array) array
+
+
+{-| Remove the last `n` elements of the array, all of them when `n` is more
+than its length.
+
+    dropLast 1 [ 1, 2, 3 ] == [ 1, 2 ]
+
+    dropLast 5 [ 1, 2, 3 ] == []
+
+It costs what [`slice`](#slice) costs, and a loop of `dropLast 1` is linear on
+every target.
+
+-}
+dropLast : (n : Int) -> (array : Array a) -> (r : Array a where Array.length r <= Array.length array && (n < 0 || Array.length array < n || Array.length r == Array.length array - n) && (n <= Array.length array || Array.length r == 0))
+dropLast n array =
+    let
+        len =
+            length array
+    in
+    if lt n 0 then
+        -- the whole array, as `slice` gives for an end past it, without
+        -- `length array - n`, which wraps for a long one
+        array
+
+    else if lt len n then
+        -- none: `len - n` is negative, and `slice` would read it from the
+        -- end (Dnene77, docs/upstream/core-takelast-past-length.md)
+        []
+
+    else
+        slice 0 (len - n) array
+
+
+{-| Take the first `n` elements from the array: at most `n` of them, as its
+result refinement says, all of them when `n` is more than its length, and none
+when it is 0 or less.
+
+    takeFirst 2 [ 1, 2, 3 ] == [ 1, 2 ]
+    takeFirst -1 [ 1, 2, 3 ] == []
+
+It costs what [`slice`](#slice) costs.
+
+-}
+takeFirst : (n : Int) -> (array : Array a) -> (r : Array a where Array.length r <= Array.length array && (n < 0 || Array.length r <= n) && (n < 0 || Array.length array < n || Array.length r == n) && (0 <= n || Array.length r == 0))
+takeFirst n array =
+    if lt n 1 then
+        -- none, as `String.takeFirst` and `takeLast` take: `slice` would
+        -- read a negative end from the end (Dnene78)
+        []
+
+    else
+        slice 0 n array
+
+
+{-| Take the last `n` elements from the array, all of them when `n` is more
+than its length.
+
+    takeLast 2 [ 1, 2, 3 ] == [ 2, 3 ]
+
+    takeLast 5 [ 1, 2, 3 ] == [ 1, 2, 3 ]
+
+It costs what [`slice`](#slice) costs.
+
+-}
+takeLast : (n : Int) -> (array : Array a) -> (r : Array a where Array.length r <= Array.length array && (n < 0 || Array.length array < n || Array.length r == n) && (n <= Array.length array || Array.length r == Array.length array))
+takeLast n array =
+    let
+        len =
+            length array
+    in
+    if lt n 0 then
+        -- none, as `slice` gives for a start past the end, without
+        -- `len - n`, which wraps for a long array
+        []
+
+    else if lt len n then
+        -- all of it: `len - n` is negative, and `slice` would read it from
+        -- the end (Dnene77, docs/upstream/core-takelast-past-length.md)
+        array
+
+    else
+        slice (len - n) len array
+
+
+{-| Split an array into its first element, and its remaining elements, if possible.
+
+    popFirst [ 1, 2, 3 ] == Just { first = 1, rest = [ 2, 3 ] }
+
+It costs O(1) amortized on JavaScript and natively and O(log n) on the BEAM
+once the array is a tree, which the first pop of a long array makes it, at
+O(n), so a loop of `popFirst` is linear on every target.
+
+-}
+popFirst : (array : Array a) -> (r : Maybe { first : a, rest : Array a } where Maybe.isJust r == (Array.length array > 0))
+popFirst array =
+    when first array is
+        Just value ->
+            Just
+                { first = value
+                , rest = dropFirst 1 array
+                }
+
+        Nothing ->
+            Nothing
+
+
+{-| Split an array into its last element, and its remaining elements, if possible.
+
+    popFirst [ 1, 2, 3 ] == Just { last = 3, initial = [ 1, 2 ] }
+
+It costs O(1) amortized on JavaScript and natively and O(log n) on the BEAM
+once the array is a tree, which the first pop of a long array makes it, at
+O(n), so a loop of `popLast` is linear on every target.
+
+-}
+popLast : (array : Array a) -> (r : Maybe { last : a, initial : Array a } where Maybe.isJust r == (Array.length array > 0))
+popLast array =
+    when last array is
+        Just value ->
+            Just
+                { last = value
+                , initial = dropLast 1 array
+                }
+
+        Nothing ->
+            Nothing
+
+
+{-| Divide elements into two arrays based on the result of a boolean test.
+
+    partition (\x -> x < 3) [ 0, 1, 2, 3, 4, 5 ] == { trues = [ 0, 1, 2 ], falses = [ 3, 4, 5 ] }
+
+It costs O(n).
+
+-}
+partition : (a -> Bool) -> Array a -> { trues : Array a, falses : Array a }
+partition fn array =
+    partitionHelp fn array 0 (unsafeLength array) (T.new 0) (T.new 0)
+
+
+partitionHelp : (a -> Bool) -> Array a -> Int -> Int -> (taken trues : Transient a) -> (taken falses : Transient a) -> { trues : Array a, falses : Array a }
+partitionHelp fn array index len trues falses =
+    if lt index len then
+        let
+            value =
+                unsafeGet array index
+        in
+        if fn value then
+            partitionHelp fn array (add index 1) len (T.push trues value) falses
+
+        else
+            partitionHelp fn array (add index 1) len trues (T.push falses value)
+
+    else
+        { trues = transientToArray trues
+        , falses = transientToArray falses
+        }
+
+
+-- SORT
+
+
+{-| Sort values from lowest to highest
+
+    sort [ 3, 1, 5 ] == [ 1, 3, 5 ]
+
+It costs O(n log n) comparisons, and O(n) on an array already in order.
+
+-}
+sort : Ord a => (array : Array a) -> (r : Array a where Array.length r == Array.length array)
+sort array =
+    sortWith compare array
+
+
+{-| Sort values by a derived property.
+
+    sortBy String.length [ "mouse", "cat" ] == [ "cat", "mouse" ]
+
+It costs O(n log n) comparisons, calling the function once for each element,
+and O(n) on an array already in order by it.
+
+-}
+sortBy : Ord b => (a -> b) -> (array : Array a) -> (r : Array a where Array.length r == Array.length array)
+sortBy toKey array =
+    -- Decorate, sort, undecorate: the key is computed once per element rather
+    -- than twice per comparison, which is `n` calls instead of `2 n log n`
+    -- (`m1b-arr-prim.md` §AR17). Stable, because the merge is.
+    map (\pair -> pair.value)
+        (sortWith
+            (\x y -> compare x.key y.key)
+            (map (\x -> { key = toKey x, value = x }) array)
+        )
+
+
+{-| Sort values with a custom comparison function.
+
+    sortWith flippedComparison [1,2,3,4,5] == [5,4,3,2,1]
+
+    flippedComparison a b =
+        when compare a b is
+          LT -> GT
+          EQ -> EQ
+          GT -> LT
+
+This is also the most general sort function, allowing you to define any other: `sort == sortWith compare`
+
+It costs O(n log n) comparisons, and O(n) on an array already in order.
+
+-}
+sortWith : (a -> a -> Order) -> (array : Array a) -> (r : Array a where Array.length r == Array.length array)
+sortWith fn array =
+    let
+        len =
+            unsafeLength array
+    in
+    if lt len 2 then
+        array
+
+    else if not (lt (runEnd fn array 1 len) len) then
+        -- One non-descending run covers it: already sorted, and the whole sort
+        -- is the scan that found that out.
+        array
+
+    else
+        transientToArray (sortPasses fn (transientFromArray array) (transientFromArray array) 1 len)
+
+
+
+-- An array is ordered lexicographically by its elements, which is what the
+-- kernel's structural comparison did for a `comparable` array. Written in Gren
+-- rather than in the kernel because the element's ordering is the witness the
+-- instance is handed, and the kernel cannot call one.
+
+
+{-| Equal when the two arrays have the same length and equal elements at every
+index.
+-}
+instance Eq a => Eq (Array a) where
+    eq a b =
+        length a == length b && eqFrom 0 a b
+
+
+{-| Lexicographic order: the first index where the elements differ decides, and
+an array that is a prefix of another is less than it.
+-}
+instance Ord a => Ord (Array a) where
+    compare a b =
+        compareFrom 0 a b
+
+
+-- No context, unlike `Ord (Array a)`: appending two arrays does not look at an
+-- element, so there is nothing for the instance to be handed.
+
+
+{-| `a ++ b` is the elements of `a` followed by those of `b`. -}
+instance Appendable (Array a) where
+    append a b =
+        primAppend a b
+
+
+-- The lengths are checked first because they are the cheap half and because
+-- unequal lengths are the common answer; what is left is an element walk that
+-- stops at the first difference. `Ord`'s cannot do that — it has to say which
+-- way round the difference goes — which is why the two are not one function.
+
+
+eqFrom : Eq a => Int -> Array a -> Array a -> Bool
+eqFrom index a b =
+    when get index a is
+        Nothing ->
+            True
+
+        Just x ->
+            when get index b is
+                Nothing ->
+                    False
+
+                Just y ->
+                    -- `eq x y && eqFrom …` reads better and is a stack overflow
+                    -- past about 9,000 elements: `&&` is an expression, so the
+                    -- call under it is not a tail call (D241,
+                    -- `m1b-arr-prim.md` §AR5.2).
+                    if eq x y then
+                        eqFrom (index + 1) a b
+
+                    else
+                        False
+
+
+compareFrom : Ord a => Int -> Array a -> Array a -> Order
+compareFrom index a b =
+    when get index a is
+        Nothing ->
+            when get index b is
+                Nothing ->
+                    EQ
+
+                Just _ ->
+                    LT
+
+        Just x ->
+            when get index b is
+                Nothing ->
+                    GT
+
+                Just y ->
+                    when compare x y is
+                        EQ ->
+                            compareFrom (index + 1) a b
+
+                        order ->
+                            order
+
+
+-- THE PRIMITIVES, AND THE HELPERS OVER THEM
+--
+-- `unsafeGet` is `arr_get`: its index is in range, which its refinement makes
+-- every caller here prove (geng-lang `m4-refine.md` §RF27, D847). A
+-- primitive's refinements are trusted, since it has no body to prove them by,
+-- and are what `Core.Prim` says of it. `transientFromArray` and `transientToArray` are the two `tr_`
+-- operations that mention `Array`, so they cannot live in `Array.Transient`.
+-- `lt` and `add` are the `Int` primitives, since `<` and `+` on `Int` reach
+-- `Ord Int`'s `compare` (the open item on `Int` comparisons, §O12.6).
+
+
+@prim("arr_get")
+unsafeGet : (arr : Array a) -> (i : Int where 0 <= i && i < Array.length arr) -> a
+
+
+{-| `Array.Transient.new` without its leniency: a count below 0 stands for one
+past 2^31 − 1, and the primitive ends the program with a message naming the
+limit, as `Bytes`' `bt_new` does.
+-}
+@prim("tr_new_or_crash")
+primNewOrCrash : Int -> (r : Transient a where T.length r == 0)
+
+
+@prim("tr_from_array")
+transientFromArray : (arr : Array a) -> (r : Transient a where T.length r == Array.length arr)
+
+
+@prim("tr_to_array")
+transientToArray : (taken t : Transient a) -> (r : Array a where Array.length r == T.length t)
+
+
+@prim("tr_set_array")
+transientSetArray : (taken t : Transient a) -> (i : Int where 0 <= i && i <= T.length t) -> (arr : Array a) -> (r : Transient a where (i + Array.length arr <= T.length t && T.length r == T.length t) || (T.length t < i + Array.length arr && T.length r == i + Array.length arr))
+
+
+@prim("i32_lt")
+lt : Int -> Int -> Bool
+
+
+@prim("i32_add")
+add : Int -> Int -> Int
+
+
+@prim("i32_sub")
+subtract : Int -> Int -> Int
+
+
+{-| Where a splice starts: a negative index counts from the end, and an index
+past either end clamps, as `toSpliced` does.
+-}
+spliceStart : (index : Int) -> (len : Nat) -> (r : Int where 0 <= r && r <= len && (index < 0 || len < index || r == index))
+spliceStart index len =
+    if lt index 0 then
+        let
+            fromEnd =
+                add len index
+        in
+        if lt fromEnd 0 then
+            0
+
+        else
+            fromEnd
+
+    else if lt len index then
+        len
+
+    else
+        index
+
+
+{-| One end of a slice, under `Array.prototype.slice`'s rules — which are, term
+for term, the rules `spliceStart` writes out for `toSpliced`'s index. The two
+are kept apart because they are two rules that happen to agree, not one rule
+used twice: a change to either is a change to one method's behaviour.
+-}
+sliceBound : (index : Int) -> (len : Nat) -> (r : Int where 0 <= r && r <= len && (index < 0 || r <= index) && (index < 0 || len < index || r == index))
+sliceBound index len =
+    if lt index 0 then
+        let
+            fromEnd =
+                add len index
+        in
+        if lt fromEnd 0 then
+            0
+
+        else
+            fromEnd
+
+    else if lt len index then
+        len
+
+    else
+        index
+
+
+mapHelp : (a -> b) -> (array : Array a) -> (index : Int where 0 <= index && index <= len) -> (len : Int where len == Array.length array) -> (taken acc : Transient b where T.length acc == index) -> (r : Transient b where T.length r == len)
+mapHelp fn array index len acc =
+    if lt index len then
+        mapHelp fn array (add index 1) len (T.push acc (fn (unsafeGet array index)))
+
+    else
+        acc
+
+
+indexedMapHelp : ((i : Int where 0 <= i && i < Array.length array) -> a -> b) -> (array : Array a) -> (index : Int where 0 <= index && index <= len) -> (len : Int where len == Array.length array) -> (taken acc : Transient b where T.length acc == index) -> (r : Transient b where T.length r == len)
+indexedMapHelp fn array index len acc =
+    if lt index len then
+        indexedMapHelp fn array (add index 1) len (T.push acc (fn index (unsafeGet array index)))
+
+    else
+        acc
+
+
+foldlHelp : (a -> b -> b) -> b -> Array a -> Int -> Int -> b
+foldlHelp fn acc array index len =
+    if lt index len then
+        foldlHelp fn (fn (unsafeGet array index) acc) array (add index 1) len
+
+    else
+        acc
+
+
+foldrHelp : (a -> b -> b) -> b -> Array a -> Int -> b
+foldrHelp fn acc array index =
+    if lt index 0 then
+        acc
+
+    else
+        foldrHelp fn (fn (unsafeGet array index) acc) array (add index -1)
+
+
+indexedFoldlHelp : ((i : Int where 0 <= i && i < Array.length array) -> a -> b -> b) -> b -> (array : Array a) -> (index : Nat) -> (len : Int where len == Array.length array) -> b
+indexedFoldlHelp fn acc array index len =
+    if lt index len then
+        indexedFoldlHelp fn (fn index (unsafeGet array index) acc) array (add index 1) len
+
+    else
+        acc
+
+
+indexedFoldrHelp : ((i : Int where 0 <= i && i < Array.length array) -> a -> b -> b) -> b -> (array : Array a) -> (index : Int where index < Array.length array) -> b
+indexedFoldrHelp fn acc array index =
+    if lt index 0 then
+        acc
+
+    else
+        indexedFoldrHelp fn (fn index (unsafeGet array index) acc) array (add index -1)
+
+
+keepIfHelp : (a -> Bool) -> Array a -> (index : Int where 0 <= index) -> (len : Int where index <= len) -> (taken acc : Transient a where T.length acc <= index) -> (r : Transient a where T.length r <= len)
+keepIfHelp fn array index len acc =
+    if lt index len then
+        let
+            value =
+                unsafeGet array index
+        in
+        keepIfHelp fn array (add index 1) len
+            (if fn value then
+                T.push acc value
+
+             else
+                acc
+            )
+
+    else
+        acc
+
+
+indexedKeepIfHelp : ((i : Int where 0 <= i && i < Array.length array) -> a -> Bool) -> (array : Array a) -> (index : Int where 0 <= index && index <= len) -> (len : Int where len == Array.length array) -> (taken acc : Transient a where T.length acc <= index) -> (r : Transient a where T.length r <= len)
+indexedKeepIfHelp fn array index len acc =
+    if lt index len then
+        let
+            value =
+                unsafeGet array index
+        in
+        indexedKeepIfHelp fn array (add index 1) len
+            (if fn index value then
+                T.push acc value
+
+             else
+                acc
+            )
+
+    else
+        acc
+
+
+reverseHelp : (array : Array a) -> (index : Int where 0 <= index + 1 && index < Array.length array) -> (taken acc : Transient a where T.length acc == Array.length array - 1 - index) -> (r : Transient a where T.length r == Array.length array)
+reverseHelp array index acc =
+    if lt index 0 then
+        acc
+
+    else
+        reverseHelp array (add index -1) (T.push acc (unsafeGet array index))
+
+
+findFirstHelp : (a -> Bool) -> Array a -> Int -> Int -> Maybe { index : Int, value : a }
+findFirstHelp fn array index len =
+    if lt index len then
+        let
+            value =
+                unsafeGet array index
+        in
+        if fn value then
+            Just { index = index, value = value }
+
+        else
+            findFirstHelp fn array (add index 1) len
+
+    else
+        Nothing
+
+
+findIndexHelp : (a -> Bool) -> (array : Array a) -> (index : Int where 0 <= index) -> (len : Int where len == Array.length array) -> (r : Int where -1 <= r && r < Array.length array)
+findIndexHelp fn array index len =
+    if lt index len then
+        if fn (unsafeGet array index) then
+            index
+
+        else
+            findIndexHelp fn array (add index 1) len
+
+    else
+        -1
+
+
+findLastHelp : (a -> Bool) -> Array a -> Int -> Maybe { index : Int, value : a }
+findLastHelp fn array index =
+    if lt index 0 then
+        Nothing
+
+    else
+        let
+            value =
+                unsafeGet array index
+        in
+        if fn value then
+            Just { index = index, value = value }
+
+        else
+            findLastHelp fn array (add index -1)
+
+
+flattenHelp : Array (Array a) -> Int -> Int -> (taken acc : Transient a) -> Transient a
+flattenHelp arrays index len acc =
+    if lt index len then
+        flattenHelp arrays (add index 1) len (pushAll (unsafeGet arrays index) acc)
+
+    else
+        acc
+
+
+mapAndFlattenHelp : (a -> Array b) -> Array a -> Int -> Int -> (taken acc : Transient b) -> Transient b
+mapAndFlattenHelp fn array index len acc =
+    if lt index len then
+        mapAndFlattenHelp fn array (add index 1) len (pushAll (fn (unsafeGet array index)) acc)
+
+    else
+        acc
+
+
+{-| The array's elements pushed onto the transient, in one call. -}
+pushAll : Array a -> (taken acc : Transient a) -> Transient a
+pushAll array acc =
+    transientSetArray acc (T.length acc) array
+
+
+map2Help : (a -> b -> result) -> Array a -> Array b -> Int -> Int -> (taken acc : Transient result) -> Transient result
+map2Help fn xs ys index len acc =
+    if lt index len then
+        map2Help fn xs ys (add index 1) len (T.push acc (fn (unsafeGet xs index) (unsafeGet ys index)))
+
+    else
+        acc
+
+
+map3Help : (a -> b -> c -> result) -> Array a -> Array b -> Array c -> Int -> Int -> (taken acc : Transient result) -> Transient result
+map3Help fn xs ys zs index len acc =
+    if lt index len then
+        map3Help fn xs ys zs (add index 1) len (T.push acc (fn (unsafeGet xs index) (unsafeGet ys index) (unsafeGet zs index)))
+
+    else
+        acc
+
+
+{-| The first index from `at` whose element sorts before the one ahead of it,
+or `len` if there is none, so `runEnd fn array 1 len == len` says the array is
+already in order. The scan stops at the first descent, so an unsorted array
+pays a comparison or two. This is not run detection: only a single run
+covering the whole array is used.
+-}
+runEnd : (a -> a -> Order) -> Array a -> Int -> Int -> Int
+runEnd fn array at len =
+    if not (lt at len) then
+        len
+
+    else
+        when fn (unsafeGet array at) (unsafeGet array (subtract at 1)) is
+            LT ->
+                at
+
+            _ ->
+                runEnd fn array (add at 1) len
+
+
+{-| A bottom-up merge sort: runs of `width` are merged from `src` into `dst`,
+then the two swap, until a run covers the array. Stable, because a merge takes
+from the left run when the two compare `EQ`.
+
+Each bound is compared before it is added, `width < len - width` rather than
+`width + width < len`, since past 2^30 elements the sum wraps negative and
+the merge would read and write outside the transients. The refinements are
+what the checker proves every read and write by.
+-}
+sortPasses : (a -> a -> Order) -> (taken src : Transient a) -> (taken dst : Transient a where T.length dst == T.length src) -> (width : Int where 0 < width) -> (len : Int where len == T.length src) -> (r : Transient a where T.length r == len)
+sortPasses fn src dst width len =
+    if not (lt width len) then
+        src
+
+    else
+        let
+            merged =
+                mergePass fn src dst 0 width len
+        in
+        if lt width (subtract len width) then
+            sortPasses fn merged src (add width width) len
+
+        else
+            merged
+
+
+mergePass : (a -> a -> Order) -> (src : Transient a) -> (taken dst : Transient a where T.length dst == T.length src) -> (lo : Nat) -> (width : Int where 0 < width) -> (len : Int where len == T.length src) -> (r : Transient a where T.length r == T.length dst)
+mergePass fn src dst lo width len =
+    if not (lt lo len) then
+        dst
+
+    else
+        let
+            mid =
+                if lt width (subtract len lo) then
+                    add lo width
+
+                else
+                    len
+
+            hi =
+                if lt width (subtract len mid) then
+                    add mid width
+
+                else
+                    len
+        in
+        mergePass fn src (mergeRuns fn src dst lo mid mid hi lo) hi width len
+
+
+mergeRuns : (a -> a -> Order) -> (src : Transient a) -> (taken dst : Transient a where T.length dst == T.length src) -> (i : Int where 0 <= i && i <= mid) -> (mid : Int where mid <= j) -> (j : Int where j <= hi) -> (hi : Int where hi <= T.length src) -> (out : Int where out == i + j - mid) -> (r : Transient a where T.length r == T.length dst)
+mergeRuns fn src dst i mid j hi out =
+    if lt i mid then
+        if lt j hi then
+            let
+                left =
+                    T.get src i
+
+                right =
+                    T.get src j
+            in
+            when fn right left is
+                LT ->
+                    mergeRuns fn src (T.set dst out right) i mid (add j 1) hi (add out 1)
+
+                _ ->
+                    mergeRuns fn src (T.set dst out left) (add i 1) mid j hi (add out 1)
+
+        else
+            mergeRuns fn src (T.set dst out (T.get src i)) (add i 1) mid j hi (add out 1)
+
+    else if lt j hi then
+        mergeRuns fn src (T.set dst out (T.get src j)) i mid (add j 1) hi (add out 1)
+
+    else
+        dst
+
+
+@prim("arr_set")
+primSet : (arr : Array a) -> (i : Int where 0 <= i && i < Array.length arr) -> a -> (r : Array a where Array.length r == Array.length arr)
+
+
+@prim("arr_slice")
+primSlice : (arr : Array a) -> (from : Int where 0 <= from && from <= to) -> (to : Int where to <= Array.length arr) -> (r : Array a where Array.length r == to - from)
+
+
+@prim("arr_append")
+primAppend : (arr : Array a) -> (other : Array a) -> (r : Array a where Array.length r == Array.length arr + Array.length other)
+
+
+@prim("arr_insert")
+primInsert : (arr : Array a) -> (i : Int where 0 <= i && i <= Array.length arr) -> a -> (r : Array a where Array.length r == Array.length arr + 1)
+
+
+@prim("arr_remove")
+primRemove : (arr : Array a) -> (i : Int where 0 <= i && i < Array.length arr) -> (r : Array a where Array.length r == Array.length arr - 1)
