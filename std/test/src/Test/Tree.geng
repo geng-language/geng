@@ -1,0 +1,600 @@
+module Test.Tree exposing
+    ( Test(..)
+    , Body(..)
+    , Suite(..)
+    , Context
+    , Outcome(..)
+    , TestResult
+    , SuiteResult
+    , Leaf
+    , separator
+    , qualify
+    , leaves
+    , problems
+    , defaultDeadline
+    , outcomeIsBad
+    , runSuite
+    , seedFor
+    , runThunkWith
+    , millisBetween
+    )
+
+{-| What `Test` builds and what `Test.Run` runs. Not exposed: a test is made
+with `Test`'s functions and taken apart only here.
+
+A `Suite` has its fixture types erased by closing over them in `run`, as
+`gren-unit-node`'s did, so that suites with different fixtures share one
+`Array Suite`.
+-}
+
+import Bitwise
+import Char
+import Expect exposing (Expectation)
+import Int64
+import Process
+import Random
+import Set
+import Task exposing (Task)
+import Test.Distribution exposing (DistributionReport(..))
+import Test.Expectation
+import Test.Runner.String.Distribution
+import Test.Runner.String.Format
+import Time
+import UInt32
+
+
+{-| A test, or a named group of them, given the fixture `fix` its suite's
+`setUp` makes.
+-}
+type Test fix
+    = Leaf { name : String, body : Body fix }
+    | Group { name : String, tests : Array (Test fix) }
+
+
+{-| What a test runs: an expectation from the fixture, a task, or a fuzz test,
+which is given its seed and how many inputs to try.
+-}
+type Body fix
+    = Pure (fix -> Expectation)
+    | Effect { deadline : Maybe Int, run : fix -> Task String Expectation }
+    | Fuzz { runs : Maybe Int, run : Random.Seed -> Int -> Array Expectation }
+
+
+{-| A suite, with its fixture types erased.
+
+  - `testNames` are every test's qualified name, known without running
+    anything, so that a runner can list and select before a `setUpSuite`.
+  - `run` runs the tests the context selects and answers their results. It
+    never fails: a step that failed is an outcome.
+
+-}
+type Suite
+    = Suite
+        { name : String
+        , testNames : Array String
+        , run : Context -> Task Never SuiteResult
+        }
+
+
+{-| What a run gives each suite.
+
+  - `isSelected` is asked with a test's qualified name.
+  - `runs` is how many inputs a fuzz test tries unless it says otherwise.
+  - `seed` is the run's: each fuzz test's seed is made from it and the test's
+    qualified name, so a test gets the same inputs whatever else runs.
+  - `deadline` is the milliseconds a task test, and each set-up and
+    tear-down, has before it is stopped, unless the test says otherwise.
+  - `onTestStart` and `onTestDone` are told of each test as it starts and
+    ends, so that a runner can write as the run goes.
+  - `scope` runs each test, its set-up and tear-down with it, inside what the
+    platform gives a test: on the BEAM, a supervisor that what the test starts
+    runs under, stopped when the test has ended.
+
+-}
+type alias Context =
+    { isSelected : String -> Bool
+    , runs : Int
+    , seed : UInt32
+    , deadline : Int
+    , onTestStart : String -> String -> Task Never {}
+    , onTestDone : TestResult -> Task Never {}
+    , scope : Task Never TestResult -> Task Never TestResult
+    }
+
+
+{-| A test's result: it passed, an expectation failed, or a step of it did not
+complete (a task that failed, a set-up, a tear-down, a crash, its deadline).
+-}
+type Outcome
+    = Passed
+    | Failed String
+    | Errored String
+
+
+{-| One test's result. `name` is its name inside the suite, with its groups'
+names before it; `output` is what it reported besides passing or failing, a
+fuzz test's distribution.
+-}
+type alias TestResult =
+    { suite : String
+    , name : String
+    , outcome : Outcome
+    , durationMs : Int
+    , output : String
+    }
+
+
+{-| A suite's results. `suiteError` is a failure that is no one test's: a
+`setUpSuite` that failed, when every test errs too, a `tearDownSuite` that
+failed, or two tests with one name.
+-}
+type alias SuiteResult =
+    { name : String
+    , results : Array TestResult
+    , suiteError : Maybe String
+    , durationMs : Int
+    }
+
+
+{-| A test with where it is: the names of the groups it is in, outermost first,
+then its own.
+-}
+type alias Leaf fix =
+    { path : Array String
+    , body : Body fix
+    }
+
+
+{-| What is between the names of a suite, its groups and a test.
+-}
+separator : String
+separator =
+    " / "
+
+
+qualify : Array String -> String
+qualify names =
+    String.join separator names
+
+
+{-| Sixty seconds, as ExUnit's test timeout is.
+-}
+defaultDeadline : Int
+defaultDeadline =
+    60000
+
+
+outcomeIsBad : Outcome -> Bool
+outcomeIsBad outcome =
+    when outcome is
+        Passed ->
+            False
+
+        Failed _ ->
+            True
+
+        Errored _ ->
+            True
+
+
+{-| Every test in these, in order, each with its path.
+-}
+leaves : Array (Test fix) -> Array (Leaf fix)
+leaves tests =
+    Array.mapAndFlatten (leavesUnder []) tests
+
+
+leavesUnder : Array String -> Test fix -> Array (Leaf fix)
+leavesUnder above t =
+    when t is
+        Leaf { name, body } ->
+            [ { path = Array.pushLast name above, body = body } ]
+
+        Group { name, tests } ->
+            Array.mapAndFlatten (leavesUnder (Array.pushLast name above)) tests
+
+
+{-| What is wrong with a suite's names: a name that is blank, or two tests whose
+qualified names are the same, which no selection or report could tell apart.
+-}
+problems : String -> Array (Leaf fix) -> Array String
+problems suiteName found =
+    let
+        blank =
+            if String.isEmpty (String.trim suiteName) then
+                [ "the suite has no name" ]
+
+            else
+                found
+                    |> Array.keepIf (\l -> Array.any (\n -> String.isEmpty (String.trim n)) l.path)
+                    |> Array.map (\l -> "a test or group has no name: " ++ qualify (Array.pushFirst suiteName l.path))
+
+        duplicates =
+            found
+                |> Array.foldl
+                    (\l acc ->
+                        let
+                            name =
+                                qualify l.path
+                        in
+                        if Set.member name acc.seen then
+                            { acc | twice = Array.pushLast ("two tests are named " ++ qualify [ suiteName, name ]) acc.twice }
+
+                        else
+                            { acc | seen = Set.set name acc.seen }
+                    )
+                    { seen = Set.empty, twice = [] }
+                |> .twice
+    in
+    blank ++ duplicates
+
+
+
+-- RUNNING
+
+
+type alias Config suiteFix testFix =
+    { name : String
+    , setUpSuite : Task String suiteFix
+    , tearDownSuite : suiteFix -> Task String {}
+    , setUp : suiteFix -> Task String testFix
+    , tearDown : testFix -> Task String {}
+    , tests : Array (Leaf testFix)
+    , problems : Array String
+    }
+
+
+{-| Run a suite's selected tests: `setUpSuite`, then each test between its
+`setUp` and `tearDown`, one after another, then `tearDownSuite`.
+-}
+runSuite : Config suiteFix testFix -> Context -> Task Never SuiteResult
+runSuite cfg ctx =
+    let
+        selected =
+            cfg.tests
+                |> Array.keepIf (\t -> ctx.isSelected (qualify (Array.pushFirst cfg.name t.path)))
+
+        problem =
+            if Array.isEmpty cfg.problems then
+                Nothing
+
+            else
+                Just (String.join "; " cfg.problems)
+
+        within =
+            withDeadline ctx.deadline
+    in
+    if Array.isEmpty selected then
+        Task.succeed { name = cfg.name, results = [], suiteError = Nothing, durationMs = 0 }
+
+    else
+        Time.now
+            |> Task.andThen
+                (\start ->
+                    attempt (within "setUpSuite" cfg.setUpSuite)
+                        |> Task.andThen
+                            (\setUpResult ->
+                                when setUpResult is
+                                    Err e ->
+                                        let
+                                            msg =
+                                                "setUpSuite: " ++ e
+
+                                            errored =
+                                                selected
+                                                    |> Array.map
+                                                        (\t ->
+                                                            { suite = cfg.name
+                                                            , name = qualify t.path
+                                                            , outcome = Errored msg
+                                                            , durationMs = 0
+                                                            , output = ""
+                                                            }
+                                                        )
+                                        in
+                                        reportEach ctx errored
+                                            |> Task.map (\_ -> { results = errored, suiteError = Just (joinErrors problem msg) })
+
+                                    Ok suiteFix ->
+                                        runInOrder cfg ctx suiteFix selected
+                                            |> Task.andThen
+                                                (\results ->
+                                                    attempt (within "tearDownSuite" (cfg.tearDownSuite suiteFix))
+                                                        |> Task.map
+                                                            (\tearResult ->
+                                                                when tearResult is
+                                                                    Ok _ ->
+                                                                        { results = results, suiteError = problem }
+
+                                                                    Err e ->
+                                                                        { results = results, suiteError = Just (joinErrors problem ("tearDownSuite: " ++ e)) }
+                                                            )
+                                                )
+                            )
+                        |> Task.andThen
+                            (\done ->
+                                Time.now
+                                    |> Task.map
+                                        (\end ->
+                                            { name = cfg.name
+                                            , results = done.results
+                                            , suiteError = done.suiteError
+                                            , durationMs = millisBetween start end
+                                            }
+                                        )
+                            )
+                )
+
+
+joinErrors : Maybe String -> String -> String
+joinErrors first second =
+    when first is
+        Nothing ->
+            second
+
+        Just f ->
+            f ++ "; " ++ second
+
+
+runInOrder : Config suiteFix testFix -> Context -> suiteFix -> Array (Leaf testFix) -> Task Never (Array TestResult)
+runInOrder cfg ctx suiteFix tests =
+    Array.foldl
+        (\t acc ->
+            acc
+                |> Task.andThen
+                    (\soFar ->
+                        runTest cfg ctx suiteFix t
+                            |> Task.map (\r -> Array.pushLast r soFar)
+                    )
+        )
+        (Task.succeed [])
+        tests
+
+
+runTest : Config suiteFix testFix -> Context -> suiteFix -> Leaf testFix -> Task Never TestResult
+runTest cfg ctx suiteFix t =
+    let
+        name =
+            qualify t.path
+    in
+    ctx.onTestStart cfg.name name
+        |> Task.andThen
+            (\_ ->
+                ctx.scope
+                    (Time.now
+                        |> Task.andThen
+                            (\start ->
+                                lifecycle cfg ctx suiteFix t
+                                    |> Task.andThen
+                                        (\ran ->
+                                            Time.now
+                                                |> Task.map
+                                                    (\end ->
+                                                        { suite = cfg.name
+                                                        , name = name
+                                                        , outcome = ran.outcome
+                                                        , durationMs = millisBetween start end
+                                                        , output = ran.output
+                                                        }
+                                                    )
+                                        )
+                            )
+                    )
+            )
+        |> Task.andThen (\result -> ctx.onTestDone result |> Task.map (\_ -> result))
+
+
+{-| `setUp`, the body, `tearDown`. A `setUp` that failed means no body and no
+`tearDown`; a `tearDown` that failed is the outcome only of a test that had
+passed, since a failure already there says more.
+-}
+lifecycle : Config suiteFix testFix -> Context -> suiteFix -> Leaf testFix -> Task Never { outcome : Outcome, output : String }
+lifecycle cfg ctx suiteFix t =
+    attempt (withDeadline ctx.deadline "setUp" (cfg.setUp suiteFix))
+        |> Task.andThen
+            (\setUpResult ->
+                when setUpResult is
+                    Err e ->
+                        Task.succeed { outcome = Errored ("setUp: " ++ e), output = "" }
+
+                    Ok testFix ->
+                        runBody ctx (qualify (Array.pushFirst cfg.name t.path)) t.body testFix
+                            |> Task.andThen
+                                (\ran ->
+                                    attempt (withDeadline ctx.deadline "tearDown" (cfg.tearDown testFix))
+                                        |> Task.map
+                                            (\tearResult ->
+                                                when tearResult is
+                                                    Ok _ ->
+                                                        ran
+
+                                                    Err e ->
+                                                        when ran.outcome is
+                                                            Passed ->
+                                                                { ran | outcome = Errored ("tearDown: " ++ e) }
+
+                                                            _ ->
+                                                                ran
+                                            )
+                                )
+            )
+
+
+runBody : Context -> String -> Body testFix -> testFix -> Task Never { outcome : Outcome, output : String }
+runBody ctx qualified body testFix =
+    when body is
+        Pure expect ->
+            -- Evaluated when the task runs, not when it is built, so that the
+            -- clock around it measures it.
+            Task.succeed {}
+                |> Task.map (\_ -> fromExpectations qualified (runThunk (\fix -> [ expect fix ]) testFix))
+
+        Fuzz fuzz ->
+            let
+                runs =
+                    Maybe.withDefault ctx.runs fuzz.runs
+            in
+            Task.succeed {}
+                |> Task.map (\_ -> fromExpectations qualified (runThunk (\seed -> fuzz.run seed runs) (seedFor ctx.seed qualified)))
+
+        Effect effect ->
+            let
+                ms =
+                    Maybe.withDefault ctx.deadline effect.deadline
+            in
+            withDeadline ms "the test" (effect.run testFix)
+                |> Task.map (\expectation -> fromExpectations qualified (Ok [ expectation ]))
+                |> Task.onError (\e -> Task.succeed { outcome = Errored e, output = "" })
+
+
+{-| The outcome of a test's expectations: the first that failed, or a pass,
+with the distribution a fuzz test was asked to report.
+-}
+fromExpectations : String -> Result String (Array Expectation) -> { outcome : Outcome, output : String }
+fromExpectations qualified ran =
+    when ran is
+        Err crash ->
+            { outcome = Errored ("it crashed: " ++ crash), output = "" }
+
+        Ok expectations ->
+            let
+                output =
+                    expectations
+                        |> Array.mapAndFlatten
+                            (\e ->
+                                when Test.Runner.String.Distribution.report [ qualified ] (distributionOf e) is
+                                    Just text ->
+                                        [ text ]
+
+                                    Nothing ->
+                                        []
+                            )
+                        |> String.join "\n"
+
+                failure =
+                    expectations
+                        |> Array.findFirst (\e -> failureMessage e /= Nothing)
+                        |> Maybe.andThen (\found -> failureMessage found.value)
+            in
+            when failure is
+                Nothing ->
+                    { outcome = Passed, output = output }
+
+                Just message ->
+                    { outcome = Failed message, output = output }
+
+
+failureMessage : Expectation -> Maybe String
+failureMessage expectation =
+    when expectation is
+        Test.Expectation.Pass _ ->
+            Nothing
+
+        Test.Expectation.Fail { given, description, reason } ->
+            let
+                formatted =
+                    Test.Runner.String.Format.format description reason
+            in
+            when given is
+                Nothing ->
+                    Just formatted
+
+                Just g ->
+                    Just ("Given " ++ g ++ "\n\n" ++ formatted)
+
+
+distributionOf : Expectation -> DistributionReport
+distributionOf expectation =
+    when expectation is
+        Test.Expectation.Pass { distributionReport } ->
+            distributionReport
+
+        Test.Expectation.Fail { distributionReport } ->
+            distributionReport
+
+
+reportEach : Context -> Array TestResult -> Task Never {}
+reportEach ctx results =
+    Array.foldl
+        (\r acc -> acc |> Task.andThen (\_ -> ctx.onTestDone r))
+        (Task.succeed {})
+        results
+
+
+{-| A task's failure moved into what it answers, so that the rest of the run is
+a `Task Never` and a step that failed cannot skip a later tear-down.
+-}
+attempt : Task String a -> Task Never (Result String a)
+attempt task =
+    task
+        |> Task.map Ok
+        |> Task.onError (\e -> Task.succeed (Err e))
+
+
+{-| A task that has `ms` milliseconds to complete, and is stopped and fails
+after them.
+-}
+withDeadline : Int -> String -> Task String a -> Task String a
+withDeadline ms what task =
+    Task.race task
+        [ Process.sleep (toFloat ms)
+            |> Task.andThen (\_ -> Task.fail (what ++ " did not finish within " ++ String.fromInt ms ++ " ms, and was stopped"))
+        ]
+
+
+millisBetween : Time.Posix -> Time.Posix -> Int
+millisBetween start end =
+    Int64.toInt (Time.posixToMillis end - Time.posixToMillis start)
+
+
+
+-- SEEDS
+
+
+{-| A fuzz test's seed: the run's, hashed with the test's qualified name by
+FNV-1a, so that a test is given the same inputs by the same run seed whether it
+runs alone or with the rest.
+-}
+seedFor : UInt32 -> String -> Random.Seed
+seedFor runSeed qualified =
+    qualified
+        |> String.toArray
+        |> Array.map (Char.toCode >> UInt32.fromIntWrap)
+        |> Array.foldl fnvHash (fnvHash fnvInit runSeed)
+        |> Random.initialSeed
+
+
+fnvInit : UInt32
+fnvInit =
+    2166136261
+
+
+fnvHash : UInt32 -> UInt32 -> UInt32
+fnvHash a b =
+    Bitwise.xor a b * 16777619
+
+
+
+-- CRASHES
+
+
+runThunk : (arg -> a) -> arg -> Result String a
+runThunk thunk arg =
+    runThunkWith Ok Err thunk arg
+
+
+{-| Apply a test's body to its argument, and answer the exception it threw
+instead of letting it end the run. The two callbacks build the `Result` in
+Geng, since an implementation may not name a Geng constructor. The argument is
+a type variable because a `{}` may not cross to an implementation.
+
+On the BEAM the body runs in a process of its own whose heap, its stack
+included, is bounded, so that a recursion the BEAM would let grow until the
+machine has no memory is a failure instead: 256 MB unless the runner has set
+another limit. Natively the body runs inside the runtime's catch, so a
+`Debug.todo`, an incomplete match or the stack exhausted is the failure.
+-}
+@externPure(js, "Test", "runThunkWith")
+@externPure(erlang, "geng_test", "run_thunk_with")
+@externPure(c, "geng_test_run_thunk_with")
+runThunkWith : (a -> r) -> (String -> r) -> (arg -> a) -> arg -> r

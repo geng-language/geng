@@ -1,0 +1,413 @@
+module ShrinkingChallengeTests exposing (shrinkingChallenges)
+
+import Fuzz exposing (Fuzzer)
+import Helpers exposing (simplifiesTowards, simplifiesTowardsMany, simplifiesTowardsWith)
+import Random
+import Set
+import Test exposing (Test, group)
+import Math
+
+
+{-| <https://github.com/jlink/shrinking-challenge>
+-}
+shrinkingChallenges : Test {}
+shrinkingChallenges =
+    group "Shrinking challenges"
+        [ reverse
+        , largeUnionArray
+        , calculator
+        , lengthArray
+        , difference1
+        , difference2
+        , difference3
+        , binHeap
+        , coupling
+        , deletion
+        , distinct
+        , nestedArrays
+        ]
+
+
+{-| <https://github.com/jlink/shrinking-challenge/blob/836bafa664659a435ae186eed5b87e941228ae3d/challenges/reverse.md>
+-}
+reverse : Test {}
+reverse =
+    simplifiesTowards
+        "reverse"
+        [ 0, 1 ]
+        (Fuzz.array Fuzz.int)
+        (\list -> list == Array.reverse list)
+
+
+{-| <https://github.com/jlink/shrinking-challenge/blob/836bafa664659a435ae186eed5b87e941228ae3d/challenges/large_union_list.md>
+
+Tests that we are able to shrink `[[1],[1],[-1],[2],[-2]]` into `[[0,1,-1,2,-2]]` - manipulate nested lists.
+
+-}
+largeUnionArray : Test {}
+largeUnionArray =
+    simplifiesTowards
+        "large union list"
+        [ [ 0, 1, -1, 2, -2 ] ]
+        (Fuzz.array (Fuzz.array Fuzz.int))
+        (\lists -> Set.count (Set.fromArray (Array.flatten lists)) <= 4)
+
+
+{-| <https://github.com/jlink/shrinking-challenge/blob/836bafa664659a435ae186eed5b87e941228ae3d/challenges/calculator.md>
+-}
+calculator : Test {}
+calculator =
+    let
+        exprFuzzer : Int -> Fuzzer CalcExpr
+        exprFuzzer maxDepth =
+            if maxDepth <= 0 then
+                Fuzz.map Int Fuzz.int
+
+            else
+                let
+                    subExprFuzzer =
+                        exprFuzzer (maxDepth - 1)
+                in
+                Fuzz.oneOf
+                    [ Fuzz.map Int Fuzz.int
+                    , Fuzz.map2 add subExprFuzzer subExprFuzzer
+                    , Fuzz.map2 divide subExprFuzzer subExprFuzzer
+                    ]
+
+        noDivisionByLiteralZero : CalcExpr -> Bool
+        noDivisionByLiteralZero expr =
+            when expr is
+                Div { right = Int 0 } ->
+                    False
+
+                Int _ ->
+                    True
+
+                Add { left = a, right = b } ->
+                    noDivisionByLiteralZero a
+                        && noDivisionByLiteralZero b
+
+                Div { left = a, right = b } ->
+                    noDivisionByLiteralZero a
+                        && noDivisionByLiteralZero b
+
+        eval : CalcExpr -> Maybe Int
+        eval expr =
+            when expr is
+                Int i ->
+                    Just i
+
+                Add { left = a, right = b } ->
+                    Maybe.map2 (+)
+                        (eval a)
+                        (eval b)
+
+                Div { left = a, right = b } ->
+                    Maybe.map2
+                        (\a_ b_ ->
+                            if b_ == 0 then
+                                Nothing
+
+                            else
+                                Just <| a_ // b_
+                        )
+                        (eval a)
+                        (eval b)
+                        |> Maybe.andThen identity
+    in
+    simplifiesTowardsMany
+        "calculator"
+        [ divide (Int 0) (add (Int 0) (Int 0))
+        , divide (Int 0) (divide (Int 0) (Int 1))
+
+        -- TODO check why this didn't get shrunk further. Seed 3937524181
+        , add (Int 0) (add (Int 0) (add (Int 0) (divide (Int 0) (add (Int 0) (Int 0)))))
+        ]
+        (exprFuzzer 5 |> Fuzz.filter noDivisionByLiteralZero)
+        (\expr -> eval expr /= Nothing)
+
+
+type CalcExpr
+    = Int Int
+    | Add { left : CalcExpr, right : CalcExpr }
+    | Div { left : CalcExpr, right : CalcExpr }
+
+
+add : CalcExpr -> CalcExpr -> CalcExpr
+add left right =
+    Add { left = left, right = right }
+
+
+divide : CalcExpr -> CalcExpr -> CalcExpr
+divide left right =
+    Div { left = left, right = right }
+
+
+{-| <https://github.com/jlink/shrinking-challenge/blob/836bafa664659a435ae186eed5b87e941228ae3d/challenges/lengthlist.md>
+-}
+lengthArray : Test {}
+lengthArray =
+    simplifiesTowards
+        "lengthArray"
+        [ 900 ]
+        (Fuzz.intRange 1 100
+            |> Fuzz.andThen
+                (\len -> Fuzz.arrayOfLength len (Fuzz.intRange 0 1000))
+        )
+        (\list ->
+            when Array.maximum list is
+                Nothing ->
+                    Debug.todo "shouldn't have generated an empty list"
+
+                Just max ->
+                    max < 900
+        )
+
+
+{-| <https://github.com/jlink/shrinking-challenge/blob/7f8f46f192fbbd25bfe003db1cefdbadf8b0a8ad/challenges/difference.md>
+-}
+difference1 : Test {}
+difference1 =
+    simplifiesTowardsWith { runs = 10000 }
+        "difference1"
+        { first = 10, second = 10 }
+        (Fuzz.pair
+            (Fuzz.intAtLeast 0)
+            (Fuzz.intAtLeast 0)
+        )
+        (\{ first = x, second = y } -> x < 10 || x /= y)
+
+
+{-| <https://github.com/jlink/shrinking-challenge/blob/7f8f46f192fbbd25bfe003db1cefdbadf8b0a8ad/challenges/difference.md>
+-}
+difference2 : Test {}
+difference2 =
+    simplifiesTowardsWith { runs = 5000 }
+        "difference2"
+        { first = 10, second = 6 }
+        (Fuzz.pair
+            (Fuzz.intAtLeast 0)
+            (Fuzz.intAtLeast 0)
+        )
+        (\{ first = x, second = y } ->
+            let
+                absDiff =
+                    Math.abs (x - y)
+            in
+            x < 10 || absDiff < 1 || absDiff > 4
+        )
+
+
+{-| <https://github.com/jlink/shrinking-challenge/blob/7f8f46f192fbbd25bfe003db1cefdbadf8b0a8ad/challenges/difference.md>
+-}
+difference3 : Test {}
+difference3 =
+    simplifiesTowardsWith { runs = 5000 }
+        "difference3"
+        { first = 10, second = 9 }
+        (Fuzz.pair
+            (Fuzz.intAtLeast 0)
+            (Fuzz.intAtLeast 0)
+        )
+        (\{ first = x, second = y } -> x < 10 || Math.abs (x - y) /= 1)
+
+
+{-| <https://github.com/jlink/shrinking-challenge/blob/836bafa664659a435ae186eed5b87e941228ae3d/challenges/binheap.md>
+-}
+binHeap : Test {}
+binHeap =
+    let
+        heapFuzzer : Int -> Fuzzer Heap
+        heapFuzzer depth =
+            if depth <= 0 then
+                Fuzz.map (\i -> heap i Nothing Nothing) Fuzz.int
+
+            else
+                Fuzz.map3 heap
+                    Fuzz.int
+                    (Fuzz.maybe (heapFuzzer (depth - 1)))
+                    (Fuzz.maybe (heapFuzzer (depth - 1)))
+
+        toArray : Heap -> Array Int
+        toArray root =
+            let
+                go : Array Int -> Array Heap -> Array Int
+                go acc stack =
+                    when Array.popFirst stack is
+                        Nothing ->
+                            Array.reverse acc
+
+                        Just { first = Heap { value = n, left = left, right = right }, rest = hs } ->
+                            go
+                                ( Array.pushFirst n acc )
+                                ( Array.mapAndKeepJust identity [ left, right ] ++ hs )
+            in
+            go [] [ root ]
+
+        wrongToSortedArray : Heap -> Array Int
+        wrongToSortedArray (Heap { value = n, left = left, right = right }) =
+            Array.pushFirst n
+                (mergeHeaps left right
+                        |> Maybe.map toArray
+                        |> Maybe.withDefault []
+                )
+
+        mergeHeaps : Maybe Heap -> Maybe Heap -> Maybe Heap
+        mergeHeaps left right =
+            when { l = left, r = right } is
+                { l = Nothing } ->
+                    right
+
+                { r = Nothing } ->
+                    left
+
+                { l = Just (Heap { value = ln, left = lleft, right = lright }), r = Just (Heap { value = rn, left = rleft, right = rright }) } ->
+                    Just <|
+                        if ln <= rn then
+                            heap ln (mergeHeaps lright right) lleft
+
+                        else
+                            heap rn (mergeHeaps rright left) rleft
+    in
+    simplifiesTowardsMany
+        "binHeap"
+        [ heap 1 Nothing (Just (heap 0 Nothing Nothing))
+        , heap 0 Nothing (Just (heap -1 Nothing Nothing))
+        , heap 0 (Just (heap -1 Nothing Nothing)) Nothing
+
+        -- TODO check why these didn't get shrunk further:
+        , {- Seed 3215002169 -} heap 0 Nothing (Just (heap 0 (Just (heap 1 Nothing Nothing)) (Just (heap 0 Nothing Nothing))))
+        , {- Seed 3620287673 -} heap 0 (Just (heap 0 (Just (heap 1 Nothing Nothing)) (Just (heap 0 Nothing Nothing)))) Nothing
+        ]
+        (heapFuzzer 4)
+        (\h ->
+            let
+                l1 =
+                    toArray h
+
+                l2 =
+                    wrongToSortedArray h
+            in
+            (l2 == Array.sort l2) && (Array.sort l1 == l2)
+        )
+
+
+type Heap
+    = Heap { value : Int, left : Maybe Heap, right : Maybe Heap }
+
+
+heap : Int -> Maybe Heap -> Maybe Heap -> Heap
+heap value left right =
+    Heap { value = value, left = left, right = right }
+
+
+{-| <https://github.com/jlink/shrinking-challenge/blob/836bafa664659a435ae186eed5b87e941228ae3d/challenges/coupling.md>
+-}
+coupling : Test {}
+coupling =
+    simplifiesTowardsMany
+        "coupling"
+        [ [ 1, 0 ]
+        , [ 0, 2, 1 ]
+        , [ 0, 0, 3, 2 ]
+        , [ 0, 0, 0, 4, 3 ]
+        , [ 0, 0, 0, 0, 5, 4 ]
+        , [ 0, 0, 0, 0, 0, 6, 5 ]
+        , [ 0, 0, 0, 0, 0, 0, 7, 6 ]
+        , [ 0, 0, 0, 0, 0, 0, 0, 8, 7 ]
+        , [ 0, 0, 0, 0, 0, 0, 0, 0, 9, 8 ]
+        , [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 9 ]
+
+        {- To shrink [0,0,0,4,3] down to [0,0,3,2], [0,2,1] or [1,0],
+           we'd need to simultaneously:
+
+           - remove items from the list
+           - decrement all remaining integers
+        -}
+        ]
+        (Fuzz.array (Fuzz.intRange 0 10)
+            |> Fuzz.filter
+                (\l ->
+                    let
+                        length =
+                            Array.length l
+                    in
+                    Array.all (\i -> i < length) l
+                )
+        )
+        (\list ->
+            list
+                |> Array.indexedMap
+                    (\i x ->
+                        if i /= x then
+                            Array.get x list /= Just i
+
+                        else
+                            True
+                    )
+                |> Array.all identity
+        )
+
+
+{-| <https://github.com/jlink/shrinking-challenge/blob/836bafa664659a435ae186eed5b87e941228ae3d/challenges/deletion.md>
+-}
+deletion : Test {}
+deletion =
+    let
+        removeFirst : Eq a => a -> Array a -> Array a
+        removeFirst badX xs =
+            go badX xs [] xs
+
+        go : Eq a => a -> Array a -> Array a -> Array a -> Array a
+        go badX next prev orig =
+            when Array.popFirst next is
+                Nothing ->
+                    orig
+
+                Just { first = x, rest } ->
+                    if x == badX then
+                        Array.reverse prev ++ rest
+
+                    else
+                        go badX rest (Array.pushFirst x prev) orig
+    in
+    simplifiesTowards
+        "deletion"
+        { first = [ 0, 0 ], second = 0 }
+        (Fuzz.arrayOfLengthBetween 1 100 Fuzz.int
+            |> Fuzz.andThen
+                (\list ->
+                    Fuzz.pair
+                        (Fuzz.constant list)
+                        (Fuzz.oneOfValues list)
+                )
+        )
+        (\{ first = list, second = el } -> not (Array.member el (removeFirst el list)))
+
+
+{-| <https://github.com/jlink/shrinking-challenge/blob/836bafa664659a435ae186eed5b87e941228ae3d/challenges/distinct.md>
+-}
+distinct : Test {}
+distinct =
+    -- ([1,0,0,  1,0,1,  1,0,2,  0],[0, 1, 2])
+    -- ([1,0,0,  1,0,1,  1,1,0,  0],[0, 1,-1])
+    -- ([1,0,0,  1,1,0,  1,0,1,  0],[0,-1, 1])
+    simplifiesTowardsMany
+        "distinct"
+        [ [ 0, 1, 2 ]
+        , [ 0, 1, -1 ]
+        , [ 0, -1, 1 ]
+        ]
+        (Fuzz.array Fuzz.int)
+        (\list -> Set.count (Set.fromArray list) < 3)
+
+
+{-| <https://github.com/jlink/shrinking-challenge/blob/836bafa664659a435ae186eed5b87e941228ae3d/challenges/nestedlists.md>
+-}
+nestedArrays : Test {}
+nestedArrays =
+    simplifiesTowards
+        "nestedArrays"
+        [ [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ] ]
+        (Fuzz.arrayOfLengthBetween 0 20 (Fuzz.arrayOfLengthBetween 0 20 Fuzz.int))
+        (\lists -> Array.foldl (+) 0 (Array.map Array.length lists) <= 10)

@@ -1,0 +1,60 @@
+module GlobTests exposing (suites)
+
+{-| How a pattern selects a test's name: `gren-unit-node`'s own tests of its
+glob, from its commit f45e2e2.
+-}
+
+import Expect
+import Task
+import Test
+import Test.Run
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Glob"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ Test.test "literal match" <| \_ ->
+                Task.succeed (Expect.equal True (Test.Run.matches "foo" "foo"))
+            , Test.test "literal no-match" <| \_ ->
+                Task.succeed (Expect.equal False (Test.Run.matches "foo" "bar"))
+            , Test.test "star matches suffix" <| \_ ->
+                Task.succeed (Expect.equal True (Test.Run.matches "Foo.*" "Foo.bar"))
+            , Test.test "star is anchored at both ends" <| \_ ->
+                Task.succeed (Expect.equal False (Test.Run.matches "Foo" "Foobar"))
+            , Test.test "question mark matches exactly one character" <| \_ ->
+                Task.succeed (Expect.equal True (Test.Run.matches "F?o" "Foo"))
+            , Test.test "question mark does not match zero characters" <| \_ ->
+                Task.succeed (Expect.equal False (Test.Run.matches "F?o" "Fo"))
+            , Test.test "question mark does not match two characters" <| \_ ->
+                Task.succeed (Expect.equal False (Test.Run.matches "F?o" "Fbbo"))
+            , Test.test "empty pattern matches empty string" <| \_ ->
+                Task.succeed (Expect.equal True (Test.Run.matches "" ""))
+            , Test.test "empty pattern does not match non-empty string" <| \_ ->
+                Task.succeed (Expect.equal False (Test.Run.matches "" "x"))
+            , Test.test "star-only matches anything" <| \_ ->
+                Task.succeed (Expect.equal True (Test.Run.matches "*" "anything at all"))
+            , Test.test "star-only matches empty string" <| \_ ->
+                Task.succeed (Expect.equal True (Test.Run.matches "*" ""))
+            , Test.test "double star matches anything" <| \_ ->
+                Task.succeed (Expect.equal True (Test.Run.matches "**" "anything"))
+            , Test.test "backtracking: star then literal" <| \_ ->
+                Task.succeed (Expect.equal True (Test.Run.matches "*b" "aab"))
+            , Test.test "qualified name matches correct suite" <| \_ ->
+                Task.succeed (Expect.equal True (Test.Run.matches "Suite.*" "Suite.test name"))
+            , Test.test "qualified name does not match wrong suite" <| \_ ->
+                Task.succeed (Expect.equal False (Test.Run.matches "Other.*" "Suite.test name"))
+            , Test.test "substring search with surrounding stars" <| \_ ->
+                Task.succeed (Expect.equal True (Test.Run.matches "*in place*" "writes file in place"))
+            , Test.test "trailing star after literal" <| \_ ->
+                Task.succeed (Expect.equal True (Test.Run.matches "pre*" "prefix"))
+            , Test.test "trailing star does not match when prefix is wrong" <| \_ ->
+                Task.succeed (Expect.equal False (Test.Run.matches "pre*" "notpre"))
+            ]
+        }
+    ]

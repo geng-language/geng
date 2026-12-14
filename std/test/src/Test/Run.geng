@@ -1,0 +1,715 @@
+module Test.Run exposing
+    ( Options, parse, usage
+    , Platform, Ending(..), execute
+    , TestResult, names, matches
+    , Outcome(..), Ran, runSuite
+    )
+
+{-| What a test runner is made of. A runner package (`test-runner-node`,
+`test-runner-os`, `test-runner-beam`) does only what its platform must: read
+the arguments, say whether standard output takes color, write a file, set the
+exit status. This module does the rest, the same on every platform.
+
+A runner takes these arguments:
+
+    -v, --verbose       a line for each test, with its time
+    -l, --list          list the selected tests' qualified names, and run nothing
+    --junit-xml PATH    write the results as JUnit XML
+    --json              write the run as events, one JSON object a line
+    --seed N            the run's fuzz seed (a run says which it used)
+    --fuzz N            how many inputs a fuzz test tries (100)
+    -h, --help          say this
+    PATTERN...          run the tests a glob matches
+
+A pattern is matched with a test's qualified name, `Suite / group / test`, and
+with each name above it, so `"Dict"` selects the suite `Dict` and
+`"Dict / insert*"` its groups and tests whose names start `insert`. `*` matches
+any characters and `?` one.
+
+@docs Options, parse, usage
+@docs Platform, Ending, execute
+@docs TestResult, names, matches
+
+
+## Running a suite inside a test
+
+@docs Outcome, Ran, runSuite
+
+-}
+
+import Console
+import Int64
+import Json.Encode as Encode
+import Task exposing (Task)
+import Test.Run.Glob as Glob
+import Test.Run.JUnit as JUnit
+import Test.Run.Report as Report
+import Test.Tree as Tree exposing (Suite(..))
+import Time
+import UInt32
+
+
+
+-- OPTIONS
+
+
+{-| A runner's arguments, parsed.
+-}
+type alias Options =
+    { patterns : Array String
+    , verbose : Bool
+    , list : Bool
+    , junitXml : Maybe String
+    , json : Bool
+    , seed : Maybe Int
+    , runs : Int
+    , help : Bool
+    }
+
+
+defaults : Options
+defaults =
+    { patterns = []
+    , verbose = False
+    , list = False
+    , junitXml = Nothing
+    , json = False
+    , seed = Nothing
+    , runs = 100
+    , help = False
+    }
+
+
+{-| Read a runner's arguments, or say what is wrong with them. Everything after
+`--` is a pattern.
+-}
+parse : Array String -> Result String Options
+parse args =
+    parseFrom defaults args
+
+
+parseFrom : Options -> Array String -> Result String Options
+parseFrom options args =
+    when Array.popFirst args is
+        Nothing ->
+            Ok options
+
+        Just { first, rest } ->
+            let
+                withValue what make =
+                    when Array.popFirst rest is
+                        Just next ->
+                            make next.first
+                                |> Result.andThen (\updated -> parseFrom updated next.rest)
+
+                        Nothing ->
+                            Err (first ++ " needs " ++ what)
+
+                count text =
+                    when String.toInt text is
+                        Just n ->
+                            if n >= 1 then
+                                Ok n
+
+                            else
+                                Err (first ++ " needs a number of at least 1, not " ++ text)
+
+                        Nothing ->
+                            Err (first ++ " needs a number, not " ++ text)
+            in
+            when first is
+                "-v" ->
+                    parseFrom { options | verbose = True } rest
+
+                "--verbose" ->
+                    parseFrom { options | verbose = True } rest
+
+                "-l" ->
+                    parseFrom { options | list = True } rest
+
+                "--list" ->
+                    parseFrom { options | list = True } rest
+
+                "--json" ->
+                    parseFrom { options | json = True } rest
+
+                "-h" ->
+                    parseFrom { options | help = True } rest
+
+                "--help" ->
+                    parseFrom { options | help = True } rest
+
+                "--junit-xml" ->
+                    withValue "a path" (\path -> Ok { options | junitXml = Just path })
+
+                "--seed" ->
+                    withValue "a number"
+                        (\text ->
+                            when String.toInt text is
+                                Just n ->
+                                    if n >= 0 then
+                                        Ok { options | seed = Just n }
+
+                                    else
+                                        Err ("--seed needs a number of at least 0, not " ++ text)
+
+                                Nothing ->
+                                    Err ("--seed needs a number, not " ++ text)
+                        )
+
+                "--fuzz" ->
+                    withValue "a number" (\text -> count text |> Result.map (\n -> { options | runs = n }))
+
+                "--" ->
+                    Ok { options | patterns = options.patterns ++ rest }
+
+                _ ->
+                    if String.startsWith "-" first && first /= "-" then
+                        Err ("there is no option " ++ first ++ "; --help lists them")
+
+                    else
+                        parseFrom { options | patterns = Array.pushLast first options.patterns } rest
+
+
+{-| What `--help` writes.
+-}
+usage : String
+usage =
+    String.join "\n"
+        [ "Run the tests, or those the patterns select."
+        , ""
+        , "    [OPTIONS] [PATTERN...]"
+        , ""
+        , "  -v, --verbose       a line for each test, with its time"
+        , "  -l, --list          list the selected tests' qualified names, and run nothing"
+        , "  --junit-xml PATH    write the results as JUnit XML"
+        , "  --json              write the run as events, one JSON object a line"
+        , "  --seed N            the run's fuzz seed (a run says which it used)"
+        , "  --fuzz N            how many inputs a fuzz test tries (100)"
+        , "  -h, --help          say this"
+        , ""
+        , "A pattern is a glob matched with a test's qualified name,"
+        , "\"Suite / group / test\", and with each name above it: * is any"
+        , "characters and ? one."
+        , ""
+        ]
+
+
+
+-- RUNNING
+
+
+{-| What only the platform can do.
+
+  - `useColor`: whether standard output is a terminal that takes color, and
+    `NO_COLOR` is not set.
+  - `writeFile`: write a file, given its path and text, or `Nothing` when the
+    program has no permission to, so that `--junit-xml` stops the run.
+  - `scope`: run a test, with its set-up and tear-down, inside what the
+    platform gives each test (on the BEAM, a supervisor that what it starts runs
+    under, stopped when it has ended), or as it is.
+
+-}
+type alias Platform =
+    { useColor : Bool
+    , writeFile : Maybe (String -> String -> Task String {})
+    , scope : Task Never TestResult -> Task Never TestResult
+    }
+
+
+{-| How a run that did not succeed ended: a selected test failed or erred, or
+the run was stopped, with what to say.
+-}
+type Ending
+    = TestsFailed
+    | Stopped String
+
+
+{-| A run: the help, the list, or the global set-up, the selected tests with
+their report written as they end, the JUnit file, and the global tear-down.
+-}
+execute :
+    Platform
+    ->
+        { suites : Array Suite
+        , globalSetUp : Task String {}
+        , globalTearDown : Task String {}
+        }
+    -> Options
+    -> Task Ending {}
+execute platform run options =
+    if options.help then
+        Console.write usage
+
+    else if options.list then
+        Console.write (String.join "\n" (Array.keepIf (isSelected options.patterns) (names run.suites)) ++ "\n")
+
+    else
+        seedFor options
+            |> Task.andThen
+                (\seed ->
+                    Time.now
+                        |> Task.andThen
+                            (\start ->
+                                startRun options seed
+                                    |> Task.andThen (\_ -> run.globalSetUp |> Task.mapError (\e -> Stopped ("globalSetUp: " ++ e)))
+                                    |> Task.andThen
+                                        (\_ ->
+                                            runAll platform options seed run.suites
+                                                |> Task.mapError never
+                                        )
+                                    |> Task.andThen
+                                        (\results ->
+                                            finish platform options seed start results
+                                                |> Task.mapError Stopped
+                                                |> Task.andThen (\_ -> run.globalTearDown |> Task.mapError (\e -> Stopped ("globalTearDown: " ++ e)))
+                                                |> Task.andThen (\_ -> endingOf results)
+                                        )
+                            )
+                )
+
+
+seedFor : Options -> Task x Int
+seedFor options =
+    when options.seed is
+        Just seed ->
+            Task.succeed seed
+
+        Nothing ->
+            Time.now
+                |> Task.map (\t -> Int64.toInt (modBy 2147483648 (Time.posixToMillis t)))
+
+
+{-| Every test's qualified name, in the order they run.
+-}
+names : Array Suite -> Array String
+names suites =
+    Array.mapAndFlatten (\(Suite s) -> s.testNames) suites
+
+
+{-| Whether a glob matches a name: `*` is any characters, `?` one, and the rest
+is itself.
+-}
+matches : String -> String -> Bool
+matches =
+    Glob.matches
+
+
+isSelected : Array String -> String -> Bool
+isSelected patterns qualified =
+    if Array.isEmpty patterns then
+        True
+
+    else
+        let
+            parts =
+                String.split Tree.separator qualified
+
+            prefixes =
+                Array.range 1 (Array.length parts)
+                    |> Array.map (\n -> Tree.qualify (Array.takeFirst n parts))
+        in
+        Array.any (\p -> Array.any (Glob.matches p) prefixes) patterns
+
+
+contextFor : Platform -> Options -> Int -> (String -> String -> Task Never {}) -> (Tree.TestResult -> Task Never {}) -> Tree.Context
+contextFor platform options seed onStart onDone =
+    { isSelected = isSelected options.patterns
+    , runs = options.runs
+    , seed = UInt32.fromIntWrap seed
+    , deadline = Tree.defaultDeadline
+    , onTestStart = onStart
+    , onTestDone = onDone
+    , scope = platform.scope
+    }
+
+
+runAll : Platform -> Options -> Int -> Array Suite -> Task Never (Array SuiteResult)
+runAll platform options seed suites =
+    let
+        context =
+            if options.json then
+                contextFor platform options
+                    seed
+                    (\suite test -> event [ action "run", field "suite" suite, field "test" test ])
+                    (\r ->
+                        outputEvents r
+                            |> Task.andThen (\_ -> event [ action (outcomeAction r.outcome), field "suite" r.suite, field "test" r.name, elapsed r.durationMs ])
+                    )
+
+            else if options.verbose then
+                contextFor platform options
+                    seed
+                    (\_ _ -> Task.succeed {})
+                    (\r ->
+                        line
+                            (Report.verboseLine platform.useColor r
+                                ++ (if r.output == "" then
+                                        ""
+
+                                    else
+                                        "\n" ++ r.output
+                                   )
+                            )
+                    )
+
+            else
+                contextFor platform options seed (\_ _ -> Task.succeed {}) (\_ -> Task.succeed {})
+    in
+    Array.foldl
+        (\(Suite s) acc ->
+            acc
+                |> Task.andThen
+                    (\soFar ->
+                        suiteStarted options s.name s.testNames
+                            |> Task.andThen (\_ -> s.run context)
+                            |> Task.andThen
+                                (\r ->
+                                    suiteEnded platform options r
+                                        |> Task.map (\_ -> Array.pushLast r soFar)
+                                )
+                    )
+        )
+        (Task.succeed [])
+        suites
+
+
+suiteStarted : Options -> String -> Array String -> Task Never {}
+suiteStarted options name testNames =
+    if options.json && Array.any (isSelected options.patterns) testNames then
+        event [ action "start", field "suite" name ]
+
+    else
+        Task.succeed {}
+
+
+{-| The end of a suite: a line for it, unless a verbose run selected none of
+its tests, or the events that end it.
+-}
+suiteEnded : Platform -> Options -> SuiteResult -> Task Never {}
+suiteEnded platform options r =
+    if options.json then
+        if Array.isEmpty r.results && r.suiteError == Nothing then
+            Task.succeed {}
+
+        else
+            (when r.suiteError is
+                Just e ->
+                    event [ action "output", field "suite" r.name, field "output" (e ++ "\n") ]
+
+                Nothing ->
+                    Task.succeed {}
+            )
+                |> Task.andThen (\_ -> event [ action (suiteAction r), field "suite" r.name, elapsed r.durationMs ])
+
+    else if options.verbose then
+        if Array.isEmpty r.results then
+            Task.succeed {}
+
+        else
+            line (Report.suiteLine platform.useColor r ++ "\n")
+
+    else if Array.isEmpty r.results && r.suiteError == Nothing then
+        -- None of its tests was selected.
+        Task.succeed {}
+
+    else
+        line (Report.suiteLine platform.useColor r)
+
+
+startRun : Options -> Int -> Task x {}
+startRun options seed =
+    if options.json then
+        event [ action "start", field "output" ("fuzz seed " ++ String.fromInt seed ++ "\n") ]
+
+    else
+        Task.succeed {}
+
+
+{-| The end of a run: each failure in full and the counts, or the event that
+ends it, then the JUnit file.
+-}
+finish : Platform -> Options -> Int -> Time.Posix -> Array SuiteResult -> Task String {}
+finish platform options seed start results =
+    Time.now
+        |> Task.andThen
+            (\end ->
+                if options.json then
+                    event [ action (runAction results), elapsed (Tree.millisBetween start end) ]
+
+                else
+                    Console.write (separatorBefore options results ++ Report.tail { useColor = platform.useColor, seed = seed } results ++ "\n")
+            )
+        |> Task.andThen
+            (\_ ->
+                when { path = options.junitXml, write = platform.writeFile } is
+                    { path = Just path, write = Just write } ->
+                        write path (JUnit.toXmlString results)
+                            |> Task.mapError (\e -> "could not write JUnit XML: " ++ e)
+
+                    { path = Just _, write = Nothing } ->
+                        Task.fail "could not write JUnit XML: this test program has no permission to write files; the runner's runWith gives it one"
+
+                    { path = Nothing } ->
+                        Task.succeed {}
+            )
+
+
+separatorBefore : Options -> Array SuiteResult -> String
+separatorBefore options results =
+    if options.verbose then
+        if Array.any (\r -> not (Array.isEmpty r.results)) results then
+            "\n"
+
+        else
+            ""
+
+    else if Array.isEmpty results then
+        ""
+
+    else
+        "\n\n"
+
+
+isBad : SuiteResult -> Bool
+isBad r =
+    r.suiteError /= Nothing || Array.any (\t -> Tree.outcomeIsBad t.outcome) r.results
+
+
+endingOf : Array SuiteResult -> Task Ending {}
+endingOf results =
+    if Array.any isBad results then
+        Task.fail TestsFailed
+
+    else
+        Task.succeed {}
+
+
+line : String -> Task x {}
+line text =
+    Console.write (text ++ "\n")
+
+
+
+-- EVENTS
+
+
+{-| One event of `--json`, as `go test -json` writes one: `time`, `action`,
+and those of `suite`, `test`, `elapsed` (seconds) and `output` it has.
+-}
+event : Array { key : String, value : Encode.Value } -> Task x {}
+event fields =
+    Time.now
+        |> Task.andThen
+            (\now ->
+                line (Encode.encode 0 (Encode.object (Array.pushFirst (field "time" (isoTime now)) fields)))
+            )
+
+
+field : String -> String -> { key : String, value : Encode.Value }
+field key value =
+    { key = key, value = Encode.string value }
+
+
+action : String -> { key : String, value : Encode.Value }
+action name =
+    field "action" name
+
+
+elapsed : Int -> { key : String, value : Encode.Value }
+elapsed ms =
+    { key = "elapsed", value = Encode.float (toFloat ms / 1000) }
+
+
+outputEvents : Tree.TestResult -> Task Never {}
+outputEvents r =
+    let
+        texts =
+            [ when r.outcome is
+                Tree.Passed ->
+                    ""
+
+                Tree.Failed m ->
+                    m
+
+                Tree.Errored m ->
+                    m
+            , r.output
+            ]
+                |> Array.keepIf (\t -> t /= "")
+    in
+    Array.foldl
+        (\text acc -> acc |> Task.andThen (\_ -> event [ action "output", field "suite" r.suite, field "test" r.name, field "output" (text ++ "\n") ]))
+        (Task.succeed {})
+        texts
+
+
+outcomeAction : Tree.Outcome -> String
+outcomeAction outcome =
+    when outcome is
+        Tree.Passed ->
+            "pass"
+
+        Tree.Failed _ ->
+            "fail"
+
+        Tree.Errored _ ->
+            "error"
+
+
+suiteAction : SuiteResult -> String
+suiteAction r =
+    if isBad r then
+        "fail"
+
+    else
+        "pass"
+
+
+runAction : Array SuiteResult -> String
+runAction results =
+    if Array.any isBad results then
+        "fail"
+
+    else
+        "pass"
+
+
+{-| A time as RFC 3339 in UTC, to the millisecond.
+-}
+isoTime : Time.Posix -> String
+isoTime posix =
+    let
+        ms =
+            Time.posixToMillis posix
+
+        -- A time before 1970 is not one a test runs at.
+        days =
+            Int64.toInt (ms // 86400000)
+
+        inDay =
+            Int64.toInt (modBy 86400000 ms)
+
+        z =
+            days + 719468
+
+        era =
+            z // 146097
+
+        doe =
+            z - era * 146097
+
+        yoe =
+            (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+
+        doy =
+            doe - (365 * yoe + yoe // 4 - yoe // 100)
+
+        mp =
+            (5 * doy + 2) // 153
+
+        day =
+            doy - (153 * mp + 2) // 5 + 1
+
+        month =
+            if mp < 10 then
+                mp + 3
+
+            else
+                mp - 9
+
+        year =
+            yoe
+                + era
+                * 400
+                + (if month <= 2 then
+                    1
+
+                   else
+                    0
+                  )
+
+        pad n width =
+            String.padLeft width '0' (String.fromInt n)
+    in
+    pad year 4
+        ++ "-"
+        ++ pad month 2
+        ++ "-"
+        ++ pad day 2
+        ++ "T"
+        ++ pad (inDay // 3600000) 2
+        ++ ":"
+        ++ pad (modBy 60 (inDay // 60000)) 2
+        ++ ":"
+        ++ pad (modBy 60 (inDay // 1000)) 2
+        ++ "."
+        ++ pad (modBy 1000 inDay) 3
+        ++ "Z"
+
+
+-- INSIDE A TEST
+
+
+{-| A test's result, as a platform's `scope` is given it.
+-}
+type alias TestResult =
+    Tree.TestResult
+
+
+type alias SuiteResult =
+    Tree.SuiteResult
+
+
+{-| A test's outcome, for a test of a test framework or of a runner.
+-}
+type Outcome
+    = Passed
+    | Failed String
+    | Errored String
+
+
+{-| What [`runSuite`](#runSuite) answers: each selected test's name inside the
+suite and its outcome, in order, and what failed that was no one test's.
+-}
+type alias Ran =
+    { suite : String
+    , tests : Array { name : String, outcome : Outcome }
+    , suiteError : Maybe String
+    }
+
+
+{-| Run a suite's tests that a predicate of their qualified names selects, with
+fuzz seed 0, writing nothing.
+-}
+runSuite : (String -> Bool) -> Suite -> Task Never Ran
+runSuite selected (Suite s) =
+    s.run
+        { isSelected = selected
+        , runs = 100
+        , seed = 0
+        , deadline = Tree.defaultDeadline
+        , onTestStart = \_ _ -> Task.succeed {}
+        , onTestDone = \_ -> Task.succeed {}
+        , scope = identity
+        }
+        |> Task.map
+            (\r ->
+                { suite = r.name
+                , tests = Array.map (\t -> { name = t.name, outcome = outcomeFrom t.outcome }) r.results
+                , suiteError = r.suiteError
+                }
+            )
+
+
+outcomeFrom : Tree.Outcome -> Outcome
+outcomeFrom outcome =
+    when outcome is
+        Tree.Passed ->
+            Passed
+
+        Tree.Failed m ->
+            Failed m
+
+        Tree.Errored m ->
+            Errored m

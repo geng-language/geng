@@ -1,0 +1,44 @@
+module ScalingTests exposing (scalingTests)
+
+{-| `Test.Scaling.expect` on points written down, so that what it judges is
+held whatever a run measures (geng-lang `m3-cost.md` D755).
+-}
+
+import Expect
+import Helpers exposing (expectToFail)
+import Int64
+import Test exposing (Test, group, pure)
+import Test.Scaling as Scaling
+
+
+points : Array { size : Int, work : Int } -> Array Scaling.Point
+points =
+    Array.map (\p -> { size = p.size, work = Int64.fromInt p.work })
+
+
+scalingTests : Test {}
+scalingTests =
+    group "Test.Scaling.expect"
+        [ pure "linear work is linear" <| \{} ->
+            Scaling.expect Scaling.Linear (points [ { size = 1000, work = 410 }, { size = 4000, work = 1650 }, { size = 16000, work = 6500 } ])
+        , pure "quadratic work is not linear" <| \{} ->
+            expectToFail <| Scaling.expect Scaling.Linear (points [ { size = 1000, work = 100 }, { size = 4000, work = 1600 }, { size = 16000, work = 25600 } ])
+        , pure "quadratic work is quadratic" <| \{} ->
+            Scaling.expect Scaling.Quadratic (points [ { size = 1000, work = 100 }, { size = 4000, work = 1600 }, { size = 16000, work = 25600 } ])
+        , pure "n log n work is n log n" <| \{} ->
+            Scaling.expect Scaling.NLogN (points [ { size = 1024, work = 10240 }, { size = 4096, work = 49152 }, { size = 16384, work = 229376 } ])
+        , pure "one step past the bound is noise" <| \{} ->
+            Scaling.expect Scaling.Linear (points [ { size = 1000, work = 100 }, { size = 4000, work = 700 }, { size = 16000, work = 2800 } ])
+        , pure "two steps past the bound fail" <| \{} ->
+            expectToFail <| Scaling.expect Scaling.Linear (points [ { size = 1000, work = 100 }, { size = 4000, work = 700 }, { size = 16000, work = 4900 } ])
+        , pure "two steps past the bound, later, fail" <| \{} ->
+            expectToFail <| Scaling.expect Scaling.Linear (points [ { size = 1000, work = 100 }, { size = 4000, work = 400 }, { size = 16000, work = 2800 }, { size = 64000, work = 19600 } ])
+        , pure "a size of no work is too small to judge" <| \{} ->
+            expectToFail <| Scaling.expect Scaling.Linear (points [ { size = 1, work = 0 }, { size = 4, work = 1 }, { size = 16, work = 4 } ])
+        , pure "two sizes are too few" <| \{} ->
+            expectToFail <| Scaling.expect Scaling.Linear (points [ { size = 1000, work = 100 }, { size = 4000, work = 400 } ])
+        , pure "steps of other ratios: linear at ×2" <| \{} ->
+            Scaling.expect Scaling.Linear (points [ { size = 1000, work = 100 }, { size = 2000, work = 210 }, { size = 4000, work = 410 } ])
+        , pure "steps of other ratios: quadratic at ×2 is not linear" <| \{} ->
+            expectToFail <| Scaling.expect Scaling.Linear (points [ { size = 1000, work = 100 }, { size = 2000, work = 400 }, { size = 4000, work = 1600 } ])
+        ]

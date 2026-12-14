@@ -1,0 +1,1861 @@
+module Fuzz exposing
+    ( Fuzzer, examples, labelExamples
+    , int, intRange, uniformInt, intAtLeast, intAtMost
+    , float, niceFloat, percentage, floatRange, floatAtLeast, floatAtMost
+    , char, asciiChar
+    , string, stringOfLength, stringOfLengthBetween, asciiString, asciiStringOfLength, asciiStringOfLengthBetween
+    , pair, triple
+    , array, arrayOfLength, arrayOfLengthBetween, shuffledArray
+    , maybe, result
+    , bool, unit, order, weightedBool
+    , oneOf, oneOfValues, frequency, frequencyValues
+    , constant, invalid, filter
+    , map, map2, map3, map4, map5, map6, map7, map8, andMap
+    , andThen, lazy, sequence, traverse
+    , fromGenerator
+    )
+
+{-| This is a library of _fuzzers_ you can use to supply values to your fuzz
+tests. You can typically pick out which ones you need according to their types.
+
+A `Fuzzer a` knows how to create values of type `a`. It can create them randomly,
+so that your test's expectations are run against many values. Fuzzers will often
+generate edge cases likely to find bugs. If the fuzzer can make your test fail,
+the test runner also knows how to "simplify" that failing input into more minimal
+examples, some of which might also cause the tests to fail. In this way, fuzzers
+can usually find the simplest input that reproduces a bug.
+
+
+## Fuzzers
+
+@docs Fuzzer, examples, labelExamples
+
+
+## Number fuzzers
+
+@docs int, intRange, uniformInt, intAtLeast, intAtMost
+@docs float, niceFloat, percentage, floatRange, floatAtLeast, floatAtMost
+
+
+## String-related fuzzers
+
+@docs char, asciiChar
+@docs string, stringOfLength, stringOfLengthBetween, asciiString, asciiStringOfLength, asciiStringOfLengthBetween
+
+
+## Collection fuzzers
+
+@docs pair, triple
+@docs array, arrayOfLength, arrayOfLengthBetween, shuffledArray
+@docs maybe, result
+
+
+## Other fuzzers
+
+@docs bool, unit, order, weightedBool
+
+
+## Choosing fuzzers
+
+@docs oneOf, oneOfValues, frequency, frequencyValues
+
+
+## Working with Fuzzers
+
+@docs constant, invalid, filter
+@docs map, map2, map3, map4, map5, map6, map7, map8, andMap
+@docs andThen, lazy, sequence, traverse
+
+
+## Misc helpers
+
+@docs fromGenerator
+
+-}
+
+import Array exposing (Array)
+import Bitwise
+import Char
+import Dict exposing (Dict)
+import Fuzz.Float
+import Fuzz.Internal exposing (Fuzzer(..))
+import GenResult exposing (GenResult(..))
+import Int64
+import MicroDictExtra as Dict
+import PRNG exposing (PRNG(..))
+import Random
+import RandomRun
+import Math
+import UInt32
+
+
+{-| The representation of fuzzers is opaque. Conceptually, a `Fuzzer a` consists
+of a way to randomly generate values of type `a` in a way allowing the test runner
+to simplify those values.
+-}
+type alias Fuzzer a =
+    Fuzz.Internal.Fuzzer a
+
+
+{-| A fuzzer for the unit value. Unit is a type with only one value, commonly
+used as a placeholder.
+-}
+unit : Fuzzer {}
+unit =
+    constant {}
+
+
+{-| A fuzzer for boolean values. It's useful when building up fuzzers of complex
+types that contain a boolean somewhere.
+
+We recommend against writing tests fuzzing over booleans. Write a unit test for
+the true and false cases explicitly.
+
+Simplifies in order `False < True`.
+
+-}
+bool : Fuzzer Bool
+bool =
+    oneOfValues [ False, True ]
+
+
+{-| A fuzzer for order values.
+
+Simplifies in order `LT < EQ < GT`.
+
+-}
+order : Fuzzer Order
+order =
+    oneOfValues [ LT, EQ, GT ]
+
+
+intBucketingThreshold : Int
+intBucketingThreshold =
+    255
+
+
+intPreferences : Array { weight : Int, bits : Int }
+intPreferences =
+    [ { weight = 4, bits = 4 } -- 0..15
+    , { weight = 8, bits = 8 } -- 0..255
+    , { weight = 2, bits = 16 } -- 0..65535
+    , { weight = 1, bits = 32 } -- 0..4294967295
+    ]
+
+
+{-| A fuzzer for int values. It will never produce `NaN`, `Infinity`, or
+`-Infinity`.
+
+This fuzzer will generate values in the range `Random.minInt .. Random.maxInt`.
+
+  - Simplifies towards 0
+  - Prefers positive values over negative ones
+  - Prefers smaller values over larger ones
+
+-}
+int : Fuzzer Int
+int =
+    intPreferences
+        |> Array.map (\{ weight, bits } -> { weight = weight, fuzzer = intBits bits })
+        |> intFrequency
+        |> map
+            (\n ->
+                let
+                    isNegative =
+                        Bitwise.and 1 n == 1
+
+                    -- At most 31 bits, so it is an `Int` on Geng too.
+                    withoutFirstBit =
+                        UInt32.toIntWrap (Bitwise.shiftRightZfBy 1 n)
+                in
+                if isNegative then
+                    negate withoutFirstBit
+
+                else
+                    withoutFirstBit
+            )
+
+
+{-| An unsigned integer taken uniformly from the range 0..(2^n)-1, as a choice:
+on Geng a 32-bit one is a `UInt32`, since it does not fit an `Int`.
+-}
+intBits : Int -> Fuzzer UInt32
+intBits bitsCount =
+    uniformChoice
+        (if bitsCount >= 32 then
+            0xFFFFFFFF
+
+         else
+            Bitwise.shiftLeftBy bitsCount 1 - 1
+        )
+
+
+{-| A fuzzer that will generate values in range n..`Random.maxInt`.
+-}
+intAtLeast : Int -> Fuzzer Int
+intAtLeast n =
+    intRange n Random.maxInt
+
+
+{-| A fuzzer that will generate values in range `Random.minInt`..n.
+-}
+intAtMost : Int -> Fuzzer Int
+intAtMost n =
+    intRange Random.minInt n
+
+
+{-| A fuzzer for int values between a given minimum and maximum value,
+inclusive. Shrunk values will also be within the range.
+-}
+intRange : Int -> Int -> Fuzzer Int
+intRange lo hi =
+    if hi < lo then
+        intRange hi lo
+
+    else if lo == hi then
+        constant lo
+
+    else
+        let
+            -- The width of the range is up to 2^32 - 1, which is a choice and
+            -- not an `Int` on Geng. Adding it back to an end is `Int`
+            -- arithmetic that wraps, and lands on the right answer because
+            -- the answer is in range.
+            int_ : UInt32 -> Fuzzer UInt32
+            int_ upperLimit =
+                {- Two variants:
+
+                   1. If the range of numbers is low enough, we skip the
+                      bucketing and just do uniform choice in the whole range.
+
+                      Meaning `intRange INT_BELOW_THRESHOLD` will only draw
+                      one integer.
+
+                   2. If the range is above some threshold, we turn on the
+                      bucketing and prefer smaller values.
+
+                      Meaning `intRange INT_ABOVE_THRESHOLD` will draw
+                      two integers: one for the bucket and one for the actual
+                      integer inside.
+                -}
+                if UInt32.toInt upperLimit <= intBucketingThreshold && upperLimit <= 0x7FFFFFFF then
+                    {- TODO PERF: is
+                           intBits bitsCount |> map (modBy (upperLimit + 1))
+                       faster than
+                           uniformInt upperLimit
+                       ?
+                    -}
+                    uniformChoice upperLimit
+
+                else
+                    let
+                        range : Int64
+                        range =
+                            Int64.fromUInt32 upperLimit + 1
+
+                        maxBits : Int
+                        maxBits =
+                            range
+                                -- find how many bits the number takes
+                                |> Int64.toFloat
+                                |> Math.logBase 2
+                                |> Math.ceiling
+                                -- then find the next power of 2 (which is what our intPreferences are)
+                                |> toFloat
+                                |> Math.logBase 2
+                                |> Math.ceiling
+                                |> (\n -> 2 ^ n)
+                    in
+                    intPreferences
+                        |> Array.keepIf (\{ bits } -> bits <= maxBits)
+                        |> (\array_ ->
+                                {- failsafe for values taking less than 4 bits
+                                   (lowest bitcount in intPreferences)
+                                -}
+                                if Array.isEmpty array_ then
+                                    Array.takeFirst 1 intPreferences
+
+                                else
+                                    array_
+                           )
+                        |> Array.map (\{ weight, bits } -> { weight = weight, fuzzer = intBits bits })
+                        |> intFrequency
+                        |> map (\n -> UInt32.fromInt64Wrap (modBy range (Int64.fromUInt32 n)))
+
+            width : UInt32
+            width =
+                UInt32.fromIntWrap (hi - lo)
+        in
+        if lo >= 0 then
+            -- both non-negative
+            int_ width
+                {- intRange 2 5: uniformInt 3: 0,1,2,3
+                   => (+) 2 => 2,3,4,5
+                   simplifying towards zero, not Inf
+                -}
+                |> map (\n -> UInt32.toIntWrap n + lo)
+
+        else if hi <= 0 then
+            -- both negative
+            int_ width
+                {- intRange -5 -2: uniformInt 3: 0,1,2,3
+                   => negate => -0,-1,-2,-3
+                   => (+) -2 => -2,-3,-4,-5
+                   simplifying towards zero, not -Inf
+                -}
+                |> map (\n -> hi - UInt32.toIntWrap n)
+
+        else
+            {- somewhere in the middle, divide it into negative and positive ranges,
+               both of which will simplify towards zero. We prefer positive values.
+            -}
+            oneOf
+                [ intRange 0 hi -- the conditions above guarantee hi >= 1
+                , intRange lo -1 -- the conditions above guarantee lo <= -1
+                ]
+
+
+{-| A fuzzer for float values.
+
+Will prefer integer values, nice fractions and positive numbers over the rest.
+
+Will occasionally try infinities and NaN. If you don't want to generate these,
+use [`Fuzz.niceFloat`](#niceFloat).
+
+-}
+float : Fuzzer Float
+float =
+    intFrequency
+        [ {- Just to shrink nicely. The wellShrinkingFloat below needs 3 items
+             in the RandomRun so sometimes it's not an option anymore.
+          -}
+          { weight = 1, fuzzer = constant 0 }
+        , { weight = 5, fuzzer = wellShrinkingFloat }
+        , { weight = 1, fuzzer = constant (1 / 0) }
+        , { weight = 1, fuzzer = constant (-1 / 0) }
+        , { weight = 1, fuzzer = constant (0 / 0) }
+        ]
+
+
+{-| A fuzzer for float values.
+
+Will prefer integer values, nice fractions and positive numbers over the rest.
+
+Will never try infinities or NaN.
+
+-}
+niceFloat : Fuzzer Float
+niceFloat =
+    wellShrinkingFloat
+
+
+{-| This float fuzzer will prefer non-fractional floats and (if it must) nice
+fractions.
+-}
+wellShrinkingFloat : Fuzzer Float
+wellShrinkingFloat =
+    map3
+        (\hi lo shouldNegate ->
+            let
+                f : Float
+                f =
+                    Fuzz.Float.wellShrinkingFloat { hi = hi, lo = lo }
+            in
+            if shouldNegate then
+                negate f
+
+            else
+                f
+        )
+        int32
+        int32
+        bool
+        |> filter (\n -> not (isInfinite n || isNaN n))
+
+
+{-| Fuzzer generating floats in range `n..Infinity`.
+
+The positive part of the range will shrink nicely, the negative part will shrink uniformly.
+
+The fuzzer will occasionally try the minimum, 0 (if in range) and Infinity.
+
+-}
+floatAtLeast : Float -> Fuzzer Float
+floatAtLeast n =
+    if n <= 0 then
+        intFrequency
+            [ { weight = 4, fuzzer = floatRange n 0 }
+            , { weight = 4, fuzzer = wellShrinkingFloat |> map Math.abs }
+            , { weight = 2, fuzzer = constant n }
+            , { weight = 2, fuzzer = constant (1 / 0) }
+            , { weight = 1, fuzzer = constant 0 }
+            ]
+
+    else
+        intFrequency
+            [ { weight = 8, fuzzer = wellShrinkingFloat |> map (\x -> n + Math.abs x) }
+            , { weight = 2, fuzzer = constant n }
+            , { weight = 2, fuzzer = constant (1 / 0) }
+            ]
+
+
+{-| Fuzzer generating floats in range `-Infinity..n`.
+
+The negative part of the range will shrink nicely, the positive part will shrink uniformly.
+
+The fuzzer will occasionally try the maximum, 0 (if in range) and -Infinity.
+
+-}
+floatAtMost : Float -> Fuzzer Float
+floatAtMost n =
+    if n >= 0 then
+        intFrequency
+            [ { weight = 4, fuzzer = floatRange 0 n }
+            , { weight = 4, fuzzer = wellShrinkingFloat |> map (negate << Math.abs) }
+            , { weight = 2, fuzzer = constant n }
+            , { weight = 2, fuzzer = constant (-1 / 0) }
+            , { weight = 1, fuzzer = constant 0 }
+            ]
+
+    else
+        intFrequency
+            [ { weight = 8, fuzzer = wellShrinkingFloat |> map (\x -> n - Math.abs x) }
+            , { weight = 2, fuzzer = constant n }
+            , { weight = 2, fuzzer = constant (-1 / 0) }
+            ]
+
+
+{-| A fuzzer for float values within between a given minimum and maximum (inclusive).
+
+Shrunken values will also be within the range.
+
+-}
+floatRange : Float -> Float -> Fuzzer Float
+floatRange lo hi =
+    if hi < lo then
+        floatRange hi lo
+
+    else if lo == hi then
+        constant lo
+
+    else if lo >= 0 then
+        -- both non-negative
+        intFrequency
+            [ { weight = 1, fuzzer = constant lo }
+            , { weight = 1, fuzzer = constant hi }
+            , { weight = 4, fuzzer = scaledFloat lo hi }
+            ]
+
+    else if hi <= 0 then
+        -- both negative
+        intFrequency
+            [ { weight = 1, fuzzer = constant lo }
+            , { weight = 1, fuzzer = constant hi }
+            , { weight = 4
+              , fuzzer = scaledFloat (negate hi) (negate lo)
+                    -- simplify towards zero
+                    |> map negate
+              }
+            ]
+
+    else
+        {- somewhere in the middle, divide it into negative and positive ranges,
+           both of which will simplify towards zero. We prefer positive values.
+        -}
+        intFrequency
+            [ { weight = 1, fuzzer = constant 0 }
+            , { weight = 2, fuzzer = constant lo }
+            , { weight = 2, fuzzer = constant hi }
+            , { weight = 4, fuzzer = scaledFloat 0 (negate lo) |> map negate }
+            , { weight = 4, fuzzer = scaledFloat 0 hi }
+            ]
+
+
+{-| This float fuzzer won't shrink nicely (to integers or nice fractions). For
+that, use `wellShrinkingFloat`.
+-}
+scaledFloat : Float -> Float -> Fuzzer Float
+scaledFloat lo hi =
+    if lo == hi then
+        constant lo
+
+    else if lo > hi then
+        scaledFloat hi lo
+
+    else
+        percentage
+            |> map (\f -> f * (hi - lo) + lo)
+
+
+{-| A fuzzer for percentage values. Generates random floats between `0.0`
+inclusive and `1.0` exclusive, in an uniform fashion.
+
+Will occasionally try the boundaries.
+
+Doesn't shrink to nice values like [`Fuzz.float`](#float) does; shrinks towards
+zero.
+
+-}
+percentage : Fuzzer Float
+percentage =
+    {- We can't use Random.Generators here as all fuzzed values must be
+       representable as one or more ints. We generally use a pair of 32bit ints
+       to represent a 64bit float.
+
+       Here we know the top 12 bits of the high int wouldn't be used for the
+       mantissa calculations so we don't bother generating those.
+    -}
+    intFrequency
+        [ { weight = 1, fuzzer = constant 0 }
+        , { weight = 1, fuzzer = constant Fuzz.Float.maxFractionalFloat } -- just barely below 1
+        , { weight = 4
+          , fuzzer = pair (uniformChoice 0x000FFFFF) int32
+                |> map (\{ first, second } -> Fuzz.Float.fractionalFloat { hi = first, lo = second })
+          }
+        ]
+
+
+int32 : Fuzzer UInt32
+int32 =
+    uniformChoice 0xFFFFFFFF
+
+
+{-| A fuzzer for simple ASCII char values (range 32..126).
+Skips control characters and the extended character set.
+
+For more serious char fuzzing look at [`Fuzz.char`](#char) which generates the
+whole Unicode range.
+
+-}
+asciiChar : Fuzzer Char
+asciiChar =
+    -- TODO: what about preferring nasty chars like \, /, $, @ (interpolation, SQL injections, ...)?
+    intRange 32 126
+        |> map charFromValidCode
+
+
+{-| A fuzzer for arbitrary Unicode char values.
+
+Avoids surrogate pairs or their components (`0xD800..0xDFFF`).
+
+Will prefer ASCII characters, whitespace, and some examples known to cause
+trouble, like combining diacritics marks and emojis.
+
+-}
+char : Fuzzer Char
+char =
+    let
+        whitespaceChar : Fuzzer Char
+        whitespaceChar =
+            oneOfValues
+                [ ' '
+                , '\t'
+                , '\n'
+                ]
+
+        combiningDiacriticalMarkChar : Fuzzer Char
+        combiningDiacriticalMarkChar =
+            -- going a roundabout way about this to keep Vim from being confused about unclosed strings
+            oneOfValues
+                [ charFromValidCode 0x0302 -- combining circumflex accent
+                , charFromValidCode 0x0303 -- combining tilde
+                , charFromValidCode 0x0308 -- combining diaeresis
+                ]
+
+        emojiChar : Fuzzer Char
+        emojiChar =
+            oneOfValues
+                [ '🌈'
+                , '❤'
+                , '🔥'
+                ]
+
+        {- Note: This can produce garbage values as Unicode doesn't use all valid values.
+
+           0xD800..0xDFFF are surrogate code units and would break tests like
+           `(str |> reverse |> reverse) == str` because of being converted to
+           0xFFFD REPLACEMENT CHARACTER.
+        -}
+        arbitraryUnicodeChar : Fuzzer Char
+        arbitraryUnicodeChar =
+            intRange 0 0x0010FFFF
+                |> filter (\n -> not (n >= 0xD800 && n <= 0xDFFF))
+                |> map charFromValidCode
+    in
+    intFrequency
+        [ { weight = 5, fuzzer = asciiChar }
+        , { weight = 2, fuzzer = whitespaceChar }
+        , { weight = 1, fuzzer = combiningDiacriticalMarkChar }
+        , { weight = 1, fuzzer = emojiChar }
+        , { weight = 1, fuzzer = arbitraryUnicodeChar }
+        ]
+
+
+{-| Generates random unicode strings of up to 10 characters.
+-}
+string : Fuzzer String
+string =
+    stringOfLengthBetween 0 10
+
+
+{-| Generates random unicode strings of a given length.
+
+Note that some unicode characters have `String.length` of 2. This fuzzer will
+make sure the `String.length` of the returned string is equal to the wanted
+length, even if it will mean there are less characters. If you instead want it
+to give N characters even if their `String.length` will be above N, you can use
+
+    Fuzz.arrayOfLength n Fuzz.char
+        |> Fuzz.map String.fromArray
+
+-}
+stringOfLength : Int -> Fuzzer String
+stringOfLength n =
+    stringOfLengthBetween n n
+
+
+{-| Generates random unicode strings of length between the given limits.
+
+Note that some unicode characters have `String.length` of 2. This fuzzer will
+make sure the `String.length` of the returned string is equal to the wanted
+length, even if it will mean there are less characters. If you instead want it
+to give between MIN and MAX characters even if their `String.length` will be
+above MAX, you can use
+
+    Fuzz.arrayOfLengthBetween min max Fuzz.char
+        |> Fuzz.map String.fromArray
+
+-}
+stringOfLengthBetween : Int -> Int -> Fuzzer String
+stringOfLengthBetween min max =
+    if min > max then
+        stringOfLengthBetween max min
+
+    else if max <= 0 then
+        constant ""
+
+    else
+        arrayOfLengthBetween min max char
+            |> map String.fromArray
+            |> filter
+                (\str ->
+                    let
+                        length =
+                            String.count str
+                    in
+                    length >= min && length <= max
+                )
+
+
+{-| Generates random ASCII strings of up to 10 characters.
+-}
+asciiString : Fuzzer String
+asciiString =
+    asciiStringOfLengthBetween 0 10
+
+
+{-| Generates random ASCII strings of a given length.
+-}
+asciiStringOfLength : Int -> Fuzzer String
+asciiStringOfLength n =
+    asciiStringOfLengthBetween n n
+
+
+{-| Generates random ASCII strings of length between the given limits.
+-}
+asciiStringOfLengthBetween : Int -> Int -> Fuzzer String
+asciiStringOfLengthBetween min max =
+    arrayOfLengthBetween min max asciiChar
+        |> map String.fromArray
+
+
+{-| Given a fuzzer of a type, create a fuzzer of a maybe for that type.
+-}
+maybe : Fuzzer a -> Fuzzer (Maybe a)
+maybe fuzzer =
+    intFrequency
+        [ { weight = 1, fuzzer = constant Nothing }
+        , { weight = 3, fuzzer = map Just fuzzer }
+        ]
+
+
+{-| Given fuzzers for an error type and a success type, create a fuzzer for
+a result.
+-}
+result : Fuzzer error -> Fuzzer value -> Fuzzer (Result error value)
+result fuzzerError fuzzerValue =
+    intFrequency
+        [ { weight = 1, fuzzer = map Err fuzzerError }
+        , { weight = 3, fuzzer = map Ok fuzzerValue }
+        ]
+
+
+{-| Given a fuzzer of a type, create a fuzzer of a array of that type.
+Generates random arrays of varying length, up to 32 elements.
+-}
+array : Fuzzer a -> Fuzzer (Array a)
+array fuzzer =
+    arrayOfLengthBetween 0 32 fuzzer
+
+
+{-| Given a fuzzer of a type, create a fuzzer of a array of that type.
+Generates random arrays of exactly the specified length.
+-}
+arrayOfLength : Int -> Fuzzer a -> Fuzzer (Array a)
+arrayOfLength n fuzzer =
+    arrayOfLengthBetween n n fuzzer
+
+
+{-| Given a fuzzer of a type, create a fuzzer of a array of that type.
+Generates random arrays of length between the two given integers.
+-}
+arrayOfLengthBetween : Int -> Int -> Fuzzer a -> Fuzzer (Array a)
+arrayOfLengthBetween lo hi itemFuzzer =
+    if lo > hi then
+        -- the name allows for it, even if it's a little weird
+        arrayOfLengthBetween hi lo itemFuzzer
+
+    else if hi <= 0 then
+        constant []
+
+    else
+        let
+            average : Float
+            average =
+                toFloat lo + toFloat hi / 2
+
+            continueProbability : Float
+            continueProbability =
+                {- Taken from Python Hypothesis library (ArrayStrategy).
+                   It should supposedly be a geometric distribution, although I
+                   don't see the connection from the below formula. ~janiczek
+                -}
+                1 - 1 / (1 + average)
+
+            addItem : Int -> Array a -> Fuzzer (Array a)
+            addItem length acc =
+                itemFuzzer
+                    |> andThen
+                        (\item ->
+                            go (length + 1) (Array.pushFirst item acc)
+                        )
+
+            end : Array a -> Fuzzer (Array a)
+            end acc =
+                constant (Array.reverse acc)
+
+            go : Int -> Array a -> Fuzzer (Array a)
+            go length acc =
+                if length < lo then
+                    forcedChoice 1
+                        |> andThen (\_ -> addItem length acc)
+
+                else if length == hi then
+                    forcedChoice 0
+                        |> andThen (\_ -> end acc)
+
+                else
+                    weightedBool continueProbability
+                        |> andThen
+                            (\oneMorePlease ->
+                                if oneMorePlease then
+                                    addItem length acc
+
+                                else
+                                    end acc
+                            )
+        in
+        go 0 []
+
+
+{-| Create a fuzzer of pairs from two fuzzers.
+-}
+pair : Fuzzer a -> Fuzzer b -> Fuzzer { first : a, second : b }
+pair fuzzerA fuzzerB =
+    map2 (\a b -> { first = a, second = b }) fuzzerA fuzzerB
+
+
+{-| Create a fuzzer of triples from three fuzzers.
+-}
+triple : Fuzzer a -> Fuzzer b -> Fuzzer c -> Fuzzer { first : a, second : b, third : c }
+triple fuzzerA fuzzerB fuzzerC =
+    map3 (\a b c -> { first = a, second = b, third = c }) fuzzerA fuzzerB fuzzerC
+
+
+{-| Create a fuzzer that only and always returns the value provided, and performs
+no simplifying. This is hardly random, and so this function is best used as a
+helper when creating more complicated fuzzers.
+-}
+constant : a -> Fuzzer a
+constant x =
+    Fuzzer <|
+        \prng ->
+            Generated
+                { value = x
+                , prng = prng
+                }
+
+
+{-| Map a function over a fuzzer.
+-}
+map : (a -> b) -> Fuzzer a -> Fuzzer b
+map fn (Fuzzer fuzzer) =
+    Fuzzer <|
+        \prng ->
+            when fuzzer prng is
+                Generated g ->
+                    Generated
+                        { value = fn g.value
+                        , prng = g.prng
+                        }
+
+                Rejected r ->
+                    Rejected r
+
+
+{-| Map over two fuzzers.
+-}
+map2 : (a -> b -> c) -> Fuzzer a -> Fuzzer b -> Fuzzer c
+map2 fn (Fuzzer fuzzerA) (Fuzzer fuzzerB) =
+    Fuzzer <|
+        \prng ->
+            when fuzzerA prng is
+                Generated a ->
+                    when fuzzerB a.prng is
+                        Generated b ->
+                            Generated
+                                { value = fn a.value b.value
+                                , prng = b.prng
+                                }
+
+                        Rejected r ->
+                            Rejected r
+
+                Rejected r ->
+                    Rejected r
+
+
+{-| Map over three fuzzers.
+-}
+map3 : (a -> b -> c -> d) -> Fuzzer a -> Fuzzer b -> Fuzzer c -> Fuzzer d
+map3 fn (Fuzzer fuzzerA) (Fuzzer fuzzerB) (Fuzzer fuzzerC) =
+    Fuzzer <|
+        \prng ->
+            when fuzzerA prng is
+                Generated a ->
+                    when fuzzerB a.prng is
+                        Generated b ->
+                            when fuzzerC b.prng is
+                                Generated c ->
+                                    Generated
+                                        { value = fn a.value b.value c.value
+                                        , prng = c.prng
+                                        }
+
+                                Rejected r ->
+                                    Rejected r
+
+                        Rejected r ->
+                            Rejected r
+
+                Rejected r ->
+                    Rejected r
+
+
+{-| Map over four fuzzers.
+-}
+map4 : (a -> b -> c -> d -> e) -> Fuzzer a -> Fuzzer b -> Fuzzer c -> Fuzzer d -> Fuzzer e
+map4 fn (Fuzzer fuzzerA) (Fuzzer fuzzerB) (Fuzzer fuzzerC) (Fuzzer fuzzerD) =
+    Fuzzer <|
+        \prng ->
+            when fuzzerA prng is
+                Generated a ->
+                    when fuzzerB a.prng is
+                        Generated b ->
+                            when fuzzerC b.prng is
+                                Generated c ->
+                                    when fuzzerD c.prng is
+                                        Generated d ->
+                                            Generated
+                                                { value = fn a.value b.value c.value d.value
+                                                , prng = d.prng
+                                                }
+
+                                        Rejected r ->
+                                            Rejected r
+
+                                Rejected r ->
+                                    Rejected r
+
+                        Rejected r ->
+                            Rejected r
+
+                Rejected r ->
+                    Rejected r
+
+
+{-| Map over five fuzzers.
+-}
+map5 : (a -> b -> c -> d -> e -> f) -> Fuzzer a -> Fuzzer b -> Fuzzer c -> Fuzzer d -> Fuzzer e -> Fuzzer f
+map5 fn (Fuzzer fuzzerA) (Fuzzer fuzzerB) (Fuzzer fuzzerC) (Fuzzer fuzzerD) (Fuzzer fuzzerE) =
+    Fuzzer <|
+        \prng ->
+            when fuzzerA prng is
+                Generated a ->
+                    when fuzzerB a.prng is
+                        Generated b ->
+                            when fuzzerC b.prng is
+                                Generated c ->
+                                    when fuzzerD c.prng is
+                                        Generated d ->
+                                            when fuzzerE d.prng is
+                                                Generated e ->
+                                                    Generated
+                                                        { value = fn a.value b.value c.value d.value e.value
+                                                        , prng = e.prng
+                                                        }
+
+                                                Rejected r ->
+                                                    Rejected r
+
+                                        Rejected r ->
+                                            Rejected r
+
+                                Rejected r ->
+                                    Rejected r
+
+                        Rejected r ->
+                            Rejected r
+
+                Rejected r ->
+                    Rejected r
+
+
+{-| Map over six fuzzers.
+-}
+map6 : (a -> b -> c -> d -> e -> f -> g) -> Fuzzer a -> Fuzzer b -> Fuzzer c -> Fuzzer d -> Fuzzer e -> Fuzzer f -> Fuzzer g
+map6 fn (Fuzzer fuzzerA) (Fuzzer fuzzerB) (Fuzzer fuzzerC) (Fuzzer fuzzerD) (Fuzzer fuzzerE) (Fuzzer fuzzerF) =
+    Fuzzer <|
+        \prng ->
+            when fuzzerA prng is
+                Generated a ->
+                    when fuzzerB a.prng is
+                        Generated b ->
+                            when fuzzerC b.prng is
+                                Generated c ->
+                                    when fuzzerD c.prng is
+                                        Generated d ->
+                                            when fuzzerE d.prng is
+                                                Generated e ->
+                                                    when fuzzerF e.prng is
+                                                        Generated f ->
+                                                            Generated
+                                                                { value = fn a.value b.value c.value d.value e.value f.value
+                                                                , prng = f.prng
+                                                                }
+
+                                                        Rejected r ->
+                                                            Rejected r
+
+                                                Rejected r ->
+                                                    Rejected r
+
+                                        Rejected r ->
+                                            Rejected r
+
+                                Rejected r ->
+                                    Rejected r
+
+                        Rejected r ->
+                            Rejected r
+
+                Rejected r ->
+                    Rejected r
+
+
+{-| Map over seven fuzzers.
+-}
+map7 : (a -> b -> c -> d -> e -> f -> g -> h) -> Fuzzer a -> Fuzzer b -> Fuzzer c -> Fuzzer d -> Fuzzer e -> Fuzzer f -> Fuzzer g -> Fuzzer h
+map7 fn (Fuzzer fuzzerA) (Fuzzer fuzzerB) (Fuzzer fuzzerC) (Fuzzer fuzzerD) (Fuzzer fuzzerE) (Fuzzer fuzzerF) (Fuzzer fuzzerG) =
+    Fuzzer <|
+        \prng ->
+            when fuzzerA prng is
+                Generated a ->
+                    when fuzzerB a.prng is
+                        Generated b ->
+                            when fuzzerC b.prng is
+                                Generated c ->
+                                    when fuzzerD c.prng is
+                                        Generated d ->
+                                            when fuzzerE d.prng is
+                                                Generated e ->
+                                                    when fuzzerF e.prng is
+                                                        Generated f ->
+                                                            when fuzzerG f.prng is
+                                                                Generated g ->
+                                                                    Generated
+                                                                        { value = fn a.value b.value c.value d.value e.value f.value g.value
+                                                                        , prng = g.prng
+                                                                        }
+
+                                                                Rejected r ->
+                                                                    Rejected r
+
+                                                        Rejected r ->
+                                                            Rejected r
+
+                                                Rejected r ->
+                                                    Rejected r
+
+                                        Rejected r ->
+                                            Rejected r
+
+                                Rejected r ->
+                                    Rejected r
+
+                        Rejected r ->
+                            Rejected r
+
+                Rejected r ->
+                    Rejected r
+
+
+{-| Map over eight fuzzers.
+-}
+map8 : (a -> b -> c -> d -> e -> f -> g -> h -> i) -> Fuzzer a -> Fuzzer b -> Fuzzer c -> Fuzzer d -> Fuzzer e -> Fuzzer f -> Fuzzer g -> Fuzzer h -> Fuzzer i
+map8 fn (Fuzzer fuzzerA) (Fuzzer fuzzerB) (Fuzzer fuzzerC) (Fuzzer fuzzerD) (Fuzzer fuzzerE) (Fuzzer fuzzerF) (Fuzzer fuzzerG) (Fuzzer fuzzerH) =
+    Fuzzer <|
+        \prng ->
+            when fuzzerA prng is
+                Generated a ->
+                    when fuzzerB a.prng is
+                        Generated b ->
+                            when fuzzerC b.prng is
+                                Generated c ->
+                                    when fuzzerD c.prng is
+                                        Generated d ->
+                                            when fuzzerE d.prng is
+                                                Generated e ->
+                                                    when fuzzerF e.prng is
+                                                        Generated f ->
+                                                            when fuzzerG f.prng is
+                                                                Generated g ->
+                                                                    when fuzzerH g.prng is
+                                                                        Generated h ->
+                                                                            Generated
+                                                                                { value = fn a.value b.value c.value d.value e.value f.value g.value h.value
+                                                                                , prng = h.prng
+                                                                                }
+
+                                                                        Rejected r ->
+                                                                            Rejected r
+
+                                                                Rejected r ->
+                                                                    Rejected r
+
+                                                        Rejected r ->
+                                                            Rejected r
+
+                                                Rejected r ->
+                                                    Rejected r
+
+                                        Rejected r ->
+                                            Rejected r
+
+                                Rejected r ->
+                                    Rejected r
+
+                        Rejected r ->
+                            Rejected r
+
+                Rejected r ->
+                    Rejected r
+
+
+{-| Map over many fuzzers. This can act as `mapN` for `N > 8`.
+The argument order is meant to accommodate chaining:
+
+    Fuzz.constant fn
+        |> Fuzz.andMap fuzzerA
+        |> Fuzz.andMap fuzzerB
+        |> Fuzz.andMap fuzzerC
+
+-}
+andMap : Fuzzer a -> Fuzzer (a -> b) -> Fuzzer b
+andMap =
+    map2 (|>)
+
+
+{-| Create a new `Fuzzer` by providing a array of probabilistic weights to use
+with other fuzzers.
+For example, to create a `Fuzzer` that has a 1/4 chance of generating an int
+between -1 and -100, and a 3/4 chance of generating one between 1 and 100,
+you could do this:
+
+    Fuzz.frequency
+        [ ( 1, Fuzz.intRange -100 -1 )
+        , ( 3, Fuzz.intRange 1 100 )
+        ]
+
+This fuzzer will simplify towards the fuzzers earlier in the array (each of which
+will also apply its own way to simplify the values).
+
+There are a few circumstances in which this function will return an invalid
+fuzzer, which causes it to fail any test that uses it:
+
+  - If you provide an empty array of frequencies
+  - If any of the weights are less than 0
+  - If the weights sum to 0
+
+Be careful recursively using this fuzzer in its arguments. Often using
+[`Fuzz.map`](#map) is a better way to do what you want. If you are fuzzing a
+tree-like data structure, you should include a depth limit so to avoid infinite
+recursion, like so:
+
+    type Tree
+        = Leaf
+        | Branch Tree Tree
+
+    tree : Int -> Fuzzer Tree
+    tree i =
+        if i <= 0 then
+            Fuzz.constant Leaf
+
+        else
+            Fuzz.frequency
+                [ { weight = 1, fuzzer = Fuzz.constant Leaf }
+                , { weight = 2, fuzzer = Fuzz.map2 Branch (tree (i - 1)) (tree (i - 1)) }
+                ]
+
+-}
+frequency : Array { weight : Float, fuzzer : Fuzzer a } -> Fuzzer a
+frequency fuzzers =
+    frequencyHelp "Fuzz.frequency" fuzzers
+
+
+frequencyHelp : String -> Array { weight : Float, fuzzer : Fuzzer a } -> Fuzzer a
+frequencyHelp functionName fuzzers =
+    if Array.any (\f -> f.weight < 0) fuzzers then
+        invalid <| functionName ++ ": No frequency weights can be less than 0."
+
+    else
+        let
+            nonzeroFuzzers =
+                Array.keepIf (\f -> f.weight > 0) fuzzers
+        in
+        if Array.isEmpty nonzeroFuzzers then
+            invalid <| functionName ++ ": You must provide at least one frequency pair with weight greater than 0."
+
+        else
+            let
+                allWeightsAreInts =
+                    -- A weight past the largest Int is not one, though it
+                    -- is whole: Math.round would not answer it.
+                    Array.all (\f -> f.weight <= 2147483647 && f.weight == toFloat (Math.round f.weight)) nonzeroFuzzers
+            in
+            if allWeightsAreInts then
+                intFrequency (Array.map (\f -> { weight = Math.round f.weight, fuzzer = f.fuzzer }) nonzeroFuzzers)
+
+            else
+                let
+                    weightSum : Float
+                    weightSum =
+                        Array.foldl (\f acc -> f.weight + acc) 0 nonzeroFuzzers
+                in
+                percentage
+                    |> andThen
+                        (\p ->
+                            let
+                                f : Float
+                                f =
+                                    p * weightSum
+
+                                go : Float -> Array { weight : Float, fuzzer : Fuzzer a } -> Fuzzer a
+                                go countdown acc =
+                                    when Array.popFirst acc is
+                                        Nothing ->
+                                            invalid <| "elm-test bug: " ++ functionName ++ " encountered empty array after checking for it."
+
+                                        Just { first = last, rest = [] } ->
+                                            last.fuzzer
+
+                                        Just { first = first, rest = rest } ->
+                                            if countdown <= first.weight then
+                                                first.fuzzer
+
+                                            else
+                                                go (countdown - first.weight) rest
+                            in
+                            go f nonzeroFuzzers
+                        )
+
+
+{-| A version of `frequency` restricted to Ints that has a much nicer RandomRun
+footprint.
+
+`frequency` draws a `percentage` float = two 32bit integers.
+This function hides the complexity behind Random.weighted and so only draws one
+small integer (index into the user-given array).
+
+`frequency` will automatically switch to this function if used with integers.
+
+-}
+intFrequency : Array { weight : Int, fuzzer : Fuzzer a } -> Fuzzer a
+intFrequency fuzzers =
+    if Array.any (\f -> f.weight <= 0) fuzzers then
+        invalid "intFrequency: Weights cannot be non-positive"
+
+    else
+        when Array.popFirst fuzzers is
+            Just { first = fuzz, rest = rest } ->
+                -- The roll is an index into fuzzers, so the last index bounds
+                -- it. The weights' sum did, which wraps in a 32-bit Int:
+                -- 2147483647, 2147483647, 3 summed to 1, and half the rolls
+                -- were refused (geng-lang m4-refine.md §RF7.4).
+                rollDice (Array.length fuzzers - 1) (intFrequencyGenerator fuzz.weight (Array.map .weight rest))
+                    |> andThen
+                        (\i ->
+                            fuzzers
+                                |> Array.get i
+                                |> Maybe.map .fuzzer
+                                |> Maybe.withDefault (invalid "elm-test bug: intFrequency index out of range")
+                        )
+
+            Nothing ->
+                invalid "intFrequency: You must provide at least one item."
+
+
+{-| Create a `Fuzzer` by providing a array of probabilistic weights to use with
+values.
+For example, to create a `Fuzzer` that has a 1/4 chance of generating a string
+"foo", and a 3/4 chance of generating a string "bar", you could do this:
+
+    Fuzz.frequencyValues
+        [ { weight = 1, value = "foo" }
+        , { weight = 3, value = "bar" }
+        ]
+
+This fuzzer will simplify towards the values earlier in the array.
+
+There are a few circumstances in which this function will return an invalid
+fuzzer, which causes it to fail any test that uses it:
+
+  - If you provide an empty array of frequencies
+  - If any of the weights are less than 0
+  - If the weights sum to 0
+
+-}
+frequencyValues : Array { weight : Float, value : a } -> Fuzzer a
+frequencyValues values =
+    frequencyHelp "Fuzz.frequencyValues"
+        (Array.map (\e -> { weight = e.weight, fuzzer = constant e.value }) values)
+
+
+{-| Choose one of the given fuzzers at random. Each fuzzer has an equal chance
+of being chosen; to customize the probabilities, use [`Fuzz.frequency`](#frequency).
+
+This fuzzer will simplify towards the fuzzers earlier in the array (each of which
+will also apply its own way to simplify the values).
+
+    Fuzz.oneOf
+        [ Fuzz.intRange 0 3
+        , Fuzz.intRange 7 9
+        ]
+
+-}
+oneOf : Array (Fuzzer a) -> Fuzzer a
+oneOf fuzzers =
+    oneOfHelp "Fuzz.oneOf" "fuzzer" fuzzers
+
+
+oneOfHelp : String -> String -> Array (Fuzzer a) -> Fuzzer a
+oneOfHelp functionName itemName fuzzers =
+    when Array.length fuzzers is
+        0 ->
+            invalid <| functionName ++ ": You must provide at least one item."
+
+        length ->
+            uniformInt (length - 1)
+                |> andThen
+                    (\i ->
+                        when Array.get i fuzzers is
+                            Nothing ->
+                                -- shouldn't happen
+                                invalid <| "elm-test bug: " ++ functionName ++ " didn't find a " ++ itemName ++ " at position " ++ String.fromInt i ++ " in the array of length " ++ String.fromInt length ++ "."
+
+                            Just fuzzer ->
+                                fuzzer
+                    )
+
+
+{-| Choose one of the given values at random. Each value has an equal chance
+of being chosen; to customize the probabilities, use
+[`Fuzz.frequencyValues`](#frequencyValues).
+
+This fuzzer will simplify towards the values earlier in the array.
+
+    Fuzz.oneOfValues
+        [ 999
+        , -42
+        ]
+
+-}
+oneOfValues : Array a -> Fuzzer a
+oneOfValues values =
+    oneOfHelp "Fuzz.oneOfValues" "value" (Array.map constant values)
+
+
+{-| A fuzzer that is invalid for the provided reason. Any fuzzers built with it
+are also invalid. Any tests using an invalid fuzzer fail.
+-}
+invalid : String -> Fuzzer a
+invalid reason =
+    Fuzzer <|
+        \prng ->
+            Rejected
+                { reason = reason
+                , prng = prng
+                }
+
+
+{-| A fuzzer that only lets through values satisfying the given predicate
+function.
+
+Warning: By using `Fuzz.filter` you can get exceptionally unlucky and get 15
+rejections in a row, in which case the test will fluke out and fail!
+
+It's always preferable to get to your wanted values using [`Fuzz.map`](#map),
+as you don't run the risk of rejecting too may values and slowing down your
+tests, for example using `Fuzz.intRange 0 5 |> Fuzz.map (\x -> x * 2)` instead
+of `Fuzz.intRange 0 9 |> Fuzz.filter (\x -> modBy 2 x == 0)`.
+
+If you want to generate indefinitely until you find a satisfactory value (with
+a risk of infinite loop depending on the predicate), you can use this pattern:
+
+    goodItemFuzzer =
+        itemFuzzer
+            |> Fuzz.andThen
+                (\item ->
+                    if isGood item then
+                        Fuzz.constant item
+
+                    else
+                        goodItemFuzzer
+                )
+
+-}
+filter : (a -> Bool) -> Fuzzer a -> Fuzzer a
+filter predicate fuzzer =
+    let
+        go : Int -> Fuzzer a
+        go rejectionCount =
+            if rejectionCount > 15 then
+                invalid "Too many values were filtered out"
+
+            else
+                fuzzer
+                    |> andThen
+                        (\value ->
+                            if predicate value then
+                                constant value
+
+                            else
+                                go (rejectionCount + 1)
+                        )
+    in
+    go 0
+
+
+{-| Use a generated value to decide what fuzzer to use next.
+
+For example, let's say you want to generate a array of given length.
+One (not ideal) possible way to do that is first choosing how many elements
+will there be (generating a number), `andThen` generating a array with that many
+items:
+
+    Fuzz.intRange 1 10
+        |> Fuzz.andThen
+            (\length ->
+                let
+                    go : Int -> Array a -> Fuzzer (Array a)
+                    go left acc =
+                        if left <= 0 then
+                            Fuzz.constant (Array.reverse acc)
+
+                        else
+                            itemFuzzer
+                                |> Fuzz.andThen (\item -> go (length - 1) (item :: acc))
+                in
+                go length []
+            )
+
+This will work! Different fuzzers will have different PRNG usage patterns
+though and will shrink with varying success. The currently best known way to
+fuzz a array of items is based on a "flip a coin, `andThen` generate a value and
+repeat or end" approach, and is implemented in the [`Fuzz.array`](#array) helpers
+in this module. Use them instead of rolling your own array generator!
+
+Think of `andThen` as a generalization of [`Fuzz.map`](#map). Inside
+[`Fuzz.map`](#map) you don't have the option to fuzz another value based on
+what you already have; inside `andThen` you do.
+
+-}
+andThen : (a -> Fuzzer b) -> Fuzzer a -> Fuzzer b
+andThen fn (Fuzzer fuzzer) =
+    Fuzzer <|
+        \prng ->
+            when fuzzer prng is
+                Generated g ->
+                    let
+                        (Fuzzer newFuzzer) =
+                            fn g.value
+                    in
+                    newFuzzer g.prng
+
+                Rejected r ->
+                    Rejected r
+
+
+{-| A fuzzer that delays its execution. Handy for recursive types and preventing
+infinite recursion.
+-}
+lazy : ({} -> Fuzzer a) -> Fuzzer a
+lazy thunk =
+    Fuzzer <|
+        \prng ->
+            let
+                (Fuzzer fuzzer) =
+                    thunk {}
+            in
+            fuzzer prng
+
+
+{-| A fuzzer that shuffles the given array.
+-}
+shuffledArray : Array a -> Fuzzer (Array a)
+shuffledArray items =
+    items
+        |> traverse (\item -> int |> map (\index -> { index = index, value = item }))
+        |> map
+            (\arrayWithIndexes ->
+                arrayWithIndexes
+                    |> Array.sortBy .index
+                    |> Array.map .value
+            )
+
+
+{-| Executes every fuzzer in the array and collects their values into the returned
+array.
+
+Rejections (eg. from [`Fuzz.filter`](#filter) or [`Fuzz.invalid`](#invalid))
+bubble up instead of being discarded.
+
+-}
+sequence : Array (Fuzzer a) -> Fuzzer (Array a)
+sequence fuzzers =
+    Array.foldr (map2 Array.pushFirst) (constant []) fuzzers
+
+
+{-| Runs the Fuzzer-returning function on every item in the array, executes them=
+and collects their values into the returned array.
+
+Rejections (eg. from [`Fuzz.filter`](#filter) or [`Fuzz.invalid`](#invalid))
+bubble up instead of being discarded.
+
+-}
+traverse : (a -> Fuzzer b) -> Array a -> Fuzzer (Array b)
+traverse toFuzzer items =
+    sequence (Array.map toFuzzer items)
+
+
+{-| Draw an integer between 0 and n inclusive.
+
+Will simplify towards 0, but draws uniformly over the whole range.
+
+Max supported value is `Random.maxInt`, the largest `Int`.
+
+-}
+uniformInt : Int -> Fuzzer Int
+uniformInt n =
+    uniformChoice (UInt32.fromInt n)
+        |> map UInt32.toIntWrap
+
+
+{-| A choice between 0 and n inclusive, where n may be as large as 2^32 - 1.
+
+`Random.int` takes a range up to 2^32 - 1 wide, so the draw is from `minInt`
+upward and shifted back, in arithmetic that wraps.
+-}
+uniformChoice : UInt32 -> Fuzzer UInt32
+uniformChoice n =
+    rollDiceChoice n
+        (Random.int Random.minInt (Random.minInt + UInt32.toIntWrap n)
+            |> Random.map (\x -> UInt32.fromIntWrap (x - Random.minInt))
+        )
+
+
+{-| `Char.fromCode` for a code point the caller already knows is one. -}
+charFromValidCode : Int -> Char
+charFromValidCode code =
+    Char.fromCode code
+        |> Maybe.withDefault '?'
+
+
+{-| A fuzzer for boolean values, generating True with the given probability
+(0.0 = always False, 1.0 = always True).
+
+Probabilities outside the `0..1` range will be clamped to `0..1`.
+
+Simplifies towards False (if not prevented to do that by using probability >= 1).
+
+-}
+weightedBool : Float -> Fuzzer Bool
+weightedBool p =
+    (if p <= 0 then
+        forcedChoice 0
+
+     else if p >= 1 then
+        forcedChoice 1
+
+     else
+        rollDice 1 (weightedBoolGenerator p)
+    )
+        |> map intToBool
+
+
+{-| This is the only place that accepts Random.Generators.
+And only Int ones at that!
+
+This is because our underlying implementation is a sequence of Ints (RandomRun).
+All other generated values (Floats, Bools, ...) have to be somehow mapped to
+one or more Ints.
+
+Based on the PRNG value, this function:
+
+  - either draws and remembers a random number (PRNG.Random)
+  - or picks a number from the hardcoded array. (PRNG.Hardcoded)
+
+-}
+rollDice : Int -> Random.Generator Int -> Fuzzer Int
+rollDice maxValue diceGenerator =
+    rollDiceChoice (UInt32.fromInt maxValue) (Random.map UInt32.fromIntWrap diceGenerator)
+        |> map UInt32.toIntWrap
+
+
+{-| `rollDice` over a whole choice. A `RandomRun` holds `UInt32`s, and on Geng a
+choice as large as 2^32 - 1 is not an `Int`.
+-}
+rollDiceChoice : UInt32 -> Random.Generator UInt32 -> Fuzzer UInt32
+rollDiceChoice maxValue diceGenerator =
+    Fuzzer <|
+        \prng ->
+            if RandomRun.isFull (PRNG.getRun prng) then
+                Rejected
+                    { reason = "Fuzz.rollDice: Your fuzzers have hit the max size of RandomRun (generating too much data)."
+                    , prng = prng
+                    }
+
+            else
+                when prng is
+                    Random r ->
+                        let
+                            { value = diceRoll, seed = newSeed } =
+                                Random.step diceGenerator r.seed
+                        in
+                        if diceRoll > maxValue then
+                            Rejected
+                                { reason = "elm-test bug: generated a choice > maxChoice"
+                                , prng = prng
+                                }
+
+                        else
+                            Generated
+                                { value = diceRoll
+                                , prng =
+                                    Random
+                                        { seed = newSeed
+                                        , run = RandomRun.append diceRoll r.run
+                                        }
+                                }
+
+                    Hardcoded h ->
+                        when RandomRun.nextChoice h.unusedPart is
+                            Nothing ->
+                                -- This happens if we simplified too much / in an incompatible way
+                                Rejected
+                                    { reason = "elm-test internals: hardcoded PRNG run out of numbers"
+                                    , prng = prng
+                                    }
+
+                            Just { first = hardcodedChoice, rest = restOfChoices } ->
+                                -- A choice below zero, which a decrement after a delete
+                                -- shrink makes, is never stored: `RandomRun.replace`
+                                -- skips it.
+                                if hardcodedChoice > maxValue then
+                                    -- This happens eg. when redistributing choices
+                                    Rejected
+                                        { reason = "elm-test internals: generated a choice > maxChoice"
+                                        , prng = prng
+                                        }
+
+                                else
+                                    Generated
+                                        { value = hardcodedChoice
+                                        , prng = Hardcoded { h | unusedPart = restOfChoices }
+                                        }
+
+
+forcedChoice : Int -> Fuzzer Int
+forcedChoice n_ =
+    let
+        n : UInt32
+        n =
+            UInt32.fromIntWrap n_
+    in
+    Fuzzer <|
+        \prng ->
+            if n_ < 0 then
+                Rejected
+                    { reason = "elm-test bug: forcedChoice: n < 0"
+                    , prng = prng
+                    }
+
+            else if RandomRun.isFull (PRNG.getRun prng) then
+                Rejected
+                    { reason = "Fuzz.forcedChoice: Your fuzzers have hit the max size of RandomRun (generating too much data)."
+                    , prng = prng
+                    }
+
+            else
+                when prng is
+                    Random r ->
+                        Generated
+                            { value = n_
+                            , prng = Random { r | run = RandomRun.append n r.run }
+                            }
+
+                    Hardcoded h ->
+                        when RandomRun.nextChoice h.unusedPart is
+                            Nothing ->
+                                -- This happens if we simplified too much / in an incompatible way
+                                Rejected
+                                    { reason = "elm-test internals: hardcoded PRNG run out of numbers"
+                                    , prng = prng
+                                    }
+
+                            Just { first = hardcodedChoice, rest = restOfChoices } ->
+                                if hardcodedChoice /= n then
+                                    Rejected
+                                        { reason = "elm-test internals: hardcoded value was not the same as the forced one"
+                                        , prng = prng
+                                        }
+
+                                else
+                                    Generated
+                                        { value = n_
+                                        , prng = Hardcoded { h | unusedPart = restOfChoices }
+                                        }
+
+
+{-| We could golf this to ((/=) 0) but this is perhaps more readable.
+-}
+intToBool : Int -> Bool
+intToBool n =
+    if n == 0 then
+        False
+
+    else
+        True
+
+
+weightedBoolGenerator : Float -> Random.Generator Int
+weightedBoolGenerator p =
+    Random.float 0 1
+        |> Random.map
+            (\f ->
+                if f <= p then
+                    1
+
+                else
+                    0
+            )
+
+
+intFrequencyGenerator : Int -> Array Int -> Random.Generator Int
+intFrequencyGenerator w1 ws =
+    Random.weighted
+        { weight = toFloat w1, value = 0 }
+        (Array.indexedMap (\i w -> { weight = toFloat w, value = i + 1 }) ws)
+
+
+{-| Generate a few example values from the fuzzer.
+
+Useful in REPL:
+
+    > import Fuzz
+    > Fuzz.examples 20 (Fuzz.intRange 20 50)
+    [42,45,32,26,33,29,41,45,23,45,34,23,22,42,29,27,41,43,30,50]
+        : Array Int
+
+Uses the first argument as the seed as well as the count of examples to generate.
+
+Will return an empty array in case of rejection.
+
+-}
+examples : Int -> Fuzzer a -> Array a
+examples n fuzzer =
+    when
+        Fuzz.Internal.generate
+            (PRNG.random (Random.initialSeed (UInt32.fromIntWrap n)))
+            (arrayOfLength n fuzzer)
+    is
+        Generated { value } ->
+            value
+
+        Rejected _ ->
+            []
+
+
+{-| Show examples of values satisfying given classification predicates (see
+also [`Test.reportDistribution`](Test#reportDistribution) and
+[`Test.expectDistribution`](Test#expectDistribution)).
+
+Generates a given number of values and classifies them based on the predicates.
+
+Uses the first argument as the seed as well as the count of examples to
+generate.
+
+This function will always return all the given "base" labels, even if no
+examples of them could be found:
+
+    Fuzz.labelExamples 100
+        [ ( "Lower boundary (1)", \n -> n == 1 )
+        , ( "Upper boundary (20)", \n -> n == 20 )
+        , ( "In the middle (2..19)", \n -> n > 1 && n < 20 )
+        , ( "Outside boundaries??", \n -> n < 1 || n > 20 )
+        ]
+        (Fuzz.intRange 1 20)
+
+    -->
+    [ ( [ "Lower boundary (1)" ], Just 1 )
+    , ( [ "Upper boundary (20)" ], Just 20 )
+    , ( [ "In the middle (2..19)" ], Just 5 )
+    , ( [ "Outside boundaries??" ], Nothing )
+    ]
+
+In case of predicate overlap (eg. something is both green and big) this
+function will also return all the found combinations:
+
+    Fuzz.labelExamples 100
+        [ ( "fizz", \n -> (n |> modBy 3) == 0 )
+        , ( "buzz", \n -> (n |> modBy 5) == 0 )
+        ]
+        (Fuzz.intRange 1 20)
+
+    -->
+    [ ( [ "fizz" ], Just 3 )
+    , ( [ "buzz" ], Just 10 )
+    , ( [ "fizz, buzz" ], Just 15 )
+    ]
+
+-}
+labelExamples : Int -> Array { label : String, predicate : a -> Bool } -> Fuzzer a -> Array { labels : Array String, value : Maybe a }
+labelExamples n labels fuzzer =
+    when
+        Fuzz.Internal.generate
+            (PRNG.random (Random.initialSeed (UInt32.fromIntWrap n)))
+            (arrayOfLength n fuzzer)
+    is
+        Generated { value } ->
+            let
+                foundExamples : Dict (Array String) a
+                foundExamples =
+                    value
+                        |> Array.foldl
+                            (\item acc ->
+                                let
+                                    categories : Array String
+                                    categories =
+                                        labels
+                                            |> Array.mapAndKeepJust
+                                                (\{ label, predicate } ->
+                                                    if predicate item then
+                                                        Just label
+
+                                                    else
+                                                        Nothing
+                                                )
+                                in
+                                if Array.isEmpty categories then
+                                    acc
+
+                                else
+                                    acc
+                                        |> Dict.update categories
+                                            (\maybeExample ->
+                                                when maybeExample is
+                                                    Nothing ->
+                                                        Just item
+
+                                                    Just original ->
+                                                        Just original
+                                            )
+                            )
+                            Dict.empty
+
+                combinations : Array { key : Array String, value : a }
+                combinations =
+                    foundExamples
+                        |> Dict.foldl 
+                            (\k v arr ->
+                                if Array.length k > 1 then
+                                    Array.pushLast { key = k, value = v } arr
+
+                                else
+                                    arr
+                            )
+                            []
+            in
+            Array.mapAndKeepJust
+                (\{ label } ->
+                    when Dict.get [ label ] foundExamples is
+                        Nothing ->
+                            if Dict.any (\k _ -> Array.member label k) foundExamples then
+                                -- don't show this example: all its occurences were included in combination with some other label
+                                Nothing
+
+                            else
+                                -- show that we didn't find it (in any combination nor alone)
+                                Just { key = [ label ], value = Nothing }
+
+                        Just example ->
+                            Just { key = [ label ], value = Just example }
+                )
+                labels
+                ++ Array.map (\{ key = label, value = example } -> { key = label, value = Just example }) combinations
+                |> Array.map (\keyValue -> { labels = keyValue.key, value = keyValue.value })
+
+        Rejected _ ->
+            []
+
+
+{-| (Avoid this function if you can! It is only provided as an escape hatch.)
+
+Convert a Random.Generator into a Fuzzer.
+
+Works internally by generating a random seed and running `Random.step`.
+
+Note this will not shrink well (in fact it will shrink randomly, to smaller
+_seeds_), as Generators are black boxes from the perspective of Fuzzers. If you
+want meaningful shrinking, define fuzzers using the other functions in this
+module!
+
+-}
+fromGenerator : Random.Generator a -> Fuzzer a
+fromGenerator generator =
+    int32
+        |> map
+            (\seed ->
+                Random.step generator (Random.initialSeed seed)
+                    |> .value
+            )

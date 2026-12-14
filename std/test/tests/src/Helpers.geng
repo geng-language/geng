@@ -1,0 +1,373 @@
+module Helpers exposing
+    ( canGenerate
+    , canGenerateSatisfying
+    , canGenerateSatisfyingWith
+    , canGenerateWith
+    , cannotGenerate
+    , cannotGenerateSatisfying
+    , cannotGenerateSatisfyingWith
+    , different
+    , doesNotReject
+    , expectPass
+    , expectTestToFail
+    , expectToFail
+    , passes
+    , randomSeedFuzzer
+    , rejects
+    , same
+    , simplifiesTowards
+    , simplifiesTowardsMany
+    , simplifiesTowardsWith
+    , testStringLengthIsPreserved
+    )
+
+import Expect exposing (Expectation)
+import Fuzz exposing (Fuzzer)
+import Random
+import Test exposing (Test)
+import Test.Runner exposing (Runner)
+import Test.Runner.Failure exposing (Reason)
+import UInt32
+
+
+defaultRuns : { runs : Int }
+defaultRuns =
+    { runs = 1000 }
+
+
+{-| To test simplifying, we have to fail some tests so we can simplify their inputs.
+The best place we found for storing the expected last state(s) of the simplifying procedure is the description field, which is why we have this function here.
+Previously, we (ab)used Expect.true for this, but since that was removed, here we are.
+-}
+expectSimplifiesTo : String -> Bool -> Expectation
+expectSimplifiesTo label a =
+    Expect.equal True a |> Expect.onFail label
+
+
+testSimplifyingWith : { runs : Int } -> Test {} -> Test {}
+testSimplifyingWith { runs } test =
+    let
+        handleFailure { given, description } =
+            when given is
+                Nothing ->
+                    [ "Expected this test to have a given value!"
+                    , "Description:"
+                    , "  " ++ description
+                    ]
+                        |> String.join "\n"
+                        |> Err
+
+                Just g ->
+                    if String.contains g description then
+                        Ok {}
+
+                    else
+                        Err <| "Got simplified value " ++ g ++ " but expected " ++ description
+
+        seed =
+            Random.initialSeed 2242652938
+
+        runners =
+            test
+                |> Test.Runner.fromTest runs seed
+    in
+    when runners is
+        [ runner ] ->
+            let
+                label =
+                    runner.labels
+                        |> Array.first
+                        |> Maybe.withDefault "No labels??"
+            in
+            Test.pure label <| \_ ->
+                runner.run {}
+                    |> Array.first
+                    |> Maybe.map (passToFail handleFailure)
+                    |> Maybe.withDefault (Expect.fail "Somehow `testSimplifyingWith` had multiple tests inside")
+
+        _ ->
+            Debug.todo "Unexpected number of test runners in `testSimplifyingWith`"
+
+
+testFailingWith : { runs : Int } -> Test {} -> Test {}
+testFailingWith { runs } test =
+    let
+        handleFailure { given, description } =
+            when given is
+                Nothing ->
+                    [ "Expected this test to have a given value!"
+                    , "Description:"
+                    , "  " ++ description
+                    ]
+                        |> String.join "\n"
+                        |> Err
+
+                Just _ ->
+                    Ok {}
+
+        seed =
+            Random.initialSeed 2242652938
+
+        runners =
+            test
+                |> Test.Runner.fromTest runs seed
+    in
+    when runners is
+        [ runner ] ->
+            let
+                label =
+                    runner.labels
+                        |> Array.first
+                        |> Maybe.withDefault "No labels??"
+            in
+            Test.pure label <| \_ ->
+                runner.run {}
+                    |> Array.first
+                    |> Maybe.map (passToFail handleFailure)
+                    |> Maybe.withDefault (Expect.fail "Somehow `testFailingWith` had multiple tests inside")
+
+        _ ->
+            Debug.todo "Unexpected number of test runners in `testFailingWith`"
+
+
+expectPass : a -> Expectation
+expectPass _ =
+    Expect.pass
+
+
+testStringLengthIsPreserved : Array String -> Expectation
+testStringLengthIsPreserved strings =
+    strings
+        |> Array.map String.count
+        |> Array.foldl (+) 0
+        |> Expect.equal (String.count (Array.foldl (++) "" strings))
+
+
+expectToFail : Expectation -> Expectation
+expectToFail expectation =
+    when Test.Runner.getFailureReason expectation is
+        Nothing ->
+            Expect.fail "Expected the test to fail, but it passed!"
+
+        Just _ ->
+            Expect.pass
+
+
+expectTestToFail : Test {} -> Expectation
+expectTestToFail test =
+    let
+        seed =
+            Random.initialSeed 2242652938
+    in
+    test
+        |> Test.Runner.fromTest 100 seed
+        |> Array.mapAndFlatten (\{ run } -> run {})
+        |> Array.map (\expectation {} -> expectToFail expectation)
+        |> (\expectations -> Expect.all expectations {})
+
+
+passToFail :
+    ({ reason : Reason
+     , description : String
+     , given : Maybe String
+     } -> Result String {}
+    )
+    -> Expectation
+    -> Expectation
+passToFail f expectation =
+    let
+        result =
+            when Test.Runner.getFailureReason expectation is
+                Nothing ->
+                    Err "Nope!"
+
+                Just record ->
+                    f record
+    in
+    when result is
+        Ok {} ->
+            Expect.pass
+
+        Err message ->
+            Expect.fail message
+
+
+{-| get a good distribution of random seeds, and don't simplify our seeds!
+
+On Geng this answers the number a seed is made from rather than the seed: a fuzz
+test's input is shown with `inspect`, and a `Random.Seed` has no `Inspect`
+instance. `Random.initialSeed` makes the seed from it.
+-}
+randomSeedFuzzer : Fuzzer UInt32
+randomSeedFuzzer =
+    Fuzz.intRange Random.minInt Random.maxInt
+        |> Fuzz.map UInt32.fromIntWrap
+
+
+same : Expectation -> Expectation -> Expectation
+same a b =
+    when { l = Test.Runner.getFailureReason a, r = Test.Runner.getFailureReason b } is
+        { l = Nothing, r = Nothing } ->
+            Expect.pass
+
+        { l = Just _, r = Just _ } ->
+            Expect.pass
+
+        { l = reasonA, r = reasonB } ->
+            Expect.equal reasonA reasonB
+                |> Expect.onFail "expected both arguments to fail, or both to succeed"
+
+
+different : Expectation -> Expectation -> Expectation
+different a b =
+    when { l = Test.Runner.getFailureReason a, r = Test.Runner.getFailureReason b } is
+        { l = Nothing, r = Just _ } ->
+            Expect.pass
+
+        { l = Just _, r = Nothing } ->
+            Expect.pass
+
+        { l = Nothing, r = Nothing } ->
+            Expect.fail "expected only one argument to fail, but both passed"
+
+        { l = Just reasonA, r = Just reasonB } ->
+            [ reasonA, reasonB ]
+                |> Expect.equal []
+                |> Expect.onFail "expected only one argument to fail"
+
+
+passes : (Eq a, Inspect a) => String -> Fuzzer a -> (a -> Bool) -> Test {}
+passes label fuzzer fn =
+    passesWith defaultRuns label fuzzer fn
+
+
+passesWith : (Eq a, Inspect a) => { runs : Int } -> String -> Fuzzer a -> (a -> Bool) -> Test {}
+passesWith { runs } label fuzzer fn =
+    Test.fuzzWith
+        { runs = runs
+        , distribution = Test.noDistribution
+        }
+        fuzzer
+        label
+        (fn >> Expect.equal True)
+
+
+canGenerateSatisfying : (Eq a, Inspect a) => String -> Fuzzer a -> (a -> Bool) -> Test {}
+canGenerateSatisfying label fuzzer fn =
+    canGenerateSatisfyingWith defaultRuns label fuzzer fn
+
+
+canGenerateSatisfyingWith : (Eq a, Inspect a) => { runs : Int } -> String -> Fuzzer a -> (a -> Bool) -> Test {}
+canGenerateSatisfyingWith runs label fuzzer fn =
+    testFailingWith runs <|
+        Test.fuzz fuzzer
+            ("Can generate satisfying: " ++ label)
+            (\fuzzedValue ->
+                (not <| fn fuzzedValue)
+                    |> Expect.equal True
+            )
+
+
+cannotGenerateSatisfying : (Eq a, Inspect a) => String -> Fuzzer a -> (a -> Bool) -> Test {}
+cannotGenerateSatisfying label fuzzer fn =
+    cannotGenerateSatisfyingWith defaultRuns label fuzzer fn
+
+
+cannotGenerateSatisfyingWith : (Eq a, Inspect a) => { runs : Int } -> String -> Fuzzer a -> (a -> Bool) -> Test {}
+cannotGenerateSatisfyingWith runs label fuzzer fn =
+    passesWith runs
+        ("Cannot generate satisfying: " ++ label)
+        fuzzer
+        (not << fn)
+
+
+cannotGenerate : (Eq a, Inspect a) => a -> Fuzzer a -> Test {}
+cannotGenerate value fuzzer =
+    let
+        valueString =
+            inspect value
+    in
+    passes ("Cannot generate " ++ valueString)
+        fuzzer
+        (\v -> v /= value)
+
+
+canGenerate : (Eq a, Inspect a) => a -> Fuzzer a -> Test {}
+canGenerate value fuzzer =
+    canGenerateWith defaultRuns value fuzzer
+
+
+canGenerateWith : (Eq a, Inspect a) => { runs : Int } -> a -> Fuzzer a -> Test {}
+canGenerateWith runs value fuzzer =
+    let
+        valueString =
+            inspect value
+    in
+    testSimplifyingWith runs <|
+        Test.fuzz fuzzer
+            ("Can generate " ++ valueString)
+            (\fuzzedValue ->
+                (fuzzedValue /= value)
+                    |> expectSimplifiesTo valueString
+            )
+
+
+simplifiesTowards : (Eq a, Inspect a) => String -> a -> Fuzzer a -> (a -> Bool) -> Test {}
+simplifiesTowards =
+    simplifiesTowardsWith defaultRuns
+
+
+simplifiesTowardsWith : (Eq a, Inspect a) => { runs : Int } -> String -> a -> Fuzzer a -> (a -> Bool) -> Test {}
+simplifiesTowardsWith runs label value fuzzer fn =
+    let
+        valueString =
+            inspect value
+    in
+    testSimplifyingWith runs <|
+        Test.fuzz fuzzer
+            ("[" ++ label ++ "] Simplifies towards " ++ valueString)
+            (\fuzzedValue ->
+                fn fuzzedValue
+                    |> expectSimplifiesTo valueString
+            )
+
+
+simplifiesTowardsMany : (Eq a, Inspect a) => String -> Array a -> Fuzzer a -> (a -> Bool) -> Test {}
+simplifiesTowardsMany =
+    simplifiesTowardsManyWith defaultRuns
+
+
+simplifiesTowardsManyWith : (Eq a, Inspect a) => { runs : Int } -> String -> Array a -> Fuzzer a -> (a -> Bool) -> Test {}
+simplifiesTowardsManyWith runs label values fuzzer fn =
+    let
+        valuesString =
+            values
+                |> Array.map inspect
+                |> String.join "|"
+    in
+    testSimplifyingWith runs <|
+        Test.fuzz fuzzer
+            ("[" ++ label ++ "] Simplifies towards one of " ++ valuesString)
+            (\fuzzedValue ->
+                fn fuzzedValue
+                    |> expectSimplifiesTo valuesString
+            )
+
+
+rejects : String -> Fuzzer a -> String -> Test {}
+rejects label fuzzer expectedReason =
+    Test.fuzz randomSeedFuzzer ("Rejects: " ++ label) <| \seedNumber ->
+        when Random.step (Test.Runner.fuzz fuzzer) (Random.initialSeed seedNumber) is
+            { value = Err reason } ->
+                reason
+                    |> Expect.equal expectedReason
+
+            _ ->
+                Expect.fail "Fuzzer generated a value instead of being marked as invalid"
+
+
+doesNotReject : (Eq a, Inspect a) => String -> Fuzzer a -> Test {}
+doesNotReject label fuzzer =
+    passes ("Does not reject: " ++ label)
+        fuzzer
+        (\_ -> True)

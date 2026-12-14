@@ -1,0 +1,249 @@
+module Test.Runner exposing
+    ( Runner, fromTest
+    , getFailureReason
+    , getDistributionReport
+    , formatLabels
+    , Simplifiable, fuzz, simplify
+    )
+
+{-| This is an "experts only" module, for a test of a test framework: running
+a test's expectations without a runner, and fuzzers outside a fuzz test. A
+suite is run by a runner package, `test-runner-node`, `test-runner-os` or
+`test-runner-beam`, or by `geng test`.
+
+
+## Runner
+
+@docs Runner, fromTest
+
+
+## Expectations
+
+@docs getFailureReason
+
+
+## Distribution
+
+@docs getDistributionReport
+
+
+## Formatting
+
+@docs formatLabels
+
+
+## Fuzzers
+
+These functions give you the ability to run fuzzers separate of running fuzz tests.
+
+@docs Simplifiable, fuzz, simplify
+
+-}
+
+import Expect exposing (Expectation)
+import Fuzz exposing (Fuzzer)
+import Fuzz.Internal
+import GenResult exposing (GenResult(..))
+import PRNG
+import Random
+import RandomRun exposing (RandomRun)
+import Simplify
+import Test exposing (Test)
+import Test.Distribution exposing (DistributionReport)
+import Test.Expectation
+import Test.Runner.Failure exposing (Reason(..))
+import Test.Tree as Tree
+
+
+{-| A test's expectations, not yet evaluated, and its labels: its own name
+first, then its groups', innermost first.
+-}
+type alias Runner =
+    { run : {} -> Array Expectation
+    , labels : Array String
+    }
+
+
+{-| The tests without a task in them, `pure` and fuzz tests, each as a
+`Runner`; a fuzz test is given the seed and the run count. A test that is a task
+is left out.
+-}
+fromTest : Int -> Random.Seed -> Test {} -> Array Runner
+fromTest runs seed test =
+    Tree.leaves [ test ]
+        |> Array.mapAndFlatten
+            (\leaf ->
+                let
+                    labels =
+                        Array.reverse leaf.path
+                in
+                when leaf.body is
+                    Tree.Pure expect ->
+                        [ { labels = labels, run = \_ -> [ expect {} ] } ]
+
+                    Tree.Fuzz f ->
+                        [ { labels = labels, run = \_ -> f.run seed (Maybe.withDefault runs f.runs) } ]
+
+                    Tree.Effect _ ->
+                        []
+            )
+
+
+{-| Return `Nothing` if the given [`Expectation`](Expect#Expectation) is a [`pass`](Expect#pass).
+
+If it is a [`fail`](Expect#fail), return a record containing the expectation
+description, the [`Reason`](Test-Runner-Failure#Reason) the test failed, and the given inputs if
+it was a fuzz test. (If it was not a fuzz test, the record's `given` field
+will be `Nothing`).
+
+For example:
+
+    getFailureReason (Expect.equal 1 2)
+    -- Just { reason = Equal 1 2, description = "Expect.equal", given = Nothing }
+
+    getFailureReason (Expect.equal 1 1)
+    -- Nothing
+
+-}
+getFailureReason :
+    Expectation
+    ->
+        Maybe
+            { given : Maybe String
+            , description : String
+            , reason : Reason
+            }
+getFailureReason expectation =
+    when expectation is
+        Test.Expectation.Pass _ ->
+            Nothing
+
+        Test.Expectation.Fail record ->
+            Just
+                { given = record.given
+                , description = record.description
+                , reason = record.reason
+                }
+
+
+{-| Returns a `DistributionReport` computed for a given test.
+-}
+getDistributionReport : Expectation -> DistributionReport
+getDistributionReport expectation =
+    when expectation is
+        Test.Expectation.Pass { distributionReport } ->
+            distributionReport
+
+        Test.Expectation.Fail { distributionReport } ->
+            distributionReport
+
+
+{-| A standard way to format descriptions and test labels, to keep things
+consistent across test runner implementations.
+
+The HTML, Node, String, and Log runners all use this.
+
+What it does:
+
+  - drop any labels that are empty strings
+  - format the first label differently from the others
+  - reverse the resulting list
+
+Example:
+
+    [ "the actual test that failed"
+    , "nested description failure"
+    , "top-level description failure"
+    ]
+    |> formatLabels ((++) "↓ ") ((++) "✗ ")
+
+    {-
+    [ "↓ top-level description failure"
+    , "↓ nested description failure"
+    , "✗ the actual test that failed"
+    ]
+    -}
+
+-}
+formatLabels :
+    (String -> format)
+    -> (String -> format)
+    -> Array String
+    -> Array format
+formatLabels formatDescription formatTest labels =
+    when Array.popFirst <| Array.keepIf (not << String.isEmpty) labels is
+        Nothing ->
+            []
+
+        Just { first = test, rest = descriptions } ->
+            descriptions
+                |> Array.map formatDescription
+                |> Array.pushFirst (formatTest test)
+                |> Array.reverse
+
+
+{-| A `Simplifiable a` is an opaque type that allows you to obtain a value of type
+`a` that is simpler than the one you've previously obtained.
+-}
+type Simplifiable a
+    = Simplifiable
+        { randomRun : RandomRun
+        , fuzzer : Fuzzer a
+        }
+
+
+{-| Given a fuzzer, return a random generator to produce a value and a
+Simplifiable. The value is what a fuzz test would have received as input.
+
+Note that fuzzers aren't generated to succeed, which is why this function returns
+a Result. The String inside the Err case will contain a failure reason.
+
+-}
+fuzz : Fuzzer a -> Random.Generator (Result String { value : a, simplifiable : Simplifiable a })
+fuzz fuzzer =
+    Random.independentSeed
+        |> Random.map
+            (\seed ->
+                when Fuzz.Internal.generate (PRNG.random seed) fuzzer is
+                    Generated { value, prng } ->
+                        Ok
+                            { value= value
+                            , simplifiable = Simplifiable
+                                { randomRun = PRNG.getRun prng
+                                , fuzzer = fuzzer
+                                }
+                            }
+
+                    Rejected { reason } ->
+                        Err reason
+            )
+
+
+{-| Given a Simplifiable, simplify the value further. Pass your test function to
+drive the simplification process: if a simplified value passes the test, it will
+be discarded. In this sense, you will get the simplest value that still fails
+your test.
+-}
+simplify : (a -> Expectation) -> { value : a, simplifiable : Simplifiable a } -> Maybe { value : a, simplifiable : Simplifiable a }
+simplify getExpectation { value = value, simplifiable = Simplifiable { randomRun, fuzzer } } =
+    let
+        { value = newValue, run = newRandomRun } =
+            Simplify.simplify
+                { getExpectation = getExpectation
+                , fuzzer = fuzzer
+                , randomRun = randomRun
+                , value = value
+                , expectation = getExpectation value
+                }
+    in
+    if RandomRun.equal newRandomRun randomRun then
+        Nothing
+
+    else
+        Just
+            { value = newValue
+            , simplifiable = Simplifiable
+                { randomRun = newRandomRun
+                , fuzzer = fuzzer
+                }
+            }

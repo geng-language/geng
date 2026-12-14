@@ -1,0 +1,233 @@
+module SuiteTests exposing (suites)
+
+{-| What `test`'s suites add to `gren-unit-node`'s (geng-lang `releasing.md`
+§RL17): groups and the names they make, names that are refused, a test that
+crashes, fuzz tests' seeds, a task's deadline, and the runner's arguments.
+-}
+
+import Expect exposing (Expectation)
+import Fuzz
+import Process
+import Task exposing (Task)
+import Test exposing (Suite)
+import Test.Run
+
+
+inner : String -> Array (Test.Test {}) -> Suite
+inner name tests =
+    Test.suite
+        { name = name
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests = tests
+        }
+
+
+ran : (String -> Bool) -> Suite -> (Test.Run.Ran -> Expectation) -> Task String Expectation
+ran selected suite check =
+    Test.Run.runSuite selected suite
+        |> Task.mapError never
+        |> Task.map check
+
+
+everything : String -> Bool
+everything _ =
+    True
+
+
+{-| The only test's outcome, or a failure saying there was not one test.
+-}
+onlyOutcome : (Test.Run.Outcome -> Expectation) -> Test.Run.Ran -> Expectation
+onlyOutcome check r =
+    when r.tests is
+        [ t ] ->
+            check t.outcome
+
+        _ ->
+            Expect.fail ("expected one test, and " ++ String.fromInt (Array.length r.tests) ++ " ran")
+
+
+erredWith : String -> Test.Run.Outcome -> Expectation
+erredWith prefix outcome =
+    when outcome is
+        Test.Run.Errored message ->
+            if String.startsWith prefix message then
+                Expect.pass
+
+            else
+                Expect.fail ("it erred, saying: " ++ message)
+
+        other ->
+            Expect.fail ("expected an error starting " ++ prefix ++ ", and it was " ++ inspect other)
+
+
+failed : Test.Run.Outcome -> Expectation
+failed outcome =
+    when outcome is
+        Test.Run.Failed _ ->
+            Expect.pass
+
+        other ->
+            Expect.fail ("expected a failure, and it was " ++ inspect other)
+
+
+nested : Suite
+nested =
+    inner "S"
+        [ Test.group "g"
+            [ Test.pure "a" <| \_ -> Expect.pass
+            , Test.group "h" [ Test.pure "b" <| \_ -> Expect.pass ]
+            ]
+        , Test.pure "c" <| \_ -> Expect.pass
+        ]
+
+
+{-| Recursion that is not a tail call, so it runs out of stack. Its work after
+the call is a call into the runtime, so that no C compiler can make it a loop,
+as clang makes `1 + overflow (n + 1)` one at `-O2` (geng-lang
+`accept/os-stack-crash`). The branch that ends it is never taken before the
+stack runs out.
+-}
+overflow : Int -> Array Int
+overflow n =
+    if n < 0 then
+        []
+
+    else
+        Array.pushLast n (overflow (n + 1))
+
+
+{-| A fuzz test that fails for most inputs, so that what it was given is in
+its message.
+-}
+failingFuzz : String -> Test.Test {}
+failingFuzz name =
+    Test.fuzz (Fuzz.intRange 0 1000000) name <| \n -> Expect.lessThan 10 n
+
+
+suites : Array Suite
+suites =
+    [ inner "Suite.Groups"
+        [ Test.test "a test's qualified name has its suite's and groups' names" <| \_ ->
+            Task.succeed (Expect.equal [ "S / g / a", "S / g / h / b", "S / c" ] (Test.Run.names [ nested ]))
+        , Test.test "a result's name is the test's inside its suite" <| \_ ->
+            ran everything nested <| \r ->
+                Expect.equal [ "g / a", "g / h / b", "c" ] (Array.map .name r.tests)
+        , Test.test "a group's tests are selected by their qualified names" <| \_ ->
+            ran (String.startsWith "S / g / ") nested <| \r ->
+                Expect.equal [ "g / a", "g / h / b" ] (Array.map .name r.tests)
+        ]
+    , inner "Suite.Names"
+        [ Test.test "two tests with one qualified name are the suite's error" <| \_ ->
+            ran everything (inner "S" [ Test.pure "x" <| \_ -> Expect.pass, Test.pure "x" <| \_ -> Expect.pass ]) <| \r ->
+                Expect.equal (Just "two tests are named S / x") r.suiteError
+        , Test.test "a test and a group's test may share a name" <| \_ ->
+            ran everything (inner "S" [ Test.pure "x" <| \_ -> Expect.pass, Test.group "g" [ Test.pure "x" <| \_ -> Expect.pass ] ]) <| \r ->
+                Expect.equal Nothing r.suiteError
+        , Test.test "a test with a blank name is the suite's error" <| \_ ->
+            ran everything (inner "S" [ Test.pure " " <| \_ -> Expect.pass ]) <| \r ->
+                Expect.equal True (Maybe.map (String.startsWith "a test or group has no name") r.suiteError == Just True)
+        , Test.test "a group with a blank name is the suite's error" <| \_ ->
+            ran everything (inner "S" [ Test.group "" [ Test.pure "x" <| \_ -> Expect.pass ] ]) <| \r ->
+                Expect.equal True (Maybe.map (String.startsWith "a test or group has no name") r.suiteError == Just True)
+        ]
+    , inner "Suite.Crashes"
+        [ Test.test "a pure test that reaches Debug.todo is an error, and the run goes on" <| \_ ->
+            ran everything (inner "S" [ Test.pure "crashes" <| \_ -> Debug.todo "a test that crashes", Test.pure "passes" <| \_ -> Expect.pass ]) <| \r ->
+                Expect.equal [ False, True ]
+                    (Array.map
+                        (\t ->
+                            when t.outcome is
+                                Test.Run.Passed ->
+                                    True
+
+                                _ ->
+                                    False
+                        )
+                        r.tests
+                    )
+        , Test.test "what a pure test that crashes says" <| \_ ->
+            ran everything (inner "S" [ Test.pure "crashes" <| \_ -> Debug.todo "a test that crashes" ]) <|
+                onlyOutcome (erredWith "it crashed: ")
+        , Test.test "a pure test that runs out of stack is an error" <| \_ ->
+            -- What it says is the platform's: node's `RangeError`; on the BEAM,
+            -- which has no stack limit, the heap limit its process is given
+            -- (geng-lang `m2-beam-toptier.md` D460); natively, the stack
+            -- exhausted (`m3-closeout.md` D764).
+            ran everything (inner "S" [ Test.pure "overflows" <| \_ -> Expect.equal 0 (Array.length (overflow 0)) ]) <|
+                onlyOutcome (erredWith "it crashed: ")
+        , Test.test "a fuzz test that crashes is an error" <| \_ ->
+            ran everything (inner "S" [ Test.fuzz Fuzz.int "crashes" <| \_ -> Debug.todo "a fuzz test that crashes" ]) <|
+                onlyOutcome (erredWith "it crashed: ")
+        ]
+    , inner "Suite.Fuzz"
+        [ Test.test "a fuzz test fails with what it was given" <| \_ ->
+            ran everything (inner "S" [ failingFuzz "small" ]) <|
+                onlyOutcome
+                    (\outcome ->
+                        when outcome is
+                            Test.Run.Failed message ->
+                                Expect.equal True (String.startsWith "Given " message)
+
+                            other ->
+                                Expect.fail ("expected a failure, and it was " ++ inspect other)
+                    )
+        , Test.test "a fuzz test is given the same inputs whether it runs alone or after another" <| \_ ->
+            let
+                suite =
+                    inner "S" [ failingFuzz "first", failingFuzz "second" ]
+
+                outcomeOf r =
+                    r.tests |> Array.findFirst (\t -> t.name == "second") |> Maybe.map (\found -> inspect found.value.outcome)
+            in
+            Test.Run.runSuite everything suite
+                |> Task.andThen (\together -> Test.Run.runSuite ((==) "S / second") suite |> Task.map (\alone -> Expect.equal (outcomeOf together) (outcomeOf alone)))
+                |> Task.mapError never
+        , Test.test "fuzzWith fewer than one run fails" <| \_ ->
+            ran everything (inner "S" [ Test.fuzzWith { runs = 0, distribution = Test.noDistribution } Fuzz.bool "none" <| \_ -> Expect.pass ]) <|
+                onlyOutcome failed
+        ]
+    , inner "Suite.Tasks"
+        [ Test.test "a task past its deadline is stopped, and is an error" <| \_ ->
+            ran everything (inner "S" [ Test.testWith { deadline = 20 } "sleeps" <| \_ -> Process.sleep 5000 |> Task.map (\_ -> Expect.pass) ]) <|
+                onlyOutcome (erredWith "the test did not finish within 20 ms")
+        , Test.test "a pure test is given its suite's fixture" <| \_ ->
+            ran everything
+                (Test.suite
+                    { name = "S"
+                    , setUpSuite = Task.succeed 41
+                    , tearDownSuite = Test.noTearDown
+                    , setUp = \n -> Task.succeed (n + 1)
+                    , tearDown = Test.noTearDown
+                    , tests = [ Test.pure "is 42" <| \n -> Expect.equal 42 n ]
+                    }
+                )
+            <|
+                onlyOutcome (Expect.equal Test.Run.Passed)
+        ]
+    , inner "Suite.Arguments"
+        [ Test.pure "nothing is every test, quietly" <| \_ ->
+            Test.Run.parse []
+                |> Result.map (\o -> { patterns = o.patterns, verbose = o.verbose, list = o.list, json = o.json, runs = o.runs, seed = o.seed })
+                |> Expect.equal (Ok { patterns = [], verbose = False, list = False, json = False, runs = 100, seed = Nothing })
+        , Test.pure "options and patterns, in any order" <| \_ ->
+            Test.Run.parse [ "Dict", "-v", "--seed", "7", "--fuzz", "20", "--junit-xml", "r.xml", "Set / *" ]
+                |> Result.map (\o -> { patterns = o.patterns, verbose = o.verbose, runs = o.runs, seed = o.seed, junitXml = o.junitXml })
+                |> Expect.equal (Ok { patterns = [ "Dict", "Set / *" ], verbose = True, runs = 20, seed = Just 7, junitXml = Just "r.xml" })
+        , Test.pure "after --, everything is a pattern" <| \_ ->
+            Test.Run.parse [ "--", "-v", "x" ]
+                |> Result.map .patterns
+                |> Expect.equal (Ok [ "-v", "x" ])
+        , Test.pure "an option there is not is refused" <| \_ ->
+            Test.Run.parse [ "--verbsoe" ]
+                |> Expect.equal (Err "there is no option --verbsoe; --help lists them")
+        , Test.pure "an option without its value is refused" <| \_ ->
+            Test.Run.parse [ "--seed" ]
+                |> Expect.equal (Err "--seed needs a number")
+        , Test.pure "a fuzz count below one is refused" <| \_ ->
+            Test.Run.parse [ "--fuzz", "0" ]
+                |> Expect.equal (Err "--fuzz needs a number of at least 1, not 0")
+        ]
+    ]

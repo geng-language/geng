@@ -1,0 +1,155 @@
+module Test.Run.JUnit exposing (toXmlString)
+
+{-| A run's results as JUnit XML: a `testsuite` a suite, and a `testcase` a
+test, whose `classname` is the suite's name and whose `name` is the test's
+inside it, its groups' names first.
+-}
+
+import Test.Tree exposing (Outcome(..), SuiteResult, TestResult)
+
+
+toXmlString : Array SuiteResult -> String
+toXmlString suiteResults =
+    String.join
+        "\n"
+        [ "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        , "<testsuites>"
+        , suiteResults
+            |> Array.keepIf (\sr -> not (Array.isEmpty sr.results) || sr.suiteError /= Nothing)
+            |> Array.map suiteXml
+            |> String.join "\n"
+        , "</testsuites>"
+        ]
+
+
+suiteXml : SuiteResult -> String
+suiteXml sr =
+    let
+        tests =
+            Array.length sr.results
+
+        failures =
+            sr.results |> countWhere isFailed
+
+        errors =
+            (sr.results |> countWhere isErrored)
+                + (when sr.suiteError is
+                    Just _ ->
+                        1
+
+                    Nothing ->
+                        0
+                  )
+
+        seconds =
+            secondsString sr.durationMs
+    in
+    String.join
+        "\n"
+        [ "  <testsuite name=\""
+            ++ escape sr.name
+            ++ "\" tests=\""
+            ++ String.fromInt tests
+            ++ "\" failures=\""
+            ++ String.fromInt failures
+            ++ "\" errors=\""
+            ++ String.fromInt errors
+            ++ "\" time=\""
+            ++ seconds
+            ++ "\">"
+        , (Array.map caseXml sr.results ++ [ suiteErrorXml sr.suiteError ])
+            |> Array.keepIf (\s -> s /= "")
+            |> String.join "\n"
+        , "  </testsuite>"
+        ]
+
+
+caseXml : TestResult -> String
+caseXml r =
+    let
+        open =
+            "    <testcase classname=\""
+                ++ escape r.suite
+                ++ "\" name=\""
+                ++ escape r.name
+                ++ "\" time=\""
+                ++ secondsString r.durationMs
+                ++ "\""
+    in
+    when r.outcome is
+        Passed ->
+            open ++ "/>"
+
+        Failed m ->
+            open ++ ">\n      <failure message=\"" ++ escape m ++ "\"/>\n    </testcase>"
+
+        Errored m ->
+            open ++ ">\n      <error message=\"" ++ escape m ++ "\"/>\n    </testcase>"
+
+
+suiteErrorXml : Maybe String -> String
+suiteErrorXml maybeErr =
+    when maybeErr is
+        Just e ->
+            "    <testcase classname=\"\" name=\"<suite lifecycle>\">\n      <error message=\""
+                ++ escape e
+                ++ "\"/>\n    </testcase>"
+
+        Nothing ->
+            ""
+
+
+countWhere : (Outcome -> Bool) -> Array TestResult -> Int
+countWhere pred results =
+    results
+        |> Array.foldl
+            (\r acc ->
+                if pred r.outcome then
+                    acc + 1
+
+                else
+                    acc
+            )
+            0
+
+
+secondsString : Int -> String
+secondsString ms =
+    let
+        whole =
+            ms // 1000
+
+        frac =
+            ms - (whole * 1000)
+    in
+    String.fromInt whole ++ "." ++ String.padLeft 3 '0' (String.fromInt frac)
+
+
+escape : String -> String
+escape s =
+    s
+        |> String.replace "&" "&amp;"
+        |> String.replace "<" "&lt;"
+        |> String.replace ">" "&gt;"
+        |> String.replace "\"" "&quot;"
+        |> String.replace "\n" "&#10;"
+
+
+isFailed : Outcome -> Bool
+isFailed outcome =
+    when outcome is
+        Failed _ ->
+            True
+
+        _ ->
+            False
+
+
+isErrored : Outcome -> Bool
+isErrored outcome =
+    when outcome is
+        Errored _ ->
+            True
+
+        _ ->
+            False

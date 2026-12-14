@@ -1,0 +1,171 @@
+module MicroBitwiseExtra exposing
+    ( int52FromTuple
+    , int52ToTuple
+    , isBitSet
+    , keepBits
+    , reverse52Bits
+    , reverseNBits
+    , signedToUnsigned
+    )
+
+import Bitwise
+import Int64
+import UInt32
+
+
+{-| The helpers for a double's bits, as two 32-bit halves.
+
+On Geng a half is a `UInt32` and the 52-bit mantissa an `Int64`: an `Int` is a
+signed 32-bit number there, so neither fits one (geng-lang `m1b-test.md` §TS2.1).
+A shift by the whole width is `0` on Geng rather than JavaScript's identity, which
+none of the callers below relies on.
+-}
+isBitSet : Int -> UInt32 -> Bool
+isBitSet index num =
+    if index < 0 || index >= 32 then
+        False
+
+    else
+        (num
+            |> Bitwise.shiftRightZfBy index
+            |> Bitwise.and 1
+        )
+            == 1
+
+
+int52FromTuple : { hi : UInt32, lo : UInt32 } -> Int64
+int52FromTuple { hi = highBits, lo = lowBits } =
+    Bitwise.or
+        (highBits
+            |> keepBits 20
+            |> Int64.fromUInt32
+            |> Bitwise.shiftLeftBy 32
+        )
+        (Int64.fromUInt32 lowBits)
+
+
+int52ToTuple : Int64 -> { hi : UInt32, lo : UInt32 }
+int52ToTuple n =
+    { hi =
+        n
+            |> Bitwise.shiftRightZfBy 32
+            |> UInt32.fromInt64Wrap
+            |> keepBits 20
+    , lo = UInt32.fromInt64Wrap n
+    }
+
+
+ones : Int -> UInt32
+ones count =
+    if count >= 32 then
+        0xFFFFFFFF
+
+    else
+        Bitwise.shiftLeftBy count 1 - 1
+
+
+keepBits : Int -> UInt32 -> UInt32
+keepBits count num =
+    Bitwise.and (ones count) num
+
+
+reverseByte : Int -> Int
+reverseByte b_ =
+    let
+        go : Int -> Int -> Int -> Int
+        go result i b =
+            if i <= 0 then
+                result
+
+            else
+                let
+                    newResult =
+                        result
+                            |> Bitwise.shiftLeftBy 1
+                            |> Bitwise.or (Bitwise.and 1 b)
+
+                    newB =
+                        Bitwise.shiftRightBy 1 b
+                in
+                go newResult (i - 1) newB
+    in
+    go 0 8 b_
+
+
+reverseByteTable : Array Int
+reverseByteTable =
+    Array.range 0 255
+        |> Array.map reverseByte
+
+
+memoizedReverseByte : UInt32 -> UInt32
+memoizedReverseByte b =
+    Array.get (UInt32.toIntWrap b) reverseByteTable
+        -- shouldn't happen, we should only get values 0..255 here
+        |> Maybe.withDefault 0
+        |> UInt32.fromIntWrap
+
+
+reverse32Bits : UInt32 -> UInt32
+reverse32Bits n =
+    Bitwise.shiftLeftBy 24 (memoizedReverseByte (Bitwise.and 0xFF (Bitwise.shiftRightBy 0 n)))
+        |> Bitwise.or (Bitwise.shiftLeftBy 16 (memoizedReverseByte (Bitwise.and 0xFF (Bitwise.shiftRightBy 8 n))))
+        |> Bitwise.or (Bitwise.shiftLeftBy 8 (memoizedReverseByte (Bitwise.and 0xFF (Bitwise.shiftRightBy 16 n))))
+        |> Bitwise.or (Bitwise.shiftLeftBy 0 (memoizedReverseByte (Bitwise.and 0xFF (Bitwise.shiftRightBy 24 n))))
+
+
+{-| The identity. On stock Gren `>>> 0` read a bit pattern as unsigned; a `UInt32`
+already is one.
+-}
+signedToUnsigned : UInt32 -> UInt32
+signedToUnsigned n =
+    n
+
+
+{-| Beware,
+
+  - `value` must be at most a 32bit number
+  - `count` must be lower than the number of bits in `value`.
+
+-}
+reverseNBits : Int -> UInt32 -> UInt32
+reverseNBits count value =
+    value
+        |> reverse32Bits
+        |> Bitwise.shiftRightZfBy (32 - count)
+
+
+{-| A bit of bit twiddling between two "containers" to reverse a 52bit number.
+
+Simplified view of the bits:
+
+     hi20         lo32
+     [ abcDEFGH ] [ IJKLMNOP ]
+     ==>
+     newHi20      newLo32
+     [ abcPONML ] [ KJIHGFED ]
+
+-}
+reverse52Bits : { hi : UInt32, lo : UInt32 } -> { hi : UInt32, lo : UInt32 }
+reverse52Bits { hi = hi20, lo = lo32 } =
+    let
+        reversedLo32 =
+            reverse32Bits lo32
+
+        reversedHi20 =
+            reverseNBits 20 hi20
+
+        newHi20 =
+            reversedLo32
+                |> Bitwise.shiftRightBy 12
+                |> keepBits 20
+                |> signedToUnsigned
+
+        newLo32 =
+            reversedLo32
+                |> keepBits 12
+                |> Bitwise.shiftLeftBy 20
+                |> Bitwise.or reversedHi20
+                |> signedToUnsigned
+    in
+    { hi = newHi20, lo = newLo32 }

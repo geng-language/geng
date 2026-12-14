@@ -1,0 +1,222 @@
+module Test.Scaling exposing
+    ( Growth(..)
+    , Point
+    , expect
+    , measure
+    , pure
+    )
+
+{-| Hold a function to how its work grows: linear, n log n or quadratic.
+
+A test measures the function at three or more sizes, each a few times the
+last, and expects a growth:
+
+    import Task
+    import Test
+    import Test.Scaling as Scaling
+
+    Test.test "words is linear" <| \_ ->
+        Scaling.measure [ 10000, 40000, 160000 ] (Scaling.pure (\n -> String.words (String.repeat n "ab ")))
+            |> Task.map (Scaling.expect Scaling.Linear)
+
+What is measured is [`Process.work`](Process#work): reductions on the BEAM,
+and the process's CPU time natively and on JavaScript, read before and after
+each size. It is counted rather than timed, so a test does not fail because
+something else ran at the same time; it still needs sizes large enough that
+each point is more than a few milliseconds of work.
+
+@docs Growth, Point, measure, pure, expect
+
+-}
+
+import Array exposing (Array)
+import Expect exposing (Expectation)
+import Int64
+import Math
+import Maybe exposing (Maybe(..))
+import Process
+import String exposing (String)
+import Task exposing (Task)
+
+
+{-| How a function's work is expected to grow with its size.
+-}
+type Growth
+    = Linear
+    | NLogN
+    | Quadratic
+
+
+{-| The work one size took, in [`Process.work`](Process#work)'s units.
+-}
+type alias Point =
+    { size : Int
+    , work : Int64
+    }
+
+
+{-| Run a task at each size, one after another, and answer the work each
+took. The task is run between two reads of `Process.work`, so all of its work
+is counted and none of the next size's.
+-}
+measure : Array Int -> (Int -> Task x a) -> Task x (Array Point)
+measure sizes run =
+    Array.foldl
+        (\size soFar ->
+            Task.andThen
+                (\points ->
+                    Task.andThen
+                        (\before ->
+                            Task.andThen
+                                (\_ ->
+                                    Task.map
+                                        (\after -> Array.pushLast { size = size, work = after - before } points)
+                                        Process.work
+                                )
+                                (run size)
+                        )
+                        Process.work
+                )
+                soFar
+        )
+        (Task.succeed [])
+        sizes
+
+
+{-| A function that is not a task, made one for [`measure`](#measure). It is
+called when the task runs, between the two reads, and not before.
+-}
+pure : (Int -> a) -> Int -> Task x a
+pure f size =
+    Task.map f (Task.succeed size)
+
+
+{-| Expect the points to grow no faster than the growth.
+
+Each step from one point to the next is held to a bound: 1.5 times the step
+the growth predicts for the two sizes, which for sizes four apart is 6 for
+linear, 7 for n log n and 24 for quadratic. One step past its bound can be
+noise; the expectation fails when two steps in a row are past it.
+-}
+expect : Growth -> Array Point -> Expectation
+expect growth points =
+    let
+        steps =
+            Array.map2 (step growth) (Array.dropLast 1 points) (Array.dropFirst 1 points)
+    in
+    if Array.length points < 3 then
+        Expect.fail "Test.Scaling.expect needs three sizes or more, so that two steps can be judged."
+
+    else
+        when Array.findFirst (\p -> p.work <= 0) points is
+            Just { value } ->
+                Expect.fail
+                    ("At size "
+                        ++ String.fromInt value.size
+                        ++ " the work counted was "
+                        ++ String.fromInt64 value.work
+                        ++ ", too little to measure: choose larger sizes.\n\n"
+                        ++ table steps
+                    )
+
+            Nothing ->
+                if twoPast steps then
+                    Expect.fail
+                        ("The work grows faster than "
+                            ++ name growth
+                            ++ ": two steps in a row are past their bounds.\n\n"
+                            ++ table steps
+                        )
+
+                else
+                    Expect.pass
+
+
+type alias Step =
+    { from : Point
+    , to : Point
+    , ratio : Float
+    , bound : Float
+    }
+
+
+step : Growth -> Point -> Point -> Step
+step growth from to =
+    let
+        r =
+            toFloat to.size / toFloat from.size
+
+        predicted =
+            when growth is
+                Linear ->
+                    r
+
+                NLogN ->
+                    r * logRatio from.size to.size
+
+                Quadratic ->
+                    r * r
+    in
+    { from = from
+    , to = to
+    , ratio = Int64.toFloat to.work / max 1 (Int64.toFloat from.work)
+    , bound = 1.5 * predicted
+    }
+
+
+logRatio : Int -> Int -> Float
+logRatio a b =
+    if a < 2 then
+        1
+
+    else
+        Math.logBase 2 (toFloat b) / Math.logBase 2 (toFloat a)
+
+
+twoPast : Array Step -> Bool
+twoPast steps =
+    Array.foldl
+        (\s acc ->
+            if s.ratio > s.bound then
+                { run = acc.run + 1, found = acc.found || acc.run + 1 >= 2 }
+
+            else
+                { run = 0, found = acc.found }
+        )
+        { run = 0, found = False }
+        steps
+        |> .found
+
+
+name : Growth -> String
+name growth =
+    when growth is
+        Linear ->
+            "linear"
+
+        NLogN ->
+            "n log n"
+
+        Quadratic ->
+            "quadratic"
+
+
+table : Array Step -> String
+table steps =
+    steps
+        |> Array.map
+            (\s ->
+                "size "
+                    ++ String.fromInt s.from.size
+                    ++ " to "
+                    ++ String.fromInt s.to.size
+                    ++ ": work "
+                    ++ String.fromInt64 s.from.work
+                    ++ " to "
+                    ++ String.fromInt64 s.to.work
+                    ++ ", step "
+                    ++ String.fromFloat (toFloat (Math.round (s.ratio * 100)) / 100)
+                    ++ ", bound "
+                    ++ String.fromFloat (toFloat (Math.round (s.bound * 100)) / 100)
+            )
+        |> String.join "\n"

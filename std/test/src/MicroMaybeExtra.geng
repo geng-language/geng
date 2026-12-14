@@ -1,0 +1,21 @@
+module MicroMaybeExtra exposing (traverse)
+
+
+traverse : (a -> Maybe b) -> Array a -> Maybe (Array b)
+traverse f list =
+    traverseHelp f list []
+
+
+traverseHelp : (a -> Maybe b) -> Array a -> Array b -> Maybe (Array b)
+traverseHelp f list acc =
+    when Array.popFirst list is
+        Just { first, rest } ->
+            when f first is
+                Just a ->
+                    traverseHelp f rest (Array.pushFirst a acc)
+
+                Nothing ->
+                    Nothing
+
+        Nothing ->
+            Just (Array.reverse acc)
