@@ -698,6 +698,69 @@ def check_run() -> str | None:
     return "\n".join(problems) or None
 
 
+# Which C compiler a build runs when `GENG_CC` names none (Dgmk84): the first
+# of clang, gcc and cc on PATH. Each scenario's PATH is a directory of its own
+# holding `node` and a shim for each compiler named, which writes its name to a
+# log and runs the real one; the build has to run the first, and only it. With
+# none, the build is refused before anything is compiled.
+CC_CASE = "os-exit-status"
+CC_SCENARIOS = [(["clang", "gcc", "cc"], "clang"), (["gcc", "cc"], "gcc"), (["cc"], "cc"), ([], None)]
+
+
+def check_cc_fallback() -> str | None:
+    """`geng make` without `GENG_CC`, over `CC_SCENARIOS`. Returns the failure,
+    or None."""
+    target = run.TARGETS["geng-c"]
+    cases = {c.name: c for c in run.load_cases(["accept"]) if c.name == CC_CASE}
+    if CC_CASE not in cases:
+        return f"there is no accept case {CC_CASE}"
+    case = cases[CC_CASE]
+    real = {"clang": str(run.devbox_bin() / "clang"), "gcc": shutil.which("gcc"), "cc": shutil.which("gcc")}
+    if real["gcc"] is None:
+        return "there is no gcc on PATH to stand behind the shims"
+    ws = run.Workspace(target, 0, WORK / "cc-fallback")
+    ws.stage(case)
+    base = target.env()
+    for name in ["GENG_CC", "GENG_CXX"]:
+        base.pop(name, None)
+    base["GENG_CFLAGS"] = ""
+    problems = []
+    for present, expected in CC_SCENARIOS:
+        label = "+".join(present) or "none"
+        bin_dir = WORK / "cc-fallback" / f"path-{label}"
+        shutil.rmtree(bin_dir, ignore_errors=True)
+        bin_dir.mkdir(parents=True)
+        (bin_dir / "node").symlink_to(run.devbox_bin() / "node")
+        log = bin_dir / "ran.log"
+        for name in present:
+            shim = bin_dir / name
+            shim.write_text(
+                f"#!/bin/sh\necho {name} >> {log}\nPATH={os.environ.get('PATH', '')}\nexport PATH\nexec {real[name]} \"$@\"\n"
+            )
+            shim.chmod(0o755)
+        (ws.dir / "app").unlink(missing_ok=True)
+        env = {**base, "PATH": str(bin_dir)}
+        made = subprocess.run(
+            target.compile_cmd(case.entry_module, "app"), cwd=ws.dir, env=env, capture_output=True, text=True, timeout=900
+        )
+        ran = sorted(set(log.read_text().split())) if log.exists() else []
+        if expected is None:
+            if made.returncode == 0:
+                problems.append(f"{label}: the build succeeded with no C compiler on PATH")
+            elif "I CANNOT FIND A C COMPILER" not in made.stdout + made.stderr:
+                problems.append(f"{label}: refused, but not as no compiler found:\n" + indent(made.stdout + made.stderr))
+            continue
+        if made.returncode != 0:
+            problems.append(f"{label}: geng make refused it:\n" + indent(made.stdout + made.stderr))
+        elif ran != [expected]:
+            problems.append(f"{label}: ran {ran or 'nothing'}, where {expected} was expected")
+        else:
+            app = subprocess.run(capped([str(ws.dir / "app")]), cwd=ws.dir, capture_output=True, timeout=300)
+            if app.returncode != case.meta.get("exit", 0):
+                problems.append(f"{label}: ./app exits {app.returncode}, and the case says {case.meta.get('exit', 0)}")
+    return "\n".join(problems) or None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-f", "--filter", help="only programs whose name contains this")
@@ -769,6 +832,14 @@ def main() -> int:
             print(indent(failure))
         else:
             print(f"[  ok  ] geng run agrees with geng make and ./app on {', '.join(RUN_CASES)}")
+        failure = check_cc_fallback()
+        if failure:
+            failures += 1
+            print("[ FAIL ] the C compiler without GENG_CC")
+            print(indent(failure))
+        else:
+            print("[  ok  ] the C compiler without GENG_CC: " + ", ".join(
+                f"{'+'.join(p) or 'none'} -> {e or 'refused'}" for p, e in CC_SCENARIOS))
         failure = check_profile()
         if failure:
             failures += 1

@@ -28,22 +28,22 @@ The short version:
 
 ## What a build needs
 
-*A C compiler.* `geng make` writes C and runs the compiler on `PATH` as
-`clang`, or the one `GENG_CC` names. Without one it says so:
+*A C compiler.* `geng make` writes C and runs the one `GENG_CC` names, or
+else the first of `clang`, `gcc` and `cc` it finds on `PATH`. With none, it
+says so before it compiles anything:
 
 ```
-The C compiler is not part of this compiler. Put clang on your PATH, or tell
-me which compiler to run with the GENG_CC environment variable.
+A build for the native target compiles C, and none of clang, gcc or cc is on
+your PATH. The C compiler is not part of this compiler.
 ```
 
 clang 21 is the default. The test gates run every program with gcc too,
 the machine's own: gcc 13.3 on Ubuntu 24.04 when this was written. Other
 versions are not tested; gcc 11.5 has been seen to build and run a program.
-A package's C++ is compiled by `clang++`, or the compiler `GENG_CXX` names,
-and then the program is linked by it (see *C++* below). When `GENG_CC` is
-set and `GENG_CXX` is not, the C++ compiler is the one of `GENG_CC`'s
-family: `g++` for `gcc`, `clang++-21` for `clang-21`, `c++` for `cc`. The C
-and the C++ compilers should be of one family, since a link by the one of
+A package's C++ is compiled by the compiler `GENG_CXX` names, and then
+the program is linked by it (see *C++* below). When `GENG_CXX` is not set,
+the C++ compiler is the one of the C compiler's family: `g++` for `gcc`,
+`clang++-21` for `clang-21`, `c++` for `cc`. The C and the C++ compilers should be of one family, since a link by the one of
 objects made by the other can fail.
 Every build passes `-ffp-contract=off -fno-fast-math
 -fstack-clash-protection` whatever else is asked, since the math

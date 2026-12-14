@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -414,6 +414,7 @@ Two notes on these results:
    case on RHEL, has to set `GENG_CC=gcc`. Every gcc here, 8 included,
    builds the hello program. The front end could try `cc` when `clang` is not
    there.
+   *Fixed by Dgmk84 (§RL22.1, 2026-12-14): clang, then gcc, then cc.*
 4. **`--output=hello.js` makes a module that does nothing when run,** and
    `--output=hello` makes a script with a `#!/usr/bin/env node` line but
    without its execute bit.
@@ -3794,3 +3795,53 @@ on a branch of another repository (Gilbert, 2026-12-14).
 - **The gates:** suites (53 of 53, `format-cli`'s 91 tests among them),
   fmt, fmt-fuzz and docs, the ones that reach the CLI; `format-cli` and
   `format` pass again with the old checkout moved aside.
+
+## RL22 · Step 1.7: the binary tarball — **survey, 2026-12-14, on gmktec7**
+
+§RL14.12's step 1.7: a binary tarball, and a gate that installs it into an
+empty directory and builds from there. It is the last of §RL21.2's step 6.
+
+### RL22.1 · Dgmk84 · A build finds a C compiler on `PATH`
+
+Gilbert asked what the binary tarball contains, and whether clang is in it
+(2026-12-14). It is not: the C compiler is the machine's (D496), as Go's cgo
+uses the machine's `cc`. But §RL12's finding 3 was still open: with `GENG_CC`
+unset a build ran `clang` and nothing else, so a machine with gcc alone, as a
+RHEL machine with its development tools is, could not build a native program
+until it was told `GENG_CC=gcc`. Gilbert: fix the fallback first.
+
+**Dgmk84 · Without `GENG_CC`, a build for Linux runs the first of `clang`,
+`gcc` and `cc` on `PATH`,** and its C++ compiler is that one's family's
+(`g++`, `c++`) unless `GENG_CXX` names one (Dgmk73). clang stays first: it is
+the compiler the gates hold every program to and the help calls the default.
+The search is made before the backend runs, so a machine with none is told at
+once, by name, and not after the stage is printed:
+
+```
+-- I CANNOT FIND A C COMPILER --------------------------------------------------
+
+A build for the native target compiles C, and none of clang, gcc or cc is on
+your PATH. The C compiler is not part of this compiler.
+
+Install one: on Ubuntu or Debian, apt install clang (or gcc); on RHEL, AlmaLinux
+or Fedora, dnf install clang (or gcc). Or tell me which compiler to run with the
+GENG_CC environment variable.
+```
+
+A name is found when a directory of `PATH` holds a regular file of that name,
+through links, that the user may execute. A build for Windows is unchanged: it
+is a cross-compile, and `x86_64-w64-mingw32-clang` is still its default.
+
+- **The code:** `Terminal.Native.toolchain` keeps `PATH`'s directories when
+  `GENG_CC` is unset and the platform is Linux; `findCompiler`, at the start of
+  `build`, settles `cc` and `cxx` from them.
+- **The gate:** `native.py`'s `check_cc_fallback` builds
+  `accept/os-exit-status` with `GENG_CC` and `GENG_CXX` unset and `PATH` a
+  directory of `node` and shims, each logging its name and running a real
+  compiler: clang, gcc and cc present runs clang; gcc and cc runs gcc; cc
+  alone runs cc; and with none the build is refused as above. Each built
+  program exits with the case's status. Run against the front end before this
+  change, it fails on the three scenarios without clang.
+- **The help:** `geng help native`'s *A C compiler* says the order and shows
+  the refusal.
+

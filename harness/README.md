@@ -148,6 +148,12 @@ over a buffer of four, which has to stop with the runtime's message and status 1
 (`docs/review-2026-11-21.md` N4).
 Last it holds `geng run` to `geng make` and `./app` over `accept/prim-coverage`
 and `accept/os-exit-status`: the same bytes and the same status (§NA28).
+Then which C compiler a build runs when `GENG_CC` names none
+(`docs/releasing.md` Dgmk84): `accept/os-exit-status` is built with `PATH` a
+directory holding `node` and shims for clang, gcc and cc (each logs its name
+and runs a real compiler), then gcc and cc, then cc alone, and each build has
+to run the first and only it; with no compiler the build has to be refused as
+`I CANNOT FIND A C COMPILER`.
 
 ```bash
 ./harness/native.py                     # every program

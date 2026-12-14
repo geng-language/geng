@@ -54,7 +54,10 @@ compiled with D490's flags, `-ffp-contract=off -fno-fast-math
 them (D500).
 
 **The C compiler is the machine's**, found as `Terminal.Beam` finds `erlc`
-(D390): `GENG_CC`, then `clang` on `PATH` (D496). `GENG_CFLAGS` is added to its
+(D390): `GENG_CC`, else the first of `clang`, `gcc` and `cc` on `PATH`
+(D496, geng-lang Dgmk84), looked for before the backend runs, so that a
+machine with gcc alone, as RHEL's often is, builds without being told and
+one with none is told what to install. `GENG_CFLAGS` is added to its
 command line, split on spaces. It comes after the optimization level, so an
 `-O` in it is the one the compiler takes.
 
@@ -182,6 +185,8 @@ type alias Toolchain =
     , pkgConfig : String
     , profdata : String
     , includes : Array String
+    , search : Maybe (Array String)
+    , cxxNamed : Bool
     }
 
 
@@ -311,8 +316,9 @@ sourceMaps toString project =
             project.packages
 
 
-{-| `GENG_CC`, else `clang`, or `x86_64-w64-mingw32-clang` for a build for
-Windows, which is a cross-compile; `GENG_CXX`, else the C++ compiler of
+{-| `GENG_CC`, else the first of `hostCompilers` on `PATH`, which `build`
+looks for (`search` holds `PATH`'s directories until then, Dgmk84), or
+`x86_64-w64-mingw32-clang` for a build for Windows, which is a cross-compile; `GENG_CXX`, else the C++ compiler of
 `GENG_CC`'s family where it names one (Dgmk73), else `clang++` or
 `x86_64-w64-mingw32-clang++` (Dgmk70); `GENG_CFLAGS`, `GENG_CXXFLAGS` and
 `GENG_LDFLAGS`, split on spaces; and `GENG_PKG_CONFIG`, else `pkg-config`
@@ -343,7 +349,135 @@ toolchain platform envVars =
     , cxxFlags = words "GENG_CXXFLAGS"
     , linkFlags = words "GENG_LDFLAGS"
     , includes = []
+    , search =
+        if Dict.get "GENG_CC" envVars /= Nothing || platform == Runtime.Windows then
+            Nothing
+
+        else
+            Dict.get "PATH" envVars
+                |> Maybe.withDefault ""
+                |> String.split ":"
+                |> Array.keepIf (\directory -> directory /= "")
+                |> Just
+    , cxxNamed = Dict.get "GENG_CXX" envVars /= Nothing
     }
+
+
+{-| The C compilers a build for Linux looks for on `PATH` when `GENG_CC`
+names none, in this order (Dgmk84): clang, the one the gates and the help
+call the default; gcc, which RHEL and Ubuntu install with their development
+tools; and `cc`, whatever the machine calls its C compiler. -}
+hostCompilers : Array String
+hostCompilers =
+    [ "clang", "gcc", "cc" ]
+
+
+{-| The toolchain with its C compiler found on `PATH`, and its C++ compiler
+of the same family unless `GENG_CXX` named one (Dgmk73, Dgmk84); or a report
+naming what was looked for and how to install one. A toolchain whose
+compiler was named is answered as it is. -}
+findCompiler : FileSystem.Permission -> Toolchain -> Task Report Toolchain
+findCompiler fs tools =
+    when tools.search is
+        Nothing ->
+            Task.succeed tools
+
+        Just directories ->
+            firstOnPath fs directories hostCompilers
+                |> Task.andThen
+                    (\found ->
+                        when found is
+                            Just name ->
+                                Task.succeed
+                                    { tools
+                                        | cc = name
+                                        , cxx =
+                                            if tools.cxxNamed then
+                                                tools.cxx
+
+                                            else
+                                                cxxOf name |> Maybe.withDefault (name ++ "++")
+                                        , search = Nothing
+                                    }
+
+                            Nothing ->
+                                Task.fail <|
+                                    Report.create
+                                        "I CANNOT FIND A C COMPILER"
+                                        Nothing
+                                        (PP.verticalBlock
+                                            [ PP.words ("A build for the native target compiles C, and none of " ++ orList hostCompilers ++ " is on your PATH. The C compiler is not part of this compiler.")
+                                            , PP.empty
+                                            , PP.words "Install one: on Ubuntu or Debian, apt install clang (or gcc); on RHEL, AlmaLinux or Fedora, dnf install clang (or gcc). Or tell me which compiler to run with the GENG_CC environment variable."
+                                            ]
+                                        )
+                    )
+
+
+{-| `a, b or c`. -}
+orList : Array String -> String
+orList names =
+    when Array.popLast names is
+        Just { last, initial } ->
+            if Array.isEmpty initial then
+                last
+
+            else
+                String.join ", " initial ++ " or " ++ last
+
+        Nothing ->
+            ""
+
+
+{-| The first of `names` that is an executable file in one of `directories`. -}
+firstOnPath : FileSystem.Permission -> Array String -> Array String -> Task x (Maybe String)
+firstOnPath fs directories names =
+    when Array.popFirst names is
+        Nothing ->
+            Task.succeed Nothing
+
+        Just { first, rest } ->
+            onPath fs directories first
+                |> Task.andThen
+                    (\found ->
+                        if found then
+                            Task.succeed (Just first)
+
+                        else
+                            firstOnPath fs directories rest
+                    )
+
+
+onPath : FileSystem.Permission -> Array String -> String -> Task x Bool
+onPath fs directories name =
+    when Array.popFirst directories is
+        Nothing ->
+            Task.succeed False
+
+        Just { first, rest } ->
+            let
+                path =
+                    Path.append (Path.fromPosixString name) (Path.fromPosixString first)
+            in
+            FileSystem.metadata fs { resolveLink = True } path
+                |> Task.andThen
+                    (\meta ->
+                        if meta.entityType == FileSystem.File then
+                            FileSystem.checkAccess fs [ FileSystem.Execute ] path
+                                |> Task.map (\_ -> True)
+
+                        else
+                            Task.succeed False
+                    )
+                |> Task.onError (\_ -> Task.succeed False)
+                |> Task.andThen
+                    (\found ->
+                        if found then
+                            Task.succeed True
+
+                        else
+                            onPath fs rest name
+                    )
 
 
 {-| Each `[native]` table's flags and directories with `${NAME}` replaced by
@@ -916,7 +1050,8 @@ build config thePlan =
         |> Task.andThen
             (\staged ->
                 if staged then
-                    buildStage config thePlan
+                    findCompiler config.fs config.tools
+                        |> Task.andThen (\tools -> buildStage { config | tools = tools } thePlan)
 
                 else
                     Task.succeed 0
