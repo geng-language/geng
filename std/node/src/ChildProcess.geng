@@ -1,0 +1,578 @@
+module ChildProcess exposing
+    ( Permission
+    , initialize
+    --
+    , RunOptions
+    , defaultRunOptions
+    , Shell(..)
+    , WorkingDirectory(..)
+    , EnvironmentVariables(..)
+    , RunDuration(..)
+    --
+    , SuccessfulRun
+    , FailedRun (..)
+    , ProgramEnding (..)
+    , describeEnding
+    , run
+    --
+    , SpawnOptions
+    , StreamIO
+    , Connection(..)
+    , defaultSpawnOptions
+    , SpawnError
+    , Child
+    , spawn
+    , streams
+    , waitForExit
+    , kill
+    )
+
+
+{-| A running program is a process. A process spawned from another process is known as a child process.
+
+This module allow you to spawn child processes.
+
+## Initialization
+
+@docs Permission, initialize
+
+## Running processes
+
+@docs RunOptions, defaultRunOptions, Shell, WorkingDirectory, EnvironmentVariables, RunDuration
+@docs run, SuccessfulRun, FailedRun, ProgramEnding, describeEnding
+
+## Spawning processes
+
+@docs spawn, SpawnOptions, Connection, defaultSpawnOptions, SpawnError
+@docs Child, streams, StreamIO, waitForExit, kill
+-}
+
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Extern exposing (Handle)
+import Task exposing (Task)
+import WebStream
+
+
+{-| This value represents the permission to spawn child processes.
+
+Only code you trust should have access to this value.
+-}
+type Permission
+    = Permission
+
+
+{-| Initialize the `ChildProcess` subsystem, which gains you the permission to
+spawn child processes.
+
+Only the application may call this, not a package it depends on: a
+package that needs it takes a `Permission` from its caller.
+-}
+@capability
+initialize : Task x Permission
+initialize =
+    Task.succeed Permission
+
+
+-- OPTIONS
+
+
+{-| Options to customize the execution of a child process created with [run](#run).
+
+* `shell` is the shell to run the process in (if any)
+* `workingDirectory` specifies the working directory of the process
+* `environmentVariables` specifies the environment variables the process has access to
+* `maximumBytesWrittenToStreams` specifies an upper bound of bytes that can be returned from the process
+* `runDuration` specifies a maximum amount of time a process is allowed to run before exiting
+-}
+type alias RunOptions =
+    { shell : Shell
+    , workingDirectory : WorkingDirectory
+    , environmentVariables : EnvironmentVariables
+    , maximumBytesWrittenToStreams : Int
+    , runDuration : RunDuration
+    }
+
+
+{-| A nice default set of options for the [run](#run) function: no shell, so
+the program gets its arguments as they are given (see [Shell](#Shell)).
+-}
+defaultRunOptions : RunOptions
+defaultRunOptions =
+    { shell = NoShell
+    , workingDirectory = InheritWorkingDirectory
+    , environmentVariables = InheritEnvironmentVariables
+    , maximumBytesWrittenToStreams = 1024 * 1024 -- 1Mb
+    , runDuration = NoLimit
+    }
+
+
+{-| Which shell should the child process run in?
+
+* `NoShell` executes the program directly, its arguments passed as they are.
+  This is the default.
+* `DefaultShell` runs it through the system's shell: `/bin/sh`, or `cmd.exe`
+  on Windows.
+* `CustomShell` runs it through the shell named.
+
+Under a shell, the program's name is given to the shell as written, so it may
+be shell syntax on purpose (`run perm "ls *.txt | wc -l" [] options`), but
+each argument is quoted for that shell: an argument is always one argument,
+never a command, a glob or a variable. `cmd.exe` and PowerShell are told apart
+by the shell's file name, and any other shell is quoted as a POSIX shell is,
+in a form `sh`, `bash`, `zsh`, `dash` and `fish` all read alike. (Before
+Geng, the default was the shell and the arguments were joined unquoted, so
+`run perm "echo" [ "x; id" ] defaultRunOptions` ran `id`.)
+
+Windows PowerShell 5.1 passes a `"` inside an argument, or a `\` ending one
+that holds a space, to a program wrongly (fixed in PowerShell 7.3); the
+argument is still never a command, but use `NoShell` where its exact text
+matters.
+On Windows, `NoShell` cannot run a batch file, a `.cmd` or `.bat`: node
+refuses one (the task fails with `InitError` and `EINVAL`), and so does
+Windows itself without `cmd.exe`. `npm`, `npx` and many other installed tools
+are batch files. Run one with `DefaultShell`, which finds it as `cmd` does,
+through `PATH` and `PATHEXT`; its arguments are escaped for `cmd` twice, since
+a batch file reads them a second time, so they are still never a command.
+-}
+type Shell
+    = NoShell
+    | DefaultShell
+    | CustomShell String
+
+
+{-| What should be the working directory of the process?
+
+* `InheritWorkingDirectory` inherits the working directory from its parent
+* `SetWorkingDirectory` sets the working directory to the specified value (doesn't affect parent)
+-}
+type WorkingDirectory
+    = InheritWorkingDirectory
+    | SetWorkingDirectory String
+
+
+{-| What should be the environment variables of the process?
+
+* `InheritEnvironmentVariables` inherits the environment variables from its parent
+* `MergeWithEnvironmentVariables` inherits the environment variables from its parent, with the specified modifications
+* `ReplaceEnvironmentVariables` sets the environment variables to the specified dictionary
+-}
+type EnvironmentVariables
+    = InheritEnvironmentVariables
+    | MergeWithEnvironmentVariables (Dict String String)
+    | ReplaceEnvironmentVariables (Dict String String)
+
+
+{-| How long is the process allowed to run before it's forcefully terminated?
+
+* `NoLimit` means it can run forever
+* `Milliseconds` sets the limit to the specified number of milliseconds
+-}
+type RunDuration
+    = NoLimit
+    | Milliseconds Int
+
+
+-- RUN
+
+
+{-| Return value when a process terminates due to an error.
+
+Running a child process can either fail due to a system error, like the requested program not being
+installed, or due to an error in the program itself, like calling it with arguments it doesn't
+recognize. A `ProgramError` says how the program ended, and has what it wrote until then.
+-}
+type FailedRun
+    = InitError
+        { program : String
+        , arguments : Array String
+        , errorCode : String
+        }
+    | ProgramError
+        { ending : ProgramEnding
+        , stdout : Bytes
+        , stderr : Bytes
+        }
+
+
+{-| How a program that was started ended, when it did not end well.
+
+  - `ExitedWith`: it ended by itself, with this status. A failed [run](#run)
+    never has 0 here; [waitForExit](#waitForExit) may.
+  - `TimedOut`: it ran past `runDuration`, and was stopped.
+  - `KilledBy`: a signal ended it, named as the system names it (`"SIGKILL"`),
+    and not one this run sent.
+  - `WroteTooMuch`: it wrote more than `maximumBytesWrittenToStreams`, and was
+    stopped; what it wrote is cut at the limit.
+
+Each of the last three was a `ProgramError` with an `exitCode` of -1, and
+output cut at the limit looked like a program that failed (node#75).
+-}
+type ProgramEnding
+    = ExitedWith Int
+    | TimedOut
+    | KilledBy String
+    | WroteTooMuch
+
+
+{-| Return value when a process terminates without error
+-}
+type alias SuccessfulRun =
+    { stdout : Bytes
+    , stderr : Bytes
+    }
+
+
+{-| Execute a process with a given name, arguments and options, and wait for it to terminate.
+
+    run permission "cat" [ "my_file" ] defaultRunOptions
+
+-}
+run : Permission -> String -> Array String -> RunOptions -> Task FailedRun SuccessfulRun
+run _ program arguments opts =
+    let
+        shell =
+            when opts.shell is
+                NoShell ->
+                    { choice = 0, value = "" }
+
+                DefaultShell ->
+                    { choice = 1, value = "" }
+
+                CustomShell value ->
+                    { choice = 2, value = value }
+
+        workingDirectory =
+            when opts.workingDirectory is
+                InheritWorkingDirectory ->
+                    { inherit = True, override = "" }
+
+                SetWorkingDirectory value ->
+                    { inherit = False, override = value }
+
+        environmentVariables =
+            when opts.environmentVariables is
+                InheritEnvironmentVariables ->
+                    { option = 0, value = Dict.empty }
+
+                MergeWithEnvironmentVariables value ->
+                    { option = 1, value = value }
+
+                ReplaceEnvironmentVariables value ->
+                    { option = 2, value = value }
+    in
+    runWith
+        (\stdout stderr -> { stdout = stdout, stderr = stderr })
+        (\kind code signal stdout stderr -> ProgramError { ending = programEnding kind code signal, stdout = stdout, stderr = stderr })
+        (\failedProgram failedArguments errorCode -> InitError { program = failedProgram, arguments = failedArguments, errorCode = errorCode })
+        program
+        arguments
+        shell.choice
+        shell.value
+        workingDirectory.inherit
+        workingDirectory.override
+        environmentVariables.option
+        (Dict.keys environmentVariables.value)
+        (Dict.values environmentVariables.value)
+        opts.maximumBytesWrittenToStreams
+        (when opts.runDuration is
+            NoLimit ->
+                0
+
+            Milliseconds ms ->
+                max 0 ms
+        )
+
+
+{-| How a program ended, as words to follow its name:
+
+    describeEnding (ExitedWith 2) == "exited with status 2"
+    describeEnding (KilledBy "SIGKILL") == "was ended by SIGKILL"
+
+-}
+describeEnding : ProgramEnding -> String
+describeEnding ending =
+    when ending is
+        ExitedWith code ->
+            "exited with status " ++ String.fromInt code
+
+        TimedOut ->
+            "ran past its time limit, and was stopped"
+
+        KilledBy "" ->
+            "was ended by a signal"
+
+        KilledBy signal ->
+            "was ended by " ++ signal
+
+        WroteTooMuch ->
+            "wrote more than its output limit, and was stopped"
+
+
+{-| The extern's ending: 0 exited with the code, 1 timed out, 2 a signal, 3
+too much output. -}
+programEnding : Int -> Int -> String -> ProgramEnding
+programEnding kind code signal =
+    when kind is
+        1 ->
+            TimedOut
+
+        2 ->
+            KilledBy signal
+
+        3 ->
+            WroteTooMuch
+
+        _ ->
+            ExitedWith code
+
+
+@extern(js, "ChildProcess", "run")
+runWith :
+    (Bytes -> Bytes -> success)
+    -> (Int -> Int -> String -> Bytes -> Bytes -> error)
+    -> (String -> Array String -> String -> error)
+    -> String
+    -> Array String
+    -> Int
+    -> String
+    -> Bool
+    -> String
+    -> Int
+    -> Array String
+    -> Array String
+    -> Int
+    -> Int
+    -> Task error success
+
+
+-- SPAWN
+
+
+{-| Options to customize the execution of a child process created with [spawn](#spawn).
+
+* `shell` is the shell to run the process in (if any)
+* `workingDirectory` specifies the working directory of the process
+* `environmentVariables` specifies the environment variables the process has access to
+* `runDuration` specifies a maximum amount of time a process is allowed to run before exiting
+* `connection` lets you specify how the new process is connected to the application
+-}
+type alias SpawnOptions =
+    { shell : Shell
+    , workingDirectory : WorkingDirectory
+    , environmentVariables : EnvironmentVariables
+    , runDuration : RunDuration
+    , connection : Connection
+    }
+
+
+{-| Streams that can be used to communicate with a spawned child process.
+-}
+type alias StreamIO =
+    { input : WebStream.Writable Bytes
+    , output : WebStream.Readable Bytes
+    , error : WebStream.Readable Bytes
+    }
+
+
+{-| What relation should the newly spawned process have with the running application?
+
+* `Integrated` means that the spawned process shares the stdin, stdout and stderr streams.
+* `External` means that new streams are created for stdin, stdout and stderr, which [streams](#streams) gives the application for communicating with the new process.
+* `Ignored` means the same as `External`, but anything written to stdin, stdout and stderr is discarded/ignored.
+* `Detached` means the same as `Ignored`, but that the application will exit even if the child process hasn't finished executing.
+-}
+type Connection
+    = Integrated
+    | External
+    | Ignored
+    | Detached
+
+
+{-| A nice default set of options for the [spawn](#spawn) function: no shell,
+so the program gets its arguments as they are given (see [Shell](#Shell)).
+-}
+defaultSpawnOptions : Connection -> SpawnOptions
+defaultSpawnOptions connection =
+    { shell = NoShell
+    , workingDirectory = InheritWorkingDirectory
+    , environmentVariables = InheritEnvironmentVariables
+    , runDuration = NoLimit
+    , connection = connection
+    }
+
+
+{-| Why a process could not be started: the program and arguments that were
+given, and node's error code, like `ENOENT` for a program that does not exist.
+
+A program that starts and then fails is not a `SpawnError`: it has an exit code,
+which [waitForExit](#waitForExit) gives.
+-}
+type alias SpawnError =
+    { program : String
+    , arguments : Array String
+    , errorCode : String
+    }
+
+
+{-| A running, or finished, child process.
+-}
+type Child
+    = Child
+        { handle : Handle
+        , streams : Maybe StreamIO
+        }
+
+
+{-| Spawn a process with a given name, arguments and options, and let it run in the background.
+This is mostly helpful for starting long-running processes.
+
+The task completes once the process has started, and fails if it could not be.
+
+    spawn permission "tail" [ "my_file" ] (defaultSpawnOptions External)
+
+-}
+spawn : Permission -> String -> Array String -> SpawnOptions -> Task SpawnError Child
+spawn _ program arguments opts =
+    let
+        shell =
+            when opts.shell is
+                NoShell ->
+                    { choice = 0, value = "" }
+
+                DefaultShell ->
+                    { choice = 1, value = "" }
+
+                CustomShell value ->
+                    { choice = 2, value = value }
+
+        workingDirectory =
+            when opts.workingDirectory is
+                InheritWorkingDirectory ->
+                    { inherit = True, override = "" }
+
+                SetWorkingDirectory value ->
+                    { inherit = False, override = value }
+
+        environmentVariables =
+            when opts.environmentVariables is
+                InheritEnvironmentVariables ->
+                    { option = 0, value = Dict.empty }
+
+                MergeWithEnvironmentVariables value ->
+                    { option = 1, value = value }
+
+                ReplaceEnvironmentVariables value ->
+                    { option = 2, value = value }
+
+        connection =
+            when opts.connection is
+                Integrated ->
+                    0
+
+                External ->
+                    1
+
+                Ignored ->
+                    2
+
+                Detached ->
+                    3
+    in
+    spawnWith
+        (\handle hasStreams input output error ->
+            Child
+                { handle = handle
+                , streams =
+                    if hasStreams then
+                        Just { input = input, output = output, error = error }
+
+                    else
+                        Nothing
+                }
+        )
+        (\failedProgram failedArguments errorCode -> { program = failedProgram, arguments = failedArguments, errorCode = errorCode })
+        program
+        arguments
+        shell.choice
+        shell.value
+        workingDirectory.inherit
+        workingDirectory.override
+        environmentVariables.option
+        (Dict.keys environmentVariables.value)
+        (Dict.values environmentVariables.value)
+        (when opts.runDuration is
+            NoLimit ->
+                0
+
+            Milliseconds ms ->
+                max 0 ms
+        )
+        connection
+
+
+{-| The streams connected to a process spawned with `External`, and `Nothing`
+for any other connection.
+-}
+streams : Child -> Maybe StreamIO
+streams (Child child) =
+    child.streams
+
+
+{-| Wait for a process to exit, and answer how it ended: `ExitedWith` its
+status, 0 included, or `KilledBy` the signal that ended it. A process that has
+already exited answers at once, and waiting twice answers the same.
+
+A process that its `runDuration` stopped ended by the signal node sent it, or by
+itself if it caught that signal: only [run](#run) says `TimedOut`. This was an
+`Int`, -1 for every signal (Dnene138).
+-}
+waitForExit : Child -> Task x ProgramEnding
+waitForExit (Child child) =
+    waitForExitWith spawnEnding child.handle
+
+
+{-| The ending of a spawned process, from node's `exit` event: its code, or the
+signal that ended it. -}
+spawnEnding : Int -> String -> ProgramEnding
+spawnEnding code signal =
+    if signal == "" then
+        ExitedWith code
+
+    else
+        KilledBy signal
+
+
+{-| Ask a process to terminate, with node's default signal. A process that has
+already exited is not an error.
+-}
+kill : Child -> Task x {}
+kill (Child child) =
+    killWith child.handle
+
+
+@extern(js, "ChildProcess", "spawn")
+spawnWith :
+    (Handle -> Bool -> input -> output -> error -> child)
+    -> (String -> Array String -> String -> failure)
+    -> String
+    -> Array String
+    -> Int
+    -> String
+    -> Bool
+    -> String
+    -> Int
+    -> Array String
+    -> Array String
+    -> Int
+    -> Int
+    -> Task failure child
+
+
+@extern(js, "ChildProcess", "waitForExit")
+waitForExitWith : (Int -> String -> ending) -> Handle -> Task x ending
+
+
+@extern(js, "ChildProcess", "kill")
+killWith : Handle -> Task x {}

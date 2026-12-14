@@ -1,0 +1,270 @@
+module WebSocketServer exposing (CloseReason, Connection, Listener, Message(..), Options, Permission, Server, ServerError(..), connectionHeaders, connectionId, createServer, createServerWithOptions, defaultOptions, initialize, onClose, onConnection, removeListener)
+
+{-| Create a WebSocket server that can accept connections and exchange messages.
+
+Connections and their closing arrive in a [`Source`](Source#Source) you read
+in a loop, and each connection is read from, written to and closed with
+[WebSocketServer.Connection](WebSocketServer.Connection).
+
+## Initialization
+
+@docs Permission, Server, ServerError, initialize, createServer, Options, defaultOptions, createServerWithOptions
+
+## Connections
+
+@docs Connection, connectionId, connectionHeaders
+
+## Events
+
+@docs Listener, onConnection, onClose, removeListener
+
+## Message Types
+
+@docs Message, CloseReason
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Extern exposing (Handle)
+import Internal.Connection
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+
+-- INITIALIZATION
+
+
+{-| The permission to start a WebSocket [`Server`](WebSocketServer.Server).
+
+You get this from [`initialize`](WebSocketServer.initialize).
+-}
+type Permission
+    = Permission
+
+
+{-| The WebSocket server.
+-}
+type Server
+    = Server Handle
+
+
+{-| Error code and message from node.
+Most likely from a failed attempt to start the server (e.g. `EADDRINUSE`).
+-}
+type ServerError
+    = ServerError { code : String, message : String }
+
+
+{-| Initialize the [`WebSocketServer`](WebSocketServer) module and get permission to create a server.
+
+Only the application may call this, not a package it depends on: a
+package that needs it takes a `Permission` from its caller.
+-}
+@capability
+initialize : Task x Permission
+initialize =
+    Task.succeed Permission
+
+
+{-| Task to create a WebSocket server, with the [`defaultOptions`](#defaultOptions).
+
+    WebSocketServer.createServer permission { host = "0.0.0.0", port = 8080 }
+        |> Task.andThen (\server -> serve server)
+
+-}
+createServer : Permission -> { host : String, port : Int } -> Task ServerError Server
+createServer permission where_ =
+    createServerWithOptions permission where_ defaultOptions
+
+
+{-| What a server takes:
+
+  - `allowedOrigins`: the origins, besides its own, whose pages may connect,
+    each written as a browser sends it (`"https://app.example.org"`). A
+    browser names the page's origin in every connection, and sends the
+    visitor's cookies whatever the page, so without this check a page on
+    any site could act on the server as its visitor. A connection whose
+    `Origin` names the host it connected to is the server's own and is
+    taken; one with no `Origin` is no browser's and is taken; any other is
+    refused with 403.
+  - `maxMessageBytes`: the largest message taken. A larger one closes the
+    connection with 1009 (message too big).
+  - `maxBufferedBytes`: how much may wait on one connection, sent and not yet
+    written to a client that does not read, or received and not yet read
+    from [`readable`](WebSocketServer.Connection#readable). Past it the
+    connection is closed with 1008, and a send fails.
+
+-}
+type alias Options =
+    { allowedOrigins : Array String
+    , maxMessageBytes : Int
+    , maxBufferedBytes : Int
+    }
+
+
+{-| Only the server's own origin, messages up to 1 MiB, and 16 MiB waiting on a
+connection.
+-}
+defaultOptions : Options
+defaultOptions =
+    { allowedOrigins = []
+    , maxMessageBytes = 1048576
+    , maxBufferedBytes = 16777216
+    }
+
+
+{-| Task to create a WebSocket server with its [`Options`](#Options).
+-}
+createServerWithOptions : Permission -> { host : String, port : Int } -> Options -> Task ServerError Server
+createServerWithOptions _ where_ options =
+    createServerWith (\code message -> ServerError { code = code, message = message }) TextMessage BinaryMessage where_.host where_.port options.allowedOrigins options.maxMessageBytes options.maxBufferedBytes
+        |> Task.map Server
+
+
+
+-- CONNECTIONS
+
+
+{-| An opaque handle representing a single WebSocket client connection.
+
+Use [`connectionId`](WebSocketServer.connectionId) to get a comparable identifier for this connection.
+-}
+type alias Connection =
+    Internal.Connection.Connection
+
+
+{-| Get a comparable identifier for a connection.
+
+Useful for storing connections in a `Dict Int Connection`.
+-}
+connectionId : Connection -> Int
+connectionId conn =
+    getConnectionIdExtern (Internal.Connection.handle conn)
+
+
+
+{-| The headers of the request that opened the connection: names in
+lowercase, and one sent more than once as `HttpServer` reads it. A server
+that checks more than the origin (a cookie, a token) reads it here.
+-}
+connectionHeaders : Connection -> Dict String String
+connectionHeaders conn =
+    getHeadersExtern (Internal.Connection.handle conn)
+        |> pairs Dict.empty
+
+
+pairs : Dict String String -> Array String -> Dict String String
+pairs dict flat =
+    when Array.takeFirst 2 flat is
+        [ name, value ] ->
+            pairs (Dict.set name value dict) (Array.dropFirst 2 flat)
+
+        _ ->
+            dict
+
+
+@externPure(js, "WebSocketServer", "getHeaders")
+getHeadersExtern : Handle -> Array String
+
+
+-- EXTERNS
+
+
+{-| The `ws` server inside a `Server`, which is what a listener's extern is
+handed: a one-field constructor is a tagged record in a development build.
+-}
+serverHandle : Server -> Handle
+serverHandle (Server handle) =
+    handle
+
+
+{-| The server is created with the two constructors of `Message`, since every
+connection's stream of messages is set up when the connection arrives, whether
+or not anything is listening for it yet.
+-}
+@extern(js, "WebSocketServer", "createServer")
+createServerWith : (String -> String -> error) -> (String -> message) -> (Bytes -> message) -> String -> Int -> Array String -> Int -> Int -> Task error Handle
+
+
+@externPure(js, "WebSocketServer", "getConnectionId")
+getConnectionIdExtern : Handle -> Int
+
+
+
+-- MESSAGE TYPES
+
+
+{-| A message received from a WebSocket client.
+-}
+type Message
+    = TextMessage String
+    | BinaryMessage Bytes
+
+
+{-| The reason a WebSocket connection was closed.
+-}
+type alias CloseReason =
+    { code : Int
+    , reason : String
+    }
+
+
+
+-- LISTENING
+
+
+{-| A connection or close listener on a server, which delivers until it is
+[removed](#removeListener).
+-}
+type Listener
+    = Listener Handle
+
+
+{-| Deliver every new WebSocket client connection on a server into a
+[`Source`](Source#Source), made a `msg` by the function you give.
+
+Read incoming messages with
+[`WebSocketServer.Connection.readable`](WebSocketServer-Connection#readable)
+and send replies with
+[`WebSocketServer.Connection.send`](WebSocketServer-Connection#send). The source
+is yours: many listeners may deliver into one, and closing it is yours too.
+
+    WebSocketServer.onConnection server events ClientConnected
+
+-}
+onConnection : Server -> Source msg -> (Connection -> msg) -> Task x Listener
+onConnection server events handler =
+    onConnectionExtern (serverHandle server) events (\conn -> handler (Internal.Connection.Connection conn))
+        |> Task.map Listener
+
+
+{-| Deliver every connection close on a server into a [`Source`](Source#Source),
+made a `msg` by the function you give.
+
+    WebSocketServer.onClose server events ClientDisconnected
+
+-}
+onClose : Server -> Source msg -> (Connection -> CloseReason -> msg) -> Task x Listener
+onClose server events handler =
+    onCloseExtern (serverHandle server) events (\conn code reason -> handler (Internal.Connection.Connection conn) { code = code, reason = reason })
+        |> Task.map Listener
+
+
+{-| Stop a listener delivering. Removing one twice is not an error.
+-}
+removeListener : Listener -> Task x {}
+removeListener (Listener handle) =
+    removeListenerExtern handle
+
+
+@extern(js, "WebSocketServer", "onConnection")
+onConnectionExtern : Handle -> Source msg -> (Handle -> msg) -> Task x Handle
+
+
+@extern(js, "WebSocketServer", "onClose")
+onCloseExtern : Handle -> Source msg -> (Handle -> Int -> String -> msg) -> Task x Handle
+
+
+@extern(js, "WebSocketServer", "removeListener")
+removeListenerExtern : Handle -> Task x {}

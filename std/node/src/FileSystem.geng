@@ -1,0 +1,936 @@
+module FileSystem exposing
+    ( Permission
+    , initialize
+    -- Errors
+    , Error
+    , errorPath
+    , errorCode
+    , errorToString
+    , errorIsPermissionDenied
+    , errorIsFileExists
+    , errorIsDirectoryFound
+    , errorIsTooManyOpenFiles
+    , errorIsNoSuchFileOrDirectory
+    , errorIsNotADirectory
+    , errorIsDirectoryNotEmpty
+    , errorIsNotPermitted
+    , errorIsLinkLoop
+    , errorIsPathTooLong
+    , errorIsInvalidInput
+    , errorIsIO
+    -- Metadata
+    , Metadata
+    , EntityType(..)
+    , metadata
+    , AccessPermission(..)
+    , checkAccess
+    , changeAccess
+    , accessPermissionsToInt
+    , errorAt
+    , metadataFromHost
+    , changeOwner
+    , changeTimes
+    , move
+    , realPath
+    -- Files
+    , appendToFile
+    , copyFile
+    , readFile
+    , ReadFileStreamMode (..)
+    , readFileStream
+    , writeFile
+    , WriteFileStreamMode (..)
+    , writeFileStream
+    , truncateFile
+    , remove
+    -- Directories
+    , listDirectory
+    , makeDirectory
+    , makeTempDirectory
+    -- Links
+    , hardLink
+    , softLink
+    , readLink
+    , unlink
+    -- Watch
+    , WatchEvent(..)
+    , Watcher
+    , watch
+    , watchRecursive
+    , unwatch
+    --
+    , homeDirectory
+    , currentWorkingDirectory
+    , tmpDirectory
+    , devNull
+    )
+
+
+{-| This module provides access to the file system. It allows you to read and write files, create directories and links etc.
+
+@docs Permission, initialize
+
+## Metadata
+
+@docs Metadata, EntityType, metadata, AccessPermission, checkAccess, changeAccess, accessPermissionsToInt, changeOwner, changeTimes, move, realPath
+
+## Files
+
+@docs copyFile, appendToFile, readFile, ReadFileStreamMode, readFileStream, writeFile, WriteFileStreamMode, writeFileStream, truncateFile, remove
+
+## Directories
+
+@docs listDirectory, makeDirectory, makeTempDirectory 
+
+## Links
+
+@docs hardLink, softLink, readLink, unlink
+
+## Watch for changes
+
+@docs WatchEvent, Watcher, watch, watchRecursive, unwatch
+
+## Special paths
+
+@docs homeDirectory, currentWorkingDirectory, tmpDirectory, devNull
+
+## Errors
+
+@docs Error, errorPath, errorCode, errorToString
+@docs errorIsPermissionDenied, errorIsFileExists, errorIsDirectoryFound, errorIsTooManyOpenFiles, errorIsNoSuchFileOrDirectory, errorIsNotADirectory, errorIsDirectoryNotEmpty, errorIsNotPermitted, errorIsLinkLoop, errorIsPathTooLong, errorIsInvalidInput, errorIsIO
+
+## For `FileSystem.FileHandle`
+
+These two are exposed so that `FileSystem.FileHandle`'s externs can fail with
+this module's [`Error`](#Error) and answer its [`Metadata`](#Metadata).
+
+@docs errorAt, metadataFromHost
+
+-}
+
+
+import Internal.Host exposing (pathToString, pathFromString)
+import Bytes exposing (Bytes)
+import Extern exposing (Handle)
+import Source exposing (Source)
+import Task exposing (Task)
+import FileSystem.Path exposing (Path)
+import Time
+import WebStream
+
+
+{-| This value represents the permission to perform file system operations.
+
+Only code you trust should have access to this value.
+-}
+type Permission
+    = Permission
+
+
+{-| Initialize the `FileSystem` subsystem, which gains you the permission to perform
+file system operations.
+
+Only the application may call this, not a package it depends on: a
+package that needs the file system takes a `Permission` from its caller.
+-}
+@capability
+initialize : Task x Permission
+initialize =
+    Task.succeed Permission
+
+
+-- ERRORS
+
+
+{-| Represents an error that occured when working with the file system.
+
+There are many different kinds of error depending on which operation you're performing and which
+operating system you're performing it on. To figure out which error it is, you'll need
+to use one of the helper functions below, or check the specific error code.
+-}
+type Error
+    = Error
+        { path : Path
+        , code : String
+        , message : String
+        }
+
+
+{-| The path where the error occured.
+-}
+errorPath : Error -> Path
+errorPath (Error { path }) =
+    path
+
+
+{-| A string that identifies a specific kind of error. There can be several error codes for the
+same kind of error, depending on the operating system that is in use.
+-}
+errorCode : Error -> String
+errorCode (Error { code }) =
+    code
+
+
+{-| Returns a human readable description of the error.
+-}
+errorToString : Error -> String
+errorToString (Error { message }) =
+    message
+
+
+{-| If `True`, the error occured because you don't have the correct access permission to perform
+the operation.
+-}
+errorIsPermissionDenied : Error -> Bool
+errorIsPermissionDenied (Error { code }) =
+    code == "EACCES"
+
+
+{-| If `True`, a file exists when it was expected not to.
+-}
+errorIsFileExists : Error -> Bool
+errorIsFileExists (Error { code }) =
+    code == "EEXIST"
+
+
+{-| If `True`, a file operation was attempted on a directory.
+-}
+errorIsDirectoryFound : Error -> Bool
+errorIsDirectoryFound (Error { code }) =
+    code == "EISDIR"
+
+
+{-| If `True`, the application has too many open files.
+-}
+errorIsTooManyOpenFiles : Error -> Bool
+errorIsTooManyOpenFiles (Error { code }) =
+    code == "EMFILE"
+
+
+{-| If `True`, the code was passed a [Path](FileSystem.Path#Path) which points to a file or directory
+that doesn't exist.
+-}
+errorIsNoSuchFileOrDirectory : Error -> Bool
+errorIsNoSuchFileOrDirectory (Error { code }) =
+    code == "ENOENT"
+
+
+{-| If `True`, a directory was expected but it found a file or some other entity.
+-}
+errorIsNotADirectory : Error -> Bool
+errorIsNotADirectory (Error { code }) =
+    code == "ENOTDIR"
+
+
+{-| If `True`, the operation expected an empty directory, but the directory is not empty.
+-}
+errorIsDirectoryNotEmpty : Error -> Bool
+errorIsDirectoryNotEmpty (Error { code }) =
+    code == "ENOTEMPTY"
+
+
+{-| If `True`, the operation was rejected because of missing privileges.
+-}
+errorIsNotPermitted : Error -> Bool
+errorIsNotPermitted (Error { code }) =
+    code == "EPERM"
+
+
+{-| If `True`, we seem to be stuck in a loop following link after link after...
+-}
+errorIsLinkLoop : Error -> Bool
+errorIsLinkLoop (Error { code }) =
+    code == "ELOOP"
+
+
+{-| If `True`, the [Path](FileSystem.Path#Path) is too long.
+-}
+errorIsPathTooLong : Error -> Bool
+errorIsPathTooLong (Error { code }) =
+    code == "ENAMETOOLONG"
+
+
+{-| If `True`, the arguments passed to the function is invalid somehow.
+-}
+errorIsInvalidInput : Error -> Bool
+errorIsInvalidInput (Error { code }) =
+    code == "EINVAL"
+
+
+{-| If `True`, the operation failed due to an IO error. This could be that the disk is
+busy, or even corrupt.
+-}
+errorIsIO : Error -> Bool
+errorIsIO (Error { code }) =
+    code == "EIO"
+
+
+-- METADATA
+
+
+{-| Represents extra information about an entity in the file system.
+
+`byteSize` and `blocks` are `Int64`: a file is allowed to be larger than 2 GB,
+and the size, offset or position of something outside the process is an
+`Int64`. `blockSize` is a device constant and stays an `Int`.
+-}
+type alias Metadata =
+    { entityType : EntityType
+    , deviceID : Int
+    , userID : Int
+    , groupID : Int
+    , byteSize : Int64
+    , blockSize : Int
+    , blocks : Int64
+    , lastAccessed : Time.Posix
+    , lastModified : Time.Posix
+    , lastChanged : Time.Posix
+    , created : Time.Posix
+    }
+
+
+{-| The type of an entity in the file system.
+-}
+type EntityType
+    = File
+    | Directory
+    | Socket
+    | Symlink
+    | Device
+    | Pipe
+
+
+{-| Return metadata for the entity represented by [Path](FileSystem.Path#Path).
+
+If `resolveLink` is `False`, you will receive metadata for the link itself, not the entity
+pointed at by the link.
+-}
+metadata : Permission -> { resolveLink : Bool } -> Path -> Task Error Metadata
+metadata _ { resolveLink } path =
+    if resolveLink then
+        statExtern metadataFromHost (errorAt path) (pathToString path)
+
+    else
+        lstatExtern metadataFromHost (errorAt path) (pathToString path)
+
+
+{-| Represents the permission to access an entity for a specific operation.
+
+For example: if you, or your group, doesn't have the `Read` permission for a file,
+you're not allowed to read from it.
+-}
+type AccessPermission
+    = Read
+    | Write
+    | Execute
+
+
+{-| Check if the user running this application has the given access permissions for the
+entity represented by [Path](FileSystem.Path#Path).
+
+Passing an empty `Array` will check that the entity exists.
+-}
+checkAccess : Permission -> Array AccessPermission -> Path -> Task Error Path
+checkAccess _ permissions path =
+    accessExtern
+        (errorAt path)
+        (Array.member Read permissions)
+        (Array.member Write permissions)
+        (Array.member Execute permissions)
+        (pathToString path)
+        |> Task.map (\_ -> path)
+
+
+{-| Change the access permissions for the entity's owner, group and everyone else.
+-}
+changeAccess 
+    : Permission
+    -> { owner : Array AccessPermission 
+       , group : Array AccessPermission
+       , others : Array AccessPermission
+       }
+    -> Path
+    -> Task Error Path
+changeAccess _ permissions path =
+    let
+        mode =
+            (String.fromInt <| accessPermissionsToInt permissions.owner)
+            ++ (String.fromInt <| accessPermissionsToInt permissions.group)
+            ++ (String.fromInt <| accessPermissionsToInt permissions.others)
+    in
+    chmodExtern (errorAt path) mode (pathToString path)
+        |> Task.map (\_ -> path)
+
+
+{-| The integer representation of a set of access permissions in a posix system.
+
+    accessPermissionsToInt [ Read, Write ] == 6
+-}
+accessPermissionsToInt : Array AccessPermission -> Int
+accessPermissionsToInt values =
+    let
+        numberFor num a =
+            if Array.member a values then
+                num
+
+            else
+                0
+    in
+    numberFor 4 Read + numberFor 2 Write + numberFor 1 Execute
+
+
+{-| Change the user and group that owns a file.
+
+You'll need the ID of the owner and group to perform this operation.
+
+If `resolveLink` is `False`, you're changing the owner of the link itself,
+not the entity it points to.
+-}
+changeOwner : Permission -> { userID : Int, groupID : Int, resolveLink : Bool } -> Path -> Task Error Path
+changeOwner _ options path =
+    (if options.resolveLink then
+        chownExtern (errorAt path) options.userID options.groupID (pathToString path)
+
+     else
+        lchownExtern (errorAt path) options.userID options.groupID (pathToString path)
+    )
+        |> Task.map (\_ -> path)
+
+
+{-| Change the registered time (down to the second) an entity was accessed and modified.
+
+If `resolveLink` is `False`, you're changing the last access and modification time of the link itself,
+not the entity it points to.
+-}
+changeTimes : Permission -> { lastAccessed : Time.Posix, lastModified : Time.Posix, resolveLink : Bool } -> Path -> Task Error Path
+changeTimes _ { lastAccessed, lastModified, resolveLink } path =
+    let
+        lastAccessedSeconds = 
+            Time.posixToMillis lastAccessed // 1000
+        
+        lastModifiedSeconds = 
+            Time.posixToMillis lastModified // 1000
+    in
+    (if resolveLink then
+        utimesExtern (errorAt path) lastAccessedSeconds lastModifiedSeconds (pathToString path)
+
+     else
+        lutimesExtern (errorAt path) lastAccessedSeconds lastModifiedSeconds (pathToString path)
+    )
+        |> Task.map (\_ -> path)
+
+
+{-| Move the entity represented by the last [Path](FileSystem.Path#Path), to the location
+represented by the first [Path](FileSystem.Path#Path). This can also be used to rename an
+entity.
+-}
+move : Permission -> Path -> Path -> Task Error Path
+move _ new old =
+    renameExtern (errorAt new) (pathToString old) (pathToString new)
+        |> Task.map (\_ -> new)
+
+
+{-| If you have a [Path](FileSystem.Path#Path) that is relative to the current directory,
+or points at a link, you can use this find the true [Path](FileSystem.Path#Path) of the
+entity.
+-}
+realPath : Permission -> Path -> Task Error Path
+realPath _ path =
+    realpathExtern (errorAt path) (pathToString path)
+        |> Task.map pathFromString
+
+
+-- FILES
+
+
+{-| Add `Bytes` to the end of a file.
+-}
+appendToFile : Permission -> Bytes -> Path -> Task Error Path
+appendToFile _ bytes path =
+    appendFileExtern (errorAt path) bytes (pathToString path)
+        |> Task.map (\_ -> path)
+
+
+{-| Copy the file represented by the last [Path](FileSystem.Path#Path), to the location
+represented by the first [Path](FileSystem.Path#Path).
+-}
+copyFile : Permission -> Path -> Path -> Task Error Path
+copyFile _ dest src =
+    copyFileExtern (errorAt dest) (pathToString src) (pathToString dest)
+        |> Task.map (\_ -> dest)
+
+
+{-| Read the entire contents of a file.
+
+Note: This will return the entire contents of a file at once. For very large
+files this might cause you to run out of memory. In those cases you might want
+to use [readFileStream](#readFileStream) instead.
+-}
+readFile : Permission -> Path -> Task Error Bytes
+readFile _ path =
+    readFileExtern (errorAt path) (pathToString path)
+
+
+{-| Specify where in a file you'll start streaming data from.
+
+* `Beginning` reads ethe entire file
+* `From` skips the associated number of bytes, then streams the rest of the file
+* `Between` reads just the bytes between `start` and `end`, both of which are offsets from the beginning of the file.
+-}
+type ReadFileStreamMode
+    = Beginning
+    | From Int
+    | Between { start : Int, end : Int }
+
+
+{-| Read the contents of a file as a stream.
+-}
+readFileStream : Permission -> ReadFileStreamMode -> Path -> Task Error (WebStream.Readable Bytes)
+readFileStream _ position path =
+    let
+        range =
+            when position is
+                Beginning ->
+                    { start = 0, end = -1 }
+
+                From start ->
+                    { start = start, end = -1 }
+
+                Between r ->
+                    r
+    in
+    readFileStreamExtern (errorAt path) range.start range.end (pathToString path)
+
+
+{-| Write the given `Bytes` into a file. The file will be created if it doesn't exist,
+and overwritten if it does.
+-}
+writeFile : Permission -> Bytes -> Path -> Task Error Path
+writeFile _ bytes path =
+    writeFileExtern (errorAt path) bytes (pathToString path)
+        |> Task.map (\_ -> path)
+
+
+{-| Specify how the streamed bytes will be entered into the file.
+
+* `Replace` will delete all existing bytes in the file and add new bytes from the beginning.
+* `ReplaceFrom` will keep the associated number of bytes already in the file, but replace everything after with the streamed data.
+* `Append` will keep the contents of the file untouched, and add new data at the end.
+-}
+type WriteFileStreamMode
+    = Replace
+    | ReplaceFrom Int
+    | Append
+
+
+{-| Create a writable stream backed by a file.
+-}
+writeFileStream : Permission -> WriteFileStreamMode -> Path -> Task Error (WebStream.Writable Bytes)
+writeFileStream _ behaviour path =
+    let
+        pos =
+            when behaviour is
+                Replace ->
+                    0
+
+                ReplaceFrom num ->
+                    num
+
+                Append ->
+                    -1
+    in
+    writeFileStreamExtern (errorAt path) pos (pathToString path)
+
+
+{-| Make sure the given file is of a specific length. If the file is smaller than
+the given length, zeroes is added to the file until it is the correct length. If the file
+is larger than the given length, the excess bytes are removed.
+-}
+truncateFile : Permission -> Int64 -> Path -> Task Error Path
+truncateFile _ length path =
+    truncateExtern (errorAt path) length (pathToString path)
+        |> Task.map (\_ -> path)
+
+
+{-| Remove the file or directory at the given path.
+
+* `recursive` will delete a directory and everything in it.
+-}
+remove : Permission -> { recursive : Bool } -> Path -> Task Error Path
+remove _ options path =
+    removeExtern (errorAt path) options.recursive (pathToString path)
+        |> Task.map (\_ -> path)
+
+
+-- DIRECTORIES
+
+
+{-| List the contents of a directory. The returned [Paths](FileSystem.Path#Path) are relative to
+the directory being listed.
+-}
+listDirectory : Permission -> Path -> Task Error (Array { path : Path, entityType : EntityType })
+listDirectory _ path =
+    listDirectoryExtern
+        (\names kinds ->
+            Array.map2 (\name kind -> { path = pathFromString name, entityType = entityTypeFromHost kind }) names kinds
+        )
+        (errorAt path)
+        (pathToString path)
+
+
+{-| Create a new directory at the given [Path](FileSystem.Path#Path).
+
+If `recursive` is `True`, then a directory will be created for every section of the
+given [Path](FileSystem.Path#Path).
+-}
+makeDirectory : Permission -> { recursive : Bool } -> Path -> Task Error Path
+makeDirectory _ options path =
+    makeDirectoryExtern (errorAt path) options.recursive (pathToString path)
+        |> Task.map (\_ -> path)
+
+
+{-| Create a directory, prefixed by a given name, that ends up in a section of the
+file system reserved for temporary files. You're given the [Path](FileSystem.Path#Path)
+to this new directory.
+-}
+makeTempDirectory : Permission -> String -> Task Error Path
+makeTempDirectory _ prefix =
+    mkdtempExtern (\template code message -> errorAt (pathFromString template) code message) prefix
+        |> Task.map pathFromString
+
+
+-- LINKS
+
+
+{-| Creates a hard link from the last [Path](FileSystem.Path#Path) to
+the first.
+
+A hard link is an alias for a specific location. The link has the same
+ownership and access permissions, and it's impossible to tell which is
+the "real" entity and which is the link.
+-}
+hardLink : Permission -> Path -> Path -> Task Error Path
+hardLink _ dest src =
+    linkExtern (errorAt dest) (pathToString src) (pathToString dest)
+        |> Task.map (\_ -> dest)
+
+
+{-| Creates a soft link from the last [Path](FileSystem.Path#Path) to
+the first.
+
+A soft link, also known as a symoblic link or symlink, is a special file
+that contains the path to some other location. Resolving a soft link will
+redirect to this other location.
+-}
+softLink : Permission -> Path -> Path -> Task Error Path
+softLink _ dest src =
+    symlinkExtern (errorAt dest) (pathToString src) (pathToString dest)
+        |> Task.map (\_ -> dest)
+
+
+{-| Returns the [Path](FileSystem.Path#Path) pointed to by a soft link.
+-}
+readLink : Permission -> Path -> Task Error Path
+readLink _ path =
+    readLinkExtern (errorAt path) (pathToString path)
+        |> Task.map pathFromString
+
+
+{-| Removes a link, hard or soft, from the file system. If the
+[Path](FileSystem.Path#Path) refers to a file, the file is removed.
+-}
+unlink : Permission -> Path -> Task Error Path
+unlink _ path =
+    unlinkExtern (errorAt path) (pathToString path)
+        |> Task.map (\_ -> path)
+
+
+-- WATCH
+
+
+{-| Represents a change within a watched directory.
+
+* `Changed` means that the contents of a file has changed in some way.
+* `Moved` means that an entity has been added or removed. A rename is usually two `Moved` events.
+
+On most operating systems, each event will be associated with a [Path](FileSystem.Path#Path)
+relative to the watched directory, but some operating systems will not provide that information.
+-}
+type WatchEvent
+    = Changed (Maybe Path)
+    | Moved (Maybe Path)
+
+
+{-| A running watch, which delivers events until it is [unwatched](#unwatch).
+-}
+type Watcher
+    = Watcher Handle
+
+
+{-| Deliver every change within the directory represented by the given
+[Path](FileSystem.Path#Path) into a [`Source`](Source#Source), each one made a
+`msg` by the function you give.
+
+The task fails, with the path and node's code, when the path cannot be watched
+— for instance because nothing is there. Events arrive until the watcher is
+[unwatched](#unwatch); the source is yours, so closing it is yours too, and
+many watchers may deliver into one source.
+
+    Task.bracket Source.new Source.close <| \events ->
+        FileSystem.watch permission events PathChanged path
+            |> Task.andThen (\_ -> loop events)
+
+-}
+watch : Permission -> Source msg -> (WatchEvent -> msg) -> Path -> Task Error Watcher
+watch _ events toMsg path =
+    watchWith False events toMsg path
+
+
+{-| Same as [watch](#watch), but this will also watch for changes in sub-directories.
+-}
+watchRecursive : Permission -> Source msg -> (WatchEvent -> msg) -> Path -> Task Error Watcher
+watchRecursive _ events toMsg path =
+    watchWith True events toMsg path
+
+
+watchWith : Bool -> Source msg -> (WatchEvent -> msg) -> Path -> Task Error Watcher
+watchWith recursive events toMsg path =
+    let
+        build isChange names =
+            let
+                name =
+                    Array.first names
+                        |> Maybe.map pathFromString
+            in
+            toMsg
+                (if isChange then
+                    Changed name
+
+                 else
+                    Moved name
+                )
+    in
+    watchExtern (errorAt path) events build recursive (pathToString path)
+        |> Task.map Watcher
+
+
+{-| Stop a watcher delivering events. Stopping one twice is not an error.
+-}
+unwatch : Watcher -> Task x {}
+unwatch (Watcher handle) =
+    unwatchExtern handle
+
+
+-- SPECIAL PATHS
+
+
+{-| Find the [Path](FileSystem.Path#Path) that represents the home directory of the current user.
+-}
+homeDirectory : Permission -> Task x Path
+homeDirectory _ =
+    Task.map pathFromString homeDirExtern
+
+
+{-| Returns the current working directory of the program.
+
+This is the directory that all relative paths are relative to, and is usually the
+directory that the program was executed from.
+-}
+currentWorkingDirectory : Permission -> Task x Path
+currentWorkingDirectory _ =
+    Task.map pathFromString currentWorkingDirectoryExtern
+
+
+{-| Find a [Path](FileSystem.Path#Path) that represents a directory meant to hold temporary files.
+-}
+tmpDirectory : Permission -> Task x Path
+tmpDirectory _ =
+    Task.map pathFromString tmpDirExtern
+
+
+{-| [Path](FileSystem.Path#Path) to a file which is always empty. Anything written to this file will be discarded.
+-}
+devNull : Permission -> Task x Path
+devNull _ =
+    Task.map pathFromString devNullExtern
+
+
+-- EXTERNS
+
+
+{-| An [Error](#Error) about `path`, from node's code and message.
+
+Exposed for [FileSystem.FileHandle](FileSystem.FileHandle), whose externs
+fail with one, as [accessPermissionsToInt](#accessPermissionsToInt) is.
+-}
+errorAt : Path -> String -> String -> Error
+errorAt path code message =
+    Error { path = path, code = code, message = message }
+
+
+{-| [Metadata](#Metadata) from what node's `fs.Stats` holds, the entity type
+as an index and the times as milliseconds.
+
+Exposed for [FileSystem.FileHandle](FileSystem.FileHandle), as
+[errorAt](#errorAt) is.
+-}
+metadataFromHost : Int -> Int -> Int -> Int -> Int64 -> Int -> Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> Metadata
+metadataFromHost kind deviceID userID groupID byteSize blockSize blocks lastAccessed lastModified lastChanged created =
+    { entityType = entityTypeFromHost kind
+    , deviceID = deviceID
+    , userID = userID
+    , groupID = groupID
+    , byteSize = byteSize
+    , blockSize = blockSize
+    , blocks = blocks
+    , lastAccessed = Time.millisToPosix lastAccessed
+    , lastModified = Time.millisToPosix lastModified
+    , lastChanged = Time.millisToPosix lastChanged
+    , created = Time.millisToPosix created
+    }
+
+
+entityTypeFromHost : Int -> EntityType
+entityTypeFromHost kind =
+    when kind is
+        0 ->
+            File
+
+        1 ->
+            Directory
+
+        2 ->
+            Pipe
+
+        3 ->
+            Socket
+
+        4 ->
+            Symlink
+
+        _ ->
+            Device
+
+
+@extern(js, "FileSystem", "stat")
+statExtern : (Int -> Int -> Int -> Int -> Int64 -> Int -> Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> metadata) -> (String -> String -> error) -> String -> Task error metadata
+
+
+@extern(js, "FileSystem", "lstat")
+lstatExtern : (Int -> Int -> Int -> Int -> Int64 -> Int -> Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> metadata) -> (String -> String -> error) -> String -> Task error metadata
+
+
+@extern(js, "FileSystem", "access")
+accessExtern : (String -> String -> error) -> Bool -> Bool -> Bool -> String -> Task error {}
+
+
+@extern(js, "FileSystem", "chmod")
+chmodExtern : (String -> String -> error) -> String -> String -> Task error {}
+
+
+@extern(js, "FileSystem", "chown")
+chownExtern : (String -> String -> error) -> Int -> Int -> String -> Task error {}
+
+
+@extern(js, "FileSystem", "lchown")
+lchownExtern : (String -> String -> error) -> Int -> Int -> String -> Task error {}
+
+
+@extern(js, "FileSystem", "utimes")
+utimesExtern : (String -> String -> error) -> Int64 -> Int64 -> String -> Task error {}
+
+
+@extern(js, "FileSystem", "lutimes")
+lutimesExtern : (String -> String -> error) -> Int64 -> Int64 -> String -> Task error {}
+
+
+@extern(js, "FileSystem", "rename")
+renameExtern : (String -> String -> error) -> String -> String -> Task error {}
+
+
+@extern(js, "FileSystem", "realpath")
+realpathExtern : (String -> String -> error) -> String -> Task error String
+
+
+@extern(js, "FileSystem", "appendFile")
+appendFileExtern : (String -> String -> error) -> Bytes -> String -> Task error {}
+
+
+@extern(js, "FileSystem", "copyFile")
+copyFileExtern : (String -> String -> error) -> String -> String -> Task error {}
+
+
+@extern(js, "FileSystem", "readFile")
+readFileExtern : (String -> String -> error) -> String -> Task error Bytes
+
+
+@extern(js, "FileSystem", "readFileStream")
+readFileStreamExtern : (String -> String -> error) -> Int -> Int -> String -> Task error readable
+
+
+@extern(js, "FileSystem", "writeFile")
+writeFileExtern : (String -> String -> error) -> Bytes -> String -> Task error {}
+
+
+@extern(js, "FileSystem", "writeFileStream")
+writeFileStreamExtern : (String -> String -> error) -> Int -> String -> Task error writable
+
+
+@extern(js, "FileSystem", "truncate")
+truncateExtern : (String -> String -> error) -> Int64 -> String -> Task error {}
+
+
+@extern(js, "FileSystem", "remove")
+removeExtern : (String -> String -> error) -> Bool -> String -> Task error {}
+
+
+@extern(js, "FileSystem", "listDirectory")
+listDirectoryExtern : (Array String -> Array Int -> entries) -> (String -> String -> error) -> String -> Task error entries
+
+
+@extern(js, "FileSystem", "makeDirectory")
+makeDirectoryExtern : (String -> String -> error) -> Bool -> String -> Task error {}
+
+
+@extern(js, "FileSystem", "mkdtemp")
+mkdtempExtern : (String -> String -> String -> error) -> String -> Task error String
+
+
+@extern(js, "FileSystem", "link")
+linkExtern : (String -> String -> error) -> String -> String -> Task error {}
+
+
+@extern(js, "FileSystem", "symlink")
+symlinkExtern : (String -> String -> error) -> String -> String -> Task error {}
+
+
+@extern(js, "FileSystem", "readLink")
+readLinkExtern : (String -> String -> error) -> String -> Task error String
+
+
+@extern(js, "FileSystem", "unlink")
+unlinkExtern : (String -> String -> error) -> String -> Task error {}
+
+
+@extern(js, "FileSystem", "homeDir")
+homeDirExtern : Task x String
+
+
+@extern(js, "FileSystem", "currentWorkingDirectory")
+currentWorkingDirectoryExtern : Task x String
+
+
+@extern(js, "FileSystem", "tmpDir")
+tmpDirExtern : Task x String
+
+
+@extern(js, "FileSystem", "devNull")
+devNullExtern : Task x String
+
+
+@extern(js, "FileSystem", "watch")
+watchExtern : (String -> String -> error) -> Source msg -> (Bool -> Array String -> msg) -> Bool -> String -> Task error Handle
+
+
+@extern(js, "FileSystem", "unwatch")
+unwatchExtern : Handle -> Task x {}
