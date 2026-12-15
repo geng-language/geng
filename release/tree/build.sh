@@ -4,9 +4,10 @@
 #   ./build.sh                  build the backend and the front end
 #   ./build.sh install PREFIX   install into PREFIX (PREFIX/bin/geng)
 #   ./build.sh check PREFIX     build and run examples/hello with the install
+#   ./build.sh dist OUTDIR      an install as OUTDIR/geng-VERSION-linux-ARCH.tar.xz
 #
-# Needs GHC 9.10, cabal 3.12, Node 22 or later, and a C compiler (clang, or gcc
-# with GENG_CC=gcc) for native programs. Nothing is downloaded: the Haskell
+# Needs GHC 9.10, cabal 3.12, Node 22 or later, and a C compiler (clang, gcc or
+# cc on PATH, or GENG_CC) for native programs. Nothing is downloaded: the Haskell
 # packages are in hackage/, and the front end is built by the seed in
 # compiler/app.
 set -eu
@@ -60,15 +61,19 @@ build() {
     fi
 }
 
-# The library: every package the tarball carries but the compiler, whose
-# manifests are the ones a program's [sources] names.
-library_manifests() {
-    cd "$1"
-    find std internal vendor -name geng.toml \
-        -not -path 'compiler/*' \
-        -not -path '*/tests/*' -not -path '*/integration_tests/*' \
-        -not -path '*/bigint_tests/*' -not -path '*/examples/*' \
-        -not -path '*/example/*' -not -path '*/benchmarks/*' | sort
+# The standard library as a user's build reads it: each package's manifest and
+# sources, with its license and notes, and none of its tests, examples,
+# benchmarks or tools (releasing.md §RL22.3).
+std_files() { # from, to
+    for pkg in "$1"/std/*/; do
+        name=$(basename "$pkg")
+        mkdir -p "$2/std/$name"
+        cp "$pkg/geng.toml" "$2/std/$name/"
+        cp -R "$pkg/src" "$2/std/$name/src"
+        for f in LICENSE README.md CHANGELOG.md; do
+            if [ -f "$pkg/$f" ]; then cp "$pkg/$f" "$2/std/$name/"; fi
+        done
+    done
 }
 
 install() {
@@ -78,30 +83,48 @@ install() {
     prefix=$(cd "$prefix" && pwd)
     L=$prefix/lib/geng
     cp "$C/geng" "$L/bin/geng-backend"
+    # the symbols are a quarter of the backend, and no user reads them
+    if command -v strip >/dev/null; then strip "$L/bin/geng-backend"; fi
     cp "$C/app" "$L/bin/geng.js"
     cp "$here/VERSION" "$here/SOURCES" "$here/LICENSE" "$L/"
     # the pages `geng help` reads (geng-lang geng-doc.md §DC19, Dgmk57)
-    rm -rf "$L/help"
+    rm -rf "$L/help" "$L/std"
     cp -R "$C/help" "$L/help"
-    (cd "$here" && tar -cf - --exclude=.gren --exclude=.geng --exclude=node_modules \
-        std internal vendor/geng-language vendor/gilramir) |
-        (cd "$L" && tar -xf -)
-    library_manifests "$L" | while read -r m; do
-        name=$(sed -n 's/^name = "\(.*\)"/\1/p' "$m" | head -n 1)
-        # core comes with the compiler, and no manifest may say where it is
-        [ -n "$name" ] && [ "$name" != core ] && printf '"%s" = { path = "%s" }\n' "$name" "$L/$(dirname "$m")"
-    done >"$L/sources.toml"
-    cat >"$prefix/bin/geng" <<EOF
+    std_files "$here" "$L"
+    # The wrapper finds the install from where it is, through any link to it,
+    # so a prefix may be moved or unpacked anywhere.
+    cat >"$prefix/bin/geng" <<'EOF'
 #!/bin/sh
-# Geng $version (lib/geng/SOURCES says what it was built from).
-GENG_BIN=\${GENG_BIN:-$L/bin/geng-backend}
-GENG_STD=\${GENG_STD:-$L/std}
-GENG_HELP=\${GENG_HELP:-$L/help}
+# Geng: lib/geng/VERSION says which, and lib/geng/SOURCES what it was built from.
+L=$(dirname "$(dirname "$(readlink -f "$0")")")/lib/geng
+GENG_BIN=${GENG_BIN:-$L/bin/geng-backend}
+GENG_STD=${GENG_STD:-$L/std}
+GENG_HELP=${GENG_HELP:-$L/help}
 export GENG_BIN GENG_STD GENG_HELP
-exec node "$L/bin/geng.js" "\$@"
+exec node "$L/bin/geng.js" "$@"
 EOF
     chmod +x "$prefix/bin/geng"
-    say "installed $prefix/bin/geng; $(wc -l <"$L/sources.toml") library packages in $L/sources.toml"
+    say "installed $prefix/bin/geng, with $(ls "$L/std" | wc -l) standard packages"
+}
+
+# The binary tarball (releasing.md §RL22.3): an install in geng-VERSION/,
+# checked where it was made, as OUTDIR/geng-VERSION-linux-ARCH.tar.xz.
+dist() {
+    out=${1:?dist needs an OUTDIR}
+    mkdir -p "$out"
+    out=$(cd "$out" && pwd)
+    stage=$(mktemp -d)
+    install "$stage/geng-$version"
+    (check "$stage/geng-$version")
+    case $(uname -m) in
+        x86_64) arch=x64 ;;
+        aarch64) arch=arm64 ;;
+        *) arch=$(uname -m) ;;
+    esac
+    name=geng-$version-linux-$arch.tar.xz
+    tar -C "$stage" --owner=0 --group=0 --numeric-owner -cJf "$out/$name" "geng-$version"
+    rm -rf "$stage"
+    say "made $out/$name, $(du -h "$out/$name" | cut -f1)"
 }
 
 check() {
@@ -184,5 +207,6 @@ case ${1:-build} in
     build) build ;;
     install) install "${2:-}" ;;
     check) check "${2:-}" ;;
-    *) fail "unknown step $1: build, install PREFIX or check PREFIX" ;;
+    dist) dist "${2:-}" ;;
+    *) fail "unknown step $1: build, install PREFIX, check PREFIX or dist OUTDIR" ;;
 esac

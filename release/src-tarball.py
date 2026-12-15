@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Assemble Geng's source tarball, geng-VERSION-src.tar.gz (docs/releasing.md §RL12).
 
-The tarball keeps this tree's layout (`compiler/`, `std/`, `internal/`,
-`vendor/geng-language/...`, `vendor/gilramir/...`), so every `[sources]` path in a manifest
-resolves as it does in a checkout. Each checkout contributes what git tracks at its HEAD
-(`git archive`), so build products and caches never get in. Beside them:
+The tarball keeps this tree's layout (`compiler/`, `std/`, `internal/`), so every
+`[sources]` path in a manifest resolves as it does in a checkout. It holds what git
+tracks at HEAD (`git archive`), so build products and caches never get in. The
+separate packages under `vendor/` are not in it: the toolchain's build reads none
+of them (releasing.md §RL22.3). Beside it:
 
 - `compiler/app`, the front end's seed. The front end is Geng
   compiled to JavaScript and only a front end can build it (the comment at the
@@ -39,11 +40,6 @@ CHECKOUTS: list[tuple[str, list[str] | None]] = [
     # This tree: the compiler, the standard library and the internal packages
     # it builds against, folded in since releasing.md §RL21 (Dnene96).
     (".", ["compiler", "std", "internal", "LICENSE"]),
-    # The separate packages, checkouts of their own repositories (§RL21.8).
-    ("vendor/geng-language/argparse", None),
-    ("vendor/geng-language/explore", None),
-    ("vendor/gilramir/geng-diff", None),
-    ("vendor/gilramir/geng-i18next", None),
 ]
 
 HACKAGE_CACHE = Path.home() / ".cache/cabal/packages/hackage.haskell.org"

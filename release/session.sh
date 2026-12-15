@@ -39,8 +39,9 @@ expect() {
 
 skip() { say "skip  $1"; }
 
-geng() { $G "$@"; }
-init() { printf 'y\n' | $G init "$@"; }
+# `command`, since GENG may be `geng` itself, which this function would shadow
+geng() { command $G "$@"; }
+init() { printf 'y\n' | command $G init "$@"; }
 
 # --- the install ------------------------------------------------------------
 cd "$work"

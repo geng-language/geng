@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -4195,3 +4195,32 @@ section or decision; `doc/index` records it among the standard packages.
   `GENG_CC=clang`, the program the recordings ran; `harness/native.py`
   checks the search itself. That `check.sh` is in no gate is how both got
   past the gates: the release gate (§RL22.4) is a place for it.
+
+### RL22.8 · Step 4: the binary tarball (2026-12-14, on gmktec7)
+
+§RL22.3 items 1–3 as proposed.
+
+- `build.sh install` puts the backend in stripped, and `std/` as a user's
+  build reads it: each package's `geng.toml` and `src/`, with its `LICENSE`,
+  `README.md` and `CHANGELOG.md`, and none of its tests, examples,
+  benchmarks or tools. No `internal/`, `vendor/` or `sources.toml`. The
+  wrapper finds `lib/geng` from its own path through `readlink -f`, so an
+  install may be moved, unpacked anywhere, or reached by a link on `PATH`.
+- `build.sh dist OUTDIR` installs into `geng-VERSION/`, runs `check` on it,
+  and packs it as `geng-VERSION-linux-x64.tar.xz`.
+- `release/bin-tarball.sh SRC-TARBALL OUTDIR` runs the build and `dist` in
+  the Alma 8 image with no network.
+- The source tarball has no `vendor/`: the toolchain's build reads none of
+  the separate packages.
+- `README.md` and `build.sh` say which C compiler a build finds (Dgmk84),
+  not that gcc needs `GENG_CC`.
+
+From this tree: the source tarball is 12.0 MB. `bin-tarball.sh` takes
+423 s, and its check passes with node, clang 22.1.8 and gcc 8. The binary
+tarball is 6.6 MB: 30.3 MB of stripped backend, 8.2 MB of front end and
+6.1 MB of `std/` unpacked. The backend links only glibc, libstdc++,
+libgcc_s and libgmp. Unpacked into an empty directory here (Ubuntu 24.04)
+and run through a link in a `bin/` on `PATH`, `release/session.sh geng
+0.1.0` passes 55. That run found a bug in `session.sh`: its `geng`
+function called `$G`, which is the function itself when GENG is `geng`.
+It now goes through `command`.

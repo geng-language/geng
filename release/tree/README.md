@@ -9,7 +9,8 @@ core library, and the standard library packages.
 - GHC 9.10 and cabal 3.12 (from [ghcup](https://www.haskell.org/ghcup/):
   `ghcup install ghc 9.10.3`, `ghcup install cabal 3.12.1.0`)
 - Node 22 or later
-- a C compiler, for native programs: clang, or gcc with `GENG_CC=gcc`
+- a C compiler, for native programs: the first of clang, gcc and cc on
+  `PATH`, or the one `GENG_CC` names
 - GMP, libffi and ncurses development files, which GHC links against
 
 Nothing is downloaded while building: the Haskell packages the compiler
@@ -25,6 +26,10 @@ uses are in `hackage/`.
 `examples/hello` builds as it is, a native program:
 
     cd examples/hello && geng make Main --output=hello && ./hello
+
+`./build.sh dist OUTDIR` makes an install somewhere else, checks it, and
+packs it as `OUTDIR/geng-VERSION-linux-x64.tar.xz`, the binary tarball: it
+unpacks anywhere to `geng-VERSION/bin/geng`.
 
 ## How the front end is built
 
