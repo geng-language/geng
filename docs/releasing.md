@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -4360,3 +4360,76 @@ From this tree's source and binary tarballs (the binary one built by
 Dgmk91, fails it in AlmaLinux 9: 68 ok and 3 failed, the steps of `init`'s
 name and the release. Against the tree, with no `erl` here, `session.sh`
 passes 57.
+
+### RL22.14 · Step 7: Dgmk94 · The cache prunes itself (2026-12-15, on gmktec7)
+
+Here the compiler's home, `~/.cache/geng`, held 1,202 build directories and
+36 GB. Each is `VERSION-geng.HEX`, named for a fingerprint of the backend
+executable (its path, size and modification time), so every rebuild of the
+compiler starts a new one and nothing ever removed the old. A median one is
+14 MB, the largest 1.8 GB. A user upgrading the compiler leaves one behind a
+release; a developer leaves one behind a build. The version directories,
+`VERSION/`, which hold fetched packages' sources, pile up the same way, one a
+release (`0.6.6/` was left here).
+
+**Dgmk94 (Gilbert): a build removes cache directories nobody has used for
+30 days, and `geng cache clean` removes them all now.**
+
+- Each build touches `used` in its own key's directory. At most once a day
+  (the home's `pruned` file records when) it removes every other build or
+  version directory whose `used` (else the directory itself) is older than
+  `GENG_CACHE_KEEP_DAYS` days, 30 by default. `Directories.pruneCache` in the
+  backend, which every build passes through.
+- Only names of those two shapes are touched, never this build's own or its
+  version's, and never a link: a gate's home links the real cache's version
+  directories into it (`harness/run.py`'s `geng_home`). A failure to read or
+  remove is ignored; pruning never fails a build.
+- `geng cache clean` (`Terminal.CacheClean`) removes every build and version
+  directory in the home, whatever its age, and says how many.
+- Both `devbox.json`s set `GENG_CACHE_KEEP_DAYS=3`, since a developer makes
+  a build directory a compiler build.
+
+`harness/cache.py` has two new checks. "The directories nobody used for a
+month" builds in a home of its own, with old, recent, recently used,
+unrecognised and linked entries, and checks what goes, that a second build
+the same day prunes nothing, and that `GENG_CACHE_KEEP_DAYS=3` a day later
+takes the five-day-old one. Against the backend from §RL22.8's tarball, which
+has no pruning, it fails naming six things. "The cache emptied on request"
+cleans such a home, then builds in it and cleans again.
+
+### RL22.15 · Dgmk95 · One home for both halves of the compiler (2026-12-15, on gmktec7)
+
+Asked while pruning: why two caches? Stock Gren's two halves each worked out
+their own directory, and the fork kept that. The front end keeps packages'
+sources in `<cache>/geng/VERSION/packages/`, where `<cache>` is
+`$XDG_CACHE_HOME` or `~/.cache` on Linux, `~/Library/Caches` on macOS and
+`%LOCALAPPDATA%` on Windows; it ignored `GENG_HOME`. The backend keeps
+compiled dependencies in `GENG_HOME`, else the XDG cache's `geng`, which
+Haskell's `directory` package puts in `~/.cache` on macOS too. On Linux
+without `GENG_HOME` the two happened to agree. On macOS they did not, and with
+`GENG_HOME` set (as every gate sets it) only the backend moved, so the gates'
+homes held no packages and `geng_home`'s links into them did nothing.
+
+**Dgmk95 (Gilbert): the front end decides the home and hands it to the
+backend.** `Compiler.Paths.cacheRoot` is `GENG_HOME` when it is set, otherwise
+the platform's cache directory and `geng`; `cacheHome` is that directory. The
+front end starts the backend with `GENG_HOME` set to it (`startBackend`), so
+the backend's own lookup is only for running it alone. `geng paths --cache`
+names everything the compiler caches, one directory on every platform, and
+pruning and `geng cache clean` have one place to look.
+
+`geng paths --cache` also asked for a project it never used, so outside one
+it printed an error suggesting `--cache`. It no longer needs one. "The cache
+emptied on request" checks that it names a directory in `GENG_HOME`.
+
+`harness/resolve.py` gave each case its own package cache through
+`XDG_CACHE_HOME` and shared the compiled dependencies through `GENG_HOME`. With
+one home, each case now has its own, `{WORK}/cache/geng` (where the reports
+already said the packages were), and the build directory is shared by a link
+into it from `.harness-work/resolve-home/`, where the first case to make one
+moves it. Without that, five cases failed: every case shared one package
+cache, and through `geng_home`'s links that was the real one.
+
+The full gate run also found `reject/bare-name-not-standard`'s recording
+still listing the standard packages without `simulation` (§RL22.7); it is
+re-recorded.

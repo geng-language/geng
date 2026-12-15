@@ -43,6 +43,7 @@ type Command
     | PackageBump
     | PackageDiff DiffArgs
     | Paths Paths.Options
+    | CacheClean
     | Run RunOptions
     | Simulate SimulateOptions
     | Profile ProfileOptions
@@ -713,7 +714,39 @@ parser =
             |> Cli.Parser.withPrefix "generate" generateCommands
             |> Cli.Parser.withPrefix "package" packageCommands
             |> Cli.Parser.withPrefix "report" reportCommands
+            |> Cli.Parser.withPrefix "cache" cacheCommands
     }
+
+
+{-| `geng cache`: the compiler's cache (geng-lang `releasing.md` Dgmk94). -}
+cacheCommands : Cli.Parser.GroupParser Command
+cacheCommands =
+    Cli.Parser.defineGroup
+        |> Cli.Parser.withCommand
+            { word = "clean"
+            , arguments = Cli.Parser.noArgs
+            , flags = Cli.Parser.noFlags
+            , commonDescription = Nothing
+            , summary = "The `cache clean` command empties the compiler's cache:"
+            , example =
+                PP.verticalBlock
+                    [ PP.text "geng cache clean"
+                        |> PP.indent
+                        |> PP.color PP.Green
+                    , PP.empty
+                    , PP.words
+                        """
+                        This removes every directory the compiler keeps in its cache: the
+                        dependencies each compiler build compiled, and the packages' sources
+                        fetched for each version, in the compiler's home: GENG_HOME, or the
+                        directory above geng paths --cache. A build removes those nobody has used for 30
+                        days by itself, at most once a day, or for GENG_CACHE_KEEP_DAYS days;
+                        this removes them all now. The next build compiles its dependencies
+                        again, and fetches the packages it needs.
+                        """
+                    ]
+            , builder = \_args _flags -> CacheClean
+            }
 
 
 {-| `geng generate`: what writes files from a schema or from the code

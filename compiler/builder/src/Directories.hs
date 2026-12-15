@@ -7,10 +7,15 @@ module Directories
     getArtifactCache,
     packageArtifacts,
     getGengHome,
+    pruneCache,
   )
 where
 
+import Control.Exception qualified as Exception
+import Control.Monad (forM_, when)
+import Data.Char qualified as Char
 import Data.List qualified as List
+import Data.Time.Clock qualified as Clock
 import Gren.Fingerprint qualified as Fingerprint
 import Gren.ModuleName qualified as ModuleName
 import Gren.Package qualified as Pkg
@@ -155,7 +160,82 @@ getArtifactCache =
     home <- getGengHome
     let root = home </> artifactKey </> "artifacts"
     Dir.createDirectoryIfMissing True root
+    pruneCache home
     return (ArtifactCache root)
+
+-- PRUNING
+
+-- | Every rebuild of the compiler, and every release a user installs, gets a
+-- key of its own ('artifactKey'), and nothing used to remove the old ones: a
+-- developer's home held a thousand of them (geng-lang @releasing.md@ §RL22.14,
+-- Dgmk94). So each build marks its own key's directory as used, and at most
+-- once a day removes the others nobody has used for 'keepDays': the build
+-- directories, @VERSION-geng.HEX@, and the front end's per-version ones,
+-- @VERSION@, which hold fetched packages' sources. Two toolchains in use keep
+-- each other's directories alive, and one that is no longer used goes.
+--
+-- Only names of those two shapes are touched, never this build's own or its
+-- version's, and never a link. A directory with no @used@ file, written by a build before this,
+-- is as old as its own modification time. Nothing here may fail a build: a
+-- directory that cannot be read or removed is left.
+pruneCache :: FilePath -> IO ()
+pruneCache home =
+  ignoring $
+    do
+      now <- Clock.getCurrentTime
+      writeFile (home </> artifactKey </> "used") ""
+      days <- keepDays
+      stamp <- modified (home </> "pruned")
+      when (maybe True (\t -> Clock.diffUTCTime now t > Clock.nominalDay) stamp) $
+        do
+          writeFile (home </> "pruned") ""
+          entries <- Dir.listDirectory home
+          forM_ entries $ \name ->
+            when (prunable name) $
+              ignoring $
+                do
+                  let dir = home </> name
+                  -- a link is never followed: a gate's home links the real
+                  -- cache's version directories into it (harness/run.py)
+                  link <- Dir.pathIsSymbolicLink dir
+                  isDir <- (&& not link) <$> Dir.doesDirectoryExist dir
+                  marker <- modified (dir </> "used")
+                  own <- if marker == Nothing then modified dir else return marker
+                  case own of
+                    Just t | isDir && Clock.diffUTCTime now t > fromIntegral days * Clock.nominalDay ->
+                      Dir.removeDirectoryRecursive dir
+                    _ ->
+                      return ()
+  where
+    prunable name =
+      name /= artifactKey && name /= compilerVersion && (isVersion name || isBuild name)
+    isBuild name =
+      case List.stripPrefix "-geng." (dropWhile (\c -> Char.isDigit c || c == '.') name) of
+        Just hex -> isVersion (takeWhile (/= '-') name) && length hex == 16 && all Char.isHexDigit hex
+        Nothing -> False
+    isVersion name =
+      case splitOn '.' name of
+        [a, b, c] -> all (\p -> not (null p) && all Char.isDigit p) [a, b, c]
+        _ -> False
+    splitOn c text =
+      case break (== c) text of
+        (part, []) -> [part]
+        (part, _ : rest) -> part : splitOn c rest
+    modified path =
+      Exception.handle (\(_ :: Exception.IOException) -> return Nothing) (Just <$> Dir.getModificationTime path)
+    ignoring action =
+      Exception.handle (\(_ :: Exception.IOException) -> return ()) action
+
+-- | How many days a directory may go unused before 'pruneCache' removes it:
+-- @GENG_CACHE_KEEP_DAYS@, or 30.
+keepDays :: IO Integer
+keepDays =
+  do
+    given <- Env.lookupEnv "GENG_CACHE_KEEP_DAYS"
+    return $
+      case given of
+        Just text | not (null text) && all Char.isDigit text -> read text
+        _ -> 30
 
 -- | One package version's artifacts, named by the fingerprint of everything
 -- that went into them.
@@ -172,6 +252,9 @@ packageArtifacts :: ArtifactCache -> Pkg.Name -> V.Version -> Fingerprint.Finger
 packageArtifacts (ArtifactCache dir) name version fingerprint =
   dir </> Pkg.toFilePath name </> V.toChars version </> Fingerprint.toName fingerprint <.> "dat"
 
+-- | The front end starts the backend with GENG_HOME set to the home it chose,
+-- so that both halves keep their caches in one directory (geng-lang
+-- @releasing.md@ §RL22.15, Dgmk95). The fallback is for the backend run alone.
 getGengHome :: IO FilePath
 getGengHome =
   do

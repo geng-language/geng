@@ -87,25 +87,16 @@ run config opts =
                     )
                 |> Task.mapError (\_ -> NoProject)
 
+        -- the cache is the machine's, not a project's: no project needed
         { project = False, cache = True, backend = False, json = False } ->
-            Compiler.Paths.projectRoot config.fsPermission
-                |> Task.andThen
-                    (\project ->
-                        config.pathToString (Compiler.Paths.cacheRootToPath config.cacheRoot)
-                            |> WebStream.Log.line config.stdout
-                    )
-                |> Task.mapError (\_ -> NoProject)
+            config.pathToString (Compiler.Paths.cacheRootToPath config.cacheRoot)
+                |> WebStream.Log.line config.stdout
 
         { project = False, cache = True, backend = False, json = True } ->
-            Compiler.Paths.projectRoot config.fsPermission
-                |> Task.andThen
-                    (\project ->
-                        Json.object
-                            [ { key = "cache", value = Json.string (config.pathToString (Compiler.Paths.cacheRootToPath config.cacheRoot)) } ]
-                            |> Json.encode 4
-                            |> WebStream.Log.line config.stdout
-                    )
-                |> Task.mapError (\_ -> NoProject)
+            Json.object
+                [ { key = "cache", value = Json.string (config.pathToString (Compiler.Paths.cacheRootToPath config.cacheRoot)) } ]
+                |> Json.encode 4
+                |> WebStream.Log.line config.stdout
 
         { project = False, cache = False, backend = True, json = False } ->
             WebStream.Log.line config.stdout (config.pathToString config.backendPath)
@@ -124,7 +115,7 @@ errorToString : Error -> String
 errorToString error =
     when error is
         NoProject ->
-            "Could not find a Geng project, so cannot output it's path. Alternatively, try using the --cache or --backend options."
+            "Could not find a Geng project, so cannot output its path. Alternatively, try using the --cache or --backend options."
 
         InvalidOptions ->
-            "You can only use one of --project, --package or --backend!"
+            "You can only use one of --project, --cache or --backend!"

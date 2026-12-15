@@ -2,6 +2,7 @@ module Compiler.Paths exposing
     --
     ( CacheRoot
     , backendBinary
+    , cacheHome
     , cacheRoot
     , cacheRootToPath
     , exists
@@ -12,7 +13,7 @@ module Compiler.Paths exposing
 
 {-| Paths commonly used by the compiler.
 
-@docs projectRoot, projectOutline, CacheRoot, cacheRoot, cacheRootToPath, backendBinary, packageSources, exists
+@docs projectRoot, projectOutline, CacheRoot, cacheRoot, cacheHome, cacheRootToPath, backendBinary, packageSources, exists
 -}
 
 import Dict exposing (Dict)
@@ -64,11 +65,27 @@ type CacheRoot
 
 
 {-| Construct a [CacheRoot](#CacheRoot) using the current `Platform`, environment variables,
-the user's home directory and the current compiler version.
+the user's home directory and the current compiler version: `GENG_HOME` when it
+is set, otherwise the platform's cache directory and `geng`, and in it the
+version. The front end hands the backend the same home (geng-lang
+`releasing.md` Dgmk95), so everything the compiler caches is in one place.
 -}
 cacheRoot : Node.Platform -> Dict String String -> Path -> SemanticVersion -> CacheRoot
 cacheRoot platform envVars homeDir grenVersion =
     let
+        home =
+            when Dict.get "GENG_HOME" envVars is
+                Just custom ->
+                    when platform is
+                        Node.Win32 ->
+                            Path.fromWin32String custom
+
+                        _ ->
+                            Path.fromPosixString custom
+
+                Nothing ->
+                    Path.append (Path.fromPosixString "geng") startPath
+
         startPath =
             when platform is
                 Node.Win32 ->
@@ -91,15 +108,17 @@ cacheRoot platform envVars homeDir grenVersion =
                         |> Dict.get "XDG_CACHE_HOME"
                         |> Maybe.map Path.fromPosixString
                         |> Maybe.withDefault (Path.append (Path.fromPosixString ".cache") homeDir)
-
-        endPath =
-            [ "geng"
-            , SemanticVersion.toString grenVersion
-            ]
-                |> String.join "/"
-                |> Path.fromPosixString
     in
-    CacheRoot (Path.prepend startPath endPath)
+    CacheRoot (Path.append (Path.fromPosixString (SemanticVersion.toString grenVersion)) home)
+
+
+{-| The directory the [CacheRoot](#CacheRoot) is in: the compiler's home, which
+holds a directory per version and one per compiler build.
+-}
+cacheHome : CacheRoot -> Path
+cacheHome (CacheRoot path) =
+    Path.parentPath path
+        |> Maybe.withDefault path
 
 
 {-| Convert the [CacheRoot](#CacheRoot) to a `Path`.

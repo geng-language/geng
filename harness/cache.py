@@ -111,6 +111,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -684,6 +685,155 @@ def check_local_dependency(harness, verbose: bool) -> list[str]:
 # --------------------------------------------------------------------------
 
 
+def check_pruning(harness, verbose: bool) -> list[str]:
+    """Each build keeps the cache from growing without end (releasing.md
+    §RL22.14, Dgmk94): it marks its own key's directory used, and at most once a
+    day removes the other build and version directories unused for
+    `GENG_CACHE_KEEP_DAYS` (30 by default). Names of any other shape, this
+    build's own version, and links are never touched. A home of its own, so the
+    removals are this check's alone; the link points outside it, at a directory
+    that must survive, as a gate's home links the real cache's.
+    """
+    problems: list[str] = []
+    home = WORK / "prune-home"
+    outside = WORK / "prune-outside"
+    for d in (home, outside):
+        shutil.rmtree(d, ignore_errors=True)
+    home.mkdir(parents=True)
+    (outside / "packages").mkdir(parents=True)
+    day = 86400
+    now = time.time()
+
+    def entry(name: str, age_days: float, used_days: float | None = None) -> None:
+        d = home / name
+        d.mkdir(exist_ok=True)
+        (d / "artifacts").mkdir()
+        if used_days is not None:
+            (d / "used").write_text("")
+            os.utime(d / "used", (now - used_days * day, now - used_days * day))
+        os.utime(d, (now - age_days * day, now - age_days * day))
+
+    p = Project(harness, "prune")
+    p.env["GENG_HOME"] = str(home)
+    p.env["GENG_CACHE_KEEP_DAYS"] = "30"  # the default, whatever a dev environment sets
+    p.src.mkdir(parents=True, exist_ok=True)
+    p.write("Sharer", SHARER)
+    p.build("Sharer", "app")  # makes this build's key directory, and prunes nothing old yet
+    own = sorted(d.name for d in home.glob("*-geng.*"))
+    if len(own) != 1:
+        return [f"the first build made {own}, not one key directory"]
+    current = own[0].split("-geng.")[0]
+    shutil.rmtree(home / own[0] / "used", ignore_errors=True)
+    (home / "pruned").unlink(missing_ok=True)
+
+    entry("0.0.9-geng.0123456789abcdef", 40)       # old, never marked: removed
+    entry("0.0.9-geng.fedcba9876543210", 40, 1)    # old, but used yesterday: kept
+    entry("0.0.8-geng.1111111111111111", 5)        # recent: kept
+    entry("0.0.7", 40)                             # an old version's packages: removed
+    entry(current, 40)                             # this build's version: kept
+    entry("notes", 40)                             # not a cache name: kept
+    entry("0.0.6-geng.short", 40)                  # not a key's shape: kept
+    os.utime(outside, (now - 40 * day, now - 40 * day))
+    (home / "0.0.4").symlink_to(outside)           # a link: kept, and what it points at
+
+    def present() -> set[str]:
+        return {e.name for e in home.iterdir()}
+
+    p.build("Sharer", "app")
+    left = present()
+    for name, kept in (("0.0.9-geng.0123456789abcdef", False), ("0.0.9-geng.fedcba9876543210", True),
+                       ("0.0.8-geng.1111111111111111", True), ("0.0.7", False), (current, True),
+                       ("notes", True), ("0.0.6-geng.short", True), ("0.0.4", True), (own[0], True)):  # fmt: skip
+        if (name in left) != kept:
+            problems.append(f"{name} was {'removed' if kept else 'kept'}; it should have been {'kept' if kept else 'removed'}")
+    if not (outside / "packages").is_dir():
+        problems.append("the directory a link pointed at was removed")
+    if not (home / own[0] / "used").exists():
+        problems.append("the build did not mark its own key directory used")
+    if not (home / "pruned").exists():
+        problems.append("the build did not record that it pruned")
+
+    # Once a day: a second build the same day removes nothing, however old.
+    entry("0.0.5-geng.2222222222222222", 40)
+    p.build("Sharer", "app")
+    if "0.0.5-geng.2222222222222222" not in present():
+        problems.append("a second build within a day pruned again")
+
+    # A day later, and GENG_CACHE_KEEP_DAYS=3: the five-day-old directory goes.
+    (home / "pruned").touch()
+    os.utime(home / "pruned", (now - 2 * day, now - 2 * day))
+    p.env["GENG_CACHE_KEEP_DAYS"] = "3"
+    p.build("Sharer", "app")
+    left = present()
+    if "0.0.8-geng.1111111111111111" in left:
+        problems.append("with GENG_CACHE_KEEP_DAYS=3, a directory unused for 5 days was kept")
+    if "0.0.5-geng.2222222222222222" in left:
+        problems.append("a day after pruning, a directory unused for 40 days was kept")
+    if "0.0.9-geng.fedcba9876543210" not in left:
+        problems.append("with GENG_CACHE_KEEP_DAYS=3, a directory used yesterday was removed")
+    if verbose:
+        print(f"           left: {sorted(left)}")
+    return problems
+
+
+def check_clean(harness, verbose: bool) -> list[str]:
+    """`geng cache clean` empties the compiler's home now (Dgmk94): every build
+    and version directory goes, whatever its age, and nothing else, nor a link
+    or what it points at. Then a build in the home both halves of the compiler
+    share (Dgmk95) puts the version's packages and the build's own directory
+    back in that one place, and a second clean finds them.
+    """
+    problems: list[str] = []
+    home = WORK / "clean-home"
+    outside = WORK / "clean-outside"
+    for d in (home, outside):
+        shutil.rmtree(d, ignore_errors=True)
+    for name in ("0.0.9-geng.0123456789abcdef", "0.0.7", "notes", "0.0.6-geng.short"):
+        (home / name / "artifacts").mkdir(parents=True)
+    (home / "pruned").write_text("")
+    outside.mkdir()
+    (home / "0.0.4").symlink_to(outside)
+
+    target = harness.TARGETS["geng-hs"]
+    env = dict(target.env())
+    env["GENG_HOME"] = str(home)
+
+    def clean() -> str:
+        proc = subprocess.run(target.gren() + ["cache", "clean"], env=env, capture_output=True, text=True, timeout=120)
+        if proc.returncode != 0:
+            problems.append(f"geng cache clean exited {proc.returncode}: {proc.stderr.strip()}")
+        return proc.stdout
+
+    out = clean()
+    left = sorted(e.name for e in home.iterdir())
+    if left != ["0.0.4", "0.0.6-geng.short", "notes", "pruned"]:
+        problems.append(f"after clean the home held {left}")
+    if not outside.is_dir():
+        problems.append("the directory a link pointed at was removed")
+    if "I removed 2 cache directories" not in out:
+        problems.append(f"clean said {out.strip()!r}")
+    if "Nothing to remove" not in clean():
+        problems.append("a second clean did not say there was nothing to remove")
+
+    paths = subprocess.run(target.gren() + ["paths", "--cache"], env=env, capture_output=True, text=True, timeout=120)
+    if Path(paths.stdout.strip()).parent != home:
+        problems.append(f"with GENG_HOME set, geng paths --cache said {paths.stdout.strip()!r}, not a directory in it")
+
+    p = Project(harness, "clean")
+    p.env["GENG_HOME"] = str(home)
+    p.src.mkdir(parents=True, exist_ok=True)
+    p.write("Sharer", SHARER)
+    p.build("Sharer", "app")
+    made = sorted(e.name for e in home.iterdir() if e.name not in left)
+    if not any("-geng." in n for n in made):
+        problems.append(f"a build under GENG_HOME made no build directory in it: {made}")
+    if verbose:
+        print(f"           the build made: {made}")
+    if "I removed" not in clean():
+        problems.append("a clean after a build removed nothing")
+    return problems
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("-f", "--filter", default="")
@@ -751,6 +901,8 @@ def main() -> int:
         ("the build that died part way", check_interrupted_build),
         ("the dependencies nobody recompiled", check_shared_across_projects),
         ("the local dependency nobody special-cased", check_local_dependency),
+        ("the directories nobody used for a month", check_pruning),
+        ("the cache emptied on request", check_clean),
     ):
         problems = check(harness, args.verbose)
         checked += 1

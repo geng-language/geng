@@ -227,9 +227,17 @@ def run_case(harness, case_dir: Path, verbose: bool, record: bool) -> list[str]:
     target = harness.TARGETS["geng-hs"]
     env = dict(target.env())
     env["PATH"] = f"{shim_dir}{os.pathsep}{env.get('PATH', os.environ.get('PATH', ''))}"
-    env["XDG_CACHE_HOME"] = str(work / "cache")
+    env["XDG_CACHE_HOME"] = str(work / "xdg-cache")
     env["XDG_CONFIG_HOME"] = str(work / "config")
-    env["GENG_HOME"] = str(harness.geng_home(REPO / ".harness-work" / "resolve-home"))
+    # The case's own home, so its package cache is its own: the front end keeps
+    # packages in GENG_HOME and hands the backend the same (Dgmk95). The
+    # compiled dependencies are shared all the same, by a link to the build's
+    # directory in a home every case uses.
+    shared = REPO / ".harness-work" / "resolve-home"
+    shared.mkdir(parents=True, exist_ok=True)
+    home = work / "cache" / "geng"  # where XDG_CACHE_HOME put it, as reports say
+    env["GENG_HOME"] = str(home)
+    link_builds(shared, home)
     env["GENG_GIT_LOG"] = str(git_log)
 
     daemon = Daemon(served)
@@ -297,6 +305,7 @@ def run_case(harness, case_dir: Path, verbose: bool, record: bool) -> list[str]:
                 git(["tag", "--force", retag["tag"], commits[retag["repo"]][retag["snapshot"]]], served / retag["repo"])
             elif "clear-cache" in step:
                 shutil.rmtree(work / "cache", ignore_errors=True)
+                link_builds(shared, home)
             elif "cache-write" in step:
                 checkouts = [
                     d
@@ -313,7 +322,27 @@ def run_case(harness, case_dir: Path, verbose: bool, record: bool) -> list[str]:
                 break
     finally:
         daemon.stop()
+        keep_builds(home, shared)
     return problems
+
+
+def link_builds(shared: Path, home: Path) -> None:
+    """Link each build directory in the shared home into a case's."""
+    home.mkdir(parents=True, exist_ok=True)
+    for entry in sorted(shared.glob("*-geng.*")):
+        if entry.is_dir() and not (home / entry.name).exists():
+            (home / entry.name).symlink_to(entry)
+
+
+def keep_builds(home: Path, shared: Path) -> None:
+    """A build directory a case made, moved to the shared home for the next."""
+    for entry in sorted(home.glob("*-geng.*")):
+        if entry.is_symlink() or not entry.is_dir():
+            continue
+        try:
+            entry.rename(shared / entry.name)
+        except OSError:
+            pass  # another case got there first, or the shared one is there
 
 
 def main() -> int:

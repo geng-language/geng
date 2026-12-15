@@ -1,0 +1,110 @@
+module Terminal.CacheClean exposing
+    ( Config
+    , isCacheName
+    , run
+    )
+
+{-| `geng cache clean` (geng-lang `releasing.md` §RL22.14, Dgmk94): every
+directory the compiler keeps in its cache, removed now rather than when a build
+finds it unused for a month. Those are the build directories,
+`VERSION-geng.HEX`, which hold compiled dependencies, and the version
+directories, `VERSION`, which hold fetched packages' sources. They are in the
+compiler's home: `GENG_HOME`, or the directory above `geng paths --cache`, which
+is the same one (Dgmk95). Nothing else there is touched, nor a link. The next build
+compiles its dependencies again and fetches what it needs.
+-}
+
+import Bytes exposing (Bytes)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Task exposing (Task)
+import WebStream
+import WebStream.Log
+
+
+type alias Config =
+    { fsPermission : FileSystem.Permission
+    , stdout : WebStream.Writable Bytes
+    , pathToString : Path -> String
+    , home : Path
+    }
+
+
+run : Config -> Task String {}
+run config =
+    clean config config.home
+
+
+clean : Config -> Path -> Task String {}
+clean config home =
+    FileSystem.listDirectory config.fsPermission home
+        |> Task.onError
+            (\err ->
+                if FileSystem.errorIsNoSuchFileOrDirectory err then
+                    Task.succeed []
+
+                else
+                    Task.fail ("I cannot read " ++ config.pathToString home ++ ": " ++ FileSystem.errorToString err)
+            )
+        |> Task.andThen
+            (\entries ->
+                let
+                    doomed =
+                        entries
+                            |> Array.keepIf (\entry -> entry.entityType == FileSystem.Directory && isCacheName (Path.filenameWithExtension entry.path))
+                            |> Array.map (\entry -> Path.append (Path.fromPosixString (Path.filenameWithExtension entry.path)) home)
+                in
+                doomed
+                    |> Array.map
+                        (\dir ->
+                            FileSystem.remove config.fsPermission { recursive = True } dir
+                                |> Task.mapError (\err -> "I cannot remove " ++ config.pathToString dir ++ ": " ++ FileSystem.errorToString err)
+                        )
+                    |> Task.sequence
+                    |> Task.andThen
+                        (\_ ->
+                            WebStream.Log.line config.stdout
+                                (if Array.isEmpty doomed then
+                                    "Nothing to remove in " ++ config.pathToString home ++ "."
+
+                                 else
+                                    "I removed " ++ String.fromInt (Array.length doomed) ++ " cache " ++ plural (Array.length doomed) ++ " from " ++ config.pathToString home ++ "."
+                                )
+                        )
+            )
+
+
+plural : Int -> String
+plural n =
+    if n == 1 then
+        "directory"
+
+    else
+        "directories"
+
+
+{-| A name the compiler gives a cache directory: a version, `0.1.0`, or a
+build of one, `0.1.0-geng.` and sixteen hex digits. The backend's pruning
+(`Directories.pruneCache`) knows the same two shapes.
+-}
+isCacheName : String -> Bool
+isCacheName name =
+    when String.split "-geng." name is
+        [ version ] ->
+            isVersion version
+
+        [ version, hex ] ->
+            isVersion version && String.count hex == 16 && String.all Char.isHexDigit hex
+
+        _ ->
+            False
+
+
+isVersion : String -> Bool
+isVersion text =
+    when String.split "." text is
+        [ a, b, c ] ->
+            Array.all (\part -> not (String.isEmpty part) && String.all Char.isDigit part) [ a, b, c ]
+
+        _ ->
+            False

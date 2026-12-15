@@ -26,6 +26,7 @@ import Terminal
 import Terminal.Ast
 import Terminal.BackendWorker
 import Terminal.Beam
+import Terminal.CacheClean
 import Terminal.Checks
 import Terminal.Color
 import Terminal.Decisions
@@ -709,6 +710,16 @@ parseCommand context compilerPath =
 
                 CliParser.PackageDiff args ->
                     commandPackageDiff context compilerPath args
+
+                CliParser.CacheClean ->
+                    Terminal.CacheClean.run
+                        { fsPermission = context.fsPermission
+                        , stdout = context.stdout
+                        , pathToString = context.pathToString
+                        , home = Compiler.Paths.cacheHome context.cacheRoot
+                        }
+                        |> succeeded
+                        |> Task.onError endWithErrorString
 
                 CliParser.Paths opts ->
                     Terminal.Paths.run
@@ -2971,7 +2982,10 @@ startBackend context compilerPath environment =
         { useColor = context.useColor
         , compilerPath = compilerPath
         , pathToString = context.pathToString
-        , environment = Array.foldl scrubHandOff environment handOffVariables
+        , environment =
+            Array.foldl scrubHandOff environment handOffVariables
+                -- one home for both halves (releasing.md Dgmk95)
+                |> Dict.set "GENG_HOME" (context.pathToString (Compiler.Paths.cacheHome context.cacheRoot))
         }
         |> Task.mapError
             (\err ->
