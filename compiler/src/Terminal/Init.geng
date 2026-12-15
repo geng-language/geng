@@ -15,7 +15,6 @@ import Compiler.License as License
 import Compiler.Outline as Outline exposing (Outline)
 import Compiler.PackageName as PackageName exposing (PackageName)
 import Compiler.Paths
-import Compiler.Platform as Platform exposing (Platform)
 import Compiler.Runtime as Runtime
 import Dict
 import FileSystem
@@ -40,7 +39,7 @@ type alias Config =
     , interactive : Bool
     , useColor : Bool
     , package : Bool
-    , platform : Platform
+    , runtime : Runtime.Runtime
     }
 
 
@@ -90,9 +89,15 @@ run config =
                                     , PP.text " "
                                     , PP.words "file."
                                     ]
-                                , PP.words "I can create one for you."
+                                , PP.words
+                                    (if config.package then
+                                        "I can create one for you."
+
+                                     else
+                                        "I can create one for you, and src/Main.geng, a program for " ++ Runtime.toString config.runtime ++ " to start from."
+                                    )
                                 , PP.empty
-                                , PP.words "Would you like me to create a geng.toml file now?"
+                                , PP.words "Would you like me to create them now?"
                                 ]
                         , defaultValue = True
                         }
@@ -102,7 +107,8 @@ run config =
             (\confirmed ->
                 if confirmed then
                     runNonInteractive config Path.empty
-                        |> Task.map (\_ -> {})
+                        |> Task.andThen (\_ -> starter config)
+                        |> Task.andThen (\wrote -> WebStream.Log.line config.stdout (Report.prettyPrint { useColor = config.useColor } (made config wrote)))
 
                 else
                     WebStream.Log.line config.stdout "Ok, I won't do anything."
@@ -139,12 +145,12 @@ generateManifest config projectPath =
         outline =
             if config.package then
                 Outline.Pkg
-                    { runtime = Runtime.fromPlatform config.platform
+                    { runtime = config.runtime
                     , target = Nothing
                     , name = PackageName.example
                     , summary = ""
                     , license = License.bsd3
-                    , version = { major = 1, minor = 0, patch = 0 }
+                    , version = { major = 0, minor = 1, patch = 0 }
                     , exposedModules = Outline.ExposedArray []
                     , pkgConfig = []
                     , libraries = []
@@ -160,8 +166,8 @@ generateManifest config projectPath =
 
             else
                 Outline.App
-                    { runtime = Runtime.fromPlatform config.platform
-                    , target = "js"
+                    { runtime = config.runtime
+                    , target = targetOf config.runtime
                     , sourceDirectories = [ Path.fromPosixString "src" ]
                     , erlangLibraries = []
                     , name = Nothing
@@ -204,6 +210,141 @@ generateManifest config projectPath =
                     |> Task.mapError FileSystemFailure
                     |> Task.map (\_ -> outline)
             )
+
+
+{-| The target an application of this runtime is built for: the BEAM's, a
+native program's, or JavaScript. -}
+targetOf : Runtime.Runtime -> String
+targetOf runtime =
+    when runtime is
+        Runtime.Beam ->
+            "beam"
+
+        Runtime.Os ->
+            "native"
+
+        _ ->
+            "js"
+
+
+{-| An application's `src/Main.geng`, a program that says hello on its
+runtime, written unless the project has one (geng-lang `releasing.md`
+Dgmk86); a package gets none. Answers whether it was written. -}
+starter : Config -> Task Error Bool
+starter config =
+    let
+        path =
+            Path.fromPosixString "src/Main.geng"
+    in
+    if config.package then
+        Task.succeed False
+
+    else
+        FileSystem.checkAccess config.fsPermission [] path
+            |> Task.map (\_ -> False)
+            |> Task.onError
+                (\_ ->
+                    FileSystem.writeFile config.fsPermission (Bytes.fromString (starterModule config.runtime)) path
+                        |> Task.map (\_ -> True)
+                        |> Task.mapError FileSystemFailure
+                )
+
+
+starterModule : Runtime.Runtime -> String
+starterModule runtime =
+    String.join "\n" (starterLines runtime) ++ "\n"
+
+
+starterLines : Runtime.Runtime -> Array String
+starterLines runtime =
+    when runtime is
+        Runtime.Browser ->
+            [ "module Main exposing (main)"
+            , ""
+            , "import Browser"
+            , "import Html"
+            , "import Html.Events"
+            , "import Task exposing (Task)"
+            , ""
+            , ""
+            , "{-| A button that counts its clicks, drawn in place of the element"
+            , "with the id `app`, or of a new one. -}"
+            , "main : Task Never {}"
+            , "main ="
+            , "    Browser.sandbox"
+            , "        { node = \"app\""
+            , "        , init = 0"
+            , "        , update = \\_ count -> count + 1"
+            , "        , view ="
+            , "            \\count ->"
+            , "                Html.button [ Html.Events.onClick {} ]"
+            , "                    [ Html.text (\"Hello from Geng: \" ++ String.fromInt count) ]"
+            , "        }"
+            ]
+
+        _ ->
+            [ "module Main exposing (main)"
+            , ""
+            , "import Console"
+            , "import Task exposing (Task)"
+            , ""
+            , ""
+            , "main : Task Never {}"
+            , "main ="
+            , "    Console.write \"Hello from Geng\\n\""
+            ]
+
+
+{-| What `geng init` made, and what to run next. -}
+made : Config -> Bool -> PP.Document
+made config wrote =
+    let
+        next =
+            if config.package then
+                [ PP.words "Add your modules to src/ and list the ones users may import in the [modules] table's exposed, then check it with:"
+                , PP.empty
+                , PP.indent (PP.text "geng package validate")
+                ]
+
+            else if config.runtime == Runtime.Browser then
+                [ PP.words "Build it into a page with:"
+                , PP.empty
+                , PP.indent (PP.text "geng make Main --output=index.html")
+                , PP.empty
+                , PP.words "and open index.html in a browser."
+                ]
+
+            else
+                [ PP.words "Run it with:"
+                , PP.empty
+                , PP.indent (PP.text "geng run Main")
+                ]
+
+        what =
+            if config.package then
+                "a package for " ++ Runtime.toString config.runtime
+
+            else
+                "an application for " ++ Runtime.toString config.runtime
+    in
+    PP.verticalBlock
+        ([ PP.words
+            ("I made geng.toml, "
+                ++ what
+                ++ (if wrote then
+                        ", and src/Main.geng, a program to start from."
+
+                    else if config.package then
+                        ", and src/."
+
+                    else
+                        ". src/Main.geng was there already, so I left it."
+                   )
+            )
+         , PP.empty
+         ]
+            ++ next
+        )
 
 
 prettifyError : Error -> Report

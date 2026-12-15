@@ -1,16 +1,19 @@
 # Starting a project
 
-`geng init` makes a `geng.toml` and a `src/` directory, which is all a Geng
-project needs.
+`geng init` makes a `geng.toml`, a `src/` directory and, for an
+application, `src/Main.geng`, a program that says hello, then says how to
+build and run it.
 
 ```
-geng init
+geng init --platform=node
+geng run Main
 ```
 
-It asks before writing anything. `--platform=node` starts a program for
-Node.js, `--platform=browser` (the default) one for the browser, and
-`--package` a package instead of an application. A `src/` already there is
-kept, with what is in it.
+It asks before writing anything. `--platform` says what the project runs on:
+`browser` (the default), `node`, `os` (a native program) or `beam`.
+`--package` starts a package instead, at version 0.1.0, whose `--platform`
+is `common` unless you name one. A `src/` already there is kept, with what is
+in it, and so is a `src/Main.geng`.
 
 ## `geng.toml`
 

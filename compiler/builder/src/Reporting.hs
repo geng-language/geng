@@ -22,6 +22,7 @@ module Reporting
     trackBuild,
     --
     reportGenerate,
+    reportNote,
     --
     putStrFlush,
   )
@@ -275,6 +276,18 @@ reportGenerate style names output =
         readMVar mvar
         let cnames = fmap ModuleName.toChars names
         putStrLn ('\n' : toGenDiagram cnames output)
+
+-- | A line after what was generated, on a terminal alone: what to do with
+-- it, where that is not what the user may expect.
+reportNote :: Style -> [Char] -> IO ()
+reportNote style note =
+  case style of
+    Terminal mvar _ ->
+      do
+        readMVar mvar
+        putStrLn note
+    _ ->
+      return ()
 
 toGenDiagram :: NE.List [Char] -> FilePath -> [Char]
 toGenDiagram (NE.List name names) output =

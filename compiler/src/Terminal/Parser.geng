@@ -22,7 +22,6 @@ import Cli.PrettyPrinter as PP
 import Compiler.Backend
 import Compiler.ModuleName as ModuleName exposing (ModuleName)
 import Compiler.PackageName as PackageName exposing (PackageName)
-import Compiler.Platform as Platform exposing (Platform)
 import Compiler.Runtime as Runtime exposing (Runtime)
 import FileSystem.Path as Path exposing (Path)
 import Meta
@@ -57,7 +56,7 @@ type Command
 
 type alias InitFlags =
     { package : Bool
-    , platform : Platform
+    , runtime : Runtime
     }
 
 
@@ -242,25 +241,27 @@ parser =
                 , arguments = Cli.Parser.noArgs
                 , flags =
                     Cli.Parser.initFlags
-                        (\package maybePlatform ->
+                        (\package maybeRuntime ->
                             { package = package
-                            , platform =
+                            , runtime =
                                 if package then
-                                    Maybe.withDefault Platform.Common maybePlatform
+                                    Maybe.withDefault Runtime.Any maybeRuntime
 
                                 else
-                                    Maybe.withDefault Platform.Browser maybePlatform
+                                    Maybe.withDefault Runtime.Browser maybeRuntime
                             }
                         )
                         |> Cli.Parser.toggle "package" "Create a package (as opposed to an application)"
-                        |> Cli.Parser.flag "platform" initPlatformParser "Which platform to target"
-                , commonDescription = Just "Start a Geng project. It creates a starter geng.toml file."
+                        |> Cli.Parser.flag "platform" initPlatformParser "What the project runs on: browser, node, os (a native program), beam, or for a package common. browser without this, or common for a package."
+                , commonDescription = Just "Start a Geng project. It creates a geng.toml file and a program to start from."
                 , summary = "The `init` command starts a Geng project:"
                 , example =
                     PP.words
                         """
                         It will ask permission to create a geng.toml file, the one thing
-                        common to all Geng project.
+                        common to all Geng projects, and for an application src/Main.geng,
+                        a program that says hello on the platform you chose, unless you
+                        have one. Then it says how to build and run it.
                         """
                 , builder = \_args flags -> Init flags
                 }
@@ -353,7 +354,7 @@ parser =
                         )
                         |> Cli.Parser.toggle "optimize" "Turn on optimizations to make code smaller and faster. For example, the compiler renames record fields to be as short as possible and unboxes values to reduce allocation."
                         |> Cli.Parser.toggle "sourcemaps" "Add sourcemaps to the resulting JS file. This let's you debug Geng code in a JS debugger, at the cost of longer compile times and a bigger JS file."
-                        |> Cli.Parser.flag "output" outputParser "Specify the name of the file to write. For example --output=assets/main.js to generate the JS at assets/main.js. You can also use --output=/dev/stdout to output the JS to the terminal, or --output=/dev/null to generate no output at all! For a project built for the beam target this names the program you run, and the modules go in a directory beside it named after it."
+                        |> Cli.Parser.flag "output" outputParser "Specify the name of the file to write. For example --output=assets/main.js to generate the JS at assets/main.js. You can also use --output=/dev/stdout to output the JS to the terminal, or --output=/dev/null to generate no output at all! For a node program, a name without .js is a program node runs, and a .js file is a module a script starts. For a project built for the beam target this names the program you run, and the modules go in a directory beside it named after it."
                         |> Cli.Parser.flag "report" reportParser "You can say --report=json to get error messages as JSON. This is only really useful if you are an editor plugin. Humans should avoid it!"
                         |> Cli.Parser.flag "erlc" programParser "The Erlang compiler a beam build runs. Without this I look for GENG_ERLC, and then for erlc on your PATH."
                         |> Cli.Parser.flag "escript" programParser "The escript runner a beam build writes its program with. Without this I look for GENG_ESCRIPT, and then for escript on your PATH."
@@ -1106,7 +1107,10 @@ packageCommands =
             }
 
 
-initPlatformParser : Cli.Parser.ValueParser Platform
+{-| What `geng init` starts a project on (geng-lang `releasing.md` Dgmk86):
+`common` is the runtime `any`, which a package that runs anywhere declares;
+`os` is a native program. -}
+initPlatformParser : Cli.Parser.ValueParser Runtime
 initPlatformParser =
     { singular = "platform"
     , plural = "platforms"
@@ -1114,13 +1118,19 @@ initPlatformParser =
         \str ->
             when str is
                 "common" ->
-                    Just Platform.Common
+                    Just Runtime.Any
 
                 "browser" ->
-                    Just Platform.Browser
+                    Just Runtime.Browser
 
                 "node" ->
-                    Just Platform.Node
+                    Just Runtime.Node
+
+                "os" ->
+                    Just Runtime.Os
+
+                "beam" ->
+                    Just Runtime.Beam
 
                 _ ->
                     Nothing
@@ -1128,6 +1138,8 @@ initPlatformParser =
         [ "common"
         , "browser"
         , "node"
+        , "os"
+        , "beam"
         ]
     }
 

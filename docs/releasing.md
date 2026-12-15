@@ -4041,3 +4041,127 @@ the fixture says, and a step that fails does not stop the rest.
 
 Not in it: `geng package install`, `outdated` and `diff`, which reach the
 network; they are the `https://` resolver gate's (§RL21.2 step 7).
+
+### RL22.5 · Gilbert's answers (2026-12-14, on gmktec7)
+
+**Dgmk86 · `geng init` starts a project that runs.** It writes a starter
+`src/Main.geng` for the runtime asked for, says what it wrote and what to run
+next, and `--platform` takes `os` (a native application) and `beam` beside
+`node`, `browser` and `common`. The gate holds `init`, `make` and `run` to it
+for each runtime.
+
+**Dgmk87 · `simulation` becomes a standard package,** `std/simulation`, with
+no host in its name, shipped and versioned with the toolchain: its stand-ins
+answer to the compiler's `--simulate`, so it moves with the compiler.
+
+**Dgmk88 · The gate's images build a pinned OTP 27.3.4.x from source,** so
+BEAM is checked on all three distributions. The release notes point a user at
+kerl, asdf or Erlang Solutions' packages for an OTP 27 of their own.
+
+**The order, from here:**
+1. `geng init` (Dgmk86), with `--package` at 0.1.0, `validate`'s report
+   naming `[modules] exposed`, and the "neeeds" typo.
+2. §RL12's finding 4: a script made by `--output` is executable, and an
+   `--output=x.js` runs.
+3. `simulation` into `std/` (Dgmk87).
+4. The binary tarball (§RL22.3 items 1–3): `install` without `internal/`,
+   `vendor/`, `sources.toml` or `std`'s tests, the backend stripped, the
+   source tarball without the separate packages, and `release/bin-tarball.sh`.
+5. OTP 27 in the images (Dgmk88).
+6. `release/gate.sh` (§RL22.4).
+7. §RL12's finding 6, the cache, once its rule is decided.
+
+### RL22.6 · Steps 1 and 2: `geng init`, `validate`, and what `--output` writes (2026-12-14, on gmktec7)
+
+**`geng init` (Dgmk86).** `--platform` takes `os` and `beam` beside
+`browser`, `node` and `common` (the runtime `any`); an `os` application is
+written with `target = "native"`, a `beam` one with `target = "beam"`. An
+application gets `src/Main.geng`, a program that says hello (on `browser` a
+button that counts its clicks), unless one is there, and is formatted as
+`geng fmt` keeps it. Then it says what it made and what to run next:
+
+```
+I made geng.toml, an application for node, and src/Main.geng, a program to start
+from.
+
+Run it with:
+
+    geng run Main
+```
+
+`--package` writes version 0.1.0 and points at `geng package validate`. The
+flag's parse error said "neeeds". `geng help hint init` and the site's
+*Getting started* say the same.
+
+**Dgmk89 · A package's first version may be 0.1.0 or 1.0.0.** `validate`
+took Gren's rule, 1.0.0 and nothing else, which no package of Geng's own
+(Dnene95) could pass, and which §RL13.1's reading of 0.x argues against. A
+first version of 0.1.0 says the package may still break; 1.0.0 that its API
+is meant to stay.
+
+**And a package never published could not be validated at all.** Its
+repository has no version tags, which `Git.fetchVersions` answers with
+`NoVersions`, an error, as it should for a dependency; `validate` passed it
+on as FAILED TO FETCH VERSIONS, so its check of a first version was never
+reached. `validate` now takes no tags as nothing published. Its reports name
+`[modules] exposed` rather than Gren's `exposed-modules`, wrap as the others
+do, and spell "concise".
+
+**What `--output` writes for a node program (§RL12 finding 4).**
+- A name without `.js` is a program node runs, `#!/usr/bin/env node` first:
+  its owner may now execute it, so `./hello` runs (`terminal/Make.hs`,
+  `makeExecutable`).
+- **Dgmk90 · A `.js` stays a module, and `geng make` says so** (Gilbert,
+  2026-12-14). It is what Elm and Gren write, and `harness/simulation`
+  starts its bundles that way. After writing it, a terminal build prints:
+
+  ```
+  hello.js is a module, so running it with node starts nothing.
+  A script starts it with
+
+      require("./hello.js").Geng.Main.init({})
+
+  or build a program node runs with --output=hello instead.
+  ```
+
+  `geng make --help` says it under `--output`.
+
+**The tests.**
+- `corpus/resolve`: `init-browser` holds the page it writes and what it says;
+  `init-node-with-sources` that a `src/Main.geng` there is kept, and said so;
+  `init-os`, new, the native manifest and module; `validate-first-version`,
+  new, a package whose repository has no tags passes the version check at
+  0.1.0 and at 1.0.0, stopping at the missing local tag, and is refused at
+  0.2.0 as BAD VERSION. Before the fix all three of its steps were FAILED TO
+  FETCH VERSIONS.
+- **`release/session.sh GENG [VERSION]`,** the release gate's session
+  (§RL22.4), written now so that these could be held to it: the install's
+  help, every topic and `--llm`; `geng init` on `node`, `browser`, `os` and
+  `beam`, its module formatted, built, run as a user runs it and by `geng
+  run`; `geng help testing`'s example module, as the help shows it, passing
+  `geng test`; a type error refused; `init` refused a second time; `geng fmt`
+  and `--check` on an unformatted file; `geng doc` of a name, a module and a
+  package; `geng paths`; a package from `init --package` to `generate docs`,
+  with `validate` refused offline. A runtime the machine has no tools for is
+  skipped by name. Run against this tree's compiler, with clang off `PATH`
+  (below), it passes 53 and skips `beam` (no `erl` here) and `geng profile`
+  (no valgrind). Before these changes it failed `./hello` and `node
+  hello.js`.
+
+**Found on the way, not followed: a hello program segfaulted.** In the
+devbox, `PATH` reaches `~/.local/share/swiftly/bin/clang` (Swift's clang 21),
+which Dgmk84 takes as `clang`; a native program it builds in the nix
+environment links nix's glibc and crashes with SIGSEGV at a null address
+before it prints; `geng run` passes the 139 on. The same clang outside the
+devbox, and the devbox's own clang and gcc, build programs that run. It is not
+Dgmk84's: before it, a build in the devbox without `GENG_CC` ran the same
+`clang`. What is Geng's to answer, and open, is why the program crashes
+rather than failing to build: a compiler that cannot make a working program
+should be refused before the program runs.
+
+**Gates.** Every gate but `fmt-fuzz`, with the tree rebuilt, passes 16 of 19 at
+once. `docs` failed on `doc/help-hint-list`, the first sentence of
+`hint/init.md` as rewritten, now recorded. Two timed out on 16 busy cores:
+`run`'s `accept/string-promoted` on `geng-c-gc`, and `scaling`'s
+`source/declarations` `SHAPE=chain` `native-make` at 64000. Each passes
+alone, and so does `docs`.

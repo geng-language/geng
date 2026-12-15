@@ -108,7 +108,12 @@ runHelp style flags@(Flags optimize withSourceMaps maybeOutput _ modules root ou
                     result <- generate shape
                     case result of
                       Nothing -> return ()
-                      Just bundle -> writeToDisk style path bundle names
+                      Just bundle ->
+                        do
+                          writeToDisk style path bundle names
+                          case shape of
+                            Generate.NodeScript _ -> Task.io (makeExecutable path)
+                            _ -> return ()
             case maybeOutput of
               _ | not goesOn -> return ()
               _ | Target.Beam <- targetOf outline -> beamBuild artifacts mains maybeOutput (generate Generate.Bare)
@@ -147,7 +152,13 @@ runHelp style flags@(Flags optimize withSourceMaps maybeOutput _ modules root ou
                   [] | Platform.Browser <- platform, [name] <- mains ->
                     build (Generate.BrowserScript name) target (NE.List name [])
                   [] ->
-                    build Generate.Bare target (Build.getRootNames artifacts)
+                    do
+                      build Generate.Bare target (Build.getRootNames artifacts)
+                      case (platform, mains) of
+                        (Platform.Node, [name]) ->
+                          Task.io (Reporting.reportNote style (nodeModuleNote target name))
+                        _ ->
+                          return ()
                   name : names ->
                     Task.throw (Exit.MakeNonMainFilesIntoJavaScript name names)
               Just (Html target) ->
@@ -404,6 +415,31 @@ writeToDisk style target builder names =
       Dir.createDirectoryIfMissing True (FP.takeDirectory target)
       File.writeBuilder target builder
       Reporting.reportGenerate style names target
+
+-- | What a node program written to a @.js@ file is: a module, as Elm's and
+-- Gren's are, which another script starts, and not a program @node@ runs
+-- (geng-lang @releasing.md@ Dgmk90). A user who ran it saw nothing happen.
+nodeModuleNote :: FilePath -> ModuleName.Raw -> String
+nodeModuleNote target name =
+  let moduleName = ModuleName.toChars name
+      path = if FP.isAbsolute target || take 1 target == "." then target else "./" ++ target
+   in unlines
+        [ target ++ " is a module, so running it with node starts nothing.",
+          "A script starts it with",
+          "",
+          "    require(\"" ++ path ++ "\").Geng." ++ moduleName ++ ".init({})",
+          "",
+          "or build a program node runs with --output=" ++ FP.dropExtension target ++ " instead."
+        ]
+
+-- | A node script starts with @#!/usr/bin/env node@, so that @./app@ runs it
+-- (geng-lang @releasing.md@ §RL12 finding 4, §RL22.5): its owner may execute
+-- it, as a C compiler's output may.
+makeExecutable :: FilePath -> IO ()
+makeExecutable path =
+  do
+    permissions <- Dir.getPermissions path
+    Dir.setPermissions path (Dir.setOwnerExecutable True permissions)
 
 -- GENERATE
 

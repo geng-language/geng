@@ -112,7 +112,7 @@ run config { projectPath, outline } =
                 Task.fail HasLocalDependencies
 
             else
-                Task.await (Task.mapError FailedToFetchVersions <| Git.fetchVersions config.cpPermission pkgOutline.name) <| \knownVersions ->
+                Task.await (Task.mapError FailedToFetchVersions <| fetchPublished config.cpPermission pkgOutline.name) <| \knownVersions ->
                 Task.await (verifyVersion pkgOutline.version knownVersions) <| \{} ->
                 Task.await (verifyReadme config.fsPermission projectPath) <| \{} ->
                 Task.await (verifyLicense config.fsPermission projectPath) <| \{} ->
@@ -243,10 +243,31 @@ hasLocalSources sources =
         sources
 
 
+{-| The versions the package's repository has published. A repository with
+no version tags has published none, which is what `verifyVersion` asks about
+for a first version, and not an error as it is for a dependency (geng-lang
+`releasing.md` Dgmk89). -}
+fetchPublished : ChildProcess.Permission -> PackageName -> Task Git.Error (Array SemanticVersion)
+fetchPublished permission name =
+    Git.fetchVersions permission name
+        |> Task.onError
+            (\err ->
+                when err is
+                    Git.NoVersions ->
+                        Task.succeed []
+
+                    _ ->
+                        Task.fail err
+            )
+
+
 verifyVersion : SemanticVersion -> Array SemanticVersion -> Task Error {}
 verifyVersion vsn publishedVersions =
     if Array.isEmpty publishedVersions then
-        if vsn.major == 1 && vsn.minor == 0 && vsn.patch == 0 then
+        -- 0.1.0 as well as 1.0.0: a 0.x version says the package may still
+        -- break, as every package of Geng's own does (geng-lang
+        -- `releasing.md` Dgmk89, Dnene95, §RL13.1).
+        if vsn.patch == 0 && ((vsn.major == 1 && vsn.minor == 0) || (vsn.major == 0 && vsn.minor == 1)) then
             Task.succeed {}
 
         else
@@ -295,16 +316,12 @@ prettifyError error =
                 "NO EXPOSED MODULES"
                 (Just (Path.fromPosixString Outline.fileName))
                 (PP.verticalBlock
-                    [ PP.block
-                        [ PP.text "The "
-                        , PP.color PP.Yellow (PP.text "\"exposed-modules\" ")
-                        , PP.words "table of your geng.toml must list at least one module."
-                        ]
+                    [ PP.words "The exposed list of your geng.toml's [modules] table must name at least one module."
                     , PP.empty
                     , PP.words
                         """
                         Which modules do you want users of the package to have access to? Add their
-                        names to the \"exposed-modules\" list.
+                        names to exposed, as in exposed = [ "MyModule" ].
                         """
                     ]
                 )
@@ -332,11 +349,7 @@ prettifyError error =
                 "BAD SUMMARY"
                 (Just (Path.fromPosixString Outline.fileName))
                 (PP.verticalBlock
-                    [ PP.block
-                        [ PP.words "Every package should have a"
-                        , PP.color PP.Yellow (PP.text " \"summary\" ")
-                        , PP.words "key in the [package] table of geng.toml that gives a consice overview of the project."
-                        ]
+                    [ PP.words "Every package should have a summary in the [package] table of geng.toml that gives a concise overview of the project."
                     , PP.empty
                     , PP.words
                         """
@@ -422,8 +435,9 @@ prettifyError error =
                 (Just (Path.fromPosixString Outline.fileName))
                 (PP.words
                     """
-                    I cannot find a previous published version of this package, but the
-                    version you've set in your geng.toml file is not 1.0.0.
+                    I cannot find a previous published version of this package, so its
+                    first version has to be 0.1.0, or 1.0.0 if its API is meant to stay as
+                    it is, and the version in your geng.toml file is neither.
                     """
                 )
 
