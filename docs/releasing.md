@@ -3958,3 +3958,86 @@ For Gilbert to answer before it is built.
    Erlang). It needs the tarball, whose build is seven minutes in Alma 8, so
    it is a gate of the release workflow, run before a tag, and not one of
    the twenty every change runs.
+
+### RL22.4 · Dgmk85 · The release gate runs the commands a user runs
+
+**Dgmk85 · §RL22.3 is agreed, and the release gate does more than build**
+(Gilbert, 2026-12-14): it unpacks the binary tarball into an empty
+directory and then uses it as a user would, not only `geng make` for each
+runtime: `geng init`, and the other commands a user runs, each held to what
+it should do.
+
+**A user's first session, measured.** A scratch script ran these, in order,
+against Alma 8's install unpacked in the AlmaLinux 9 image, with no network
+and a fresh home directory:
+
+| Command | Result |
+|---|---|
+| `geng --version`, `geng help`, `geng help language` | ok |
+| `geng doc Array.map` outside a project | ok: core's |
+| `geng init --platform=node` | `geng.toml`, `geng.lock` and an empty `src/`; it prints nothing |
+| `geng make Main --output=hello`, then `./hello` | built; `./hello` refused, mode 644 (§RL12 finding 4) |
+| `node hello` | ok |
+| `geng make Main --output=hello.js`, then `node hello.js` | prints nothing, exits 0 (finding 4) |
+| `geng run Main` | ok |
+| `geng fmt --check`; on an unformatted file; `geng fmt`; `--check` again | ok, 1, ok, ok |
+| `geng doc Array.map`, `geng doc Console` in the project | ok |
+| `geng test`, with `geng help testing`'s example module as it is | ok, on node and natively: 3 passed |
+| `geng make Bad`, a type error | exit 1, the report |
+| `geng paths` | ok |
+| `geng init` (browser), `Browser.sandbox`, `--output=index.html` | ok |
+| `geng init --platform=os` | refused: `--platform` takes `common`, `browser` and `node` only, and its error says "neeeds" |
+| native `geng make`, `./hello`, `geng run` | ok, with `geng.toml` written by hand |
+| `geng profile Main` | refused by name: valgrind is not installed, which `geng help profile` says it needs |
+| `geng init --package` | `version = "1.0.0"`, `name = "example.com/example/package"`, `exposed = []` |
+| `geng package validate`, `geng generate docs` on it | refused: no exposed modules, as they should; `validate`'s report names an `exposed-modules` table that the manifest calls `[modules] exposed` |
+
+**What the session found:**
+
+1. **`geng init` starts nothing that runs.** It writes no module, says
+   nothing, and the step after it (`geng make Main`) has no `Main`. It cannot
+   start an `os`, native or `beam` project at all.
+2. **§RL12's finding 4,** both halves, as §RL22.2 said.
+3. **`geng init --package` writes 1.0.0,** where every package of Geng's
+   starts at 0.1.0 and §RL13 says why a 0.x number fits a language that still
+   breaks.
+4. **`validate`'s report names `exposed-modules`,** Gren's key.
+5. **`github.com/geng-language/simulation` cannot be had from a release.**
+   `geng help simulation` says a project depends on it; it is
+   `internal/simulation` in this tree, with a host in its name, so it is not
+   standard, and it has no repository of its own, so the resolver cannot
+   fetch it. `geng simulate` works today only with a `[sources]` path into a
+   checkout.
+6. **BEAM needs OTP 27.3.4.3 or later** (`m2-beam.md` §BM27), which none of
+   the three distributions packages: Ubuntu 24.04 has OTP 25, and EPEL's is
+   older. The release notes have to say where a user gets one, and the gate's
+   images need one of their own.
+
+**The gate, as proposed: `release/gate.sh IMAGE TARBALL`,** in each of the
+three images, with no network, a fresh home and nothing from this tree but the
+script and its fixtures. Each step's exit status and output are held to what
+the fixture says, and a step that fails does not stop the rest.
+
+- **The install:** unpacked into an empty directory; `geng --version` is the
+  tarball's; `ldd` of the backend names nothing outside the distribution's
+  base; `geng help`, each topic, and `geng help --llm`.
+- **Per runtime** (`node`, `browser`, native with the machine's compiler, with
+  `GENG_CC` unset, and `beam` where OTP 27 is installed): `geng init` for it;
+  the module it writes, built by `geng make` and run as a user would (`./app`,
+  `node app.js`, the page's HTML, the BEAM program); `geng run`; a test module
+  and `geng test`; a type error refused with exit 1.
+- **Every runtime:** `geng fmt --check` passing, failing on an unformatted
+  file, and `geng fmt` fixing it; `geng doc` of a name, a module and a
+  package, inside a project and out of it; `geng paths`.
+- **Native:** `geng profile` where valgrind is installed (one image has it);
+  `geng run` passing a program's arguments and its exit status on.
+- **BEAM:** `geng release` and the release started.
+- **Packages:** `geng init --package`, a module exposed, `geng package
+  validate`, `geng generate docs`, `geng test` on its `tests/`.
+- **Simulation:** `geng simulate` on `geng help simulation`'s example, once
+  finding 5 is decided.
+- **The help's examples:** each command run as `geng help` shows it, where
+  it is a whole program, so the help cannot drift from the release.
+
+Not in it: `geng package install`, `outdated` and `diff`, which reach the
+network; they are the `https://` resolver gate's (§RL21.2 step 7).
