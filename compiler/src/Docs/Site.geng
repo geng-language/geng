@@ -58,6 +58,7 @@ type alias File =
 type alias Config =
     { title : String
     , generator : String
+    , brand : Bool
     }
 
 
@@ -171,8 +172,67 @@ render config packages =
                 , { path = "search-index.js", content = searchIndex tree }
                 , { path = "llms.txt", content = llms tree }
                 ]
+                    ++ (if config.brand then
+                            [ { path = "favicon.svg", content = faviconSvg ++ "\n" } ]
+
+                        else
+                            []
+                       )
                     ++ Array.mapAndFlatten (packageFiles tree) reads
             )
+
+
+{-| Geng's own site, which the standard library's pages link back to and take
+their icons from. -}
+geng : String
+geng =
+    "https://geng-lang.org"
+
+
+{-| The header's name for the tree: for the standard library (`brand`), Geng's
+wordmark before the rest of the title, as geng-lang.org's header has it. -}
+brandHtml : Config -> String
+brandHtml config =
+    if config.brand then
+        wordmarkSvg ++ H.tag "span" [ H.attr "class" "sub" ] (H.escape (dropGeng config.title))
+
+    else
+        H.escape config.title
+
+
+dropGeng : String -> String
+dropGeng title =
+    if String.startsWith "Geng " title then
+        String.dropFirst 5 title
+
+    else
+        title
+
+
+{-| geng-lang.org's icons: the SVG is the tree's own `favicon.svg`; the ICO
+and PNGs, which a tree of text cannot carry, are the site's. -}
+brandIcons : String -> String
+brandIcons root =
+    String.join "\n"
+        [ H.void "link" [ H.attr "rel" "icon", H.attr "href" (geng ++ "/favicon.ico"), H.attr "sizes" "any" ]
+        , H.void "link" [ H.attr "rel" "icon", H.attr "href" (root ++ "favicon.svg"), H.attr "type" "image/svg+xml" ]
+        , H.void "link" [ H.attr "rel" "icon", H.attr "href" (geng ++ "/logos/favicon-32.png"), H.attr "type" "image/png", H.attr "sizes" "32x32" ]
+        , H.void "link" [ H.attr "rel" "apple-touch-icon", H.attr "href" (geng ++ "/logos/favicon-180.png") ]
+        ]
+
+
+{-| "Geng" in the Feelfree typeface as glyph outlines, so no font is shipped:
+geng-language.github.io's `templates/partials/wordmark.html`. -}
+wordmarkSvg : String
+wordmarkSvg =
+    "<svg class=\"wordmark\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-15 -515 1324 810\" role=\"img\" aria-label=\"Geng\"><path fill=\"currentColor\" d=\"M335 -501Q365 -495 381.0 -475.0Q397 -455 401.5 -428.5Q406 -402 399.5 -373.5Q393 -345 377.0 -320.5Q361 -296 336.0 -280.5Q311 -265 280 -265H278Q269 -265 264.5 -269.5Q260 -274 260.0 -280.0Q260 -286 264.5 -291.5Q269 -297 279 -300H282Q296 -300 310.0 -311.5Q324 -323 335.0 -341.0Q346 -359 352.5 -380.5Q359 -402 359.0 -421.0Q359 -440 350.5 -454.5Q342 -469 323 -474Q287 -483 248.0 -459.0Q209 -435 174.5 -393.5Q140 -352 114.0 -300.0Q88 -248 77 -199Q72 -179 70.5 -147.0Q69 -115 75.5 -84.0Q82 -53 100.5 -29.0Q119 -5 155 -2Q183 1 209.0 -11.0Q235 -23 255.0 -42.5Q275 -62 286.0 -85.5Q297 -109 295 -130Q259 -117 217.0 -109.5Q175 -102 142 -104Q110 -105 96.5 -113.0Q83 -121 83.5 -132.0Q84 -143 96.5 -155.5Q109 -168 129.5 -178.5Q150 -189 176.5 -195.5Q203 -202 232 -202Q270 -203 296.0 -196.0Q322 -189 337 -175L382 -185Q387 -186 388.0 -181.5Q389 -177 387.0 -171.0Q385 -165 381.0 -159.5Q377 -154 372 -151L349 -144Q358 -118 346.5 -87.5Q335 -57 308.0 -30.5Q281 -4 240.0 13.0Q199 30 150 29Q97 27 64.5 4.5Q32 -18 15.5 -51.0Q-1 -84 -4.0 -123.5Q-7 -163 1 -198Q15 -254 46.0 -313.0Q77 -372 121.0 -418.0Q165 -464 219.5 -489.0Q274 -514 335 -501ZM156 -146Q171 -147 183.0 -147.5Q195 -148 208.5 -150.0Q222 -152 239.0 -155.0Q256 -158 282 -163Q268 -176 237 -178Q214 -178 188.5 -172.5Q163 -167 147.0 -161.0Q131 -155 130.0 -150.0Q129 -145 156 -146ZM467 -137Q464 -128 461.0 -110.0Q458 -92 457 -73Q486 -92 510.0 -121.5Q534 -151 547.0 -179.5Q560 -208 560.0 -229.0Q560 -250 541 -251Q532 -252 521.5 -241.0Q511 -230 501.5 -213.5Q492 -197 483.0 -176.5Q474 -156 467 -137ZM460 6Q431 1 415.5 -15.0Q400 -31 394.0 -53.0Q388 -75 390.5 -99.5Q393 -124 401 -146Q408 -163 421.0 -187.0Q434 -211 453.0 -233.0Q472 -255 496.5 -270.0Q521 -285 551 -285Q570 -285 580.5 -278.0Q591 -271 595.5 -261.0Q600 -251 600.0 -239.0Q600 -227 599 -215Q597 -199 585.5 -176.0Q574 -153 555.0 -129.5Q536 -106 511.5 -84.5Q487 -63 459 -50Q461 -39 469.0 -31.5Q477 -24 487 -26Q521 -31 550.5 -52.0Q580 -73 604.0 -100.5Q628 -128 646.0 -157.5Q664 -187 674 -209Q676 -214 681.5 -216.0Q687 -218 692.0 -218.0Q697 -218 700.5 -215.0Q704 -212 702 -208Q682 -170 658.5 -130.0Q635 -90 605.5 -58.0Q576 -26 540.0 -7.5Q504 11 460 6ZM661 -252Q661 -260 666.5 -267.0Q672 -274 680.5 -279.0Q689 -284 699.5 -287.0Q710 -290 720 -290Q726 -290 729.0 -279.5Q732 -269 734.0 -256.0Q736 -243 736.5 -230.5Q737 -218 738 -212Q752 -232 770.5 -251.0Q789 -270 800 -278Q812 -285 825.5 -288.0Q839 -291 851.5 -290.0Q864 -289 872.5 -284.0Q881 -279 883 -270Q885 -259 882.5 -240.0Q880 -221 875.5 -198.5Q871 -176 865.5 -152.5Q860 -129 856 -109Q854 -103 850.0 -91.0Q846 -79 843.0 -66.0Q840 -53 839.0 -43.5Q838 -34 842 -33Q844 -32 853.5 -42.5Q863 -53 876.0 -69.0Q889 -85 904.5 -105.5Q920 -126 935.0 -145.5Q950 -165 963.0 -182.0Q976 -199 983 -209Q986 -213 992.0 -215.0Q998 -217 1003.5 -216.5Q1009 -216 1011.5 -213.5Q1014 -211 1011 -207Q1008 -199 998.5 -184.5Q989 -170 976.0 -151.5Q963 -133 947.5 -112.0Q932 -91 917 -71Q892 -39 870.5 -15.5Q849 8 829 8Q799 8 786.0 -3.0Q773 -14 772 -32Q773 -53 778.0 -79.0Q783 -105 789.5 -133.0Q796 -161 802.5 -188.5Q809 -216 813 -240Q814 -243 812.5 -249.0Q811 -255 803 -250Q795 -246 783.0 -232.0Q771 -218 760.0 -201.5Q749 -185 740.5 -169.5Q732 -154 732 -147Q725 -115 717.5 -83.0Q710 -51 695 -15Q691 -8 679.0 -3.0Q667 2 655.0 3.5Q643 5 634.0 2.0Q625 -1 626 -9Q636 -30 645.5 -58.0Q655 -86 660.5 -118.0Q666 -150 667.0 -184.5Q668 -219 661 -252ZM1142 -277Q1143 -281 1152.5 -283.0Q1162 -285 1173.5 -284.0Q1185 -283 1194.0 -280.5Q1203 -278 1203 -274Q1198 -263 1191.5 -237.5Q1185 -212 1178.0 -180.0Q1171 -148 1165.0 -114.0Q1159 -80 1155 -52Q1175 -69 1190.5 -88.0Q1206 -107 1220 -130L1270 -209Q1273 -213 1278.5 -215.0Q1284 -217 1289.0 -217.0Q1294 -217 1297.0 -214.5Q1300 -212 1298 -207Q1287 -185 1276.0 -165.0Q1265 -145 1253 -125Q1233 -91 1203.5 -54.0Q1174 -17 1142 4Q1140 19 1135.0 47.0Q1130 75 1121.5 107.5Q1113 140 1100.0 173.0Q1087 206 1068.0 232.0Q1049 258 1023.0 273.0Q997 288 964 284Q931 280 913.0 264.5Q895 249 887.0 230.5Q879 212 878.0 192.5Q877 173 879 161Q884 126 903.0 101.5Q922 77 949.0 58.5Q976 40 1010.0 25.5Q1044 11 1079 -5Q1081 -18 1082.5 -31.5Q1084 -45 1086 -57Q1077 -47 1065.0 -36.0Q1053 -25 1040.5 -15.0Q1028 -5 1016.5 1.5Q1005 8 997 8Q965 9 950.5 -5.5Q936 -20 931.5 -40.0Q927 -60 930.0 -80.0Q933 -100 936 -110Q943 -137 958.0 -167.5Q973 -198 994.0 -223.5Q1015 -249 1042.0 -264.5Q1069 -280 1100 -278Q1109 -277 1120.0 -274.0Q1131 -271 1138 -266ZM1117 -218Q1118 -224 1117.0 -231.5Q1116 -239 1114.0 -246.0Q1112 -253 1108.5 -258.0Q1105 -263 1101 -262Q1087 -261 1074.5 -248.5Q1062 -236 1051.0 -215.5Q1040 -195 1029.5 -170.5Q1019 -146 1009 -121Q991 -76 990.0 -48.0Q989 -20 1007 -22Q1038 -38 1057.0 -59.0Q1076 -80 1087.5 -105.5Q1099 -131 1105.0 -159.5Q1111 -188 1117 -218ZM956 263Q998 266 1025.5 205.0Q1053 144 1072 32Q1043 45 1015.5 58.0Q988 71 966.5 86.5Q945 102 930.0 120.5Q915 139 910 164Q906 180 907.0 197.0Q908 214 913.5 228.5Q919 243 929.5 252.5Q940 262 956 263Z\"/></svg>"
+
+
+{-| geng-lang.org's favicon: geng-language.github.io's
+`static/logos/favicon.svg`. -}
+faviconSvg : String
+faviconSvg =
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-148 -586 695 695\"><rect x=\"-148\" y=\"-586\" width=\"695\" height=\"695\" rx=\"125\" fill=\"#0e3b2c\"/><path fill=\"#effaf4\" d=\"M335 -501Q365 -495 381.0 -475.0Q397 -455 401.5 -428.5Q406 -402 399.5 -373.5Q393 -345 377.0 -320.5Q361 -296 336.0 -280.5Q311 -265 280 -265H278Q269 -265 264.5 -269.5Q260 -274 260.0 -280.0Q260 -286 264.5 -291.5Q269 -297 279 -300H282Q296 -300 310.0 -311.5Q324 -323 335.0 -341.0Q346 -359 352.5 -380.5Q359 -402 359.0 -421.0Q359 -440 350.5 -454.5Q342 -469 323 -474Q287 -483 248.0 -459.0Q209 -435 174.5 -393.5Q140 -352 114.0 -300.0Q88 -248 77 -199Q72 -179 70.5 -147.0Q69 -115 75.5 -84.0Q82 -53 100.5 -29.0Q119 -5 155 -2Q183 1 209.0 -11.0Q235 -23 255.0 -42.5Q275 -62 286.0 -85.5Q297 -109 295 -130Q259 -117 217.0 -109.5Q175 -102 142 -104Q110 -105 96.5 -113.0Q83 -121 83.5 -132.0Q84 -143 96.5 -155.5Q109 -168 129.5 -178.5Q150 -189 176.5 -195.5Q203 -202 232 -202Q270 -203 296.0 -196.0Q322 -189 337 -175L382 -185Q387 -186 388.0 -181.5Q389 -177 387.0 -171.0Q385 -165 381.0 -159.5Q377 -154 372 -151L349 -144Q358 -118 346.5 -87.5Q335 -57 308.0 -30.5Q281 -4 240.0 13.0Q199 30 150 29Q97 27 64.5 4.5Q32 -18 15.5 -51.0Q-1 -84 -4.0 -123.5Q-7 -163 1 -198Q15 -254 46.0 -313.0Q77 -372 121.0 -418.0Q165 -464 219.5 -489.0Q274 -514 335 -501ZM156 -146Q171 -147 183.0 -147.5Q195 -148 208.5 -150.0Q222 -152 239.0 -155.0Q256 -158 282 -163Q268 -176 237 -178Q214 -178 188.5 -172.5Q163 -167 147.0 -161.0Q131 -155 130.0 -150.0Q129 -145 156 -146Z\"/></svg>"
 
 
 {-| A package's directory, from the tree's top. -}
@@ -447,6 +507,11 @@ page tree shell =
                     , H.void "meta" [ H.attr "name" "description", H.attr "content" shell.description ]
                     , H.void "meta" [ H.attr "name" "generator", H.attr "content" tree.config.generator ]
                     , H.tag "script" [] "try{var m=localStorage.getItem(\"mode\");if(m===\"light\"||m===\"dark\")document.documentElement.setAttribute(\"data-mode\",m)}catch(e){}"
+                    , if tree.config.brand then
+                        brandIcons shell.root
+
+                      else
+                        ""
                     , H.void "link" [ H.attr "rel" "stylesheet", H.attr "href" (shell.root ++ "docs.css") ]
                     , when shell.markdown is
                         Just md ->
@@ -462,7 +527,7 @@ page tree shell =
                     [ H.attr "data-root" shell.root ]
                     (H.tag "header"
                         [ H.attr "class" "top" ]
-                        (H.tag "a" [ H.attr "class" "brand", H.attr "href" (shell.root ++ "index.html") ] (H.escape tree.config.title)
+                        (H.tag "a" [ H.attr "class" "brand", H.attr "href" (shell.root ++ "index.html") ] (brandHtml tree.config)
                             ++ H.tag "nav" [ H.attr "class" "crumbs", H.attr "aria-label" "Where this page is" ] crumbs
                             ++ H.tag "div"
                                 [ H.attr "class" "search" ]
@@ -476,6 +541,12 @@ page tree shell =
                                     ]
                                     ++ H.tag "div" [ H.attr "id" "results", H.attr "role" "listbox", H.attr "hidden" "" ] ""
                                 )
+                            ++ (if tree.config.brand then
+                                    H.tag "a" [ H.attr "class" "home", H.attr "href" geng ] "geng-lang.org"
+
+                                else
+                                    ""
+                               )
                             ++ H.tag "button" [ H.attr "class" "mode", H.attr "type" "button", H.attr "id" "mode", H.attr "title" "Light, dark, or as the system is" ] "auto"
                         )
                         ++ H.tag "div"
@@ -497,6 +568,12 @@ page tree shell =
                                 ++ H.tag "a" [ H.attr "href" (shell.root ++ "llms.txt") ] "llms.txt"
                                 ++ " · made by "
                                 ++ H.escape tree.config.generator
+                                ++ (if tree.config.brand then
+                                        " · " ++ H.tag "a" [ H.attr "href" geng ] "geng-lang.org"
+
+                                    else
+                                        ""
+                                   )
                             )
                     )
             )
@@ -1381,7 +1458,11 @@ css =
     :not(pre) > code { background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 .25em; }
 
     .top { background: var(--header-bg); color: var(--header-fg); display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.25rem; padding: .6rem 1.25rem; }
-    .top .brand { color: var(--header-fg); font-family: var(--display); font-weight: 700; white-space: nowrap; }
+    .top .brand { color: var(--header-fg); font-family: var(--display); font-weight: 700; white-space: nowrap; display: inline-flex; align-items: center; gap: .55rem; }
+    .top .brand .wordmark { height: 2rem; width: auto; margin-top: .35rem; }
+    .top .brand .sub { font-weight: 400; }
+    .top .brand:hover { text-decoration: none; }
+    .top .home { color: var(--header-muted); font-size: .95rem; white-space: nowrap; }
     .crumbs { display: flex; flex-wrap: wrap; gap: .4rem; font-size: .95rem; min-width: 0; }
     .crumbs a { color: var(--header-muted); }
     .crumbs .sep { color: var(--header-muted); opacity: .6; }

@@ -4274,3 +4274,39 @@ and packages, are unchanged.
   this front end in the binary tarball: 65 passed, 0 failed. With the
   previous front end, those two steps fail (63 passed, 2 failed).
 - `help/hint/init.md` and the site's getting-started page say so.
+
+### RL22.11 · Dgmk92 · The standard library's pages are Geng's (2026-12-15, on gmktec7)
+
+Gilbert asked that packages.geng-lang.org have geng-lang.org's favicon, the
+"Geng" wordmark in its typeface, and a link back to the main site. Those
+pages are what `geng generate docs --html` writes, through
+`scripts/docs-site.py`, so the change is in the generator and not in the
+pages that are committed there. **Dgmk92: only a tree of standard packages
+is branded.** That is the case `Terminal.DocsHtml` already titles "Geng
+VERSION standard library". Anyone else's packages, documented with the same
+command, get no Geng icon, wordmark or link.
+
+- `Docs.Site.Config` has `brand`. When it is set, the tree carries
+  `favicon.svg`, a copy of geng-language.github.io's
+  `static/logos/favicon.svg`. Each page links to it, and to geng-lang.org's
+  `favicon.ico`, 32-pixel PNG and apple-touch icon by URL, since a tree is
+  written as text. The header's name is the wordmark, which is
+  geng-language.github.io's `templates/partials/wordmark.html`: Feelfree's
+  glyph outlines as SVG, so no font is shipped. It is followed by "0.1.0
+  standard library". A "geng-lang.org" link sits by the mode switch, and
+  the footer has one too.
+- `scripts/docs-site.py --publish`: the version list page links the same
+  icons.
+- The docs gate's `site` checks that the standard tree has `favicon.svg` and
+  that its index and `core/Array.html` have the icons, the wordmark and the
+  link. Against the previous front end's tree those checks fail.
+  `site_unbranded` documents the doc corpus's `doc-clock` alone, and checks
+  that it has none of them and is titled "Package documentation".
+
+The wordmark and favicon are copies: a change to geng-lang.org's has to be
+made here too.
+
+Not yet published. packages.geng-lang.org holds 0.6.6, from before the
+renumbering to 0.1.0 (§RL21.9). `--publish` would add `site/0.1.0/`, but
+`latest/` would stay 0.6.6, since `latest/` is the highest version number.
+What the site should hold now is Gilbert's to decide.

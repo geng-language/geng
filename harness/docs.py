@@ -723,6 +723,38 @@ def site_checks(root: Path, names: list[str]) -> list[str]:
         problems.append("node/HttpServer.html does not link core's Task")
     if not page("core/Array.md").startswith("## Array"):
         problems.append("core/Array.md is not geng doc's markdown of the module")
+    # The standard library's pages are Geng's: geng-lang.org's icons, its
+    # wordmark, and a way back to it (releasing.md Dgmk92)
+    if not page("favicon.svg").startswith("<svg"):
+        problems.append("the tree has no favicon.svg, geng-lang.org's")
+    for rel in ("index.html", "core/Array.html"):
+        text = page(rel)
+        for want, what in (('rel="icon"', "geng-lang.org's icons"), ('class="wordmark"', "Geng's wordmark"),
+                           ('class="home" href="https://geng-lang.org"', "link back to geng-lang.org")):
+            if want not in text:
+                problems.append(f"{rel} has no {what}")
+    return problems
+
+
+def site_unbranded() -> list[str]:
+    """Anyone's package documented with the same command carries none of
+    Geng's branding (Dgmk92): the doc corpus's `clock`, alone in a tree."""
+    work, out = WORK / "site-third", WORK / "site-third-out"
+    for d in (work, out):
+        shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(DOC / "packages" / "clock", work)
+    p = subprocess.run(["node", str(FORK / "app"), "generate", "docs", f"--html={out}"],
+                       cwd=work, env=env(), capture_output=True, text=True, timeout=900)
+    if p.returncode != 0:
+        return [f"geng generate docs --html failed on doc-clock:\n{ANSI.sub('', p.stdout + p.stderr)[-3000:]}"]
+    text = (out / "index.html").read_text()
+    problems = [f"doc-clock's index.html has {what}" for want, what in
+                (('class="wordmark"', "Geng's wordmark"), ("geng-lang.org", "a link to geng-lang.org"), ('rel="icon"', "geng-lang.org's icons"))
+                if want in text]
+    if (out / "favicon.svg").exists():
+        problems.append("doc-clock's tree has geng-lang.org's favicon.svg")
+    if "Package documentation" not in text:
+        problems.append("doc-clock's index.html is not titled Package documentation")
     return problems
 
 
@@ -896,7 +928,7 @@ def main() -> None:
         names = list(SITE_PACKAGES)
         problems = site_build(root, names, say=lambda _: None)
         if not problems:
-            problems = site_checks(root, names)
+            problems = site_checks(root, names) + site_unbranded()
         if problems:
             failed += 1
             print("FAIL site")

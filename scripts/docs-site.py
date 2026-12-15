@@ -88,6 +88,10 @@ def publish(tree: Path, site: Path, version: str) -> None:
   <title>Geng standard library documentation</title>
   <meta http-equiv="refresh" content="0; url=latest/index.html">
   <link rel="canonical" href="latest/index.html">
+  <link rel="icon" href="https://geng-lang.org/favicon.ico" sizes="any">
+  <link rel="icon" href="latest/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="https://geng-lang.org/logos/favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="https://geng-lang.org/logos/favicon-180.png">
   <link rel="stylesheet" href="latest/docs.css">
 </head>
 <body>
