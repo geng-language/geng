@@ -11,6 +11,8 @@ core library, and the standard library packages.
 - Node 22 or later
 - a C compiler, for native programs: the first of clang, gcc and cc on
   `PATH`, or the one `GENG_CC` names
+- Erlang/OTP 27.3.4.3 or later, for BEAM programs only: few distributions
+  package one, and kerl, asdf or Erlang Solutions' packages give it
 - GMP, libffi and ncurses development files, which GHC links against
 
 Nothing is downloaded while building: the Haskell packages the compiler

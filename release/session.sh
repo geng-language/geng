@@ -101,6 +101,10 @@ for runtime in node browser os beam; do
             expect "beam: geng make Main --output=hello, ./hello" 0 "Hello from Geng" \
                 sh -c "$G make Main --output=hello >/dev/null && ./hello"
             expect "beam: geng run Main" 0 "Hello from Geng" geng run Main
+            # a release needs the application's name and version, which init
+            # does not write: refused, then built once a user adds them
+            expect "beam: geng release Main, no name or version" 1 "A RELEASE NEEDS A NAME AND A VERSION" geng release Main
+            sed -i 's/^\[application\]$/[application]\nname = "hello"\nversion = "0.1.0"/' geng.toml
             expect "beam: geng release Main" 0 "" geng release Main
             ;;
     esac

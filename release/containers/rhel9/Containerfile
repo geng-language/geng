@@ -5,10 +5,13 @@
 #   podman build -t geng-src-rhel9 -f release/containers/rhel9/Containerfile release/containers
 FROM docker.io/library/almalinux:9
 RUN dnf -y install gcc gcc-c++ make clang xz tar perl findutils which diffutils \
-      gmp-devel libffi-devel ncurses-devel zlib-devel \
+      gmp-devel libffi-devel ncurses-devel zlib-devel openssl-devel \
  && dnf clean all
 COPY prereqs.sh /tmp/prereqs.sh
 RUN sh /tmp/prereqs.sh && rm /tmp/prereqs.sh
+# Erlang/OTP 27 from source, for the BEAM target (../otp.sh, Dgmk88)
+COPY otp.sh /tmp/otp.sh
+RUN sh /tmp/otp.sh && rm /tmp/otp.sh
 RUN useradd -m builder
 USER builder
 WORKDIR /home/builder

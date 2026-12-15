@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -4224,3 +4224,31 @@ and run through a link in a `bin/` on `PATH`, `release/session.sh geng
 0.1.0` passes 55. That run found a bug in `session.sh`: its `geng`
 function called `$G`, which is the function itself when GENG is `geng`.
 It now goes through `command`.
+
+### RL22.9 · Step 5: OTP 27 in the images (Dgmk88; 2026-12-15, on gmktec7)
+
+`release/containers/otp.sh` builds OTP 27.3.4.17, the version `devbox.json`
+pins, from `otp_src_27.3.4.17.tar.gz`. The tarball is checked against the
+SHA-256 GitHub publishes for that release asset. It installs into `/opt/otp`,
+with `erl`, `erlc` and `escript` linked into `/usr/local/bin`. Each
+Containerfile runs it after `prereqs.sh` and installs the OpenSSL headers it
+needs: Geng's BEAM output uses `crypto` (`core`'s `Random`) and `geng release`
+uses `sasl` and `systools`. wx, the Java interface, ODBC and the GUI tools are
+left out. The script ends by loading `crypto` and drawing from it, since a
+build without OpenSSL leaves it out with no error. The image builds took
+268 s (Alma 8), 222 s (Alma 9) and 402 s (Ubuntu 24.04). The images are about
+4.1–4.5 GB.
+
+`session.sh` from the binary tarball (§RL22.8), unpacked in each image with
+no network and run through a link on `PATH`: **65 passed, 0 failed** on
+AlmaLinux 8.10, AlmaLinux 9.9 and Ubuntu 24.04.5. That includes BEAM's eight
+steps: make and `./hello`, `run`, `release`, `test`, the type error, and
+`init` again. Only `geng profile` is skipped, since no image has valgrind.
+
+**Found: a BEAM project that `geng init` makes cannot be released as it is.**
+`geng release` refuses it with A RELEASE NEEDS A NAME AND A VERSION, since
+`init --platform=beam` writes neither `name` nor `version` in
+`[application]`. The session now holds the refusal, then adds the two keys
+and holds the release. Whether `init` should write them for `beam` is
+Gilbert's to say. The source tarball's README now names OTP 27.3.4.3 or
+later for BEAM programs, and where to get it.
