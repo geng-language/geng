@@ -582,13 +582,36 @@ A `cache-write` step writes a file into every checkout in the package cache. A
 `geng` step's `"in"` runs it in a directory below `app/`, a workspace's member
 (`docs/workspaces.md` §WK10), and `{GIT}` is replaced in every `geng.toml` under
 `app/`. Each case has
-its own package cache (`XDG_CACHE_HOME`) and configuration (`XDG_CONFIG_HOME`),
-so the machine's are never read. `--record` writes an expectation file that is
+its own `GENG_HOME`, `{WORK}/cache/geng`, so its own package cache, and its own
+configuration (`XDG_CONFIG_HOME`), so the machine's are never read. The compiled
+dependencies are shared all the same: the first case to make the build's
+directory moves it to `.harness-work/resolve-home/`, and every case links it in
+(`releasing.md` §RL22.15). `--record` writes an expectation file that is
 missing, to be read before it is committed. It takes about 12 s.
 
 ```bash
 ./harness/resolve.py
 ./harness/resolve.py -f moved-tag -v
+```
+
+### The real thing: `https.py`
+
+`./harness/https.py` is the `https://` resolver gate (`docs/releasing.md`
+§RL22.16): the separate packages fetched from GitHub as a user's build fetches
+them, with no credentials, no git configuration, an empty `GENG_HOME` and no
+`[sources]`. It checks that each repository answers without credentials and has
+its `v0.1.0` tags (argparse's `node/` and `os/` too) at the commits the
+checkouts in `vendor/` tagged; builds argparse's `one-level` and
+`os-no-subcommand` examples with their `[sources]` taken out, and a program
+using geng-diff, geng-i18next and explore, and runs them; checks `geng.lock`
+names each tag's commit, and that a build from the lock with the package cache
+emptied clones and asks for no tags; and runs `geng package outdated` and
+`geng package install`. It needs the network, so it is not one of `gates.py`'s;
+it is run before a release, and by CI.
+
+```bash
+./harness/https.py
+./harness/https.py -v      # what each command printed
 ```
 
 ## The standard library's documentation: `docs.py`

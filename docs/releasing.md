@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -4433,3 +4433,46 @@ cache, and through `geng_home`'s links that was the real one.
 The full gate run also found `reject/bare-name-not-standard`'s recording
 still listing the standard packages without `simulation` (§RL22.7); it is
 re-recorded.
+
+### RL22.16 · The `https://` resolver gate (§RL21.2 step 7; 2026-12-15, on gmktec7)
+
+`harness/https.py` fetches the four separate packages (§RL21.8) from GitHub
+as a user's build does: over `https://`, with no credentials and no git
+configuration (so no credential helper and no `insteadOf` to ssh), an empty
+`GENG_HOME` and no `[sources]`. It checks:
+
+1. each repository answers `git ls-remote` without credentials and has its
+   0.1.0 tags, `v0.1.0`, and argparse's `node/v0.1.0` and `os/v0.1.0` too
+   (K7's shape), each naming the commit the checkout in `vendor/` tagged;
+2. argparse's `examples/one-level` (node) and `examples/os-no-subcommand`
+   (native), with their `[sources]` taken out, build and run, and so does a
+   program using geng-diff, geng-i18next and explore;
+3. `geng.lock` names each package at 0.1.0 and its tag's commit, and with the
+   package cache emptied a build from the lock clones and asks for no tags;
+4. `geng package outdated` finds nothing newer, and `geng package install`
+   adds geng-diff to a new project at `0.1.0 <= v < 0.2.0`. These are the
+   commands §RL22.4 left out of the release gate because they reach the
+   network.
+
+It needs the network, so it is not in `gates.py`'s set; it is run before a
+release, and by CI.
+
+**The tags.** None of the four had one. Each checkout's `main`, which is
+what this tree's gates build (`vendor-pins.tsv`'s fourth column), is now tagged
+locally, annotated: argparse `d05234761` (`v0.1.0`, `node/v0.1.0`,
+`os/v0.1.0`), explore `6f28175dd`, geng-diff `3291c06a5`, geng-i18next
+`b18840a66`. `push.sh` pushes branches, not tags, so they are pushed by
+hand. The Gren-era tags still in three checkouts (`1.0.0`, `2.0.1`, …) are
+not on the new repositories, and a resolver would not read them anyway:
+a version's tag is `v`-prefixed.
+
+**Where it stands.** Against GitHub it fails, as it should until Gilbert
+pushes the tags and makes `geng-language/argparse` and
+`geng-language/explore` public. It names each: those two answer nothing
+without credentials, and geng-diff and geng-i18next have no `v0.1.0`. Its
+other checks were rehearsed with a git daemon serving `vendor/`, reached
+through a machine `[sources]` entry for `github.com/`: everything passes.
+With a `v0.1.1` added to geng-diff and a wrong commit expected for explore,
+the rehearsal fails three ways: `outdated` names 0.1.1, `install` refuses
+the unreleased 0.1.1 (its manifest says 0.1.0), and the lock check names
+explore's commit.
