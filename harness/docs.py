@@ -104,6 +104,7 @@ STANDARD = {
     "test-runner-node": REPO / "std/test-runner-node",
     "test-runner-beam": REPO / "std/test-runner-beam",
     "test-runner-os": REPO / "std/test-runner-os",
+    "simulation": REPO / "std/simulation",
 }
 
 GENG_RANGE = "0.1.0 <= v"
@@ -427,7 +428,7 @@ LLM_BUDGET = 48_000
 
 # The node packages of the standard library: the project that reaches the most
 # of them, for the budget.
-NODE_STANDARD = ["node", "web-streams", "url", "log", "crypto", "protobuf", "test", "test-runner-node"]
+NODE_STANDARD = ["node", "web-streams", "url", "log", "crypto", "protobuf", "test", "test-runner-node", "simulation"]
 
 
 # The pages whose examples are whole declarations, compiled (Dgmk54): the
@@ -436,10 +437,10 @@ NODE_STANDARD = ["node", "web-streams", "url", "log", "crypto", "protobuf", "tes
 # geng-lang's docs/user/ show fragments too, and wait for piece 5 (§DC9, §DC18).
 GATED_PAGES = ["language.md", "testing.md", "simulation.md", "llm.md"]
 
-# The packages a gated page's examples use beyond `core`, by path: the
-# simulation guide's are `github.com/geng-language/simulation`'s
-# (m4-simulation.md §SM25).
-PAGE_PACKAGES = {"simulation.md": {"github.com/geng-language/simulation": REPO / "internal" / "simulation"}}
+# The packages a gated page's examples use beyond the standard library, by
+# path. None now: the simulation guide's, `simulation`, is standard since
+# releasing.md Dgmk87.
+PAGE_PACKAGES: dict[str, dict[str, Path]] = {}
 
 
 def example_module(block: str, n: int) -> tuple[str, str]:

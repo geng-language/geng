@@ -18,8 +18,7 @@ module Simulation exposing
     , withPrograms
     )
 
-{-| Tasks run on a simulated clock, for `geng simulate` (geng-lang
-`m4-simulation.md` §SM12, §SM14).
+{-| Tasks run on a simulated clock, for `geng simulate`.
 
 A simulation is a `Task` with a name. It passes when the task succeeds,
 and fails when the task fails, crashes, or stalls: work waiting and nothing
@@ -47,7 +46,7 @@ simulation once, for real, and prints whether it passed.
 ## Programs
 
 A simulation does not start real programs: `ChildProcess` runs a stand-in for
-each, which the simulation gives (§SM16). A program without one fails to
+each, which the simulation gives. A program without one fails to
 start, as one that is not installed does.
 
     Simulation.task "the build reports a compiler error" buildTask
@@ -81,8 +80,7 @@ question and waits for the next does.
 ## Faults
 
 A simulated effect may fail where the real one can: a disk read answers
-`EIO`, a write `ENOSPC`, a child does not start (geng-lang `m4-simulation.md`
-§SM21). A simulation allows a number of faults a run may have, none unless it
+`EIO`, a write `ENOSPC`, a child does not start. A simulation allows a number of faults a run may have, none unless it
 says so; each operation that can fail is then a choice, and the search tries
 runs with the fewest faults first. A fault does what the real failure does: a
 `writeFile` that fails has emptied the file, as node's does, and a close that
@@ -103,8 +101,8 @@ not break what comes after: `noMoreFaults`.
 ## Files
 
 A simulation's file system starts empty but for the home and working
-directories and `/tmp` (§SM15). One may start with a host directory's files
-instead, as a real project or a recording of what a program wrote (§SM23):
+directories and `/tmp`. One may start with a host directory's files
+instead, as a real project or a recording of what a program wrote:
 
     Simulation.task "the project builds" build
         |> Simulation.withFiles "fixtures/project" "/home/simulation/work/project"
@@ -122,7 +120,7 @@ no fault reaches.
 ## Environment
 
 A simulated process has a small fixed environment (`HOME`, `LANG`, `PATH`,
-`PWD`, `SHELL`, `USER`; §SM19), which a child inherits. A simulation may add
+`PWD`, `SHELL`, `USER`), which a child inherits. A simulation may add
 to it, as a program is told where its tools are:
 
     Simulation.task "geng make" make
@@ -213,8 +211,7 @@ type alias Started =
 {-| A stand-in that is a task, from how it was started to how it ends. It
 does what the program would do
 to the simulated world: a stand-in for `git clone` writes the checkout with
-`FileSystem`, so the program that started it finds the files (geng-lang
-`m4-simulation.md` §SM20, Dgmk65). The child ends after the task's own
+`FileSystem`, so the program that started it finds the files. The child ends after the task's own
 virtual time and then its `Ran`'s `milliseconds`. A task that fails fails the
 simulation, with what it failed with: a stand-in that cannot do its part is
 the simulation's mistake, not the program's.
@@ -250,8 +247,7 @@ type alias Talking =
 
 
 {-| A stand-in that talks: a task from how it was started to how it ends,
-which runs from the moment the child starts (geng-lang `m4-simulation.md`
-§SM23, Dgmk67). Its `Ran`'s `output` and `errors` come after what it wrote to
+which runs from the moment the child starts. Its `Ran`'s `output` and `errors` come after what it wrote to
 its streams, and the child ends after its `milliseconds`. A program that
 answers each line it is given, and ends when its input does:
 
@@ -312,7 +308,7 @@ withEnvironment variables (Simulation s) =
 
 {-| Every file under a host directory, by its path from that directory, in
 order, read outside the simulated world: a stand-in's data, as a recording of
-the program it stands in for (geng-lang `m4-simulation.md` §SM23). It is read
+the program it stands in for. It is read
 once in the process that runs the simulation, and no fault reaches it, since
 it is the simulation's own and not the program's. Links are followed. A
 relative path is read from the directory the simulation runs in.
@@ -564,12 +560,12 @@ part, why not, and its `Ran`.
 answerExtern : Int -> Bool -> String -> Int -> Bytes -> Bytes -> Int -> Task x {}
 
 
-{-| How many faults the simulation about to run may have (§SM21). -}
+{-| How many faults the simulation about to run may have. -}
 @extern(js, "Simulation", "faults")
 faultsExtern : Int -> Task x {}
 
 
-{-| A host directory's files put in a simulated directory (§SM23), or why
+{-| A host directory's files put in a simulated directory, or why
 not. -}
 @extern(js, "Simulation", "files")
 filesExtern : String -> String -> Task String {}

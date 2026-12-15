@@ -101,6 +101,12 @@ The protobuf runtime that code from geng generate protobuf is written against
 - Protobuf.Rule: Why a decode failed.
 - Protobuf.Unknown: The fields a message holds that its schema does not name.
 
+## simulation 0.1.0  (standard)
+
+Task programs on a simulated clock, every path and by seed: geng simulate
+
+- Simulation [js, wasm]: Tasks run on a simulated clock, for `geng simulate`.
+
 ## test 0.1.0  (standard)
 
 Write unit and fuzz tests for Geng code.

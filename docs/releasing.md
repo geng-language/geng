@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -4165,3 +4165,33 @@ once. `docs` failed on `doc/help-hint-list`, the first sentence of
 `run`'s `accept/string-promoted` on `geng-c-gc`, and `scaling`'s
 `source/declarations` `SHAPE=chain` `native-make` at 64000. Each passes
 alone, and so does `docs`.
+
+### RL22.7 · Step 3: `simulation` in `std/` (Dgmk87; 2026-12-14, on gmktec7)
+
+`internal/simulation` is `std/simulation`, named `simulation`. Like every
+standard package it is listed in no manifest: a module that imports
+`Simulation` reaches it, and `geng help --llm` and `Help.Standard` list it
+(20 packages). Its runtime stays `node`, which the simulation build needs.
+As a standard package its documentation is a user's: the docs gate refused
+its summary for citing `m4-simulation.md`, and its doc comments now cite no
+section or decision; `doc/index` records it among the standard packages.
+
+- `harness/simulation/*/geng.toml` drop its `[dependencies]` and `[sources]`
+  lines; `harness/docs.py` has it in `STANDARD` and `NODE_STANDARD`, and its
+  guide's examples need no `PAGE_PACKAGES`; `harness/fmt.py` checks its
+  sources. `help/simulation.md`, `geng simulate --help`, and the site's
+  simulation and status pages say it comes with the toolchain.
+- `release/session.sh` runs `geng simulate Main` on `geng help simulation`'s
+  lost update, which must fail with `SIMULATION FAILED: two bumps count two`
+  and status 1. With `GENG_STD` at a `std/` without it, the step meets MODULE
+  NOT FOUND instead. The session passes 55 here.
+- `harness/simulation/check.sh`, which no gate runs, found the recorded
+  backend's `hello` stale since Dgmk90's note: re-recorded. Its native
+  recording holds an RPATH from the environment it was made in, so the script
+  is run outside the devbox (it puts the devbox's tools on `PATH` itself);
+  inside, `hello-native` differs by that RPATH alone. It also found Dgmk84's
+  search refusing the simulated native build, I CANNOT FIND A C COMPILER: the
+  simulated world has no `clang` on a `PATH`. Its environment now sets
+  `GENG_CC=clang`, the program the recordings ran; `harness/native.py`
+  checks the search itself. That `check.sh` is in no gate is how both got
+  past the gates: the release gate (§RL22.4) is a place for it.

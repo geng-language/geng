@@ -147,6 +147,7 @@ PACKAGE_SRCS = {
     "argparse": "vendor/geng-language/argparse/src",
     "civil-time": "std/civil-time/src",
     "toml": "std/toml/src",
+    "simulation": "std/simulation/src",
     "gren-format-lib": "std/format/src",
     "gren-coverage-node": "tools/coverage/src",
 }

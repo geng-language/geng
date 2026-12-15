@@ -125,6 +125,15 @@ expect "geng doc Console" 0 "## Console" geng doc Console
 expect "geng doc node" 0 "Node" geng doc node
 expect "geng paths" 0 "backend:" geng paths
 
+# --- a simulation, from the standard simulation package (Dgmk87) ---------------
+# the lost update `geng help simulation` shows, which the search finds
+dir=$work/simulation
+mkdir "$dir" && cd "$dir" || exit 2
+expect "simulation: geng init --platform=node" 0 "I made geng.toml" init --platform=node
+geng help simulation | awk '/^```geng$/ { n++; on = (n == 1); next } /^```$/ { on = 0 } on' >src/Main.geng
+expect "simulation: geng simulate Main finds the lost update" 1 "SIMULATION FAILED: two bumps count two" \
+    geng simulate Main --budget=4
+
 # --- a package ----------------------------------------------------------------
 dir=$work/package
 mkdir "$dir" && cd "$dir" || exit 2

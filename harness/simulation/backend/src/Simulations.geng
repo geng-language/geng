@@ -61,7 +61,14 @@ makeWith output fs title name names check =
         |> Simulation.withFiles ("projects/" ++ name) work
         |> Simulation.withFiles "std-core" "/geng/std/core"
         |> Simulation.withFiles "bin" "/geng/bin"
-        |> Simulation.withEnvironment (Dict.singleton "GENG_BIN" backendPath |> Dict.set "GENG_STD" "/geng/std")
+        -- GENG_CC names the compiler the recordings ran, which the simulated
+        -- world has on no PATH, so a native build does not search for one
+        -- (releasing.md Dgmk84); harness/native.py checks the search.
+        |> Simulation.withEnvironment
+            (Dict.singleton "GENG_BIN" backendPath
+                |> Dict.set "GENG_STD" "/geng/std"
+                |> Dict.set "GENG_CC" "clang"
+            )
         |> Simulation.withPrograms (Array.pushFirst (Recorded.backend fs places) (Recorded.tools fs places))
 
 

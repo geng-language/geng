@@ -65,10 +65,10 @@ main =
             )
 ```
 
-The project depends on `github.com/geng-language/simulation`. A simulation
-is a named task: it passes when the task succeeds, and fails when the task
-fails, crashes, or stalls with nothing left to happen. `main` hands them to
-`Simulation.run`.
+`Simulation` comes from the standard `simulation` package, which a project
+never lists: importing it is enough. A simulation is a named task: it passes
+when the task succeeds, and fails when the task fails, crashes, or stalls with
+nothing left to happen. `main` hands them to `Simulation.run`.
 
 ```
 geng simulate Main
