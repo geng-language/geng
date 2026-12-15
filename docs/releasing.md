@@ -4310,3 +4310,14 @@ Not yet published. packages.geng-lang.org holds 0.6.6, from before the
 renumbering to 0.1.0 (§RL21.9). `--publish` would add `site/0.1.0/`, but
 `latest/` would stay 0.6.6, since `latest/` is the highest version number.
 What the site should hold now is Gilbert's to decide.
+
+### RL22.12 · Dgmk93 · `simulation` is a gate (2026-12-15, on gmktec7)
+
+**Dgmk93 (Gilbert): `harness/simulation/check.sh` runs with the gates every
+change runs, not only the release gate.** It caught two regressions that
+every gate missed (§RL22.7), and they came from ordinary work, not
+packaging. `harness/simulation.py` runs it and sums its lines. `gates.py`
+has it as `simulation`, after `geng-hs`'s warm job, since it builds in the
+real cache. `CLAUDE.md` and `harness/README.md` list it, so there are
+twenty-one gates now. It takes 260 s here and passes 73. With one recording
+made stale it fails, 72 passed and 1 failed, naming the recording.

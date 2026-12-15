@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every gate at once, each into a log of its own.
 
-    ./harness/gates.py                    # all twenty, fmt-fuzz among them
+    ./harness/gates.py                    # all twenty-one, fmt-fuzz among them
     ./harness/gates.py --build            # `devbox run build` in the fork first
     ./harness/gates.py -g core-golden -g fmt
     ./harness/gates.py -j 4               # each job's own worker count (default 3)
@@ -101,6 +101,10 @@ GATES = {
     "beam": ["beam.py"],
     "embed": ["embed.py"],
     "scaling": ["scaling.py"],
+    # harness/simulation/check.sh: the simulation build and `geng simulate`
+    # beyond what a corpus case can hold (m4-simulation.md §SM12-§SM24;
+    # releasing.md Dgmk93).
+    "simulation": ["simulation.py"],
     "fmt-fuzz": ["fmt-fuzz.py"],
 }
 TAKES_JOBS = {"run", "optimize", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "scaling", "fmt-fuzz"}
@@ -122,7 +126,7 @@ FIRST_WALL = {
     "run": 5080, "optimize": 2229, "core-golden": 1699, "fmt": 2092, "native": 520,
     "wire": 1182, "cache": 1692, "proto": 16, "resolve": 62, "refine": 211,
     "oracle": 214, "own": 207, "quad": 50, "browser": 310, "docs": 120, "suites": 135,
-    "beam": 1080, "embed": 2137, "scaling": 2113, "fmt-fuzz": 2100,
+    "beam": 1080, "embed": 2137, "scaling": 2113, "simulation": 600, "fmt-fuzz": 2100,
 }  # fmt: skip
 
 # The two gates split into a job per target: `run.py` runs its targets one
@@ -146,7 +150,7 @@ WARM_CASE = "accept/annotated-literals"
 # job they wait for; the others make a `GENG_HOME` of their own.
 WARMED_BY = {
     "wire": "geng-hs", "beam": "geng-beam", "native": "geng-c", "embed": "geng-c",
-    "scaling": "geng-c",
+    "scaling": "geng-c", "simulation": "geng-hs",
 }  # fmt: skip
 
 # The gates whose work runs in systemd scopes of their own, outside their

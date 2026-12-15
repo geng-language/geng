@@ -119,7 +119,7 @@ rule). The plain `D<N>` numbers up to D1102 stay, and no machine adds more.
 ## The gate
 
 `./harness/run.py` is the criterion: one corpus program, every target, compare
-observable output. Twenty gates in all, each with its section in
+observable output. Twenty-one gates in all, each with its section in
 `harness/README.md` (which says what it holds and why):
 
 | gate | holds |
@@ -141,6 +141,7 @@ observable output. Twenty gates in all, each with its section in
 | `beam` | the BEAM runtime, linker, prims, `-file` rows and `dialyzer` |
 | `embed` | every pure case as a host library, from C and Go |
 | `scaling` | how instructions and bytes grow over three sizes (D726) |
+| `simulation` | `harness/simulation/check.sh`: seeds, faults, `geng simulate`'s search and replay, the front end against a recorded backend |
 | `fmt-fuzz` | the formatter's fuzzers, 35 minutes: only when Geng's syntax changed |
 
 `./harness/gates.py` runs them all (`suites` alone first, since some suites

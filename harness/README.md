@@ -984,6 +984,34 @@ under `.harness-work/sweep/`, so it collides with a `bench/sweep` run started
 at the same time, as two runs of one gate do; its own work is under
 `.harness-work/scaling/`.
 
+## The simulation build's own checks: `simulation.py`
+
+`./harness/simulation.py` runs `harness/simulation/check.sh`, the checks of
+the simulation build and `geng simulate` that no corpus case can make
+(`docs/m4-simulation.md` §SM12 to §SM24). They cover a seed that repeats,
+lateness that reaches a race, a program's own extern with its own simulation,
+one without a function, and a BEAM program refused. They cover `geng
+simulate`'s search, report and replay; node's file system simulated
+answering as the real one; and faults, stand-ins that talk, and a host's
+files. They also cover the compiler's front end as the program simulated,
+building projects against a recorded backend (`backend/recordings/`, made by
+`backend/record.sh`). It prints a line per check and passes when every check
+does.
+
+It joined the gates on 2026-12-15 (`docs/releasing.md` §RL22.12, Dgmk93),
+after two regressions got past all twenty: a stale recording and a native build
+the C compiler search refused in the simulated world. The script puts the
+devbox's tools on `PATH` itself and is run outside the devbox. The recorded
+native build holds an RPATH from the environment it was made in, so a
+recording made inside the devbox differs from one made outside.
+
+```bash
+./harness/simulation.py                       # the gate
+bash harness/simulation/check.sh              # the same, without the summary
+harness/simulation/backend/record.sh harness/simulation/backend/projects/hello \
+    harness/simulation/backend/recordings/hello out.js   # a recording made again
+```
+
 ## What the tests run: `coverage.py`
 
 `./harness/coverage.py` is a survey, not a gate (`docs/m1b-test.md` §TS9). It
@@ -1008,7 +1036,7 @@ Run it by itself: `suites.py`'s timing tests are among what it runs.
 
 `./harness/gates.py` runs `suites` alone first, since some of the packages'
 suites measure wall-clock time (`docs/m1b-test.md` §TS10.6), and then all the
-others at once (nineteen since `docs.py` joined on 2026-12-04 (`docs/geng-doc.md` §DC11), eighteen since `browser.py` joined on 2026-11-05 (`docs/browser.md` §BR8), seventeen since `quad.py` joined on 2026-11-04 (`docs/m4-quadratic.md` §QD12), sixteen since `own.py` joined on 2026-10-26 (`docs/m4-own.md` §OW27), fifteen since `oracle.py` joined on 2026-10-21 (`docs/m4-refine.md` §RF25), fourteen since `refine.py` joined the same day (§RF21), thirteen since `optimize`, `run.py --optimize`, joined on 2026-10-17 (D659), twelve since `scaling.py` did on 2026-10-15, eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
+others at once (twenty since `simulation.py` joined on 2026-12-15 (`docs/releasing.md` §RL22.12), nineteen since `docs.py` joined on 2026-12-04 (`docs/geng-doc.md` §DC11), eighteen since `browser.py` joined on 2026-11-05 (`docs/browser.md` §BR8), seventeen since `quad.py` joined on 2026-11-04 (`docs/m4-quadratic.md` §QD12), sixteen since `own.py` joined on 2026-10-26 (`docs/m4-own.md` §OW27), fifteen since `oracle.py` joined on 2026-10-21 (`docs/m4-refine.md` §RF25), fourteen since `refine.py` joined the same day (§RF21), thirteen since `optimize`, `run.py --optimize`, joined on 2026-10-17 (D659), twelve since `scaling.py` did on 2026-10-15, eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
 `beam.py` joined on 2026-09-20, ten since
 `suites.py` joined on
 2026-09-17, nine since `resolve.py` did the same day; the table below was measured with seven) and writes each one's output to
