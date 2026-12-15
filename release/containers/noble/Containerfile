@@ -1,11 +1,12 @@
-# Ubuntu 24.04 with what building Geng from source needs (../prereqs.sh).
+# Ubuntu 24.04 with what building Geng from source needs (../prereqs.sh), and
+# valgrind, so that the release gate runs geng profile in one image.
 #
 #   podman build -t geng-src-noble -f release/containers/noble/Containerfile release/containers
 FROM docker.io/library/ubuntu:24.04
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       build-essential clang curl ca-certificates xz-utils \
-      libgmp-dev libffi-dev libncurses-dev zlib1g-dev libssl-dev perl \
+      libgmp-dev libffi-dev libncurses-dev zlib1g-dev libssl-dev perl valgrind \
  && rm -rf /var/lib/apt/lists/*
 COPY prereqs.sh /tmp/prereqs.sh
 RUN sh /tmp/prereqs.sh && rm /tmp/prereqs.sh

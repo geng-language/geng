@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -4321,3 +4321,42 @@ has it as `simulation`, after `geng-hs`'s warm job, since it builds in the
 real cache. `CLAUDE.md` and `harness/README.md` list it, so there are
 twenty-one gates now. It takes 260 s here and passes 73. With one recording
 made stale it fails, 72 passed and 1 failed, naming the recording.
+
+### RL22.13 · Step 6: `release/gate.sh` (2026-12-15, on gmktec7)
+
+`release/gate.sh TARBALL [IMAGE...]` is §RL22.4's gate. In each of the three
+images (all three unless some are named) it runs with no network and a fresh
+home. Nothing from this tree goes in but `release/session.sh`. It unpacks the
+binary tarball into an empty directory and puts `bin/geng` on `PATH` through a
+link. Then it checks the install: the tarball unpacks to `geng-VERSION/`
+(VERSION is read from the tarball's name); the backend's libraries all
+resolve; and they are only glibc's, libstdc++, libgcc_s and libgmp. It names
+the image's node, erl, clang, gcc and valgrind, and runs `session.sh geng
+VERSION`. Each image's lines go to `OUT/gate-IMAGE.log` (`$GENG_GATE_OUT`, or
+a new directory). The gate prints a line per image, with its failures and
+skips, and exits 1 if anything failed anywhere.
+
+`session.sh` gained what §RL22.4 listed and it lacked:
+
+- native: `geng run Args -- a "b c"`, a program that prints its arguments and
+  sets its status from their number, passes both arguments whole and returns
+  status 3;
+- BEAM: the release `geng release` makes is started,
+  `release/bin/beam_app foreground`, and prints the program's line;
+- a package's `tests/`, `geng help testing`'s module, passes `geng test`
+  (3 passed, on node for a package of runtime `any`);
+- `geng profile`, in the Ubuntu image, which now installs valgrind (its
+  Containerfile).
+
+Not added: running every `geng help` example from the release. The docs gate
+already compiles each `geng` block of the help pages against this tree
+(`help/examples`). From the release, the session runs `geng help testing`'s
+and `geng help simulation`'s, the two that are whole programs a user runs.
+
+From this tree's source and binary tarballs (the binary one built by
+`bin-tarball.sh` in 442 s, 6.6 MB): **the gate passes.** AlmaLinux 8.10 and
+9.9 each have 71 ok and 1 skipped (`geng profile`, no valgrind). Ubuntu
+24.04.5 has 72 ok and none skipped. The previous binary tarball, from before
+Dgmk91, fails it in AlmaLinux 9: 68 ok and 3 failed, the steps of `init`'s
+name and the release. Against the tree, with no `erl` here, `session.sh`
+passes 57.

@@ -91,6 +91,30 @@ for runtime in node browser os beam; do
             expect "os: geng make Main --output=hello, ./hello (with $cc_found, GENG_CC unset)" 0 "Hello from Geng" \
                 sh -c "unset GENG_CC; $G make Main --output=hello >/dev/null && ./hello"
             expect "os: geng run Main" 0 "Hello from Geng" geng run Main
+            # a program's arguments reach it, and its status reaches the shell
+            cat >src/Args.geng <<'GENG'
+module Args exposing (main)
+
+import Console
+import Os.Env
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Os.Env.getEnvironment
+        |> Task.andThen (\env -> Console.write (String.join "|" env.args ++ "\n") |> Task.map (\_ -> Array.length env.args))
+        |> Task.andThen
+            (\n ->
+                if n == 2 then
+                    Os.Env.setExitCode 3
+
+                else
+                    Os.Env.setExitCode 4
+            )
+GENG
+            expect "os: geng run Args -- a \"b c\" passes both, and status 3 back" 3 "a|b c" geng run Args -- a "b c"
+            rm src/Args.geng
             if command -v valgrind >/dev/null; then
                 expect "os: geng profile Main" 0 "" geng profile Main
             else
@@ -105,6 +129,8 @@ for runtime in node browser os beam; do
             # at 0.1.0, which a release needs (Dgmk91)
             expect "beam: init named the application beam_app" 0 'name = "beam_app"' cat geng.toml
             expect "beam: geng release Main, straight after init" 0 "" geng release Main
+            expect "beam: the release started, release/bin/beam_app foreground" 0 "Hello from Geng" \
+                release/bin/beam_app foreground
             ;;
     esac
     if [ "$runtime" != browser ]; then
@@ -150,6 +176,9 @@ sed -i -e 's/^exposed = \[\]/exposed = ["Greeting"]/' -e 's/^summary = ""/summar
 # resolver gate's to reach (releasing.md §RL21.2 step 7); offline it says so
 expect "geng package validate, no repository" 1 "FAILED TO FETCH VERSIONS" geng package validate
 expect "geng generate docs" 0 "" geng generate docs
+# a package's tests are the modules in its tests/, on node for runtime any
+mkdir tests && cp "$work/Strings.geng" tests/Strings.geng
+expect "geng test in a package, its tests/" 0 "3 passed" geng test
 
 say ""
 say "$passed passed, $failed failed"
