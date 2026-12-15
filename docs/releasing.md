@@ -3845,3 +3845,116 @@ is a cross-compile, and `x86_64-w64-mingw32-clang` is still its default.
 - **The help:** `geng help native`'s *A C compiler* says the order and shows
   the refusal.
 
+
+### RL22.2 · The survey: §RL12's experiment on the folded tree, and the install carried to other distributions
+
+**What was run** (2026-12-14). `release/src-tarball.py` on this tree at
+0.1.0 (12,141 KB, 2,701 entries, 43 Hackage packages, 10 revised); then
+`release/try.sh rhel8`, which builds it in the AlmaLinux 8 image with no
+network, installs it and checks the install. `try.sh` now also writes the
+installed prefix to its `OUT` as `geng-install.tar.gz`: that prefix, built
+once, is what a binary tarball would hold. A scratch script then unpacked it,
+unchanged, in each of the three images, ran `ldd` on the backend and
+`build.sh check`, cut the library down to `std/` and checked again.
+
+| Distribution | glibc | build | install and check | front end | backend runs | `node` hello | native, clang | native, gcc | `std/` alone |
+|---|---|---|---|---|---|---|---|---|---|
+| AlmaLinux 8.10, built here | 2.28 | 406 s | 29 s | the seed, byte for byte | ok | ok | ok (22.1.8) | ok (8) | ok |
+| AlmaLinux 9.9, Alma 8's install | 2.34 | n/a | ok | n/a | ok | ok | ok (22.1.8) | ok (11) | ok |
+| Ubuntu 24.04.5, Alma 8's install | 2.39 | n/a | ok | n/a | ok | ok | ok (18.1.3) | ok (13) | ok |
+
+**The first run's check failed, and the toolchain did not.** `build.sh check`
+wrote each test project's manifest the old way: the standard package as a
+host-named dependency (`github.com/geng-language/node`) and a `[sources]`
+line for every library package, from `sources.toml`. Since §RL15 a manifest
+names no standard package, and the front end refuses `sources.beam` by name.
+`examples/hello`, as shipped, built. The check now writes a manifest with a
+runtime and no dependencies, and passes; `range`, which only it used, is gone.
+
+**What the backend links,** built in the Alma 8 image: glibc's `libc`, `libm`,
+`librt`, `libutil`, `libdl` and `libpthread`; `libstdc++`, `libgcc_s`; and
+`libgmp.so.10`. That is all. The devbox build links libffi, libelf, libdw,
+libnuma, zlib, zstd, xz and bzip2 out of `/nix/store`, so it can never be the
+one shipped. `libgmp.so.10` and `libstdc++.so.6` are in the stock
+`almalinux:8`, `almalinux:9` and `ubuntu:24.04` images, with nothing
+installed. Built against glibc 2.28, the backend runs on 2.34 and 2.39.
+
+**What an install holds** (Alma 8's, 17,145,782 bytes as `tar.gz`):
+
+| Part | Size | Needed |
+|---|---|---|
+| `lib/geng/bin/geng-backend` | 40.2 MB (30.2 MB stripped) | yes |
+| `lib/geng/bin/geng.js`, the front end | 8.2 MB | yes |
+| `lib/geng/std` | 22 MB, 13 MB of it tests, examples and benchmarks (`format/tests` alone is 10 MB) | `src/`, manifests, READMEs, docs |
+| `lib/geng/internal` | 6.4 MB | no: the checks pass without it |
+| `lib/geng/vendor`, the four separate packages | 1.2 MB | no: they are packages of their own since §RL21.8 |
+| `lib/geng/sources.toml` | 31 lines | no: nothing reads it since §RL15 |
+| `lib/geng/help` | 300 KB | yes |
+| `bin/geng`, the wrapper | 341 bytes | yes, while the front end runs on Node |
+
+With `internal/`, `vendor/` and `sources.toml` cut it is 15.3 MB as
+`tar.gz`, 10.4 MB as `tar.xz`, 1,587 files; without `std`'s tests it would
+be smaller again.
+
+**What a machine needs beside it:** Node 20 or later (the front end says so
+when it is older; this machine's own `/usr/bin/node` is, and
+`src-tarball.py`'s seed check only runs inside the devbox); a C compiler for
+native programs, found as Dgmk84 says; Erlang for BEAM programs. No clang
+and no GHC: the binary tarball carries none of them, as Go's carries no C
+compiler.
+
+**§RL12's findings, again:**
+
+1. `[sources]` for every reached package: **gone** (§RL15). Only `build.sh`'s
+   check and `install`'s `sources.toml` still followed it; the check is
+   fixed, `sources.toml` is left for the next step.
+2. The installed command is a wrapper: **still so**, and it stays while the
+   front end is JavaScript (§RL8 step 3). It now sets `GENG_STD`, not
+   `GENG_CORE`.
+3. `GENG_CC` defaults to `clang`: **fixed**, Dgmk84.
+4. `--output=hello` has no execute bit, and `--output=hello.js` makes a
+   module that does nothing: **both still so**, measured on this tree's front
+   end: `hello` starts `#!/usr/bin/env node`, is mode 644, and `./hello` is
+   refused; `node hello.js` prints nothing and exits 0.
+5. The hint links and the version: **fixed** (§RL14.4, §RL21.9).
+6. `~/.cache/geng` keeps one directory per compiler build: **still so**; this
+   machine has 1,199. The key is now `0.1.0-geng.<hash>`, so a user who
+   upgrades leaves one per release, and a developer one per build.
+7. No BEAM check: **still so**; no image has Erlang.
+8. The library is everything: **still so**, and more than before: it now
+   takes `internal/` and the separate packages too.
+
+**The source tarball takes the separate packages,** and nothing in the build
+reads them: `compiler/geng.toml` names only `internal/` packages, and only
+`std/format/tests`, `std/toml/toml-test`, `tools/coverage` and
+`tools/format` reach `vendor/`, none of which the tarball's build compiles.
+
+### RL22.3 · Proposed: what the binary tarball is, and its gate
+
+For Gilbert to answer before it is built.
+
+1. **`geng-0.1.0-linux-x64.tar.xz`, built in the AlmaLinux 8 image from the
+   source tarball,** by `build.sh` and an install as above: glibc 2.28 is the
+   oldest of the three, and its build runs on all of them. Unpacked anywhere,
+   it is `geng-0.1.0/bin/geng` and `geng-0.1.0/lib/geng/`.
+2. **What it holds:** the backend, stripped; the front end; `std/` without
+   tests, examples and benchmarks; `help/`; `VERSION`, `SOURCES`, `LICENSE`;
+   the wrapper. **Not:** `internal/`, `vendor/`, `sources.toml`, clang, Node,
+   Erlang or GMP. The release notes say what the machine needs: Node 20 or
+   later, GMP (there by default on all three), a C compiler for native
+   programs, Erlang for BEAM.
+3. **The source tarball drops the separate packages,** since its build reads
+   none of them.
+4. **Fixed before it ships:** §RL12's finding 4 (a script made by
+   `--output` is executable; what `--output=x.js` makes runs), and finding 6
+   (the cache keeps the current toolchain's directory, and a build removes
+   other versions' or tells the user how). Each is small; finding 6 wants a
+   rule for which directories are kept.
+5. **The gate** (§RL8 step 5): `release/bin-try.sh`, kept from this survey's
+   scratch script: the binary tarball unpacked into an empty directory in
+   each of the three images, with no network and nothing from this tree,
+   `build.sh check` run from there, and one corpus program per runtime
+   (`node`, native with clang and with gcc, and BEAM once an image has
+   Erlang). It needs the tarball, whose build is seven minutes in Alma 8, so
+   it is a gate of the release workflow, run before a tag, and not one of
+   the twenty every change runs.

@@ -104,18 +104,6 @@ EOF
     say "installed $prefix/bin/geng; $(wc -l <"$L/sources.toml") library packages in $L/sources.toml"
 }
 
-range() {
-    v=$(sed -n 's/^version = "\(.*\)"/\1/p' "$1" | head -n 1)
-    major=${v%%.*}
-    rest=${v#*.}
-    minor=${rest%%.*}
-    if [ "$major" = 0 ]; then
-        echo "$v <= v < 0.$((minor + 1)).0"
-    else
-        echo "$v <= v < $((major + 1)).0.0"
-    fi
-}
-
 check() {
     prefix=$(cd "${1:?check needs a PREFIX}" && pwd)
     L=$prefix/lib/geng
@@ -125,7 +113,9 @@ check() {
     trap 'rm -rf "$work"' EXIT
     failed=0
 
-    project() { # runtime, dependency, its manifest, more application keys
+    # The standard packages come with the toolchain (releasing.md §RL15), so a
+    # manifest names none of them: a runtime is all it needs to say.
+    project() { # runtime, more application keys
         dir=$work/$1-$(date +%s%N)
         mkdir -p "$dir"
         cp -R "$here/examples/hello/src" "$dir/"
@@ -133,13 +123,9 @@ check() {
             echo "[application]"
             echo 'geng = "0.1.0 <= v"'
             echo "runtime = \"$1\""
-            [ -n "$4" ] && echo "$4"
+            [ -n "$2" ] && echo "$2"
             echo
             echo "[dependencies]"
-            echo "\"$2\" = \"$(range "$3")\""
-            echo
-            echo "[sources]"
-            cat "$L/sources.toml"
         } >"$dir/geng.toml"
         echo "$dir"
     }
@@ -161,7 +147,7 @@ check() {
         failed=1
     fi
 
-    dir=$(project node github.com/geng-language/node "$L/std/node/geng.toml" "")
+    dir=$(project node "")
     if (cd "$dir" && "$geng" make Main --output=hello >build.log 2>&1); then
         verdict "node runtime" "$(node "$dir/hello" 2>&1)"
     else
@@ -184,7 +170,7 @@ check() {
 
     for cc in clang gcc; do
         command -v "$cc" >/dev/null || { say "skip  native with $cc: none on PATH"; continue; }
-        dir=$(project os github.com/geng-language/os "$L/std/os/geng.toml" 'target = "native"')
+        dir=$(project os 'target = "native"')
         if (cd "$dir" && GENG_CC=$cc "$geng" make Main --output=hello >build.log 2>&1); then
             verdict "native with $cc ($($cc -dumpversion))" "$("$dir/hello" 2>&1)"
         else

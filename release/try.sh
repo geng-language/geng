@@ -6,7 +6,8 @@
 #   release/try.sh noble|rhel8|rhel9 path/to/geng-VERSION-src.tar.gz [OUT]
 #
 # OUT, when given, receives the front end the build made (app) and the seed it
-# replaced (app.prev), to compare when they differ.
+# replaced (app.prev), to compare when they differ, and the installed prefix
+# as geng-install.tar.gz, once its check passes.
 set -eu
 distro=${1:?noble, rhel8 or rhel9}
 tarball=$(cd "$(dirname "${2:?the tarball}")" && pwd)/$(basename "$2")
@@ -33,6 +34,8 @@ if [ -d /out ]; then cp compiler/app compiler/app.prev /out/; fi
 t1=$(date +%s)
 ./build.sh install "$HOME/geng"
 ./build.sh check "$HOME/geng"
+# the installed prefix, which is what a binary tarball would hold (§RL22)
+if [ -d /out ]; then tar -C "$HOME" -czf /out/geng-install.tar.gz geng; fi
 t2=$(date +%s)
 echo "== build $((t1 - t0)) s, install and check $((t2 - t1)) s"
 '
