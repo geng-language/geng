@@ -4248,7 +4248,29 @@ steps: make and `./hello`, `run`, `release`, `test`, the type error, and
 **Found: a BEAM project that `geng init` makes cannot be released as it is.**
 `geng release` refuses it with A RELEASE NEEDS A NAME AND A VERSION, since
 `init --platform=beam` writes neither `name` nor `version` in
-`[application]`. The session now holds the refusal, then adds the two keys
-and holds the release. Whether `init` should write them for `beam` is
-Gilbert's to say. The source tarball's README now names OTP 27.3.4.3 or
+`[application]`. Gilbert answered (§RL22.10, Dgmk91): `init` writes them. The source tarball's README now names OTP 27.3.4.3 or
 later for BEAM programs, and where to get it.
+
+### RL22.10 · Dgmk91 · `geng init --platform=beam` names the application (2026-12-15, on gmktec7)
+
+Gilbert asked how `init` could know a name. It knows the directory's, as
+`cargo init` and `mix new` do. **Dgmk91: a `beam` application gets
+`name`, the project directory's real name made an Erlang atom by
+`Terminal.Beam.atomOf`, and `version = "0.1.0"`.** `atomOf` is what a build
+without a `name` already uses on its output's name: `my-app` becomes `my_app`,
+`2048` becomes `geng_2048`, and an empty name becomes `app`. This keeps D437:
+`geng release` refuses to guess a name because one taken from `--output`
+would change between builds, and a name written once into `geng.toml` does
+not. The user may change either before the first release. Other runtimes,
+and packages, are unchanged.
+
+- `Terminal.Init.appIdentity` reads `realPath` of the project directory, for
+  `beam` applications only; `Terminal.Beam` exposes `atomOf`.
+- `corpus/resolve/init-beam`: `init --platform=beam` in the case's `app/`
+  writes `name = "app"` and `version = "0.1.0"`; the other `init` cases are
+  unchanged.
+- `release/session.sh`: in `beam-app/`, the manifest names `beam_app`, and
+  `geng release Main` passes straight after `init`. In all three images, with
+  this front end in the binary tarball: 65 passed, 0 failed. With the
+  previous front end, those two steps fail (63 passed, 2 failed).
+- `help/hint/init.md` and the site's getting-started page say so.

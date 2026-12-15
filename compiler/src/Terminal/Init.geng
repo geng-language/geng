@@ -23,6 +23,7 @@ import Json.Encode as Json
 import Meta
 import SemanticVersionRange
 import Task exposing (Task)
+import Terminal.Beam
 import Terminal.Help
 import Terminal.PackageInstall as PackageInstall
 import WebStream
@@ -142,7 +143,7 @@ generateManifest config projectPath =
         compiler =
             SemanticVersionRange.atLeast { major = Meta.version.major, minor = Meta.version.minor, patch = 0 }
 
-        outline =
+        outline identity =
             if config.package then
                 Outline.Pkg
                     { runtime = config.runtime
@@ -170,8 +171,8 @@ generateManifest config projectPath =
                     , target = targetOf config.runtime
                     , sourceDirectories = [ Path.fromPosixString "src" ]
                     , erlangLibraries = []
-                    , name = Nothing
-                    , version = Nothing
+                    , name = identity.name
+                    , version = identity.version
                     , supervisor = Nothing
                     , pkgConfig = []
                     , libraries = []
@@ -184,6 +185,34 @@ generateManifest config projectPath =
                     , fromWorkspace = []
                     }
     in
+    appIdentity config projectPath
+        |> Task.andThen (\identity -> install config projectPath (outline identity))
+
+
+{-| A `beam` application's name and version, which `geng release` needs
+(geng-lang `releasing.md` Dgmk91): the project directory's name made an Erlang
+atom, as a build without a `name` makes its output's, and 0.1.0, where a
+package starts too. Other applications name neither.
+-}
+appIdentity : Config -> Path -> Task Error { name : Maybe String, version : Maybe { major : Int, minor : Int, patch : Int } }
+appIdentity config projectPath =
+    when { package = config.package, runtime = config.runtime } is
+        { package = False, runtime = Runtime.Beam } ->
+            FileSystem.realPath config.fsPermission (Path.append projectPath (Path.fromPosixString "."))
+                |> Task.mapError FileSystemFailure
+                |> Task.map
+                    (\real ->
+                        { name = Just (Terminal.Beam.atomOf (Path.filenameWithExtension real))
+                        , version = Just { major = 0, minor = 1, patch = 0 }
+                        }
+                    )
+
+        _ ->
+            Task.succeed { name = Nothing, version = Nothing }
+
+
+install : Config -> Path -> Outline -> Task Error Outline
+install config projectPath outline =
     PackageInstall.run
         { stdout = config.stdout
         , stdin = config.stdin

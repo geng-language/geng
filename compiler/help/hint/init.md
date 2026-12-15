@@ -11,6 +11,9 @@ geng run Main
 
 It asks before writing anything. `--platform` says what the project runs on:
 `browser` (the default), `node`, `os` (a native program) or `beam`.
+A `beam` application is also given a `name`, the directory's made an Erlang
+atom (`my-app` is `my_app`), and `version = "0.1.0"`, which `geng release`
+needs; change either before the first release.
 `--package` starts a package instead, at version 0.1.0, whose `--platform`
 is `common` unless you name one. A `src/` already there is kept, with what is
 in it, and so is a `src/Main.geng`.
@@ -31,6 +34,8 @@ source-directories = ["src"]
 - `runtime` is where the program runs: `browser`, `node`, `beam` or `os`.
 - `target` is what it is built to: `js`, `beam`, `native` or `wasm`; without
   it, `js`.
+- `name` and `version`, in a `beam` application, name the OTP application
+  and its release.
 - `[dependencies]` lists packages by name with the versions you accept. The
   standard packages, `node` and `browser` among them, come with `geng` and are
   never listed.
