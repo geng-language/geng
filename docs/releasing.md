@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -4556,3 +4556,22 @@ under `devbox run`; and ohnotype's `make test` reads `build/gen/`, which only
 
 `getting-started` on the site gains "Building from source", and the notes a
 paragraph on the source tarball.
+
+### RL22.18 · `Runtime.built` names linux and windows, and ohnotype's tests in a fresh checkout (2026-12-16, on gmktec7)
+
+Two things §RL22.17 found, fixed at Gilbert's word.
+
+**`Compiler.Runtime.built`** listed `any, browser, node, beam, os, host`,
+though `toPlatform` builds `linux` and `windows` as `node`, so `isBuilt`
+said yes to two runtimes the refusing messages (`builtNames`) did not name.
+`built` is now the nine runtimes kept by `isBuilt`, in the tree's order, so
+the two cannot part again; `builtNames` reads "any, browser, node, beam, os,
+linux, windows and host". Two tests in compiler-common's suite hold it
+(547 → 549 in `suites.py`); both failed before the change. No recording
+quoted the old sentence, and core-golden's goldens did not move.
+
+**ohnotype's `make test`** needed `build/gen/Locales.geng`, which only `make
+site` wrote, so it failed in a checkout that had never built the site. Its
+Makefile's `test` target now depends on it (ohnotype `bcce447`), and
+`release/apps.sh` runs `make test` before `make site` again, so it holds a
+fresh checkout to that.

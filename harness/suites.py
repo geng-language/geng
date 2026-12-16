@@ -261,10 +261,12 @@ SUITES = [
     # it: three had an operator at a row's start, which since the Haskell
     # parser's indent check (D86) ends the expression, so they indent it.
     # "operators over multiple lines without indent" now holds that ending.
+    # 549 since releasing.md §RL22.18: Runtime.built is every runtime isBuilt
+    # says yes to, linux and windows included, and builtNames says so.
     Suite(
         "compiler-common",
         "std/compiler-common/tests",
-        [Run("Main", {"passed": 547, "failed": 0})],
+        [Run("Main", {"passed": 549, "failed": 0})],
         beam=True,
         native=True,
     ),

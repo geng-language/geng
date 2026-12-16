@@ -1,6 +1,7 @@
 module Test.Compiler.Platform exposing (suites)
 
 import Compiler.Platform as P
+import Compiler.Runtime as R
 import Expect exposing (Expectation)
 import Fuzz exposing (Fuzzer)
 import Test exposing (Test, group, pure)
@@ -28,6 +29,14 @@ suites =
                     Expect.all
                         [ \_ -> Expect.equal False (P.isCompatible P.Host P.Node), \_ -> Expect.equal False (P.isCompatible P.Node P.Host) ]
                         {}
+                ]
+            , group "Runtime.built"
+                [ pure "is every runtime isBuilt says yes to, in order" <| \{} ->
+                    Expect.equal
+                        (Array.keepIf R.isBuilt [ R.Any, R.Browser, R.Node, R.Beam, R.Os, R.Linux, R.Darwin, R.Windows, R.Host ])
+                        R.built
+                , pure "names linux and windows, not darwin" <| \{} ->
+                    Expect.equal "any, browser, node, beam, os, linux, windows and host" R.builtNames
                 ]
             ]
         }

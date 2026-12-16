@@ -111,9 +111,8 @@ for app in $apps; do
             src=${OHNOTYPE:-$HOME/prj/ohnotype}
             checkout "$src" ohnotype
             cd "$work/ohnotype"
-            # the game's tests read build/gen/, which make site writes
-            step "the game, make site" make site
             step "the tests, make test" make test
+            step "the game, make site" make site
             ;;
         *)
             echo "FAIL  no application called $app"
