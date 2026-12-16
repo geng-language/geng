@@ -21,7 +21,7 @@ module Compiler.Parse.Space exposing
 
 ## Indentation helpers
 
-@docs scopeIndentToLineStart, scopeIndentToColumn, checkIndent
+@docs scopeIndentToLineStart, scopeIndentToColumn, checkIndent, checkStartOfLine
 -}
 
 import Compiler.Parse.Context as Context exposing (Context)
@@ -147,7 +147,7 @@ parseLoop _state =
         ]
 
 
-{-| `text`, unless it has a direction control written in it (geng-lang D604). -}
+{-| `text`, unless it has a direction control written in it. -}
 refuseBidiControls : String -> Parser Context Error String
 refuseBidiControls text =
     when firstBidiControl text is
@@ -161,8 +161,7 @@ refuseBidiControls text =
 {-| The direction control `code` is, if it is one: U+202A to U+202E (LRE, RLE,
 PDF, LRO, RLO) and U+2066 to U+2069 (LRI, RLI, FSI, PDI). Each changes the order
 the text after it is displayed in, so a line can read differently from what the
-compiler reads, and none may be written as itself in a literal or a comment
-(geng-lang D604).
+compiler reads, and none may be written as itself in a literal or a comment.
 -}
 isBidiControl : Int -> Bool
 isBidiControl code =
@@ -211,7 +210,7 @@ validWhiteSpace char =
     char == ' ' || char == '\n' || char == '\r'
 
 
-{-| This will set `Context.indent` to be ´Context.startLine` for the duration of
+{-| This will set `Context.indent` to be `Context.lineStart` for the duration of
 the provided parser.
 -}
 scopeIndentToLineStart : Parser Context e v -> Parser Context e v
@@ -225,8 +224,8 @@ scopeIndentToLineStart p =
 
 {-| This will set `Context.indent` to the current column for the duration of the
 provided parser, so that what it reads past its first line must be to the right
-of where it began. It is the Haskell parser's `withIndent`: a `when` reads its
-branches under it, from the column of the first (D86).
+of where it began: a `when` reads its branches under it, from the column of the
+first.
 -}
 scopeIndentToColumn : Parser Context e v -> Parser Context e v
 scopeIndentToColumn p =

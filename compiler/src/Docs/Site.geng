@@ -888,7 +888,8 @@ sectionsOf ps unlisted =
                                     t =
                                         String.trim line
                                 in
-                                if String.startsWith "#" t && not a.fence then
+                                -- four spaces or a tab before it make a line code, not a heading
+                                if String.startsWith "#" t && not a.fence && not (String.startsWith "    " line || String.startsWith "\t" line) then
                                     let
                                         words =
                                             String.trim (dropHashes t)
@@ -1447,7 +1448,9 @@ css =
       --chip: #1b2a44; --chip-fg: #8db4f5; --mark: #3a2c12; color-scheme: dark; }
     :root[data-mode="light"] { color-scheme: light; }
     *, *::before, *::after { box-sizing: border-box; }
-    html { scroll-padding-top: 1rem; }
+    /* The header stays at the top of the window, so a jump to an anchor stops below it.
+       --top is its height, which docs.js keeps up to date as the header wraps. */
+    html { scroll-padding-top: calc(var(--top, 3.5rem) + 1rem); }
     body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--sans); }
     a { color: var(--accent); text-decoration: none; }
     a:hover { text-decoration: underline; }
@@ -1457,7 +1460,7 @@ css =
     code, pre { font-family: var(--mono); font-size: 0.9em; }
     :not(pre) > code { background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 .25em; }
 
-    .top { background: var(--header-bg); color: var(--header-fg); display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.25rem; padding: .6rem 1.25rem; }
+    .top { position: sticky; top: 0; z-index: 20; background: var(--header-bg); color: var(--header-fg); display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.25rem; padding: .6rem 1.25rem; }
     .top .brand { color: var(--header-fg); font-family: var(--display); font-weight: 700; white-space: nowrap; display: inline-flex; align-items: center; gap: .55rem; }
     .top .brand .wordmark { height: 2rem; width: auto; margin-top: .35rem; }
     .top .brand .sub { font-weight: 400; }
@@ -1484,7 +1487,7 @@ css =
 
     .layout { display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 2.5rem; max-width: 84rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
     .side { font-size: .92rem; }
-    @media (min-width: 900px) { .side { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; padding: .5rem 0 2rem; } }
+    @media (min-width: 900px) { .side { position: sticky; top: var(--top, 3.5rem); align-self: start; max-height: calc(100vh - var(--top, 3.5rem)); overflow-y: auto; padding: .5rem 0 2rem; } }
     @media (max-width: 899px) { .layout { grid-template-columns: 1fr; } .side { order: 2; border-top: 1px solid var(--border); } }
     .side h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
     .side h3 { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 1rem 0 .25rem; }
@@ -1646,11 +1649,41 @@ script =
         });
       }
 
-      // The module list keeps the current module in sight, without moving the page.
+      // The header's height, for the sticky module list below it and for anchors.
+      var top = document.querySelector(".top");
+      function topHeight() { document.documentElement.style.setProperty("--top", top.offsetHeight + "px"); }
+      if (top) {
+        topHeight();
+        if (window.ResizeObserver) new ResizeObserver(topHeight).observe(top);
+      }
+
+      // A link clicked in the module list is where it was on the screen when
+      // its page loads, though the list is not the same on every page: each
+      // module's page opens that module's contents. A page reached another
+      // way scrolls the list only as far as it must to show the current
+      // module. The page itself does not move.
       var side = document.querySelector(".side");
-      var current = document.querySelector(".side li.current");
-      if (side && current && side.scrollHeight > side.clientHeight) {
-    side.scrollTop = current.offsetTop - side.offsetTop - 80;
+      var current = document.querySelector(".side li.current > a");
+      if (side) {
+        var key = "geng-docs-side";
+        try {
+          var kept = JSON.parse(sessionStorage.getItem(key) || "null");
+          sessionStorage.removeItem(key);
+          if (kept && current && current.href.split("#")[0] === kept.href) {
+            side.scrollTop += current.getBoundingClientRect().top - side.getBoundingClientRect().top - kept.at;
+          }
+          side.addEventListener("click", function (e) {
+            var a = e.target.closest("a");
+            if (a && a.href) {
+              sessionStorage.setItem(key, JSON.stringify({ href: a.href.split("#")[0], at: a.getBoundingClientRect().top - side.getBoundingClientRect().top }));
+            }
+          });
+        } catch (e) {}
+        if (current) {
+          var box = side.getBoundingClientRect(), link = current.getBoundingClientRect();
+          if (link.top < box.top) side.scrollTop -= box.top - link.top;
+          else if (link.bottom > box.bottom) side.scrollTop += link.bottom - box.bottom;
+        }
       }
 
       // The package's filter: modules, and on a module's page the names, that contain what is typed.

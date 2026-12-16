@@ -1,15 +1,7 @@
-# gren-toml
+# toml
 
-**On Geng.** This is the `geng` branch, the port to
-[Geng](https://github.com/geng-language/geng)'s core. The API is unchanged. The
-unit suite passes 266 of 266 on Geng and the official toml-test runner 214, 214
-and 467, as on stock Gren. What moved underneath: Geng's `Bytes.toString` keeps
-a leading U+FEFF where stock's removed it as a byte order mark
-(gren-lang/core#155), so `parseBytes` takes the mark off itself; `Char.fromCode`
-answers a `Maybe`; and an eight-digit `\U` escape is held under 2^31 while its
-digits are read, so the scalar-value check never sees a wrapped value.
-
-A TOML 1.1 parser for [Gren](https://gren-lang.org/).
+A TOML 1.1 parser for Geng. It ships with the compiler, so a manifest never
+lists it; the compiler reads `geng.toml` with it.
 You can use it to read TOML files easily.
 
 You can also create TOML files. And, it tracks all positions of tokens,
@@ -21,7 +13,7 @@ the comments are attached to the keys they were written for, and the
 
 Parse and re-write:
 
-```gren
+```geng
 Toml.parseBytes source
     |> Result.map Toml.toString
 --> Ok (the same bytes back)
@@ -33,7 +25,7 @@ official TOML test suite. The AST stores the whitespace and the comments as
 
 ## Three complete examples
 
-These are examples of using `gren-toml` in Gren `node` programs, each
+These are examples of using `toml` in Geng `node` programs, each
 asking more of the TOML file than the last. Everything below compiles
 as written. The first reads a single value.  The second reads the whole
 file into a type of your own. The third owns the file: it creates it on
@@ -52,7 +44,7 @@ host = "0.0.0.0"
 port = 8080
 ```
 
-```gren
+```geng
 import Toml.Decode as Decode
 
 Decode.fromBytes (Decode.at [ "server", "host" ] Decode.string) bytes
@@ -64,7 +56,7 @@ Decode.fromBytes (Decode.at [ "server", "port" ] Decode.int) bytes
 
 With the file read off the disk around it, that is the whole program:
 
-```gren
+```geng
 import FileSystem
 import FileSystem.Path exposing (Path)
 import Task exposing (Task)
@@ -102,7 +94,7 @@ readHost fs path =
   ```
 
 - **`bigInt` for a number that may not fit.** TOML integers have no width, so
-  `int` refuses a number too large for a Gren `Int` rather than truncating it,
+  `int` refuses a number too large for a Geng `Int` rather than truncating it,
   and the error says what to reach for: `9223372036854775807 does not fit in an
   Int; use bigInt to read it exactly`.
 - **More than a value or two and this stops paying.** Each one is another parse
@@ -128,7 +120,7 @@ file = "/var/log/svc.log"
 The type you want it to become, and a decoder that says how the file maps onto
 it:
 
-```gren
+```geng
 import Toml.Decode as Decode exposing (Decoder)
 
 type alias Config =
@@ -169,7 +161,7 @@ Line by line:
 
 Reading the file is one function:
 
-```gren
+```geng
 import FileSystem
 import FileSystem.Path exposing (Path)
 import Task exposing (Task)
@@ -212,7 +204,7 @@ writes on the first run, the user edits by hand, and the program writes again
 on every save. The whole point of this package is that the user's edits, their
 comments and their arrangement survive that last step.
 
-```gren
+```geng
 import Array exposing (Array)
 import Toml
 import Toml.Decode as Decode exposing (Decoder)
@@ -231,7 +223,7 @@ defaults =
 **Loading.** Three outcomes, and the difference between the second and the
 third is the one that matters:
 
-```gren
+```geng
 load : FileSystem.Permission -> Path -> Task String Toml.Document
 load fs path =
     FileSystem.readFile fs path
@@ -279,7 +271,7 @@ load fs path =
 
 **Reading the values out of the document you are holding:**
 
-```gren
+```geng
 settings : Decoder Settings
 settings =
     Decode.map2 (\theme zones -> { theme = theme, zones = zones })
@@ -305,7 +297,7 @@ read document =
 
 **Writing the values back into that same document:**
 
-```gren
+```geng
 write : Settings -> Toml.Document -> Toml.Document
 write current document =
     document
@@ -340,7 +332,7 @@ write current document =
 
 **Saving:**
 
-```gren
+```geng
 save : FileSystem.Permission -> Path -> Toml.Document -> Task String {}
 save fs path document =
     FileSystem.writeFile fs (Toml.toBytes document) path
@@ -401,7 +393,7 @@ to, and the explanations were not written a second time.
 
 ## Editing
 
-```gren
+```geng
 Toml.parseBytes source
     |> Result.map (Toml.Edit.set [ "server", "port" ] (Toml.Edit.int 9090))
     |> Result.map Toml.toString
@@ -443,7 +435,7 @@ changes, and at that point `set` has a new array to write and no old formatting
 to keep. These five change one element and leave the line breaks, the
 indentation and the comments of the others as they were:
 
-```gren
+```geng
 Toml.Edit.appendTo [ "zones" ] (Toml.Edit.string "Europe/Oslo")
 ```
 
@@ -489,7 +481,7 @@ than losing it. `moveAt` takes the value and its note together, and the indent
 and the comma are the destination's, since those describe a place in the list
 rather than the thing in it:
 
-```gren
+```geng
 Toml.Edit.moveAt [ "zones" ] 1 0
 ```
 
@@ -563,7 +555,7 @@ does not mean the last item.
 `set` adds a key that is missing, so creating the file and updating it are the
 same code:
 
-```gren
+```geng
 (when found is
     Nothing ->
         Ok Toml.empty
@@ -586,7 +578,7 @@ the next save.
 
 ## Writing one from scratch
 
-```gren
+```geng
 Toml.Encode.toString
     [ Toml.Encode.field "name" (Toml.Encode.string "widget")
     , Toml.Encode.field "server"
@@ -609,7 +601,7 @@ port = 8080
 `commented` explains a field, since a file nobody can read is not much better
 than no file:
 
-```gren
+```geng
 Toml.Encode.field "port" (Toml.Encode.int 8080)
     |> Toml.Encode.commented
         { leading = [ " What to listen on." ], trailing = Just " http" }
@@ -631,7 +623,7 @@ line with `\n` for a newline, and it always will, so no program's output
 changes under it. A value with lines in it reads better as `multilineString`,
 which writes a `"""` block:
 
-```gren
+```geng
 Toml.Encode.field "notes"
     (Toml.Encode.multilineString "One line.\nAnd another.\n")
 ```
@@ -689,7 +681,7 @@ out. Every scalar carries its source text next to its meaning.
 
 ## Start from the bytes
 
-```gren
+```geng
 Toml.parseBytes : Bytes -> Result Error Document   -- this one
 Toml.parse      : String -> Result Error Document  -- for when you already have text
 Toml.toBytes    : Document -> Bytes
@@ -703,8 +695,8 @@ file invalid are decided before there is a `String` to look at. `Bytes.toString`
 is a strict UTF-8 decode, so a bad byte sequence is caught there; by the time you
 hold a `String`, the error has been repaired into `U+FFFD`, which is a legal TOML
 character and cannot be found again. And only the bytes know whether there was
-a byte order mark: stock Gren's decode silently removes one, and Geng's keeps it
-as a character, so `parseBytes` asks the bytes and takes it off either way.
+a byte order mark: the decode keeps one as a character, so `parseBytes` asks
+the bytes and takes it off.
 
 ## Conformance
 
@@ -738,93 +730,8 @@ reward for being valid.
 
 ## What it is built on
 
-- [`gilramir/gren-bignum`](https://packages.gren-lang.org/) for integers with no
-  width and decimals with no rounding, so `9223372036854775807` and `0.1` are
-  both exact.
-- [`gilramir/gren-civil-time`](https://packages.gren-lang.org/package/gilramir/gren-civil-time)
-  for the four date and time shapes, kept lexical so that `-07:00` survives
-  instead of being normalised away.
-
-## Tests
-
-```sh
-devbox run test          # 241 checks, ~1.1s, no network
-devbox run conformance   # the official toml-test runner; needs Go
-```
-
-### First, the one thing that has to be beside the repo
-
-**The test corpus is a git submodule.** `vendor/toml-test` holds the 714 files
-the suite reads, and it is pinned to one commit — which is load-bearing rather
-than tidiness, because the suites assert exact counts (220 valid files, 485
-invalid ones, 32 date-times). A floating checkout would turn an upstream
-addition into a local failure.
-
-```sh
-git clone --recurse-submodules <this repo>
-```
-
-**If you already cloned without `--recurse-submodules`**, `vendor/toml-test` is
-an empty directory and three of the nine suites cannot start:
-
-```
-=== SUITE ERRORS ===
-RoundTrip: setUpSuite: ENOENT: no such file or directory,
-           open '../vendor/toml-test/tests/files-toml-1.1.0'
-Semantics: setUpSuite: ...
-Values:    setUpSuite: ...
-
-FAILED — 178 passed, 0 failed, 11 errored
-```
-
-`0 failed, 11 errored` is the signature: nothing is wrong with the library,
-three suites just have nothing to read. Fix it in place, no re-clone needed:
-
-```sh
-git submodule update --init
-```
-
-### What the two commands check
-
-`devbox run test` runs `tests/`, which reads the corpus off the disk rather than
-from a baked-in fixture, so it follows the submodule rather than a snapshot of
-it. Nine suites, in ~0.9s and with no network:
-
-| suite | asks |
-|---|---|
-| `RoundTrip` | does every file come back from the writer byte for byte? |
-| `Semantics` | are exactly the right files accepted and rejected? |
-| `Values` | does each one read as the values `toml-test`'s own JSON says? |
-| `Numbers`, `Literals` | every number and string literal in the suite, in isolation |
-| `Decoding`, `Editing`, `Encoding` | the three APIs, hand-written |
-| `Examples` | the examples in the doc comments, against the file from toml.io |
-
-The first three are the ones that need the submodule.
-
-`devbox run conformance` shells into `toml-test/` and runs the **official Go
-runner** against both the decoder and encoder interfaces. It needs Go, and a
-network the first time to install the runner into `toml-test/.bin`:
-
-```
-  valid tests: 214 passed,  0 failed
-encoder tests: 214 passed,  0 failed
-invalid tests: 467 passed,  0 failed
-```
-
-The two runs are not redundant. `toml-test` embeds its own corpus and compares
-with the official Go implementation; `tests/` uses the newer pinned checkout, a
-comparator written independently in Gren, and the byte-for-byte round trip,
-which `toml-test` has no notion of. A bug has to fool two comparators about two
-snapshots to get through.
-
-### Regenerating the fixtures
-
-`tests/src/Numbers.gren` and `tests/src/Literals.gren` are generated from the
-corpus. The Gren around the generated tables lives in `tools/templates/`, as
-`.gren` files with jinja2 placeholders where the rows go, so the scripts hold
-extraction and nothing else. Both reproduce their file byte for byte, so a diff
-after regenerating means the template and the file have drifted:
-
-```sh
-devbox run gen           # both scripts, from the repo root
-```
+- `BigInt` and `BigDecimal` in `core`, for integers with no width and
+  decimals with no rounding, so `9223372036854775807` and `0.1` are both
+  exact.
+- [`civil-time`](../civil-time/), for the four date and time shapes, kept
+  lexical so that `-07:00` survives instead of being normalised away.

@@ -53,8 +53,8 @@ type alias Expression =
 
 {-| A character or string literal has its `value`, decoded, and its `text`,
 the literal exactly as written, quotes and escapes and a multi-line string's
-indentation included, so that a formatter can write it as the author did
-(geng-lang D602). A number keeps its text the same way, in `Number.Outcome`.
+indentation included, so that a formatter can write it as the author did.
+A number keeps its text the same way, in `Number.Outcome`.
 -}
 type Expression_
     = CharLiteral { value : Char, text : String }
@@ -221,10 +221,10 @@ type alias Type =
 
 
 {-| `TNamed` is `(name : Type)` or `(name : Type where predicate)`, a named and
-perhaps refined argument or result (geng-lang `m4-refine.md` D814). Its
-predicate is an ordinary expression, read by the type parser's own grammar
-(D815). `takenAt` is where `taken` starts when it is written before the name,
-`(taken b : Builder a)` (`m4-own.md` D920): the function takes the argument's
+perhaps refined argument or result. Its
+predicate is an ordinary expression, read by the type parser's own grammar.
+`takenAt` is where `taken` starts when it is written before the name,
+`(taken b : Builder a)`: the function takes the argument's
 value.
 -}
 type Type_
@@ -267,7 +267,7 @@ type alias Refinement =
 
 {-| A record type's field. Its `refinement` is the predicate written after its
 type, `index : Int where index < Array.length items`, which may name the
-record's other fields (geng-lang `m4-refine-t1.md` TO8, Dnene15).
+record's other fields.
 -}
 type alias TRecordField =
     { field : SourcePosition.Located String
@@ -316,8 +316,7 @@ type alias Alias =
 {-| `keyword` is where `type` starts. Without `@derive` or `@affine` that is
 where the declaration does; with one, the declaration starts at the `@` and the
 keyword can be any number of rows below, past comments, so it is recorded.
-`affine` is whether the type is declared `@affine` (geng-lang `m4-own.md`
-D921).
+`affine` is whether the type is declared `@affine`.
 -}
 type alias Union =
     { name : SourcePosition.Located String
@@ -330,7 +329,7 @@ type alias Union =
 
 
 {-| A variant: its doc comment, if it has one (its text without `{-|` and
-`-}`, geng-lang `m4-refine-t1.md` TO24), its name and its argument.
+`-}`), its name and its argument.
 -}
 type alias UnionVariant =
     { doc : Maybe (SourcePosition.Located String)
@@ -402,7 +401,7 @@ type alias Instance =
     }
 
 
-{-| `@prim("i32_add")` and the annotation under it (`core.md` C13).
+{-| `@prim("i32_add")` and the annotation under it.
 
 A primitive declaration is an annotation with no equation: what it is bound to
 is the primitive the attribute names, so there is nothing to write on a second
@@ -417,16 +416,14 @@ type alias Prim =
     }
 
 
-{-| `@extern(js, "geng_time", "now")` rows and the annotation under them
-(`ffi.md` F1, `m1b-extern.md` §H8 step 2).
+{-| `@extern(js, "geng_time", "now")` rows and the annotation under them.
 
 Like a primitive, the attributes are what it is bound to, and the signature is
 a `Type` and never constrained. Which languages exist and how many names each
 takes is the compiler's check, not the parser's, so any language and any number
-of names parse here, as they do in the Haskell front end.
+of names parse here.
 
-`definition` is the declaration's Geng body, when it has one (D222,
-`m1b-json.md` §O17): an equation of the same name on the line after the
+`definition` is the declaration's Geng body, when it has one: an equation of the same name on the line after the
 annotation, which a backend with no row for its language compiles.
 -}
 type alias Extern =

@@ -349,13 +349,12 @@ valueParser attributes start =
 
 
 {-| The attributes the language has: `@derive(Eq, Ord, Inspect)` on a custom
-type, `@prim("i32_add")` on an annotation (`core.md` C13), `@extern` and
-`@externPure` on an annotation (`ffi.md` F1), a bare `@capability` on a
-value that mints a capability (D258), a bare `@inline` on a value `core`
-wants opened at every call (D545), a bare `@affine` on a custom type whose
-values are used at most once (geng-lang `m4-own.md` D921), and a bare
-`@measure` on a value a refinement's predicate may call (geng-lang
-`m4-refine-t1.md` TO14).
+type, `@prim("i32_add")` on an annotation, `@extern` and
+`@externPure` on an annotation, a bare `@capability` on a
+value that mints a capability, a bare `@inline` on a value `core`
+wants opened at every call, a bare `@affine` on a custom type whose
+values are used at most once, and a bare
+`@measure` on a value a refinement's predicate may call.
 
 An attribute follows the documentation comment and precedes the declaration.
 -}
@@ -510,7 +509,7 @@ externNamesLoopParser names =
 
 {-| The rest of an extern declaration: more `@extern` rows, then the name, the
 colon and the type, as `primParser` reads them, and then the Geng body if one
-follows (D222).
+follows.
 -}
 externParser : AST.ExternImpl -> Parser Context Error DeclarationValue
 externParser first =
@@ -619,8 +618,8 @@ deriveLoopParser classes =
 `class`, space, an upper-case name — is `backtrackable`: anything else is a
 value named `class`, which `Html.Attributes` and `Svg.Attributes` both are.
 
-The body is optional (D133), for the same reason and by the same means as an
-annotation's context: `classes.md` §1.2's closed classes have no methods, so
+The body is optional, for the same reason and by the same means as an
+annotation's context: a closed class has no methods, so
 `class Num a` has to be a declaration, and `where` is several tokens past the
 point where the two shapes diverge. So the whole `where`-block is
 `backtrackable` and a class with no body costs one failed attempt.
@@ -665,8 +664,7 @@ member starting in the same column as the first.
 The column rule is what ends the block. Without it the loop keeps reading
 whatever follows the declaration — a top-level `x : Int` parses perfectly well
 as another class method — and the declaration below silently becomes a member
-of the one above it. The Haskell front end says the same thing with
-`Space.checkAligned`.
+of the one above it.
 -}
 blockParser : Parser Context Error a -> Parser Context Error (Array a)
 blockParser memberParser =
@@ -744,9 +742,8 @@ classMethodParser =
         |> Parser.keep (Parser.mapError TypeError Type.annotation)
 
 
-{-| A method's own doc comment, on the rows above its name and at its column
-(geng-lang `geng-doc.md` Dnene128). The name must start at the doc's column,
-as the Haskell front end's `Space.checkAligned` asks, so a declaration in
+{-| A method's own doc comment, on the rows above its name and at its column.
+The name must start at the doc's column, so a declaration in
 column 1 after a stray doc never becomes a method.
 -}
 classMethodDocParser : Parser Context Error (Maybe (SourcePosition.Located String))
@@ -1026,7 +1023,7 @@ variantLoopParser variants =
         ]
 
 
-{-| `@prim("i32_add")` and the annotation under it (`core.md` C13).
+{-| `@prim("i32_add")` and the annotation under it.
 
 The attribute has already been read; what is left is the name, the colon and
 the type. There is no equation, because the primitive the attribute names is

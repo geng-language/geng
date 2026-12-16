@@ -6,7 +6,7 @@ results to the terminal. `geng test` uses it for a project whose runtime is
 
 ## Quick start
 
-```gren
+```geng
 module Main exposing (main)
 
 import Expect

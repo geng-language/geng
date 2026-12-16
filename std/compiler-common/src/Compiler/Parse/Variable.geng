@@ -248,10 +248,6 @@ or `0` if it is not a letter. Below 128 this is always `0`: the callers ask
 `Char.isLower`, `Char.isUpper` and `Char.isAlphaNum` first, and the generator
 refuses a database in which the ASCII letters are anything but `A`-`Z` and
 `a`-`z`.
-
-These were `\p{Ll}` and `\p{Lu}` regexes, which asked the host's Unicode
-version and left out titlecase, modifier and "other" letters that the Haskell
-frontend accepts (`docs/m1b-str.md` §T23).
 -}
 letterClass : Char -> Int
 letterClass char =
@@ -306,17 +302,13 @@ isInner char =
 
 
 {-| Parse a keyword, and require that the source does not simply continue into
-a longer name: `type` in `typeOf` is not the keyword.
+a longer name: `type` in `typeOf` is not the keyword, and neither is `type` in
+`typeé`, `typeｚ` or `type𝐚`.
 
-`String.Parser.Advanced.keyword` already does that, but it decided where a word
-ends with `Char.isAlphaNum`, which is ASCII by contract and is not what a Geng
-identifier is. Every non-ASCII letter therefore looked like the end of the
-keyword, and `typeé`, `typeｚ` and `type𝐚` were each split into a keyword and a
-remainder that then failed to parse — while the reference compiler accepts all
-three. `core`'s now ends a word at a letter or number in any script (geng-lang
-D641), which is still not a Geng name, since a name takes no digit above ASCII.
-The predicate is not a parameter of that function, so this parser brings its
-own, over the same `isInner` that `lowerCase` and `upperCase` chomp with.
+`String.Parser.Advanced.keyword` ends a word at a letter or number in any
+script, which is not what a Geng name is, since a name takes no digit above
+ASCII. The predicate is not a parameter of that function, so this parser brings
+its own, the same `isInner` that `lowerCase` and `upperCase` chomp with.
 
     String.Parser.run (keyword "type" Nope) Compiler.Parse.Context.empty source
 -}

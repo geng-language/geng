@@ -1,16 +1,18 @@
-# Core Modules
+# core
 
-Every Gren project needs this package!
+Every Geng program uses this package. It provides the basics, such as
+numbers, strings and comparison, and the data structures: arrays,
+dictionaries and sets. It also has `Task`, the way a program describes
+work for its runtime to do.
 
-It provides **basic functionality** like addition and subtraction as well as **data structures** like arrays, dictionaries, and sets.
+`core` ships with the compiler, so a manifest never lists it.
 
-> **New to Gren?** Go to [gren-lang.org](https://gren-lang.org) for an overview.
+## Default imports
 
-## Default Imports
+Some of its modules are imported into every module without writing it, as
+if every file began with:
 
-The modules in this package are so common, that some of them are imported by default in all Gren files. So it is as if every Gren file starts with these imports:
-
-```gren
+```geng
 import Basics exposing (..)
 import Array exposing (Array)
 import Maybe exposing (Maybe(..))
@@ -22,4 +24,6 @@ import Debug
 import Inspect exposing (Inspect)
 ```
 
-The intention is to include things that are both extremely useful and very unlikely to overlap with anything that anyone will ever write in a package. By keeping the set of default imports relatively small, it also becomes easier to use whatever version of `map` suits your fancy. Finally, it makes it easier to figure out where the heck a function is coming from.
+The set is kept small: things that are useful everywhere and unlikely to
+clash with a name of your own. Everything else is imported by name, so you
+can always tell where a function comes from.

@@ -36,27 +36,24 @@ module Compiler.Outline exposing
 {-| Module for working with `geng.toml` files.
 
 A project is a directory with a `geng.toml` in it, which is an application's or
-a package's (Geng's `packaging.md` K3 and K8):
+a package's:
 
     [application]
     geng = "0.1.0 <= v"
     runtime = "node"
 
     [dependencies]
-    "github.com/geng-language/node" = "6.1.0 <= v < 7.0.0"
+    "github.com/geng-language/argparse" = "0.1.0 <= v < 0.2.0"
 
-    [sources]
-    "github.com/geng-language/node" = { path = "../node" }
-
-It was `gren.json`. The JSON shape survives as what the front end hands the
-backend and what a package bundle holds, since neither is a file anyone writes,
-and it is what [toJson](#toJson) and [pkgJsonDecoder](#pkgJsonDecoder) speak.
+The JSON the backend reads and a package bundle holds has a different shape.
+No one writes it by hand. [toJson](#toJson) writes it and
+[pkgJsonDecoder](#pkgJsonDecoder) reads it.
 
 @docs Outline, AppOutline, appPlatform, runtimesFor, PkgOutline, Exposed, PackageTarget, Source, fileName, defaultSummary
 
 ## Read from disk
 
-A workspace (geng-lang `workspaces.md` Dnene124) is a `geng.toml` with a
+A workspace is a `geng.toml` with a
 `[workspace]` table and no other but `[sources]`: the directories of its
 members, the `geng` range a member that names none takes, and `[sources]` that
 apply to every member. [readManifest](#readManifest) says which kind a file
@@ -74,6 +71,10 @@ inherits.
 ## JSON
 
 @docs pkgJsonDecoder, toJson
+
+## A package's native build flags
+
+@docs NativeFlags, noNativeFlags
 -}
 
 import Bytes
@@ -114,33 +115,32 @@ built for, `js` unless it says otherwise.
 `erlangLibraries` is a `beam` application's `erlang-libraries`: directories
 relative to the manifest, each holding OTP applications as `ERL_LIBS` has them
 (`rebar3`'s `_build/default/lib`), for the Erlang libraries its `src/Ext`
-modules use and that Geng does not fetch (geng-lang `m2-interop.md` D418).
+modules use and that Geng does not fetch.
 Only a `beam` application may have any.
 
 `name` and `version` are a `beam` application's OTP identity: the
 application's name, an Erlang atom that is also its directory and its `.app`
-file's, and its version, which is the `.app`'s and a release's (geng-lang
-`m2-otp-app.md` D432). A build without them names the application after its
+file's, and its version, which is the `.app`'s and a release's. A build without them names the application after its
 output and gives it version 0.0.0; a release asks for both. `supervisor`
 names the module whose `supervisor : Beam.Supervisor.Supervisor` is the
-application's supervision tree, which the application starts (D436).
+application's supervision tree, which the application starts.
 
 `pkgConfig` is the `[native]` table's `pkg-config`: the `pkg-config` modules the
-application's own `src/Ext/*.c` needs, as a package's is (geng-lang D890, D891).
+application's own `src/Ext/*.c` needs, as a package's is.
 `libraries` is its `libraries`: system libraries its C calls that no
 `pkg-config` module names, such as Windows' `gdi32`, each linked as
-`-l<name>` (geng-lang Dnene36). `subsystem` is `"console"` or `"gui"`: on
+`-l<name>`. `subsystem` is `"console"` or `"gui"`: on
 Windows a `gui` program is linked for the GUI subsystem, so that no console
-opens beside it (Dnene37); elsewhere it is not read. `nativeFlags` is the
-rest of the table, how its own C and C++ are compiled and linked (geng-lang
-Dgmk70, [NativeFlags](#NativeFlags)). Only a `native` application may have
+opens beside it; elsewhere it is not read. `nativeFlags` is the
+rest of the table, how its own C and C++ are compiled and linked
+([NativeFlags](#NativeFlags)). Only a `native` application may have
 any of them.
 
 `allowNewer` is its `allow-newer`: the packages whose `geng` range's upper
 bound the application overrules, because its author has checked that they
 build with a later compiler than their authors said. A package's lower bound
 still holds. Only an application may say it, since it is the one whose build
-is tested (geng-lang `releasing.md` §RL13.2).
+is tested.
 -}
 type alias AppOutline =
     { runtime : Runtime
@@ -167,23 +167,23 @@ type alias AppOutline =
 {-| A package declares what it is and what it works with.
 
 A package may have `[sources]` too. They apply when the package is the project
-being built, and never when it is someone else's dependency (K9).
+being built, and never when it is someone else's dependency.
 
-Its `runtime` may be any of D24's, including those the compiler does not build
-for, which a build refuses when it needs the package (D319). Its `target` is
-what it declares, if it declares one; what its externs serve is derived by the
-backend and checked against it (D318).
+Its `runtime` may be any runtime, including those the compiler does not build
+for, which a build refuses when it needs the package. Its `target` is what it
+declares, if it declares one; what its externs serve is derived by the backend
+and checked against it.
 
 `testDependencies` and `testRuntimes` are its `[test-dependencies]` and its
-`[test]` table's `runtimes` (geng-lang `workspaces.md` Dnene123): what only
+`[test]` table's `runtimes`: what only
 `geng test` reads, building the modules in its `tests/` against the package.
 A package that depends on this one never sees them.
 
 `pkgConfig` is its `[native]` table's `pkg-config`: the `pkg-config` modules its
 `src/Ext/*.c` needs. A native build compiles that C with their `--cflags` and
-links their `--libs` after every object (geng-lang D890). `libraries` is the
-table's system libraries, linked as `-l<name>` after them (Dnene36).
-`nativeFlags` is the rest of the table (Dgmk70). A build for any other target
+links their `--libs` after every object. `libraries` is the table's system
+libraries, linked as `-l<name>` after them. `nativeFlags` is the rest of the
+table ([NativeFlags](#NativeFlags)). A build for any other target
 does not read any of them.
 -}
 type alias PkgOutline =
@@ -227,7 +227,7 @@ type Exposed
 
 
 {-| Where the packages under a prefix come from, instead of the git server the
-identifier names (K9). The key the source is filed under is an identifier, or a
+identifier names. The key the source is filed under is an identifier, or a
 prefix of some, and the longest key that is a prefix of an identifier is the one
 that applies.
 
@@ -283,7 +283,7 @@ readFromPath fsPerm path =
 
 
 {-| [readFromPath](#readFromPath) for a workspace's member, which takes the
-workspace's `geng` range when it names none (Dnene124).
+workspace's `geng` range when it names none.
 -}
 readFromPathIn : Maybe SemanticVersionRange -> FileSystem.Permission -> Path -> Task ReadFromPathError Outline
 readFromPathIn inherited fsPerm path =
@@ -308,8 +308,8 @@ readFromString =
 
 
 {-| Read the `[sources]` of a file that has nothing else, which is what the
-user's `config.toml` is: the same table applied to every build on the machine
-(K9).
+user's `config.toml` is: the same table applied to every build on the
+machine.
 -}
 readSources : String -> Result Decode.Error (Dict String Source)
 readSources =
@@ -386,7 +386,7 @@ gengField inherited =
                     )
 
 
-{-| A workspace's manifest (geng-lang `workspaces.md` Dnene124): its members'
+{-| A workspace's manifest: its members'
 directories, each relative to it and inside it; the `geng` range a member
 that names none takes; and `[sources]` that apply to every member.
 -}
@@ -405,7 +405,7 @@ type Manifest
     | Workspace WorkspaceOutline
 
 
-{-| Read a `geng.toml` that may be a workspace's (Dnene124). A member is read
+{-| Read a `geng.toml` that may be a workspace's. A member is read
 here as any other project is, so one that names no `geng` is refused: read it
 with [readFromPathIn](#readFromPathIn) once its workspace is known.
 -}
@@ -522,7 +522,7 @@ onlyKeys allowed =
 
 
 {-| How a native build compiles and links a package's own C and C++, past
-`pkg-config` and `libraries` (geng-lang `ffi.md` F9, Dgmk70): the `[native]`
+`pkg-config` and `libraries`: the `[native]`
 table's `include-directories` and `library-directories`, relative to the
 manifest, each passed as `-I` or `-L` with the package's directory in front;
 and its `c-flags`, `cxx-flags` and `link-flags`, passed as they are, the
@@ -530,7 +530,7 @@ first two to its C and its C++ after every flag of the build's own, the last
 to the link after every object. A package with any of them is compiled on its
 own, as one with `pkg-config` modules is, so that its flags reach its C and
 no one else's. Each value may name an environment variable as `${NAME}`,
-which `Terminal.Native` replaces when it builds (Dgmk74); a directory that
+which the compiler replaces when it builds; a directory that
 begins with one may be outside the package.
 -}
 type alias NativeFlags =
@@ -901,11 +901,10 @@ reachesRuntime application =
             )
 
 
-{-| The runtimes a target reaches, which is `m1b-manifest.md` §MF9.5's table
-(D405). `wasm` reaches what `js` does, since D77 serves it with `js` externs.
-Of `native`'s row, `any`, `os` and `host` are built, `host` being a library
-(D619); no runtime below `os` is yet, so those are refused before the table is
-asked.
+{-| The runtimes a target reaches. `wasm` reaches what `js` does, since `js`
+externs serve `wasm` too. Of `native`'s runtimes, the compiler builds all
+but `darwin` ([Compiler.Runtime.isBuilt](Compiler.Runtime#isBuilt)); `host` is
+for a library.
 -}
 runtimesFor : String -> Array Runtime
 runtimesFor target =
@@ -920,8 +919,9 @@ runtimesFor target =
             [ Runtime.Any, Runtime.Browser, Runtime.Node ]
 
 
-{-| The platform the backend is told an application is: its runtime's, which
-for `beam` is `node` (D405, `Compiler.Runtime.toPlatform`).
+{-| The platform the backend is told an application is: its runtime's, as
+[Compiler.Runtime.toPlatform](Compiler.Runtime#toPlatform) gives it, which for
+`beam`, `os` and the operating systems under it is `node`.
 -}
 appPlatform : AppOutline -> Platform
 appPlatform app =
@@ -1953,8 +1953,7 @@ exposedModulesEncoder exposed =
 
 {-| The outline as JSON, for the backend and for a package bundle.
 
-The shape is `gren.json`'s, which is what the backend decodes, and nothing in it
-is read by a person. An application's dependencies there are the versions
+The shape is the one the backend decodes, and no person reads it. An application's dependencies there are the versions
 chosen for them, so the chosen versions are passed in: the ones the application
 lists become `direct` and the rest `indirect`. A package's are its ranges, but
 for one written `"workspace"`, which is the version chosen for it.

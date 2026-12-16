@@ -616,11 +616,16 @@ def help_pages_current() -> list[str]:
     return [] if p.returncode == 0 else [p.stderr.strip()]
 
 
-# The documentation site's packages (§DC24): the standard ones above, and the
-# two that joined the standard library at step 1.2 (`releasing.md` §RL16).
+# The documentation site's packages (§DC24): the standard ones above, the two
+# that joined the standard library at step 1.2 (`releasing.md` §RL16), and the
+# compiler's own three.
 SITE_PACKAGES = dict(STANDARD)
 SITE_PACKAGES["toml"] = REPO / "std/toml"
 SITE_PACKAGES["civil-time"] = REPO / "std/civil-time"
+# and the three for programs that read and write Geng source
+SITE_PACKAGES["compiler-common"] = REPO / "std/compiler-common"
+SITE_PACKAGES["format"] = REPO / "std/format"
+SITE_PACKAGES["compiler-node"] = REPO / "std/compiler-node"
 SITE_KNOWN = HERE / "docs-site-known.txt"
 
 
@@ -733,6 +738,15 @@ def site_checks(root: Path, names: list[str]) -> list[str]:
                            ('class="home" href="https://geng-lang.org"', "link back to geng-lang.org")):
             if want not in text:
                 problems.append(f"{rel} has no {what}")
+    # The header stays at the top, and the module list keeps its place when a
+    # link in it loads another page (geng-language.github.io has the same)
+    css, js = page("docs.css"), page("docs.js")
+    if not re.search(r"\.top \{[^}]*position: sticky", css):
+        problems.append("docs.css does not keep the header at the top")
+    if "max-height: calc(100vh - var(--top" not in css:
+        problems.append("docs.css does not fit the module list below the header")
+    if "sessionStorage" not in js or "kept.at" not in js:
+        problems.append("docs.js does not keep the module list's place across pages")
     return problems
 
 

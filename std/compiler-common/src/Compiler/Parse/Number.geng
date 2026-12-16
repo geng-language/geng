@@ -25,14 +25,11 @@ import String.Parser.Advanced as Parser exposing (Parser)
 
 **An integer literal is carried as the text it was written as, not as a
 number**, and `Hex` the same. A host `Int` is a double here, so accumulating
-digits into one is wrong above `2^53` -- and wrong *silently*, which is how
-`geng fmt` came to rewrite `9223372036854775807` as `9223372036854778000`
-(`docs/m1a-fmt.md` §F12, `docs/m1b-int.md` §I14.5 and §I16). D2 gives Geng
+digits into one would be wrong above `2^53` -- and wrong *silently*. Geng has
 integers this parser cannot hold in any one type: no single type covers both
 `Int64.minValue` and `UInt64.maxValue`. So the parser says what was *written*
-and the frontend that knows the literal's type decides what number it is, which
-is what the `FloatingPoint` case has always done with its `text` and what D149
-says about width. A caller that needs a small number -- an operator's
+and the frontend that knows the literal's type decides what number it is, as
+the `FloatingPoint` case does with its `text`. A caller that needs a small number -- an operator's
 precedence, a unicode escape -- reads it back with `String.toInt`.
 -}
 type Outcome
@@ -43,11 +40,10 @@ type Outcome
 
 {-| The kind of errors that can happen while parsing numbers.
 
-`RetiredSuffix` is `42i64`, a suffix D359 retired for `(42 : Int64)`
-(`docs/expr-annotation.md` §EA12), and it carries that annotation, written with
-the digits as they were. A letter after the digits was always refused, so the
-suffix needs no rule to be an error; it is recognized only so that the error
-can say what to write instead, as the Haskell parser's does.
+`RetiredSuffix` is a suffix such as `42i64`, which Geng does not have; the
+parser reads it so it can say what to write instead, `(42 : Int64)`. It carries
+that annotation, written with the digits as they were. A letter after the
+digits is refused anyway, so the suffix needs no rule to be an error.
 -}
 type Error
     = NotANumber
@@ -147,7 +143,8 @@ zeroOrHigher =
             )
 
 
-{-| The eight suffixes D359 retired, each answering the type it named. There is
+{-| The eight suffixes Geng does not have, each answering the type it would
+name. There is
 no `f32` on a hex literal: `f`, `3` and `2` are hex digits, so
 [hexDigits](#hexDigits) has already eaten them and `0xFFf32` is the number
 `0xFFF32`.

@@ -1,8 +1,19 @@
-# Re-usable Compiler Functionality
+# compiler-common
 
-This package exposes functionality used by the Gren compiler, like the parser and definitions
-for module- and package-names, that doesn't rely on anything platform specific.
+The parts of the Geng compiler that do not depend on a platform, for programs
+that read Geng source.
 
-You will find additional functionality in [gren-lang/compiler-node](https://packages.gren-lang.org/package/gren-lang/compiler-node/latest/overview).
+This is a standard package. It ships with the compiler, so a manifest never
+lists it.
 
-You can use this package to analyze Gren code or Gren projects.
+It has:
+
+- the parser, for whole modules or for single declarations, expressions,
+  patterns and types
+- the source AST the parser produces
+- module and package names
+- semantic versions and version ranges
+- licenses, runtimes and dependency selection
+
+The parts that need Node, such as reading a project from disk, are in the
+`compiler-node` package.

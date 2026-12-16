@@ -295,7 +295,7 @@ term =
 
 
 {-| What follows a `(` in a type: a named type, `(b : Bytes)` or
-`(i : Int where 0 <= i)` (geng-lang `m4-refine.md` D814), or a parenthesized
+`(i : Int where 0 <= i)`, or a parenthesized
 one. A name followed by a colon is what tells them apart, since a type
 variable is never followed by one, so that much is backtrackable and
 `(a -> b)` costs one failed attempt.
@@ -325,7 +325,7 @@ named =
 
 {-| A `where` and its predicate, when one follows a type: in a named type,
 `(i : Int where 0 <= i)`, and after a record field's type, `index : Int where
-index < Array.length items` (geng-lang `m4-refine-t1.md` TO8, Dnene15).
+index < Array.length items`.
 -}
 whereClause : Parser Context Error (Maybe AST.Refinement)
 whereClause =
@@ -339,10 +339,11 @@ whereClause =
         ]
 
 
-{-| A name and its colon, with `taken` before the name when it is written
-(geng-lang `m4-own.md` D920). `taken` is a keyword only there: `(taken : Int)`
-names a value `taken`. `moved`, the mark's word until geng-lang Dnene18, is
-refused there with `RetiredMoved`, and is still a name in `(moved : Int)`.
+{-| A name and its colon, with `taken` before the name when it is written.
+`taken` is a keyword only there: `(taken : Int)` names a value `taken`. `moved`
+before a name is a word Geng does not have; the parser reads it so that
+`RetiredMoved` can say to write `taken` instead. `(moved : Int)` still names a
+value `moved`.
 -}
 namedHead : Parser Context Error { takenAt : Maybe SourcePosition.Position, name : SourcePosition.Located String }
 namedHead =
@@ -376,16 +377,13 @@ namedHead =
 
 
 {-| A refinement's predicate, read by its own grammar rather than by the
-expression parser, which imports this module (D815). It holds what D808
-allows: integer literals, names, a qualified function applied to one name (a
+expression parser, which imports this module. It holds integer literals, names, a qualified function applied to one name (a
 measure, `Bytes.length b`), `True`, `False`, `not`, unary `-`, the operators
-`+ - * // < <= > >= == /= && ||` and parentheses; and since Dgmk6 the
-remainders `modBy`, `divFloor` and `remainderBy` of two operands (geng-lang
-`m4-refine-wrap.md` §WR5); and since Dgmk12 `Bitwise`'s methods, qualified
-as code writes them, `Bitwise.and 255 x`, each operand as a remainder's is
-(§WR12); and since Dgmk31 `^`, which the compiler folds when both sides are
-literals (§WR37) and keeps with a literal base and an exponent a value
-names (§WR38).
+`+ - * // < <= > >= == /= && ||` and parentheses; the remainders `modBy`,
+`divFloor` and `remainderBy` of two operands; `Bitwise`'s methods, qualified
+as code writes them, `Bitwise.and 255 x`, each operand as a remainder's is;
+and `^`, which the compiler folds when both sides are literals and keeps with a
+literal base and an exponent a value names.
 
 The operators are read as a chain nested to the left, as the expression parser
 reads them, and are given their precedence where every chain is, so a
@@ -478,7 +476,7 @@ integer =
 
 {-| A name and its fields, `not` and what it negates, or a name applied to a
 name or its field: a program's own measure, written bare in its module or
-exposed by an import, `size t` (geng-lang `m4-refine-t1.md` TO14). -}
+exposed by an import, `size t`. -}
 lowerOperand : SourcePosition.Position -> String -> Parser Context Error AST.Expression
 lowerOperand start name =
     Parser.succeed (\end -> SourcePosition.at start end (AST.Var { name = name, varType = AST.LowVar }))
@@ -525,11 +523,9 @@ lowerOperand start name =
 {-| A remainder's divisor or dividend, and the space after it: a literal, a
 name and its fields, a negation of one of these, or a chain in parentheses;
 never a call, so that `modBy d n` reads as it does in code. A name followed
-by a name would otherwise be a call, `d n` (found by the formatter's random
-modules), and a measure, `modBy Array.length a n`, would mean what no
+by a name would otherwise be a call, `d n`, and a measure, `modBy Array.length a n`, would mean what no
 expression means: in code that is `modBy` given three arguments. A measure
-is written in parentheses here, as it is in code (geng-lang
-`m4-refine-wrap.md` §WR9).
+is written in parentheses here, as it is in code.
 -}
 remainderOperand : Parser Context Error AST.Expression
 remainderOperand =
@@ -560,8 +556,7 @@ remainderOperand =
             )
 
 
-{-| The remainders a predicate may call with two operands, divisor first
-(geng-lang `m4-refine-wrap.md` §WR5).
+{-| The remainders a predicate may call with two operands, divisor first.
 -}
 remainders : Array String
 remainders =
@@ -569,14 +564,9 @@ remainders =
 
 
 {-| The qualified functions a predicate may call with operands that are not
-paths: `Bitwise`'s methods (geng-lang `m4-refine-wrap.md` §WR12, §WR27), and
-the `BigInt` module's exact functions (§WR43), and a container's `member`
-(§WR47), each by its name. Those of one operand are `oneOperand`; the rest
+paths: `Bitwise`'s methods, the `BigInt` module's exact functions, and a container's
+`member`, each by its name. Those of one operand are `oneOperand`; the rest
 take two.
-
-The compiler's parser reads these, the operators and `remainders` from its
-`AST.Predicate`, the one copy; geng-lang's `harness/predicate_grammar.py`
-(the refine gate) holds these lists to it (§WR85).
 -}
 bitOperations : Array String
 bitOperations =
@@ -606,7 +596,7 @@ oneOperand =
 
 
 {-| A name's fields, each `.field` glued to what it reads, as an expression's
-are (geng-lang `m4-refine-t1.md` TO5, Dnene13): `m.index`,
+are: `m.index`,
 `Array.length m.items`.
 -}
 predicateFields : AST.Expression -> Parser Context Error AST.Expression

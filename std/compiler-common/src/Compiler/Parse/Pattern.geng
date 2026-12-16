@@ -72,16 +72,10 @@ parser =
 
 {-| Accept an optional `as <name>` suffix after a pattern.
 
-Two things it has to get right, both of which used to be wrong:
-
-  - `as` is a keyword, so it needs a word boundary after it. With `token "as"`
-    the parser matched the first two characters of a variable named `as_` and
-    then failed on the `_`, which made `as_` legal as a function's first
-    argument and rejected as its second.
-  - Every pattern that can be aliased has to go through here. `topLevelParser`
-    is the only one that accepts an unparenthesized constructor argument, and
-    it had no alias suffix, so `Just y as whole` in a `when` branch parsed as
-    far as `Just y`.
+`as` is a keyword, so it needs a word boundary after it: a longer name
+that starts with `as` is not an alias. Every pattern that can be aliased goes
+through here, including `topLevelParser`'s unparenthesized constructor
+argument, so `Just y as whole` in a `when` branch is one aliased pattern.
 
 -}
 withAlias : Parser Context Error AST.Pattern -> Parser Context Error AST.Pattern

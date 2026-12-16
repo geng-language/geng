@@ -160,10 +160,7 @@ parser =
 {-| An `if`, `when`, `let` or lambda, which runs as far as it can and so is
 never a term: not a function applied to arguments, not an argument, and not an
 operator's left operand. It is a whole expression, or the last operand of an
-operator, as the Haskell parser's `expressionOpen` and `chompExprEnd` have it
-(D86). Reading on after one took a token the block had refused, one left of a
-`when`'s branches, as an argument applied to the whole `when`, which `geng make`
-refuses.
+operator.
 -}
 blockParser : Parser Context Error AST.Expression
 blockParser =
@@ -248,9 +245,7 @@ rightOperand operator state =
 
 
 {-| A state is stepped once, after its step has succeeded, so each push is onto
-the newest array and writes in place (geng-lang D703); the arguments were a
-Builder while a push copied (m3-sweep.md §SW37), and are an Array again since
-D927, as every loop's accumulator is.
+the newest array and writes in place.
 -}
 pushStateArg : AST.Expression -> ArgOrOperatorState -> ArgOrOperatorState
 pushStateArg arg state =
@@ -451,7 +446,7 @@ letDefNamedParser =
 
 
 {-| The arguments and body of a named definition whose name has been read, up to
-the end of the body: an extern declaration's Geng body (D222).
+the end of the body: an extern declaration's Geng body.
 -}
 defArgsAndBodyParser : Parser Context Error { args : Array AST.Pattern, body : AST.Expression }
 defArgsAndBodyParser =
@@ -552,7 +547,7 @@ ifElseLoop startPos branches =
 -- MEANT
 
 
-{-| `meant REASON EXPRESSION` (geng-lang m4-refine-t1.md TO23): the keyword,
+{-| `meant REASON EXPRESSION`: the keyword,
 a capitalized name, qualified or not, then an expression, which reaches as
 far as an `if`'s last branch does. -}
 meantParser : Parser Context Error AST.Expression
@@ -650,7 +645,7 @@ whenBranchLoopParser column branches =
         ]
 
 
-{-| Succeeds only at the given column: the Haskell parser's `checkAligned`.
+{-| Succeeds only at the given column.
 -}
 aligned : Int -> Parser Context Error {}
 aligned column =
@@ -668,12 +663,10 @@ aligned column =
 -- FUNCTION
 
 
-{-| A lambda ends where its body does. The position after `function` is past
-the spaces it skips at the end, so a lambda followed by a `,` on the next row
-ended on that row, and the formatter read `[ \a -> y` ⏎ `, 1` ⏎ `]` as a list
-written on one row and joined it (geng-lang `m1a-fmt.md`). Stock Gren's parser
-ends that lambda at `y`. This one ended it on the `,`'s row from D366, which
-made a lambda a block rather than a term.
+{-| A lambda ends where its body does, and not at the position after
+`function`, which is past the spaces it skips at the end. So in
+`[ \a -> y` ⏎ `, 1` ⏎ `]` the lambda ends at `y`, not on the `,`'s row. A
+lambda is a block rather than a term.
 -}
 lambdaParser : Parser Context Error AST.Expression
 lambdaParser =
@@ -748,12 +741,11 @@ possiblyNegativeTerm =
 
 {-| The end of a parenthesized expression: `)`, or an annotation and then `)`.
 
-`(e : T)` is D358 (`docs/expr-annotation.md` §EA8 in geng-lang). The
+`(e : T)` is an annotated expression. The
 expression has already stopped in front of the colon, because `operatorParser`
 refuses a lone `:` and backtracks. The type is `Type.expression` rather than
-`Type.annotation`, so a class context is refused here as the Haskell parser
-refuses it (D86). An annotated expression is an `Annotated` inside the `Parens`,
-which is where the Haskell parser puts it too.
+`Type.annotation`, so a class context is refused here. An annotated expression is an `Annotated`
+inside the `Parens`.
 -}
 parenthesizedEnd : AST.Expression -> Parser Context Error AST.Expression
 parenthesizedEnd expr =
@@ -1067,7 +1059,7 @@ spaceParser =
 
 
 {-| Succeeds only to the right of the given column: a definition's body, which
-the Haskell parser holds to the right of the definition's own column, wherever
+must be to the right of the definition's own column, wherever
 the line it is on began.
 -}
 rightOf : Int -> Parser Context Error {}

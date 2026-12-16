@@ -85,9 +85,8 @@ spaceParser =
 
 
 {-| A module's header alone: its name and what it exposes, read without the
-rest of the module, for a tool that only asks which modules expose a name
-(geng-lang `m2-beam-toptier.md` §TT33, where `geng test` finds the modules that
-expose `tests`). It stops after the `exposing` list and asks nothing of what
+rest of the module, for a tool that only asks which modules expose a name,
+as `geng test` asks which modules expose `tests`. It stops after the `exposing` list and asks nothing of what
 follows it.
 -}
 headerParser : Parser Context Error { name : SourcePosition.Located String, exports : AST.Exposing }
@@ -422,8 +421,7 @@ importLoopParser imps =
         ]
 
 
-{-| The `import` keyword, which starts at column 1, as `gren make` has it, and
-as a declaration does since upstream's 4d2d37f (geng-lang `m3-sweep.md` D685).
+{-| The `import` keyword, which starts at column 1, as a declaration does.
 The column is checked once the keyword is read, so an import that does not
 start there is refused as an import, where a check before it would end the
 imports and leave the keyword to the declaration parser.
@@ -635,7 +633,7 @@ declarationToModulePrim decl =
 of where the parser failed, and why.
 
     import Compiler.Parse.Module as PM
-    import Compiler.Parser.Context as Context
+    import Compiler.Parse.Context as Context
     import String.Parser.Advanced as Parser
 
     when Parser.run PM.parser Context.empty source is

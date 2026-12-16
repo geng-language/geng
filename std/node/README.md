@@ -1,22 +1,17 @@
-# Gren on Node.js
+# node
 
-This package allows you to create Gren programs that run on the Node.js runtime.
+Geng programs that run on Node.js: files, processes, the terminal, HTTP
+and WebSocket servers, and the other parts of Node a program needs.
 
-**I highly recommend working through the [guide](https://gren-lang.org/book/) to learn how to use Gren.**
+`node` ships with the compiler, so a manifest never lists it. Programs
+built for Node need Node.js 22 or later.
 
-## Creating a node application
+## A first program
 
-In addition to [installing gren](https://gren-lang.org/install), you'll need the current [node LTS](https://nodejs.org/en) release.
+In an empty directory, `geng init --platform=node` writes a `geng.toml`
+and `src/Main.geng`:
 
-Initialize a gren application that targets node:
-
-```
-gren init --platform=node
-```
-
-Create a `src/Main.gren` file:
-
-```elm
+```geng
 module Main exposing (main)
 
 import Console
@@ -27,14 +22,11 @@ main =
     Console.write "Hello, World!\n"
 ```
 
-compile and run with
+Build and run it with:
 
 ```
-gren make src/Main.gren
-node app
+geng run Main
 ```
-
-See the [cat example](https://github.com/gren-lang/example-projects/tree/main/cat) for a more complex example.
 
 ## Applications, sub-systems and permissions
 
@@ -44,7 +36,7 @@ A sub-system must be initialized before it is used, and only the application may
 
 Below is an example of initializing the `FileSystem` sub-system and using the permission it answers:
 
-```gren
+```geng
 main : Task Never {}
 main =
     FileSystem.initialize

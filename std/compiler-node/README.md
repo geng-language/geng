@@ -1,8 +1,19 @@
-# Re-usable Compiler Functionality on Node.js
+# compiler-node
 
-This package exposes functionality used by the Gren compiler which is Node.js specific. This includes things
-like finding all the source files of a project.
+Compiler functionality that is specific to Node.js, for programs that work with
+Geng projects.
 
-You will find additional functionality in [gren-lang/compiler-common](https://packages.gren-lang.org/package/gren-lang/compiler-common/latest/overview).
+This is a standard package. It ships with the compiler, so a manifest never
+lists it.
 
-You will probably use this module as an extension of `gren-lang/compiler-common`.
+It covers:
+
+- `Compiler.Outline`: reading and writing `geng.toml`, and finding a project's
+  source files.
+- `Compiler.Lock`: reading and writing `geng.lock`.
+- `Compiler.Package`: loading a package from disk, and reading and writing
+  package bundles.
+- `Compiler.Paths`: the paths the compiler uses, such as a project's root and
+  the compiler's cache.
+
+The parts that do not depend on Node.js are in the `compiler-common` package.

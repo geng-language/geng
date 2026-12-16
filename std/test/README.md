@@ -15,7 +15,7 @@ and the runners' reports are those of
 
 ## Quick start
 
-```gren
+```geng
 module Strings exposing (suites)
 
 import Expect
