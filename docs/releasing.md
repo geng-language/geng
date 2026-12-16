@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -4476,3 +4476,83 @@ With a `v0.1.1` added to geng-diff and a wrong commit expected for explore,
 the rehearsal fails three ways: `outdated` names 0.1.1, `install` refuses
 the unreleased 0.1.1 (its manifest says 0.1.0), and the lock check names
 explore's commit.
+
+### RL22.17 · The documentation, the release notes, and the release scripts (2026-12-15, on gmktec7)
+
+Gilbert asked for the release notes and the standard library's documentation
+tree, then for the compiler's own packages to be documented too, for the
+source tarball's gaps to be closed, and to know whether the applications had
+been built with a toolchain built from source.
+
+**The documentation.** Every standard package's published pages were read
+for what a first release should not say: decision and section references,
+paths to this tree's `docs/`, and Gren's history where Geng's present was
+meant. Removed from the doc comments of `core`, `node`, `os`, `url`, `test`
+and the runners, and from `compiler-common`, `format` and `compiler-node`,
+whose doc comments were the compiler developers' notes. The READMEs of
+`core`, `node`, `toml`, `civil-time`, `format`, `compiler-common` and
+`compiler-node` are rewritten for Geng; `toml`'s and `civil-time`'s notes on
+their own tests moved to a `TESTING.md` beside each, which is not shipped.
+Comparisons that help a reader who knows Gren or Elm stay. Four docs were
+wrong and are fixed: `SemanticVersionRange.of` said it answers `Nothing` for
+the opposite order to the one it does; `Compiler.Platform` said `gren.json`
+names a platform; `Compiler.Outline.runtimesFor` said `linux` and `windows`
+are not built, which `Compiler.Runtime.toPlatform` builds as `node` (its
+`built` list, which the refusing messages name, still leaves them out); and
+`Compiler.Package` said bundles live in `gren_packages`.
+
+`compiler-common`, `format` and `compiler-node` are now in the site's tree,
+which `harness/docs.py`'s `SITE_PACKAGES` names: 20 packages.
+`compiler-common` needed `@docs checkStartOfLine`, and `compiler-node`
+`@docs NativeFlags, noNativeFlags`. Two fixes in `Docs.Site`:
+
+- A line of indented code that begins with `#` (TOML's comments, in
+  `Compiler.Lock`'s example) was taken as a heading for the page's list of
+  sections, which linked to an anchor nothing had. Four spaces or a tab
+  before it make it code.
+- The header stays at the top of the window, the module list fits below it
+  (`--top`, the header's height, which `docs.js` keeps as the header wraps),
+  and a link clicked in the list is at the same height on the screen when
+  its page loads, though each module's page opens that module's contents in
+  the list. A page reached another way scrolls the list only as far as it
+  must to show the current module. geng-lang.org's sidebar had the same
+  fixes. `site_checks` holds the CSS and the script to it; on the pages
+  published before, its three checks fail.
+
+Taking four lines out of `BigInt`'s module comment moved two of its refined
+signatures, whose positions Core records, so `core-golden`'s three
+`deps.sha256` were recorded again; the dumps differ in those two positions
+alone.
+
+**The release notes** are `release/notes/0.1.0.md`: how to install and what
+a machine needs beside the tarball, what is in the release, the known limits,
+and what 0.2 will break. There is no *Breaking* section, since nothing was
+released before.
+
+**The scripts.** `release/src-tarball.py` and `release/tree/` already made
+and built the source tarball (§RL22.8). What was missing:
+
+- `release/apps.sh BINARY-TARBALL [app ...]`: puritty (`app/build.sh`,
+  `app/build-windows.sh`, `app/tests/run.sh`), the Story Point Saloon
+  (`bin/build-server`, `bin/build-web`, `bin/test`) and Oh No! Type!
+  (`make site`, `make test`), each its committed tree, built by its own
+  scripts with the tarball's toolchain. Those scripts run a geng-lang
+  checkout's compiler from `GENG_LANG`, so `GENG_LANG` is a stand-in whose
+  `compiler/app`, `compiler/geng`, `compiler/help` and `std` are the
+  tarball's; Node, clang, mingw-w64, Erlang and rebar3 come from the
+  devboxes, as a user's machine supplies them, and the separate packages from
+  `vendor/`, where the applications' `[sources]` name them.
+- `release/release.sh OUTDIR`: the source tarball, the binary tarball from it,
+  `gate.sh` in the three images, `apps.sh`, the sums and the notes. It is what
+  a tag's workflow will run; until there is one it runs here.
+
+On this morning's binary tarball `apps.sh` passes everything: puritty's Linux
+and Windows programs and its tests, the saloon's server, page and tests, and
+ohnotype's game and tests. Its first runs found two things outside the
+toolchain: puritty's Linux build needs its devbox's X headers, so it runs
+under `devbox run`; and ohnotype's `make test` reads `build/gen/`, which only
+`make site` writes, so a fresh checkout's `make test` fails (its Makefile's
+`test` target lacks that dependency). `apps.sh` runs `make site` first.
+
+`getting-started` on the site gains "Building from source", and the notes a
+paragraph on the source tarball.
