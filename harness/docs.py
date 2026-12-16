@@ -196,6 +196,21 @@ def core_checks(found: dict) -> list[str]:
     if narrow:
         problems.append(f"core's modules that do not serve every target: {narrow}")
     problems += geng_module_checks(found)
+    problems += std_version_checks()
+    return problems
+
+
+def std_version_checks() -> list[str]:
+    """Every standard package's manifest says the toolchain's version: they
+    are released with it and are not chosen apart from it (Dnene156)."""
+    want = toolchain_version()
+    problems = []
+    for manifest in sorted((REPO / "std").glob("*/geng.toml")):
+        m = re.search(r'^version = "([^"]*)"', manifest.read_text(), re.M)
+        if m is None:
+            problems.append(f"std/{manifest.parent.name}/geng.toml has no version")
+        elif m.group(1) != want:
+            problems.append(f"std/{manifest.parent.name} is version {m.group(1)}, and the toolchain is {want}")
     return problems
 
 
@@ -775,6 +790,16 @@ def site_checks(root: Path, names: list[str]) -> list[str]:
         problems.append("docs.css does not fit the module list below the header")
     if "sessionStorage" not in js or "kept.at" not in js:
         problems.append("docs.js does not keep the module list's place across pages")
+    # The standard packages carry the toolchain's version, which the title
+    # says once; no page says it again beside a package's name (Dnene156)
+    index = page("index.html")
+    if f"<title>Geng {toolchain_version()} standard library</title>" not in index:
+        problems.append(f"index.html's title does not name Geng {toolchain_version()}")
+    for rel in ("index.html", "core/index.html", "core/Array.html"):
+        if 'class="version"' in page(rel):
+            problems.append(f"{rel} shows a package's version beside its name")
+    if "<title>Array · core</title>" not in page("core/Array.html"):
+        problems.append("core/Array.html's title is not Array · core")
     return problems
 
 

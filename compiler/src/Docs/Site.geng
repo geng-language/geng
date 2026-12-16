@@ -59,7 +59,29 @@ type alias Config =
     { title : String
     , generator : String
     , brand : Bool
+    , packageVersions : Bool
     }
+
+
+{-| A package's version after its name, as text and as a span; nothing in a
+tree whose packages carry the toolchain's version, which its title says once
+(the standard library's: Dnene156). -}
+versionText : Tree -> Read -> String
+versionText tree r =
+    if tree.config.packageVersions then
+        " " ++ r.package.version
+
+    else
+        ""
+
+
+versionSpan : Tree -> Read -> String
+versionSpan tree r =
+    if tree.config.packageVersions then
+        " " ++ H.tag "span" [ H.attr "class" "version" ] (H.escape r.package.version)
+
+    else
+        ""
 
 
 packageEncoder : Package -> Encode.Value
@@ -587,8 +609,7 @@ treeIndex tree =
             H.tag "li"
                 []
                 (H.tag "a" [ H.attr "href" (packageDir r.package.name ++ "/index.html") ] (H.escape r.package.name)
-                    ++ " "
-                    ++ H.tag "span" [ H.attr "class" "version" ] (H.escape r.package.version)
+                    ++ versionSpan tree r
                     ++ H.tag "p" [] (H.escape r.package.summary)
                 )
 
@@ -706,7 +727,7 @@ packageNav tree r current =
             )
                 ++ H.tag "ul" [] (String.join "" (Array.map moduleLink g.modules))
     in
-    H.tag "h2" [] (H.tag "a" [ H.attr "href" "index.html" ] (H.escape r.package.name) ++ " " ++ H.tag "span" [ H.attr "class" "version" ] (H.escape r.package.version))
+    H.tag "h2" [] (H.tag "a" [ H.attr "href" "index.html" ] (H.escape r.package.name) ++ versionSpan tree r)
         ++ H.void "input" [ H.attr "id" "filter", H.attr "type" "search", H.attr "placeholder" "Filter this package", H.attr "aria-label" "Filter this package's modules and names", H.attr "hidden" "" ]
         ++ String.join "" (Array.map group (grouped r))
 
@@ -770,15 +791,15 @@ overview tree r =
                 H.tag "section" [ H.attr "class" "readme" ] (markdownFor tree from (readmeBody r.package.readme))
     in
     page tree
-        { title = r.package.name ++ " " ++ r.package.version
+        { title = r.package.name ++ versionText tree r
         , root = root
         , crumbs =
             [ { label = "Packages", href = root ++ "index.html" }
-            , { label = r.package.name ++ " " ++ r.package.version, href = "index.html" }
+            , { label = r.package.name ++ versionText tree r, href = "index.html" }
             ]
         , nav = packageNav tree r Nothing
         , main =
-            H.tag "h1" [] (H.escape r.package.name ++ " " ++ H.tag "span" [ H.attr "class" "version" ] (H.escape r.package.version))
+            H.tag "h1" [] (H.escape r.package.name ++ versionSpan tree r)
                 ++ H.tag "p" [ H.attr "class" "summary" ] (H.escape r.package.summary)
                 ++ String.join "" (Array.map group (grouped r))
                 ++ readme
@@ -1004,11 +1025,11 @@ modulePage tree r m =
                     ++ String.join "" (Array.map (entryHtml tree from m) unlisted)
     in
     page tree
-        { title = m.name ++ " · " ++ r.package.name ++ " " ++ r.package.version
+        { title = m.name ++ " · " ++ r.package.name ++ versionText tree r
         , root = root
         , crumbs =
             [ { label = "Packages", href = root ++ "index.html" }
-            , { label = r.package.name ++ " " ++ r.package.version, href = "index.html" }
+            , { label = r.package.name ++ versionText tree r, href = "index.html" }
             , { label = m.name, href = m.name ++ ".html" }
             ]
         , nav = packageNav tree r (Just { module_ = m, sections = sections })
@@ -1402,8 +1423,7 @@ llms tree =
         package r =
             "\n## "
                 ++ r.package.name
-                ++ " "
-                ++ r.package.version
+                ++ versionText tree r
                 ++ "\n\n"
                 ++ r.package.summary
                 ++ "\n\n"

@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -4641,3 +4641,29 @@ paths), scaling's three largest sizes, and `run`'s
 `accept/string-promoted` on `geng-c-gc`, which collects every 250
 allocations and takes two minutes. Run again on a quiet machine,
 simulation passes 73 of 73, scaling has no failures, and the case passes.
+
+### RL22.20 · The standard library says its version once (2026-12-16, on gmktec7)
+
+Gilbert, on `packages.geng-lang.org/latest/`: every package (beam, browser
+and the rest) showed `0.1.0` beside its name, which read as twenty versions
+to choose among. They are one: each standard package is released with the
+toolchain and carries its version (Dnene156). He asked for both proposals.
+
+- **The site says it once.** `Docs.Site.Config` has `packageVersions`,
+  which `geng docs html` sets off for a tree of the standard library (every
+  package named without a `/`). The index's title, "Geng 0.1.0 standard
+  library", says the version. The index rows, a package's page (its
+  title, crumb and heading), a module's title and crumb, the side bar's
+  package heading and `llms.txt`'s package headings say only the name. A
+  tree of other packages keeps each one's version.
+- **The docs gate holds both.** `core_checks` reads every `std/*/geng.toml`
+  and fails on one whose version is not the toolchain's
+  (`std_version_checks`). The site check fails when the index's title does
+  not name the version, when `index.html`, `core/index.html` or
+  `core/Array.html` shows a version span, or when `Array`'s title is not
+  `Array · core`. Against the published tree the four page checks fail.
+  With `std/log` at 0.2.0 the manifest check says "std/log is version 0.2.0,
+  and the toolchain is 0.1.0".
+
+The docs gate passes, 55 of 55. `packages.geng-lang.org` is published again
+from this tree.
