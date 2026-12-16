@@ -174,7 +174,9 @@ SUITES = [
     # 2026-12-03: the 51st, primEnd's, through popFirst and popLast
     # (stdlib-refinements.md §SR7). 1056 since 2026-12-04: the 52nd,
     # Builder's primSlice's length, through slice and copy (§SR13).
-    Suite("core", "std/core/tests", [Run("Main", {"passed": 1056, "failed": 0})], beam=True, native=True),
+    # 1058 since Dgmk96 (releasing.md §RL22.19): Unicode.Grapheme is core's
+    # own, so its 19 tests are 18 through String.graphemes, and Geng's 3.
+    Suite("core", "std/core/tests", [Run("Main", {"passed": 1058, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "std/test/tests",

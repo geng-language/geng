@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -4575,3 +4575,69 @@ site` wrote, so it failed in a checkout that had never built the site. Its
 Makefile's `test` target now depends on it (ohnotype `bcce447`), and
 `release/apps.sh` runs `make test` before `make site` again, so it holds a
 fresh checkout to that.
+
+### RL22.19 · Dgmk96: `Geng` says what built a program, and Unicode's tables stay core's own (2026-12-16, on gmktec7)
+
+**Dgmk96 · `core`'s public `Unicode` module becomes `Geng`, and
+`Unicode.Grapheme` is core's own.** Gilbert, 2026-12-16. A full Unicode
+library (normalization, general categories, East Asian width, word
+boundaries) is wanted one day as a package of its own, and it should own the
+name `Unicode` and the modules under it. `core` exposed `Unicode`, one value,
+and `Unicode.Grapheme`, which D906 exposed for puritty and which nothing
+outside `core`'s tests ever imported; a package's `Unicode` would have taken
+the name from `core`'s in the projects that used it (Dnene137), and a later
+move of `Unicode.Grapheme` into the package would have been a break of
+`core`. A module that says only the Unicode version was also odd. Asked
+whether `core` should have something like Python's `platform`, Gilbert chose
+a module of what is fixed when a program is compiled, and to leave the
+target out until a program asks for it.
+
+What is built:
+
+- `Geng.version`, the release that built the program, which is `core`'s
+  version too, and `Geng.unicodeVersion`, the version `String.toUpper`,
+  `trim`, the grapheme functions and `inspect` answer from. What a program is
+  running on is the platform packages' to say (`Node.getPlatform`), as a
+  task; the browser has no operating system to ask.
+- `Unicode` is gone; `scripts/unicode-tables.py` writes the version into an
+  internal `Unicode.Version`, which `Geng` reads. `Unicode.Grapheme`,
+  `Unicode.Lookup` and `Unicode.Tables` are `core`'s own.
+- The generator had drifted from what it wrote: the doc cleanup's Gren→Geng
+  in `Compiler.Parse.Letters`, the exposing list `geng fmt` sorted, and the
+  layout `fmt` gives a one-item array. It writes those now, and `--check`
+  passes against every committed table.
+- `Test.Grapheme` holds the same rules through `String.graphemes`: 18 tests
+  where there were 19, losing `start`'s own test, and the fuzz of a walk
+  carried across two pieces becomes a fuzz that the clusters join back into
+  the text. `Test.Geng` adds 3 (1056 → 1058). `bench/grapheme-step`, which
+  timed `step` for D906, is removed; history keeps it for the package.
+- `corpus/accept/unicode-version` prints `Geng.unicodeVersion`.
+- `harness/docs.py`'s `core_checks` holds that `Geng` exposes the two values,
+  that no `Unicode` module is exposed, and that `Geng.version` is the
+  version `Meta.geng`, `compiler/package.json` and `core`'s `geng.toml` say.
+  On `core` as it was, two checks fail; with `Geng.version` at `0.1.1`,
+  three do. A release that bumps the version bumps `Geng.geng` with them.
+
+A program that imports `Geng` prints "Geng 0.1.0, Unicode 17.0.0", and one
+that imports `Unicode.Grapheme` is `MODULE NOT FOUND`.
+
+The gates' goldens move with `core`. `core-golden` records the new case's
+name, the module digests and one more link binding. `refine` proves the new
+`core` and writes `compiler/core-proved`, and the backend's simulation
+recordings are recorded again after that. A recording made before `refine`
+had run held a `core` the binary had not seen proved, so its stage also held
+`core-unproved` and the full Core of every module. `refine` also found that
+761f39c19, the doc cleanup, had moved `BigInt.toInt` and `toIntProven` up
+four lines without `corpus/refine/core/expected.txt` following. That gate
+had not been run for the doc cleanup, and the six goals' positions are
+corrected here. Every case checked `core`'s goals until then, because its
+fingerprint was not yet recorded, so 107 of 137 failed. With the fix, all 137
+pass. `wire`'s reports count one more module.
+
+Every gate passes. Three of them timed out on a first run while other
+builds loaded the machine: simulation's "each way a run ends" (its
+`--budget` is wall-clock seconds, and its search stopped at 685 of 729
+paths), scaling's three largest sizes, and `run`'s
+`accept/string-promoted` on `geng-c-gc`, which collects every 250
+allocations and takes two minutes. Run again on a quiet machine,
+simulation passes 73 of 73, scaling has no failures, and the case passes.

@@ -1,0 +1,43 @@
+module Geng exposing (unicodeVersion, version)
+
+{-| What a program can say about the Geng that built it.
+
+Each value here is fixed when the program is compiled, and is the same on
+every target. What the program is running on, its operating system or its
+processor, is a question for the platform's own package: Node's is
+[`Node.getPlatform`](https://packages.geng-lang.org/latest/node/Node.html#getPlatform).
+
+@docs version, unicodeVersion
+
+-}
+
+import String exposing (String)
+import Unicode.Version
+
+
+{-| The release of Geng that built the program, which is also the version of
+`core`.
+
+    Geng.version == "0.1.0"
+
+-}
+version : String
+version =
+    "0.1.0"
+
+
+{-| The version of the Unicode Character Database that every
+Unicode-dependent function in `core` answers from: `String.toUpper`,
+`toLower`, `trim`, `words` and the grapheme functions, and `inspect`'s
+escaping of what cannot be printed.
+
+    Geng.unicodeVersion == "17.0.0"
+
+`core` carries its own tables rather than asking the host, so these answer
+the same on every target. The version changes only at a minor release of
+Geng, never at a patch, since a change alters what programs print.
+
+-}
+unicodeVersion : String
+unicodeVersion =
+    Unicode.Version.version

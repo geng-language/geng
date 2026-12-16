@@ -1,0 +1,39 @@
+module Test.Geng exposing (suites)
+
+{-| `Geng`'s two versions are each three numbers. That `Geng.version` is the
+release's own, as the compiler says it, is the docs gate's to hold
+(`harness/docs.py`), since a test inside the program cannot see the compiler.
+-}
+
+import Array
+import Expect
+import Geng
+import String
+import Test exposing (pure)
+
+
+{-| Three parts, each a number of digits alone. -}
+isThreeNumbers : String -> Bool
+isThreeNumbers version =
+    let
+        parts =
+            String.split "." version
+    in
+    Array.length parts == 3 && Array.all (\part -> part /= "" && String.all Char.isDigit part) parts
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Geng"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ pure "version is three numbers" <| \{} -> Expect.equal True (isThreeNumbers Geng.version)
+            , pure "unicodeVersion is three numbers" <| \{} -> Expect.equal True (isThreeNumbers Geng.unicodeVersion)
+            , pure "a version with a suffix is not" <| \{} -> Expect.equal False (isThreeNumbers "0.1.0-rc1")
+            ]
+        }
+    ]

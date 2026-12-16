@@ -195,6 +195,34 @@ def core_checks(found: dict) -> list[str]:
     narrow = sorted(name for name, m in found.items() if m.get("targets") != EVERY_TARGET)
     if narrow:
         problems.append(f"core's modules that do not serve every target: {narrow}")
+    problems += geng_module_checks(found)
+    return problems
+
+
+def geng_module_checks(found: dict) -> list[str]:
+    """`Geng` says the release that built a program, and Unicode's tables stay
+    core's own (Dgmk96): `Geng.version` is the release's version as the
+    compiler, its package.json and core's geng.toml each say it."""
+    problems = []
+    names = {v["name"] for v in found.get("Geng", {}).get("values", [])}
+    if names != {"version", "unicodeVersion"}:
+        problems.append(f"Geng exposes {sorted(names)}, not version and unicodeVersion")
+    exposed = sorted(name for name in found if name == "Unicode" or name.startswith("Unicode."))
+    if exposed:
+        problems.append(f"core exposes {exposed}, which are its own")
+    source = (REPO / "std/core/src/Geng.geng").read_text()
+    said = re.search(r'^version =\n    "([^"]*)"', source, re.M)
+    want = {
+        "the compiler (Meta.geng)": toolchain_version(),
+        "compiler/package.json": json.loads((REPO / "compiler/package.json").read_text())["version"],
+        "std/core/geng.toml": re.search(r'^version = "([^"]*)"', (REPO / "std/core/geng.toml").read_text(), re.M).group(1),
+    }
+    if said is None:
+        problems.append("Geng.version is not a string literal in std/core/src/Geng.geng")
+    else:
+        for where, version in want.items():
+            if said.group(1) != version:
+                problems.append(f"Geng.version is {said.group(1)}, and {where} says {version}")
     return problems
 
 

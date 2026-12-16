@@ -1,68 +1,25 @@
 module Test.Grapheme exposing (suites)
 
-{-| `Unicode.Grapheme`, the walk a program carries from one piece of text to
-the next (geng-lang `m4-puritty.md` D906). `corpus/accept/graphemes` holds the
-rules to `GraphemeBreakTest.txt` through `String.graphemes`; these hold the
-walk itself, and the context the rules carry across a printable ASCII
-character, which `step` answers without a table.
+{-| UAX #29's rules, through `String.graphemes`: each rule that reads what came
+before, and the context those rules carry across a printable ASCII character,
+which the walk under `String.graphemes` answers without a table.
+`corpus/accept/graphemes` holds them to `GraphemeBreakTest.txt`.
 -}
 
 import Array
 import Expect
 import Fuzz
 import String
-import Test exposing (fuzz2, group, pure)
-import Unicode.Grapheme as Grapheme
+import Test exposing (fuzz, group, pure)
 
 
-{-| Whether there is a boundary before each character. -}
+{-| Whether there is a boundary before each character: `True` at the first
+character of each cluster `String.graphemes` makes. -}
 boundaries : String -> Array Bool
 boundaries string =
-    String.foldl
-        (\c acc ->
-            let
-                state =
-                    Grapheme.step c acc.state
-            in
-            { state = state, marks = Array.pushLast (Grapheme.isBoundary state) acc.marks }
-        )
-        { state = Grapheme.start, marks = [] }
-        string
-        |> .marks
-
-
-{-| The clusters of a text handed over in two pieces, the walk carried from the
-first to the second. -}
-inTwoPieces : String -> String -> Array String
-inTwoPieces first second =
-    let
-        walk piece acc =
-            String.foldl
-                (\c a ->
-                    let
-                        state =
-                            Grapheme.step c a.state
-                    in
-                    if Grapheme.isBoundary state then
-                        { state = state, done = pushCurrent a, current = String.fromChar c }
-
-                    else
-                        { state = state, done = a.done, current = a.current ++ String.fromChar c }
-                )
-                acc
-                piece
-
-        pushCurrent a =
-            if a.current == "" then
-                a.done
-
-            else
-                Array.pushLast a.current a.done
-    in
-    { state = Grapheme.start, done = [], current = "" }
-        |> walk first
-        |> walk second
-        |> pushCurrent
+    String.graphemes string
+        |> Array.map (\cluster -> Array.pushFirst True (Array.repeat (String.count cluster - 1) False))
+        |> Array.flatten
 
 
 {-| Characters each rule is about, so that a random text of them meets the
@@ -101,15 +58,13 @@ text =
 suites : Array Test.Suite
 suites =
     [ Test.suite
-        { name = "Unicode.Grapheme"
+        { name = "Grapheme clusters"
         , setUpSuite = Test.noSuiteFixture
         , tearDownSuite = Test.noTearDown
         , setUp = Test.noFixture
         , tearDown = Test.noTearDown
         , tests =
-            [ pure "start is before any character, so it is no boundary" <| \{} ->
-                Expect.equal False (Grapheme.isBoundary Grapheme.start)
-            , group "a boundary before each character"
+            [ group "a boundary before each character"
                 [ pure "two letters" <| \{} -> Expect.equal [ True, True ] (boundaries "ab")
                 , pure "a letter and a combining mark (GB9)" <| \{} -> Expect.equal [ True, False ] (boundaries "e\u{0301}")
                 , pure "CR LF (GB3)" <| \{} -> Expect.equal [ True, False ] (boundaries "\r\n")
@@ -127,8 +82,8 @@ suites =
                 ]
             , group "a printable ASCII character ends what the rules carry"
                 [ pure "an emoji sequence" <| \{} -> Expect.equal [ True, False, True, True ] (boundaries "\u{1F468}\u{200D}a\u{1F469}"), pure "a run of regional indicators" <| \{} -> Expect.equal [ True, True, True ] (boundaries "\u{1F1EF}a\u{1F1F5}"), pure "a conjunct" <| \{} -> Expect.equal [ True, False, True, True ] (boundaries "\u{0915}\u{094D}a\u{0937}"), pure "a Prepend, which it joins" <| \{} -> Expect.equal [ True, False, True ] (boundaries "\u{0600}ab") ]
-            , fuzz2 text (Fuzz.intRange 0 64) "a walk carried from one piece to the next makes the clusters String.graphemes makes of the whole" <| \whole at ->
-                Expect.equal (String.graphemes whole) (inTwoPieces (String.takeFirst at whole) (String.dropFirst at whole))
+            , fuzz text "the clusters join back into the text" <| \whole ->
+                Expect.equal whole (String.join "" (String.graphemes whole))
             ]
         }
     ]
