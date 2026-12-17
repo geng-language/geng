@@ -25,6 +25,7 @@ module Argparse.Parser exposing
     , noArgs
     , noFlags
     , oneArg
+    , oneArgThenRest
     , oneOfArgs
     , oneOrMoreArgs
     , optionalArg
@@ -67,7 +68,7 @@ Into a data structure.
 
 ## Arguments
 
-@docs ValueParser, Arg, ArgumentParser, ArgumentParserError, argumentErrorPrettified, noArgs, oneArg, twoArgs, threeArgs, zeroOrMoreArgs, oneOrMoreArgs, optionalArg, mapArgs, oneOfArgs
+@docs ValueParser, Arg, ArgumentParser, ArgumentParserError, argumentErrorPrettified, noArgs, oneArg, twoArgs, threeArgs, zeroOrMoreArgs, oneOrMoreArgs, optionalArg, oneArgThenRest, mapArgs, oneOfArgs
 
 ## Flags
 
@@ -333,7 +334,9 @@ runPrefix appName prefixName rawTokensAfterPrefix (GroupParser { parseFn = parse
                     HelpText <| prefixHelpText appName prefixName groupParser
 
                 _ ->
-                    parse appName command rawTokens
+                    -- the prefix is part of the command's name in its help:
+                    -- `mytool remote add --help` shows `mytool remote add ...`
+                    parse (appName ++ " " ++ prefixName) command rawTokens
 
         Nothing ->
             meant Reason.FromOutside (HelpText <| prefixHelpText appName prefixName groupParser)
@@ -1118,6 +1121,44 @@ optionalArg arg =
                         Err <|
                             ArgumentParserWrongArity
                                 { expected = 1, actual = Array.length args }
+        }
+
+
+{-| One argument, then the rest kept as they were given: for a command that
+runs another program, such as `mytool run <program> [-- <argument>...]`, where
+the rest are that program's. An argument that looks like a flag (`-v`,
+`--verbose`) is read as one of this command's flags, so the rest go after `--`
+when they include one: `mytool run app -- -v`.
+
+    parsed : ArgumentParser { first : String, rest : Array String }
+    parsed =
+        oneArgThenRest { value = stringParser, help = "The program to run" }
+
+-}
+oneArgThenRest : Arg val -> ArgumentParser { first : val, rest : Array String }
+oneArgThenRest arg =
+    ArgumentParser
+        { usage = "<" ++ arg.value.label ++ "> [-- <argument>...]"
+        , positionals = [ positionalFromArg arg ]
+        , parseFn =
+            \args ->
+                when Array.popFirst args is
+                    Just { first, rest } ->
+                        when arg.value.fn first is
+                            Just parsed ->
+                                Ok { first = parsed, rest = rest }
+
+                            Nothing ->
+                                Err <|
+                                    ArgumentParserInvalidArgument
+                                        { argument = first
+                                        , title = arg.value.label
+                                        , examples = arg.value.examples
+                                        }
+
+                    Nothing ->
+                        Err <|
+                            ArgumentParserWrongArity { expected = 1, actual = 0 }
         }
 
 

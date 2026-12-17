@@ -778,6 +778,43 @@ suites =
                                     { expected = 1, actual = 0 }
                             )
                 ]
+            , group "oneArgThenRest" <|
+                let
+                    runApp =
+                        { testApp
+                            | commands =
+                                Parser.defineGroup
+                                    |> Parser.withCommand
+                                        { word = "run"
+                                        , arguments = Parser.oneArgThenRest { value = Parser.stringParser, help = "The program" }
+                                        , flags = Parser.initFlags (\v -> v) |> Parser.toggle (Parser.LongOnly "verbose") "Say more"
+                                        , commonDescription = Nothing
+                                        , summary = "Runs a program"
+                                        , example = PP.empty
+                                        , builder = \a verbose -> { first = a.first, rest = a.rest, verbose = verbose }
+                                        }
+                        }
+                in
+                [ pure "The first is parsed and the rest kept, in order" <| \{} ->
+                    Parser.run [ "run", "app", "a", "b" ] runApp
+                        |> Expect.equal (Parser.Success { first = "app", rest = [ "a", "b" ], verbose = False })
+                , pure "Nothing after the first is no rest" <| \{} ->
+                    Parser.run [ "run", "app" ] runApp
+                        |> Expect.equal (Parser.Success { first = "app", rest = [], verbose = False })
+                , pure "After --, flags are the rest's, and the command's own flags still count before it" <| \{} ->
+                    Parser.run [ "run", "--verbose", "app", "--", "-v", "--x" ] runApp
+                        |> Expect.equal (Parser.Success { first = "app", rest = [ "-v", "--x" ], verbose = True })
+                , pure "No argument is one too few" <| \{} ->
+                    Parser.run [ "run" ] runApp
+                        |> Expect.equal (Parser.BadArguments (Parser.ArgumentParserWrongArity { expected = 1, actual = 0 }))
+                , pure "Its usage shows the rest after --" <| \{} ->
+                    when Parser.run [ "run", "--help" ] runApp is
+                        Parser.HelpText doc ->
+                            expectStringContains "my-program run <text> [-- <argument>...]" (PP.toString doc)
+
+                        _ ->
+                            Expect.fail "Expected the command's help text"
+                ]
             , group "withPrefix" <|
                 let
                     prefixedApp =
@@ -821,8 +858,9 @@ suites =
                     "`prefix command --help` still shows that command's help" <|
                     \{} ->
                         when Parser.run [ "remote", "make", "--help" ] prefixedApp is
-                            Parser.HelpText _ ->
-                                Expect.pass
+                            Parser.HelpText doc ->
+                                -- its usage names the prefix: my-program remote make
+                                expectStringContains "my-program remote make " (PP.toString doc)
 
                             _ ->
                                 Expect.fail "Expected the command's help text"

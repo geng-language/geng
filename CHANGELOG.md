@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `oneArgThenRest`: one argument, then the rest as they were given, for a
+  command that runs another program (`mytool run <program> [-- <argument>...]`)
+
+### Fixed
+
+- A command under a prefix shows the prefix in its help's usage:
+  `mytool remote add --help` showed `mytool add ...`
+
+
 ## [3.0.0] - 2026-11-02
 
 ### Changed
