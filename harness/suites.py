@@ -412,12 +412,14 @@ SUITES = [
             ("std/argparse/examples/root-with-permissions", "Main", "app"),
             ("std/argparse/examples/multiline-error", "Main", "app"),
             # Built and not run, so that every example builds (gren-argparse 3.0.0:
-            # the runners in node/ and os/).
+            # the runners in node/ and os/; the BEAM's since releasing.md
+            # §RL22.24, which beam.py's terminal check runs).
             ("std/argparse/examples/no-subcommand", "Main", "app"),
             ("std/argparse/examples/one-level", "Main", "app"),
             ("std/argparse/examples/two-level", "Main", "app"),
             ("std/argparse/examples/manual", "Main", "app"),
             ("std/argparse/examples/os-no-subcommand", "Main", "app"),
+            ("std/argparse/examples/beam-no-subcommand", "Main", "app"),
         ],
     ),
     # `gren-bignum`'s suite, moved into `core` with its two modules
@@ -791,9 +793,10 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
             lines.append(f"{where} {module}: does not build")
             lines += ["    " + l for l in (build.stdout + build.stderr).splitlines()]
             continue
-        # The native pipeline writes no specializer report, as a native
-        # suite's run does not (below).
-        wrong = None if native else unspecialized_against(report, [])
+        # The native and BEAM pipelines write no specializer report, as a
+        # native or BEAM suite's run does not (below).
+        beam = 'target = "beam"' in (REPO / where / "geng.toml").read_text()
+        wrong = None if native or beam else unspecialized_against(report, [])
         if wrong:
             ok = False
             lines.append(f"{where} {module}: {wrong}")

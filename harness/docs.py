@@ -108,6 +108,7 @@ STANDARD = {
     "argparse": REPO / "std/argparse",
     "argparse-node": REPO / "std/argparse-node",
     "argparse-os": REPO / "std/argparse-os",
+    "argparse-beam": REPO / "std/argparse-beam",
 }
 
 GENG_RANGE = "0.1.0 <= v"
@@ -436,7 +437,7 @@ def doc_case(case: Path) -> dict[str, str]:
 
 
 # A standard package's runtime, for the application that reads it.
-RUNTIME = {"node": "node", "test-runner-node": "node", "browser": "browser", "beam": "beam", "test-runner-beam": "beam", "os": "os", "test-runner-os": "os", "argparse-node": "node", "argparse-os": "os"}
+RUNTIME = {"node": "node", "test-runner-node": "node", "browser": "browser", "beam": "beam", "test-runner-beam": "beam", "os": "os", "test-runner-os": "os", "argparse-node": "node", "argparse-os": "os", "argparse-beam": "beam"}
 
 
 def reader_checks(name: str, path: Path, written: dict, known: dict[str, Path]) -> list[str]:

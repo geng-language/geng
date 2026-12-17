@@ -6,6 +6,8 @@ module Beam exposing
     , getEnvironmentVariables
     , getEnvironmentVariablesAsBytes
     , setExitCode
+    , standardErrorTerminal
+    , standardOutputTerminal
     )
 
 {-| What a program running on the BEAM can learn about how it was started, and
@@ -33,6 +35,10 @@ program starts, as a `gen_server` or as a child of a supervisor.
 ## Exit
 
 @docs exit, exitWithCode, setExitCode
+
+## Terminal
+
+@docs standardOutputTerminal, standardErrorTerminal
 
 -}
 
@@ -146,6 +152,42 @@ setExitCode code =
     setExitCodeExtern (UInt8.toInt code)
 
 
+-- TERMINAL
+
+
+{-| The size of the terminal this program's standard output is, or `Nothing`
+when standard output is not a terminal (a pipe, a file): what a program asks
+before it colours or wraps what it prints, as `Os.Env.standardOutputTerminal`
+answers on `os`. A terminal that has not been given a size says 0 for each.
+-}
+standardOutputTerminal : Task x (Maybe { columns : Int, rows : Int })
+standardOutputTerminal =
+    standardOutputTerminalExtern
+        |> Task.map terminalFromCode
+
+
+{-| [standardOutputTerminal](#standardOutputTerminal) for standard error, which
+can be a terminal while standard output is not (`program | less`), or the
+other way round (`program 2> errors.log`).
+-}
+standardErrorTerminal : Task x (Maybe { columns : Int, rows : Int })
+standardErrorTerminal =
+    standardErrorTerminalExtern
+        |> Task.map terminalFromCode
+
+
+{-| The externs' answer, as `Os.Env`'s is: below 0 for no terminal, and
+otherwise the columns times 65536 and the rows.
+-}
+terminalFromCode : Int -> Maybe { columns : Int, rows : Int }
+terminalFromCode code =
+    if code < 0 then
+        Nothing
+
+    else
+        Just { columns = code // 65536, rows = modBy 65536 code }
+
+
 -- EXTERNS
 
 
@@ -163,3 +205,11 @@ exitWithCodeExtern : Int -> Task x a
 
 @extern(erlang, "geng_beam", "set_exit_code")
 setExitCodeExtern : Int -> Task x {}
+
+
+@extern(erlang, "geng_beam", "standard_output_terminal")
+standardOutputTerminalExtern : Task x Int
+
+
+@extern(erlang, "geng_beam", "standard_error_terminal")
+standardErrorTerminalExtern : Task x Int

@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it, §RL22.22 makes it one (Dgmk97), and §RL22.23 moves `geng`'s command line onto it.**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it, §RL22.22 makes it one (Dgmk97), §RL22.23 moves `geng`'s command line onto it, and §RL22.24 gives it a runner for the BEAM (Dgmk98).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -4920,3 +4920,74 @@ own:
 **Correction to §RL22.22:** it said the argparse tests' and examples' locks
 were gone; the step 2 commit has them, holding no package, as every
 standard test program's lock does. The text is corrected there.
+
+### RL22.24 · A BEAM runner for argparse (Dgmk98; 2026-12-17, on gmktec7)
+
+§RL22.21's answer 4 put a BEAM runner in the register; Gilbert asked for it
+now, with what it needs from the `beam` package first: whether each stream
+is a terminal, and how wide.
+
+**Measured, OTP 27.3 under escript** (the program `geng make` builds for the
+`beam` target):
+- `io:getopts(standard_io)` has `stdout` and `stderr` (and `stdin`), each
+  `true` exactly when that stream is a terminal: with both on a terminal,
+  with standard output piped, and with standard error sent to a file.
+- `io:columns/1` and `io:rows/1` give the size of a sized terminal, under
+  the escript and under `erl -noshell` and `-noinput` alike (100 by 30 from
+  a pseudo-terminal sized so), and `{error, enotsup}` from a terminal nobody
+  sized, which is what `os` reports as 0 by 0. A first probe run under
+  `script` without `stty cols` read as though escript could never answer
+  the width; it was the unsized terminal.
+- Neither way round costs a process: `shell:start_interactive({noshell,
+  cooked})`, tried for the width, crashed `user_drv` on a terminal and
+  printed OTP's banner elsewhere, and `stty` from `os:cmd` has no
+  controlling terminal to ask, since the port's child is in a session of
+  its own.
+
+**Dgmk98 · The `beam` package says whether standard output and standard
+error are terminals, and their size, as `Os.Env` does:**
+`Beam.standardOutputTerminal` and `Beam.standardErrorTerminal`, each a
+`Task x (Maybe { columns : Int, rows : Int })`, `Nothing` for a pipe or a
+file and 0 by 0 for a terminal with no size. The externs in `geng_beam.erl`
+answer `Os.Env`'s code (-1, or columns × 65536 + rows) and are
+`-geng_direct`. **`argparse-beam`** is the fourth argparse package and the
+third runner: `argparse-os`'s `Argparse.Program` with `Beam` where that has
+`Os.Env`, the same entry points, `Failure`s and exit codes, colouring and
+wrapping each stream by its own answer. Its `runWithContext` examples read
+an environment variable where `os`'s acquire a file permission: the BEAM has
+no permissions to mint.
+
+**Tests:**
+- `corpus/interop/platform-terminal`: both answers `Nothing` when the
+  streams are pipes, from the escript and from `erl -s geng_main main`.
+- `harness/beam.py`'s new terminal check, in the `beam` gate: the same
+  program on a pseudo-terminal of 100 by 30 (both streams, then each with
+  the other a pipe) and on one never sized (0 by 0); then
+  `std/argparse/examples/beam-no-subcommand`, `no-subcommand` on the BEAM:
+  help coloured and wrapped to a 30-column terminal, plain with `NO_COLOR`
+  or through a pipe, an unknown flag's report coloured only when standard
+  error is the terminal, a `Failure`'s message and status 3, and a
+  command's own output. Twelve checks; with the extern answering -1 always,
+  seven fail.
+- The `argparse` suite builds the example, as it does the others.
+
+**What moves:** the standard list is 24, so
+`corpus/reject/bare-name-not-standard` is recorded again and
+`Help.Standard` generated again; `corpus/doc`'s cases do not move, their
+projects being node's. The release notes and the site's status page say
+there is a runner for the BEAM. The register's entry is closed.
+
+**The gates** (every one but `fmt-fuzz`, in parallel under `devbox run`,
+8324 s): 16 of 20 pass, `beam` among them with its 35 interop cases and the
+twelve terminal checks, and `docs` 59. The four that did not:
+- `suites`: `argparse` failed building the BEAM example, its prebuild
+  wanting the specializer report a node build writes; a BEAM build writes
+  none, so the check is skipped for one. Again with `scaling`, alone:
+  53/53.
+- `scaling`: skipped, `suites` having failed; after it, 1036 series, 1585
+  counts judged, no failure.
+- `run`: `accept/string-promoted` timed out on `geng-c-gc` under the load,
+  as at step 2; alone, it passes.
+- `simulation`: `hello-native`'s recording took the devbox's RPATH, and
+  "each way a run ends" ran out of its budget under the load, as at steps 2
+  and 3; `check.sh` outside the devbox, alone, passes every check.

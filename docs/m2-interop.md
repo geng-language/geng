@@ -1049,6 +1049,15 @@ glue when the first exists.
 
 ---
 
+### EI15.5 · Since: whether a stream is a terminal (2026-12-17)
+
+`Beam.standardOutputTerminal` and `Beam.standardErrorTerminal` answer as
+`Os.Env`'s do, `Maybe { columns : Int, rows : Int }`, from `io:getopts/1`'s
+`stdout` and `stderr` and `io:columns/1` and `io:rows/1`, for `argparse-beam`
+to colour and wrap by (`releasing.md` §RL22.24, Dgmk98).
+`corpus/interop/platform-terminal` holds the pipes' answer, and the `beam`
+gate's terminal check a pseudo-terminal's.
+
 ## EI16 · D406: the OTP wrappers — **DONE, 2026-09-21**
 
 §EI9's fifth step, second part: a `gen_server` whose callbacks are Geng (§BM4,
