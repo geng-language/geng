@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it.**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -4667,3 +4667,121 @@ toolchain and carries its version (Dnene156). He asked for both proposals.
 
 The docs gate passes, 55 of 55. `packages.geng-lang.org` is published again
 from this tree.
+
+### RL22.21 · Survey: `argparse` standard, and `geng` on it (2026-12-16, on gmktec7)
+
+Gilbert: argparse began as a copy of Gren's `compiler-node` `Cli.Parser`;
+he wants it in the standard library, the first step to a standard library
+with batteries included, then `geng.js` moved onto it and `Cli.Parser`
+removed, and the tree's own programs using it as `format-lib`'s tests did.
+If it is done, it is done before 0.1.0. This is the survey of what that
+entails.
+
+**What `cli/` is.** Three modules. Only `Cli.Parser` is the command line's:
+`Main` and `Terminal.Parser` import it, and `cli-tests` tests it.
+`Cli.PrettyPrinter` and `Cli.Report` render every report the compiler
+prints (26 and 25 importing modules), and `tools/format` compiles them
+too. argparse's `PrettyPrinter` has moved on from Cli's: it measures a
+line's visible width, steps over ANSI escapes, and has no `unbroken`.
+Replacing Cli's would move every message the compiler prints, so it is not
+proposed: `cli/` keeps the printer and `Report`, and loses the parser.
+
+**The two parsers' interfaces.** `App`, `Command` and `CommandParseResult`
+are the same records, and `defineGroup`, `withCommand`, `withPrefix`,
+`initFlags`, `noFlags`, `noArgs`, `mapArgs` and `oneOfArgs` the same
+functions. They differ in:
+
+- a flag is named by a `FlagName` (`LongOnly`, `ShortOnly`, `Both`), not a
+  string;
+- a positional is an `Arg`, its `ValueParser` and a line of help, which
+  the command's help lists under **Arguments**;
+- a `ValueParser` has one `label` where Cli's has `singular` and `plural`.
+  That is Gilbert's, on purpose: plural forms differ by language (Russian
+  has three), so a library for programs in any language cannot assume an
+  English plural;
+- `run` takes the arguments first;
+- `pathParser` takes the function that makes a path;
+- the document in `example`, `intro`, `outro` and `HelpText` is argparse's
+  `PrettyPrinter.Document`, so `geng` builds its help with argparse's
+  printer and its reports with Cli's, as `tools/format` already does.
+
+argparse adds `optionalArg`, `oneOrMoreArgs`, `requiredFlag`,
+`stringParser`, `intParser` and short flags. It lacks `oneArgThenRest`
+(used by `geng run` and `geng profile`) and Cli's three compiler-specific
+value parsers (`grenFileParser`, `packageNameParser`,
+`semanticVersionParser`), which can move into `Terminal.Parser` since a
+`ValueParser` is a record.
+
+**Measured.** One command tree in `geng`'s shape (`make` with a module list,
+a toggle and two value flags; `run` with a module and the rest; `init` with
+a toggle and a value; a `package` prefix with `install` and `validate`),
+written once against each parser, built as node programs, and given the
+same 31 command lines. The results agree on 23. Where they differ:
+
+| Command line | `Cli.Parser` | argparse |
+|---|---|---|
+| `make --help`, `make -h` | usage `geng make modules` | usage `geng make [<module>...]`, then an **Arguments** section |
+| `make -o x`, `make Main -v` | succeeds, with `-o` and `-v` taken as modules | refuses the unknown flag |
+| `make --outptu=x`, `run Main --x` | "I don't recognize this flag" | the same, then: put `--` before an argument meant for a program this command runs |
+| `run Main -v` | `-v` given to the program | refuses `-v`; `run Main -- -v` gives it |
+| `package install --help` | usage `geng package install <package>` | usage `geng install <package>`: **the prefix is lost, a bug in argparse** |
+
+Identical: no arguments, `--help`, `-h` and `--version` at the top; `--`
+before the rest; a missing or repeated flag value; a toggle given a value;
+an unknown command, prefix or sub-command; `package`, `package --help` and
+`package -h`; too many or too few arguments.
+
+**What `geng`'s port is.** `Terminal.Parser`, 1,493 lines: 23 commands in
+one top group and four prefixes, 39 value flags and 19 toggles, each
+becoming `LongOnly`; 18 value parsers whose `singular` and `plural` become
+a `label`; a line of help for each positional (about 20); `run`'s
+argument order in `Main`; the two `oneArgThenRest` uses. `Main` handles
+the five results as it does now; Dnene148's unknown-command message reads
+the arguments, not the parser.
+
+**Packaging.** The standard library names runners by runtime
+(`test-runner-node`, `test-runner-os`), so argparse would be three
+packages: `argparse` (runtime `any`), `argparse-node` and `argparse-os`.
+Both runners expose `Argparse.Program`, and nothing in `std/` has shared a
+module name before. The resolver offers only the standard packages a
+project's runtime can use (`usableUnder`, Dnene108), so a build never sees
+both. `geng doc`, `geng help --llm`, `Help.Standard` and the docs gate
+list modules across runtimes, so whether they handle it is still to be
+checked. There is no BEAM runner. argparse is at 0.1.0, the toolchain's
+version, so §RL22.20's check holds. It would fold in with its history by
+`git subtree add`, unsquashed, as §RL21 folded the forks.
+
+**What else moves.**
+- This tree: `tools/format`, `tools/coverage` and `std/toml/toml-test` drop
+  their dependency; `suites.py`'s `argparse` suite and its eight examples
+  move to `std/`; `https.py` stops fetching argparse (§RL22.16 waits on the
+  three other separate packages); `docs.py`'s lists, `fmt.py`,
+  `vendor-pins.tsv`, `vendor.sh` and `push.sh`; `cli-tests` loses the
+  parser's tests (78 in all since Dgmk72; argparse's own suite covers the
+  parser) and keeps the printer's; the separate-packages table and the
+  release notes. The standard library goes from 20 packages to 23.
+- puritty: argparse in nine manifests, which become standard imports.
+- The site: `reference/tooling.md`'s example manifest names argparse.
+  `packages.geng-lang.org` gains three packages.
+
+**Questions for Gilbert, with what I would do.**
+1. `geng run Main -v` needs `geng run Main -- -v`, as `cargo run` does.
+   Accept it: Cli's own usage already says `<module> [-- <argument>...]`,
+   and argparse's message says how.
+2. Add `oneArgThenRest` to argparse, taking an `Arg`: a program that runs
+   another needs it, and argparse's message already speaks of "a program
+   this command runs".
+3. Keep `Argparse.Program` as the name in both runners, so a program moves
+   between node and os with no change, if `geng doc` and the docs gate can
+   be made to hold two; otherwise distinct names, as the test runners have.
+4. A BEAM runner: later, in the register.
+5. `github.com/geng-language/argparse` is archived once its contents are in
+   `std/`. That is Gilbert's to do on GitHub.
+
+**The order.** (1) In argparse's checkout: the prefix fix and
+`oneArgThenRest`, each with a test, its suite passing. (2) The fold:
+`std/argparse` and its runners, every dependent here and in puritty, the
+lists, the docs gate and the duplicate-module check. (3) `geng`'s port:
+`Terminal.Parser` and `Main` onto argparse, `Cli.Parser` and its tests
+deleted, the help's changes shown in the commit. Steps 2 and 3 move the
+front end, so each gets the whole gate set, not the quick gates.
