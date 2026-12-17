@@ -8,8 +8,8 @@
 #
 # Needs GHC 9.10, cabal 3.12, Node 22 or later, and a C compiler (clang, gcc or
 # cc on PATH, or GENG_CC) for native programs. Nothing is downloaded: the Haskell
-# packages are in hackage/, and the front end is built by the seed in
-# compiler/app.
+# packages are in hackage/, and the front end's first build is
+# compiler/bootstrap.js's.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 version=$(cat "$here/VERSION")
@@ -52,13 +52,9 @@ build() {
     cabal update geng-vendored >/dev/null
     say "the backend, with GHC $(ghc --numeric-version)"
     ./build_bin.sh
-    say "the front end, with Node $(node --version), from the seed"
+    say "the front end, with Node $(node --version)"
     ./build_front_end.sh
-    if cmp -s app app.prev; then
-        say "the front end built itself, and is the seed byte for byte"
-    else
-        say "the front end built itself, and differs from the seed (app.prev)"
-    fi
+    say "the front end built itself, and agrees with its first build byte for byte"
 }
 
 # The standard library as a user's build reads it: each package's manifest and

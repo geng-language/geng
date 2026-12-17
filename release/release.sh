@@ -5,8 +5,8 @@
 #   release/release.sh OUTDIR [--allow-dirty]
 #
 # 1. release/src-tarball.py: OUTDIR/geng-VERSION-src.tar.gz, from what git
-#    holds at HEAD, with the front end's seed checked against the sources
-#    (it refuses a tree with changes not committed, unless --allow-dirty);
+#    holds at HEAD (it refuses a tree with changes not committed, unless
+#    --allow-dirty);
 # 2. release/bin-tarball.sh: OUTDIR/geng-VERSION-linux-x64.tar.xz, built from
 #    the source tarball in the AlmaLinux 8 image with no network;
 # 3. release/gate.sh: the binary tarball used as a user would, in the AlmaLinux

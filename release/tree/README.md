@@ -35,8 +35,10 @@ unpacks anywhere to `geng-VERSION/bin/geng`.
 
 ## How the front end is built
 
-Half the compiler is written in Geng and runs on Node. It is built by the
-previous build of itself, so this tarball carries one as a seed,
-`compiler/app`. `build.sh` builds a new front end with the
-seed and then builds it again with the new one, and refuses the result unless
-the two agree byte for byte; it then says whether the result is the seed.
+Half the compiler is written in Geng and runs on Node, and a front end is
+what builds one. The first build has none, so `compiler/bootstrap.js`, a
+short Node script, does what the front end would: it reads the manifests,
+the standard library and the sources, and hands the backend the same build
+command. `build.sh` then builds the front end again with the one just made,
+and refuses the result unless the two agree byte for byte. No prebuilt front
+end is shipped.

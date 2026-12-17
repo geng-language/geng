@@ -489,8 +489,9 @@ SUITES = [
         "format",
         "std/format/tests",
         # 404 since geng-doc.md Dnene128: `Classes/MethodDoc`. 405 since
-        # syntax.md Dnene139: `NegativePatterns/`.
-        [Run("Main", {"passed": 405, "failed": 0})],
+        # syntax.md Dnene139: `NegativePatterns/`. 406 since releasing.md
+        # §RL22.26 (Dgmk100): `PatternsAndLiterals/RawControlCharacters`.
+        [Run("Main", {"passed": 406, "failed": 0})],
     ),
     # The formatter's CLI, whose suite spawns the built app as `../app`: the
     # modes that write files, `--diff`, `--show`, `--remove-unused-imports`

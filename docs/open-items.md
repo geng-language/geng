@@ -8931,6 +8931,10 @@ every milestone piece starts (a survey that is meant to find things):
       the compiler uses it.
       *Dnene64, 2026-11-21: Gilbert asked whether the self-hosted compiler
       has the problem; the Haskell-binary half of it goes, the rest is this.*
+      *Dgmk100, 2026-12-17 (`releasing.md` §RL22.26): the JavaScript front
+      end's first build needs no earlier `app` now, `compiler/bootstrap.js`
+      writing the backend's command; a compiler in Geng alone still needs a
+      first stage, which is this item.*
 - [ ] **How long the Haskell compiler is kept, and when the self-hosted,
       Geng-based compiler takes over.** The Haskell compiler is useful as a
       point of comparison with Gren; M4 already gates the self-hosted

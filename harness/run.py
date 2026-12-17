@@ -645,6 +645,11 @@ class GengHaskell(GrenJsTarget):
                 # Dnene139: a pattern matches a negative number, `-1 ->`;
                 # stock refuses one as "not possible ... at this time".
                 "negative-number-patterns",
+                # Dgmk100: a control character written as itself in a string
+                # literal. Stock's backend leaves the `\u0007` the front end's
+                # JSON carries as its six characters, and its parser refuses
+                # them (compiler#407, docs/upstream/compiler-json-escapes-in-sources.md).
+                "raw-controls-in-strings",
                 # `std/url`, the fork's since D298, in the project shell;
                 # stock's has the published `gren-lang/url` under another name.
                 "url",

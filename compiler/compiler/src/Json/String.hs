@@ -102,6 +102,13 @@ fromSnippetUnescapedHelp pos end start revChunks =
                         0x6E {-n-} -> addLiteral 0x0A pos end start revChunks
                         0x22 {-"-} -> addLiteral 0x22 pos end start revChunks
                         0x5C {-\-} -> addLiteral 0x5C pos end start revChunks
+                        0x2F {-/-} -> addLiteral 0x2F pos end start revChunks
+                        0x62 {-b-} -> addLiteral 0x08 pos end start revChunks
+                        0x66 {-f-} -> addLiteral 0x0C pos end start revChunks
+                        0x75 {-u-}
+                          | Just (code, width) <- codePointEscape pos end ->
+                              let !pos1 = plusPtr pos width
+                               in fromSnippetUnescapedHelp pos1 end pos1 (reverse (map Literal (utf8 code)) ++ addSlice start pos revChunks)
                         _ ->
                           let !width = P.getCharWidth word
                               !newPos = plusPtr pos width
@@ -110,6 +117,65 @@ fromSnippetUnescapedHelp pos end start revChunks =
               let !width = P.getCharWidth word
                   !newPos = plusPtr pos width
                in fromSnippetUnescapedHelp newPos end start revChunks
+
+-- | A @\\uXXXX@ escape at the pointer, as the code point it stands for and the
+-- bytes it takes: a high surrogate followed by the escape of a low one is the
+-- pair's code point, twelve bytes; any other surrogate alone is U+FFFD, as a
+-- UTF-8 decoder reads a byte that is not UTF-8. JSON may escape any
+-- character, and @JSON.stringify@ escapes the controls and a lone surrogate,
+-- so a source sent with one reaches the parser as the character, not as the
+-- escape's six characters (geng-lang @docs/upstream/compiler-json-escapes-in-sources.md@,
+-- @releasing.md@ §RL22.26, Dgmk100).
+codePointEscape :: Ptr Word8 -> Ptr Word8 -> Maybe (Int, Int)
+codePointEscape pos end =
+  do
+    high <- hex4 pos end
+    if high >= 0xD800 && high <= 0xDBFF
+      then case lowAfter of
+        Just low -> Just (0x10000 + (high - 0xD800) * 0x400 + (low - 0xDC00), 12)
+        Nothing -> Just (0xFFFD, 6)
+      else
+        if high >= 0xDC00 && high <= 0xDFFF
+          then Just (0xFFFD, 6)
+          else Just (high, 6)
+  where
+    lowAfter =
+      do
+        let next = plusPtr pos 6 :: Ptr Word8
+        if minusPtr end next >= 6 && P.unsafeIndex next == 0x5C && P.unsafeIndex (plusPtr next 1) == 0x75
+          then do
+            low <- hex4 next end
+            if low >= 0xDC00 && low <= 0xDFFF then Just low else Nothing
+          else Nothing
+
+-- | The four hex digits after @\\u@ at the pointer.
+hex4 :: Ptr Word8 -> Ptr Word8 -> Maybe Int
+hex4 pos end =
+  if minusPtr end pos < 6
+    then Nothing
+    else foldl step (Just 0) [2 .. 5]
+  where
+    step acc i =
+      do
+        n <- acc
+        d <- digit (P.unsafeIndex (plusPtr pos i))
+        Just (n * 16 + d)
+    digit w
+      | w >= 0x30 && w <= 0x39 = Just (fromIntegral w - 0x30)
+      | w >= 0x41 && w <= 0x46 = Just (fromIntegral w - 0x37)
+      | w >= 0x61 && w <= 0x66 = Just (fromIntegral w - 0x57)
+      | otherwise = Nothing
+
+-- | A code point's UTF-8 bytes.
+utf8 :: Int -> [Word8]
+utf8 code
+  | code < 0x80 = [fromIntegral code]
+  | code < 0x800 = [0xC0 + hi 6, cont 0]
+  | code < 0x10000 = [0xE0 + hi 12, cont 6, cont 0]
+  | otherwise = [0xF0 + hi 18, cont 12, cont 6, cont 0]
+  where
+    hi shift = fromIntegral (code `div` (2 ^ (shift :: Int)))
+    cont shift = 0x80 + fromIntegral ((code `div` (2 ^ (shift :: Int))) `mod` 64)
 
 addLiteral :: Word8 -> Ptr Word8 -> Ptr Word8 -> Ptr Word8 -> [Chunk] -> [Chunk]
 addLiteral literal pos end start revChunks =

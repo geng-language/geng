@@ -1,0 +1,45 @@
+module Case exposing (results)
+
+{-| A control character written as itself in a string literal is that
+character, as any other is. The front end sends a source to the backend inside
+a JSON string, and JSON.stringify writes a control as an escape (BEL as
+`\u0007`, form feed as `\f`), which the backend once kept as its six or two
+characters: the literal was refused, quoting an escape the file does not have
+(`releasing.md` §RL22.26, Dgmk100). Each row is a literal's code points in hex;
+the first three hold BEL (U+0007), form feed (U+000C), backspace (U+0008),
+U+001F and DEL (U+007F) as themselves.
+-}
+results : Array { name : String, value : String }
+results =
+    [ row "BEL, raw" "ab"
+    , row "form feed and backspace, raw" ""
+    , row "U+001F and DEL, raw" ""
+    , row "the same, escaped" "\u{0007}\u{000C}\u{0008}\u{001F}\u{007F}"
+    , row "a slash and a backslash" "/\\"
+    ]
+
+
+row : String -> String -> { name : String, value : String }
+row name text =
+    { name = name
+    , value =
+        String.toArray text
+            |> Array.map (\char -> hex (Char.toCode char))
+            |> String.join " "
+    }
+
+
+hex : Int -> String
+hex n =
+    let
+        digit d =
+            String.slice d (d + 1) "0123456789ABCDEF"
+
+        go m =
+            if m < 16 then
+                digit m
+
+            else
+                go (m // 16) ++ digit (m - (m // 16) * 16)
+    in
+    go n
