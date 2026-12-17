@@ -13,6 +13,19 @@ A package that depends on doc-inner
 
 - Outer: A module over doc-inner's.
 
+## argparse 0.1.0  (standard)
+
+Declarative command-line argument parsing, on any platform
+
+- Argparse.Parser: A module for parsing arguments from the command line.
+- Argparse.PrettyPrinter: This module lets you define how text should be formatted before printing it to the terminal.
+
+## argparse-node 0.1.0  (standard)
+
+Argparse.Program for node: parse the command line, run it, set the exit status
+
+- Argparse.Program [js, wasm]: A convenience wrapper that turns a Argparse.Parser.App into a ready-to-run Node program, a `main : Task Never {}`, ha...
+
 ## civil-time 0.1.0  (standard)
 
 Calendar dates and clock times, with or without an offset from UTC

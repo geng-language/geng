@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it.**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it, and §RL22.22 makes it one (Dgmk97).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -4785,3 +4785,80 @@ lists, the docs gate and the duplicate-module check. (3) `geng`'s port:
 `Terminal.Parser` and `Main` onto argparse, `Cli.Parser` and its tests
 deleted, the help's changes shown in the commit. Steps 2 and 3 move the
 front end, so each gets the whole gate set, not the quick gates.
+
+### RL22.22 · Steps 1 and 2: argparse fixed, and standard (Dgmk97; 2026-12-16, on gmktec7)
+
+Gilbert agreed to §RL22.21's five answers and to doing it before 0.1.0.
+
+**Dgmk97 · `argparse` is a standard package,** three of them: `argparse`
+(runtime `any`, `Argparse.Parser` and `Argparse.PrettyPrinter`),
+`argparse-node` and `argparse-os`, both exposing `Argparse.Program`, so a
+program moves between node and native with no change to its imports. It is
+the first library in the standard library for a batteries-included reason
+rather than because the toolchain or a runtime needs it, and `geng`'s own
+command line moves onto it (step 3). `github.com/geng-language/argparse` is
+no longer a separate package. This supersedes argparse's rows in §RL3.1's
+hosted list, §RL14.8's separate-packages table, §RL14.12's plan, §RL21.8's
+checkouts and §RL22.16's tags: the
+separate packages are `explore`, `geng-diff` and `geng-i18next`.
+
+**Step 1, in argparse's checkout** (`e8e17ac`): `runPrefix` passes
+`appName ++ " " ++ prefixName` into the prefix's commands, as Cli.Parser
+does, so `geng package install --help` would show `geng package install`;
+the test for a prefixed command's help now checks the usage line, and failed
+before the fix. `oneArgThenRest : Arg val -> ArgumentParser { first : val,
+rest : Array String }`, usage `<label> [-- <argument>...]`, with five tests.
+The suite is 151.
+
+**Step 2, the fold:**
+- `git subtree add` of argparse's `main`, unsquashed, as `std/argparse`;
+  `node/` and `os/` moved to `std/argparse-node` and `std/argparse-os`. The
+  manifests take the standard names and list no standard package; the
+  packages' and the tests' and examples' locks are gone, as no standard
+  package or standard-only program has one. The runners' summaries are new:
+  the old ones were over the 80-byte limit `Help.Standard`'s build holds a
+  standard manifest to.
+- **Dependents:** `tools/format`, `tools/coverage` and `std/toml/toml-test`
+  here, and nine manifests in puritty (and its root lock), drop argparse.
+- **The harness:** the `argparse` suite and its eight examples build from
+  `std/argparse`; `fmt.py` checks the runners' sources, which it had never
+  reached in subdirectories; `docs.py` has the three packages in
+  `STANDARD`, and `argparse` and `argparse-node` in `NODE_STANDARD`;
+  `https.py` fetches the three separate packages only, and the program
+  using them carries its lock checks. `vendor-pins.tsv` loses argparse's
+  row.
+- **Two packages, one module:** the resolver offers a project only the
+  standard packages its runtime can use (Dnene108), so `geng doc
+  Argparse.Program` in a node project answers argparse-node's and in a
+  native one argparse-os's; outside a project `geng doc` shows `core`
+  alone, as for every standard package.
+- **Recorded output that moves:** `corpus/reject/bare-name-not-standard`,
+  whose message lists the standard packages, now lists 23; `corpus/doc`'s
+  `index` case, the standard library's index, lists the three new packages.
+- **The old home:** a last commit on argparse's `main` (`fb64e22`) says
+  where it went; the checkout is set aside as
+  `vendor/geng-language/argparse.folded`. `push.sh` no longer reaches it:
+  its two commits are pushed by hand, and the repository archived, by
+  Gilbert.
+- **Documents:** the release notes list argparse in the standard library
+  and not among the packages released with it; the site's status page lists
+  it, and `reference/tooling.md`'s example manifest names geng-diff.
+
+**The gates** (every one but `fmt-fuzz`, all in parallel under `devbox run`,
+8939 s): 17 of 20 pass, among them `suites` 53/53 with argparse at 151 from
+`std/`, `docs` 58, `cache` 267 and `optimize`. The three failures are not
+this change, and each passes on its own:
+- `run`: `accept/string-promoted` timed out on `geng-c-gc` under the load;
+  alone it passes.
+- `scaling`: `source/declarations` `SHAPE=chain` `native-make` at 64000
+  timed out; the probe alone judges its 14 counts with no failure, 104 s.
+- `simulation`: the recording of `hello-native` differs because the script
+  ran inside the devbox, whose RPATH the binary takes (§RL22.7);
+  `record.sh` outside it makes the recording again byte for byte, twice.
+
+**puritty** (`harness/units.py`, every suite on node, Linux and Windows on
+beelink1, with its fmt and checks steps): its nine manifests built against
+`std/argparse-os`; 18 of 21 runs pass as recorded, and the app suite passes
+1017 on all three where 1011 was recorded, the six being §35's OSC 52 case
+under tmux -CC on each tmux, which puritty's `0509062` added without moving
+the count. The count moves in puritty's commit for this step.

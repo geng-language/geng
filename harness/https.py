@@ -12,13 +12,12 @@ So a private repository, a tag not pushed, or a tag that names a commit this
 tree did not test, fails here before it fails for a user.
 
 1. **The tags.** Each package's repository answers `git ls-remote` without
-   credentials, and has its `v0.1.0` (argparse's `node/` and `os/` too). Each
-   names the commit the checkout in `vendor/` tagged, which is the `main` this
-   tree's gates built.
-2. **The builds.** argparse's own `examples/one-level`, its `[sources]` taken
-   out, built for node and run; `examples/os-no-subcommand` built native and
-   run, where a C compiler is found; and a program that uses geng-diff,
-   geng-i18next and explore.
+   credentials, and has its `v0.1.0`. Each names the commit the checkout in
+   `vendor/` tagged, which is the `main` this tree's gates built.
+2. **The build.** A program that uses geng-diff, geng-i18next and explore.
+   argparse was the fourth package until it became standard (§RL22.21), and
+   its examples were built here; they are built with the standard library now,
+   by the `argparse` suite.
 3. **The lock.** `geng.lock` names each package at 0.1.0 and the tag's commit.
    With the package cache emptied, a second build clones what the lock names
    and asks no server for its tags.
@@ -45,7 +44,6 @@ VERSION = "0.1.0"
 
 # repository -> the tags a 0.1.0 release of it has
 PACKAGES = {
-    "geng-language/argparse": ["v0.1.0", "node/v0.1.0", "os/v0.1.0"],
     "geng-language/explore": ["v0.1.0"],
     "gilramir/geng-diff": ["v0.1.0"],
     "gilramir/geng-i18next": ["v0.1.0"],
@@ -100,17 +98,6 @@ def load(name: str):
     sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
-
-
-def without_sources(manifest: str) -> str:
-    """A manifest with its `[sources]` table taken out."""
-    out, skipping = [], False
-    for line in manifest.splitlines():
-        if line.strip().startswith("["):
-            skipping = line.strip() == "[sources]"
-        if not skipping:
-            out.append(line)
-    return "\n".join(out).rstrip() + "\n"
 
 
 def lock_entries(text: str) -> dict[str, dict[str, str]]:
@@ -210,25 +197,6 @@ class Gate:
                     self.ok(f"{repo} {tag} is {remote[tag][:9]}, the commit this tree built")
         return reachable
 
-    def example(self, name: str, runtime_output: str, run_args: list[str], expect: str) -> Path | None:
-        """argparse's own example, as a user would copy it: no `[sources]`."""
-        src = REPO / "vendor" / "geng-language" / "argparse" / "examples" / name
-        project = self.work / name
-        shutil.copytree(src, project, ignore=shutil.ignore_patterns(".geng", "geng.lock"))
-        manifest = project / "geng.toml"
-        manifest.write_text(without_sources(manifest.read_text()))
-        made = self.geng(["make", "Main", f"--output={runtime_output}"], project)
-        if made.returncode != 0:
-            self.fail(f"argparse's {name} does not build: {(made.stdout + made.stderr).strip()[-600:]}")
-            return None
-        # a name without .js is a program, node's or native (Dgmk90)
-        ran = self.run([str(project / runtime_output)] + run_args, project)
-        if expect not in ran.stdout + ran.stderr:
-            self.fail(f"argparse's {name}, run with {' '.join(run_args)}, did not print {expect!r}: {(ran.stdout + ran.stderr).strip()[-300:]}")
-            return None
-        self.ok(f"argparse's {name} builds from GitHub and runs")
-        return project
-
     def check_lock(self, project: Path, names: list[str]) -> None:
         lock = project / "geng.lock"
         if not lock.exists():
@@ -308,13 +276,6 @@ class Gate:
         if not self.check_tags():
             print("\nThe packages cannot be fetched as a user would, so nothing is built.")
             return 1
-        one = self.example("one-level", "app", ["--help"], "todo")
-        if one is not None:
-            self.check_lock(one, ["github.com/geng-language/argparse", "github.com/geng-language/argparse/node"])
-        if any(shutil.which(cc, path=self.env["PATH"]) for cc in ("clang", "gcc", "cc")):
-            self.example("os-no-subcommand", "app", ["--help"], "greet")
-        else:
-            print("[ skip ] argparse's os-no-subcommand (no C compiler)")
         self.check_libs()
         self.check_install()
         print()

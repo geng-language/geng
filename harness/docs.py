@@ -105,6 +105,9 @@ STANDARD = {
     "test-runner-beam": REPO / "std/test-runner-beam",
     "test-runner-os": REPO / "std/test-runner-os",
     "simulation": REPO / "std/simulation",
+    "argparse": REPO / "std/argparse",
+    "argparse-node": REPO / "std/argparse-node",
+    "argparse-os": REPO / "std/argparse-os",
 }
 
 GENG_RANGE = "0.1.0 <= v"
@@ -433,7 +436,7 @@ def doc_case(case: Path) -> dict[str, str]:
 
 
 # A standard package's runtime, for the application that reads it.
-RUNTIME = {"node": "node", "test-runner-node": "node", "browser": "browser", "beam": "beam", "test-runner-beam": "beam", "os": "os", "test-runner-os": "os"}
+RUNTIME = {"node": "node", "test-runner-node": "node", "browser": "browser", "beam": "beam", "test-runner-beam": "beam", "os": "os", "test-runner-os": "os", "argparse-node": "node", "argparse-os": "os"}
 
 
 def reader_checks(name: str, path: Path, written: dict, known: dict[str, Path]) -> list[str]:
@@ -471,7 +474,7 @@ LLM_BUDGET = 48_000
 
 # The node packages of the standard library: the project that reaches the most
 # of them, for the budget.
-NODE_STANDARD = ["node", "web-streams", "url", "log", "crypto", "protobuf", "test", "test-runner-node", "simulation"]
+NODE_STANDARD = ["node", "web-streams", "url", "log", "crypto", "protobuf", "test", "test-runner-node", "simulation", "argparse", "argparse-node"]
 
 
 # The pages whose examples are whole declarations, compiled (Dgmk54): the

@@ -399,21 +399,21 @@ SUITES = [
     ),
     Suite(
         "argparse",
-        "vendor/geng-language/argparse/tests",
+        "std/argparse/tests",
         # 151 since releasing.md §RL22.21: oneArgThenRest's five checks, and
         # a prefixed command's usage checked for the prefix.
         [Run("Main", {"passed": 151, "failed": 0})],
         prebuild=[
-            ("vendor/geng-language/argparse/examples/with-permissions", "Main", "app"),
-            ("vendor/geng-language/argparse/examples/root-with-permissions", "Main", "app"),
-            ("vendor/geng-language/argparse/examples/multiline-error", "Main", "app"),
+            ("std/argparse/examples/with-permissions", "Main", "app"),
+            ("std/argparse/examples/root-with-permissions", "Main", "app"),
+            ("std/argparse/examples/multiline-error", "Main", "app"),
             # Built and not run, so that every example builds (gren-argparse 3.0.0:
             # the runners in node/ and os/).
-            ("vendor/geng-language/argparse/examples/no-subcommand", "Main", "app"),
-            ("vendor/geng-language/argparse/examples/one-level", "Main", "app"),
-            ("vendor/geng-language/argparse/examples/two-level", "Main", "app"),
-            ("vendor/geng-language/argparse/examples/manual", "Main", "app"),
-            ("vendor/geng-language/argparse/examples/os-no-subcommand", "Main", "app"),
+            ("std/argparse/examples/no-subcommand", "Main", "app"),
+            ("std/argparse/examples/one-level", "Main", "app"),
+            ("std/argparse/examples/two-level", "Main", "app"),
+            ("std/argparse/examples/manual", "Main", "app"),
+            ("std/argparse/examples/os-no-subcommand", "Main", "app"),
         ],
     ),
     # `gren-bignum`'s suite, moved into `core` with its two modules

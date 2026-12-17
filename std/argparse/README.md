@@ -3,19 +3,21 @@
 Declarative command-line argument parsing for Geng. Describe your CLI as a
 value; get back a typed command to pattern-match on.
 
-The repository holds three packages:
+These are standard packages. They ship with the compiler, so a manifest never
+lists them: a module that imports `Argparse.Parser` or `Argparse.Program`
+reaches them. There are three:
 
 | package | runtime | modules |
 |---|---|---|
-| `github.com/geng-language/argparse` | any | `Argparse.Parser`, `Argparse.PrettyPrinter` |
-| `github.com/geng-language/argparse/node` (`node/`) | node | `Argparse.Program` |
-| `github.com/geng-language/argparse/os` (`os/`) | os, native | `Argparse.Program` |
+| `argparse` | any | `Argparse.Parser`, `Argparse.PrettyPrinter` |
+| `argparse-node` | node | `Argparse.Program` |
+| `argparse-os` | os, native | `Argparse.Program` |
 
 The parser belongs to no platform. A `Program` runner for each platform does
 the common work of a CLI program: parsing the command line, running your code,
 and exiting with a proper return code. Both runners have the same entry points
-and the same `Failure`s; a program depends on the parser and its platform's
-runner.
+and the same `Failure`s, and the same module name, so a program moves between
+node and native with no change to its imports.
 
 Built-in `--help`, `--version`, and ANSI-colored error messages are included.
 
@@ -155,7 +157,7 @@ myParser =
 ## 3. Run it
 
 `Argparse.Program.run` wires the parser into a `Node` program
-(`argparse/node`; `argparse/os`'s is the same with `Os.Env` where this
+(`argparse-node`; `argparse-os`'s is the same with `Os.Env` where this
 has `Node`, its `env` an `Os.Env.Environment`, see `examples/os-no-subcommand/`):
 
 ```geng

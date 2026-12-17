@@ -600,10 +600,9 @@ missing, to be read before it is committed. It takes about 12 s.
 §RL22.16): the separate packages fetched from GitHub as a user's build fetches
 them, with no credentials, no git configuration, an empty `GENG_HOME` and no
 `[sources]`. It checks that each repository answers without credentials and has
-its `v0.1.0` tags (argparse's `node/` and `os/` too) at the commits the
-checkouts in `vendor/` tagged; builds argparse's `one-level` and
-`os-no-subcommand` examples with their `[sources]` taken out, and a program
-using geng-diff, geng-i18next and explore, and runs them; checks `geng.lock`
+its `v0.1.0` tag at the commit the checkout in `vendor/` tagged; builds a
+program using geng-diff, geng-i18next and explore, and runs it (argparse was
+fetched here too until it became standard, §RL22.21); checks `geng.lock`
 names each tag's commit, and that a build from the lock with the package cache
 emptied clones and asks for no tags; and runs `geng package outdated` and
 `geng package install`. It needs the network, so it is not one of `gates.py`'s;

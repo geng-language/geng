@@ -17,7 +17,7 @@ directories here, with their history:
 
 `vendor/` holds only checkouts that are not folded, named in
 `scripts/vendor-pins.tsv`: the separate packages, each a repository of its
-own read on `main` (`vendor/geng-language/argparse` and `explore`,
+own read on `main` (`vendor/geng-language/explore`,
 `vendor/gilramir/geng-diff` and `geng-i18next`, releasing.md §RL21.8), and
 reference sources. `scripts/vendor.sh` sets them up,
 `scripts/push.sh` backs them up, and `scripts/pull.sh` brings another
@@ -40,7 +40,9 @@ is `std/format`, `vendor/gilramir/gren-coverage-node` is `tools/coverage`, and
 `vendor/geng-language/explore`, and `vendor/gilramir/gren-argparse`,
 `gren-diff` and `gren-i18next` are `vendor/geng-language/argparse`,
 `vendor/gilramir/geng-diff` and `geng-i18next`. Since §RL21.10,
-`vendor/gilramir/gren-format` is `tools/format`.
+`vendor/gilramir/gren-format` is `tools/format`. Since §RL22.21,
+`vendor/geng-language/argparse` is `std/argparse`, with its runners
+`std/argparse-node` and `std/argparse-os`.
 
 **When a dependency will not build, set `GENG_DEP_ERRORS=1`.** A dependency
 whose modules cannot be found (an import nothing provides, a header naming

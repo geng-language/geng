@@ -2,7 +2,7 @@
 
 The standalone `gren-format` CLI: an application (`runtime = "node"`) that
 wires the formatter library (`std/format`) and the argument parser
-(`vendor/geng-language/argparse`) into an executable. It was gilramir/gren-format's
+(`std/argparse` and `std/argparse-node`) into an executable. It was gilramir/gren-format's
 `geng` branch, folded into geng-lang as `tools/format` with its history
 (geng-lang releasing.md §RL21.10); `geng fmt` is the formatter users run, and
 this CLI keeps the flags the formatter's own gates and fuzzers drive.
